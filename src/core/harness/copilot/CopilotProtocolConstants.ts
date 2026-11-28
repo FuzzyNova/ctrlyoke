@@ -52,6 +52,8 @@ export const COPILOT_EVENT_TYPES = {
   AUTO_MODE_RESOLVED: "session.auto_mode_resolved",
   SESSION_INFO: "session.info",
   USAGE_RECORD: "session.usage_record",
+  /** Written once when a (possibly background) compaction finishes; carries the token counts and summary. */
+  COMPACTION_COMPLETE: "session.compaction_complete",
   SUBAGENT_STARTED: "subagent.started",
   SUBAGENT_COMPLETED: "subagent.completed",
   SUBAGENT_FAILED: "subagent.failed",
@@ -74,3 +76,9 @@ export const COPILOT_TOOL_NAMES = {
   APPLY_PATCH: "apply_patch",
   TASK: "task",
 } as const;
+
+/** `session.compaction_complete` `outcome` of a compaction that rewrote the context. */
+export const COPILOT_COMPACTION_APPLIED_OUTCOME = "applied";
+
+/** `session.compaction_*` `trigger` of a user-run `/compact`; every other value is Copilot's own threshold. */
+export const COPILOT_COMPACTION_MANUAL_TRIGGER = "manual";

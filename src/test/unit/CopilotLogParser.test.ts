@@ -54,4 +54,51 @@ suite("CopilotLogParser", () => {
       )
     );
   });
+
+  test("maps an applied session.compaction_complete to a COMPACTION event", () => {
+    const events = new CopilotLogParser().extractStructuredEventsFromEvent({
+      type: "session.compaction_complete",
+      timestamp: Date.parse("2026-11-28T14:55:00.000Z"),
+      data: {
+        success: true,
+        outcome: "applied",
+        trigger: "threshold",
+        preCompactionTokens: 168828,
+        postCompactionTokens: 72281,
+        summaryContent: "<overview>summary</overview>",
+        attemptMetrics: { durationMs: 87846 },
+      },
+    });
+    assert.deepStrictEqual(
+      events.map((event) => [event.type, event.data]),
+      [
+        [
+          CLI_EVENT_TYPES.COMPACTION,
+          {
+            trigger: "auto",
+            preTokens: 168828,
+            postTokens: 72281,
+            durationMs: 87846,
+            summary: "<overview>summary</overview>",
+          },
+        ],
+      ]
+    );
+  });
+
+  test("does not report a compaction that was not applied", () => {
+    const parser = new CopilotLogParser();
+    for (const data of [
+      { success: false, outcome: "failed" },
+      { success: true, outcome: "skipped" },
+    ]) {
+      assert.deepStrictEqual(
+        parser.extractStructuredEventsFromEvent({
+          type: "session.compaction_complete",
+          data,
+        }),
+        []
+      );
+    }
+  });
 });

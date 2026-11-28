@@ -19,15 +19,19 @@ import {
   ToolResultData,
   BackgroundTaskSummary,
   BackgroundWorkHoldSnapshot,
+  CompactionData,
 } from "../../../types/CliOutputTypes";
 import {
   CLI_EVENT_TYPES,
+  COMPACTION_TRIGGERS,
   HARNESS_IDS,
   TOKEN_TOTAL_CONFIDENCE,
 } from "../../../types/DashboardConstants";
 import { splitCompleteLines, splitLines } from "../../../utils/TextLines";
 import { BackgroundFollowUpState } from "../shared/BackgroundFollowUpState";
 import {
+  COPILOT_COMPACTION_APPLIED_OUTCOME,
+  COPILOT_COMPACTION_MANUAL_TRIGGER,
   COPILOT_EVENT_TYPES,
   COPILOT_SESSION_INFO_TYPES,
   COPILOT_USER_MESSAGE_DELIVERIES,
@@ -109,6 +113,12 @@ export function resolveCopilotReportedModel(
  *
  * @see docs/schemas/COPILOT_LOG_SCHEMA.md for complete event type documentation
  */
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
 
 /**
  * Provider-specific event type for internal loop bodies.
@@ -1778,6 +1788,35 @@ export class CopilotLogParser extends BaseLogParser {
         } as ThinkingBlock,
       });
       return results;
+    }
+
+    // Copilot compacts in the background; the complete event is the only one
+    // that says it was applied and carries the token counts. A failed or
+    // skipped attempt leaves the context untouched, so it is not a compaction.
+    if (ev.type === COPILOT_EVENT_TYPES.COMPACTION_COMPLETE) {
+      if (
+        data.success === true &&
+        data.outcome === COPILOT_COMPACTION_APPLIED_OUTCOME
+      ) {
+        results.push({
+          type: CLI_EVENT_TYPES.COMPACTION,
+          timestamp,
+          data: {
+            trigger:
+              data.trigger === COPILOT_COMPACTION_MANUAL_TRIGGER
+                ? COMPACTION_TRIGGERS.MANUAL
+                : COMPACTION_TRIGGERS.AUTO,
+            preTokens: finiteNumber(data.preCompactionTokens),
+            postTokens: finiteNumber(data.postCompactionTokens),
+            durationMs: finiteNumber(data.attemptMetrics?.durationMs),
+            summary:
+              typeof data.summaryContent === "string"
+                ? data.summaryContent
+                : undefined,
+          } as CompactionData,
+        });
+      }
+      return addAttribution(results);
     }
 
     // session.error: surface as TEXT
