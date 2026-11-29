@@ -424,8 +424,8 @@ it is written relative to the workspace, like any other file in it.
 
 ## In the step editor
 
-Choose **Workflow** in the step editor's **Prompt** / **Script** / **Workflow**
-switch to write a sub-workflow step, or click a workflow step in the steps
+Choose **Workflow** from the step-type picker beside the step editor's
+collapse control to write a sub-workflow step, or click a workflow step in the steps
 panel to edit it. A **File** / **Inline** switch above the fields picks the
 form: a workflow file, or an [inline definition](#inline-definitions). The
 File form shows:

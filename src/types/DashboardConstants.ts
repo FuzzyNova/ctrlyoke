@@ -5529,24 +5529,30 @@ export function formatSubWorkflowRunsLabel(workflowPath: string): string {
   return `${SUB_WORKFLOW_DASHBOARD_LABELS.previewRuns} ${workflowPath}`;
 }
 
-/** The step editor's Prompt / Script / Workflow switch: each kind's label and tooltip. */
+function stepEditorModeLabel(label: string, description: string) {
+  return { label, description, title: `${label} step: ${description}` };
+}
+
+/**
+ * The step editor's step types: each kind's label, its one-line description
+ * (a row of the header's step-type picker) and the tooltip built from both.
+ */
 export const STEP_EDITOR_MODE_LABELS = {
-  [STEP_TYPES.PROMPT]: {
-    label: "Prompt",
-    title: "Prompt step — sends text to an AI harness",
-  },
-  [STEP_TYPES.SCRIPT]: {
-    label: "Script",
-    title: "Script step — runs a shell command with no AI interaction",
-  },
-  [STEP_TYPES.WORKFLOW]: {
-    label: "Workflow",
-    title:
-      "Workflow step — runs another workflow, from a file or defined inline, as a child run",
-  },
+  [STEP_TYPES.PROMPT]: stepEditorModeLabel(
+    "Prompt",
+    "Sends text to an AI harness"
+  ),
+  [STEP_TYPES.SCRIPT]: stepEditorModeLabel(
+    "Script",
+    "Runs a shell command with no AI interaction"
+  ),
+  [STEP_TYPES.WORKFLOW]: stepEditorModeLabel(
+    "Workflow",
+    "Runs another workflow, from a file or defined inline, as a child run"
+  ),
 } as const satisfies Record<
   (typeof STEP_TYPES)[keyof typeof STEP_TYPES],
-  { label: string; title: string }
+  { label: string; description: string; title: string }
 >;
 
 /**
@@ -6347,6 +6353,7 @@ export const FOOTER_PICKERS = {
   PERMISSIONS: "permissions",
   CONTEXT: "context",
   EXECUTION_MODE: "executionMode",
+  STEP_TYPE: "stepType",
 } as const;
 
 export type FooterPicker = (typeof FOOTER_PICKERS)[keyof typeof FOOTER_PICKERS];

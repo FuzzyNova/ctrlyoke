@@ -227,21 +227,61 @@ describe("EditorSection", () => {
     expect(enableButton).toHaveClass("text-warning-fg");
   });
 
-  it("exposes prompt and script mode selection through aria-pressed", () => {
+  it("switches between step types from the header's step-type picker", async () => {
     render(<EditorSection />);
 
-    const promptButton = screen.getByRole("button", { name: "Prompt step" });
-    const scriptButton = screen.getByRole("button", { name: "Script step" });
-    expect(promptButton).toHaveAttribute("aria-pressed", "true");
-    expect(scriptButton).toHaveAttribute("aria-pressed", "false");
+    const picker = screen.getByRole("button", { name: "Step type: Prompt" });
+    expect(picker).toHaveAttribute("aria-expanded", "false");
+    // Wide header: the type's name sits beside its icon.
+    expect(picker).toHaveTextContent("Prompt");
 
-    fireEvent.click(scriptButton);
+    await act(async () => {
+      fireEvent.click(picker);
+    });
+    expect(picker).toHaveAttribute("aria-expanded", "true");
+    for (const label of ["Prompt", "Script", "Workflow"]) {
+      expect(
+        screen.getByRole("button", { name: new RegExp(`^${label}`) })
+      ).toBeInTheDocument();
+    }
 
-    expect(promptButton).toHaveAttribute("aria-pressed", "false");
-    expect(scriptButton).toHaveAttribute("aria-pressed", "true");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Script/ }));
+    });
+
+    expect(useEditorStore.getState().stepType).toBe(STEP_TYPES.SCRIPT);
+    expect(
+      screen.getByRole("button", { name: "Step type: Script" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("offers Workflow as a third step type, derived from the stored kind", () => {
+  it("shows only the step type's icon on a narrow header", () => {
+    isElementNarrow.value = true;
+    render(<EditorSection />);
+
+    const picker = screen.getByRole("button", { name: "Step type: Prompt" });
+    expect(picker).not.toHaveTextContent("Prompt");
+  });
+
+  it("disables the step-type picker for a CLI-managed workflow", () => {
+    useUiStore.setState({
+      loadedWorkflows: [
+        {
+          id: "cli",
+          externalOwner: { locality: "external", runner: RUNNER_IDS.CLI },
+        } as never,
+      ],
+      activeWorkflowId: "cli",
+    });
+    render(<EditorSection />);
+
+    expect(
+      screen.getByRole("button", { name: "Step type: Prompt" })
+    ).toBeDisabled();
+  });
+
+  it("offers Workflow as a step type, derived from the stored kind", async () => {
     promptFileAction.value = {
       icon: "file-symlink-file",
       tooltip: "Convert to prompt file",
@@ -250,19 +290,19 @@ describe("EditorSection", () => {
     };
     render(<EditorSection />);
 
-    const workflowButton = screen.getByRole("button", {
-      name: "Workflow step",
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Step type: Prompt" })
+      );
     });
-    expect(workflowButton).toHaveAttribute("aria-pressed", "false");
-
-    fireEvent.click(workflowButton);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Workflow/ }));
+    });
 
     expect(useEditorStore.getState().stepType).toBe(STEP_TYPES.WORKFLOW);
-    expect(workflowButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Prompt step" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
+    expect(
+      screen.getByRole("button", { name: "Step type: Workflow" })
+    ).toBeInTheDocument();
     expect(screen.getByTestId("editor-mode")).toHaveTextContent(
       "New Workflow Step"
     );

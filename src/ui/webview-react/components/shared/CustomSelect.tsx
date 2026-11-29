@@ -25,6 +25,8 @@ import {
 interface CustomSelectOption extends SharedSelectOption {
   /** Optional className override for the description text (defaults to muted). */
   descriptionClassName?: string;
+  /** Codicon shown before the label in the open list. */
+  icon?: string;
 }
 
 export type { SelectOption } from "@root/types/SelectOption";
@@ -259,15 +261,20 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               title={optionTitle(option)}
               className="flex-1 min-w-0 px-2 py-1.5 text-xs text-left focus:outline-hidden border-none bg-transparent cursor-inherit disabled:cursor-not-allowed"
             >
-              <span className="flex flex-col min-w-0">
-                <span className="truncate">{option.label}</span>
-                {option.description && (
-                  <span
-                    className={`text-xxs truncate ${option.descriptionClassName ?? "text-description-fg"}`}
-                  >
-                    {option.description}
-                  </span>
+              <span className="flex items-center gap-2 min-w-0">
+                {option.icon && (
+                  <Icon name={option.icon} className="text-sm shrink-0" />
                 )}
+                <span className="flex flex-col min-w-0">
+                  <span className="truncate">{option.label}</span>
+                  {option.description && (
+                    <span
+                      className={`text-xxs truncate ${option.descriptionClassName ?? "text-description-fg"}`}
+                    >
+                      {option.description}
+                    </span>
+                  )}
+                </span>
               </span>
             </button>
             {/* Eye-closed hide button — hover-only, excluded on selected/non-hideable/disabled */}
@@ -319,15 +326,20 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                 title={optionTitle(option)}
                 className="flex-1 min-w-0 pr-2 py-1.5 text-xs text-left text-description-fg focus:outline-hidden border-none bg-transparent cursor-pointer"
               >
-                <span className="flex flex-col min-w-0">
-                  <span className="truncate">{option.label}</span>
-                  {option.description && (
-                    <span
-                      className={`text-xxs truncate ${option.descriptionClassName ?? ""}`}
-                    >
-                      {option.description}
-                    </span>
+                <span className="flex items-center gap-2 min-w-0">
+                  {option.icon && (
+                    <Icon name={option.icon} className="text-sm shrink-0" />
                   )}
+                  <span className="flex flex-col min-w-0">
+                    <span className="truncate">{option.label}</span>
+                    {option.description && (
+                      <span
+                        className={`text-xxs truncate ${option.descriptionClassName ?? ""}`}
+                      >
+                        {option.description}
+                      </span>
+                    )}
+                  </span>
                 </span>
               </button>
             </div>

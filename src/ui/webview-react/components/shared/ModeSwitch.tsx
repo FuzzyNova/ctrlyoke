@@ -26,9 +26,8 @@ export interface ModeSwitchProps<T extends string> {
 }
 
 /**
- * A row of pressed/unpressed buttons choosing one mode: the step editor's
- * Prompt / Script / Workflow switch and Workflow mode's File / Inline and
- * inline Prompt / Script switches.
+ * A row of pressed/unpressed buttons choosing one mode: Workflow mode's
+ * File / Inline and inline Prompt / Script switches.
  */
 export function ModeSwitch<T extends string>({
   options,

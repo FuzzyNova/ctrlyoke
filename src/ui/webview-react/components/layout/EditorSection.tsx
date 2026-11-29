@@ -13,9 +13,9 @@ import { useAttachmentTokenCount } from "../../hooks/useAttachmentTokenCount";
 import { useVsCodeApi } from "../../hooks/useVsCodeApi";
 import { StepEditor, type PromptFileAction } from "../editor/StepEditor";
 import { ExecutionModeQuickPicker } from "../editor/ExecutionModeQuickPicker";
+import { StepTypePicker } from "../editor/StepTypePicker";
 import { StepColorSwatch } from "./StepColorSwatch";
 import { PanelBar, IconToggleButton } from "../shared";
-import { ModeSwitch, type ModeSwitchOption } from "../shared/ModeSwitch";
 import { HARNESS_DISPLAY_NAMES } from "../shared/HarnessDropdown";
 import { StatusBanner, STATUS_BANNER_TONES } from "../shared/StatusBanner";
 import { PromptTokenCount } from "../shared/PromptTokenCount";
@@ -27,11 +27,9 @@ import {
 import {
   KEYBOARD_KEYS,
   STEP_COLOR_MODES,
-  STEP_TYPES,
   EDITOR_PLACEHOLDER_TEXT,
   PROMPT_PROPERTIES,
   BULK_EDIT_DISABLED_REASONS,
-  STEP_EDITOR_MODE_LABELS,
   SUB_WORKFLOW_EDITOR_LABELS,
 } from "@root/types/DashboardConstants";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
@@ -40,14 +38,13 @@ import { formatSessionIdPreview } from "@utils/stepOverrideChips";
 import { useActiveWorkflowExternalOwner } from "@hooks/useActiveWorkflowExternalOwner";
 import { Icon } from "../shared/Icon";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
-import { isPromptStep, type WorkflowStepType } from "@root/types/CtrlYokeTypes";
+import { isPromptStep } from "@root/types/CtrlYokeTypes";
 import {
   getEditorContentKind,
   isPromptEditorStepType,
   isScriptEditorStepType,
   isSubWorkflowEditorStepType,
 } from "@utils/stepDraftContent";
-import { getStepKindIconClass } from "@utils/status";
 
 /** Width tiers for the editor header row, from the section's own content width. */
 const EDITOR_HEADER_TIERS = {
@@ -62,18 +59,6 @@ const EDITOR_HEADER_NARROW_THRESHOLD = 600;
 // Below this, the name + token count no longer fit on one line without the
 // token count truncating away — stack them into two lines instead.
 const EDITOR_HEADER_COMPACT_THRESHOLD = 460;
-
-/** The step-type toggle's options, in display order. */
-const STEP_TYPE_OPTIONS: ReadonlyArray<ModeSwitchOption<WorkflowStepType>> = [
-  STEP_TYPES.PROMPT,
-  STEP_TYPES.SCRIPT,
-  STEP_TYPES.WORKFLOW,
-].map((type) => ({
-  value: type,
-  icon: getStepKindIconClass(type),
-  ...STEP_EDITOR_MODE_LABELS[type],
-  ariaLabel: `${STEP_EDITOR_MODE_LABELS[type].label} step`,
-}));
 
 function resolveEditorHeaderTier(width: number): EditorHeaderTier {
   if (width < EDITOR_HEADER_COMPACT_THRESHOLD)
@@ -328,14 +313,11 @@ const EditorSectionInner: React.FC = () => {
           )}
         </button>
 
-        <ModeSwitch
-          className="mx-2"
-          ariaLabel="Step type"
-          options={STEP_TYPE_OPTIONS}
+        <StepTypePicker
           value={stepType}
           onChange={setStepType}
           disabled={isExternallyManaged}
-          compact={isNarrow}
+          showLabel={!isNarrow}
         />
 
         {/* Center: Enable toggle + Mode text (clickable to edit name) + token count */}
