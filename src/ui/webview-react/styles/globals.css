@@ -1633,7 +1633,9 @@ button .cy-lucide-icon {
   button.cy-contrast-active:not(:disabled),
   button.cy-contrast-active:hover:not(:disabled),
   button.cy-mode-switch-btn-active:not(:disabled),
-  button.cy-mode-switch-btn-active:hover:not(:disabled) {
+  button.cy-mode-switch-btn-active:hover:not(:disabled),
+  button.cy-mode-switch-trigger:not(:disabled),
+  button.cy-mode-switch-trigger:hover:not(:disabled) {
     outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
     outline-offset: -1px;
   }
@@ -1992,6 +1994,15 @@ button .cy-lucide-icon {
   }
   .cy-mode-switch-divider {
     @apply bg-btn-secondary-bg text-btn-secondary-fg py-1 shrink-0;
+  }
+  /* A dropdown trigger standing in for a mode switch (the editor header's
+     step-type picker): the switch's border plus its active segment's fill. */
+  .cy-mode-switch-trigger {
+    @apply inline-flex items-center justify-center gap-1 shrink-0 px-1.5 py-0.5
+           rounded-button border border-btn-border bg-btn-bg text-btn-fg
+           text-xs cursor-pointer transition-colors focus:outline-hidden
+           hover:bg-btn-hover disabled:opacity-50 disabled:cursor-not-allowed
+           disabled:hover:bg-btn-bg;
   }
 }
 
