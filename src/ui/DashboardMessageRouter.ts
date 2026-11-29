@@ -19,7 +19,7 @@ import {
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
   APPEND_MODES,
-  INLINE_PARALLEL_APPEND_REFUSAL,
+  STEPS_PARALLEL_APPEND_REFUSAL,
   isAppendMode,
   isQueuePosition,
   USER_FEEDBACK_SEVERITY,
@@ -1460,24 +1460,24 @@ export class DashboardMessageRouter {
         );
         return;
       }
-      const appendMode = message.appendMode ?? APPEND_MODES.INLINE;
+      const appendMode = message.appendMode ?? APPEND_MODES.STEPS;
       const position = message.position ?? QUEUE_POSITION.END;
       const failureAction =
         position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
           ? "run the workflow alongside the current step"
-          : appendMode === APPEND_MODES.INLINE
+          : appendMode === APPEND_MODES.STEPS
             ? "append and continue from file"
             : "queue the workflow as a sub-workflow";
-      // Refused before any file is picked, on either branch: the inline
+      // Refused before any file is picked, on either branch: the steps-mode
       // picker path below has no failure channel of its own.
       if (
-        appendMode === APPEND_MODES.INLINE &&
+        appendMode === APPEND_MODES.STEPS &&
         position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
       ) {
         this.mutationCoordinator.showRunActionFailure(
           ctx,
           failureAction,
-          new Error(INLINE_PARALLEL_APPEND_REFUSAL)
+          new Error(STEPS_PARALLEL_APPEND_REFUSAL)
         );
         return;
       }
@@ -1495,9 +1495,9 @@ export class DashboardMessageRouter {
             appendMode
           );
         } catch (error) {
-          // Inline drafts keep their original rethrow; a sub-workflow queue
+          // Steps-mode drafts keep their original rethrow; a sub-workflow queue
           // reports every refusal, since "run alongside" has no other channel.
-          if (!isRunAddressed && appendMode === APPEND_MODES.INLINE) {
+          if (!isRunAddressed && appendMode === APPEND_MODES.STEPS) {
             throw error;
           }
           this.mutationCoordinator.showRunActionFailure(
@@ -1518,7 +1518,7 @@ export class DashboardMessageRouter {
         title: PATH_SELECTION_TITLES.APPEND_WORKFLOW,
       });
       if (!filePath) return;
-      if (appendMode === APPEND_MODES.INLINE) {
+      if (appendMode === APPEND_MODES.STEPS) {
         await this.getOrchestrator()?.appendFromFileForClient(
           undefined,
           this.resolveClientWorkflowFilePath(filePath),
@@ -1528,7 +1528,7 @@ export class DashboardMessageRouter {
         return;
       }
       // A sub-workflow queue is routed by its target's state, so it needs
-      // the address the client is viewing; the inline picker path above
+      // the address the client is viewing; the steps-mode picker path above
       // keeps its original instance-bound behaviour.
       try {
         await this.getOrchestrator()?.appendFromFileForClient(

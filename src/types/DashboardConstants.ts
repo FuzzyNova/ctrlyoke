@@ -3612,12 +3612,12 @@ export function isQueuePosition(value: unknown): value is QueuePosition {
 }
 
 /**
- * How "Queue from File" adds a workflow file to a run: `inline` splices the
+ * How "Queue from File" adds a workflow file to a run: `steps` splices the
  * file's steps into the run, `subWorkflow` appends one workflow step that
  * runs the file as a child run.
  */
 export const APPEND_MODES = {
-  INLINE: "inline",
+  STEPS: "steps",
   SUB_WORKFLOW: "subWorkflow",
 } as const;
 
@@ -3629,10 +3629,10 @@ export function isAppendMode(value: unknown): value is AppendMode {
 }
 
 /**
- * Why an `inline` append cannot take `parallelWithCurrent`: only one
- * workflow step can join the running step, and inline splices many.
+ * Why a steps append cannot take `parallelWithCurrent`: only one workflow
+ * step can join the running step, and a steps append splices many.
  */
-export const INLINE_PARALLEL_APPEND_REFUSAL =
+export const STEPS_PARALLEL_APPEND_REFUSAL =
   "Only a workflow queued as a sub-workflow can run alongside the current step; nothing was queued.";
 
 /**

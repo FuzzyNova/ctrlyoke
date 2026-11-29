@@ -36,7 +36,7 @@ import {
   EXECUTION_STATES,
   WORKTREE_MERGE_OUTCOMES,
   APPEND_MODES,
-  INLINE_PARALLEL_APPEND_REFUSAL,
+  STEPS_PARALLEL_APPEND_REFUSAL,
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
 } from "../../types/DashboardConstants";
@@ -1612,7 +1612,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
           QUEUE_POSITION.PARALLEL_WITH_CURRENT,
           APPEND_MODES.SUB_WORKFLOW,
         ],
-        [undefined, QUEUE_POSITION.END, APPEND_MODES.INLINE],
+        [undefined, QUEUE_POSITION.END, APPEND_MODES.STEPS],
       ]
     );
   });
@@ -1646,7 +1646,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
         QUEUE_POSITION.NEXT,
         APPEND_MODES.SUB_WORKFLOW,
       ],
-      // The inline picker path keeps its original instance-bound call.
+      // The steps-mode picker path keeps its original instance-bound call.
       [undefined, picked, PANEL_CLIENT_ID, QUEUE_POSITION.END, undefined],
     ]);
   });
@@ -1679,7 +1679,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
     assert.match(failure.error ?? "", /Parallel width is 1/);
   });
 
-  test("APPEND_FILE refuses inline parallelWithCurrent on both branches, before the picker opens", async () => {
+  test("APPEND_FILE refuses steps parallelWithCurrent on both branches, before the picker opens", async () => {
     const calls: AppendCall[] = [];
     const replies: { type?: string; action?: string; error?: string }[] = [];
     let picked = 0;
@@ -1698,7 +1698,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
       await router.route(
         {
           type: MESSAGE_TYPES.APPEND_FILE,
-          appendMode: APPEND_MODES.INLINE,
+          appendMode: APPEND_MODES.STEPS,
           position: QUEUE_POSITION.PARALLEL_WITH_CURRENT,
           ...extra,
         },
@@ -1717,7 +1717,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
         failure.action,
         "run the workflow alongside the current step"
       );
-      assert.strictEqual(failure.error, INLINE_PARALLEL_APPEND_REFUSAL);
+      assert.strictEqual(failure.error, STEPS_PARALLEL_APPEND_REFUSAL);
     }
   });
 

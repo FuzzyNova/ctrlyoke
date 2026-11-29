@@ -2734,7 +2734,7 @@ export interface AppendFileMessage {
   type: typeof MESSAGE_TYPES.APPEND_FILE;
   filePath?: string;
   mutation?: WorkflowDefinitionMutation;
-  /** `subWorkflow` queues the file as one workflow step; default `inline`. */
+  /** `subWorkflow` queues the file as one workflow step; default `steps`. */
   appendMode?: AppendMode;
   /**
    * Where the tail goes; default `end`. `parallelWithCurrent` (sub-workflow

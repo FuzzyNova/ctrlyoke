@@ -70,7 +70,7 @@ import {
   type RunDefinitionDecision,
   ACTIVE_EXECUTION_STATES,
   APPEND_MODES,
-  INLINE_PARALLEL_APPEND_REFUSAL,
+  STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
@@ -2197,7 +2197,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     filePath: string,
     clientId: string,
     position?: QueuePosition,
-    appendMode: AppendMode = APPEND_MODES.INLINE
+    appendMode: AppendMode = APPEND_MODES.STEPS
   ): Promise<void> {
     if (appendMode === APPEND_MODES.SUB_WORKFLOW) {
       return this.appendSubWorkflowFromFileForClient(
@@ -2208,7 +2208,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       );
     }
     if (position === QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
-      throw new Error(INLINE_PARALLEL_APPEND_REFUSAL);
+      throw new Error(STEPS_PARALLEL_APPEND_REFUSAL);
     }
     if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       return this.getInstanceForClient(clientId).appendFromFile(

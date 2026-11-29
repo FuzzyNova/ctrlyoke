@@ -7368,11 +7368,11 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         );
       });
 
-      test("inline mode", async () => {
+      test("steps mode", async () => {
         await assertRefused(
           markRunning,
           /Only a workflow queued as a sub-workflow can run alongside/,
-          { appendMode: APPEND_MODES.INLINE }
+          { appendMode: APPEND_MODES.STEPS }
         );
       });
 
