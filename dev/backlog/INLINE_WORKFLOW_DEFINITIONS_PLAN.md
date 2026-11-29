@@ -1049,3 +1049,63 @@ Changes in this pass:
   - Copy takes its source from `originalFile` when it exists, otherwise from the head minus
     `_runtime.settingsDefaultedKeys`.
   - I9's author-only rule is enforced at the MCP boundary, with no origin marker.
+
+## Progress
+
+Maintained by the orchestrating final step of the implementation workflow; only that step
+edits this plan. Each pass reviews the round queued before it, updates this section and queues
+the next round.
+
+### Done
+
+Nothing has landed yet. Pass 1 (2026-11-29) re-checked the phase-0 citations against the code
+(`WorkflowExecutor.ts` sub-workflow methods at `:3436`–`:4191`, `APPEND_MODES` at
+`DashboardConstants.ts:3619`, the stale `read_output` guard at `mcp-server.ts:2441`, the
+double `delegationChain` path through `CliWorkflowInstanceFactory.ts:103` and
+`WorkflowInstance.ts:1799`); all still match.
+
+### Next
+
+A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
+
+1. **Round 1 — Phase 0 prep (queued).** Extract `SubWorkflowStepRunner` (cleanup 1); rename
+   `APPEND_MODES.INLINE` → `APPEND_MODES.STEPS` (2); pass `delegationChain` to a child once
+   (7); confine a parallel member's `read_output { run }` (8).
+2. **Round 2 — Phase 1 schema.** Open shared authored arms with separately closed file and
+   inline wrappers; recursive `workflow` through shorthand, queue, parallel members and
+   `finalStep`; recursion-safe `generate-schema-docs.mjs`, outline, `SchemaDescriptions.ts`,
+   completions and `VarSubstitutionPolicy.test.ts`; hard rejection of forbidden inline keys
+   and nested `_runtime`; legacy lane/script fixtures; the inline TypeScript type replacing
+   `InlineSubWorkflowDefinition`.
+3. **Round 3 — Phase 1 runtime.** Normalization and recursive "validate as a workflow"
+   (replacing `inlineRunBoundaryErrors`) shared by load, validate, MCP and preflight;
+   materializer with I1's var order (`prepareParsedWorkflow` in `loadFromMemoryOrThrow`);
+   `hasExecutableSteps` launch; worktree omission vs explicit placement; nested preview and CLI
+   Dry Run (I3); `buildAuthoredWorkflow`/`WorkflowBundleAnalyzer` traversal; MCP lane
+   detection and refusal text; reference-shift boundary rules; display summary.
+4. **Round 4 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
+   `PriorContext` arm and guard; launch-authorized parent resolver; parent scope recorded at
+   launch; dispatch errors for parentless runs; MCP author-only enforcement.
+5. **Rounds 5–6 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
+   `launchContext`; `childLineages`/`parentLineage` with the start reservation; cascade
+   trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
+   "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
+   history grouping.
+6. **Rounds 7–9 — Phase 3 dashboard editing.** Source switch and summary card; backend
+   projection with lazy creation and one authoritative commit; inherited-values panel;
+   undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
+   (I11); nested Dry Run modal; typed-path validation (6).
+7. **Round 10 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+   selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
+   (I12); Refresh from source; existing-workflow picker in queue entry points (3).
+8. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
+   a requirement-by-requirement sweep of [Acceptance checks](#acceptance-checks).
+
+### Decisions
+
+- **No schema version bump for the inline schema change.** `subWorkflowStep` is unreleased
+  (no `v*` tag contains it), so reshaping its `workflow` arm needs no `schema:bump` or
+  migration; released file roots must stay valid, which round 2 pins with fixtures.
+- **Steps run on Codex and Copilot CLI in headless mode**, so every queued step runs its gate
+  in the foreground (no background waits) and commits before ending its turn.
+- Open questions for Nathan: none yet.
