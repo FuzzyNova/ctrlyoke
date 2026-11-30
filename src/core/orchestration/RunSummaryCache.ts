@@ -89,7 +89,8 @@ export async function resolveParentRunName(
   manifestPath: string
 ): Promise<string | undefined> {
   const key = cacheKey(manifestPath);
-  const stamp = await stampRunFiles(descriptorPath, manifestPath);
+  // The descriptor stands in for the definition file: both must exist.
+  const stamp = await stampRunFiles(manifestPath, descriptorPath);
   const cached = parentEntries.get(key);
   if (
     cached &&
