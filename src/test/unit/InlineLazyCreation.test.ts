@@ -1,7 +1,6 @@
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
-import * as os from "os";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -10,7 +9,6 @@ import {
   PromptFileParser,
   inlineWorkflowErrors,
 } from "../../core/PromptFileParser";
-import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
   InlinePendingWrapper,
   RunRef,
@@ -18,24 +16,25 @@ import type {
   WorkflowKey,
   WorkflowStep,
   WorkflowViewAddress,
-  WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
   RUN_DEFINITION_INTEGRITY,
-  RUNNER_IDS,
   STEP_KEY_FORMAT,
   WORKFLOW_VALIDATION_WARNING_CODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
-import type { WorkflowDefinitionMutation } from "../../types/WebviewMessageTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
-import { MockPlatform } from "../helpers/mockHarness";
-import { NoopFileWatcherFactory } from "../helpers/NoopFileWatcherFactory";
+import {
+  createInlineTestOrchestrator,
+  inlineMutation,
+  readWorkingFile,
+  viewClientsAs,
+} from "../helpers/inlineProjectionHarness";
 
 type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
@@ -55,34 +54,11 @@ function pendingAt(afterIndex: number): InlinePendingWrapper {
   return { wrapperFields: { ...WRAPPER_FIELDS }, placement: { afterIndex } };
 }
 
-function createOrchestrator(workspace: string): WorkflowOrchestrator {
-  const orchestrator = new WorkflowOrchestrator({
-    platform: new MockPlatform(os.tmpdir()),
-    dashboardHostActions: {
-      openWorkspaceTarget: async () => ({ status: "unsupported" }),
-    },
-    workspaceFolderPathResolver: () => workspace,
-    userFeedbackSink: { notify: () => undefined },
-    runnerHostIdentity: {
-      runner: RUNNER_IDS.VSCODE,
-      hostInstanceId: "inline-lazy-test",
-      pid: process.pid,
-    },
-    fileWatcherFactory: new NoopFileWatcherFactory(),
-    disposableRegistry: { add: () => undefined },
-    workspaceState: { get: () => undefined, update: async () => undefined },
-  });
-  const internal = orchestrator as any;
-  internal.runViewPublisherInstance = undefined;
-  internal.runLifecycleServiceInstance = undefined;
-  internal.currentWorkspaceFolderPath = workspace;
-  internal.lineageRepository = new WorkflowLineageRepository();
-  return orchestrator;
-}
-
-async function readJson(filePath: string): Promise<WorkingFile> {
-  return JSON.parse(await fs.readFile(filePath, "utf8")) as WorkingFile;
-}
+const createOrchestrator = (workspace: string): WorkflowOrchestrator =>
+  createInlineTestOrchestrator(workspace, "inline-lazy-test");
+const readJson = readWorkingFile;
+const viewAs = viewClientsAs;
+const mutationFor = inlineMutation;
 
 async function createParentDraft(
   workspace: string,
@@ -150,34 +126,6 @@ async function bindDraftInstance(
   }
   (orchestrator as any).getInstanceForClient = () => instance;
   return queue;
-}
-
-function viewAs(
-  orchestrator: WorkflowOrchestrator,
-  entries: Array<[string, WorkflowViewAddress | null]>
-): Map<string, any[]> {
-  const messages = new Map<string, any[]>();
-  const internal = orchestrator as any;
-  internal.viewAddressRegistry = new Map(entries);
-  internal.viewMessageSinks = new Map(
-    entries.map(([clientId]) => {
-      const received: any[] = [];
-      messages.set(clientId, received);
-      return [clientId, (message: unknown) => received.push(message)];
-    })
-  );
-  return messages;
-}
-
-function mutationFor(
-  address: WorkflowViewAddress,
-  expectedDefinitionRevision: number
-): WorkflowDefinitionMutation {
-  return {
-    address,
-    expectedDefinitionRevision,
-    expectedDescriptorRevision: 1,
-  };
 }
 
 function committedFrames(messages: any[]): any {

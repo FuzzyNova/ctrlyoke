@@ -49,6 +49,7 @@ import { buildDefinitionSnapshot } from "../WorkflowStepSanitizer";
 import {
   describeViewAddress,
   requireLineageViewAddress,
+  sameViewAddress,
 } from "../../utils/WorkflowViewAddress";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
@@ -1429,9 +1430,22 @@ export class RunLifecycleService {
       await Promise.all(
         targets.map(async ([targetClientId, currentAddress]) => {
           if (!currentAddress) return;
+          // An inline projection is never reloaded as a run view: its stack
+          // re-resolves against its base on its own (design §3). It moves only
+          // when its base itself is replaced, which leaves the projection.
+          const lineageAddress =
+            currentAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+              ? currentAddress.base
+              : currentAddress;
           const targetAddress = resolveAddress
-            ? resolveAddress(currentAddress, latestRunRef)
-            : currentAddress;
+            ? resolveAddress(lineageAddress, latestRunRef)
+            : lineageAddress;
+          if (
+            currentAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+            sameViewAddress(targetAddress, lineageAddress)
+          ) {
+            return;
+          }
           const targetSend =
             targetClientId === clientId
               ? send

@@ -2483,13 +2483,15 @@ export class DashboardMessageRouter {
             await orchestrator.openInlineProjection(
               ctx.clientId,
               from,
-              message.segment!
+              message.segment!,
+              (reply) => ctx.emit(reply)
             );
           } else {
             await orchestrator.openPendingInlineProjection(
               ctx.clientId,
               from,
-              message.pending!
+              message.pending!,
+              (reply) => ctx.emit(reply)
             );
           }
           await this.mutationCoordinator.publishViewIdentity(ctx);
@@ -2519,7 +2521,8 @@ export class DashboardMessageRouter {
           }
           await orchestrator.closeInlineProjection(
             ctx.clientId,
-            message.toDepth
+            message.toDepth,
+            (reply) => ctx.emit(reply)
           );
           await this.mutationCoordinator.publishViewIdentity(ctx);
         } catch (error) {

@@ -8,6 +8,8 @@ import type {
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "../../types/DashboardConstants";
 import { sameViewAddress } from "../../utils/WorkflowViewAddress";
 import type { PromptQueue } from "../PromptQueue";
+import type { InlineProjectionReadOnlyState } from "../../types/WebviewMessageTypes";
+import type { LevelTopology } from "./InlineProjectionResolution";
 
 /**
  * The in-memory editing state behind one projection frame (design §2). The
@@ -21,6 +23,11 @@ export interface InlineProjectionSession {
   authoredBase: AuthoredInlineWorkflowDefinition;
   /** The base definition's revision when this session was last loaded or committed. */
   baseRevision: number;
+  /**
+   * The queue topology this level had when last loaded or committed: what a
+   * deeper frame's positional segment is checked against on re-resolution.
+   */
+  topology?: LevelTopology;
 }
 
 /**
@@ -47,6 +54,15 @@ export interface InlineProjectionFrame {
    */
   unaddressedViewerId?: string | null;
   session: InlineProjectionSession;
+  /** Breadcrumb text: the wrapper's name, else its position (design §1). */
+  label?: string;
+  /** Set on every frame once the level-1 wrapper has started (design §3). */
+  readOnly?: InlineProjectionReadOnlyState;
+  /**
+   * On the outermost frame only: the last view published to the client, so a
+   * re-resolution that changed nothing it shows publishes nothing.
+   */
+  publishedView?: string;
 }
 
 type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
@@ -100,6 +116,16 @@ export class InlineProjectionRegistry {
   top(clientId: string): InlineProjectionFrame | undefined {
     const stack = this.liveStack(clientId);
     return stack?.[stack.length - 1];
+  }
+
+  /** Every client whose live stack hangs from a committed base, with its frames. */
+  liveStacks(): Array<[string, readonly InlineProjectionFrame[]]> {
+    const live: Array<[string, readonly InlineProjectionFrame[]]> = [];
+    for (const clientId of [...this.stacks.keys()]) {
+      const stack = this.liveStack(clientId);
+      if (stack) live.push([clientId, stack]);
+    }
+    return live;
   }
 
   hasFrames(clientId: string): boolean {

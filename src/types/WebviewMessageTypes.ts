@@ -72,6 +72,7 @@ import {
   type SandboxRequest,
   type HeadlessSteerDelivery,
   type InlineProjectionCommitFailureReason,
+  type InlineProjectionReadOnlyReason,
 } from "./DashboardConstants";
 import type { ScriptRuntimeOutput, SubWorkflowOutput } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
@@ -99,6 +100,8 @@ import type {
   InlinePendingWrapper,
   WorkflowKey,
   RunRef,
+  PromptFile,
+  WorkflowLineageViewAddress,
   WorkingFile,
   WorkflowRunNavigationSummary,
   WorkflowRunAddress,
@@ -2556,6 +2559,70 @@ export interface InlineProjectionFramesCommittedMessage {
     address: Extract<WorkflowViewAddress, { kind: "inline" }>;
   }>;
   definitionRevision: number;
+}
+
+/** One level of a client's inline-projection stack, as its breadcrumb shows it. */
+export interface InlineProjectionViewFrame {
+  /** 1-based position in the client's stack. */
+  depth: number;
+  /**
+   * The frame's INLINE address. Null for an uncommitted frame (its wrapper is
+   * not written yet) and for any frame under an unaddressed new workflow.
+   */
+  address: Extract<WorkflowViewAddress, { kind: "inline" }> | null;
+  /** Whether the frame's wrapper exists in the parent. */
+  committed: boolean;
+  /** Set on a frame opened from a step-editor draft that has not been written yet. */
+  pending?: true;
+  /** Breadcrumb text: the wrapper's name, else its position ("Step 3", "Final Step"). */
+  label: string;
+  /** "Inline workflow: 2 steps", for a tooltip or summary card. */
+  summary: string;
+}
+
+/** Why the stack cannot be edited, and the exact run to open instead when one exists. */
+export interface InlineProjectionReadOnlyState {
+  reason: InlineProjectionReadOnlyReason;
+  /** Banner text for `reason`. */
+  message: string;
+  /**
+   * The run that executes the innermost frame's definition, followed from the
+   * level-1 wrapper's child run down the path. Absent when the wrapper never
+   * launched one.
+   */
+  childRun?: { workflowKey: WorkflowKey; runRef: RunRef };
+}
+
+/**
+ * Reserved for the inherited-values panel (design §3): each inheritable key's
+ * value and the ancestor that supplies it. Not populated yet.
+ */
+export type InlineProjectionInheritedLayer = Readonly<Record<string, unknown>>;
+
+/**
+ * Extension → Webview: this client's inline-projection stack (design §1). Sent
+ * on open, close, every successful commit and every re-resolution, and only to
+ * the client whose current address is the stack's innermost frame. An empty
+ * `frames` means the client has left the projection.
+ */
+export interface InlineProjectionViewMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_VIEW;
+  requestId?: string;
+  /** Outermost first. */
+  frames: InlineProjectionViewFrame[];
+  /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
+  base: WorkflowLineageViewAddress | null;
+  /** The client's address after this view: the innermost frame's, or the base with no frames. */
+  address: WorkflowViewAddress | null;
+  /** The innermost frame's projected definition (only keys the author wrote). Absent with no frames. */
+  definition?: PromptFile;
+  /** The base's revisions: a projection has none of its own. */
+  definitionRevision?: number;
+  descriptorRevision?: number;
+  readOnly?: InlineProjectionReadOnlyState;
+  /** Set when re-resolution closed frames; says why. */
+  notice?: string;
+  inheritedLayer?: InlineProjectionInheritedLayer;
 }
 
 export interface LoadRunViewMessage {

@@ -5,13 +5,17 @@ import type {
   InlinePathSegment,
   InlinePendingWrapper,
   PromptFile,
+  RunRef,
   SubWorkflowStep,
+  WorkflowKey,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_PROJECTION_NOTICES,
   MESSAGE_TYPES,
+  NODE_ERROR_CODES,
   PROMPT_PROPERTIES,
   STEP_KEY_FORMAT,
   STEP_TYPES,
@@ -21,9 +25,12 @@ import {
 import type {
   InlineProjectionCommitFailedMessage,
   InlineProjectionFramesCommittedMessage,
+  InlineProjectionReadOnlyState,
+  InlineProjectionViewFrame,
+  InlineProjectionViewMessage,
   WorkflowDefinitionMutation,
 } from "../../types/WebviewMessageTypes";
-import { getErrorMessage } from "../../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
 import {
   describeViewAddress,
@@ -32,8 +39,19 @@ import {
 import {
   projectInlineDefinition,
   resolveInlinePath,
+  resolveInlineWrapper,
   toAuthoredInlineDefinition,
 } from "../InlineProjection";
+import {
+  launchedChildRun,
+  levelTopology,
+  pendingWrapperLabel,
+  segmentKeptPlace,
+  stepAtSegment,
+  summarizeAuthoredInline,
+  wrapperLabel,
+  wrapperReadOnlyState,
+} from "./InlineProjectionResolution";
 import { PromptQueue } from "../PromptQueue";
 import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
@@ -108,6 +126,49 @@ export interface InlineProjectionServicePort {
   ): Promise<InlineNewWrapperResult>;
   /** Deliver a message to one client's own sink. */
   sendToClient(clientId: string, message: unknown): void;
+  /** The base's current definition and descriptor revisions, for a published view. */
+  readBaseRevisions(
+    base: WorkflowLineageViewAddress
+  ): Promise<{ definitionRevision: number; descriptorRevision: number }>;
+  /** A lineage descriptor's `childLineages` index (step key → child lineage). */
+  readChildLineages(
+    workflowKey: WorkflowKey
+  ): Promise<Readonly<Record<string, WorkflowKey>> | undefined>;
+  /** A run's working file, to follow a child-run link one level deeper. */
+  readRunDefinition(
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<PromptFile>;
+}
+
+/** Which bases a re-resolution covers: a lineage, optionally narrowed to its draft or one run. */
+export interface InlineBaseMatch {
+  workflowKey: WorkflowKey;
+  /** Undefined matches every base of the lineage; null only its draft. */
+  runRef?: RunRef | null;
+}
+
+function baseMatches(
+  base: WorkflowLineageViewAddress,
+  match: InlineBaseMatch
+): boolean {
+  if (base.workflowKey !== match.workflowKey) return false;
+  if (match.runRef === undefined) return true;
+  return match.runRef === null
+    ? base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+    : base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+        base.runRef === match.runRef;
+}
+
+/** Options for publishing a client's view. */
+interface PublishOptions {
+  notice?: string;
+  /** The reply channel of the request that caused this publish (`ctx.emit`). */
+  reply?: (message: unknown) => void;
+  /** Publish even when nothing the view shows changed. */
+  force?: boolean;
+  /** The base a now-empty stack hung from. */
+  closedBase?: WorkflowLineageViewAddress | null;
 }
 
 const STALE_TARGET_MESSAGE =
@@ -140,6 +201,50 @@ function createSessionQueue(projection: PromptFile): PromptQueue {
   const queue = new PromptQueue();
   queue.loadPrompts(structuredClone(projection));
   return queue;
+}
+
+/**
+ * A session after its definition was written: re-projected from what was
+ * committed, so its step keys are the canonical positional ones a deeper
+ * frame's segment is resolved by, and its topology is current.
+ */
+function adoptCommitted(
+  session: InlineProjectionSession,
+  authored: AuthoredInlineWorkflowDefinition,
+  definitionRevision: number
+): void {
+  const projection = projectInlineDefinition(authored);
+  session.queue = createSessionQueue(projection);
+  session.authoredBase = structuredClone(authored);
+  session.baseRevision = definitionRevision;
+  session.topology = levelTopology(projection);
+}
+
+/** A session freshly projected from the authored definition the parent holds. */
+function freshSession(
+  authored: AuthoredInlineWorkflowDefinition,
+  definitionRevision: number
+): InlineProjectionSession {
+  const authoredBase = structuredClone(authored);
+  const projection = projectInlineDefinition(authoredBase);
+  return {
+    queue: createSessionQueue(projection),
+    authoredBase,
+    baseRevision: definitionRevision,
+    topology: levelTopology(projection),
+  };
+}
+
+/** The view of a client that has left its projection: back on `base`. */
+function emptyView(
+  base: WorkflowLineageViewAddress | null
+): InlineProjectionViewMessage {
+  return {
+    type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+    frames: [],
+    base,
+    address: base,
+  };
 }
 
 /** The queue's definition as one flat projection, ready to serialize. */
@@ -222,6 +327,8 @@ function isValidPending(pending: unknown): pending is InlinePendingWrapper {
 export class InlineProjectionService {
   /** Commits chained per base address; handlers may be fire-and-forget. */
   private readonly commitChains = new Map<string, Promise<void>>();
+  /** `<base>|<clientId>` of re-resolutions queued but not started. */
+  private readonly queuedReresolutions = new Set<string>();
   private pendingSequence = 0;
 
   constructor(
@@ -274,7 +381,8 @@ export class InlineProjectionService {
   async open(
     clientId: string,
     from: WorkflowViewAddress,
-    segment: InlinePathSegment
+    segment: InlinePathSegment,
+    reply?: (message: unknown) => void
   ): Promise<InlineViewAddress> {
     this.assertCurrentAddress(clientId, from);
     if (this.registry.top(clientId)?.committed === false) {
@@ -288,8 +396,8 @@ export class InlineProjectionService {
       from.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
         ? [...from.inlinePath, segment]
         : [segment];
-    const session = await this.loadSession(base, inlinePath);
-    if (!session) {
+    const loaded = await this.loadSession(base, inlinePath);
+    if (!loaded) {
       throw new Error(
         `Step ${segment} is not an inline workflow step in ${describeViewAddress(from)}`
       );
@@ -298,12 +406,16 @@ export class InlineProjectionService {
       base,
       inlinePath,
       committed: true,
-      session,
+      session: loaded.session,
+      label: loaded.label,
     };
     this.registry.push(clientId, frame);
     Log.debug(
       `[InlineProjectionService] client=${clientId.slice(0, 12)} opened ${describeViewAddress(inlineFrameAddress(frame))}`
     );
+    // Frozen by its level-1 wrapper; a deeper frame links one run deeper.
+    await this.applyReadOnly(clientId, base, loaded.baseDefinition);
+    await this.publishView(clientId, { reply, force: true });
     return inlineFrameAddress(frame)!;
   }
 
@@ -317,7 +429,8 @@ export class InlineProjectionService {
   async openPending(
     clientId: string,
     from: WorkflowViewAddress | null,
-    pending: InlinePendingWrapper
+    pending: InlinePendingWrapper,
+    reply?: (message: unknown) => void
   ): Promise<InlineViewAddress | null> {
     this.assertCurrentAddress(clientId, from);
     if (!isValidPending(pending)) {
@@ -331,12 +444,20 @@ export class InlineProjectionService {
         `This client has no open inline workflow at ${describeViewAddress(from)}`
       );
     }
+    // Its first edit could only fail: the stack it would be written into is frozen.
+    if (parent?.readOnly) {
+      throw new InlineProjectionCommitError(
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED,
+        parent.readOnly.message
+      );
+    }
     const placeholder = `${STEP_KEY_FORMAT.PENDING_PREFIX}${++this.pendingSequence}`;
     const frame: InlineProjectionFrame = {
       base: parent ? parent.base : (from as WorkflowLineageViewAddress | null),
       inlinePath: parent ? [...parent.inlinePath, placeholder] : [placeholder],
       committed: false,
       pending: structuredClone(pending),
+      label: pendingWrapperLabel(pending),
       session: {
         queue: createSessionQueue({ steps: [] }),
         authoredBase: { steps: [] } as AuthoredInlineWorkflowDefinition,
@@ -347,6 +468,7 @@ export class InlineProjectionService {
     Log.debug(
       `[InlineProjectionService] client=${clientId.slice(0, 12)} opened an uncommitted inline workflow (depth ${this.registry.frames(clientId).length})`
     );
+    await this.publishView(clientId, { reply, force: true });
     return inlineFrameAddress(frame);
   }
 
@@ -357,12 +479,23 @@ export class InlineProjectionService {
    */
   async close(
     clientId: string,
-    toDepth: number
+    toDepth: number,
+    reply?: (message: unknown) => void
   ): Promise<WorkflowViewAddress | null> {
+    const base = this.registry.frames(clientId)[0]?.base ?? null;
     const address = this.registry.popTo(clientId, toDepth);
-    const top = this.registry.top(clientId);
-    if (top) {
-      await this.reloadFrame(top);
+    if (this.registry.top(clientId) && base) {
+      // Re-resolved rather than merely reloaded: the frame now on top may have
+      // moved or been removed while deeper frames were open.
+      await this.chainCommit(base, clientId, () =>
+        this.reresolveClient(clientId, { reply, force: true })
+      );
+    } else {
+      await this.publishView(clientId, {
+        reply,
+        force: true,
+        closedBase: base,
+      });
     }
     return address;
   }
@@ -394,6 +527,14 @@ export class InlineProjectionService {
       // The frame can be closed while an earlier commit holds the chain.
       if (this.registry.top(clientId) !== frame) {
         throw new Error(STALE_TARGET_MESSAGE);
+      }
+      if (frame.readOnly) {
+        const refusal = new InlineProjectionCommitError(
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED,
+          frame.readOnly.message
+        );
+        this.sendCommitFailed(clientId, frame, refusal);
+        throw refusal;
       }
       const session = frame.session;
       const staged = currentProjection(session.queue);
@@ -428,34 +569,42 @@ export class InlineProjectionService {
             // client was last sent: another session's commit moves that on.
             expectedDefinitionRevision: session.baseRevision,
           });
-          session.authoredBase = structuredClone(authored);
-          session.baseRevision = definitionRevision;
+          adoptCommitted(session, authored, definitionRevision);
         } else {
           await this.commitUncommittedChain(clientId, authored, expected);
         }
-        return result;
       } catch (error) {
         session.queue = createSessionQueue(staged);
         const failure = classifyCommitFailure(error);
-        // Every committed frame of the stack is re-projected: the refused edit
-        // may have been based on a stale ancestor session (an uncommitted
-        // frame's first edit writes through its committed parent).
-        for (const open of this.registry.frames(clientId)) {
-          await this.reloadFrame(open);
-        }
         Log.warn(
           `[InlineProjectionService] commit to ${describeViewAddress(frame.base)} refused (${failure.reason}): ${failure.message}`
         );
-        const message: InlineProjectionCommitFailedMessage = {
-          type: MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED,
-          reason: failure.reason,
-          error: failure.message,
-          address: inlineFrameAddress(frame),
-        };
-        this.port.sendToClient(clientId, message);
+        this.sendCommitFailed(clientId, frame, failure);
+        // Every committed frame of the stack is re-resolved: the refused edit
+        // may have been based on a stale ancestor session (an uncommitted
+        // frame's first edit writes through its committed parent), the wrapper
+        // may have started (read-only) or gone (its frames close).
+        await this.reresolveClient(clientId, { force: true });
         throw failure;
       }
+      await this.publishView(clientId, { force: true });
+      if (frame.base) this.refreshLinkedViewers(frame.base, clientId);
+      return result;
     });
+  }
+
+  private sendCommitFailed(
+    clientId: string,
+    frame: InlineProjectionFrame,
+    failure: InlineProjectionCommitError
+  ): void {
+    const message: InlineProjectionCommitFailedMessage = {
+      type: MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED,
+      reason: failure.reason,
+      error: failure.message,
+      address: inlineFrameAddress(frame),
+    };
+    this.port.sendToClient(clientId, message);
   }
 
   /**
@@ -528,13 +677,7 @@ export class InlineProjectionService {
       frame.inlinePath = path;
       frame.committed = true;
       delete frame.pending;
-      frame.session.authoredBase = structuredClone(definitions[level]);
-      frame.session.baseRevision = definitionRevision;
-      if (level < chain.length - 1) {
-        frame.session.queue = createSessionQueue(
-          projectInlineDefinition(definitions[level])
-        );
-      }
+      adoptCommitted(frame.session, definitions[level], definitionRevision);
     });
     stack.forEach((frame) => {
       frame.base = base;
@@ -606,8 +749,7 @@ export class InlineProjectionService {
         // As in `applyEdit`: based on what the parent's session holds.
         expectedDefinitionRevision: parent.session.baseRevision,
       });
-      parent.session.authoredBase = structuredClone(authored);
-      parent.session.baseRevision = definitionRevision;
+      adoptCommitted(parent.session, authored, definitionRevision);
       return { base, segment, definitionRevision };
     } catch (error) {
       parent.session.queue = createSessionQueue(staged);
@@ -643,36 +785,365 @@ export class InlineProjectionService {
     return frame;
   }
 
-  /** Re-project a frame from its parent's current content; keeps it when the path no longer resolves. */
-  private async reloadFrame(frame: InlineProjectionFrame): Promise<void> {
-    // An uncommitted frame has no parent copy to reload.
-    if (!frame.committed || !frame.base) return;
-    try {
-      const session = await this.loadSession(frame.base, frame.inlinePath);
-      if (session) {
-        frame.session = session;
-      }
-    } catch (error) {
-      Log.warn(
-        `[InlineProjectionService] could not reload ${describeViewAddress(inlineFrameAddress(frame))}: ${getErrorMessage(error)}`
-      );
-    }
-  }
-
   private async loadSession(
     base: WorkflowLineageViewAddress,
     inlinePath: InlinePath
-  ): Promise<InlineProjectionSession | undefined> {
+  ): Promise<
+    | {
+        session: InlineProjectionSession;
+        label: string;
+        baseDefinition: PromptFile;
+      }
+    | undefined
+  > {
     const { definition, definitionRevision } =
       await this.port.readBaseDefinition(base);
-    const wrapper = resolveInlinePath(definition, inlinePath);
+    const parentPath = inlinePath.slice(0, -1);
+    const parentWrapper =
+      parentPath.length > 0
+        ? resolveInlinePath(definition, parentPath)
+        : undefined;
+    if (parentPath.length > 0 && !parentWrapper) return undefined;
+    const parent = parentWrapper
+      ? projectInlineDefinition(
+          parentWrapper.workflow as AuthoredInlineWorkflowDefinition
+        )
+      : definition;
+    const segment = inlinePath[inlinePath.length - 1];
+    const wrapper = resolveInlineWrapper(parent, segment);
     if (!wrapper || typeof wrapper.workflow === "string") return undefined;
-    const authoredBase = structuredClone(wrapper.workflow);
     return {
-      queue: createSessionQueue(projectInlineDefinition(authoredBase)),
-      authoredBase,
-      baseRevision: definitionRevision,
+      session: freshSession(wrapper.workflow, definitionRevision),
+      label: wrapperLabel(parent, segment),
+      baseDefinition: definition,
     };
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Publishing (design §1, INLINE_PROJECTION_VIEW)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Send the client its stack as it stands. Address-scoped: a client whose
+   * view has moved off the stack's innermost frame gets nothing (its stack is
+   * already gone). Unless forced or carrying a notice, a view identical to the
+   * last one published is not sent again.
+   */
+  async publishView(
+    clientId: string,
+    options: PublishOptions = {}
+  ): Promise<void> {
+    const view = await this.buildView(clientId, options.closedBase ?? null);
+    const stack = this.registry.frames(clientId);
+    const key = JSON.stringify(view);
+    if (stack[0]) {
+      if (!options.force && !options.notice && stack[0].publishedView === key) {
+        return;
+      }
+      stack[0].publishedView = key;
+    }
+    const message: InlineProjectionViewMessage = options.notice
+      ? { ...view, notice: options.notice }
+      : view;
+    if (options.reply) options.reply(message);
+    else this.port.sendToClient(clientId, message);
+  }
+
+  /** The client's view; with no frames, the now-empty view of `closedBase`. */
+  async buildView(
+    clientId: string,
+    closedBase: WorkflowLineageViewAddress | null = null
+  ): Promise<InlineProjectionViewMessage> {
+    const stack = this.registry.frames(clientId);
+    const top = stack[stack.length - 1];
+    if (!top) return emptyView(closedBase);
+    const base = stack[0].base;
+    const view: InlineProjectionViewMessage = {
+      type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+      frames: stack.map((frame, index): InlineProjectionViewFrame => ({
+        depth: index + 1,
+        address: frame.committed ? inlineFrameAddress(frame) : null,
+        committed: frame.committed,
+        ...(frame.committed ? {} : { pending: true as const }),
+        label: frame.label ?? frame.inlinePath[frame.inlinePath.length - 1],
+        summary: summarizeAuthoredInline(frame.session.authoredBase),
+      })),
+      base,
+      address: inlineFrameAddress(top),
+      definition: currentProjection(top.session.queue),
+    };
+    if (top.readOnly) view.readOnly = structuredClone(top.readOnly);
+    if (base) {
+      try {
+        const revisions = await this.port.readBaseRevisions(base);
+        view.definitionRevision = revisions.definitionRevision;
+        view.descriptorRevision = revisions.descriptorRevision;
+      } catch (error) {
+        Log.debug(
+          `[InlineProjectionService] no revisions for ${describeViewAddress(base)}: ${getErrorMessage(error)}`
+        );
+      }
+    }
+    return view;
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Re-resolution (design §3)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Re-resolve every other client's stack that hangs from `base` (or, with a
+   * lineage match, from any base of it): after a commit here, or a parent-level
+   * draft or run edit made outside any projection. Fire-and-forget: each
+   * re-resolution is queued behind the commits on its base, and a client with
+   * one already queued is not queued twice.
+   */
+  refreshLinkedViewers(
+    base: WorkflowLineageViewAddress | InlineBaseMatch,
+    exceptClientId?: string
+  ): void {
+    const match: InlineBaseMatch =
+      "kind" in base
+        ? {
+            workflowKey: base.workflowKey,
+            runRef:
+              base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN ? base.runRef : null,
+          }
+        : base;
+    for (const [clientId, stack] of this.registry.liveStacks()) {
+      const stackBase = stack[0]?.base;
+      if (clientId === exceptClientId || !stackBase) continue;
+      if (!baseMatches(stackBase, match)) continue;
+      const key = `${lineageKey(stackBase, clientId)}|${clientId}`;
+      if (this.queuedReresolutions.has(key)) continue;
+      this.queuedReresolutions.add(key);
+      void this.chainCommit(stackBase, clientId, async () => {
+        this.queuedReresolutions.delete(key);
+        await this.reresolveClient(clientId);
+      }).catch((error: unknown) => {
+        this.queuedReresolutions.delete(key);
+        Log.warn(
+          `[InlineProjectionService] re-resolving client=${clientId.slice(0, 12)} failed: ${getErrorMessage(error)}`
+        );
+      });
+    }
+  }
+
+  /** Resolves once every queued commit and re-resolution has settled (tests, shutdown). */
+  async whenIdle(): Promise<void> {
+    while (this.commitChains.size > 0) {
+      await Promise.all([...this.commitChains.values()]);
+    }
+  }
+
+  /**
+   * The base a stack hangs from was deleted or moved to Recently deleted:
+   * every stack on it empties at once, the client returns to the base address
+   * (so its existing deleted-workflow handling applies), and it is told why.
+   */
+  closeForRemovedBase(match: InlineBaseMatch): void {
+    for (const [clientId, stack] of this.registry.liveStacks()) {
+      const base = stack[0]?.base;
+      if (!base || !baseMatches(base, match)) continue;
+      this.closeAll(clientId, base, INLINE_PROJECTION_NOTICES.BASE_REMOVED);
+    }
+  }
+
+  /**
+   * Empty the stack and tell the client why, synchronously: a caller that
+   * goes on to move the client off the deleted base (unloading the lineage)
+   * must find it already outside the projection.
+   */
+  private closeAll(
+    clientId: string,
+    base: WorkflowLineageViewAddress,
+    notice: string
+  ): void {
+    this.registry.popTo(clientId, 0);
+    Log.info(
+      `[InlineProjectionService] closed client=${clientId.slice(0, 12)}'s inline workflows under ${describeViewAddress(base)}: ${notice}`
+    );
+    this.port.sendToClient(clientId, { ...emptyView(base), notice });
+  }
+
+  /**
+   * Re-resolve a client's stack from its base (design §3): re-project each
+   * committed frame whose definition changed, close frames down to the deepest
+   * one that still resolves (a removed wrapper, a positional segment moved by
+   * someone else's reorder, a deleted base), switch the whole stack read-only
+   * once the level-1 wrapper has started, and publish what changed. Runs on
+   * the base's commit chain.
+   */
+  private async reresolveClient(
+    clientId: string,
+    options: { reply?: (message: unknown) => void; force?: boolean } = {}
+  ): Promise<void> {
+    const stack = [...this.registry.frames(clientId)];
+    const base = stack[0]?.base;
+    if (!base) {
+      if (options.force) await this.publishView(clientId, options);
+      return;
+    }
+    let read: { definition: PromptFile; definitionRevision: number };
+    try {
+      read = await this.port.readBaseDefinition(base);
+    } catch (error) {
+      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
+        this.closeAll(clientId, base, INLINE_PROJECTION_NOTICES.BASE_REMOVED);
+        return;
+      }
+      Log.warn(
+        `[InlineProjectionService] could not re-resolve ${describeViewAddress(base)}: ${getErrorMessage(error)}`
+      );
+      if (options.force) await this.publishView(clientId, options);
+      return;
+    }
+    const { definition, definitionRevision } = read;
+    // Captured first: the loop re-projects sessions as it goes, and each
+    // deeper segment must be checked against what its level held before.
+    const seenTopologies = stack.map((frame) => frame.session.topology);
+    let parent: PromptFile = definition;
+    let notice: string | undefined;
+    let valid = 0;
+    for (const [index, frame] of stack.entries()) {
+      if (!frame.committed) break;
+      const segment = frame.inlinePath[frame.inlinePath.length - 1];
+      if (
+        index > 0 &&
+        !segmentKeptPlace(
+          seenTopologies[index - 1],
+          levelTopology(parent),
+          segment
+        )
+      ) {
+        notice = INLINE_PROJECTION_NOTICES.WRAPPER_MOVED;
+        break;
+      }
+      const wrapper = resolveInlineWrapper(parent, segment);
+      if (!wrapper) {
+        notice = INLINE_PROJECTION_NOTICES.WRAPPER_REMOVED;
+        break;
+      }
+      const authored = wrapper.workflow as AuthoredInlineWorkflowDefinition;
+      frame.label = wrapperLabel(parent, segment);
+      if (isDeepStrictEqual(authored, frame.session.authoredBase)) {
+        // Unchanged here, but the base moved on: later commits must be based
+        // on the revision this content was confirmed at.
+        frame.session.baseRevision = definitionRevision;
+        frame.session.topology ??= levelTopology(
+          projectInlineDefinition(authored)
+        );
+      } else {
+        frame.session = freshSession(authored, definitionRevision);
+      }
+      parent = projectInlineDefinition(authored);
+      valid = index + 1;
+    }
+    if (notice !== undefined) {
+      this.registry.popTo(clientId, valid);
+      Log.info(
+        `[InlineProjectionService] closed client=${clientId.slice(0, 12)}'s inline workflows below depth ${valid} under ${describeViewAddress(base)}: ${notice}`
+      );
+    }
+    if (valid > 0) await this.applyReadOnly(clientId, base, definition);
+    await this.publishView(clientId, {
+      ...options,
+      ...(notice !== undefined ? { notice } : {}),
+      closedBase: base,
+    });
+  }
+
+  /**
+   * Freeze or thaw every frame of the stack by its level-1 wrapper (design
+   * §3): once that step has started, nothing below it may change. The banner
+   * links to the exact run executing the innermost frame's definition, when
+   * one was launched.
+   */
+  private async applyReadOnly(
+    clientId: string,
+    base: WorkflowLineageViewAddress,
+    baseDefinition: PromptFile
+  ): Promise<void> {
+    const stack = this.registry.frames(clientId);
+    const level1 = stack[0];
+    if (!level1?.committed) return;
+    const wrapper = stepAtSegment(baseDefinition, level1.inlinePath[0]);
+    let readOnly: InlineProjectionReadOnlyState | undefined;
+    if (wrapper && wrapperReadOnlyState(wrapper, undefined)) {
+      const committed = stack.filter((frame) => frame.committed);
+      const deepest = committed[committed.length - 1];
+      const childRun = await this.resolveChildRunLink(
+        base.workflowKey,
+        baseDefinition,
+        deepest.inlinePath
+      );
+      readOnly = wrapperReadOnlyState(wrapper, childRun);
+    }
+    for (const frame of stack) {
+      if (readOnly) frame.readOnly = readOnly;
+      else delete frame.readOnly;
+    }
+  }
+
+  /**
+   * The run that executes the definition at the end of `path`: the level-1
+   * wrapper's child run, then, level by level, the run each nested wrapper
+   * launched inside it. Stops at the first level that launched no run.
+   */
+  private async resolveChildRunLink(
+    baseWorkflowKey: WorkflowKey,
+    baseDefinition: PromptFile,
+    path: InlinePath
+  ): Promise<{ workflowKey: WorkflowKey; runRef: RunRef } | undefined> {
+    let link = await this.childRunOf(
+      baseWorkflowKey,
+      path[0],
+      stepAtSegment(baseDefinition, path[0])
+    );
+    if (!link) return undefined;
+    for (const segment of path.slice(1)) {
+      let childDefinition: PromptFile;
+      try {
+        childDefinition = await this.port.readRunDefinition(
+          link.workflowKey,
+          link.runRef
+        );
+      } catch {
+        break;
+      }
+      const next = await this.childRunOf(
+        link.workflowKey,
+        segment,
+        stepAtSegment(childDefinition, segment)
+      );
+      if (!next) break;
+      link = next;
+    }
+    return link;
+  }
+
+  /**
+   * The child run a step launched: its `_runtime` records the run, and its
+   * lineage comes from there or from the parent descriptor's `childLineages`.
+   */
+  private async childRunOf(
+    parentWorkflowKey: WorkflowKey,
+    stepKey: string,
+    step: Parameters<typeof launchedChildRun>[0]
+  ): Promise<{ workflowKey: WorkflowKey; runRef: RunRef } | undefined> {
+    const launched = launchedChildRun(step);
+    if (!launched) return undefined;
+    let workflowKey = launched.workflowKey;
+    if (!workflowKey) {
+      try {
+        workflowKey = (await this.port.readChildLineages(parentWorkflowKey))?.[
+          stepKey
+        ];
+      } catch {
+        workflowKey = undefined;
+      }
+    }
+    return workflowKey ? { workflowKey, runRef: launched.runRef } : undefined;
   }
 
   private async chainCommit<T>(

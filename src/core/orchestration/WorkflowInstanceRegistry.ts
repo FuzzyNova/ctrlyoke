@@ -14,6 +14,7 @@ import type {
   QueueState,
   PromptFile,
   RunnerHostIdentity,
+  RunRef,
   WorkflowKey,
   WorkflowSummary,
   WorkflowViewAddress,
@@ -139,6 +140,14 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
   readonly syncExecutingRunViews: (instance: WorkflowInstance) => void;
   /** Every instance state change, before a terminal state retires it. */
   readonly observeWorkflowActivity: (summary: WorkflowSummary) => void;
+  /**
+   * A resident instance's queue changed: inline projections open on its draft
+   * (`runRef: null`) or run re-resolve against it (design §3).
+   */
+  readonly refreshInlineProjections?: (match: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef | null;
+  }) => void;
   /** A client navigated to a different instance or run address. */
   readonly acknowledgeWorkflowView: (
     workflowId: string | null,
@@ -685,6 +694,12 @@ export class WorkflowInstanceRegistry
       }
       const summary = instance.getSummary();
       host.observeWorkflowActivity(summary);
+      if (state.workflowKey) {
+        host.refreshInlineProjections?.({
+          workflowKey: state.workflowKey,
+          runRef: state.runRef ?? null,
+        });
+      }
       const inRegistry = this.instances.has(instance.id);
       const lineageIdentity = `${state.workflowKey ?? ""}|${state.runRef ?? ""}`;
       if (lineageIdentity !== lastLineageIdentity) {

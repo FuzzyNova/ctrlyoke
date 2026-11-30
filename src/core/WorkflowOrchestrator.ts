@@ -33,6 +33,7 @@ import { assertStepMutable } from "./StepIdentity";
 import {
   InlineProjectionCommitError,
   InlineProjectionService,
+  type InlineBaseMatch,
   inlineWrapperLost,
   type InlineNewWrapperCommit,
   type InlineNewWrapperResult,
@@ -414,8 +415,45 @@ export class WorkflowOrchestrator
           commitNewWrapper: (commit) => this.commitInlineNewWrapper(commit),
           sendToClient: (clientId, message) =>
             this.viewMessageSinks.get(clientId)?.(message),
+          readBaseRevisions: async (base) => {
+            const [{ definitionRevision }, descriptor] = await Promise.all([
+              this.readLineageDefinition(base),
+              this.lineageRepository.readDescriptor(
+                this.requireWorkspaceRoot(),
+                base.workflowKey
+              ),
+            ]);
+            return {
+              definitionRevision,
+              descriptorRevision: descriptor.revision,
+            };
+          },
+          readChildLineages: async (workflowKey) =>
+            (
+              await this.lineageRepository.readDescriptor(
+                this.requireWorkspaceRoot(),
+                workflowKey
+              )
+            ).childLineages,
+          readRunDefinition: async (workflowKey, runRef) =>
+            (
+              await this.readLineageDefinition({
+                workflowKey,
+                kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+                runRef,
+              })
+            ).definition,
         }
       ));
+  }
+
+  /**
+   * Re-resolve the inline projections open on a base after its definition
+   * changed outside them (design §3): a parent edit, a run's progress, another
+   * client's commit. Cheap when no projection hangs from it.
+   */
+  private refreshInlineProjections(match: InlineBaseMatch): void {
+    this.inlineProjectionServiceInstance?.refreshLinkedViewers(match);
   }
 
   private runViewPublisherInstance?: RunViewPublisher;
@@ -521,6 +559,7 @@ export class WorkflowOrchestrator
       syncExecutingRunViews: (instance) => this.syncExecutingRunViews(instance),
       observeWorkflowActivity: (summary) =>
         this.observeWorkflowActivity(summary),
+      refreshInlineProjections: (match) => this.refreshInlineProjections(match),
       acknowledgeWorkflowView: (workflowId, address) =>
         this.acknowledgeWorkflowView(workflowId, address),
     });
@@ -3527,6 +3566,7 @@ export class WorkflowOrchestrator
       workflowKey,
       runRef
     );
+    this.refreshInlineProjections({ workflowKey, runRef });
   }
 
   async publishViewIdentityToViewers(
@@ -4342,9 +4382,10 @@ export class WorkflowOrchestrator
   async openInlineProjection(
     clientId: string,
     from: WorkflowViewAddress,
-    segment: string
+    segment: string,
+    reply?: (message: unknown) => void
   ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }>> {
-    return this.inlineProjectionService.open(clientId, from, segment);
+    return this.inlineProjectionService.open(clientId, from, segment, reply);
   }
 
   /**
@@ -4354,17 +4395,32 @@ export class WorkflowOrchestrator
   async openPendingInlineProjection(
     clientId: string,
     from: WorkflowViewAddress | null,
-    pending: InlinePendingWrapper
+    pending: InlinePendingWrapper,
+    reply?: (message: unknown) => void
   ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }> | null> {
-    return this.inlineProjectionService.openPending(clientId, from, pending);
+    return this.inlineProjectionService.openPending(
+      clientId,
+      from,
+      pending,
+      reply
+    );
   }
 
-  /** Pop this client's projection frames to `toDepth` (0 returns to the base). */
+  /**
+   * Pop this client's projection frames to `toDepth` (0 returns to the base).
+   * The client's new `INLINE_PROJECTION_VIEW` goes to `reply` when given.
+   */
   async closeInlineProjection(
     clientId: string,
-    toDepth: number
+    toDepth: number,
+    reply?: (message: unknown) => void
   ): Promise<WorkflowViewAddress | null> {
-    return this.inlineProjectionService.close(clientId, toDepth);
+    return this.inlineProjectionService.close(clientId, toDepth, reply);
+  }
+
+  /** Settle every queued inline commit and re-resolution (tests). */
+  async whenInlineProjectionsIdle(): Promise<void> {
+    await this.inlineProjectionServiceInstance?.whenIdle();
   }
 
   hasInlineProjectionFrames(clientId: string): boolean {
@@ -5972,10 +6028,12 @@ export class WorkflowOrchestrator
       runRef,
       definitionRollback
     );
+    this.refreshInlineProjections({ workflowKey, runRef });
   }
 
   private async invalidateDraftViews(workflowKey: WorkflowKey): Promise<void> {
     await this.runViewPublisher.invalidateDraftViews(workflowKey);
+    this.refreshInlineProjections({ workflowKey, runRef: null });
   }
 
   async deleteRunAtAddress(
@@ -6794,6 +6852,13 @@ export class WorkflowOrchestrator
     if (this.getWorkflowActivityTracker().forgetRun(workflowKey, runRef)) {
       this.updateStatusBar();
     }
+    // Every history delete reaches here once the trash is committed: an inline
+    // projection hanging from the deleted run (or any base of a deleted
+    // lineage) closes now, before views are moved off the deleted address.
+    this.inlineProjectionServiceInstance?.closeForRemovedBase({
+      workflowKey,
+      ...(runRef ? { runRef } : {}),
+    });
   }
 
   private observeWorkflowActivity(summary: WorkflowSummary): void {

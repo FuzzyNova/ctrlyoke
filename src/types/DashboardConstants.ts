@@ -899,6 +899,7 @@ export const MESSAGE_TYPES = {
   CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
   INLINE_PROJECTION_ACTION_REFUSED: "inlineProjectionActionRefused", // Extension -> Webview: action blocked while a projection is open
   INLINE_PROJECTION_FRAMES_COMMITTED: "inlineProjectionFramesCommitted", // Extension -> Webview: { frames, definitionRevision } a first edit wrote the wrappers of every uncommitted frame; each carries its real address
+  INLINE_PROJECTION_VIEW: "inlineProjectionView", // Extension -> Webview: { frames, address, definition, revisions, readOnly?, notice? } this client's inline-projection stack after an open, close, commit or re-resolution
   INLINE_PROJECTION_COMMIT_FAILED: "inlineProjectionCommitFailed", // Extension -> Webview: { requestId?, reason, error } an inline-projection edit was not committed to its parent
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
@@ -3292,6 +3293,40 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
 } as const;
 export type InlineProjectionCommitFailureReason =
   (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
+
+/** Why a client's inline-projection stack is read-only (`INLINE_PROJECTION_VIEW.readOnly`). */
+export const INLINE_PROJECTION_READ_ONLY_REASONS = {
+  /** The level-1 wrapper step has started in its parent run. */
+  STEP_STARTED: "stepStarted",
+  /** The wrapper failed or was skipped before its child run was launched. */
+  ENDED_BEFORE_CHILD_RUN: "endedBeforeChildRun",
+} as const;
+export type InlineProjectionReadOnlyReason =
+  (typeof INLINE_PROJECTION_READ_ONLY_REASONS)[keyof typeof INLINE_PROJECTION_READ_ONLY_REASONS];
+
+/** The banner text for each {@link INLINE_PROJECTION_READ_ONLY_REASONS} value. */
+export const INLINE_PROJECTION_READ_ONLY_MESSAGES: Record<
+  InlineProjectionReadOnlyReason,
+  string
+> = {
+  [INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED]:
+    "This step has started in its parent run, so its inline workflow can no longer be edited here.",
+  [INLINE_PROJECTION_READ_ONLY_REASONS.ENDED_BEFORE_CHILD_RUN]:
+    "This step ended before its child run started, so its inline workflow can no longer be edited here.",
+};
+
+/** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
+export const INLINE_PROJECTION_NOTICES = {
+  /** The base draft or run was deleted or moved to Recently deleted. */
+  BASE_REMOVED:
+    "The workflow this inline workflow belongs to was deleted, so it was closed.",
+  /** A path segment no longer names an inline workflow step. */
+  WRAPPER_REMOVED:
+    "An inline workflow you had open is no longer a step of its parent, so it was closed.",
+  /** Another client inserted, removed or reordered steps ahead of an open inline workflow. */
+  WRAPPER_MOVED:
+    "The steps around an inline workflow you had open were rearranged, so it was closed.",
+} as const;
 
 /**
  * Messages permitted while a client has inline frames. The router also uses

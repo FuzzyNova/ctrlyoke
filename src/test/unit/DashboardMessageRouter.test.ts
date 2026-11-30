@@ -2497,11 +2497,22 @@ suite(
         {} as any,
         () =>
           ({
+            // The view is answered through the request's own reply channel.
             openInlineProjection: async (...args: unknown[]) => {
+              const reply = args.pop() as (message: unknown) => void;
               calls.push(["open", ...args]);
+              reply({
+                type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+                opened: true,
+              });
             },
             closeInlineProjection: async (...args: unknown[]) => {
+              const reply = args.pop() as (message: unknown) => void;
               calls.push(["close", ...args]);
+              reply({
+                type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+                closed: true,
+              });
               return null;
             },
             publishViewIdentityToViewers: async () => undefined,
@@ -2537,6 +2548,15 @@ suite(
         ["open", "browser:2", from, "p2"],
         ["close", "browser:2", 0],
       ]);
+      assert.deepStrictEqual(
+        replies.filter(
+          (reply) => reply.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+        ),
+        [
+          { type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW, opened: true },
+          { type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW, closed: true },
+        ]
+      );
 
       await router.route(
         {
