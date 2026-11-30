@@ -1336,31 +1336,78 @@ the next round.
     (`RunLifecycleService.moveEmptiedLineage` callers) throws before `trash.commit()` when a
     tree move fails with a non-live error, so the run already moved into the batch is in the
     trash payload with no entry.
+- **Round 11 — host projection core (reviewed pass 12, 2026-11-30; `npm test` green,
+  9352 + 5093).** Steps 1, 2, 3, 4 and 6 landed; step 5 (design step 3b) landed a subset.
+  - Last-run delete (~1f96f9b39): `moveEmptiedLineageAndCommitOnFailure` commits the batch
+    and notifies before rethrowing a non-live tree-move error.
+  - Address and dispatch (~2974dc67c): `InlinePath`, the INLINE arm,
+    `WorkflowLineageViewAddress`, `inlinePathKey`/`parseInlinePathKey` (`StepIdentity.ts`),
+    `STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR`; shared helpers in `src/utils/WorkflowViewAddress.ts`
+    (`isLineageViewAddress`, `requireLineageViewAddress`, `parseClientLineageViewAddress`,
+    `messageNamesInlineAddress`). Ten mutation methods go through
+    `dispatchDefinitionMutation`; five other paths use `assertNotInlineMutation`. Reviewed
+    behaviour-neutral for DRAFT/RUN.
+  - Pure helpers (~098ddf26b): `src/core/InlineProjection.ts` (`projectInlineDefinition`,
+    `toAuthoredInlineDefinition`, `resolveInlineWrapper`, `resolveInlinePath`,
+    `replaceInlineWrapper`) and `layerInlineRoot` in the materializer. The projection flattens
+    authored values directly instead of going through the execution normalizer, which would
+    break the round trip (accepted).
+  - Sessions and commit (~06fb8a7f5): `InlineProjectionRegistry`/`InlineProjectionService`,
+    `OPEN_`/`CLOSE_INLINE_PROJECTION`, `INLINE_PROJECTION_COMMIT_FAILED`, the INLINE branch
+    of `prepareDefinitionMutation`, per-base commit chaining, `replaceStepById`/
+    `replaceStepByKey`/`replaceStepByKeyAtRun`, `buildMergedStepEdit`/`buildMergedFinalStepEdit`.
+    Forbidden inline keys refuse a commit; `ensureHarnessAndModel` is ignored for projections.
+  - Gate, partial (~7bd92d500): `INLINE_PROJECTION_ALLOWED_MESSAGES` and
+    `INLINE_PROJECTION_ACTION_REFUSED`; the gate runs on `hasFrames`, so it covers an
+    unaddressed chain. The `ViewDefinitionSource` port was not built, and the allow-list
+    omits execution preview, token counts and prompt-editor support.
+  - Lazy creation (~4c0c81443): pending frames with `STEP_KEY_FORMAT.PENDING_PREFIX`
+    segments, one folded parent write, `INLINE_PROJECTION_FRAMES_COMMITTED`.
+    `WorkingFileLoadOptions` lets opening/restoring/auto-loading a draft or run accept
+    `steps: []` with an `empty-inline-workflow` warning; authored load, CLI validate, child
+    launch, continue and seeded re-run still refuse with "No steps found".
+  - Review fix (pass 12, ~82d71a164): dropped the `CHANGELOG.md` line for the gate, which no
+    user can reach yet.
+  - Found in review, queued for round 12:
+    - **Lost update.** `session.baseRevision` is never compared; a commit checks only the
+      client's (ledger-reconciled) expected revision, and `publishViewIdentity` hands other
+      clients on the same wrapper the new revision without re-projecting their sessions. A
+      second client then overwrites the first client's edit with its stale copy (positional
+      segments make depth 2 worse). The two-client test asserts this.
+    - `WorkflowInstance.replaceStepByKey`'s `finalStep` branch builds (and runs
+      `assertStepMutable`) before taking the queue lock.
+    - `classifyCommitFailure` matches `/revision conflict/i` on the message text.
+    - `RunLifecycleService.refreshRunViewsForLineages` reloads INLINE viewers through
+      `loadRunViewForClient`, which clears their frames and then throws; the client keeps an
+      INLINE address with no frames, so the gate stops blocking Run.
+    - `DashboardSettingsSync`'s guards check only for an INLINE address, so a property edit
+      in an unaddressed pending chain seeds the parent's draft with the inline properties.
+    - `messageNamesInlineAddress` ignores `CREATE_WORKFLOW_VARIANT`'s `source`;
+      `clearInlineProjections` has no caller; the path-key join is re-implemented in three
+      places instead of using `inlinePathKey`; `PromptFileParser` decides working-file
+      leniency from the path alone, ignoring `refuseEmptyInlineWorkflows`.
+    - Webview, for round 13: `route.ts:normalizeWorkflowAddress` turns an INLINE address into
+      the base's DRAFT; `viewedRunLabel` says "Draft".
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
-Rounds 11–13 follow §7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`.
+The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`) run
+one round later than numbered there: its round 11 spills into plan round 12.
 
-1. **Round 11 — host projection core (queued).**
-   1. Last-run delete commits what it moved when a tree move fails.
-   2. Design §7 round 11 step 1: `INLINE` address arm, `InlinePath`, path keys,
-      `dispatchDefinitionMutation` with an `inline` arm that refuses (behaviour-neutral).
-   3. Step 2: pure projection helpers (`src/core/InlineProjection.ts`) and `layerInlineRoot`
-      extracted from the materializer.
-   4. Step 3a: `InlineProjectionRegistry`/`InlineProjectionService`, open/close/`dropClient`,
-      `applyEdit` and the authoritative commit through the `inline` arms (DRAFT and RUN
-      bases), `prepareDefinitionMutation` INLINE branch, `DashboardSettingsSync` guard.
-   5. Step 3b: the `ViewDefinitionSource` port for the four disk-reading surfaces and the
-      router's `INLINE_PROJECTION_ALLOWED_MESSAGES` gate.
-   6. Step 4: lazy creation (pending frames, folded first commit) and working-file loads
-      tolerating an empty inline definition.
-2. **Round 12 — re-resolution and dashboard editing.** Design round 11 step 5 (re-resolution,
-   read-only switch, unavailable parents), then design round 12: projection view contract and
-   inherited layer; navigation, breadcrumb and undo stash; step editor Source switch and
-   summary card; properties panel and restricted controls; hosted routing and nested Dry Run.
-   Likely split across two rounds.
-3. **Round 13/14 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
+1. **Round 12 — finish the host core (queued).**
+   1. Commit correctness: session revision check, `finalStep` re-resolved under the lock,
+      typed revision-conflict error.
+   2. Frame lifecycle and guards: lineage refresh keeps or re-projects INLINE viewers,
+      settings-sync guard on open frames, `source` check, path-key DRY, parse-level option.
+   3. Design step 3b remainder: the `ViewDefinitionSource` port and the allow-list additions.
+   4. Design step 5: re-resolution, read-only switch, unavailable parents,
+      `refreshLinkedViewers`, and the host side of `INLINE_PROJECTION_VIEW`.
+2. **Round 13 — dashboard editing.** Design round 12: inherited layer and the webview side of
+   `INLINE_PROJECTION_VIEW` (store, epoch); navigation, breadcrumb and undo stash (and the
+   `route.ts` INLINE fix); step editor Source switch and summary card; properties panel and
+   restricted controls; hosted routing and the INLINE Dry Run branch. Five steps; may spill.
+3. **Round 14/15 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
    launcher and materialization, isolated checkout (I11, `testIsolation`), reference parent
    scope, Test run UI and `global_status` labelling.
 4. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
@@ -1530,3 +1577,23 @@ Rounds 11–13 follow §7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`.
     lineages are restorable.
   - A seeded re-run's `$parent:` reference reports parent output unavailable: the run has no
     `parentScope`, and it runs as a top-level run.
+- **Accepted from round 11 (pass 12).**
+  - The `inline` dispatch arm takes the INLINE address and mutation and reaches the session
+    queue through `InlineProjectionService.applyEdit`, not a bare `PromptQueue` parameter.
+  - A commit reconciles the client's expected revision through the author ledger, because
+    undo/redo commits steps, name and properties from one message. Round 12 adds the session
+    revision check on top; the ledger alone let a stale session overwrite another client.
+  - Any view-address move away from a projection drops the client's frames when they are next
+    read. A reconnect replay therefore drops frames until round 13's `READY` restore.
+  - Continue and seeded re-run of a run holding `steps: []` stay strict (an integration test
+    pins it); only opening, restoring and auto-loading are lenient. A plain Run of such a
+    draft fails at that step's child launch, not before the run starts. Acceptable: the
+    acceptance check only requires that it fail validation.
+  - A failed first write under a new, unaddressed workflow leaves the empty top-level draft
+    that `ensureEphemeralWorkingFile` created. Harmless (it is the draft the user was
+    building); not rolled back.
+  - `INLINE_PROJECTION_FRAMES_COMMITTED` is a new host-to-client message carrying each
+    frame's real address after a lazy first write; the design had no wire shape for it.
+  - On a draft base, the parent's `STEPS_EXTENDED` broadcast still reaches a client inside a
+    projection, because the client stays bound to the parent instance. Round 13's webview
+    work must ignore parent broadcasts while frames are open.
