@@ -169,6 +169,7 @@ export class WorkflowInstanceRegistry
       this.viewAddressRegistry.get(clientId) ?? null,
     setViewAddress: (clientId, address) =>
       this.setViewAddress(clientId, address),
+    getViewedWorkflowId: (clientId) => this.getViewedWorkflowId(clientId),
   });
   private readonly lineageExecutionOwners = new Map<
     WorkflowKey,

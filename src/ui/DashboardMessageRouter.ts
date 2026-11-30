@@ -2449,21 +2449,38 @@ export class DashboardMessageRouter {
               "ctrlyoke is still starting up — try again in a moment"
             );
           }
-          const from = parseClientViewAddress(message.from);
+          // `from` is null for a new workflow that has no address yet; only a
+          // step-editor draft (`pending`) can open from there.
+          const from =
+            message.from === null ? null : parseClientViewAddress(message.from);
+          const hasSegment =
+            typeof message.segment === "string" && message.segment.length > 0;
           if (
-            !from ||
-            typeof message.segment !== "string" ||
-            message.segment.length === 0
+            from === undefined ||
+            hasSegment === (message.pending !== undefined)
           ) {
             throw new Error(
-              "Opening an inline workflow needs the current view address and a step"
+              "Opening an inline workflow needs the current view address and either a step or a new-workflow draft"
             );
           }
-          await orchestrator.openInlineProjection(
-            ctx.clientId,
-            from,
-            message.segment
-          );
+          if (hasSegment) {
+            if (!from) {
+              throw new Error(
+                "Opening an inline workflow step needs the current view address"
+              );
+            }
+            await orchestrator.openInlineProjection(
+              ctx.clientId,
+              from,
+              message.segment!
+            );
+          } else {
+            await orchestrator.openPendingInlineProjection(
+              ctx.clientId,
+              from,
+              message.pending!
+            );
+          }
           await this.mutationCoordinator.publishViewIdentity(ctx);
         } catch (error) {
           await this.mutationCoordinator.reportActionFailure(

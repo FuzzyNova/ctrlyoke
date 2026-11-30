@@ -1,6 +1,7 @@
 import type {
   AuthoredInlineWorkflowDefinition,
   InlinePath,
+  InlinePendingWrapper,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
@@ -22,22 +23,42 @@ export interface InlineProjectionSession {
   baseRevision: number;
 }
 
-/** One level of a client's projection stack, outermost first. */
+/**
+ * One level of a client's projection stack, outermost first.
+ *
+ * Uncommitted frames (opened with `pending`) are always a suffix of the stack:
+ * the first edit commits every one of them, and a frame below the edited one
+ * cannot be open. The service owns the mutable fields and updates them when a
+ * first edit writes the chain.
+ */
 export interface InlineProjectionFrame {
-  readonly base: WorkflowLineageViewAddress;
-  readonly inlinePath: InlinePath;
+  /** The draft/run the chain hangs from; null under a new workflow that has no working file yet. */
+  base: WorkflowLineageViewAddress | null;
+  /** An uncommitted frame's last segment is a placeholder until its wrapper is written. */
+  inlinePath: InlinePath;
+  /** Whether the wrapper exists in the parent. */
+  committed: boolean;
+  /** The step-editor wrapper an uncommitted frame will be written as. */
+  pending?: InlinePendingWrapper;
   /**
-   * Whether the wrapper exists in the parent. Always true until lazy creation
-   * (an uncommitted frame opened from a step-editor draft) lands.
+   * For a stack with no base: the instance the client was viewing when it was
+   * opened. A stack under an unaddressed workflow lives only while the client
+   * still views that same instance with no address.
    */
-  readonly committed: boolean;
+  unaddressedViewerId?: string | null;
   session: InlineProjectionSession;
 }
 
-/** The INLINE view address a frame stands for. */
+type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
+
+/**
+ * The INLINE view address a frame stands for, or null while the frame hangs
+ * from an unaddressed workflow (the client's address stays null then).
+ */
 export function inlineFrameAddress(
   frame: Pick<InlineProjectionFrame, "base" | "inlinePath">
-): Extract<WorkflowViewAddress, { kind: "inline" }> {
+): InlineViewAddress | null {
+  if (!frame.base) return null;
   return {
     workflowKey: frame.base.workflowKey,
     kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
@@ -51,6 +72,8 @@ export interface InlineProjectionRegistryPort {
   getViewAddress(clientId: string): WorkflowViewAddress | null;
   /** Move a client's view address. */
   setViewAddress(clientId: string, address: WorkflowViewAddress): void;
+  /** The instance the client currently views, or null. */
+  getViewedWorkflowId(clientId: string): string | null;
 }
 
 /**
@@ -87,24 +110,54 @@ export class InlineProjectionRegistry {
     const stack = this.stacks.get(clientId);
     const top = stack?.[stack.length - 1];
     if (!top) return undefined;
-    if (
-      !sameViewAddress(
-        this.port.getViewAddress(clientId),
-        inlineFrameAddress(top)
-      )
-    ) {
+    if (!this.isLive(clientId, top)) {
       this.stacks.delete(clientId);
       return undefined;
     }
     return stack;
   }
 
+  private isLive(clientId: string, top: InlineProjectionFrame): boolean {
+    const current = this.port.getViewAddress(clientId);
+    const expected = inlineFrameAddress(top);
+    if (expected) return sameViewAddress(current, expected);
+    return (
+      current === null &&
+      this.port.getViewedWorkflowId(clientId) === top.unaddressedViewerId
+    );
+  }
+
   /** Push one frame and point the client's view at it. */
   push(clientId: string, frame: InlineProjectionFrame): void {
     const stack = this.liveStack(clientId) ?? [];
+    if (!frame.base) {
+      frame.unaddressedViewerId =
+        stack[0]?.unaddressedViewerId ??
+        this.port.getViewedWorkflowId(clientId);
+    }
     stack.push(frame);
     this.stacks.set(clientId, stack);
-    this.port.setViewAddress(clientId, inlineFrameAddress(frame));
+    const address = inlineFrameAddress(frame);
+    // Under an unaddressed workflow the address stays null.
+    if (address) this.port.setViewAddress(clientId, address);
+  }
+
+  /**
+   * Re-install a stack after a first edit wrote its chain: the frames now have
+   * a base and real path segments, and the client's address moves to the
+   * innermost one. The address was possibly moved meanwhile (a new workflow's
+   * first write adopts its lineage), so the stack is set unconditionally.
+   */
+  reinstall(clientId: string, stack: InlineProjectionFrame[]): void {
+    const top = stack[stack.length - 1];
+    if (!top) {
+      this.stacks.delete(clientId);
+      return;
+    }
+    for (const frame of stack) delete frame.unaddressedViewerId;
+    this.stacks.set(clientId, stack);
+    const address = inlineFrameAddress(top);
+    if (address) this.port.setViewAddress(clientId, address);
   }
 
   /**
@@ -113,6 +166,7 @@ export class InlineProjectionRegistry {
    * or null when the client had no frames (its address is left alone).
    */
   popTo(clientId: string, toDepth: number): WorkflowViewAddress | null {
+    // Popping the last frame of an unaddressed chain leaves the address null.
     const stack = this.liveStack(clientId);
     if (!stack) return null;
     const base = stack[0].base;
@@ -120,7 +174,7 @@ export class InlineProjectionRegistry {
     const top = stack[stack.length - 1];
     if (!top) this.stacks.delete(clientId);
     const address = top ? inlineFrameAddress(top) : base;
-    this.port.setViewAddress(clientId, address);
+    if (address) this.port.setViewAddress(clientId, address);
     return address;
   }
 

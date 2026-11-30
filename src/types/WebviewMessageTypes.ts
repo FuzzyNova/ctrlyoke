@@ -96,6 +96,7 @@ import type {
   QueueState,
   WorkflowViewAddress,
   InlinePathSegment,
+  InlinePendingWrapper,
   WorkflowKey,
   RunRef,
   WorkingFile,
@@ -2503,8 +2504,15 @@ export interface WorkflowDefinitionMutation {
  */
 export interface OpenInlineProjectionMessage {
   type: typeof MESSAGE_TYPES.OPEN_INLINE_PROJECTION;
-  from: WorkflowViewAddress;
-  segment: InlinePathSegment;
+  /** The client's current address; null for a new workflow that has none yet. */
+  from: WorkflowViewAddress | null;
+  /** An existing wrapper to open. Exactly one of `segment` and `pending`. */
+  segment?: InlinePathSegment;
+  /**
+   * A step-editor draft to open as a new, empty inline workflow (lazy
+   * creation): nothing is written until the first edit inside it.
+   */
+  pending?: InlinePendingWrapper;
   requestId?: string;
 }
 
@@ -2531,7 +2539,23 @@ export interface InlineProjectionCommitFailedMessage {
   requestId?: string;
   reason: InlineProjectionCommitFailureReason;
   error: string;
-  address: WorkflowViewAddress;
+  /** The frame the edit was made in; null while its chain hangs from an unaddressed workflow. */
+  address: WorkflowViewAddress | null;
+}
+
+/**
+ * A first edit inside uncommitted inline frames wrote their wrappers to the
+ * parent in one mutation. Each newly committed frame, outermost first, has its
+ * real address now; `depth` is 1-based within the client's stack.
+ */
+export interface InlineProjectionFramesCommittedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_FRAMES_COMMITTED;
+  requestId?: string;
+  frames: Array<{
+    depth: number;
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  }>;
+  definitionRevision: number;
 }
 
 export interface LoadRunViewMessage {

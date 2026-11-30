@@ -206,7 +206,10 @@ import {
 } from "./orchestration/ScriptProcessRunner";
 
 // Import orchestration classes
-import { PromptFileLoader } from "./orchestration/PromptFileLoader";
+import {
+  PromptFileLoader,
+  type WorkingFileLoadOptions,
+} from "./orchestration/PromptFileLoader";
 import { PromptFileWatcher } from "./orchestration/PromptFileWatcher";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
@@ -2239,7 +2242,10 @@ export class WorkflowInstance
    * Restore a workflow from a working file.
    * Shared helper used by resumeWorkflow and loadWorkingFile.
    */
-  async restoreWorkflowFromWorkingFile(workingFilePath: string): Promise<void> {
+  async restoreWorkflowFromWorkingFile(
+    workingFilePath: string,
+    loadOptions: WorkingFileLoadOptions = {}
+  ): Promise<void> {
     // Read working file FIRST so this.filePath is correct when queue state fires
     // (onDidChangeState → getSummary() → filePath must already be set)
     const workingFile = await this.promptQueue.readWorkingFile(workingFilePath);
@@ -2267,7 +2273,8 @@ export class WorkflowInstance
       workingFilePath,
       "replace",
       true,
-      this.workspaceFolderPath
+      this.workspaceFolderPath,
+      loadOptions
     );
     const restoredState = this.promptQueue.getState();
     if (restoredState.workflowKey && restoredState.runRef) {
@@ -2285,9 +2292,12 @@ export class WorkflowInstance
   /**
    * Load a working file by path (used by WorkflowOrchestrator.loadWorkingFile).
    */
-  async loadWorkingFile(filePath: string): Promise<void> {
+  async loadWorkingFile(
+    filePath: string,
+    loadOptions: WorkingFileLoadOptions = {}
+  ): Promise<void> {
     try {
-      await this.restoreWorkflowFromWorkingFile(filePath);
+      await this.restoreWorkflowFromWorkingFile(filePath, loadOptions);
       Log.info(`[WorkflowInstance] Loaded workflow: ${filePath}`);
     } catch (loadError) {
       Log.debug(`[WorkflowInstance] Failed to load workflow: ${filePath}`);
@@ -2930,7 +2940,9 @@ export class WorkflowInstance
     this.restoredLaunchContext = undefined;
     this.restoredParentRun = undefined;
     await this.closeRetainedTerminalsForFreshRun();
-    await this.loadWorkingFile(seeded.workingFilePath);
+    await this.loadWorkingFile(seeded.workingFilePath, {
+      refuseEmptyInlineWorkflows: true,
+    });
     await onPrepared?.();
     const historyInit = await this.outputHistoryManager.initializeRunAt(
       workflowKey,
@@ -2986,7 +2998,11 @@ export class WorkflowInstance
     );
 
     // Binding is intentionally done only here, as part of an explicit action.
-    await this.loadWorkingFile(workingFilePath);
+    // This load is for running the file, so an inline workflow with no steps
+    // is refused here rather than carried into the run.
+    await this.loadWorkingFile(workingFilePath, {
+      refuseEmptyInlineWorkflows: true,
+    });
     // I7: a child run continued on its own (its own row, `ctrlyoke run
     // --run`) is still a child. The restore above read its recorded launch
     // context; an imported run or a top-level run has none.

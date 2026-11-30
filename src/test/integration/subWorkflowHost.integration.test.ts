@@ -4407,7 +4407,8 @@ suite("Sub-workflow host end to end", () => {
       );
 
       // A definition saved into a run (a name-only first edit stores
-      // `steps: []`) is refused when the run is reloaded to continue.
+      // `steps: []`) is refused when the run is reloaded to continue, and
+      // accepted when the run is only opened.
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
       await writeJson(parentPath, {
         steps: [{ type: "script", script: 'node -e "process.exit(1)"' }],
@@ -4425,6 +4426,13 @@ suite("Sub-workflow host end to end", () => {
         { updates: { type: "workflow", workflow: { steps: [] } } },
         state.definitionRevision
       );
+      // Opening or restoring that run to look at it accepts the draft...
+      const viewer = createInstance();
+      instances.push(viewer);
+      await viewer.loadWorkingFile(
+        WorkflowPaths.runFilePath(workspace, state.workflowKey!, state.runRef!)
+      );
+      // ...but loading it to run it still refuses.
       await assert.rejects(
         parent.executeContinuationAtRun(
           state.workflowKey!,

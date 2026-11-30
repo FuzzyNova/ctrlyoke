@@ -264,6 +264,12 @@ export interface InlineWorkflowValidationOptions {
   readonly outerTemplate?: boolean;
   /** Where the wrapper step sits in its parent, when known: bounds `$parent:step:N`. */
   readonly parentPosition?: InlineParentPosition;
+  /**
+   * A working file is being loaded: a definition with no steps is a draft, not
+   * an error (see `WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW`).
+   * Authored loads, `ctrlyoke validate` and launch never set this.
+   */
+  readonly allowEmptyDefinitions?: boolean;
 }
 
 /** A finding in the frame of the definition it was raised in. */
@@ -305,6 +311,14 @@ interface StepValidationOptions {
   inlineDefinitions?: boolean;
   /** `ctrlyoke validate`: warn on `$parent:` reads in the file's own steps. */
   warnOnParentReferences?: boolean;
+  /**
+   * The steps come from a working file (draft or run), so an inline workflow
+   * with no steps loads with a diagnostic instead of failing. The file's own
+   * emptiness check is unaffected.
+   */
+  workingFile?: boolean;
+  /** Set only for a nested inline definition validated in a working file. */
+  allowEmptyInline?: boolean;
 }
 
 /** Where each flat step of an authored inline definition sits in its document. */
@@ -724,10 +738,16 @@ export class PromptFileParser {
     parsed: any,
     contentPath: string
   ): Promise<{ workflow: PromptFile; warnings: WorkflowValidationWarning[] }> {
+    // A draft or run file under run storage is a working file: an inline
+    // workflow with no steps yet is a draft there, not a load failure.
+    const workingFile =
+      WorkflowPaths.parseWorkingFileAddressFromPath(contentPath) !== undefined;
     const validation = this.validateWorkflowBeforeNormalization(
       parsed,
       contentPath,
-      path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML"
+      path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML",
+      false,
+      workingFile
     );
     const errors = validation.issues.filter(
       (issue) => issue.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
@@ -754,7 +774,8 @@ export class PromptFileParser {
     source: unknown,
     contentPath: string,
     format: string,
-    markdownFrontmatter = false
+    markdownFrontmatter = false,
+    workingFile = false
   ): {
     parsed: unknown;
     issues: WorkflowTextValidationIssue[];
@@ -925,6 +946,7 @@ export class PromptFileParser {
           {
             stepPointer: candidate.stepPointer,
             outerTemplate: hasOwn(parsed, "_templateMeta"),
+            allowEmptyDefinitions: workingFile,
             parentPosition:
               candidate.flatIndex !== undefined
                 ? inlineParentPositionAt(candidate.flatIndex, parallelRanges)
@@ -946,10 +968,19 @@ export class PromptFileParser {
     for (const issue of issues) {
       uniqueIssues.set(`${issue.instancePath}\0${issue.message}`, issue);
     }
+    const emptyInlineWarnings =
+      workingFile && isObject(parsed) && Array.isArray(parsed.steps)
+        ? PromptFileParser.emptyInlineWorkflowWarnings(
+            parsed.steps as WorkflowStep[],
+            isObject(parsed.finalStep)
+              ? (parsed.finalStep as unknown as WorkflowStep)
+              : undefined
+          )
+        : [];
     return {
       parsed,
       issues: [...uniqueIssues.values()],
-      warnings: validation.warnings,
+      warnings: [...validation.warnings, ...emptyInlineWarnings],
     };
   }
 
@@ -1912,7 +1943,8 @@ export class PromptFileParser {
       step.workflow,
       `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
       new Set(),
-      options.parentPosition
+      options.parentPosition,
+      options.allowEmptyDefinitions
     ).map((issue) => {
       const { pointer, message, shape } = scopeInlineIssue(label, issue);
       return { pointer, message, shape };
@@ -1929,7 +1961,8 @@ export class PromptFileParser {
     definition: unknown,
     pointer: string,
     ancestors: Set<object>,
-    parentPosition?: InlineParentPosition
+    parentPosition?: InlineParentPosition,
+    allowEmpty?: boolean
   ): InlineDefinitionIssue[] {
     const malformed = (message: string): InlineDefinitionIssue[] => [
       { pointer, message, shape: true, stepScoped: false },
@@ -1959,7 +1992,8 @@ export class PromptFileParser {
         site.node.workflow,
         `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
         ancestors,
-        site.position
+        site.position,
+        allowEmpty
       )) {
         nestedIssues.push(scopeInlineIssue(locator, issue));
       }
@@ -1996,6 +2030,7 @@ export class PromptFileParser {
         parallelGroups: promptFile.parallelGroups,
         workflowProperties: promptFile,
         inlineDefinitions: false,
+        allowEmptyInline: allowEmpty,
       });
       for (const { message, stepIndex } of content.issues) {
         issues.push({
@@ -2039,8 +2074,20 @@ export class PromptFileParser {
     const rejectStep = (stepIndex: number, message: string) =>
       errors.push({ stepIndex, message });
 
-    if (!hasExecutableSteps({ steps: items, finalStep: options?.finalStep })) {
+    if (
+      !options?.allowEmptyInline &&
+      !hasExecutableSteps({ steps: items, finalStep: options?.finalStep })
+    ) {
       errors.push({ message: "No steps found" });
+    }
+
+    if (options?.workingFile) {
+      warnings.push(
+        ...PromptFileParser.emptyInlineWorkflowWarnings(
+          items ?? [],
+          options.finalStep
+        )
+      );
     }
 
     const stepLimitWarning = this.getStepLimitWarning(
@@ -2092,6 +2139,7 @@ export class PromptFileParser {
             ...formatInlineIssuesAsErrors(
               this.validateInlineWorkflow(item, `Step ${index + 1}`, {
                 outerTemplate: options?.outerTemplate,
+                allowEmptyDefinitions: options?.workingFile,
                 parentPosition: inlineParentPositionAt(
                   index,
                   options?.parallelGroups
@@ -2153,6 +2201,7 @@ export class PromptFileParser {
           ...formatInlineIssuesAsErrors(
             this.validateInlineWorkflow(options.finalStep, "Final step", {
               outerTemplate: options.outerTemplate,
+              allowEmptyDefinitions: options.workingFile,
               parentPosition: inlineFinalParentPosition(items.length),
             })
           ).map((message) => ({ message }))
@@ -2161,6 +2210,58 @@ export class PromptFileParser {
     }
 
     return { issues: errors, warnings };
+  }
+
+  /**
+   * One warning per inline workflow, at any depth, that has no steps yet. A
+   * working file may hold one (a draft the author has only named so far); the
+   * parent cannot launch until a step is added.
+   */
+  private static emptyInlineWorkflowWarnings(
+    items: readonly WorkflowStep[],
+    finalStep: WorkflowStep | null | undefined
+  ): WorkflowValidationWarning[] {
+    const warnings: WorkflowValidationWarning[] = [];
+    const visit = (step: unknown, label: string, pointer: string): void => {
+      const candidate = step as WorkflowStep | null | undefined;
+      if (!candidate || !isObject(candidate) || !isSubWorkflowStep(candidate)) {
+        return;
+      }
+      const definition = candidate.workflow;
+      if (typeof definition === "string" || !isObject(definition)) return;
+      const authored =
+        definition as unknown as AuthoredInlineWorkflowDefinition;
+      if (!isMultiStepInlineDefinition(authored)) return;
+      const members: unknown[] = (authored.steps ?? []).flatMap((entry) =>
+        isObject(entry) && Array.isArray(entry.parallel)
+          ? entry.parallel
+          : [entry]
+      );
+      if (members.length === 0 && !authored.finalStep) {
+        warnings.push({
+          code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW,
+          message: `${label}: the inline workflow has no steps yet, so this workflow cannot run until one is added`,
+          propertyPointer: `${pointer}/workflow`,
+        });
+      }
+      members.forEach((member, index) =>
+        visit(
+          member,
+          `${label} → inline Step ${index + 1}`,
+          `${pointer}/workflow/steps/${index}`
+        )
+      );
+      visit(
+        authored.finalStep,
+        `${label} → inline Final step`,
+        `${pointer}/workflow/finalStep`
+      );
+    };
+    items.forEach((item, index) =>
+      visit(item, `Step ${index + 1}`, `/steps/${index}`)
+    );
+    visit(finalStep, "Final step", "/finalStep");
+    return warnings;
   }
 
   private getStepLimitWarning(

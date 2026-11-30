@@ -32,6 +32,16 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
 
+/** How a working file is being loaded. */
+export interface WorkingFileLoadOptions {
+  /**
+   * The load is for running the file (continuing or re-running a run), so an
+   * inline workflow with no steps is refused. Without it (opening, restoring
+   * or auto-loading a draft or run) the file loads with a diagnostic.
+   */
+  refuseEmptyInlineWorkflows?: boolean;
+}
+
 /**
  * PromptFileLoader
  *
@@ -359,7 +369,8 @@ export class PromptFileLoader {
     workingFilePath: string,
     mode: PromptFileReloadMode = PROMPT_FILE_RELOAD_MODES.AUTO,
     preventRunningAutoStart: boolean = false,
-    workspaceFolderPath?: string
+    workspaceFolderPath?: string,
+    loadOptions: WorkingFileLoadOptions = {}
   ): Promise<void> {
     try {
       // Read working file
@@ -402,6 +413,10 @@ export class PromptFileLoader {
             parallelGroups: workingFile.parallelGroups,
             workflowProperties: workingFile,
             outerTemplate: workingFile.outerTemplate,
+            // A draft or run may hold an inline workflow that is only named
+            // so far, so a view or restore load accepts it with a diagnostic.
+            // Loading it to run it, and authored loads, still refuse it.
+            workingFile: !loadOptions.refuseEmptyInlineWorkflows,
           }
         );
         if (!validation.valid) {

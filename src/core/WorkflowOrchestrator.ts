@@ -34,6 +34,8 @@ import {
   InlineProjectionCommitError,
   InlineProjectionService,
   inlineWrapperLost,
+  type InlineNewWrapperCommit,
+  type InlineNewWrapperResult,
   type InlineWrapperCommit,
 } from "./orchestration/InlineProjectionService";
 import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
@@ -53,6 +55,7 @@ import {
   type RunRef,
   type WorkflowRunAddress,
   type WorkflowViewAddress,
+  type InlinePendingWrapper,
   type WorkflowLineageViewAddress,
   type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
@@ -65,6 +68,7 @@ import {
   ACTION_TYPES,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
+  STEP_KEY_FORMAT,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
   PROMPT_PROPERTIES,
@@ -399,6 +403,7 @@ export class WorkflowOrchestrator
           getViewAddress: (clientId) => this.getViewAddress(clientId),
           readBaseDefinition: (base) => this.readLineageDefinition(base),
           commitWrapper: (commit) => this.commitInlineWrapper(commit),
+          commitNewWrapper: (commit) => this.commitInlineNewWrapper(commit),
           sendToClient: (clientId, message) =>
             this.viewMessageSinks.get(clientId)?.(message),
         }
@@ -4098,6 +4103,136 @@ export class WorkflowOrchestrator
   }
 
   /**
+   * The first-edit write of lazy creation (design §2 step 3, "New wrapper"):
+   * insert the outermost uncommitted frame's wrapper into the top-level
+   * definition as one parent mutation, through the same draft/run split and
+   * revision checks as {@link commitInlineWrapper}. A new workflow with no
+   * working file gets one first (the existing ephemeral path), and its fresh
+   * DRAFT becomes the base. The wrapper's real key is read back from the
+   * written definition, since the queue mints the step ID.
+   */
+  private async commitInlineNewWrapper(
+    commit: InlineNewWrapperCommit
+  ): Promise<InlineNewWrapperResult> {
+    const { clientId, wrapper, placement } = commit;
+    let base = commit.base;
+    let expectedDefinitionRevision = commit.expectedDefinitionRevision;
+    let expectedDescriptorRevision = commit.expectedDescriptorRevision;
+    let freshDraft = false;
+    if (!base) {
+      await this.ensureEphemeralWorkingFile({}, clientId);
+      const { workflowKey, workingFilePath } =
+        this.getInstanceForClient(clientId).getQueueState();
+      if (!workflowKey || !workingFilePath) {
+        throw new Error(
+          "The new workflow could not be saved, so its inline workflow was not created"
+        );
+      }
+      base = { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT };
+      freshDraft = true;
+    } else {
+      ({ expectedDefinitionRevision, expectedDescriptorRevision } =
+        this.reconcileExpectedRevisions(
+          base,
+          clientId,
+          expectedDefinitionRevision,
+          expectedDescriptorRevision
+        ));
+    }
+    const forbidden = inlineForbiddenKeyIssues(wrapper);
+    if (forbidden.length > 0) {
+      throw new InlineProjectionCommitError(
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+        forbidden.map((issue) => issue.message).join("; ")
+      );
+    }
+    const before = await this.readLineageDefinition(base);
+    if ("finalStep" in placement && before.definition.finalStep) {
+      throw new InlineProjectionCommitError(
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+        "This workflow already has a final step"
+      );
+    }
+    if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT) {
+      const draftPath = WorkflowPaths.draftFilePath(
+        this.requireWorkspaceRoot(),
+        base.workflowKey
+      );
+      if (
+        !sameWorkingFilePath(
+          this.getInstanceForClient(clientId).getQueueState().workingFilePath,
+          draftPath
+        )
+      ) {
+        throw new Error(
+          "This client's workflow no longer holds the draft the inline workflow belongs to"
+        );
+      }
+    }
+    // The mutation names the base, not the projection: the write is the
+    // parent's own insert, so it takes the parent's ordinary route.
+    const mutation: WorkflowDefinitionMutation = {
+      address: base,
+      expectedDefinitionRevision,
+      expectedDescriptorRevision,
+    };
+    const write = () =>
+      "finalStep" in placement
+        ? this.updateFinalStepInQueue(mutation, wrapper, undefined, clientId)
+        : this.insertWorkflowStepAfterIndex(
+            mutation,
+            placement.afterIndex,
+            wrapper,
+            clientId
+          ).then(() => undefined);
+    try {
+      if (!freshDraft) {
+        if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+          await this.assertRunMutationPreconditions(
+            base,
+            expectedDefinitionRevision
+          );
+        } else {
+          await this.assertDraftMutationPreconditions(
+            base.workflowKey,
+            expectedDefinitionRevision,
+            expectedDescriptorRevision,
+            clientId
+          );
+        }
+      }
+      await write();
+    } catch (error) {
+      if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+        this.findResidentInstanceForRun(
+          base.workflowKey,
+          base.runRef
+        )?.expectDefinitionRevision(undefined);
+      } else {
+        this.getInstanceForClient(clientId).expectDefinitionRevision(undefined);
+      }
+      throw error;
+    }
+    const after = await this.readLineageDefinition(base);
+    let segment: string = STEP_KEY_FORMAT.FINAL_STEP;
+    if (!("finalStep" in placement)) {
+      const known = new Set(
+        (before.definition.steps ?? []).map((step) => step._runtime?.stepId)
+      );
+      const written = (after.definition.steps ?? []).find(
+        (step) => !known.has(step._runtime?.stepId)
+      );
+      if (!written?._runtime?.stepId) {
+        throw new Error(
+          "The new inline workflow step was not found after the write"
+        );
+      }
+      segment = written._runtime.stepId;
+    }
+    return { base, definitionRevision: after.definitionRevision, segment };
+  }
+
+  /**
    * Open an existing inline workflow step one level below `from`, which must
    * be this client's current address. Writes nothing; the client's view
    * address becomes the new frame's INLINE address.
@@ -4108,6 +4243,18 @@ export class WorkflowOrchestrator
     segment: string
   ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }>> {
     return this.inlineProjectionService.open(clientId, from, segment);
+  }
+
+  /**
+   * Open a new, empty inline workflow the step editor is drafting. Writes
+   * nothing, and works from an unaddressed new workflow (`from` null).
+   */
+  async openPendingInlineProjection(
+    clientId: string,
+    from: WorkflowViewAddress | null,
+    pending: InlinePendingWrapper
+  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }> | null> {
+    return this.inlineProjectionService.openPending(clientId, from, pending);
   }
 
   /** Pop this client's projection frames to `toDepth` (0 returns to the base). */
@@ -4289,7 +4436,13 @@ export class WorkflowOrchestrator
       inline: (queue: PromptQueue) => Promise<T>;
     }
   ): Promise<T> {
-    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    // A chain hanging from an unaddressed new workflow has no address to
+    // name, so its edits arrive without a mutation. They must never fall to the
+    // draft arm: the bound instance is the parent's.
+    if (
+      mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+      (!mutation && this.inlineProjectionService.hasFrames(clientId))
+    ) {
       return this.inlineProjectionService.applyEdit(
         clientId,
         mutation,

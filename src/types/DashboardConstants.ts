@@ -898,6 +898,7 @@ export const MESSAGE_TYPES = {
   OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
   CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
   INLINE_PROJECTION_ACTION_REFUSED: "inlineProjectionActionRefused", // Extension -> Webview: action blocked while a projection is open
+  INLINE_PROJECTION_FRAMES_COMMITTED: "inlineProjectionFramesCommitted", // Extension -> Webview: { frames, definitionRevision } a first edit wrote the wrappers of every uncommitted frame; each carries its real address
   INLINE_PROJECTION_COMMIT_FAILED: "inlineProjectionCommitFailed", // Extension -> Webview: { requestId?, reason, error } an inline-projection edit was not committed to its parent
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
@@ -1730,6 +1731,8 @@ export const STEP_KEY_FORMAT = {
   FINAL_STEP: "finalStep",
   /** Joins the segments of an inline path into one key; no step ID or positional key contains it. */
   INLINE_PATH_SEPARATOR: "/",
+  /** Placeholder path segment of an uncommitted inline frame, until its wrapper is written and gets a real key. */
+  PENDING_PREFIX: "pending-",
 } as const;
 
 // ============================================================================
@@ -4847,6 +4850,12 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
    * child step.
    */
   PARENT_REFERENCE_IN_ROOT_FILE: "parent-reference-in-root-file",
+  /**
+   * A step's inline workflow has no steps yet. A working file (draft or run)
+   * loads with this diagnostic, because a name-only first edit inside a new
+   * inline workflow is a valid draft; an authored file and a launch refuse it.
+   */
+  EMPTY_INLINE_WORKFLOW: "empty-inline-workflow",
 } as const;
 
 // ============================================================================

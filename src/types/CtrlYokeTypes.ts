@@ -670,6 +670,17 @@ export type InlinePathSegment = string;
 export type InlinePath = readonly InlinePathSegment[];
 
 /**
+ * What the step editor held when **New inline workflow** was pressed: the
+ * wrapper fields and the position the step editor targets. The wrapper is
+ * written only by the first edit inside the new definition (lazy creation).
+ */
+export interface InlinePendingWrapper {
+  wrapperFields: Pick<SubWorkflowStep, "name" | "color" | "enabled" | "onFail">;
+  /** `afterIndex` is -1 for an empty parent queue, as for Add step. */
+  placement: { afterIndex: number } | { finalStep: true };
+}
+
+/**
  * A client's addressed view: the lineage's mutable draft, one promoted run, or
  * an in-memory projection of an inline definition inside either.
  */
