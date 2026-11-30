@@ -3027,9 +3027,10 @@ export class WorkflowInstance
       );
     }
     const startsBefore = this.executionStartCount;
+    let tookLease = false;
     try {
       if (directChild) {
-        await this.restoreDirectChildExecution(workflowKey, runRef);
+        tookLease = await this.restoreDirectChildExecution(workflowKey, runRef);
       }
       await onPrepared?.();
 
@@ -3073,7 +3074,10 @@ export class WorkflowInstance
       // Taken here, the lock and a pre-taken lease pass to the execution;
       // a continuation that never started one gives them back.
       if (this.executionStartCount === startsBefore) {
-        await this.releaseUnstartedContinuationReservations(claimedLock);
+        await this.releaseUnstartedContinuationReservations(
+          claimedLock,
+          tookLease
+        );
       }
     }
   }
@@ -3086,11 +3090,12 @@ export class WorkflowInstance
    * its parent's execution root (D4a) takes that lease now, so a run holding
    * the root, or a root that is gone, refuses the continue before the run
    * changes. A child with its own worktree resolves it as it always has.
+   * Returns whether this call took the execution lease.
    */
   private async restoreDirectChildExecution(
     workflowKey: WorkflowKey,
     runRef: RunRef
-  ): Promise<void> {
+  ): Promise<boolean> {
     const recorded = this.restoredLaunchContext;
     const definition = this.promptQueue.getWorkflowFile();
     this.loadedParentRun = this.restoredParentRun;
@@ -3098,7 +3103,7 @@ export class WorkflowInstance
       !recorded?.executionRoot ||
       !inheritsParentExecutionRoot(definition, true)
     ) {
-      return;
+      return false;
     }
     const executionRoot = recorded.executionRoot;
     const rootExists = await fs.promises
@@ -3115,27 +3120,31 @@ export class WorkflowInstance
       executionCheckoutRoot: recorded.executionCheckoutRoot ?? executionRoot,
     };
     this.inheritParentExecutionRoot(definition);
-    if (!this.executionLease) {
-      this.executionLease = await ExecutionRootLeaseManager.acquireLease({
-        mode: EXECUTION_LEASE_MODES.SHARED_NATIVE,
-        pid: process.pid,
-        runner: isCli() ? RUNNER_IDS.CLI : RUNNER_IDS.VSCODE,
-        instanceId: this.id,
-        stateRoot: this.executionWorkspace.stateRoot,
-        executionRoot: this.executionWorkspace.executionRoot,
-        workflowKey,
-        runRef,
-      });
-    }
+    if (this.executionLease) return false;
+    this.executionLease = await ExecutionRootLeaseManager.acquireLease({
+      mode: EXECUTION_LEASE_MODES.SHARED_NATIVE,
+      pid: process.pid,
+      runner: isCli() ? RUNNER_IDS.CLI : RUNNER_IDS.VSCODE,
+      instanceId: this.id,
+      stateRoot: this.executionWorkspace.stateRoot,
+      executionRoot: this.executionWorkspace.executionRoot,
+      workflowKey,
+      runRef,
+    });
+    return true;
   }
 
-  /** Release what a continuation took before an execution that never began. */
+  /**
+   * Release what this continuation took before an execution that never
+   * began. Keyed on what this call took, never on the runtime status: a
+   * paused run loads as PAUSED, an active state, and still refuses here.
+   */
   private async releaseUnstartedContinuationReservations(
-    claimedLock: boolean
+    claimedLock: boolean,
+    tookLease: boolean
   ): Promise<void> {
-    if (ACTIVE_EXECUTION_STATES.has(this.workflowRuntime.status)) return;
     const lease = this.executionLease;
-    if (lease && !this.activeWorktree) {
+    if (tookLease && lease && !this.activeWorktree) {
       this.executionLease = undefined;
       await lease
         .release()
@@ -3305,6 +3314,24 @@ export class WorkflowInstance
       this.workflowRuntime.status === EXECUTION_STATES.STOPPED ||
       this.workflowRuntime.status === EXECUTION_STATES.ERROR
     ) {
+      // A stopped or failed child run continued from its own view is a
+      // direct continue (I7): same claim, restore and interrupted-step
+      // rewind as `executeContinuationAtRun`, which it is routed through.
+      // Imported and top-level runs restored no launch and keep this path.
+      const queued = this.promptQueue.getState();
+      if (
+        this.restoredLaunchContext &&
+        this.restoredParentRun &&
+        queued.workflowKey &&
+        queued.runRef
+      ) {
+        await this.executeContinuationAtRun(
+          queued.workflowKey,
+          queued.runRef,
+          queued.definitionRevision
+        );
+        return;
+      }
       if (this.workflowRuntime.status === EXECUTION_STATES.ERROR) {
         await this.promptQueue.rewindTerminalFailureForContinuation();
       } else {
@@ -3328,6 +3355,8 @@ export class WorkflowInstance
     if (!this.workflowRuntime.resume()) {
       return;
     }
+    // A resumed execution cycle owns what its continuation took.
+    this.executionStartCount += 1;
     const stopRequestBaseline = this.workflowRuntime.stopRequestCount;
 
     // RUNNING from here, but nothing is in setup until this try ends: a stop

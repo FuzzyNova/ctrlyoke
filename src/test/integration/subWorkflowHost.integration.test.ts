@@ -5232,6 +5232,42 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("a stopped child run resumed on its loaded instance re-runs the step its stop interrupted (I7)", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-resident-resume-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances
+      );
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      // The dashboard's Continue on a loaded run: load it, then resume it.
+      const resident = createInstance();
+      instances.push(resident);
+      await resident.loadWorkingFile(
+        WorkflowPaths.runFilePath(workspace, child.workflowKey, child.runRef)
+      );
+      assert.strictEqual(resident.promptQueue.getState().status, "stopped");
+
+      await resident.resume();
+
+      assert.strictEqual(resident.promptQueue.getState().status, "completed");
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "marker"), "utf8"),
+        "start\nstart\ndone\nsecond\n"
+      );
+      await assert.rejects(
+        fs.access(WorkflowPaths.runnerLockPath(workspace, child.workflowKey))
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("an imported child run continued directly keeps the top-level rule and moves past its interrupted step", async () => {
     const workspace = makeTempDir("ctrlyoke-child-direct-imported-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
@@ -5660,6 +5696,103 @@ suite("Sub-workflow host end to end", () => {
     } finally {
       restoreGitTimeouts();
       await lease?.release().catch(() => undefined);
+      await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
+      await disposeAll(instances, workspace);
+      removeTempDir(probe);
+    }
+  });
+
+  test("a paused child continued directly whose root is gone refuses, leaves no lock, and claims again on the next attempt", async function () {
+    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-child-direct-paused-");
+    const probe = makeTempDir("ctrlyoke-child-direct-paused-probe-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    let ownerToken: string | undefined;
+    let held: WorkflowKey | undefined;
+    try {
+      const { child } = await stopManagedParentMidInlineChild(
+        workspace,
+        probe,
+        createInstance,
+        instances
+      );
+      const recorded = await readRunLaunchContext(workspace, child);
+      assert.ok(recorded?.executionRoot);
+      const executionRoot = recorded.executionRoot;
+      // A loaded paused run restores PAUSED, which is an active state.
+      const runFilePath = WorkflowPaths.runFilePath(
+        workspace,
+        child.workflowKey,
+        child.runRef
+      );
+      const runFile = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      runFile._runtime = { ...runFile._runtime, executionState: "paused" };
+      await fs.writeFile(runFilePath, JSON.stringify(runFile, null, 2));
+      const target = await RunContinuationService.validateContinuationTarget(
+        workspace,
+        child.workflowKey,
+        child.runRef
+      );
+      execFileSync("git", [
+        "-C",
+        workspace,
+        "worktree",
+        "remove",
+        "--force",
+        executionRoot,
+      ]);
+      const lockPath = WorkflowPaths.runnerLockPath(
+        workspace,
+        child.workflowKey
+      );
+      const direct = createInstance();
+      instances.push(direct);
+      const continueDirectly = () =>
+        direct.executeContinuationAtRun(
+          child.workflowKey,
+          child.runRef,
+          target.definitionRevision
+        );
+
+      await assert.rejects(
+        continueDirectly(),
+        (error: unknown) =>
+          error instanceof Error && error.message.includes("no longer exists")
+      );
+      await assert.rejects(fs.access(lockPath));
+
+      // The refusal left nothing owned, so the next attempt claims again: it
+      // meets another owner's lock instead of skipping the claim.
+      ownerToken = WorkflowLockManager.generateOwnerToken();
+      await WorkflowLockManager.acquireLock(workspace, child.workflowKey, {
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey: child.workflowKey,
+        runRef: child.runRef,
+        runner: "cli",
+        pid: process.pid,
+        hostInstanceId: "other-host",
+        executionInstanceId: "other-execution",
+        ownerToken,
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+      });
+      held = child.workflowKey;
+      await assert.rejects(
+        continueDirectly(),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message.includes(`cannot continue run ${child.runRef}`)
+      );
+    } finally {
+      restoreGitTimeouts();
+      if (held && ownerToken) {
+        await WorkflowLockManager.releaseLock(workspace, held, ownerToken);
+      }
       await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
       await disposeAll(instances, workspace);
       removeTempDir(probe);

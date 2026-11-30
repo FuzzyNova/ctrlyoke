@@ -493,6 +493,37 @@ suite("Child lineage lifecycle (trash, restore, retention)", () => {
       );
     }
 
+    test("a trashed lineage refuses the continue with a deletion error and leaves no directory behind", async () => {
+      const parent = await createLineage("parent");
+      await addRun(parent, 1);
+      const child = await createChild(parent, "a");
+      const runRef = await addRun(child, 1);
+      await trash.trashLineage(parent, REQUESTER);
+      const childDir = WorkflowPaths.lineageDir(workspace, child);
+      const calls: string[] = [];
+
+      await assert.rejects(
+        () =>
+          claimChildRunForContinuation(
+            workspace,
+            child,
+            runRef,
+            async () => {
+              calls.push("acquire");
+              // Taking a lock recreates the lineage directory.
+              await fs.mkdir(childDir, { recursive: true });
+            },
+            async () => {
+              calls.push("release");
+            }
+          ),
+        ChildLineageDeletedError
+      );
+
+      assert.deepStrictEqual(calls, ["acquire", "release"]);
+      assert.strictEqual(await exists(childDir), false);
+    });
+
     test("a live runner lock refuses the continue before it acquires anything", async () => {
       const parent = await createLineage("parent");
       const child = await createChild(parent, "a");

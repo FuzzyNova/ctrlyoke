@@ -6333,6 +6333,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
           runRef: run.runRef,
         }),
         clearPendingRewind: () => undefined,
+        ownsRunnerLock: () => false,
         executeContinuationAtRun: async (...args: unknown[]) => {
           executionArgs = args;
           await (args[3] as () => Promise<void>)();

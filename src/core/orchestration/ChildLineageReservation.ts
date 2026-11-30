@@ -44,9 +44,15 @@ export class ChildLineageBusyError extends Error {
 
 /** The child lineage was moved to Recently deleted before its launch reserved it. */
 export class ChildLineageDeletedError extends Error {
-  constructor(readonly workflowKey: WorkflowKey) {
+  constructor(
+    readonly workflowKey: WorkflowKey,
+    /** Set when a continuation of this run, not a launch, was refused. */
+    readonly continuedRunRef?: RunRef
+  ) {
     super(
-      `This step's child workflow ${workflowKey} was deleted while the step was starting. Run the step again.`
+      continuedRunRef
+        ? `This step's child workflow ${workflowKey} was deleted while run ${continuedRunRef} was being continued.`
+        : `This step's child workflow ${workflowKey} was deleted while the step was starting. Run the step again.`
     );
     this.name = "ChildLineageDeletedError";
   }
@@ -190,6 +196,11 @@ export async function claimChildRunForContinuation(
     );
   }
   try {
+    // As the start reservation does: taking the lock recreated the directory
+    // of a lineage moved to Recently deleted since the run was resolved.
+    if (!(await repository.tryReadDescriptor(workspaceRoot, workflowKey))) {
+      throw new ChildLineageDeletedError(workflowKey, runRef);
+    }
     await assertLatestRunSettled(
       workspaceRoot,
       workflowKey,
@@ -198,8 +209,42 @@ export async function claimChildRunForContinuation(
     );
   } catch (error) {
     await release();
+    if (error instanceof ChildLineageDeletedError) {
+      await fs.promises
+        .rmdir(WorkflowPaths.lineageDir(workspaceRoot, workflowKey))
+        .catch(() => undefined);
+    }
     throw error;
   }
+}
+
+/**
+ * The refusals {@link claimChildRunForContinuation} would make, checked
+ * without taking anything, for a caller that must know before it changes the
+ * run (an append before its continue). The claim itself stays authoritative.
+ */
+export async function assertChildRunContinuable(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  repository: WorkflowLineageRepository = new WorkflowLineageRepository()
+): Promise<void> {
+  const inspection = await readWorkflowLockInspection(
+    workspaceRoot,
+    workflowKey
+  );
+  if (isActiveLock(inspection)) {
+    throw new ChildLineageBusyError(
+      workflowKey,
+      inspection.lock.runRef,
+      undefined,
+      runRef
+    );
+  }
+  if (!(await repository.tryReadDescriptor(workspaceRoot, workflowKey))) {
+    throw new ChildLineageDeletedError(workflowKey, runRef);
+  }
+  await assertLatestRunSettled(workspaceRoot, workflowKey, repository, runRef);
 }
 
 /**
