@@ -6,7 +6,11 @@ import { suite, test, afterEach } from "mocha";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { AllocatedRun } from "../../core/orchestration/WorkflowLineageRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowLineageDescriptor,
+} from "../../types/CtrlYokeTypes";
 import {
   CURRENT_SCHEMA_VERSIONS,
   NewerSchemaError,
@@ -421,6 +425,236 @@ suite("WorkflowLineageRepository", () => {
 
     assert.strictEqual(moveInCalled, false);
     await fs.access(outsideRunDir);
+  });
+
+  suite("resolveChildLineage", () => {
+    const opts = { nameHint: "child", workflowName: "Child" };
+
+    async function makeParent(prefix: string) {
+      const ws = await makeWorkspace(prefix);
+      const parent = await repository.createLineage(ws, "parent", "Parent");
+      return { ws, parentKey: parent.workflowKey };
+    }
+
+    test("allocates a child with a back-link and publishes the index entry", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-first-");
+      const before = await repository.readDescriptor(ws, parentKey);
+      const resolved = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "step-a",
+        opts
+      );
+      assert.strictEqual(resolved.created, true);
+      assert.deepStrictEqual(resolved.descriptor.parentLineage, {
+        workflowKey: parentKey,
+        stepKey: "step-a",
+      });
+      const parent = await repository.readDescriptor(ws, parentKey);
+      assert.strictEqual(
+        parent.childLineages?.["step-a"],
+        resolved.workflowKey
+      );
+      assert.strictEqual(parent.revision, before.revision);
+      const child = await repository.readDescriptor(ws, resolved.workflowKey);
+      assert.strictEqual(child.parentLineage?.stepKey, "step-a");
+    });
+
+    test("returns the existing child on a lookup hit", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-hit-");
+      const first = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      const second = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      assert.strictEqual(second.created, false);
+      assert.strictEqual(second.workflowKey, first.workflowKey);
+      assert.deepStrictEqual(
+        await repository.listLineageKeys(ws).then((k) => k.length),
+        2
+      );
+    });
+
+    test("different step keys get different lineages", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-keys-");
+      const a = await repository.resolveChildLineage(ws, parentKey, "a", opts);
+      const b = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "finalStep",
+        opts
+      );
+      assert.notStrictEqual(a.workflowKey, b.workflowKey);
+      const parent = await repository.readDescriptor(ws, parentKey);
+      assert.deepStrictEqual(parent.childLineages, {
+        a: a.workflowKey,
+        finalStep: b.workflowKey,
+      });
+    });
+
+    test("concurrent calls for one key produce one lineage", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-race-");
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          repository.resolveChildLineage(ws, parentKey, "s", opts)
+        )
+      );
+      assert.strictEqual(new Set(results.map((r) => r.workflowKey)).size, 1);
+      assert.strictEqual(results.filter((r) => r.created).length, 1);
+      assert.strictEqual((await repository.listLineageKeys(ws)).length, 2);
+    });
+
+    test("a missing child directory allocates fresh and overwrites the entry", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-missing-");
+      const first = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      await fs.rm(WorkflowPaths.lineageDir(ws, first.workflowKey), {
+        recursive: true,
+        force: true,
+      });
+      const second = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      assert.strictEqual(second.created, true);
+      assert.notStrictEqual(second.workflowKey, first.workflowKey);
+      const parent = await repository.readDescriptor(ws, parentKey);
+      assert.strictEqual(parent.childLineages?.s, second.workflowKey);
+    });
+
+    test("a mismatched back-link is never adopted", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-mismatch-");
+      const first = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      await repository.updateDescriptorMetadata(ws, first.workflowKey, (d) => ({
+        ...d,
+        parentLineage: { workflowKey: parentKey, stepKey: "other" },
+      }));
+      const stranger = await repository.createLineage(
+        ws,
+        "stranger",
+        "Stranger"
+      );
+      await repository.updateDescriptorMetadata(ws, parentKey, (d) => ({
+        ...d,
+        childLineages: { s: stranger.workflowKey },
+      }));
+      const second = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      assert.strictEqual(second.created, true);
+      assert.notStrictEqual(second.workflowKey, stranger.workflowKey);
+      assert.notStrictEqual(second.workflowKey, first.workflowKey);
+      const untouched = await repository.readDescriptor(
+        ws,
+        stranger.workflowKey
+      );
+      assert.strictEqual(untouched.parentLineage, undefined);
+    });
+
+    test("recovers an allocation whose index publish failed", async () => {
+      class FailingPublishRepository extends WorkflowLineageRepository {
+        failNextIndexPublish = true;
+        protected override async writeDescriptorDirect(
+          workspaceRoot: string,
+          workflowKey: WorkflowKey,
+          descriptor: WorkflowLineageDescriptor
+        ): Promise<void> {
+          if (this.failNextIndexPublish && descriptor.childLineages) {
+            this.failNextIndexPublish = false;
+            throw new Error("simulated publish failure");
+          }
+          return super.writeDescriptorDirect(
+            workspaceRoot,
+            workflowKey,
+            descriptor
+          );
+        }
+      }
+      const flaky = new FailingPublishRepository();
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-recover-");
+      await assert.rejects(
+        flaky.resolveChildLineage(ws, parentKey, "s", opts),
+        /simulated publish failure/
+      );
+      assert.strictEqual((await flaky.listLineageKeys(ws)).length, 2);
+      assert.strictEqual(
+        (await flaky.readDescriptor(ws, parentKey)).childLineages,
+        undefined
+      );
+
+      const resolved = await flaky.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      assert.strictEqual(resolved.created, false);
+      assert.strictEqual((await flaky.listLineageKeys(ws)).length, 2);
+      const parent = await flaky.readDescriptor(ws, parentKey);
+      assert.strictEqual(parent.childLineages?.s, resolved.workflowKey);
+    });
+
+    test("older-shaped descriptor writers keep the child-lineage fields", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-spread-");
+      const child = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      // An older writer's mutate callback spreads the descriptor and knows
+      // nothing of the new fields.
+      const olderWriter = (
+        d: Parameters<typeof repository.updateDescriptor>[2] extends (
+          x: infer D
+        ) => unknown
+          ? D
+          : never
+      ) => ({ ...d, isFavorite: true });
+      await repository.updateDescriptor(ws, parentKey, olderWriter);
+      await repository.updateDescriptorMetadata(ws, parentKey, olderWriter);
+      await repository.updateDescriptor(ws, child.workflowKey, olderWriter);
+      await repository.updateDescriptorMetadata(
+        ws,
+        child.workflowKey,
+        olderWriter
+      );
+      const parent = await repository.readDescriptor(ws, parentKey);
+      assert.strictEqual(parent.childLineages?.s, child.workflowKey);
+      const reread = await repository.readDescriptor(ws, child.workflowKey);
+      assert.deepStrictEqual(reread.parentLineage, {
+        workflowKey: parentKey,
+        stepKey: "s",
+      });
+    });
+
+    test("lineages without the fields read as ordinary lineages", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-plain-");
+      const d = await repository.readDescriptor(ws, parentKey);
+      assert.strictEqual(d.childLineages, undefined);
+      assert.strictEqual(d.parentLineage, undefined);
+    });
   });
 
   suite("updateDescriptor", () => {

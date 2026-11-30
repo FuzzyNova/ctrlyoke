@@ -740,6 +740,15 @@ export interface WorkflowLineageDescriptor {
     exportedByVersion: string;
     bundleName: string;
   };
+  /**
+   * Child lineages launched from this lineage's steps, keyed by the parent
+   * step key (`stepKeyOfParentLink`). Written only by
+   * `WorkflowLineageRepository.resolveChildLineage`, under this descriptor's
+   * lock. Optional and additive: no schema bump, older writers spread it along.
+   */
+  childLineages?: { [stepKey: string]: WorkflowKey };
+  /** Back-link on a child lineage: the parent lineage and step it belongs to. */
+  parentLineage?: { workflowKey: WorkflowKey; stepKey: string };
   /** Monotonic; never decremented after deletion. */
   nextRunId: number;
   /**
