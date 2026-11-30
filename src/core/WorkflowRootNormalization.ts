@@ -31,8 +31,9 @@ import {
 import { isRecord } from "../utils/JsonTypeGuards";
 import {
   flattenParallelItems,
-  getParallelSiblingReferenceErrors,
+  getParallelSiblingReferenceIssues,
   normalizeParallelGroupTopology,
+  ParallelSiblingReferenceError,
   type ResolvedParallelItem,
 } from "./ParallelGroupTopology";
 
@@ -216,14 +217,12 @@ export function normalizeQueueItems(
         })
       : flattened.topology;
   if (hasParallelGroups) {
-    const errors = getParallelSiblingReferenceErrors(
+    const issues = getParallelSiblingReferenceIssues(
       topology.steps,
       topology.parallelGroups,
       root
     );
-    if (errors.length > 0) {
-      throw new Error(errors.join("; "));
-    }
+    if (issues.length > 0) throw new ParallelSiblingReferenceError(issues);
   }
   return hasParallelGroups
     ? { steps: topology.steps, parallelGroups: topology.parallelGroups }

@@ -6748,6 +6748,34 @@ export const INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES = {
 export const INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR =
   "Inline harness template placeholders require _templateMeta on the outermost file";
 
+/**
+ * A single-step inline definition has no earlier step, so any reference to
+ * prior output addresses the parent run. Each message follows the prefix.
+ */
+export const INLINE_WORKFLOW_BOUNDARY_MESSAGES = {
+  PREFIX: "Inline sub-workflow starts a new run boundary",
+  SESSION_ID:
+    "numeric and final-pass sessionId references select parent-run sessions",
+  PRIOR_CONTEXT:
+    "numeric or relative priorContext selectors cannot cross into the child run",
+  PROMPT_REFERENCES:
+    "inline prior-context references cannot select parent-run output",
+} as const;
+
+/**
+ * A multi-step inline definition is its own run, so a reference is judged
+ * against the steps before it in that definition. Each message follows the
+ * reference it names (`$step:5`, `sessionId: 2`).
+ */
+export const INLINE_WORKFLOW_REFERENCE_MESSAGES = {
+  NO_EARLIER_STEP: "has no earlier step in this inline workflow to read",
+  STEP_NOT_EARLIER: "does not refer to an earlier step of this inline workflow",
+  FINAL_PASS_ONLY:
+    "refers to a final-step pass, which only the inline workflow's final step has before it",
+  ONLY_STEP_BEFORE: "only step 1 comes before this step",
+  STEPS_BEFORE: "steps 1-{count} come before this step",
+} as const;
+
 // Interim (inline workflow plan, round 3 removes)
 export const MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED =
   "Multi-step inline workflows are not supported yet";

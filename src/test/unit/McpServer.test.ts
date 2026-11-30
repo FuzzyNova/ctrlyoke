@@ -3785,6 +3785,15 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       /new run boundary; numeric and final-pass sessionId references select parent-run sessions/
     );
     assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    // The same boundary covers prompt references.
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "build on $previous", worktree: { use: "lane" } }],
+      }),
+      /worktree: Inline sub-workflow starts a new run boundary; inline prior-context references cannot select parent-run output$/
+    );
+    assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
 
     const noPresets = await createLaneRun("worktree-lane-none", null);
     const beforeNone = await fs.readFile(noPresets.runFilePath, "utf8");
@@ -3943,6 +3952,18 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           },
         }),
         /new run boundary/
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      // Wrapping a step that reads the parent's output is refused the same way.
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: {
+            worktree: { use: "lane" },
+            prompt: "continue from $previous",
+          },
+        }),
+        /new run boundary; inline prior-context references cannot select parent-run output$/
       );
       assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
     } finally {

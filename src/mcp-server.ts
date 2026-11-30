@@ -288,7 +288,7 @@ import {
 import { CTRLYOKE_VERSION } from "./utils/BuildConfig";
 import {
   inlineForbiddenKeyErrors,
-  inlineRunBoundaryErrors,
+  inlineWorkflowErrors,
   PromptFileParser,
 } from "./core/PromptFileParser";
 import { RunMetadataScanner } from "./core/orchestration/RunMetadataScanner";
@@ -629,14 +629,11 @@ function laneEditChange(
       )
     : [];
   const boundaryErrors = isSubWorkflowStep(nextStep)
-    ? [
-        ...inlineRunBoundaryErrors(nextStep, "worktree"),
-        ...inlineForbiddenKeyErrors(
-          nextStep,
-          "worktree",
-          Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
-        ),
-      ]
+    ? inlineWorkflowErrors(
+        nextStep,
+        "worktree",
+        Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+      )
     : [];
   const rejected = [...new Set([...forbiddenKeyErrors, ...boundaryErrors])];
   if (rejected.length > 0) throw new Error(rejected.join("; "));
@@ -672,14 +669,11 @@ function materializeAppendStep(
     promptStep,
     materializeMcpWorktreePreset(workingFile, worktree)
   );
-  const boundaryErrors = [
-    ...inlineRunBoundaryErrors(lane, "worktree"),
-    ...inlineForbiddenKeyErrors(
-      lane,
-      "worktree",
-      Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
-    ),
-  ];
+  const boundaryErrors = inlineWorkflowErrors(
+    lane,
+    "worktree",
+    Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+  );
   if (boundaryErrors.length > 0) {
     throw new Error(boundaryErrors.join("; "));
   }

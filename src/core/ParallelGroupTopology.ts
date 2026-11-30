@@ -26,17 +26,30 @@ export interface ParallelGroupTopology {
 
 type ParallelReferenceDefaults = Pick<PromptFile, "priorContext" | "sessionId">;
 
+/** One sibling-reference finding, with the 0-based index of the step it names. */
+export interface ParallelSiblingReferenceIssue {
+  readonly stepIndex: number;
+  readonly message: string;
+}
+
+/** Thrown when queue normalization finds sibling references; keeps each finding's step. */
+export class ParallelSiblingReferenceError extends Error {
+  constructor(readonly issues: readonly ParallelSiblingReferenceIssue[]) {
+    super(issues.map((issue) => issue.message).join("; "));
+  }
+}
+
 /**
  * Reports numeric session and prior-context references that point at another
  * member of the same parallel group. References inherited from workflow-level
  * properties are checked alongside step-level values.
  */
-export function getParallelSiblingReferenceErrors(
+export function getParallelSiblingReferenceIssues(
   steps: WorkflowStep[],
   parallelGroups: ParallelGroupDefinition[],
   workflowDefaults?: ParallelReferenceDefaults
-): string[] {
-  const errors: string[] = [];
+): ParallelSiblingReferenceIssue[] {
+  const errors: ParallelSiblingReferenceIssue[] = [];
 
   for (const group of parallelGroups) {
     if (
@@ -77,9 +90,10 @@ export function getParallelSiblingReferenceErrors(
 
       for (const reference of getNumericReferences(priorContext)) {
         if (memberNumbers.includes(reference) && reference !== stepIndex + 1) {
-          errors.push(
-            `Step ${stepIndex + 1}: Numeric priorContext reference ${reference} cannot target a sibling in parallel group (steps ${memberNumberText})`
-          );
+          errors.push({
+            stepIndex,
+            message: `Step ${stepIndex + 1}: Numeric priorContext reference ${reference} cannot target a sibling in parallel group (steps ${memberNumberText})`,
+          });
         }
       }
 
@@ -92,24 +106,38 @@ export function getParallelSiblingReferenceErrors(
             memberNumbers.includes(reference) &&
             reference !== stepIndex + 1
           ) {
-            errors.push(
-              `Step ${stepIndex + 1}: Inline priorContext reference ${reference} cannot target a sibling in parallel group (steps ${memberNumberText})`
-            );
+            errors.push({
+              stepIndex,
+              message: `Step ${stepIndex + 1}: Inline priorContext reference ${reference} cannot target a sibling in parallel group (steps ${memberNumberText})`,
+            });
           }
         }
       }
 
       for (const reference of getNumericReferences(sessionId)) {
         if (memberNumbers.includes(reference) && reference !== stepIndex + 1) {
-          errors.push(
-            `Step ${stepIndex + 1}: Numeric sessionId reference ${reference} cannot target a sibling in parallel group (steps ${memberNumberText})`
-          );
+          errors.push({
+            stepIndex,
+            message: `Step ${stepIndex + 1}: Numeric sessionId reference ${reference} cannot target a sibling in parallel group (steps ${memberNumberText})`,
+          });
         }
       }
     }
   }
 
   return errors;
+}
+
+export function getParallelSiblingReferenceErrors(
+  steps: WorkflowStep[],
+  parallelGroups: ParallelGroupDefinition[],
+  workflowDefaults?: ParallelReferenceDefaults
+): string[] {
+  return getParallelSiblingReferenceIssues(
+    steps,
+    parallelGroups,
+    workflowDefaults
+  ).map((issue) => issue.message);
 }
 
 function getNumericReferences(value: unknown): number[] {
