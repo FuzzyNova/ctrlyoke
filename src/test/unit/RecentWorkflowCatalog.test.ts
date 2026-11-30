@@ -340,4 +340,194 @@ suite("RecentWorkflowPublisher", () => {
       }
     });
   });
+
+  suite("child lineages", () => {
+    async function createParent(
+      workspaceRoot: string,
+      repository: WorkflowLineageRepository,
+      stepName?: string
+    ): Promise<WorkflowKey> {
+      const { workflowKey } = await repository.createLineage(
+        workspaceRoot,
+        "wf-parent",
+        "Parent"
+      );
+      writeDraft(workspaceRoot, workflowKey, EXECUTION_STATES.IDLE);
+      const file = WorkflowPaths.draftFilePath(workspaceRoot, workflowKey);
+      const content = JSON.parse(fsSync.readFileSync(file, "utf8"));
+      content.steps = [
+        { prompt: "a", _runtime: { stepId: "s0" } },
+        {
+          prompt: "b",
+          ...(stepName ? { name: stepName } : {}),
+          _runtime: { stepId: "s1" },
+        },
+      ];
+      fsSync.writeFileSync(file, JSON.stringify(content));
+      return workflowKey;
+    }
+
+    async function createChild(
+      workspaceRoot: string,
+      repository: WorkflowLineageRepository,
+      parentKey: WorkflowKey,
+      stepKey: string,
+      state: ExecutionState
+    ): Promise<WorkflowKey> {
+      const { workflowKey } = await repository.resolveChildLineage(
+        workspaceRoot,
+        parentKey,
+        stepKey,
+        { nameHint: `child-${stepKey}`, workflowName: `Child ${stepKey}` }
+      );
+      writeDraft(workspaceRoot, workflowKey, state);
+      return workflowKey;
+    }
+
+    test("a child row links to its parent and names the launching step", async () => {
+      await withRunStorage(async (workspaceRoot, repository) => {
+        const parentKey = await createParent(
+          workspaceRoot,
+          repository,
+          "Verify"
+        );
+        const childKey = await createChild(
+          workspaceRoot,
+          repository,
+          parentKey,
+          "s1",
+          EXECUTION_STATES.PAUSED
+        );
+        const catalog = new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        );
+
+        const { workflows } = await catalog.list(workspaceRoot);
+        const child = workflows.find((w) => w.address.workflowKey === childKey);
+        const parent = workflows.find(
+          (w) => w.address.workflowKey === parentKey
+        );
+
+        assert.deepStrictEqual(child?.parentLineage, {
+          workflowKey: parentKey,
+          stepKey: "s1",
+          stepLabel: "Verify",
+        });
+        assert.strictEqual(child?.executionState, EXECUTION_STATES.PAUSED);
+        assert.strictEqual(parent?.parentLineage, undefined);
+        assert.deepStrictEqual(
+          (await catalog.buildEntry(workspaceRoot, childKey))?.parentLineage,
+          child?.parentLineage
+        );
+      });
+    });
+
+    test("an unnamed step is labelled by position and the final step by its slot", async () => {
+      await withRunStorage(async (workspaceRoot, repository) => {
+        const parentKey = await createParent(workspaceRoot, repository);
+        const second = await createChild(
+          workspaceRoot,
+          repository,
+          parentKey,
+          "s1",
+          EXECUTION_STATES.IDLE
+        );
+        const final = await createChild(
+          workspaceRoot,
+          repository,
+          parentKey,
+          "finalStep",
+          EXECUTION_STATES.IDLE
+        );
+        const catalog = new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        );
+
+        assert.strictEqual(
+          (await catalog.buildEntry(workspaceRoot, second))?.parentLineage
+            ?.stepLabel,
+          "Step 2"
+        );
+        assert.strictEqual(
+          (await catalog.buildEntry(workspaceRoot, final))?.parentLineage
+            ?.stepLabel,
+          "Final Step"
+        );
+      });
+    });
+
+    test("a child whose parent is missing carries no link and stays top-level", async () => {
+      await withRunStorage(async (workspaceRoot, repository) => {
+        const parentKey = await createParent(workspaceRoot, repository);
+        const childKey = await createChild(
+          workspaceRoot,
+          repository,
+          parentKey,
+          "s1",
+          EXECUTION_STATES.COMPLETED
+        );
+        await fs.rm(WorkflowPaths.lineageDir(workspaceRoot, parentKey), {
+          recursive: true,
+          force: true,
+        });
+
+        const { workflows } = await new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        ).list(workspaceRoot);
+
+        assert.deepStrictEqual(
+          workflows.map((w) => w.address.workflowKey),
+          [childKey]
+        );
+        assert.strictEqual(workflows[0].parentLineage, undefined);
+      });
+    });
+
+    test("a parent that does not index the child does not claim it", async () => {
+      await withRunStorage(async (workspaceRoot, repository) => {
+        const parentKey = await createParent(workspaceRoot, repository);
+        const childKey = await createChild(
+          workspaceRoot,
+          repository,
+          parentKey,
+          "s1",
+          EXECUTION_STATES.IDLE
+        );
+        await repository.updateDescriptor(
+          workspaceRoot,
+          parentKey,
+          (descriptor) => ({ ...descriptor, childLineages: {} })
+        );
+
+        const entry = await new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        ).buildEntry(workspaceRoot, childKey);
+
+        assert.strictEqual(entry?.parentLineage, undefined);
+      });
+    });
+
+    test("lineages without parent fields are unchanged", async () => {
+      await withRunStorage(async (workspaceRoot, repository) => {
+        const { workflowKey } = await repository.createLineage(
+          workspaceRoot,
+          "wf-plain",
+          "Plain"
+        );
+        writeDraft(workspaceRoot, workflowKey, EXECUTION_STATES.IDLE);
+
+        const entry = await new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        ).buildEntry(workspaceRoot, workflowKey);
+
+        assert.ok(entry);
+        assert.ok(!("parentLineage" in entry));
+      });
+    });
+  });
 });
