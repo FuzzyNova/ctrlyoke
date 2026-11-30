@@ -12,7 +12,11 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../WorkingFileManager";
-import { sameViewAddress } from "../../utils/WorkflowViewAddress";
+import {
+  describeViewAddress,
+  requireLineageViewAddress,
+  sameViewAddress,
+} from "../../utils/WorkflowViewAddress";
 import type {
   ActiveTerminalWorkflowRef,
   RunSummariesLoadedMessage,
@@ -133,11 +137,6 @@ interface AddressedRunView {
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
 }
 
-function describeViewAddress(address: WorkflowViewAddress | null): string {
-  if (!address) return "none";
-  return `${address.workflowKey}/${address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN ? address.runRef : "draft"}`;
-}
-
 /** Keep the snapshot index in run-view messages; full file bodies are fetched per consumer. */
 function stripSnapshotContents(
   history: WorkflowOutputHistory | null
@@ -196,8 +195,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   private resolveAddressFilePath(
     workspaceRoot: string,
-    address: WorkflowViewAddress
+    viewAddress: WorkflowViewAddress
   ): string {
+    const address = requireLineageViewAddress(viewAddress);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
       ? WorkflowPaths.draftFilePath(workspaceRoot, address.workflowKey)
       : WorkflowPaths.runFilePath(
@@ -209,8 +209,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   private resolveAddressDirectory(
     workspaceRoot: string,
-    address: WorkflowViewAddress
+    viewAddress: WorkflowViewAddress
   ): string {
+    const address = requireLineageViewAddress(viewAddress);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
       ? WorkflowPaths.draftDir(workspaceRoot, address.workflowKey)
       : WorkflowPaths.runDir(
@@ -413,7 +414,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     logContext: string
   ): Promise<AddressedRunView> {
     const startTime = Date.now();
-    const addressLabel = `${address.workflowKey}/${address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN ? address.runRef : "draft"}`;
+    const addressLabel = `${describeViewAddress(address)}`;
     const logPrefix = `[readAddressedRunView] ${logContext} address=${addressLabel}`;
     const filePath = this.resolveAddressFilePath(workspaceRoot, address);
     const content = await fs.promises.readFile(filePath, "utf-8");
@@ -578,10 +579,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
     send(snapshot);
     noteMemoryActivity(
-      `runView ${address.workflowKey}/${address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN ? address.runRef : "draft"} client=${clientId.slice(0, 12)} historyEntries=${view.history?.orderedEntries?.length ?? 0}`
+      `runView ${describeViewAddress(address)} client=${clientId.slice(0, 12)} historyEntries=${view.history?.orderedEntries?.length ?? 0}`
     );
     Log.debug(
-      `[deliverRunView] client=${clientId.slice(0, 12)} address=${address.workflowKey}/${address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN ? address.runRef : "draft"} snapshot sent`
+      `[deliverRunView] client=${clientId.slice(0, 12)} address=${describeViewAddress(address)} snapshot sent`
     );
     if (runtimeWorkflowId && isLiveAddress && boundInstance) {
       // One message per completed attempt would cost the dashboard one full

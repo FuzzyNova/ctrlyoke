@@ -654,13 +654,33 @@ export interface CoordinationScopeSnapshot {
   attestationNotice: string;
 }
 
-/** A client's addressed view into a lineage: either the mutable draft or one promoted run. */
-export type WorkflowViewAddress =
+/** The addresses that name a lineage's draft or one of its promoted runs. */
+export type WorkflowLineageViewAddress =
   | { workflowKey: WorkflowKey; kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.DRAFT }
   | {
       workflowKey: WorkflowKey;
       kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.RUN;
       runRef: RunRef;
+    };
+
+/** One segment of an inline path: a carried `stepId` or `finalStep` at level 1, a positional key or `finalStep` below (I10). */
+export type InlinePathSegment = string;
+
+/** Segments from the base definition down to one inline definition (I10). */
+export type InlinePath = readonly InlinePathSegment[];
+
+/**
+ * A client's addressed view: the lineage's mutable draft, one promoted run, or
+ * an in-memory projection of an inline definition inside either.
+ */
+export type WorkflowViewAddress =
+  | WorkflowLineageViewAddress
+  | {
+      /** Always `base.workflowKey`, so lineage-keyed UI keeps working. */
+      workflowKey: WorkflowKey;
+      kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+      base: WorkflowLineageViewAddress;
+      inlinePath: InlinePath;
     };
 
 /** Addresses exactly one promoted run within a lineage. */

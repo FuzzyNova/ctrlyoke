@@ -2398,6 +2398,48 @@ suite(
       assert.strictEqual(loadCount, 1);
     });
 
+    test("refuses an INLINE address from a client before any handler reads it", async () => {
+      let loadCount = 0;
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            loadRunViewForClient: async () => {
+              loadCount++;
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const replies: any[] = [];
+      await router.route(
+        {
+          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
+          address: {
+            workflowKey: "workflow-a",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+            base,
+            inlinePath: ["p1"],
+          },
+          requestId: "inline-load",
+        },
+        { clientTag: "browser:1", postMessage: (m: unknown) => replies.push(m) }
+      );
+      assert.strictEqual(loadCount, 0);
+      const failure = replies.find(
+        (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      );
+      assert.ok(failure, "the client is told the load was refused");
+      assert.strictEqual(failure.requestId, "inline-load");
+    });
+
     test("loads again after reconnect so later output uses the new connection", async () => {
       const loadGates = [deferred<void>(), deferred<void>()];
       let loadCount = 0;

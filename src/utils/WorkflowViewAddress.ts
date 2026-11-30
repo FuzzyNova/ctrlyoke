@@ -1,9 +1,17 @@
-import type { WorkflowViewAddress } from "../types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "../types/DashboardConstants";
+import type {
+  WorkflowLineageViewAddress,
+  WorkflowViewAddress,
+} from "../types/CtrlYokeTypes";
+import {
+  INLINE_PROJECTION_NOT_AVAILABLE,
+  STEP_KEY_FORMAT,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "../types/DashboardConstants";
 
 /**
- * True when both addresses name the same draft or the same run. Shared by the
- * extension host and the webview, so it stays free of Node and VS Code.
+ * True when both addresses name the same draft, the same run, or the same
+ * inline definition under the same base. Shared by the extension host and the
+ * webview, so it stays free of Node and VS Code.
  */
 export function sameViewAddress(
   a: WorkflowViewAddress | null | undefined,
@@ -11,8 +19,100 @@ export function sameViewAddress(
 ): boolean {
   if (!a || !b) return false;
   if (a.workflowKey !== b.workflowKey || a.kind !== b.kind) return false;
+  if (a.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    return (
+      b.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+      sameViewAddress(a.base, b.base) &&
+      a.inlinePath.length === b.inlinePath.length &&
+      a.inlinePath.every((segment, index) => segment === b.inlinePath[index])
+    );
+  }
   return (
     a.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
     (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && a.runRef === b.runRef)
+  );
+}
+
+/** True for the draft and run arms: an address that names a lineage file on disk. */
+export function isLineageViewAddress(
+  address: WorkflowViewAddress
+): address is WorkflowLineageViewAddress {
+  return address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+}
+
+/** The one error every unsupported inline-projection operation refuses with. */
+export function inlineProjectionRefusal(operation: string): Error {
+  return new Error(`${INLINE_PROJECTION_NOT_AVAILABLE}: ${operation}`);
+}
+
+/**
+ * Narrow to a draft/run address, refusing an inline projection. An INLINE
+ * address must never resolve to its base's file, so every path resolver that
+ * cannot serve a projection goes through this rather than assuming "not draft
+ * means run".
+ */
+export function requireLineageViewAddress(
+  address: WorkflowViewAddress
+): WorkflowLineageViewAddress {
+  if (!isLineageViewAddress(address)) {
+    throw inlineProjectionRefusal("view address");
+  }
+  return address;
+}
+
+/** A short log/error label for an address; an inline address names its base and path. */
+export function describeViewAddress(
+  address: WorkflowViewAddress | null | undefined
+): string {
+  if (!address) return "(none)";
+  switch (address.kind) {
+    case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
+      return `${address.workflowKey}/${address.runRef}`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
+      return `${address.workflowKey}/draft`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
+      return `${describeViewAddress(address.base)}#${address.inlinePath.join(
+        STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR
+      )}`;
+  }
+}
+
+/**
+ * Validate a view address received from a client as a draft or run address.
+ * The INLINE arm is refused here: only the host opens a projection, so a client
+ * can never name one in `READY` or `LOAD_RUN_VIEW`.
+ */
+export function parseClientLineageViewAddress(
+  value: unknown
+): WorkflowLineageViewAddress | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const candidate = value as {
+    workflowKey?: unknown;
+    kind?: unknown;
+    runRef?: unknown;
+  };
+  if (typeof candidate.workflowKey !== "string") return undefined;
+  if (candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT) {
+    return value as WorkflowLineageViewAddress;
+  }
+  if (
+    candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+    typeof candidate.runRef === "string"
+  ) {
+    return value as WorkflowLineageViewAddress;
+  }
+  return undefined;
+}
+
+/** True when a client message targets an inline projection through `address` or `mutation.address`. */
+export function messageNamesInlineAddress(message: unknown): boolean {
+  if (typeof message !== "object" || message === null) return false;
+  const { address, mutation } = message as {
+    address?: { kind?: unknown } | null;
+    mutation?: { address?: { kind?: unknown } | null } | null;
+  };
+  return (
+    address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+    mutation?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
   );
 }

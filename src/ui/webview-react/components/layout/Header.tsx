@@ -44,6 +44,7 @@ import {
   type WorkflowExecutionControlAction,
 } from "@utils/status";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import { isLineageViewAddress } from "@root/utils/WorkflowViewAddress";
 import {
   WORKFLOW_EXECUTION_CONTROL_ACTIONS,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -225,7 +226,11 @@ export const Header: React.FC<{
   const { isRunning, isPausing, isPaused, isCancelling, slot1, slot2, slot3 } =
     getWorkflowExecutionControls({
       viewedExecutionState: executionState,
-      viewedKind: displayedViewAddress?.kind ?? null,
+      // An inline projection offers no execution controls (it is not a draft or run).
+      viewedKind:
+        displayedViewAddress && isLineageViewAddress(displayedViewAddress)
+          ? displayedViewAddress.kind
+          : null,
       hasFile,
       // A workflow can begin with its final step, which may append its first
       // queue steps. Keep the execution gate open for that final-step-only

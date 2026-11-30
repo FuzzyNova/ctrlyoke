@@ -11,21 +11,17 @@ import type {
   WorkflowSummary,
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  STEP_KEY_FORMAT,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
   left: WorkflowViewAddress | null | undefined,
   right: WorkflowViewAddress | null | undefined
 ): boolean {
-  return (
-    !!left &&
-    !!right &&
-    left.workflowKey === right.workflowKey &&
-    left.kind === right.kind &&
-    (left.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-      right.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-      left.runRef === right.runRef)
-  );
+  return sameViewAddress(left, right);
 }
 
 export type RunViewAddress = Extract<WorkflowViewAddress, { kind: "run" }>;
@@ -48,7 +44,14 @@ export function workflowRunAddress(
 
 /** Return the stable record key for a client's addressed workflow view. */
 export function workflowViewAddressKey(address: WorkflowViewAddress): string {
-  return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-    ? `${address.workflowKey}:run:${address.runRef}`
-    : `${address.workflowKey}:draft`;
+  switch (address.kind) {
+    case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
+      return `${address.workflowKey}:run:${address.runRef}`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
+      return `${workflowViewAddressKey(address.base)}:inline:${address.inlinePath.join(
+        STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR
+      )}`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
+      return `${address.workflowKey}:draft`;
+  }
 }

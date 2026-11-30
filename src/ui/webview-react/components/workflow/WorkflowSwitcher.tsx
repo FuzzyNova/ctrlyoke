@@ -1729,7 +1729,9 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     drilledWorkflow && isDrilledLineageDisplayed && displayedViewAddress
       ? displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
         ? `draft:${drilledWorkflow.workflowKey}`
-        : `run:${drilledWorkflow.workflowKey}:${displayedViewAddress.runRef}`
+        : displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+          ? `run:${drilledWorkflow.workflowKey}:${displayedViewAddress.runRef}`
+          : null
       : null;
 
   // Badge visibility: the same drillable rule as the list's run indicator.

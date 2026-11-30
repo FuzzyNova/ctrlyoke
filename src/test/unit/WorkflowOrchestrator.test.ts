@@ -27,7 +27,10 @@ import type {
 import type { RunnerHostIdentity } from "../../types/CtrlYokeTypes";
 import { HARNESS_IDS } from "../../types/DashboardConstants";
 import type { IDashboardSink } from "../../types/IDashboardSink";
-import type { MessageBatchMessage } from "../../types/WebviewMessageTypes";
+import type {
+  MessageBatchMessage,
+  WorkflowDefinitionMutation,
+} from "../../types/WebviewMessageTypes";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -62,6 +65,7 @@ import {
   ACTION_TYPES,
   APPEND_MODES,
   FINAL_STEP_PHASES,
+  INLINE_PROJECTION_NOT_AVAILABLE,
   STEP_TYPES,
   EXTERNAL_EXECUTION_REASONS,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
@@ -561,6 +565,180 @@ suite("WorkflowOrchestrator run in flight", () => {
       await fs.rm(workspace, { recursive: true, force: true });
     }
   });
+});
+
+suite("WorkflowOrchestrator inline projection mutation refusal", () => {
+  const workflowKey = "inline-base" as WorkflowKey;
+  const inlineMutation: WorkflowDefinitionMutation = {
+    address: {
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+      inlinePath: ["step-1", "p2"],
+    },
+    expectedDefinitionRevision: 1,
+    expectedDescriptorRevision: 1,
+  };
+  const step: PromptStep = { type: "prompt", prompt: "x" } as PromptStep;
+  const client = "inline-client";
+  let workspace: string;
+  let orchestrator: WorkflowOrchestrator;
+
+  setup(async () => {
+    workspace = await makeTempDir("ctrlyoke-inline-refusal-");
+    orchestrator = createTestOrchestrator({
+      workspaceFolderPathResolver: () => workspace,
+    });
+  });
+
+  teardown(async () => {
+    await removeTempDir(workspace);
+  });
+
+  const operations: Array<[string, () => Promise<unknown>]> = [
+    [
+      "updateWorkflowName",
+      () => orchestrator.updateWorkflowName(inlineMutation, "n", client),
+    ],
+    [
+      "updateWorkingFileProperties",
+      () =>
+        orchestrator.updateWorkingFileProperties(
+          inlineMutation,
+          { model: "m" },
+          {},
+          client
+        ),
+    ],
+    [
+      "updatePromptInQueue",
+      () =>
+        orchestrator.updatePromptInQueue(
+          inlineMutation,
+          0,
+          "t",
+          {},
+          undefined,
+          undefined,
+          client
+        ),
+    ],
+    [
+      "updateStepColorInQueue",
+      () =>
+        orchestrator.updateStepColorInQueue(inlineMutation, [0], "red", client),
+    ],
+    [
+      "updateStepsInQueue",
+      () =>
+        orchestrator.updateStepsInQueue(
+          inlineMutation,
+          [0],
+          {},
+          undefined,
+          client
+        ),
+    ],
+    [
+      "insertWorkflowStepAfterIndex",
+      () =>
+        orchestrator.insertWorkflowStepAfterIndex(
+          inlineMutation,
+          0,
+          step,
+          client
+        ),
+    ],
+    [
+      "updateFinalStepInQueue",
+      () =>
+        orchestrator.updateFinalStepInQueue(
+          inlineMutation,
+          null,
+          undefined,
+          client
+        ),
+    ],
+    [
+      "deletePromptFromQueue",
+      () => orchestrator.deletePromptFromQueue(inlineMutation, [0], client),
+    ],
+    [
+      "reorderPendingPrompts",
+      () => orchestrator.reorderPendingPrompts(inlineMutation, [0], client),
+    ],
+    [
+      "syncStepsForUndoRedo",
+      () => orchestrator.syncStepsForUndoRedo(inlineMutation, [], null, client),
+    ],
+    [
+      "updateCompletedPromptInQueue",
+      () =>
+        orchestrator.updateCompletedPromptInQueue(
+          inlineMutation,
+          1,
+          "t",
+          {},
+          undefined,
+          undefined,
+          client
+        ),
+    ],
+    [
+      "appendFromFileForClient",
+      () =>
+        orchestrator.appendFromFileForClient(
+          inlineMutation,
+          path.join(workspace, "x.ctrlyoke.json"),
+          client
+        ),
+    ],
+    [
+      "appendFromFileForClient (sub-workflow)",
+      () =>
+        orchestrator.appendFromFileForClient(
+          inlineMutation,
+          path.join(workspace, "x.ctrlyoke.json"),
+          client,
+          undefined,
+          APPEND_MODES.SUB_WORKFLOW
+        ),
+    ],
+    [
+      "executeEphemeralPrompt",
+      () =>
+        orchestrator.executeEphemeralPrompt(
+          "t",
+          {},
+          ACTION_TYPES.RUN,
+          undefined,
+          client,
+          inlineMutation
+        ),
+    ],
+    [
+      "prepareDefinitionMutation",
+      () => orchestrator.prepareDefinitionMutation(inlineMutation, client),
+    ],
+    [
+      "prepareWorkflowPropertiesMutation",
+      () =>
+        orchestrator.prepareWorkflowPropertiesMutation(inlineMutation, client),
+    ],
+  ];
+
+  for (const [name, run] of operations) {
+    test(`${name} refuses an INLINE address and writes nothing`, async () => {
+      await assert.rejects(run(), (error: Error) => {
+        assert.ok(
+          error.message.startsWith(INLINE_PROJECTION_NOT_AVAILABLE),
+          error.message
+        );
+        return true;
+      });
+      assert.deepStrictEqual(await fs.readdir(workspace), []);
+    });
+  }
 });
 
 function createTestOrchestrator(

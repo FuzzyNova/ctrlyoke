@@ -17,7 +17,10 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import type { RunSummary } from "@root/types/WorkflowTimelineTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  STEP_KEY_FORMAT,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
 
 /**
  * A lineage is "drillable" — worth a run-panel entry point (header badge or
@@ -90,9 +93,16 @@ interface VsCodeLike {
 
 function addressLabel(address: WorkflowViewAddress | null): string {
   if (!address) return "(none)";
-  return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
-    ? `${address.workflowKey}/draft`
-    : `${address.workflowKey}/${address.runRef}`;
+  switch (address.kind) {
+    case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
+      return `${address.workflowKey}/draft`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
+      return `${address.workflowKey}/${address.runRef}`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
+      return `${addressLabel(address.base)}#${address.inlinePath.join(
+        STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR
+      )}`;
+  }
 }
 
 /**

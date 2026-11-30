@@ -46,6 +46,10 @@ import {
 import type { DefinitionRollbackInvalidation } from "./RunViewPublisher";
 import { notifyUserFeedback, type UserFeedbackSink } from "../UserFeedbackSink";
 import { buildDefinitionSnapshot } from "../WorkflowStepSanitizer";
+import {
+  describeViewAddress,
+  requireLineageViewAddress,
+} from "../../utils/WorkflowViewAddress";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
@@ -722,10 +726,7 @@ export class RunLifecycleService {
   static describeViewAddress(
     address: WorkflowViewAddress | null | undefined
   ): string {
-    if (!address) return "(none)";
-    return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-      ? `${address.workflowKey}/${address.runRef}`
-      : `${address.workflowKey}/draft`;
+    return describeViewAddress(address);
   }
 
   private assertViewedRunAddress(
@@ -1094,10 +1095,11 @@ export class RunLifecycleService {
    * its own and picks up an accepted one at its next merge.
    */
   async resolveDefinitionChangeAtAddress(
-    address: WorkflowViewAddress,
+    viewAddress: WorkflowViewAddress,
     decision: RunDefinitionDecision
   ): Promise<void> {
     const workspaceRoot = this.requireWorkspaceRoot();
+    const address = requireLineageViewAddress(viewAddress);
     const filePath =
       address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? WorkflowPaths.runFilePath(

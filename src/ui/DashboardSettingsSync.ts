@@ -52,6 +52,7 @@ import {
   type ExternalRootTrustDecision,
 } from "../config/ExternalRootsTrustStore";
 import { Log } from "../utils/Log";
+import { inlineProjectionRefusal } from "../utils/WorkflowViewAddress";
 import { buildHarnessModelOptions } from "../utils/HarnessModelOptions";
 import {
   McpServerConfig,
@@ -670,6 +671,11 @@ export class DashboardSettingsSync {
     // instance-owned working file. Seeding one here would create a whole extra
     // lineage for a client whose bound instance happens to be blank — while the
     // property itself still lands on the addressed run.
+    // An inline projection must never seed a working file on its parent's
+    // instance for a property that is meant for the projection.
+    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      throw inlineProjectionRefusal("updateWorkflowProperties");
+    }
     let createdWorkingFile = false;
     if (mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       if (!orchestrator.getQueueState(clientId)?.workingFilePath) {

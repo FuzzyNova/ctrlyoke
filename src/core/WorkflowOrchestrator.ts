@@ -174,7 +174,10 @@ import {
   type DefinitionRollbackInvalidation,
   type StepColorInvalidation,
 } from "./orchestration/RunViewPublisher";
-import { sameViewAddress } from "../utils/WorkflowViewAddress";
+import {
+  inlineProjectionRefusal,
+  sameViewAddress,
+} from "../utils/WorkflowViewAddress";
 import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
 import {
   RunLifecycleService,
@@ -244,6 +247,26 @@ const PANEL_READY_IN_FLIGHT_MAX_WAIT_MS = 30_000;
  * misses on Windows, so a LOAD_WORKFLOW carrying a route-normalized path would
  * fail to match the live running instance and build a fresh STOPPED duplicate.
  */
+/**
+ * The `inline` arm of a method that must never act on an inline projection:
+ * it refuses before anything is written.
+ */
+function refuseInline(operation: string): () => Promise<never> {
+  return async () => {
+    throw inlineProjectionRefusal(operation);
+  };
+}
+
+/** Refuse a non-dispatched mutation path that would otherwise read INLINE as "no run address". */
+function assertNotInlineMutation(
+  mutation: WorkflowDefinitionMutation | undefined,
+  operation: string
+): void {
+  if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    throw inlineProjectionRefusal(operation);
+  }
+}
+
 function sameWorkingFilePath(
   a: string | null | undefined,
   b: string | null | undefined
@@ -2216,6 +2239,7 @@ export class WorkflowOrchestrator
     if (position === QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
       throw new Error(STEPS_PARALLEL_APPEND_REFUSAL);
     }
+    assertNotInlineMutation(mutation, "appendFromFileForClient");
     if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       return this.getInstanceForClient(clientId).appendFromFile(
         filePath,
@@ -2297,6 +2321,7 @@ export class WorkflowOrchestrator
     clientId: string,
     position: QueuePosition = QUEUE_POSITION.END
   ): Promise<void> {
+    assertNotInlineMutation(mutation, "appendSubWorkflowFromFileForClient");
     const runAddress =
       mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? {
@@ -3714,6 +3739,12 @@ export class WorkflowOrchestrator
     clientId: string
   ): Promise<void> {
     const viewed = this.getViewAddress(clientId);
+    // An inline projection has no revision context of its own and no write path
+    // yet; it must never validate as its base draft or run.
+    assertNotInlineMutation(mutation, "prepareDefinitionMutation");
+    if (viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      throw inlineProjectionRefusal("prepareDefinitionMutation");
+    }
     // A brand-new, as-yet-unaddressed editor still uses the ephemeral workflow
     // path. Once a client is viewing a persisted draft/run, revision context is
     // mandatory so a stale UI cannot silently alter a promoted definition.
@@ -3961,6 +3992,38 @@ export class WorkflowOrchestrator
     return this.getBoundInstance(clientId)?.promptQueue ?? null;
   }
 
+  /**
+   * Route one definition mutation by the address it targets, so a method that
+   * edits a definition cannot forget a kind: an unaddressed or DRAFT mutation
+   * edits the client's bound instance, a RUN mutation goes through the run
+   * addressed seam, and an INLINE projection edit has its own arm. Every arm is
+   * required; a method that must never act on a projection passes
+   * {@link refuseInline}.
+   */
+  private async dispatchDefinitionMutation<T>(
+    mutation: WorkflowDefinitionMutation | undefined,
+    clientId: string,
+    arms: {
+      draft: (instance: WorkflowInstance) => Promise<T>;
+      run: (
+        runAddress: Extract<WorkflowViewAddress, { kind: "run" }>,
+        mutation: WorkflowDefinitionMutation
+      ) => Promise<T>;
+      inline: (
+        inlineAddress: Extract<WorkflowViewAddress, { kind: "inline" }>,
+        mutation: WorkflowDefinitionMutation
+      ) => Promise<T>;
+    }
+  ): Promise<T> {
+    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      return arms.inline(mutation.address, mutation);
+    }
+    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      return arms.run(mutation.address, mutation);
+    }
+    return arms.draft(this.getInstanceForClient(clientId));
+  }
+
   async updateWorkflowName(
     mutation: WorkflowDefinitionMutation | undefined,
     workflowName: string,
@@ -3968,70 +4031,74 @@ export class WorkflowOrchestrator
   ): Promise<
     { definitionRevision: number; descriptorRevision: number } | undefined
   > {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const instance = this.getInstanceForClient(clientId);
-      await instance.updateWorkflowName(workflowName);
-      const { workflowKey } = instance.promptQueue.getState();
-      if (workflowKey) {
-        await this.persistLineageWorkflowName(workflowKey, workflowName);
-      }
-      return undefined;
-    }
-    const runAddress = mutation.address;
-    let latest:
-      { definitionRevision: number; descriptorRevision: number } | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      // The name lives on the lineage descriptor, never in the run file, so
-      // the instance's in-memory rename alone is lost on the next reload.
-      async (instance) => {
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
         await instance.updateWorkflowName(workflowName);
-        await this.persistLineageWorkflowName(
-          runAddress.workflowKey,
-          workflowName
-        );
+        const { workflowKey } = instance.promptQueue.getState();
+        if (workflowKey) {
+          await this.persistLineageWorkflowName(workflowKey, workflowName);
+        }
+        return undefined;
       },
-      async (workspaceRoot) => {
-        const written = await WorkingFileManager.updateWorkflowNameAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          workflowName,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
+      run: async (runAddress, runMutation) => {
+        let latest:
+          | { definitionRevision: number; descriptorRevision: number }
+          | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          // The name lives on the lineage descriptor, never in the run file, so
+          // the instance's in-memory rename alone is lost on the next reload.
+          async (instance) => {
+            await instance.updateWorkflowName(workflowName);
+            await this.persistLineageWorkflowName(
+              runAddress.workflowKey,
+              workflowName
+            );
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.updateWorkflowNameAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              workflowName,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            );
+            latest = {
+              definitionRevision: runMutation.expectedDefinitionRevision,
+              descriptorRevision: written.descriptorRevision,
+            };
+            return runMutation.expectedDefinitionRevision;
+          },
+          // A rename leaves steps/output untouched — same as any other property
+          // write — so viewers only need the lightweight properties push, not a
+          // full RUN_VIEW_LOADED snapshot. The live branch above already tells
+          // every viewer the new name via the WORKFLOW_NAME_UPDATED broadcast
+          // (WorkflowInstance.updateWorkflowName → onQueueStateChanged →
+          // dashboardSink.updateWorkflowName); a "snapshot" invalidation here was
+          // redundant for that and actively harmful for the acting client, whose
+          // own bumped definitionRevision always makes RUN_VIEW_LOADED look like
+          // a genuine new view and clear its entire zundo undo/redo history —
+          // right after the WORKFLOW_NAME_UPDATED broadcast had just made the
+          // rename undoable.
+          "properties"
         );
-        latest = {
-          definitionRevision: mutation.expectedDefinitionRevision,
-          descriptorRevision: written.descriptorRevision,
-        };
-        return mutation.expectedDefinitionRevision;
+        // The static branch has no instance to broadcast WORKFLOW_NAME_UPDATED,
+        // and the name lives on the descriptor, so the properties push above
+        // cannot carry it either — without this the header stays stale until
+        // the view is reloaded.
+        if (latest) {
+          this.runViewPublisher.notifyLineageWorkflowName(
+            runAddress.workflowKey,
+            workflowName
+          );
+        }
+        return latest;
       },
-      // A rename leaves steps/output untouched — same as any other property
-      // write — so viewers only need the lightweight properties push, not a
-      // full RUN_VIEW_LOADED snapshot. The live branch above already tells
-      // every viewer the new name via the WORKFLOW_NAME_UPDATED broadcast
-      // (WorkflowInstance.updateWorkflowName → onQueueStateChanged →
-      // dashboardSink.updateWorkflowName); a "snapshot" invalidation here was
-      // redundant for that and actively harmful for the acting client, whose
-      // own bumped definitionRevision always makes RUN_VIEW_LOADED look like
-      // a genuine new view and clear its entire zundo undo/redo history —
-      // right after the WORKFLOW_NAME_UPDATED broadcast had just made the
-      // rename undoable.
-      "properties"
-    );
-    // The static branch has no instance to broadcast WORKFLOW_NAME_UPDATED,
-    // and the name lives on the descriptor, so the properties push above
-    // cannot carry it either — without this the header stays stale until
-    // the view is reloaded.
-    if (latest) {
-      this.runViewPublisher.notifyLineageWorkflowName(
-        runAddress.workflowKey,
-        workflowName
-      );
-    }
-    return latest;
+      inline: refuseInline("updateWorkflowName"),
+    });
   }
 
   private async persistLineageWorkflowName(
@@ -4351,55 +4418,60 @@ export class WorkflowOrchestrator
     } = {},
     clientId: string
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const result = await this.getInstanceForClient(
-        clientId
-      ).updateWorkingFileProperties(properties, options);
-      if (result && result.appliedKeys.length > 0) {
-        await this.recordDefinitionWrite(
-          undefined,
-          clientId,
-          result.workingFile.definitionRevision
-        );
-      }
-      return result;
-    }
-    const runAddress = mutation.address;
-    let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
-      null;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        result = await instance.updateWorkingFileProperties(
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const result = await instance.updateWorkingFileProperties(
           properties,
           options
         );
+        if (result && result.appliedKeys.length > 0) {
+          await this.recordDefinitionWrite(
+            undefined,
+            clientId,
+            result.workingFile.definitionRevision
+          );
+        }
+        return result;
       },
-      async (workspaceRoot) => {
-        const written = await WorkingFileManager.updatePropertiesAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          properties,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
-          { allowDeletes: options.allowDeletes }
+      run: async (runAddress, runMutation) => {
+        let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
+          null;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            result = await instance.updateWorkingFileProperties(
+              properties,
+              options
+            );
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.updatePropertiesAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              properties,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository,
+              { allowDeletes: options.allowDeletes }
+            );
+            result = {
+              workingFile: written.workingFile,
+              appliedKeys: written.appliedKeys,
+            };
+            return written.appliedKeys.length > 0
+              ? written.definitionRevision
+              : undefined;
+          },
+          // Property-only writes leave steps and output untouched, so viewers get
+          // a lightweight properties push instead of a full snapshot replay.
+          "properties"
         );
-        result = {
-          workingFile: written.workingFile,
-          appliedKeys: written.appliedKeys,
-        };
-        return written.appliedKeys.length > 0
-          ? written.definitionRevision
-          : undefined;
+        return result;
       },
-      // Property-only writes leave steps and output untouched, so viewers get
-      // a lightweight properties push instead of a full snapshot replay.
-      "properties"
-    );
-    return result;
+      inline: refuseInline("updateWorkingFileProperties"),
+    });
   }
 
   async updatePromptInQueue(
@@ -4411,41 +4483,50 @@ export class WorkflowOrchestrator
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updatePromptInQueue(
-        index,
-        text,
-        properties,
-        promptName,
-        clearProperties
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) =>
-        instance.updatePromptInQueue(
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updatePromptInQueue(
           index,
           text,
           properties,
           promptName,
           clearProperties
-        ),
-      (workspaceRoot) =>
-        WorkingFileManager.updateStepAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          index,
-          buildPromptStepChange(text, properties, promptName, clearProperties),
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => written.definitionRevision)
-    );
+        );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.updatePromptInQueue(
+              index,
+              text,
+              properties,
+              promptName,
+              clearProperties
+            ),
+          (workspaceRoot) =>
+            WorkingFileManager.updateStepAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              index,
+              buildPromptStepChange(
+                text,
+                properties,
+                promptName,
+                clearProperties
+              ),
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => written.definitionRevision)
+        );
+      },
+      inline: refuseInline("updatePromptInQueue"),
+    });
   }
 
   async updateStepColorInQueue(
@@ -4454,33 +4535,33 @@ export class WorkflowOrchestrator
     color: string | null,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updateStepColorInQueue(
-        indices,
-        color
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) => instance.updateStepColorInQueue(indices, color),
-      (workspaceRoot) =>
-        WorkingFileManager.updateStepColorsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          indices,
-          color,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => written.definitionRevision),
-      { kind: "stepColor", indices }
-    );
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updateStepColorInQueue(indices, color);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) => instance.updateStepColorInQueue(indices, color),
+          (workspaceRoot) =>
+            WorkingFileManager.updateStepColorsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              indices,
+              color,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => written.definitionRevision),
+          { kind: "stepColor", indices }
+        );
+      },
+      inline: refuseInline("updateStepColorInQueue"),
+    });
   }
 
   async updateStepsInQueue(
@@ -4496,34 +4577,42 @@ export class WorkflowOrchestrator
       undefined,
       clearProperties
     ).replace as unknown as Record<string, unknown>;
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updateStepsInQueue(
-        indices,
-        updateProperties,
-        clearProperties
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) =>
-        instance.updateStepsInQueue(indices, updateProperties, clearProperties),
-      (workspaceRoot) =>
-        WorkingFileManager.updateStepsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updateStepsInQueue(
           indices,
-          updateProperties as Partial<WorkflowStep>,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
+          updateProperties,
           clearProperties
-        ).then((written) => written.definitionRevision)
-    );
+        );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.updateStepsInQueue(
+              indices,
+              updateProperties,
+              clearProperties
+            ),
+          (workspaceRoot) =>
+            WorkingFileManager.updateStepsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              indices,
+              updateProperties as Partial<WorkflowStep>,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository,
+              clearProperties
+            ).then((written) => written.definitionRevision)
+        );
+      },
+      inline: refuseInline("updateStepsInQueue"),
+    });
   }
 
   /**
@@ -4542,6 +4631,7 @@ export class WorkflowOrchestrator
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
+    assertNotInlineMutation(mutation, "updateCompletedPromptInQueue");
     if (
       mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
       index <= 0
@@ -4624,37 +4714,45 @@ export class WorkflowOrchestrator
     step: WorkflowStep,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<string | undefined> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const warning = await this.getInstanceForClient(
-        clientId
-      ).insertWorkflowStepAfterIndex(afterIndex, step);
-      await this.recordDefinitionWrite(undefined, clientId);
-      return warning;
-    }
-    const runAddress = mutation.address;
-    let warning: string | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        warning = await instance.insertWorkflowStepAfterIndex(afterIndex, step);
-      },
-      (workspaceRoot) =>
-        WorkingFileManager.insertStepAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const warning = await instance.insertWorkflowStepAfterIndex(
           afterIndex,
-          sanitizeClipboardWorkflowStep(step),
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => {
-          warning = written.warning;
-          return written.definitionRevision;
-        })
-    );
-    return warning;
+          step
+        );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return warning;
+      },
+      run: async (runAddress, runMutation) => {
+        let warning: string | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            warning = await instance.insertWorkflowStepAfterIndex(
+              afterIndex,
+              step
+            );
+          },
+          (workspaceRoot) =>
+            WorkingFileManager.insertStepAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              afterIndex,
+              sanitizeClipboardWorkflowStep(step),
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => {
+              warning = written.warning;
+              return written.definitionRevision;
+            })
+        );
+        return warning;
+      },
+      inline: refuseInline("insertWorkflowStepAfterIndex"),
+    });
   }
 
   async updateFinalStepInQueue(
@@ -4663,31 +4761,33 @@ export class WorkflowOrchestrator
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updateFinalStepInQueue(
-        finalStep,
-        clearProperties
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) => instance.updateFinalStepInQueue(finalStep, clearProperties),
-      (workspaceRoot) =>
-        WorkingFileManager.updateFinalStepAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          finalStep,
-          clearProperties,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => written.definitionRevision)
-    );
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updateFinalStepInQueue(finalStep, clearProperties);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.updateFinalStepInQueue(finalStep, clearProperties),
+          (workspaceRoot) =>
+            WorkingFileManager.updateFinalStepAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              finalStep,
+              clearProperties,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => written.definitionRevision)
+        );
+      },
+      inline: refuseInline("updateFinalStepInQueue"),
+    });
   }
 
   async ensureEphemeralWorkingFile(
@@ -4708,37 +4808,38 @@ export class WorkflowOrchestrator
     indices: number[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<string | undefined> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const warning =
-        await this.getInstanceForClient(clientId).deletePromptFromQueue(
-          indices
-        );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return warning;
-    }
-    const runAddress = mutation.address;
-    let warning: string | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        warning = await instance.deletePromptFromQueue(indices);
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const warning = await instance.deletePromptFromQueue(indices);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return warning;
       },
-      (workspaceRoot) =>
-        RunContinuationService.removeStepsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          indices,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => {
-          warning = written.warning;
-          return written.definitionRevision;
-        })
-    );
-    return warning;
+      run: async (runAddress, runMutation) => {
+        let warning: string | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            warning = await instance.deletePromptFromQueue(indices);
+          },
+          (workspaceRoot) =>
+            RunContinuationService.removeStepsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              indices,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => {
+              warning = written.warning;
+              return written.definitionRevision;
+            })
+        );
+        return warning;
+      },
+      inline: refuseInline("deletePromptFromQueue"),
+    });
   }
 
   /** @returns A warning naming steps whose references the reorder shifted. */
@@ -4748,40 +4849,45 @@ export class WorkflowOrchestrator
     clientId: string = this.PANEL_CLIENT_ID,
     pendingGroups?: PendingParallelGroupRange[]
   ): Promise<string | undefined> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const warning = await this.getInstanceForClient(
-        clientId
-      ).reorderPendingPrompts(newPendingOrder, pendingGroups);
-      await this.recordDefinitionWrite(undefined, clientId);
-      return warning;
-    }
-    const runAddress = mutation.address;
-    let warning: string | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        warning = await instance.reorderPendingPrompts(
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const warning = await instance.reorderPendingPrompts(
           newPendingOrder,
           pendingGroups
         );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return warning;
       },
-      (workspaceRoot) =>
-        WorkingFileManager.reorderStepsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          newPendingOrder,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
-          pendingGroups
-        ).then((written) => {
-          warning = written.warning;
-          return written.definitionRevision;
-        })
-    );
-    return warning;
+      run: async (runAddress, runMutation) => {
+        let warning: string | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            warning = await instance.reorderPendingPrompts(
+              newPendingOrder,
+              pendingGroups
+            );
+          },
+          (workspaceRoot) =>
+            WorkingFileManager.reorderStepsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              newPendingOrder,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository,
+              pendingGroups
+            ).then((written) => {
+              warning = written.warning;
+              return written.definitionRevision;
+            })
+        );
+        return warning;
+      },
+      inline: refuseInline("reorderPendingPrompts"),
+    });
   }
 
   /**
@@ -4806,60 +4912,62 @@ export class WorkflowOrchestrator
   ): Promise<
     { definitionRevision: number; descriptorRevision: number } | undefined
   > {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).syncStepsForUndoRedo(
-        steps,
-        finalStep,
-        parallelGroups
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return undefined;
-    }
-    const runAddress = mutation.address;
-    let latest:
-      { definitionRevision: number; descriptorRevision: number } | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) =>
-        instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups),
-      async (workspaceRoot) => {
-        const stepsResult = await WorkingFileManager.syncStepsForUndoRedoAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          steps,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
-          parallelGroups
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return undefined;
+      },
+      run: async (runAddress, runMutation) => {
+        let latest:
+          | { definitionRevision: number; descriptorRevision: number }
+          | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups),
+          async (workspaceRoot) => {
+            const stepsResult =
+              await WorkingFileManager.syncStepsForUndoRedoAtRun(
+                workspaceRoot,
+                runAddress.workflowKey,
+                runAddress.runRef,
+                steps,
+                runMutation.expectedDefinitionRevision,
+                this.lineageRepository,
+                parallelGroups
+              );
+            latest = {
+              definitionRevision: stepsResult.definitionRevision,
+              descriptorRevision: stepsResult.descriptorRevision,
+            };
+            if (finalStep !== null) {
+              const persistableFinalStep =
+                stripViewOnlyWorkflowStepFields(finalStep);
+              const finalStepResult =
+                await WorkingFileManager.updatePropertiesAtRun(
+                  workspaceRoot,
+                  runAddress.workflowKey,
+                  runAddress.runRef,
+                  { finalStep: persistableFinalStep },
+                  stepsResult.definitionRevision,
+                  this.lineageRepository
+                );
+              latest = {
+                definitionRevision: finalStepResult.definitionRevision,
+                descriptorRevision: finalStepResult.descriptorRevision,
+              };
+              return finalStepResult.definitionRevision;
+            }
+            return stepsResult.definitionRevision;
+          }
         );
-        latest = {
-          definitionRevision: stepsResult.definitionRevision,
-          descriptorRevision: stepsResult.descriptorRevision,
-        };
-        if (finalStep !== null) {
-          const persistableFinalStep =
-            stripViewOnlyWorkflowStepFields(finalStep);
-          const finalStepResult =
-            await WorkingFileManager.updatePropertiesAtRun(
-              workspaceRoot,
-              runAddress.workflowKey,
-              runAddress.runRef,
-              { finalStep: persistableFinalStep },
-              stepsResult.definitionRevision,
-              this.lineageRepository
-            );
-          latest = {
-            definitionRevision: finalStepResult.definitionRevision,
-            descriptorRevision: finalStepResult.descriptorRevision,
-          };
-          return finalStepResult.definitionRevision;
-        }
-        return stepsResult.definitionRevision;
-      }
-    );
-    return latest;
+        return latest;
+      },
+      inline: refuseInline("syncStepsForUndoRedo"),
+    });
   }
 
   /**
@@ -5416,6 +5524,7 @@ export class WorkflowOrchestrator
     clientId: string = this.PANEL_CLIENT_ID,
     mutation?: WorkflowDefinitionMutation
   ): Promise<void> {
+    assertNotInlineMutation(mutation, "executeEphemeralPrompt");
     const instance = this.getInstanceForClient(clientId);
 
     // A prompt-editor submission addressed at a promoted run must target that

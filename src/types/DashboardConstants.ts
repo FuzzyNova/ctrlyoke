@@ -1724,6 +1724,8 @@ export const STEP_KEY_FORMAT = {
   POSITIONAL_PREFIX: "p",
   GROUP_MEMBER_SEPARATOR: ".",
   FINAL_STEP: "finalStep",
+  /** Joins the segments of an inline path into one key; no step ID or positional key contains it. */
+  INLINE_PATH_SEPARATOR: "/",
 } as const;
 
 // ============================================================================
@@ -3254,7 +3256,13 @@ export const WORKTREE_MERGE_LEASE_WAIT_MS = 120_000;
 export const WORKFLOW_VIEW_ADDRESS_KIND = {
   DRAFT: "draft",
   RUN: "run",
+  /** An in-memory per-client projection of one inline definition (never a lineage on disk). */
+  INLINE: "inline",
 } as const;
+
+/** Refusal for a definition mutation addressed to an inline projection that does not support it yet. */
+export const INLINE_PROJECTION_NOT_AVAILABLE =
+  "Editing an inline workflow is not available yet";
 
 // ============================================================================
 // RUN DEFINITION INTEGRITY - run files checked against their user-home anchor

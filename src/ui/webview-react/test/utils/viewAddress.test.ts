@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
-import { workflowRunAddress, workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  areWorkflowAddressesEqual,
+  workflowRunAddress,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 
 describe("workflowRunAddress", () => {
   it("builds the run address of a summary with a run identity", () => {
@@ -42,5 +46,39 @@ describe("workflowViewAddressKey", () => {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
       })
     ).toBe("workflow-1:draft");
+  });
+});
+
+describe("inline view addresses", () => {
+  const base = {
+    workflowKey: "workflow-1" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+  } as const;
+  const inline = (inlinePath: string[]) =>
+    ({
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base,
+      inlinePath,
+    }) as const;
+
+  it("compares base and path, and never equals its base", () => {
+    expect(
+      areWorkflowAddressesEqual(inline(["s1", "p2"]), inline(["s1", "p2"]))
+    ).toBe(true);
+    expect(
+      areWorkflowAddressesEqual(inline(["s1", "p2"]), inline(["s1", "p3"]))
+    ).toBe(false);
+    expect(areWorkflowAddressesEqual(inline(["s1"]), base)).toBe(false);
+    expect(areWorkflowAddressesEqual(base, inline(["s1"]))).toBe(false);
+  });
+
+  it("keys a projection by its base and path", () => {
+    expect(workflowViewAddressKey(inline(["s1", "p2"]))).toBe(
+      "workflow-1:draft:inline:s1/p2"
+    );
+    expect(workflowViewAddressKey(inline(["s1"]))).not.toBe(
+      workflowViewAddressKey(base)
+    );
   });
 });

@@ -22,6 +22,7 @@ import type {
   WorkflowViewAddress,
   RunRef,
 } from "../../types/CtrlYokeTypes";
+import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { MessageBatchMessage } from "../../types/WebviewMessageTypes";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
@@ -216,10 +217,11 @@ async function writeAddressedFile(
   address: WorkflowViewAddress,
   definitionRevision: number
 ): Promise<void> {
+  const lineage = requireLineageViewAddress(address);
   const filePath =
-    address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
-      ? WorkflowPaths.draftFilePath(root, address.workflowKey)
-      : WorkflowPaths.runFilePath(root, address.workflowKey, address.runRef);
+    lineage.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+      ? WorkflowPaths.draftFilePath(root, lineage.workflowKey)
+      : WorkflowPaths.runFilePath(root, lineage.workflowKey, lineage.runRef);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(
     filePath,

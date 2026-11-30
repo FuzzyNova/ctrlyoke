@@ -22,6 +22,7 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
   MAX_CONTENT_SIZE,
 } from "../../types/DashboardConstants";
+import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import type {
   RunRef,
@@ -912,12 +913,13 @@ suite("PromptEditorSupportService", () => {
       }
       getViewFilePath(_clientId: string): string | null {
         if (!this.viewAddress) return null;
-        return this.viewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
-          ? WorkflowPaths.draftFilePath(this.root, this.viewAddress.workflowKey)
+        const address = requireLineageViewAddress(this.viewAddress);
+        return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+          ? WorkflowPaths.draftFilePath(this.root, address.workflowKey)
           : WorkflowPaths.runFilePath(
               this.root,
-              this.viewAddress.workflowKey,
-              this.viewAddress.runRef
+              address.workflowKey,
+              address.runRef
             );
       }
       async getViewSourceDefinitionPath(): Promise<string | null> {

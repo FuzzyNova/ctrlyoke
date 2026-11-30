@@ -5,6 +5,7 @@ import {
   RUN_DEFINITION_DECISIONS,
   USER_FEEDBACK_SEVERITY,
   WORKFLOW_PROPERTY_KEYS,
+  INLINE_PROJECTION_NOT_AVAILABLE,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type WorkflowPropertyKey,
 } from "../types/DashboardConstants";
@@ -798,6 +799,8 @@ export class WorkflowStepHandlers {
           message.expectedDescriptorRevision,
           ctx.clientId
         );
+      } else if (message.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+        throw new Error(INLINE_PROJECTION_NOT_AVAILABLE);
       } else {
         await orchestrator.setStartPositionAtRun(
           {

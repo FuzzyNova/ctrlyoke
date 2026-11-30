@@ -25,6 +25,7 @@
  */
 
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
 import type {
   LanguageReferencePosition,
   LanguageReferenceSelection,
@@ -197,14 +198,7 @@ function workflowAddressesEqual(
   a: WorkflowViewAddress | undefined,
   b: WorkflowViewAddress | undefined
 ): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.workflowKey !== b.workflowKey || a.kind !== b.kind) {
-    return false;
-  }
-  return (
-    a.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
-    (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && a.runRef === b.runRef)
-  );
+  return a === b || sameViewAddress(a, b);
 }
 
 /**

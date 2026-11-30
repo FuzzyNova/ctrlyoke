@@ -18,6 +18,10 @@ import {
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
 import {
+  isLineageViewAddress,
+  sameViewAddress,
+} from "../utils/WorkflowViewAddress";
+import {
   ConfigurationUtils,
   PATH_CONSTANTS,
 } from "../utils/ConfigurationUtils";
@@ -161,13 +165,7 @@ export class WorkflowLibraryHandlers {
     left: WorkflowViewAddress,
     right: WorkflowViewAddress
   ): boolean {
-    return (
-      left.workflowKey === right.workflowKey &&
-      left.kind === right.kind &&
-      (left.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
-        (right.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-          left.runRef === right.runRef))
-    );
+    return sameViewAddress(left, right);
   }
 
   /** Resolve the caller's displayed address, never the lineage's mutable/latest run. */
@@ -189,6 +187,8 @@ export class WorkflowLibraryHandlers {
     }
     const address = expectedAddress ?? viewedAddress;
     const workspaceRoot = this.workspaceRoot;
+    // An inline projection has no file of its own and must never read as its base.
+    if (address && !isLineageViewAddress(address)) return undefined;
     if (address && workspaceRoot) {
       return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
         ? WorkflowPaths.draftFilePath(workspaceRoot, address.workflowKey)

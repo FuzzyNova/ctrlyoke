@@ -59,6 +59,11 @@ import { RunImportPreviewService } from "../core/orchestration/RunImportPreview"
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
 import { Log } from "../utils/Log";
+import {
+  inlineProjectionRefusal,
+  messageNamesInlineAddress,
+  parseClientLineageViewAddress,
+} from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { WorkspaceSnapshotContentMessage } from "../types/WebviewMessageTypes";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
@@ -867,6 +872,24 @@ export class DashboardMessageRouter {
     message: any,
     ctx: DashboardClientContext
   ): Promise<void> {
+    // Only the host opens an inline projection, and no handler serves one yet,
+    // so a message naming an INLINE address is refused before any handler can
+    // read it as its base draft or run. READY is exempt: its
+    // `preferredViewAddress` is validated down to "no preference" instead.
+    if (
+      message?.type !== MESSAGE_TYPES.READY &&
+      messageNamesInlineAddress(message)
+    ) {
+      const refusal = inlineProjectionRefusal(String(message?.type));
+      Log.warn(`[DashboardMessageRouter] ${getErrorMessage(refusal)}`);
+      await this.mutationCoordinator.reportActionFailure(
+        ctx,
+        String(message?.type),
+        refusal,
+        typeof message?.requestId === "string" ? message.requestId : undefined
+      );
+      return;
+    }
     try {
       const handler = this.handlers.get(message.type);
       if (handler) {
@@ -1030,16 +1053,9 @@ export class DashboardMessageRouter {
         await orchestrator.handleClientReady(ctx.clientId, ctx.postMessage, {
           skipTerminalReplay:
             this.terminalHandlers.shouldSkipClientReadyReplay(ctx),
-          preferredViewAddress:
-            message.preferredViewAddress &&
-            typeof message.preferredViewAddress.workflowKey === "string" &&
-            (message.preferredViewAddress.kind ===
-              WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
-              (message.preferredViewAddress.kind ===
-                WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-                typeof message.preferredViewAddress.runRef === "string"))
-              ? message.preferredViewAddress
-              : undefined,
+          preferredViewAddress: parseClientLineageViewAddress(
+            message.preferredViewAddress
+          ),
           interactionPort: ctx.interactionPort,
         });
         const worktreeOwnership = orchestrator.getActivationWorktreeOwnership();
