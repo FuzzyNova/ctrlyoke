@@ -62,7 +62,7 @@ export function assertStartedStepPositionsPreserved(
   }
 }
 
-/** Generate a run-local step identity that is not already in the supplied set. */
+/** Generate a step identity that is not already in the supplied set. */
 function generateStepId(existingIds: ReadonlySet<string> = new Set()): string {
   let stepId = crypto.randomUUID();
   while (existingIds.has(stepId)) {
@@ -127,7 +127,7 @@ export function ensureStepIds(
   return identified;
 }
 
-/** Resolve a run-scoped step identity to its current array position. */
+/** Resolve a step identity within a run to its current array position. */
 export function findStepIndexById(
   steps: readonly WorkflowStep[],
   stepId: string

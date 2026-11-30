@@ -234,6 +234,19 @@ describe("SUB_WORKFLOW_STEP_FILE_SELECTED", () => {
     expect(useEditorStore.getState().subWorkflowPath).toBe("");
   });
 
+  it("drops a picker reply from an older run with the same step ID", () => {
+    useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
+    const oldAddress = {
+      kind: "run",
+      workflowKey: "workflow",
+      runRef: "run-old",
+    };
+    const newAddress = { ...oldAddress, runRef: "run-new" };
+    useUiStore.setState({ appliedViewAddress: newAddress as never });
+    handle("workflows/old.yaml", JSON.stringify([oldAddress, "newPrompt"]));
+    expect(useEditorStore.getState().subWorkflowPath).toBe("");
+  });
+
   it("never turns an inline workflow step into a file reference", () => {
     useEditorStore.getState().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,

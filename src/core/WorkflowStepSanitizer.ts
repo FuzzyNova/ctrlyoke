@@ -128,7 +128,7 @@ function withoutInlineRuntime<T extends object>(step: T): T {
 /**
  * Removes per-step `_runtime` (session/response/attempt metadata) from every step.
  * Used wherever a definition must be recorded or seeded independent of what has
- * already executed: timeline snapshots, and seeding a new run from an existing one.
+ * already executed, such as timeline snapshots and copied steps.
  */
 export function stripStepRuntime(steps: WorkflowStep[]): WorkflowStep[] {
   return steps.map((step) => {

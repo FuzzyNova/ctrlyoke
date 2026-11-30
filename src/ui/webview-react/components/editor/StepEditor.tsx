@@ -1541,6 +1541,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                 ? undefined
                 : JSON.stringify([
                     activeWorkflowId,
+                    useUiStore.getState().appliedViewAddress,
                     activeStepId ?? selectionTarget,
                   ])
             }

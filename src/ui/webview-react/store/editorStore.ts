@@ -274,8 +274,12 @@ const STEP_ID_TARGET_KEY_PREFIX = "step:";
  */
 export function editorTargetKey(
   target: EditorSelectionTarget,
-  steps: readonly WorkflowStep[]
+  steps: readonly WorkflowStep[],
+  address?: unknown
 ): string {
+  if (address != null) {
+    return JSON.stringify([address, editorTargetKey(target, steps)]);
+  }
   switch (target.kind) {
     case EDITOR_TARGET_KINDS.NEW_PROMPT:
       return EDITOR_TARGET_KINDS.NEW_PROMPT;

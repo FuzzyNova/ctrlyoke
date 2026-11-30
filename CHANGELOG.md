@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Queue steps retain their identity when a workflow run is seeded from its draft or an earlier run; execution data and child-run links are cleared for the new run.
 - Editing a workflow warns when a change shifts parent-step references inside an inline child.
 - A workflow started as a sub-workflow can now read the output of the workflow that launched it. Use `$parent:previous`, `$parent:step:1,3-5`, `$parent:all`, `$parent:finalStep` or `$parent:allFinalStep` in a prompt, or `priorContext: { parent: previous }`, with the same `summary` option as local references. Parent step numbers are the parent's own, and a child sees only the parent steps that finished before it launched. A parallel-group member cannot read its own group. Agents using the MCP tools cannot add these reads, and a workflow that no parent started fails when it reaches one.
 

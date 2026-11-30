@@ -2009,7 +2009,8 @@ export function createMessageHandlers(
       message.targetKey !==
         editorTargetKey(
           editor.selectionTarget,
-          useWorkflowStore.getState().steps
+          useWorkflowStore.getState().steps,
+          useUiStore.getState().appliedViewAddress
         ) ||
       !isSubWorkflowEditorStepType(editor.stepType) ||
       editor.subWorkflowInline !== null

@@ -2,6 +2,7 @@ import React, { useCallback } from "react";
 import { editorTargetKey, useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useWorkflowStore } from "@store/workflowStore";
+import { useUiStore } from "@store/uiStore";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
@@ -241,7 +242,8 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
             requestWorkflowFile(
               editorTargetKey(
                 useEditorStore.getState().selectionTarget,
-                useWorkflowStore.getState().steps
+                useWorkflowStore.getState().steps,
+                useUiStore.getState().appliedViewAddress
               )
             )
           }

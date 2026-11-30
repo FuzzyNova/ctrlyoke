@@ -1124,9 +1124,12 @@ export class WorkingFileManager {
       parallelGroups: source.parallelGroups,
     });
     const identifiedSteps = ensureStepIds(
-      stripStepRuntime(sourceTopology.steps).map(
-        stripViewOnlyWorkflowStepFields
-      )
+      stripStepRuntime(sourceTopology.steps).map((step, index) => {
+        const stepId = sourceTopology.steps[index]._runtime?.stepId;
+        return stripViewOnlyWorkflowStepFields(
+          stepId ? { ...step, _runtime: { stepId } } : step
+        );
+      })
     );
     const finalStep = source.finalStep
       ? stripViewOnlyWorkflowStepFields(stripStepRuntime([source.finalStep])[0])
@@ -1752,7 +1755,11 @@ export class WorkingFileManager {
         const nextTopology = insertParallelGroupSteps(
           topology,
           requestedIndex,
-          [ensureStepIds([...topology.steps, step]).at(-1)!]
+          [
+            ensureStepIds([...topology.steps, ...stripStepRuntime([step])]).at(
+              -1
+            )!,
+          ]
         );
         const shiftedReferences = findShiftedStepReferences(
           topology.steps,

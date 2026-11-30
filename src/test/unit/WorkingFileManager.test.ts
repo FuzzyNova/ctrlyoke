@@ -1113,6 +1113,34 @@ suite("WorkingFileManager", () => {
       );
     });
 
+    test("promoting a draft retains its step identities", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const manager = new WorkingFileManager(makeMockAccess());
+      const draft = await manager.createWorkingFile(
+        "draft",
+        [{ prompt: "draft step" }],
+        tmpWorkspace,
+        "Draft"
+      );
+      const source = JSON.parse(
+        await fs.readFile(draft.workingFilePath, "utf8")
+      ) as WorkingFile;
+      const access = makeMockAccess(draft.workingFilePath);
+      access.getSteps = () => source.steps!;
+      const promoted = await new WorkingFileManager(access).promoteToNewRun(
+        tmpWorkspace,
+        draft.workflowKey,
+        Date.now()
+      );
+      const result = JSON.parse(
+        await fs.readFile(promoted.workingFilePath, "utf8")
+      ) as WorkingFile;
+      assert.strictEqual(
+        result.steps![0]._runtime?.stepId,
+        source.steps![0]._runtime?.stepId
+      );
+    });
+
     test("strips execution runtime from the workflow and every step", async () => {
       tmpWorkspace = await makeTmpWorkspace();
       const steps: WorkingFile["steps"] = [
@@ -1146,6 +1174,44 @@ suite("WorkingFileManager", () => {
         Object.keys((content.steps![0] as PromptStep)._runtime ?? {}).length,
         1
       );
+    });
+
+    test("carries identities from an earlier run while clearing child and execution state", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [{ prompt: "first" }, { prompt: "second" }],
+        EXECUTION_STATES.COMPLETED
+      );
+      const sourcePath = WorkflowPaths.runFilePath(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const source = JSON.parse(
+        await fs.readFile(sourcePath, "utf8")
+      ) as WorkingFile;
+      const ids = source.steps!.map((step) => step._runtime!.stepId);
+      source.steps = [source.steps![1], { prompt: "new" }, source.steps![0]];
+      source.steps[0]._runtime = {
+        ...source.steps[0]._runtime,
+        startedAt: 1,
+        childRunRef: "run-old" as RunRef,
+      };
+      await writeTrustedRunFile(sourcePath, source);
+
+      const seeded = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const result = JSON.parse(
+        await fs.readFile(seeded.workingFilePath, "utf8")
+      ) as WorkingFile;
+      assert.deepStrictEqual(result.steps![0]._runtime, { stepId: ids[1] });
+      assert.deepStrictEqual(result.steps![2]._runtime, { stepId: ids[0] });
+      assert.ok(result.steps![1]._runtime?.stepId);
+      assert.ok(!ids.includes(result.steps![1]._runtime?.stepId));
     });
 
     test("keeps the authored worktree definition but strips worktree runtime on re-run", async () => {

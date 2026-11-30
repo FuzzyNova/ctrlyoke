@@ -2251,7 +2251,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       );
       const identifiedSteps = ensureStepIds([
         ...this.state.steps,
-        ...steps,
+        ...stripStepRuntime(steps),
       ]).slice(this.state.steps.length);
       const placement = resolveParallelGroupInsertIndex(
         {
@@ -2546,7 +2546,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // Validate the resolved destination: a request inside a live parallel
       // group is relocated after the group before it can shift started steps.
       this.assertEditableDuringExecution(insertIndex, "insert");
-      const identifiedStep = ensureStepIds([...this.state.steps, step]).at(-1)!;
+      const identifiedStep = ensureStepIds([
+        ...this.state.steps,
+        ...stripStepRuntime([step]),
+      ]).at(-1)!;
       const nextTopology = insertParallelGroupSteps(topology, requestedIndex, [
         identifiedStep,
       ]);
