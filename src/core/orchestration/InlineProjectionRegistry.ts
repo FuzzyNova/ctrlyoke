@@ -137,7 +137,7 @@ export class InlineProjectionRegistry {
     const top = stack?.[stack.length - 1];
     if (!top) return undefined;
     if (!this.isLive(clientId, top)) {
-      this.stacks.delete(clientId);
+      this.removeStack(clientId);
       return undefined;
     }
     return stack;
@@ -177,7 +177,7 @@ export class InlineProjectionRegistry {
   reinstall(clientId: string, stack: InlineProjectionFrame[]): void {
     const top = stack[stack.length - 1];
     if (!top) {
-      this.stacks.delete(clientId);
+      this.removeStack(clientId);
       return;
     }
     for (const frame of stack) delete frame.unaddressedViewerId;
@@ -198,7 +198,7 @@ export class InlineProjectionRegistry {
     const base = stack[0].base;
     stack.length = Math.max(0, Math.min(toDepth, stack.length));
     const top = stack[stack.length - 1];
-    if (!top) this.stacks.delete(clientId);
+    if (!top) this.removeStack(clientId);
     const address = top ? inlineFrameAddress(top) : base;
     if (address) this.port.setViewAddress(clientId, address);
     return address;
@@ -209,11 +209,20 @@ export class InlineProjectionRegistry {
    * about to point the client somewhere else (switching workflows).
    */
   clear(clientId: string): void {
-    this.stacks.delete(clientId);
+    this.removeStack(clientId);
   }
 
   /** The client disconnected: nothing it had open survives (§1). */
   dropClient(clientId: string): void {
+    this.removeStack(clientId);
+  }
+
+  private removeStack(clientId: string): void {
+    const base = this.stacks.get(clientId)?.[0]?.base;
     this.stacks.delete(clientId);
+    const address = this.port.getViewAddress(clientId);
+    if (address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      this.port.setViewAddress(clientId, base ?? address.base);
+    }
   }
 }

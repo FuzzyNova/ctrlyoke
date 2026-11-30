@@ -1808,6 +1808,32 @@ suite("DashboardSettingsSync", () => {
       assert.deepStrictEqual(calls, ["update"]);
     });
 
+    test("an unaddressed inline property write does not seed the parent", async () => {
+      const calls: string[] = [];
+      const orchestrator = makeOrchestrator(undefined);
+      orchestrator.viewsInlineProjection = () => true;
+      orchestrator.ensureEphemeralWorkingFile = async () => {
+        calls.push("seed");
+      };
+      orchestrator.updateWorkingFileProperties = async (
+        _mutation: unknown,
+        properties: unknown
+      ) => {
+        calls.push(JSON.stringify(properties));
+      };
+      const sync = new DashboardSettingsSync(
+        () => {},
+        () => orchestrator
+      );
+      await sync.handleUpdateWorkflowProperties(
+        undefined,
+        { model: "inline-model" },
+        () => {},
+        "panel"
+      );
+      assert.deepStrictEqual(calls, ['{"model":"inline-model"}']);
+    });
+
     test("should send no messages when orchestrator is unavailable", async () => {
       const messages: any[] = [];
       const postMessage = (msg: any) => messages.push(msg);

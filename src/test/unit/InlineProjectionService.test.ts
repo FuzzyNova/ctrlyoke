@@ -1108,8 +1108,14 @@ suite("InlineProjectionService", () => {
   test("an INLINE address whose frames are gone has no definition and no parent fallback", async () => {
     await bindDraftInstance(orchestrator, draftPath);
     viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
-    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+    const stale = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
     (orchestrator as any).inlineProjectionService.clear(CLIENT_A);
+    // Simulate a malformed external address update after cleanup.
+    (orchestrator as any).viewAddressRegistry.set(CLIENT_A, stale);
 
     assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
     assert.strictEqual(await orchestrator.getViewDefinition(CLIENT_A), null);

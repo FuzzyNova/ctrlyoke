@@ -5,6 +5,7 @@ import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
   PromptFileParser,
   inlineWorkflowErrors,
@@ -305,6 +306,33 @@ suite("Inline projection lazy creation", () => {
         ((edited.steps![0] as any).workflow.steps[0].workflow.steps[0] as any)
           .prompt,
         "deepest, edited"
+      );
+    });
+
+    test("a property first edit belongs to the pending workflow, not its new parent", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      const sync = new DashboardSettingsSync(
+        () => {},
+        () => orchestrator
+      );
+      await sync.handleUpdateWorkflowProperties(
+        undefined,
+        { model: "inline-model" },
+        () => {},
+        PANEL
+      );
+      const draft = await readJson(instance.getQueueState().workingFilePath!);
+      assert.notStrictEqual(draft.model, "inline-model");
+      assert.strictEqual(
+        (draft.steps![0] as SubWorkflowStep).workflow &&
+          ((draft.steps![0] as SubWorkflowStep).workflow as any).model,
+        "inline-model"
       );
     });
 

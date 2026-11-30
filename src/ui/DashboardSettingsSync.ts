@@ -701,7 +701,8 @@ export class DashboardSettingsSync {
     let createdWorkingFile = false;
     if (
       mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-      mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+      !orchestrator.viewsInlineProjection(clientId)
     ) {
       if (!orchestrator.getQueueState(clientId)?.workingFilePath) {
         await orchestrator.ensureEphemeralWorkingFile(
