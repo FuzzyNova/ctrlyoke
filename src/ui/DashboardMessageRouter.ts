@@ -12,6 +12,7 @@ import {
 } from "../platform/WorkspaceRootResolver";
 import {
   MESSAGE_TYPES,
+  INLINE_PROJECTION_ALLOWED_MESSAGES,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
   SECRET_REGISTRY_ACTION_STATES,
@@ -63,6 +64,7 @@ import {
   inlineProjectionRefusal,
   messageNamesInlineAddress,
   parseClientLineageViewAddress,
+  parseClientViewAddress,
 } from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { WorkspaceSnapshotContentMessage } from "../types/WebviewMessageTypes";
@@ -133,6 +135,8 @@ import type {
   ValidateWorkflowDocumentMessage,
   RequestAttachmentTokenCountsMessage,
   ExitIdleTerminalsMessage,
+  OpenInlineProjectionMessage,
+  CloseInlineProjectionMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
@@ -872,12 +876,15 @@ export class DashboardMessageRouter {
     message: any,
     ctx: DashboardClientContext
   ): Promise<void> {
-    // Only the host opens an inline projection, and no handler serves one yet,
-    // so a message naming an INLINE address is refused before any handler can
-    // read it as its base draft or run. READY is exempt: its
-    // `preferredViewAddress` is validated down to "no preference" instead.
+    // Only the host opens an inline projection, and only the allow-listed
+    // messages serve one (each definition edit's orchestrator method has an
+    // `inline` dispatch arm). Any other message naming an INLINE address is
+    // refused before its handler can read it as its base draft or run. READY
+    // is exempt: its `preferredViewAddress` is validated down to "no
+    // preference" instead.
     if (
       message?.type !== MESSAGE_TYPES.READY &&
+      !INLINE_PROJECTION_ALLOWED_MESSAGES.has(String(message?.type)) &&
       messageNamesInlineAddress(message)
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
@@ -2413,6 +2420,72 @@ export class DashboardMessageRouter {
         preview: redactExecutionPreview(result.preview),
       });
     });
+
+    table.set(
+      MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+      async (message: OpenInlineProjectionMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const from = parseClientViewAddress(message.from);
+          if (
+            !from ||
+            typeof message.segment !== "string" ||
+            message.segment.length === 0
+          ) {
+            throw new Error(
+              "Opening an inline workflow needs the current view address and a step"
+            );
+          }
+          await orchestrator.openInlineProjection(
+            ctx.clientId,
+            from,
+            message.segment
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "open inline workflow",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
+      MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      async (message: CloseInlineProjectionMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          if (!Number.isInteger(message.toDepth) || message.toDepth < 0) {
+            throw new Error("Closing an inline workflow needs a depth");
+          }
+          await orchestrator.closeInlineProjection(
+            ctx.clientId,
+            message.toDepth
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "close inline workflow",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
 
     table.set(MESSAGE_TYPES.LOAD_RUN_VIEW, async (message, ctx) => {
       const orchestrator = this.getOrchestrator();

@@ -12,17 +12,31 @@ import {
   ExecutionPreviewService,
   type ExecutionPreviewHarness,
 } from "./ExecutionPreviewService";
-import { WorkingFileManager } from "./WorkingFileManager";
+import {
+  WorkingFileManager,
+  applyWorkflowPropertyWrites,
+} from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
   buildEphemeralWorkflowStep,
+  buildMergedFinalStepEdit,
+  buildMergedStepEdit,
   buildPromptStepProperties,
   buildWorkflowStepFromProperties,
   sanitizeClipboardWorkflowStep,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
+import { replaceInlineWrapper } from "./InlineProjection";
+import { assertStepMutable } from "./StepIdentity";
+import {
+  InlineProjectionCommitError,
+  InlineProjectionService,
+  inlineWrapperLost,
+  type InlineWrapperCommit,
+} from "./orchestration/InlineProjectionService";
+import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
 import { PromptQueue } from "./PromptQueue";
 import {
   QueueState,
@@ -39,6 +53,7 @@ import {
   type RunRef,
   type WorkflowRunAddress,
   type WorkflowViewAddress,
+  type WorkflowLineageViewAddress,
   type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
   type WorktreeRunProjection,
@@ -50,7 +65,10 @@ import {
   ACTION_TYPES,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
+  INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
+  PROMPT_PROPERTIES,
+  STEP_TYPES,
   getHarnessDisplayName,
   MESSAGE_TYPES,
   PANEL_CLIENT_ID,
@@ -189,7 +207,7 @@ import {
   type WorktreeManagementState,
   type WorktreeSyncResult,
 } from "./orchestration/WorktreeManager";
-import { PromptFileParser } from "./PromptFileParser";
+import { PromptFileParser, inlineForbiddenKeyIssues } from "./PromptFileParser";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import {
   createNoWorktreeExecutionWorkspace,
@@ -369,6 +387,22 @@ export class WorkflowOrchestrator
   }
   private set workflowInstanceRegistry(value: WorkflowInstanceRegistry) {
     this.workflowInstanceRegistryInstance = value;
+  }
+
+  private inlineProjectionServiceInstance?: InlineProjectionService;
+  /** Sessions and commits behind every client's inline-projection frames. */
+  private get inlineProjectionService(): InlineProjectionService {
+    return (this.inlineProjectionServiceInstance ??=
+      new InlineProjectionService(
+        this.workflowInstanceRegistry.getInlineProjectionRegistry(),
+        {
+          getViewAddress: (clientId) => this.getViewAddress(clientId),
+          readBaseDefinition: (base) => this.readLineageDefinition(base),
+          commitWrapper: (commit) => this.commitInlineWrapper(commit),
+          sendToClient: (clientId, message) =>
+            this.viewMessageSinks.get(clientId)?.(message),
+        }
+      ));
   }
 
   private runViewPublisherInstance?: RunViewPublisher;
@@ -3570,6 +3604,10 @@ export class WorkflowOrchestrator
     announceReplayBoundary = false,
     skipTerminalReplay = false
   ): Promise<void> {
+    // Loading a draft or run view is switching workflows: any inline
+    // projection this client had open is left (design §1). Its edits are
+    // already committed, so nothing is lost.
+    this.inlineProjectionService.clear(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,
       send,
@@ -3739,9 +3777,13 @@ export class WorkflowOrchestrator
     clientId: string
   ): Promise<void> {
     const viewed = this.getViewAddress(clientId);
-    // An inline projection has no revision context of its own and no write path
-    // yet; it must never validate as its base draft or run.
-    assertNotInlineMutation(mutation, "prepareDefinitionMutation");
+    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      this.prepareInlineMutation(mutation, mutation.address, clientId, viewed);
+      return;
+    }
+    // A client inside a projection edits only the projection: a lineage
+    // addressed mutation from it is stale, and an unaddressed one would edit
+    // the parent through its still-bound instance.
     if (viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
       throw inlineProjectionRefusal("prepareDefinitionMutation");
     }
@@ -3781,74 +3823,308 @@ export class WorkflowOrchestrator
     );
     mutation.expectedDefinitionRevision = reconciled.expectedDefinitionRevision;
     mutation.expectedDescriptorRevision = reconciled.expectedDescriptorRevision;
-    const workspaceRoot = this.currentWorkspaceFolderPath;
-    if (!workspaceRoot) {
-      throw new Error("No workspace folder is open");
-    }
 
     if (mutation.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      // Editing a run whose resident instance owns the lineage lock is done in
-      // place against its live queue. This includes active execution and a
-      // completed named-worktree run retaining an injectable PTY. Both must
-      // bypass the cross-process validator, which correctly rejects a lock held
-      // by anyone except the local resident owner.
-      const resident = this.findResidentInstanceForRun(
-        mutation.address.workflowKey,
-        mutation.address.runRef
+      await this.assertRunMutationPreconditions(
+        mutation.address,
+        mutation.expectedDefinitionRevision
       );
-      const isLocallyOwnedRun =
-        resident !== undefined &&
-        (this.findExecutionRunRef(mutation.address.workflowKey) ===
-          mutation.address.runRef ||
-          resident.ownsRunnerLock());
-      if (isLocallyOwnedRun) {
-        const liveRevision = resident.getQueueState().definitionRevision;
-        assertDefinitionRevision(
-          mutation.expectedDefinitionRevision,
-          liveRevision
-        );
-        // No descriptor check here: this run's own definition head is what's
-        // being edited, and the lineage descriptor is not touched by that
-        // write. Checking it would spuriously reject this edit whenever
-        // unrelated lineage activity (another run's rewind, a favorite
-        // toggle, a second run being promoted) bumps the shared descriptor
-        // revision. See `core.instructions.md`.
-        resident.expectDefinitionRevision(mutation.expectedDefinitionRevision);
-        return;
-      }
-
-      const target = await RunContinuationService.validateContinuationTarget(
-        workspaceRoot,
-        mutation.address.workflowKey,
-        mutation.address.runRef,
-        this.lineageRepository,
-        "edit"
-      );
-      assertDefinitionRevision(
-        mutation.expectedDefinitionRevision,
-        target.definitionRevision
-      );
-      // No descriptor-revision check: see the executing-run branch above.
-      // If a live instance already owns this exact run (executing/paused, or
-      // simply loaded), prime its next definition write with the client's
-      // observed revision — mirroring the draft-instance carve-out below.
-      this.findResidentInstanceForRun(
-        mutation.address.workflowKey,
-        mutation.address.runRef
-      )?.expectDefinitionRevision(mutation.expectedDefinitionRevision);
       return;
     }
-
-    await readDraftAtRevisions(
-      this.lineageRepository,
-      workspaceRoot,
+    await this.assertDraftMutationPreconditions(
       mutation.address.workflowKey,
+      mutation.expectedDefinitionRevision,
+      mutation.expectedDescriptorRevision,
+      clientId
+    );
+  }
+
+  /**
+   * An inline projection's mutation must name the client's innermost frame,
+   * and its revisions are the base's (a projection has none of its own). The
+   * base's on-disk checks run inside the commit, which is the only write.
+   */
+  private prepareInlineMutation(
+    mutation: WorkflowDefinitionMutation,
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>,
+    clientId: string,
+    viewed: WorkflowViewAddress | null
+  ): void {
+    const frame = this.inlineProjectionService.topFrame(clientId);
+    if (
+      !frame ||
+      !sameViewAddress(inlineFrameAddress(frame), address) ||
+      !sameViewAddress(viewed, address)
+    ) {
+      throw new Error(
+        "Definition mutation no longer targets this client's open inline workflow " +
+          `(targeted: ${WorkflowOrchestrator.describeViewAddress(address)}, ` +
+          `viewing: ${WorkflowOrchestrator.describeViewAddress(viewed)})`
+      );
+    }
+    const reconciled = this.reconcileExpectedRevisions(
+      address.base,
+      clientId,
       mutation.expectedDefinitionRevision,
       mutation.expectedDescriptorRevision
     );
-    this.getInstanceForClient(clientId).expectDefinitionRevision(
-      mutation.expectedDefinitionRevision
+    mutation.expectedDefinitionRevision = reconciled.expectedDefinitionRevision;
+    mutation.expectedDescriptorRevision = reconciled.expectedDescriptorRevision;
+  }
+
+  /**
+   * The revision and ownership checks a run-addressed definition write needs
+   * before it is applied, priming a resident owner's one-shot write guard.
+   */
+  private async assertRunMutationPreconditions(
+    runAddress: WorkflowRunAddress,
+    expectedDefinitionRevision: number
+  ): Promise<void> {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    // Editing a run whose resident instance owns the lineage lock is done in
+    // place against its live queue. This includes active execution and a
+    // completed named-worktree run retaining an injectable PTY. Both must
+    // bypass the cross-process validator, which correctly rejects a lock held
+    // by anyone except the local resident owner.
+    const resident = this.findResidentInstanceForRun(
+      runAddress.workflowKey,
+      runAddress.runRef
     );
+    const isLocallyOwnedRun =
+      resident !== undefined &&
+      (this.findExecutionRunRef(runAddress.workflowKey) === runAddress.runRef ||
+        resident.ownsRunnerLock());
+    if (isLocallyOwnedRun) {
+      const liveRevision = resident.getQueueState().definitionRevision;
+      assertDefinitionRevision(expectedDefinitionRevision, liveRevision);
+      // No descriptor check here: this run's own definition head is what's
+      // being edited, and the lineage descriptor is not touched by that
+      // write. Checking it would spuriously reject this edit whenever
+      // unrelated lineage activity (another run's rewind, a favorite
+      // toggle, a second run being promoted) bumps the shared descriptor
+      // revision. See `core.instructions.md`.
+      resident.expectDefinitionRevision(expectedDefinitionRevision);
+      return;
+    }
+
+    const target = await RunContinuationService.validateContinuationTarget(
+      workspaceRoot,
+      runAddress.workflowKey,
+      runAddress.runRef,
+      this.lineageRepository,
+      "edit"
+    );
+    assertDefinitionRevision(
+      expectedDefinitionRevision,
+      target.definitionRevision
+    );
+    // No descriptor-revision check: see the executing-run branch above.
+    // If a live instance already owns this exact run (executing/paused, or
+    // simply loaded), prime its next definition write with the client's
+    // observed revision — mirroring the draft-instance carve-out below.
+    this.findResidentInstanceForRun(
+      runAddress.workflowKey,
+      runAddress.runRef
+    )?.expectDefinitionRevision(expectedDefinitionRevision);
+  }
+
+  /** The draft counterpart of {@link assertRunMutationPreconditions}. */
+  private async assertDraftMutationPreconditions(
+    workflowKey: WorkflowKey,
+    expectedDefinitionRevision: number,
+    expectedDescriptorRevision: number,
+    clientId: string
+  ): Promise<void> {
+    await readDraftAtRevisions(
+      this.lineageRepository,
+      this.requireWorkspaceRoot(),
+      workflowKey,
+      expectedDefinitionRevision,
+      expectedDescriptorRevision
+    );
+    this.getInstanceForClient(clientId).expectDefinitionRevision(
+      expectedDefinitionRevision
+    );
+  }
+
+  /** A draft or run definition as it is on disk, with its revision. */
+  private async readLineageDefinition(
+    base: WorkflowLineageViewAddress
+  ): Promise<{ definition: PromptFile; definitionRevision: number }> {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    const filePath =
+      base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+        ? WorkflowPaths.draftFilePath(workspaceRoot, base.workflowKey)
+        : WorkflowPaths.runFilePath(
+            workspaceRoot,
+            base.workflowKey,
+            base.runRef
+          );
+    const workingFile = JSON.parse(
+      await fs.promises.readFile(filePath, "utf8")
+    ) as WorkingFile;
+    return {
+      definition: workingFile as unknown as PromptFile,
+      definitionRevision: workingFile.definitionRevision ?? 1,
+    };
+  }
+
+  /**
+   * The one authoritative inline-projection commit (design §2 steps 3-4):
+   * replace the level-1 wrapper at the base, through the draft route (the
+   * client's bound parent instance) or the run route
+   * ({@link applyRunAddressedMutation}). The wrapper is re-resolved by its
+   * step key and checked mutable inside the write, against the definition
+   * about to be persisted. Resolves to the base's new definition revision.
+   */
+  private async commitInlineWrapper(
+    commit: InlineWrapperCommit
+  ): Promise<number> {
+    const { base, clientId } = commit;
+    // Reconciled here as well as in prepare: one client message can commit
+    // several times (undo/redo syncs steps, then the name, then properties),
+    // and each later commit still carries the revision the message started at.
+    const { expectedDefinitionRevision, expectedDescriptorRevision } =
+      this.reconcileExpectedRevisions(
+        base,
+        clientId,
+        commit.expectedDefinitionRevision,
+        commit.expectedDescriptorRevision
+      );
+    const [segment, ...deeper] = commit.inlinePath;
+    const build = (existing: WorkflowStep | undefined): WorkflowStep => {
+      if (
+        existing?.type !== STEP_TYPES.WORKFLOW ||
+        typeof existing.workflow === "string"
+      ) {
+        throw inlineWrapperLost(segment);
+      }
+      try {
+        assertStepMutable(existing, "edit");
+      } catch (error) {
+        throw new InlineProjectionCommitError(
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED,
+          getErrorMessage(error)
+        );
+      }
+      let replacement: SubWorkflowStep;
+      try {
+        replacement = replaceInlineWrapper(existing, deeper, commit.authored);
+      } catch {
+        throw inlineWrapperLost(segment);
+      }
+      const forbidden = inlineForbiddenKeyIssues(replacement);
+      if (forbidden.length > 0) {
+        throw new InlineProjectionCommitError(
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+          forbidden.map((issue) => issue.message).join("; ")
+        );
+      }
+      return replacement;
+    };
+
+    if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      let definitionRevision: number | undefined;
+      try {
+        await this.assertRunMutationPreconditions(
+          base,
+          expectedDefinitionRevision
+        );
+        await this.applyRunAddressedMutation(
+          base,
+          clientId,
+          expectedDefinitionRevision,
+          async (instance) => {
+            await instance.replaceStepByKey(segment, build);
+            definitionRevision = instance.getQueueState().definitionRevision;
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.replaceStepByKeyAtRun(
+              workspaceRoot,
+              base.workflowKey,
+              base.runRef,
+              segment,
+              build,
+              expectedDefinitionRevision,
+              this.lineageRepository
+            );
+            definitionRevision = written.definitionRevision;
+            return written.definitionRevision;
+          }
+        );
+      } catch (error) {
+        // A refused write never consumed the guard the preconditions armed.
+        this.findResidentInstanceForRun(
+          base.workflowKey,
+          base.runRef
+        )?.expectDefinitionRevision(undefined);
+        throw error;
+      }
+      return definitionRevision ?? expectedDefinitionRevision;
+    }
+
+    const instance = this.getInstanceForClient(clientId);
+    const draftPath = WorkflowPaths.draftFilePath(
+      this.requireWorkspaceRoot(),
+      base.workflowKey
+    );
+    if (
+      !sameWorkingFilePath(instance.getQueueState().workingFilePath, draftPath)
+    ) {
+      throw new Error(
+        "This client's workflow no longer holds the draft the inline workflow belongs to"
+      );
+    }
+    try {
+      await this.assertDraftMutationPreconditions(
+        base.workflowKey,
+        expectedDefinitionRevision,
+        expectedDescriptorRevision,
+        clientId
+      );
+      await instance.replaceStepByKey(segment, build);
+    } catch (error) {
+      instance.expectDefinitionRevision(undefined);
+      throw error;
+    }
+    const definitionRevision = instance.getQueueState().definitionRevision;
+    await this.recordDefinitionWrite(
+      base,
+      clientId,
+      definitionRevision,
+      expectedDefinitionRevision
+    );
+    return definitionRevision;
+  }
+
+  /**
+   * Open an existing inline workflow step one level below `from`, which must
+   * be this client's current address. Writes nothing; the client's view
+   * address becomes the new frame's INLINE address.
+   */
+  async openInlineProjection(
+    clientId: string,
+    from: WorkflowViewAddress,
+    segment: string
+  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }>> {
+    return this.inlineProjectionService.open(clientId, from, segment);
+  }
+
+  /** Pop this client's projection frames to `toDepth` (0 returns to the base). */
+  async closeInlineProjection(
+    clientId: string,
+    toDepth: number
+  ): Promise<WorkflowViewAddress | null> {
+    return this.inlineProjectionService.close(clientId, toDepth);
+  }
+
+  /** Discard this client's projection frames before its view moves to another workflow. */
+  clearInlineProjections(clientId: string): void {
+    this.inlineProjectionService.clear(clientId);
+  }
+
+  hasInlineProjectionFrames(clientId: string): boolean {
+    return this.inlineProjectionService.hasFrames(clientId);
   }
 
   /**
@@ -4009,14 +4285,16 @@ export class WorkflowOrchestrator
         runAddress: Extract<WorkflowViewAddress, { kind: "run" }>,
         mutation: WorkflowDefinitionMutation
       ) => Promise<T>;
-      inline: (
-        inlineAddress: Extract<WorkflowViewAddress, { kind: "inline" }>,
-        mutation: WorkflowDefinitionMutation
-      ) => Promise<T>;
+      /** The edit, applied to the projection's in-memory queue; the service commits it. */
+      inline: (queue: PromptQueue) => Promise<T>;
     }
   ): Promise<T> {
     if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
-      return arms.inline(mutation.address, mutation);
+      return this.inlineProjectionService.applyEdit(
+        clientId,
+        mutation,
+        arms.inline
+      );
     }
     if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       return arms.run(mutation.address, mutation);
@@ -4097,7 +4375,12 @@ export class WorkflowOrchestrator
         }
         return latest;
       },
-      inline: refuseInline("updateWorkflowName"),
+      // An inline definition's name is its own root `name`; it has no
+      // descriptor.
+      inline: async (queue) => {
+        queue.updateWorkflowProperty(PROMPT_PROPERTIES.NAME, workflowName);
+        return undefined;
+      },
     });
   }
 
@@ -4470,7 +4753,28 @@ export class WorkflowOrchestrator
         );
         return result;
       },
-      inline: refuseInline("updateWorkingFileProperties"),
+      // Only what the author set is written: `ensureHarnessAndModel` would
+      // bake settings defaults into the inline definition, so it is ignored.
+      inline: async (queue) => {
+        const definition = {
+          ...queue.getWorkflowFile(),
+        } as unknown as Record<string, unknown>;
+        const appliedKeys = applyWorkflowPropertyWrites(
+          definition,
+          properties,
+          {
+            onlyIfUndefined: options.onlyIfUndefined,
+            allowDeletes: options.allowDeletes,
+          }
+        );
+        for (const key of appliedKeys) {
+          queue.updateWorkflowProperty(key, definition[key]);
+        }
+        return {
+          workingFile: definition as unknown as WorkingFile,
+          appliedKeys,
+        };
+      },
     });
   }
 
@@ -4525,7 +4829,17 @@ export class WorkflowOrchestrator
             ).then((written) => written.definitionRevision)
         );
       },
-      inline: refuseInline("updatePromptInQueue"),
+      inline: (queue) =>
+        queue.replaceStep(
+          index,
+          buildMergedStepEdit(
+            queue.getState().steps[index],
+            text,
+            properties,
+            promptName,
+            clearProperties
+          )
+        ),
     });
   }
 
@@ -4560,7 +4874,7 @@ export class WorkflowOrchestrator
           { kind: "stepColor", indices }
         );
       },
-      inline: refuseInline("updateStepColorInQueue"),
+      inline: (queue) => queue.updatePromptColors(indices, color),
     });
   }
 
@@ -4611,7 +4925,8 @@ export class WorkflowOrchestrator
             ).then((written) => written.definitionRevision)
         );
       },
-      inline: refuseInline("updateStepsInQueue"),
+      inline: (queue) =>
+        queue.updateSteps(indices, updateProperties, clearProperties),
     });
   }
 
@@ -4751,7 +5066,12 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: refuseInline("insertWorkflowStepAfterIndex"),
+      inline: (queue) =>
+        queue.insertStepAfterIndex(
+          afterIndex,
+          sanitizeClipboardWorkflowStep(step),
+          "Clipboard paste"
+        ),
     });
   }
 
@@ -4786,7 +5106,18 @@ export class WorkflowOrchestrator
             ).then((written) => written.definitionRevision)
         );
       },
-      inline: refuseInline("updateFinalStepInQueue"),
+      inline: async (queue) => {
+        queue.updateWorkflowProperty(
+          PROMPT_PROPERTIES.FINAL_STEP,
+          finalStep
+            ? buildMergedFinalStepEdit(
+                queue.getWorkflowFile().finalStep,
+                finalStep,
+                clearProperties
+              )
+            : undefined
+        );
+      },
     });
   }
 
@@ -4838,7 +5169,7 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: refuseInline("deletePromptFromQueue"),
+      inline: (queue) => queue.deletePrompts(indices),
     });
   }
 
@@ -4886,7 +5217,8 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: refuseInline("reorderPendingPrompts"),
+      inline: (queue) =>
+        queue.reorderPendingPrompts(newPendingOrder, pendingGroups),
     });
   }
 
@@ -4966,7 +5298,19 @@ export class WorkflowOrchestrator
         );
         return latest;
       },
-      inline: refuseInline("syncStepsForUndoRedo"),
+      inline: async (queue) => {
+        await queue.syncStepsForUndoRedo(
+          steps,
+          parallelGroups ?? queue.getState().parallelGroups
+        );
+        queue.updateWorkflowProperty(
+          PROMPT_PROPERTIES.FINAL_STEP,
+          finalStep === null
+            ? undefined
+            : stripViewOnlyWorkflowStepFields(finalStep)
+        );
+        return undefined;
+      },
     });
   }
 

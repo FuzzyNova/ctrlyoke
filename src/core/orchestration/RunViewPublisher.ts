@@ -233,10 +233,17 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   ): Promise<WorkflowViewIdentityMessage | null> {
     const workspaceRoot = this.host.workspaceRoot;
     if (!workspaceRoot) return null;
+    // A projection has no revisions of its own: its edits are checked against
+    // and commit to its base, so its identity carries the base's revisions
+    // under the projection's own address.
+    const fileAddress =
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? address.base
+        : address;
     try {
       const [content, descriptor] = await Promise.all([
         fs.promises.readFile(
-          this.resolveAddressFilePath(workspaceRoot, address),
+          this.resolveAddressFilePath(workspaceRoot, fileAddress),
           "utf8"
         ),
         this.host.lineageRepository.readDescriptor(
@@ -247,7 +254,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       return {
         type: MESSAGE_TYPES.WORKFLOW_VIEW_IDENTITY,
         address,
-        runDirectory: this.resolveAddressDirectory(workspaceRoot, address),
+        runDirectory: this.resolveAddressDirectory(workspaceRoot, fileAddress),
         definitionRevision:
           (JSON.parse(content) as WorkingFile).definitionRevision ?? 1,
         descriptorRevision: descriptor.revision,

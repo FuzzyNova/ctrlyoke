@@ -104,6 +104,45 @@ export function parseClientLineageViewAddress(
   return undefined;
 }
 
+/**
+ * Validate a view address received from a client, accepting an INLINE address
+ * whose base is a valid draft/run address and whose path is a non-empty list
+ * of non-empty segments. Only a message that legitimately names the client's
+ * own projection (opening one level deeper) may use this.
+ */
+export function parseClientViewAddress(
+  value: unknown
+): WorkflowViewAddress | undefined {
+  const lineage = parseClientLineageViewAddress(value);
+  if (lineage) return lineage;
+  if (typeof value !== "object" || value === null) return undefined;
+  const candidate = value as {
+    workflowKey?: unknown;
+    kind?: unknown;
+    base?: unknown;
+    inlinePath?: unknown;
+  };
+  if (candidate.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) return undefined;
+  const base = parseClientLineageViewAddress(candidate.base);
+  if (
+    !base ||
+    candidate.workflowKey !== base.workflowKey ||
+    !Array.isArray(candidate.inlinePath) ||
+    candidate.inlinePath.length === 0 ||
+    !candidate.inlinePath.every(
+      (segment) => typeof segment === "string" && segment.length > 0
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    workflowKey: base.workflowKey,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+    base,
+    inlinePath: [...(candidate.inlinePath as string[])],
+  };
+}
+
 /** True when a client message targets an inline projection through `address` or `mutation.address`. */
 export function messageNamesInlineAddress(message: unknown): boolean {
   if (typeof message !== "object" || message === null) return false;

@@ -895,6 +895,9 @@ export const MESSAGE_TYPES = {
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content
   WORKFLOW_VIEW_IDENTITY: "workflowViewIdentity", // Extension -> Webview: Authoritative address + revisions after a definition write
   WORKFLOW_ACTION_FAILED: "workflowActionFailed", // Extension -> Webview: { action, error, requestId? } an addressed view/mutation/run action was rejected
+  OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
+  CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
+  INLINE_PROJECTION_COMMIT_FAILED: "inlineProjectionCommitFailed", // Extension -> Webview: { requestId?, reason, error } an inline-projection edit was not committed to its parent
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
 
@@ -3263,6 +3266,42 @@ export const WORKFLOW_VIEW_ADDRESS_KIND = {
 /** Refusal for a definition mutation addressed to an inline projection that does not support it yet. */
 export const INLINE_PROJECTION_NOT_AVAILABLE =
   "Editing an inline workflow is not available yet";
+
+/** Why an inline-projection edit was not committed to its parent (`INLINE_PROJECTION_COMMIT_FAILED`). */
+export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
+  /** The parent's definition moved past the revision the edit was based on. */
+  REVISION_CONFLICT: "revisionConflict",
+  /** The wrapper step has started, so its inline definition is no longer editable. */
+  WRAPPER_STARTED: "wrapperStarted",
+  /** The path no longer names an inline workflow step in the parent. */
+  WRAPPER_LOST: "wrapperLost",
+  /** Any other refusal of the parent write. */
+  WRITE_FAILED: "writeFailed",
+} as const;
+export type InlineProjectionCommitFailureReason =
+  (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
+
+/**
+ * Client messages that may name an INLINE address. Every other message naming
+ * one is refused by the router before a handler can read it as its base draft
+ * or run. Each definition edit here reaches an orchestrator method whose
+ * `inline` dispatch arm commits through the projection.
+ */
+export const INLINE_PROJECTION_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.UPDATE_PROMPT,
+  MESSAGE_TYPES.UPDATE_STEP_COLOR,
+  MESSAGE_TYPES.UPDATE_STEPS,
+  MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+  MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+  MESSAGE_TYPES.DELETE_PROMPT,
+  MESSAGE_TYPES.REORDER_PROMPTS,
+  MESSAGE_TYPES.UNDO_REDO_SYNC,
+  MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+  MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+  MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
+  MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+  MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+]);
 
 // ============================================================================
 // RUN DEFINITION INTEGRITY - run files checked against their user-home anchor

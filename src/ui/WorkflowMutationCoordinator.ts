@@ -111,7 +111,13 @@ export class WorkflowMutationCoordinator {
     ) {
       const orchestrator = this.getOrchestrator();
       const address = orchestrator?.getViewAddress(ctx.clientId);
-      if (orchestrator && address) {
+      // An inline projection has no run-view snapshot; a refused projection
+      // commit reloads the projection itself and tells its client.
+      if (
+        orchestrator &&
+        address &&
+        address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ) {
         await orchestrator.loadRunViewForClient(
           address,
           ctx.postMessage,

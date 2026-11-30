@@ -71,6 +71,7 @@ import {
   type SandboxMode,
   type SandboxRequest,
   type HeadlessSteerDelivery,
+  type InlineProjectionCommitFailureReason,
 } from "./DashboardConstants";
 import type { ScriptRuntimeOutput, SubWorkflowOutput } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
@@ -94,6 +95,7 @@ import type {
   ScriptStep,
   QueueState,
   WorkflowViewAddress,
+  InlinePathSegment,
   WorkflowKey,
   RunRef,
   WorkingFile,
@@ -2491,6 +2493,39 @@ export interface WorkflowDefinitionMutation {
   address: WorkflowViewAddress;
   expectedDefinitionRevision: number;
   expectedDescriptorRevision: number;
+}
+
+/**
+ * Push one inline-projection frame for this client (design §1). `from` must be
+ * the client's current address; `segment` names an existing inline workflow
+ * step in the definition `from` shows (its `stepId`, a positional key below
+ * level 1, or `finalStep`). Opening writes nothing.
+ */
+export interface OpenInlineProjectionMessage {
+  type: typeof MESSAGE_TYPES.OPEN_INLINE_PROJECTION;
+  from: WorkflowViewAddress;
+  segment: InlinePathSegment;
+  requestId?: string;
+}
+
+/** Pop this client's inline-projection frames down to `toDepth` (0 returns to the base). */
+export interface CloseInlineProjectionMessage {
+  type: typeof MESSAGE_TYPES.CLOSE_INLINE_PROJECTION;
+  toDepth: number;
+  requestId?: string;
+}
+
+/**
+ * An inline-projection edit was not committed to its parent. The projection
+ * has been reloaded from the parent; the client keeps the rejected input
+ * visible and never re-applies it on its own.
+ */
+export interface InlineProjectionCommitFailedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED;
+  requestId?: string;
+  reason: InlineProjectionCommitFailureReason;
+  error: string;
+  address: WorkflowViewAddress;
 }
 
 export interface LoadRunViewMessage {

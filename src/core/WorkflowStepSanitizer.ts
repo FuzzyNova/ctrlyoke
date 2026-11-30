@@ -953,6 +953,49 @@ export function mergeWorkflowStepUpdate(
   } as WorkflowStep;
 }
 
+/**
+ * The step a dashboard prompt/script edit produces at a slot: built from the
+ * editor's payload, then merged over the step already there (if any). Shared by
+ * the instance-bound edit and the inline-projection edit so both apply the
+ * same rule.
+ */
+export function buildMergedStepEdit(
+  existingStep: WorkflowStep | undefined,
+  text: string,
+  properties: unknown,
+  promptName?: string,
+  clearProperties?: string[]
+): WorkflowStep {
+  const incomingStep = buildWorkflowStepFromProperties(
+    text,
+    properties,
+    promptName
+  );
+  return existingStep
+    ? mergeWorkflowStepUpdate(existingStep, incomingStep, clearProperties)
+    : incomingStep;
+}
+
+/**
+ * The `finalStep` a dashboard final-step edit produces: merged over the
+ * existing final step, or built fresh (with its clears applied) when there is
+ * none. Shared by the instance-bound, run-addressed and inline-projection
+ * edits.
+ */
+export function buildMergedFinalStepEdit(
+  existingFinalStep: WorkflowStep | undefined,
+  finalStep: WorkflowStep,
+  clearProperties?: string[]
+): WorkflowStep {
+  const incomingStep = buildFinalStepUpdate(finalStep);
+  return existingFinalStep
+    ? mergeWorkflowStepUpdate(existingFinalStep, incomingStep, clearProperties)
+    : ({
+        ...incomingStep,
+        ...buildClearUpdates(clearProperties),
+      } as WorkflowStep);
+}
+
 /** Normalize a dashboard final-step payload before applying the shared merge rule. */
 export function buildFinalStepUpdate(finalStep: WorkflowStep): WorkflowStep {
   const finalStepType = getStepType(finalStep);

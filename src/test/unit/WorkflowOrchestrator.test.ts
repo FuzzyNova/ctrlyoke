@@ -727,11 +727,15 @@ suite("WorkflowOrchestrator inline projection mutation refusal", () => {
     ],
   ];
 
+  // Methods with an `inline` dispatch arm (and prepare) refuse a projection
+  // the client never opened as a stale target; the rest never act on one.
+  const staleTarget = /no longer targets this client's open inline workflow/;
   for (const [name, run] of operations) {
-    test(`${name} refuses an INLINE address and writes nothing`, async () => {
+    test(`${name} refuses an unopened INLINE address and writes nothing`, async () => {
       await assert.rejects(run(), (error: Error) => {
         assert.ok(
-          error.message.startsWith(INLINE_PROJECTION_NOT_AVAILABLE),
+          error.message.startsWith(INLINE_PROJECTION_NOT_AVAILABLE) ||
+            staleTarget.test(error.message),
           error.message
         );
         return true;

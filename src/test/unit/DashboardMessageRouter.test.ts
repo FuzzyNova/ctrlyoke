@@ -2440,6 +2440,118 @@ suite(
       assert.strictEqual(failure.requestId, "inline-load");
     });
 
+    test("passes an allow-listed definition edit naming an INLINE address to its handler", async () => {
+      const renames: unknown[] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            updateWorkflowName: async (mutation: unknown, name: string) => {
+              renames.push({ mutation, name });
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: {
+          workflowKey: "workflow-a",
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        },
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      await router.route(
+        {
+          type: MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+          workflowName: "Inline name",
+          mutation: {
+            address,
+            expectedDefinitionRevision: 3,
+            expectedDescriptorRevision: 1,
+          },
+        },
+        { clientTag: "browser:1", postMessage: (m: unknown) => replies.push(m) }
+      );
+      assert.strictEqual(renames.length, 1);
+      assert.ok(
+        !replies.some(
+          (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+        )
+      );
+    });
+
+    test("opens and closes an inline projection for the sending client only", async () => {
+      const calls: unknown[][] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            openInlineProjection: async (...args: unknown[]) => {
+              calls.push(["open", ...args]);
+            },
+            closeInlineProjection: async (...args: unknown[]) => {
+              calls.push(["close", ...args]);
+              return null;
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      };
+      const from = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:2",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+      await router.route(
+        { type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION, from, segment: "p2" },
+        ctx
+      );
+      await router.route(
+        { type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION, toDepth: 0 },
+        ctx
+      );
+      assert.deepStrictEqual(calls, [
+        ["open", "browser:2", from, "p2"],
+        ["close", "browser:2", 0],
+      ]);
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+          from: { ...from, inlinePath: [] },
+          segment: "p2",
+          requestId: "bad-open",
+        },
+        ctx
+      );
+      assert.strictEqual(calls.length, 2, "a malformed origin is not opened");
+      const failure = replies.find(
+        (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      );
+      assert.ok(failure);
+      assert.strictEqual(failure.requestId, "bad-open");
+    });
+
     test("loads again after reconnect so later output uses the new connection", async () => {
       const loadGates = [deferred<void>(), deferred<void>()];
       let loadCount = 0;

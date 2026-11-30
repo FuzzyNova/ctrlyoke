@@ -1,4 +1,5 @@
 import * as path from "path";
+import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
 import { HarnessIntegration } from "../HarnessIntegration";
 import { IntegrationFactory } from "../IntegrationFactory";
@@ -162,6 +163,13 @@ export class WorkflowInstanceRegistry
     (message: unknown) => void
   >();
   private readonly lineageBindingClients = new Set<string>();
+  /** Per-client inline-projection stacks; they move the client's view address. */
+  private readonly inlineProjections = new InlineProjectionRegistry({
+    getViewAddress: (clientId) =>
+      this.viewAddressRegistry.get(clientId) ?? null,
+    setViewAddress: (clientId, address) =>
+      this.setViewAddress(clientId, address),
+  });
   private readonly lineageExecutionOwners = new Map<
     WorkflowKey,
     LineageExecutionClaim
@@ -234,6 +242,10 @@ export class WorkflowInstanceRegistry
 
   getViewerRegistry(): Map<string, string | null> {
     return this.viewerRegistry;
+  }
+
+  getInlineProjectionRegistry(): InlineProjectionRegistry {
+    return this.inlineProjections;
   }
 
   getViewAddressRegistry(): Map<string, WorkflowViewAddress | null> {
@@ -583,6 +595,7 @@ export class WorkflowInstanceRegistry
     this.viewerRegistry.delete(clientId);
     this.viewAddressRegistry.delete(clientId);
     this.viewMessageSinks.delete(clientId);
+    this.inlineProjections.dropClient(clientId);
     if (!workflowId || this.isLauncherOwned(workflowId)) return;
     if (
       this.retiredInstances.has(workflowId) &&

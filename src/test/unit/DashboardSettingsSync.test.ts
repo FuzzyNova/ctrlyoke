@@ -77,6 +77,7 @@ function makeOrchestrator(
   viewFilePath: string | null = null
 ) {
   return {
+    getViewAddress: (_clientId: string) => null,
     getViewFilePath: (_clientId: string) => viewFilePath,
     getQueueState: (_clientId: string) => ({ workingFilePath }),
   } as any;
@@ -1698,6 +1699,68 @@ suite("DashboardSettingsSync", () => {
         0,
         "No messages should be sent when working file path is missing"
       );
+    });
+
+    test("never pushes the parent's properties to a client viewing an inline projection", async () => {
+      const instancePath = tempFile("inline-parent");
+      await fs.writeFile(
+        instancePath,
+        JSON.stringify({ harness: "claude-cli" }),
+        "utf-8"
+      );
+      const messages: any[] = [];
+      const postMessage = (msg: any) => messages.push(msg);
+      const orchestrator = makeOrchestrator(instancePath, instancePath);
+      orchestrator.getViewAddress = () => ({
+        workflowKey: "parent",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: { workflowKey: "parent", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+        inlinePath: ["step-1"],
+      });
+      const sync = new DashboardSettingsSync(postMessage, () => orchestrator);
+
+      await sync.sendWorkflowPropertiesToSettings(postMessage, "panel");
+
+      assert.deepStrictEqual(messages, []);
+    });
+
+    test("an inline projection's property write never seeds a working file on the parent's instance", async () => {
+      const calls: string[] = [];
+      const orchestrator = makeOrchestrator(undefined);
+      orchestrator.ensureEphemeralWorkingFile = async () => {
+        calls.push("ensure");
+      };
+      orchestrator.updateWorkingFileProperties = async () => {
+        calls.push("update");
+        return null;
+      };
+      const sync = new DashboardSettingsSync(
+        () => {},
+        () => orchestrator
+      );
+      const base = {
+        workflowKey: "parent",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      } as const;
+
+      const created = await sync.handleUpdateWorkflowProperties(
+        {
+          address: {
+            workflowKey: "parent" as never,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+            base: base as never,
+            inlinePath: ["step-1"],
+          },
+          expectedDefinitionRevision: 2,
+          expectedDescriptorRevision: 1,
+        },
+        { model: "inline-model" },
+        () => {},
+        "panel"
+      );
+
+      assert.strictEqual(created, false);
+      assert.deepStrictEqual(calls, ["update"]);
     });
 
     test("should send no messages when orchestrator is unavailable", async () => {

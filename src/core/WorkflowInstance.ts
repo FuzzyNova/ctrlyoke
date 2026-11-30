@@ -28,12 +28,10 @@ import {
 } from "../utils/TerminalFailure";
 import { assertDefinitionRevision } from "./orchestration/RevisionPrecondition";
 import {
-  buildClearUpdates,
   buildDefinitionSnapshot,
   buildEphemeralWorkflowStep,
-  buildFinalStepUpdate,
-  buildWorkflowStepFromProperties,
-  mergeWorkflowStepUpdate,
+  buildMergedFinalStepEdit,
+  buildMergedStepEdit,
   sanitizeClipboardWorkflowStep,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
@@ -121,6 +119,7 @@ import {
   FAILURE_KINDS,
   SCRIPT_OUTPUT_SOURCES,
   STEP_STATUS,
+  STEP_KEY_FORMAT,
   WORKFLOW_ATTEMPT_COMMANDS,
   WORKFLOW_RUNTIME_COMMANDS,
   WORKFLOW_TELEMETRY_OUTCOMES,
@@ -4179,7 +4178,7 @@ export class WorkflowInstance
   }
 
   /** Guard the next user definition mutation with its client-observed revision. */
-  expectDefinitionRevision(revision: number): void {
+  expectDefinitionRevision(revision: number | undefined): void {
     this.promptQueue.expectDefinitionRevision(revision);
   }
 
@@ -4396,18 +4395,15 @@ export class WorkflowInstance
     promptName?: string,
     clearProperties?: string[]
   ): Promise<void> {
-    const props = properties as Record<string, unknown>;
-    const incomingStep: WorkflowStep = buildWorkflowStepFromProperties(
-      text,
-      props,
-      promptName
-    );
-    const existingStep = this.promptQueue.getState().steps[index];
     await this.promptQueue.replaceStep(
       index,
-      existingStep
-        ? mergeWorkflowStepUpdate(existingStep, incomingStep, clearProperties)
-        : incomingStep
+      buildMergedStepEdit(
+        this.promptQueue.getState().steps[index],
+        text,
+        properties,
+        promptName,
+        clearProperties
+      )
     );
     if (this.dashboardSink) {
       const currentState = this.promptQueue.getState();
@@ -4420,6 +4416,50 @@ export class WorkflowInstance
     }
     Log.debug(
       `[WorkflowInstance] Updated prompt ${index}: ${text.substring(0, 50)}...`
+    );
+  }
+
+  /**
+   * Replace the step named by `stepKey` (a queue step's `stepId`, or
+   * `finalStep`) with `build(existing)`, resolving it against the definition
+   * the write persists. The inline-projection commit uses this to rewrite one
+   * wrapper step; `build` refuses a wrapper that is gone or has started.
+   */
+  async replaceStepByKey(
+    stepKey: string,
+    build: (existing: WorkflowStep | undefined) => WorkflowStep
+  ): Promise<void> {
+    if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
+      const replacement = build(this.promptQueue.getWorkflowFile().finalStep);
+      // The write applies the property to the in-memory workflow file only once
+      // it is durable, so a rejected write leaves memory untouched.
+      const written = await this.promptQueue.updateWorkingFileProperties({
+        finalStep: replacement,
+      });
+      if (!written) {
+        throw new Error("This workflow has no working file to edit");
+      }
+      if (this.currentPromptFile) {
+        this.currentPromptFile.promptFile.finalStep = replacement;
+      }
+      this.dashboardSink?.updateFinalStep(
+        replacement,
+        undefined,
+        this.promptQueue.getState().definitionRevision
+      );
+      return;
+    }
+    await this.promptQueue.replaceStepById(stepKey, (existing) =>
+      build(existing)
+    );
+    const currentState = this.promptQueue.getState();
+    this.dashboardSink?.updateStepsExtended(
+      currentState.steps,
+      this.promptQueue.getWorkflowFile().finalStep ?? null,
+      undefined,
+      currentState.definitionRevision,
+      undefined,
+      currentState.parallelGroups
     );
   }
 
@@ -4460,18 +4500,11 @@ export class WorkflowInstance
     await this.ensureEphemeralWorkingFile();
 
     if (finalStep) {
-      const incomingStep = buildFinalStepUpdate(finalStep);
-      const existingFinalStep = this.promptQueue.getWorkflowFile().finalStep;
-      const normalized = existingFinalStep
-        ? mergeWorkflowStepUpdate(
-            existingFinalStep,
-            incomingStep,
-            clearProperties
-          )
-        : ({
-            ...incomingStep,
-            ...buildClearUpdates(clearProperties),
-          } as WorkflowStep);
+      const normalized = buildMergedFinalStepEdit(
+        this.promptQueue.getWorkflowFile().finalStep,
+        finalStep,
+        clearProperties
+      );
       this.promptQueue.updateWorkflowProperty("finalStep", normalized);
       await this.promptQueue.updateWorkingFileProperties({
         finalStep: normalized,

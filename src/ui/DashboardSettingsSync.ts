@@ -52,7 +52,6 @@ import {
   type ExternalRootTrustDecision,
 } from "../config/ExternalRootsTrustStore";
 import { Log } from "../utils/Log";
-import { inlineProjectionRefusal } from "../utils/WorkflowViewAddress";
 import { buildHarnessModelOptions } from "../utils/HarnessModelOptions";
 import {
   McpServerConfig,
@@ -496,6 +495,16 @@ export class DashboardSettingsSync {
     if (!orchestrator) {
       return;
     }
+    // A projection's properties are not on disk under its own address, and
+    // the bound instance is the parent's, so neither candidate below may stand
+    // in for it. Its properties are served from memory once the projection's
+    // definition source exists; until then nothing is pushed.
+    if (
+      orchestrator.getViewAddress(clientId)?.kind ===
+      WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    ) {
+      return;
+    }
 
     try {
       // The instance path stays as a fallback for the moments the address is
@@ -671,13 +680,16 @@ export class DashboardSettingsSync {
     // instance-owned working file. Seeding one here would create a whole extra
     // lineage for a client whose bound instance happens to be blank — while the
     // property itself still lands on the addressed run.
-    // An inline projection must never seed a working file on its parent's
-    // instance for a property that is meant for the projection.
-    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
-      throw inlineProjectionRefusal("updateWorkflowProperties");
-    }
+    // An inline projection must never seed a working file either: its client
+    // stays bound to the parent's instance, so a seed would create a working
+    // file on the parent for a property meant for the projection. The property
+    // reaches the projection through its own dispatch arm and commits to the
+    // parent's existing wrapper.
     let createdWorkingFile = false;
-    if (mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+    if (
+      mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    ) {
       if (!orchestrator.getQueueState(clientId)?.workingFilePath) {
         await orchestrator.ensureEphemeralWorkingFile(
           { initialProperties: properties },

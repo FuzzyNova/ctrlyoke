@@ -28,6 +28,7 @@ import {
   QUEUE_POSITION,
   RUN_DEFINITION_DECISIONS,
   RUN_DEFINITION_INTEGRITY,
+  STEP_KEY_FORMAT,
   WORKTREE_EDIT_KINDS,
   type HarnessId,
   type QueuePosition,
@@ -65,8 +66,7 @@ import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   assertBulkWorkflowStepUpdateAllowed,
   buildDefinitionSnapshot,
-  buildFinalStepUpdate,
-  buildClearUpdates,
+  buildMergedFinalStepEdit,
   mergeWorkflowStepUpdate,
   normalizeAgentSelection,
   stripStepRuntime,
@@ -95,6 +95,7 @@ import {
 import {
   ensureStepIds,
   findStepById,
+  findStepIndexById,
   resetStepRuntimeForRewind,
 } from "./StepIdentity";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
@@ -154,7 +155,7 @@ function normalizeWorkflowPropertyValue(key: string, value: unknown): unknown {
  * Shared by the instance-owned path (`updateWorkingFileProperties`) and the
  * addressed-run path (`updatePropertiesAtRun`) so the two cannot drift.
  */
-function applyWorkflowPropertyWrites(
+export function applyWorkflowPropertyWrites(
   target: Record<string, unknown>,
   properties: Record<string, unknown>,
   options: { onlyIfUndefined?: boolean; allowDeletes?: boolean } = {}
@@ -792,8 +793,11 @@ export class WorkingFileManager {
     return writeWorkingFileAtomicTo(workingFilePath, workingFile);
   }
 
-  /** Applies to the next definition write only; runtime persistence remains unguarded. */
-  public expectDefinitionRevision(revision: number): void {
+  /**
+   * Applies to the next definition write only; runtime persistence remains
+   * unguarded. `undefined` disarms an expectation whose write never happened.
+   */
+  public expectDefinitionRevision(revision: number | undefined): void {
     this.expectedDefinitionRevision = revision;
   }
 
@@ -1985,6 +1989,58 @@ export class WorkingFileManager {
     );
   }
 
+  /**
+   * Replace one step addressed by its step key (a queue step's `stepId`, or
+   * `finalStep`) with `build(existing)`. The step is resolved from the run file
+   * read under the write lock, so the replacement can never land on a step that
+   * moved in between; `build` may throw to refuse (for example a started step).
+   * Used by the inline-projection commit, which rewrites one wrapper step.
+   */
+  public static async replaceStepByKeyAtRun(
+    workspaceFolderPath: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    stepKey: string,
+    build: (existing: WorkflowStep | undefined) => WorkflowStep,
+    expectedDefinitionRevision: number,
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+  ): Promise<{
+    workingFile: WorkingFile;
+    definitionRevision: number;
+    descriptorRevision: number;
+  }> {
+    return this.mutateRunDefinition(
+      workspaceFolderPath,
+      workflowKey,
+      runRef,
+      expectedDefinitionRevision,
+      (source) => {
+        if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
+          return {
+            workingFile: { ...source, finalStep: build(source.finalStep) },
+            result: undefined,
+          };
+        }
+        const steps = source.steps ?? [];
+        const index = findStepIndexById(steps, stepKey);
+        const replacement = build(index === -1 ? undefined : steps[index]);
+        const rewindBoundary = source._runtime?.pendingRewind?.fromStepIndex;
+        if (rewindBoundary !== undefined && index < rewindBoundary) {
+          throw new Error(
+            `Cannot update step ${index + 1} before pending rewind boundary ${rewindBoundary + 1}`
+          );
+        }
+        const nextSteps = [...steps];
+        nextSteps[index] = replacement;
+        return {
+          workingFile: { ...source, steps: nextSteps },
+          result: undefined,
+        };
+      },
+      { lineageRepository, allowDuringPendingRewind: true }
+    );
+  }
+
   /** Apply one sparse property patch to several editable steps in one run write. */
   public static async updateStepsAtRun(
     workspaceFolderPath: string,
@@ -2087,17 +2143,11 @@ export class WorkingFileManager {
           return { workingFile, result: undefined };
         }
 
-        const incomingStep = buildFinalStepUpdate(finalStep);
-        workingFile.finalStep = source.finalStep
-          ? mergeWorkflowStepUpdate(
-              source.finalStep,
-              incomingStep,
-              clearProperties
-            )
-          : ({
-              ...incomingStep,
-              ...buildClearUpdates(clearProperties),
-            } as WorkflowStep);
+        workingFile.finalStep = buildMergedFinalStepEdit(
+          source.finalStep,
+          finalStep,
+          clearProperties
+        );
         return { workingFile, result: undefined };
       },
       { lineageRepository, allowDuringPendingRewind: true }
