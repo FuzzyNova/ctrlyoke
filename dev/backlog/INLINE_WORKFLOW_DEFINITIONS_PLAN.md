@@ -401,11 +401,10 @@ parent's use of it is a separate context. `createLineage` already supports reuse
   The per-run `parentRun` (D7) remains the exact run link; do not infer a launch or permit
   continuation from the descriptor index.
 - **Mixed-host compatibility: no descriptor format bump.** Every new descriptor field
-  (`childLineages`, `parentLineage`, `testRunOf`, `projectionOf`, Refresh records) and the
+  (`childLineages`, `parentLineage`, `testRunOf`, `testRunLineages`, Refresh records) and the
   manifest's `launchContext` is optional. Descriptor writers spread `...current`, so an older
   writer keeps the fields. The accepted cost of mixing versions: an older ctrlyoke (`v0.10.0`)
-  shows hidden lineages at the top level, doesn't cascade trash to them, and can open a
-  leftover projection like any draft. None of that corrupts history. Pin it with a test:
+  shows hidden lineages at the top level, doesn't cascade trash to them, and lists test lineages like any workflow. None of that corrupts history. Pin it with a test:
   an older-shaped descriptor write (spread of an unknown-field descriptor) keeps every new
   field. Lineages with none of the new fields read as ordinary top-level lineages.
 - Child run numbers are the child lineage's own. Label them by parent run ("from run 7 of
@@ -519,7 +518,7 @@ Two different surfaces are involved:
   lineages, so `priorContext` and `ctrlyoke history` can still address a child run. Exclude
   new child lineages from bare **name/slug** matching (`selectorNamesLineage`). Otherwise
   every common step name ("Build", "Tests") turns ordinary lookups into `AMBIGUOUS`.
-  Test-run and projection lineages are not prior-context sources via the generic selector;
+  Test-run lineages are not prior-context sources via the generic selector;
   test history is reachable through the inline view. Don't retroactively change name
   lookups for older lineages unless there is a migration.
 
@@ -548,7 +547,7 @@ Option C details and risks:
   The same rules apply at every level:
   - **Opening writes nothing.** **New inline workflow** (or **Edit inline workflow →** on a
     wrapper that is still a step-editor draft) opens an in-memory projection. It creates no
-    working file, wrapper step or projection lineage, and the parent may itself have no
+    working file or wrapper step, and the parent may itself have no
     working file yet.
   - **Untouched means discarded silently.** Back, a breadcrumb jump, switching to another
     workflow, or disconnecting from an untouched projection discards it with no warning,
@@ -618,22 +617,30 @@ Option C details and risks:
   when the intended placement really is the workspace checkout (including `worktree:
 false`). An isolated test's descendant launches must not switch back to a real
   checkout, reuse a real named worktree, or merge outside the test tree. This is checkout
-  isolation, not a substitute for the existing trust/sandbox controls.
+  isolation, not a substitute for the existing trust/sandbox controls. The carrier is
+  `launchContext.testIsolation` (pass 11), inherited by every descendant launch. A level-1
+  Test run opened on a RUN base records the parent it reads `$parent:` output from as
+  `launchContext.referenceParent` (never `parentRun`); every other Test run has no parent
+  scope.
 
-- **Undo and redo** submit the same addressed parent mutation and share its history;
-  a projection reloads after undo/redo instead of maintaining a divergent stack.
-  Each successful commit is one parent undo entry, exactly like an edit to a top-level step.
-  Edits are not coalesced.
-- **Storage, lifecycle and allowed actions.** A projection is a draft lineage in run storage,
-  because every editor surface addresses a `WorkflowViewAddress`. It is created on the
-  projection's first commit, never on open (see lazy creation above). Its descriptor is marked
-  `projectionOf: { address, inlinePath, clientId }`. Catalogs, the dropdown, history
-  listing/search, the trash and `WorkflowRunSelector` filter it out. It belongs to the client
-  that opened it, and is deleted on that client's Back, switch or disconnect. On startup a
-  sweep deletes every projection whose client is gone. Enforce allowed actions host-side: definition
-  edits and preview are valid; ordinary Run/Continue, scheduling, history deletion,
-  arbitrary Save/Save As and runtime tools must not act on a projection. Test/Extract
-  have dedicated handlers.
+- **Undo and redo** (amended pass 11). Each projection frame is its own client undo epoch;
+  every successful commit is one undo entry in it and one appended entry in each ancestor
+  frame's stashed history, so an undo at any level is one wrapper replacement in the parent,
+  committed like any edit. A projection reloads after undo/redo instead of maintaining a
+  divergent stack. Edits are not coalesced. Undo inside a projection never removes its own
+  wrapper: undoing a lazily created level's first edit restores `steps: []` in place, and the
+  wrappers are removed by the ancestor's entry.
+- **Storage, lifecycle and allowed actions** (amended pass 11, design §1–§4). A projection is
+  an in-memory session per client, never a lineage on disk. It has its own view address kind
+  (`INLINE`: a DRAFT/RUN base address plus an inline path) and serves the editor surfaces that
+  read a definition from disk through a `ViewDefinitionSource` port. It writes nothing but the
+  parent; because every edit commits to the parent immediately, a disconnect loses only an
+  untouched chain, and a committed chain is rebuilt from base and path (also after a hosted
+  reload). No `projectionOf`, no startup sweep, no projection filters. Enforce allowed actions
+  host-side with a typed allow-list while a client has frames open: definition edits and
+  preview are valid; ordinary Run/Continue, scheduling, history deletion, arbitrary Save/Save
+  As and runtime tools must not act on a projection. Test/Extract have dedicated handlers.
+  Implementation design: `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`.
 - **Parent is a run, not a draft.** A pending inline step is editable under the mutable-head
   policy. Once its child has launched, the definition lives in the child's run file: "Edit"
   becomes "Open run →" instead. If the running parent reaches the step while its projection is
@@ -772,7 +779,7 @@ No new tools, flags or `--json` fields. The changes keep the existing surfaces c
   run" line with its worktree. Render the nested preview `ExecutionPreviewService` will produce
   as indented steps, recursively. A file child keeps its one "Runs _file_" line.
 - **History and selectors.** `ctrlyoke history` lists every lineage key
-  (`HistoryInspectionCommands.ts:2031`). Keep projections out of the listing and group
+  (`HistoryInspectionCommands.ts:2031`). Keep test lineages out of the default listing and group
   child/test history under its parent. `--workflow` goes through `CliRunSelector` →
   `matchWorkflowSelector`, so it gets the name rules from
   [Where children appear](#where-children-appear) with no CLI-specific code.
@@ -1049,8 +1056,10 @@ Changes in this pass:
     checkout, ancestors and I9 parent scope. Direct continue restores it, without the
     delegation chain.
   - No descriptor format bump, with the mixed-version degradation spelled out.
-  - Projections are filtered draft lineages owned by one client.
-  - Every projection commit is one parent undo entry; edits are not coalesced.
+  - Projections are filtered draft lineages owned by one client (superseded pass 11: in-memory
+    sessions, see "Storage, lifecycle and allowed actions").
+  - Every projection commit is one parent undo entry; edits are not coalesced (undo model
+    refined pass 11, see "Undo and redo").
   - The Test run's worktree base and setup rules are fixed.
   - Copy takes its source from `originalFile` when it exists, otherwise from the head minus
     `_runtime.settingsDefaultedKeys`.
@@ -1295,27 +1304,66 @@ the next round.
     no claim; append-and-continue appends before the claim; a failed child move mid-tree
     leaves the parent trashed and the child orphaned at top level (moves are no longer a
     single rename).
+- **Round 10 — Phase 2 hardening, cleanup 6, Phase 3 design (reviewed pass 11, 2026-11-30;
+  `npm test` green, 9292 + 5091).** All five steps landed.
+  - Direct continue (~2ba7e1181): a refused continuation releases only the lock/lease _this
+    call_ took (`restoreDirectChildExecution` reports the lease), never keyed on runtime
+    status; `claimChildRunForContinuation` re-reads the descriptor after locking and refuses a
+    trashed lineage with `ChildLineageDeletedError` (`continuedRunRef`), removing the
+    recreated directory; a resident `resume()` of a stopped/failed child (restored launch
+    context + parent link) routes through `executeContinuationAtRun`, and `resume()` now
+    counts as an execution start; `RunLifecycleService.appendAndContinueAtRun` runs
+    `assertChildRunContinuable` before appending (not atomic with the claim, see Decisions).
+  - Trash and lifecycle (~1d38443ac): `moveLineageTree` rolls a tree's moves back in reverse
+    order when a child move fails, so the lineage reports failed with nothing trashed;
+    a failed rollback stops, logs, and `trashLineage` commits what moved. Kept lineages keep
+    their viewers; restore refreshes child views; `pruneOldRuns` treats an `IDLE` parent
+    with `currentIndex > 0` as resumable.
+  - Seeded Re-run and auto-load (~8dd6dca1f): a seeded re-run of a child run records a
+    parentless `launchContext` (source and trust paths only); an imported child refuses;
+    `readChildLaunchContext` no longer requires `parentRun` (`ancestorPaths` is optional);
+    `isIndexedChildLineage` is the single check for catalog nesting and startup auto-load.
+  - Typed-path validation, cleanup 6 (~a0de51238): `NORMALIZE_SUB_WORKFLOW_STEP_FILE` gains
+    additive `validationOnly`/`requestId`, answered by `SUB_WORKFLOW_STEP_FILE_VALIDATED`;
+    400 ms debounce and blur, stale replies ignored, advisory only.
+  - Phase 3 design (~01a3c9206): `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`. Its
+    amendments A–D are folded into "Editing an inline workflow in the dashboard" (see
+    Decisions).
+  - Review fixes (pass 11): a re-run of a seeded re-run dropped the context because the seed
+    required `parentRun` on the source (~dc7180f64, test first); eight files from rounds 8–10
+    were left unformatted (~066e43d91).
+  - Found in review, queued for round 11: the last-run delete path
+    (`RunLifecycleService.moveEmptiedLineage` callers) throws before `trash.commit()` when a
+    tree move fails with a non-live error, so the run already moved into the batch is in the
+    trash payload with no entry.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
+Rounds 11–13 follow §7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`.
 
-1. **Round 10 — Phase 2 hardening, cleanup 6, Phase 3 design (queued).**
-   1. Direct-continue hardening: paused-refusal lock leak, trashed-lineage claim, resident
-      `resume()` of a child, append-and-continue ordering.
-   2. Trash tree failure handling and the small lifecycle gaps (restore refresh of child views,
-      kept-lineage unload, `IDLE`-with-start-position parent protection).
-   3. Seeded Re-run of a child run (see Decisions) and startup auto-load skipping child
-      lineages.
-   4. Typed workflow-path validation in the step editor (cleanup 6).
-   5. Phase 3 projection design written to `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`
-      (no code), for pass 11 to review and fold into this plan.
-   `global_status` labelling stays deferred to I4 (no test-run lineages yet).
-2. **Rounds 11–13 — Phase 3 dashboard editing.** Source switch and summary card; backend
-   projection with lazy creation and one authoritative commit; inherited-values panel;
-   undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
-   (I11) and its `global_status` labelling; nested Dry Run modal; typed-path validation (6).
-4. **Round 14 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+1. **Round 11 — host projection core (queued).**
+   1. Last-run delete commits what it moved when a tree move fails.
+   2. Design §7 round 11 step 1: `INLINE` address arm, `InlinePath`, path keys,
+      `dispatchDefinitionMutation` with an `inline` arm that refuses (behaviour-neutral).
+   3. Step 2: pure projection helpers (`src/core/InlineProjection.ts`) and `layerInlineRoot`
+      extracted from the materializer.
+   4. Step 3a: `InlineProjectionRegistry`/`InlineProjectionService`, open/close/`dropClient`,
+      `applyEdit` and the authoritative commit through the `inline` arms (DRAFT and RUN
+      bases), `prepareDefinitionMutation` INLINE branch, `DashboardSettingsSync` guard.
+   5. Step 3b: the `ViewDefinitionSource` port for the four disk-reading surfaces and the
+      router's `INLINE_PROJECTION_ALLOWED_MESSAGES` gate.
+   6. Step 4: lazy creation (pending frames, folded first commit) and working-file loads
+      tolerating an empty inline definition.
+2. **Round 12 — re-resolution and dashboard editing.** Design round 11 step 5 (re-resolution,
+   read-only switch, unavailable parents), then design round 12: projection view contract and
+   inherited layer; navigation, breadcrumb and undo stash; step editor Source switch and
+   summary card; properties panel and restricted controls; hosted routing and nested Dry Run.
+   Likely split across two rounds.
+3. **Round 13/14 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
+   launcher and materialization, isolated checkout (I11, `testIsolation`), reference parent
+   scope, Test run UI and `global_status` labelling.
+4. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
 5. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
@@ -1451,3 +1499,34 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   pass edits this plan, so round 10's design step writes
   `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md` and pass 11 reviews it and folds the
   decisions in. It changes no code, so it has no test gate.
+- **Phase 3 design adopted (pass 11).** `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md` is
+  the implementation design for rounds 11–13; where it and this plan disagree, the amended
+  plan sections win. Amendments folded in:
+  - **A. No projection lineage on disk.** Opening a projection must already render, preview
+    and complete from memory, and only four surfaces read a definition from disk, so a disk
+    mirror would add a second revision to keep in step, write-order rules, listing filters
+    and a sweep for no gain. Projections are in-memory per-client sessions with an `INLINE`
+    view address. **Nathan: say so if you want the on-disk lineage back.** Round 11's session
+    work is needed either way, so nothing queued is wasted.
+  - **B. Undo:** per-frame client epochs with one appended entry per ancestor; undo inside a
+    projection never removes its own wrapper.
+  - **C/D. Test run carriers:** `launchContext.referenceParent` (level-1 frame on a RUN base
+    only) and `launchContext.testIsolation`.
+  - The design's open questions, decided: working files load an empty inline definition with
+    a diagnostic, while authored-file load and launch keep "No steps found" (consistent with
+    the pass-6 decision); the serializer keeps the single-step shorthand when the result
+    still fits it, so MCP lanes stay lanes; a foreign reorder at an ancestor level closes
+    deeper frames instead of following the step.
+- **Open question for Nathan (pass 11): `ctrlyoke history --include-tests`.** Test lineages
+  are hidden from the default listing (exact keys still work). An additive flag to list them
+  can be added in the Test-run round if wanted. Not blocking until then.
+- **Accepted from round 10 (pass 11).**
+  - Append-and-continue's pre-check (`assertChildRunContinuable`) is not atomic with the
+    claim. If another owner takes the lock in between, the appended steps stay on a run that
+    then refuses to continue. The claim stays authoritative and the steps are ordinary
+    pending steps, so a later continue runs them.
+  - If a tree trash's rollback itself fails, `trashLineage` commits what moved as one entry
+    and logs it. Two consecutive filesystem failures are rare, and nothing is lost: the moved
+    lineages are restorable.
+  - A seeded re-run's `$parent:` reference reports parent output unavailable: the run has no
+    `parentScope`, and it runs as a top-level run.
