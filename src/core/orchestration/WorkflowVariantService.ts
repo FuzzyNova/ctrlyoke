@@ -1,3 +1,4 @@
+import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { HarnessId } from "../../types/DashboardConstants";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import type {
@@ -125,6 +126,7 @@ export class WorkflowVariantService {
   }
 
   private resolveSourceFilePath(source: WorkflowViewAddress): string {
+    source = requireLineageViewAddress(source);
     return source.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
       ? WorkflowPaths.runFilePath(
           this.workspaceRoot,

@@ -3286,9 +3286,10 @@ export type InlineProjectionCommitFailureReason =
   (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
 
 /**
- * Messages permitted while a client has inline frames, and messages that may
- * name an INLINE address. The router refuses all others before dispatch.
- * Definition edits reach an inline dispatch arm that commits the projection.
+ * Messages permitted while a client has inline frames. The router also uses
+ * this allow-list for inline addresses, except LOAD_RUN_VIEW accepts only a
+ * lineage address and clears the frames when moving to it. Definition edits
+ * reach an inline dispatch arm that commits the projection.
  */
 export const INLINE_PROJECTION_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.READY,

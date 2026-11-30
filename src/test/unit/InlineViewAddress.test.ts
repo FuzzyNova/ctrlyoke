@@ -61,6 +61,13 @@ suite("inline path keys", () => {
     assert.strictEqual(inlinePathKey(["p2", "p3.1"]), "p2/p3.1");
   });
 
+  test("rejects ambiguous path segments", () => {
+    assert.throws(() => inlinePathKey(["p1/p2"]));
+    assert.throws(() => inlinePathKey([""]));
+    assert.throws(() => parseInlinePathKey("p1//p2"));
+    assert.throws(() => parseInlinePathKey("/p1"));
+  });
+
   test("the empty path is the empty key", () => {
     assert.strictEqual(inlinePathKey([]), "");
     assert.deepStrictEqual(parseInlinePathKey(""), []);
@@ -159,6 +166,7 @@ suite("client view address validation", () => {
   test("messageNamesInlineAddress sees address and mutation.address", () => {
     const projection = inline({ workflowKey: key, kind: "draft" }, ["s1"]);
     assert.ok(messageNamesInlineAddress({ address: projection }));
+    assert.ok(messageNamesInlineAddress({ source: projection }));
     assert.ok(messageNamesInlineAddress({ mutation: { address: projection } }));
     assert.ok(!messageNamesInlineAddress({ address: draft }));
     assert.ok(

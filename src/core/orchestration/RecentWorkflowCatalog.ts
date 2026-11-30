@@ -1,3 +1,4 @@
+import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import * as path from "path";
 import {
   ACTIVE_EXECUTION_STATES,
@@ -221,6 +222,7 @@ export class RecentWorkflowCatalog {
     workspaceRoot: string,
     address: WorkflowViewAddress
   ): string {
+    address = requireLineageViewAddress(address);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
       ? WorkflowPaths.runFilePath(
           workspaceRoot,

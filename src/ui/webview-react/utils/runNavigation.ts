@@ -1,3 +1,4 @@
+import { inlinePathKey } from "@root/utils/InlinePath";
 /**
  * Shared LOAD_RUN_VIEW sender for every surface that lets a user switch the
  * displayed draft/run: the recent-workflows list and the run-navigation panel.
@@ -17,10 +18,7 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import type { RunSummary } from "@root/types/WorkflowTimelineTypes";
-import {
-  STEP_KEY_FORMAT,
-  WORKFLOW_VIEW_ADDRESS_KIND,
-} from "@root/types/DashboardConstants";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 
 /**
  * A lineage is "drillable" — worth a run-panel entry point (header badge or
@@ -99,9 +97,7 @@ function addressLabel(address: WorkflowViewAddress | null): string {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
       return `${address.workflowKey}/${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${addressLabel(address.base)}#${address.inlinePath.join(
-        STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR
-      )}`;
+      return `${addressLabel(address.base)}#${inlinePathKey(address.inlinePath)}`;
   }
 }
 

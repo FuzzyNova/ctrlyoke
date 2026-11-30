@@ -1,3 +1,4 @@
+import { inlinePathKey } from "@root/utils/InlinePath";
 /**
  * Stable client view-address comparison.
  *
@@ -11,10 +12,7 @@ import type {
   WorkflowSummary,
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
-import {
-  STEP_KEY_FORMAT,
-  WORKFLOW_VIEW_ADDRESS_KIND,
-} from "@root/types/DashboardConstants";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
@@ -48,9 +46,7 @@ export function workflowViewAddressKey(address: WorkflowViewAddress): string {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
       return `${address.workflowKey}:run:${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${workflowViewAddressKey(address.base)}:inline:${address.inlinePath.join(
-        STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR
-      )}`;
+      return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}:draft`;
   }

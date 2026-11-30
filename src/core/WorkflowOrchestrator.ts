@@ -4265,11 +4265,6 @@ export class WorkflowOrchestrator
     return this.inlineProjectionService.close(clientId, toDepth);
   }
 
-  /** Discard this client's projection frames before its view moves to another workflow. */
-  clearInlineProjections(clientId: string): void {
-    this.inlineProjectionService.clear(clientId);
-  }
-
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
   }

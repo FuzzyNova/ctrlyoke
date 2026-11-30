@@ -1,7 +1,6 @@
 // The dashboard bundles this module, so it uses the global Web Crypto
 // `crypto.randomUUID()` (Node 22+ and browsers) rather than importing "crypto".
 import type {
-  InlinePath,
   ParallelGroupDefinition,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
@@ -282,14 +281,4 @@ export function carryQueueSlotRuntime(
   } as WorkflowStep;
 }
 
-/** Join an inline path into the single key used in URLs, test-lineage indexes and logs. */
-export function inlinePathKey(path: InlinePath): string {
-  return path.join(STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR);
-}
-
-/** Inverse of {@link inlinePathKey}; an empty key is the empty path. */
-export function parseInlinePathKey(key: string): InlinePath {
-  return key.length === 0
-    ? []
-    : key.split(STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR);
-}
+export { inlinePathKey, parseInlinePathKey } from "../utils/InlinePath";

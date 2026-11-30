@@ -1,10 +1,10 @@
+import { inlinePathKey } from "./InlinePath";
 import type {
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../types/CtrlYokeTypes";
 import {
   INLINE_PROJECTION_NOT_AVAILABLE,
-  STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../types/DashboardConstants";
 
@@ -71,9 +71,7 @@ export function describeViewAddress(
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}/draft`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${describeViewAddress(address.base)}#${address.inlinePath.join(
-        STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR
-      )}`;
+      return `${describeViewAddress(address.base)}#${inlinePathKey(address.inlinePath)}`;
   }
 }
 
@@ -143,15 +141,17 @@ export function parseClientViewAddress(
   };
 }
 
-/** True when a client message targets an inline projection through `address` or `mutation.address`. */
+/** True when a client message targets an inline projection through `address`, `source`, or `mutation.address`. */
 export function messageNamesInlineAddress(message: unknown): boolean {
   if (typeof message !== "object" || message === null) return false;
-  const { address, mutation } = message as {
+  const { address, mutation, source } = message as {
+    source?: { kind?: unknown } | null;
     address?: { kind?: unknown } | null;
     mutation?: { address?: { kind?: unknown } | null } | null;
   };
   return (
     address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+    source?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
     mutation?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
   );
 }
