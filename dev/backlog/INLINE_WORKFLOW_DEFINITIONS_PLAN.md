@@ -1388,26 +1388,68 @@ the next round.
       leniency from the path alone, ignoring `refuseEmptyInlineWorkflows`.
     - Webview, for round 13: `route.ts:normalizeWorkflowAddress` turns an INLINE address into
       the base's DRAFT; `viewedRunLabel` says "Draft".
+- **Round 12 — finish the host core (reviewed pass 13, 2026-11-30; `npm test` green,
+  9378 + 5093).** Steps 1, 3 and 4
+  landed; step 2 landed a subset.
+  - Commit correctness (~18ecb9795): a committed inline edit is checked against the
+    session's `baseRevision`, not the client's revision; a refused commit re-projects every
+    committed frame of the client's stack. `finalStep` is resolved, checked and built inside
+    the queue lock (`updateWorkingFileProperties` `resolveProperties`). Typed
+    `RevisionConflictError` (`DefinitionRevisionConflictError`,
+    `DescriptorRevisionConflictError`) in `RevisionPrecondition.ts`; `classifyCommitFailure`
+    uses `instanceof`.
+  - Address and path guards, partial (~b67b9678f): `messageNamesInlineAddress` checks
+    `CREATE_WORKFLOW_VARIANT`'s `source`; `WorkflowVariantService.resolveSourceFilePath` and
+    `RecentWorkflowCatalog.entryFilePath` refuse INLINE; `inlinePathKey`/`parseInlinePathKey`
+    moved to `src/utils/InlinePath.ts` (validating segments) and used by host and webview;
+    `clearInlineProjections` deleted.
+  - `ViewDefinitionSource` port (~679c65f5f): `getViewDefinition(clientId)`; properties push,
+    prior-context preview, token counts and file-ref validation serve the projection; Dry Run
+    from a projection replies `WORKFLOW_ACTION_FAILED` with
+    `INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE`; the allow-list grew the read-only editor
+    messages (typed `ReadonlySet<MessageType>`, `isInlineProjectionAllowedMessage`).
+    `SAVE_PASTED_IMAGE` is allowed (temp attachment only); a client with frames may not write
+    `trustedExternalRoots`.
+  - Re-resolution and read-only (~493c50467): `INLINE_PROJECTION_VIEW` (frames, snapshot,
+    revisions, `readOnly` with child-run link, `notice`, reserved `inheritedLayer`);
+    `refreshLinkedViewers` after every commit and on run/draft/queue-state triggers, queued
+    per base behind commits; read-only once the level-1 wrapper has started, link followed
+    down the path; frames close on a removed wrapper, a moved positional segment or a
+    removed base (`closeForRemovedBase` on history delete). Also fixed
+    `refreshRunViewsForLineages` for INLINE viewers (step 2's item 1).
+  - Not done, queued for round 13 step 1: the settings write path still seeds the parent's
+    draft for a property edit in an unaddressed pending chain
+    (`DashboardSettingsSync.handleUpdateWorkflowProperties` checks only the address); the
+    frames-dropped → base-address invariant is not enforced in one place; `PromptFileParser`
+    still decides working-file leniency from the path alone; the `if (draftPath)` guard in
+    `InlineLazyCreation.test.ts` was removed but the resolver refusals of ~b67b9678f have no
+    tests.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`) run
-one round later than numbered there: its round 11 spills into plan round 12.
+one or two rounds later than numbered there: its round 12 is plan rounds 13–14.
 
-1. **Round 12 — finish the host core (queued).**
-   1. Commit correctness: session revision check, `finalStep` re-resolved under the lock,
-      typed revision-conflict error.
-   2. Frame lifecycle and guards: lineage refresh keeps or re-projects INLINE viewers,
-      settings-sync guard on open frames, `source` check, path-key DRY, parse-level option.
-   3. Design step 3b remainder: the `ViewDefinitionSource` port and the allow-list additions.
-   4. Design step 5: re-resolution, read-only switch, unavailable parents,
-      `refreshLinkedViewers`, and the host side of `INLINE_PROJECTION_VIEW`.
-2. **Round 13 — dashboard editing.** Design round 12: inherited layer and the webview side of
-   `INLINE_PROJECTION_VIEW` (store, epoch); navigation, breadcrumb and undo stash (and the
-   `route.ts` INLINE fix); step editor Source switch and summary card; properties panel and
-   restricted controls; hosted routing and the INLINE Dry Run branch. Five steps; may spill.
-3. **Round 14/15 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
+1. **Round 13 — dashboard editing, first half (queued).** Design round 12 steps 1–4:
+   1. Host leftovers from round 12: settings write guard for an unaddressed pending chain,
+      one frames-dropped → base-address invariant, parse-level strictness, resolver tests.
+   2. Projection view and inherited layer: host fills `inheritedLayer`; webview handles
+      `INLINE_PROJECTION_VIEW`, `INLINE_PROJECTION_COMMIT_FAILED` and
+      `INLINE_PROJECTION_FRAMES_COMMITTED`, loads the snapshot as its own `workflowStore`
+      epoch, and ignores parent broadcasts while frames are open.
+   3. Navigation, breadcrumb, Back, undo stash, `route.ts` INLINE fix, `viewedRunLabel`, and
+      the `READY` `preferredViewAddress` restore.
+   4. Step editor: Source switch, `InlineWorkflowSummaryCard`, New/Edit inline workflow;
+      remove the multi-step read-only branch.
+   5. Properties panel and restricted controls (`getEffective*` middle layer, hidden
+      Run/Save/Schedule, read-only and commit-failure banners).
+2. **Round 14 — dashboard editing, second half.** Design round 12 step 5: hosted multi-client
+   integration tests, the INLINE branch of `getExecutionPreview` (nested Dry Run from a
+   projection) and the modal's **Edit inline workflow →**; editing docs
+   (`docs/workflows/sub-workflow-steps.md`, `docs/guide/dry-run.md`) and `CHANGELOG.md`.
+   Also any fixes from round 13's review, and a Playwright pass on the hosted dashboard.
+3. **Rounds 15/16 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
    launcher and materialization, isolated checkout (I11, `testIsolation`), reference parent
    scope, Test run UI and `global_status` labelling.
 4. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
@@ -1597,3 +1639,24 @@ one round later than numbered there: its round 11 spills into plan round 12.
   - On a draft base, the parent's `STEPS_EXTENDED` broadcast still reaches a client inside a
     projection, because the client stays bound to the parent instance. Round 13's webview
     work must ignore parent broadcasts while frames are open.
+- **Accepted from round 12 (pass 13).**
+  - A committed inline edit is checked against the session's `baseRevision` (what the edit
+    was staged on), not the client's `expectedDefinitionRevision`. Same-host clients are
+    re-projected by `refreshLinkedViewers` after every commit, so a revision conflict now only
+    comes from an out-of-process write or a race with a queued re-resolution.
+  - A `finalStep` replacement is built from the on-disk final step read under the lock, as
+    the queue-step branch already was.
+  - A moved positional segment is detected by comparing step kind and name at and before the
+    open position. Two unnamed inline wrappers swapped by another client cannot be told
+    apart (the projection follows the wrong one), and renaming an ancestor-level step closes
+    deeper frames. Accepted: positional IDs exist only inside child definitions, and the
+    level-1 segment is a stable step key.
+  - A started wrapper whose child has not launched yet is read-only with no link (a third
+    reason beside the design's two). Opening a new inline workflow inside a read-only stack
+    is refused.
+  - Child-run lineage for the read-only link comes from the wrapper's
+    `_runtime.childWorkflowKey` first, the descriptor's `childLineages` second.
+  - Dry Run from a projection is a `WORKFLOW_ACTION_FAILED` reply until round 13 adds the
+    nested preview; non-projection surfaces keep their legacy fallbacks.
+  - Runs written by another process do not trigger re-resolution (the next trigger or commit
+    catches up); runtime-only writes with no queue event show the read-only link late.
