@@ -1197,7 +1197,11 @@ export class RunLifecycleService {
     let kept = false;
     if (!fallback) {
       remaining = [];
-      kept = !(await this.moveEmptiedLineage(trash, address.workflowKey));
+      kept = !(await this.moveEmptiedLineageAndCommitOnFailure(
+        trash,
+        address.workflowKey,
+        send
+      ));
     }
     const trashed = await trash.commit();
     if (trashed) send(toHistoryTrashedMessage(trashed));
@@ -1279,7 +1283,11 @@ export class RunLifecycleService {
     );
     let kept = false;
     if (!fallback && executionRunRef === undefined) {
-      kept = !(await this.moveEmptiedLineage(trash, workflowKey));
+      kept = !(await this.moveEmptiedLineageAndCommitOnFailure(
+        trash,
+        workflowKey,
+        send
+      ));
       remaining = [];
     }
     const trashed = await trash.commit();
@@ -1336,6 +1344,20 @@ export class RunLifecycleService {
         `[RunLifecycleService] kept ${workflowKey}: ${getErrorMessage(error)}`
       );
       return false;
+    }
+  }
+
+  private async moveEmptiedLineageAndCommitOnFailure(
+    trash: ReturnType<HistoryTrashRepository["begin"]>,
+    workflowKey: WorkflowKey,
+    send: (message: unknown) => void
+  ): Promise<boolean> {
+    try {
+      return await this.moveEmptiedLineage(trash, workflowKey);
+    } catch (error) {
+      const trashed = await trash.commit();
+      if (trashed) send(toHistoryTrashedMessage(trashed));
+      throw error;
     }
   }
 

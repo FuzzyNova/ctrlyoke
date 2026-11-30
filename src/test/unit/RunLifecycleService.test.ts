@@ -25,6 +25,7 @@ import {
   type RunLifecycleViewPort,
 } from "../../core/orchestration/RunLifecycleService";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { ChildLineageBusyError } from "../../core/orchestration/ChildLineageReservation";
@@ -713,6 +714,70 @@ suite("RunLifecycleService delete schema guard", () => {
 });
 
 suite("RunLifecycleService last-run deletion", () => {
+  test("commits the deleted run when moving its child lineage fails", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-trash-child-fail-")
+    );
+    const originalBegin = HistoryTrashRepository.prototype.begin;
+    try {
+      const lineages = new WorkflowLineageRepository();
+      const parent = (
+        await lineages.createLineage(workspace, "parent", "parent")
+      ).workflowKey;
+      const child = (
+        await lineages.resolveChildLineage(workspace, parent, "a", {
+          nameHint: "child",
+          workflowName: "child",
+        })
+      ).workflowKey;
+      const ref = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1));
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(workspace, parent, ref),
+        parent,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await lineages.updateDescriptor(workspace, parent, (d) => ({
+        ...d,
+        latestRunRef: ref,
+      }));
+      HistoryTrashRepository.prototype.begin = function (...args) {
+        const batch = originalBegin.apply(this, args);
+        const move = batch.moveLineageDir.bind(batch);
+        batch.moveLineageDir = async (key) => {
+          if (key === child) throw new Error("simulated EPERM");
+          await move(key);
+        };
+        return batch;
+      };
+      const registry = new FakeRegistry();
+      const sent: unknown[] = [];
+      const service = new RunLifecycleService({
+        ...createHost(registry, new FakeViews(), lineages),
+        getWorkspaceRoot: () => workspace,
+      });
+
+      await assert.rejects(
+        service.deleteRunAtAddress(
+          { workflowKey: parent, runRef: ref },
+          (message) => sent.push(message)
+        ),
+        /simulated EPERM/
+      );
+
+      const entries = await new HistoryTrashRepository(workspace).list(30);
+      assert.strictEqual(entries.length, 1);
+      assert.ok(entries[0].items.some((item) => item.runRefs.includes(ref)));
+      assert.strictEqual(sent.length, 1, "the trashed message is sent");
+      await fs.access(WorkflowPaths.lineageDir(workspace, parent));
+      await fs.access(WorkflowPaths.lineageDir(workspace, child));
+    } finally {
+      HistoryTrashRepository.prototype.begin = originalBegin;
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   test("keeps viewers when a live child keeps the emptied lineage", async () => {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-kept-view-"));
     try {
