@@ -18,86 +18,7 @@
         }
       },
       "then": {
-        "properties": {
-          "harness": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/harnessId"
-              },
-              {
-                "$ref": "#/$defs/varPlaceholder"
-              }
-            ]
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "harness": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/$defs/harnessId"
-                    },
-                    {
-                      "$ref": "#/$defs/varPlaceholder"
-                    }
-                  ]
-                },
-                "_runtime": {
-                  "type": "object",
-                  "properties": {
-                    "harness": {
-                      "$ref": "#/$defs/harnessId"
-                    }
-                  }
-                },
-                "parallel": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "harness": {
-                        "$ref": "#/$defs/harnessId"
-                      },
-                      "_runtime": {
-                        "type": "object",
-                        "properties": {
-                          "harness": {
-                            "$ref": "#/$defs/harnessId"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "finalStep": {
-            "type": "object",
-            "properties": {
-              "harness": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/harnessId"
-                  },
-                  {
-                    "$ref": "#/$defs/varPlaceholder"
-                  }
-                ]
-              },
-              "_runtime": {
-                "type": "object",
-                "properties": {
-                  "harness": {
-                    "$ref": "#/$defs/harnessId"
-                  }
-                }
-              }
-            }
-          }
-        }
+        "$ref": "#/$defs/concreteHarnessRules"
       }
     }
   ],
@@ -548,44 +469,13 @@
           "minimum": 1,
           "description": "Workflow definition format version. Absent means format 1. Not substituted: This structural field or identity value stays as authored."
         },
-        "type": {
-          "$ref": "#/$defs/subWorkflowStep/properties/type"
-        },
-        "name": {
-          "$ref": "#/$defs/stepDisplayProperties/properties/name"
-        },
-        "enabled": {
-          "$ref": "#/$defs/stepDisplayProperties/properties/enabled"
-        },
-        "color": {
-          "$ref": "#/$defs/stepDisplayProperties/properties/color"
-        },
-        "workflow": {
-          "$ref": "#/$defs/subWorkflowStep/properties/workflow"
-        },
-        "onFail": {
-          "$ref": "#/$defs/subWorkflowStep/properties/onFail"
-        },
-        "_runtime": {
-          "$ref": "#/$defs/subWorkflowStep/properties/_runtime"
-        },
-        "worktree": {
-          "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
-        },
-        "vars": {
-          "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
-        },
         "trustedExternalRoots": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/trustedExternalRoots"
-        },
-        "maxSteps": {
-          "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
         },
         "_templateMeta": {
           "$ref": "#/properties/_templateMeta"
         }
       },
-      "required": ["type", "workflow"],
       "unevaluatedProperties": false,
       "allOf": [
         {
@@ -607,80 +497,13 @@
           "minimum": 1,
           "description": "Workflow definition format version. Absent means format 1. Not substituted: This structural field or identity value stays as authored."
         },
-        "type": {
-          "$ref": "#/$defs/scriptStep/properties/type"
-        },
-        "name": {
-          "$ref": "#/$defs/stepDisplayProperties/properties/name"
-        },
-        "enabled": {
-          "$ref": "#/$defs/stepDisplayProperties/properties/enabled"
-        },
-        "color": {
-          "$ref": "#/$defs/stepDisplayProperties/properties/color"
-        },
-        "executionMode": {
-          "$ref": "#/$defs/scriptStep/properties/executionMode"
-        },
-        "script": {
-          "$ref": "#/$defs/scriptStep/properties/script"
-        },
-        "env": {
-          "$ref": "#/$defs/scriptStep/properties/env"
-        },
-        "compareSource": {
-          "$ref": "#/$defs/scriptStep/properties/compareSource"
-        },
-        "timeoutSec": {
-          "$ref": "#/$defs/scriptStep/properties/timeoutSec"
-        },
-        "shell": {
-          "$ref": "#/$defs/scriptStep/properties/shell"
-        },
-        "errorBehavior": {
-          "$ref": "#/$defs/scriptStep/properties/errorBehavior"
-        },
-        "secrets": {
-          "$ref": "#/$defs/scriptStep/properties/secrets"
-        },
-        "onPass": {
-          "$ref": "#/$defs/scriptStep/properties/onPass"
-        },
-        "onFail": {
-          "$ref": "#/$defs/scriptStep/properties/onFail"
-        },
-        "_runtime": {
-          "$ref": "#/$defs/scriptStep/properties/_runtime"
-        },
-        "worktree": {
-          "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
-        },
-        "vars": {
-          "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
-        },
         "trustedExternalRoots": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/trustedExternalRoots"
         },
-        "maxSteps": {
-          "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
-        },
         "_templateMeta": {
           "$ref": "#/properties/_templateMeta"
-        },
-        "operator": {
-          "$ref": "#/$defs/scriptStep/properties/operator"
-        },
-        "expected": {
-          "$ref": "#/$defs/scriptStep/properties/expected"
-        },
-        "ignoreCase": {
-          "$ref": "#/$defs/scriptStep/properties/ignoreCase"
-        },
-        "returns": {
-          "$ref": "#/$defs/scriptStep/properties/returns"
         }
       },
-      "required": ["type", "script"],
       "unevaluatedProperties": false,
       "allOf": [
         {
@@ -2689,7 +2512,14 @@
               "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
             }
           },
-          "anyOf": [{ "required": ["steps"] }, { "required": ["finalStep"] }]
+          "anyOf": [
+            {
+              "required": ["steps"]
+            },
+            {
+              "required": ["finalStep"]
+            }
+          ]
         }
       ]
     },
@@ -2811,14 +2641,6 @@
       },
       "required": ["type", "workflow"]
     },
-    "legacyInlineScript": {
-      "description": "Legacy inline script step with its script-step options.",
-      "allOf": [
-        {
-          "$ref": "#/$defs/scriptStep"
-        }
-      ]
-    },
     "inlineWorkflowDefinition": {
       "type": "object",
       "description": "An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. File metadata, external trust roots and run bookkeeping belong to the enclosing file and are excluded.",
@@ -2850,90 +2672,6 @@
           }
         ]
       },
-      "allOf": [
-        {
-          "properties": {
-            "harness": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/harnessId"
-                },
-                {
-                  "$ref": "#/$defs/varPlaceholder"
-                }
-              ]
-            },
-            "steps": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "harness": {
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/harnessId"
-                      },
-                      {
-                        "$ref": "#/$defs/varPlaceholder"
-                      }
-                    ]
-                  },
-                  "_runtime": {
-                    "type": "object",
-                    "properties": {
-                      "harness": {
-                        "$ref": "#/$defs/harnessId"
-                      }
-                    }
-                  },
-                  "parallel": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "harness": {
-                          "$ref": "#/$defs/harnessId"
-                        },
-                        "_runtime": {
-                          "type": "object",
-                          "properties": {
-                            "harness": {
-                              "$ref": "#/$defs/harnessId"
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "finalStep": {
-              "type": "object",
-              "properties": {
-                "harness": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/$defs/harnessId"
-                    },
-                    {
-                      "$ref": "#/$defs/varPlaceholder"
-                    }
-                  ]
-                },
-                "_runtime": {
-                  "type": "object",
-                  "properties": {
-                    "harness": {
-                      "$ref": "#/$defs/harnessId"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      ],
       "anyOf": [
         {
           "allOf": [
@@ -3007,27 +2745,6 @@
         {
           "allOf": [
             {
-              "$ref": "#/$defs/legacyInlineScript"
-            },
-            {
-              "properties": {
-                "worktree": {
-                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
-                },
-                "vars": {
-                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
-                },
-                "maxSteps": {
-                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
-                }
-              }
-            }
-          ],
-          "unevaluatedProperties": false
-        },
-        {
-          "allOf": [
-            {
               "$ref": "#/$defs/authoredWorkflowStep"
             },
             {
@@ -3047,6 +2764,89 @@
           "unevaluatedProperties": false
         }
       ]
+    },
+    "concreteHarnessRules": {
+      "properties": {
+        "harness": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/harnessId"
+            },
+            {
+              "$ref": "#/$defs/varPlaceholder"
+            }
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "harness": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/harnessId"
+                  },
+                  {
+                    "$ref": "#/$defs/varPlaceholder"
+                  }
+                ]
+              },
+              "_runtime": {
+                "type": "object",
+                "properties": {
+                  "harness": {
+                    "$ref": "#/$defs/harnessId"
+                  }
+                }
+              },
+              "parallel": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "harness": {
+                      "$ref": "#/$defs/harnessId"
+                    },
+                    "_runtime": {
+                      "type": "object",
+                      "properties": {
+                        "harness": {
+                          "$ref": "#/$defs/harnessId"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "finalStep": {
+          "type": "object",
+          "properties": {
+            "harness": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/harnessId"
+                },
+                {
+                  "$ref": "#/$defs/varPlaceholder"
+                }
+              ]
+            },
+            "_runtime": {
+              "type": "object",
+              "properties": {
+                "harness": {
+                  "$ref": "#/$defs/harnessId"
+                }
+              }
+            }
+          }
+        }
+      },
+      "type": "object"
     }
   }
 }

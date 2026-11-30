@@ -41,7 +41,7 @@ say what it does.
 
 | Section | Purpose |
 | --- | --- |
-| [Inline workflow definition](#inline-workflow-definition) | An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. |
+| [Inline workflow definition](#inline-workflow-definition) | Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), and [Sub-workflow step](#sub-workflow-step). |
 | [Workflow file](#workflow-file) | Root fields of a multi-step workflow file. |
 | [Execution properties](#execution-properties) | Shared execution configuration properties used across workflow-level defaults, prompt-level overrides, and runtime metadata |
 | [Prompt step](#prompt-step) | A step that sends a prompt to a harness. |
@@ -67,6 +67,8 @@ say what it does.
 ## Inline workflow definition {#inline-workflow-definition}
 
 An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. File metadata, external trust roots and run bookkeeping belong to the enclosing file and are excluded.
+
+An inline definition uses the fields for its chosen shape: a [workflow file](#workflow-file), [prompt step](#prompt-step), [script step](#script-step), or [sub-workflow step](#sub-workflow-step). Prompt and workflow definitions may also use [execution properties](#execution-properties).
 
 ## Workflow file {#workflow-file}
 
@@ -626,7 +628,7 @@ Marks this step as a sub-workflow step.
 
 ### `workflow` {#sub-workflow-step-workflow}
 
-- **Type:** `string` or [Sub-workflow step](#sub-workflow-step)
+- **Type:** `string` or [Inline workflow definition](#inline-workflow-definition)
 - **Required:** yes
 
 A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.

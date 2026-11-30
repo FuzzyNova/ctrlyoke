@@ -57,6 +57,7 @@ import {
   STEP_TYPES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
+  INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
   PROMPT_PROPERTIES,
   WORKFLOW_PROPERTY_KEYS,
   WORKFLOW_VALIDATION_WARNING_CODES,
@@ -226,7 +227,8 @@ export interface InlineForbiddenKeyIssue {
  */
 export function inlineForbiddenKeyIssues(
   step: SubWorkflowStep,
-  stepPointer = ""
+  stepPointer = "",
+  outerTemplate = false
 ): InlineForbiddenKeyIssue[] {
   const issues: InlineForbiddenKeyIssue[] = [];
   if (typeof step.workflow === "string") return issues;
@@ -235,6 +237,21 @@ export function inlineForbiddenKeyIssues(
     step.workflow,
     `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
     ({ node, kind, pointer }) => {
+      const harness = node[PROMPT_PROPERTIES.HARNESS];
+      const pattern = getWorkflowSchemaNode(
+        "/$defs/templatePlaceholder/pattern"
+      );
+      if (
+        !outerTemplate &&
+        typeof harness === "string" &&
+        typeof pattern === "string" &&
+        new RegExp(pattern).test(harness)
+      ) {
+        issues.push({
+          pointer: `${pointer}/harness`,
+          message: INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
+        });
+      }
       const keys =
         kind === INLINE_BOUNDARY_KINDS.DEFINITION
           ? rootKeys
@@ -258,9 +275,10 @@ export function inlineForbiddenKeyIssues(
 /** `inlineForbiddenKeyIssues` as labelled messages, for callers without pointers. */
 export function inlineForbiddenKeyErrors(
   step: SubWorkflowStep,
-  label: string
+  label: string,
+  outerTemplate = false
 ): string[] {
-  return inlineForbiddenKeyIssues(step).map(
+  return inlineForbiddenKeyIssues(step, "", outerTemplate).map(
     ({ pointer, message }) => `${label}: ${message} (at ${pointer})`
   );
 }
@@ -381,7 +399,11 @@ export class PromptFileParser {
 
       const { workflow, warnings } =
         await this.validateAndNormalizeWithWarnings(parsed, filePath);
-      return PromptFileParser.withWarnings(workflow, warnings);
+      return PromptFileParser.withWarnings(
+        workflow,
+        warnings,
+        isObject(parsed) && hasOwn(parsed, "_templateMeta")
+      );
     } catch (error) {
       if (isNewerSchemaError(error)) {
         this.lastNewerSchemaError = error;
@@ -421,7 +443,11 @@ export class PromptFileParser {
       parsed,
       contentPath
     );
-    return PromptFileParser.withWarnings(workflow, warnings);
+    return PromptFileParser.withWarnings(
+      workflow,
+      warnings,
+      isObject(parsed) && hasOwn(parsed, "_templateMeta")
+    );
   }
 
   /** Return non-blocking schema warnings without running workflow normalization. */
@@ -758,7 +784,8 @@ export class PromptFileParser {
         // Closure only warns about unknown keys, so these are errors of their own.
         for (const { pointer, message } of inlineForbiddenKeyIssues(
           step,
-          candidate.stepPointer
+          candidate.stepPointer,
+          hasOwn(parsed, "_templateMeta")
         )) {
           shapeIssues.push({
             instancePath: pointer,
@@ -1232,11 +1259,16 @@ export class PromptFileParser {
 
   private static withWarnings(
     workflow: PromptFile,
-    warnings: WorkflowValidationWarning[]
+    warnings: WorkflowValidationWarning[],
+    outerTemplate = false
   ): ParsedPromptFile {
     const parsedFile = { ...workflow } as ParsedPromptFile;
     // Parser diagnostics are part of the parse result, not workflow data. Keep
     // them accessible to callers without letting object spreads persist them.
+    Object.defineProperty(parsedFile, "outerTemplate", {
+      value: outerTemplate,
+      enumerable: false,
+    });
     Object.defineProperty(parsedFile, "warnings", {
       value: warnings,
       enumerable: false,
@@ -1821,6 +1853,7 @@ export class PromptFileParser {
       parallelGroups?: ParallelGroupDefinition[];
       workflowProperties?: ParallelValidationProperties;
       globalMaxSteps?: number;
+      outerTemplate?: boolean;
     }
   ): WorkflowValidationResult {
     const errors: string[] = [];
@@ -1867,7 +1900,11 @@ export class PromptFileParser {
       if (isSubWorkflowStep(item) && typeof item.workflow !== "string") {
         errors.push(
           ...inlineRunBoundaryErrors(item, `Step ${index + 1}`),
-          ...inlineForbiddenKeyErrors(item, `Step ${index + 1}`)
+          ...inlineForbiddenKeyErrors(
+            item,
+            `Step ${index + 1}`,
+            options?.outerTemplate
+          )
         );
         return;
       }
@@ -1915,7 +1952,11 @@ export class PromptFileParser {
       ) {
         errors.push(
           ...inlineRunBoundaryErrors(options.finalStep, "Final step"),
-          ...inlineForbiddenKeyErrors(options.finalStep, "Final step")
+          ...inlineForbiddenKeyErrors(
+            options.finalStep,
+            "Final step",
+            options.outerTemplate
+          )
         );
       }
     }

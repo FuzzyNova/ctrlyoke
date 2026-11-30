@@ -7,6 +7,7 @@ import * as yaml from "js-yaml";
 import { PromptFileParser } from "../../core/PromptFileParser";
 import { formatRunRef } from "../../utils/WorkflowPaths";
 import {
+  CTRLYOKE_FILE_KINDS,
   EXECUTION_STATES,
   HARNESS_IDS,
   PERMISSION_MODES,
@@ -25,6 +26,83 @@ suite("Workflow template schema", () => {
   const workflowAjv = new Ajv({ allErrors: true, allowUnionTypes: true });
   addFormats(workflowAjv);
   const validate = workflowAjv.compile(schema);
+
+  test("retains released root behavior across authored arms", () => {
+    for (const [document, expected] of [
+      [{ prompt: "hello", harness: "{h}" }, false],
+      [{ _templateMeta: {}, prompt: "hello", harness: "{h}" }, true],
+      [
+        {
+          type: "script",
+          script: "echo ok",
+          ignoreCase: true,
+          errorBehavior: { onError: "continue" },
+        },
+        true,
+      ],
+      [{ type: "script", script: "echo ok", conditions: {} }, false],
+      [
+        { type: "workflow", workflow: "child.yaml", worktreePresets: {} },
+        false,
+      ],
+      [{ steps: [], finalStep: { prompt: "finish" } }, true],
+    ] as const) {
+      assert.strictEqual(
+        validate(document),
+        expected,
+        JSON.stringify(validate.errors)
+      );
+    }
+  });
+
+  test("reports inline harness placeholders only outside templates", () => {
+    const parser = new PromptFileParser();
+    const workflow = {
+      harness: "{h}",
+      steps: [
+        { prompt: "x", harness: "{h}" },
+        { parallel: [{ prompt: "a", harness: "{h}" }, { prompt: "b" }] },
+      ],
+      finalStep: { prompt: "end", harness: "{h}" },
+    };
+    const doc = { steps: [{ type: "workflow", workflow }] };
+    const check = (value: object) =>
+      parser
+        .validateWorkflowText(
+          JSON.stringify(value),
+          CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+        )
+        .issues.filter((i) =>
+          i.message.includes("Inline harness template placeholders")
+        );
+    assert.strictEqual(check(doc).length, 4);
+    assert.strictEqual(check({ ...doc, _templateMeta: {} }).length, 0);
+  });
+
+  test("preserves outer template context for semantic step validation", async () => {
+    const parser = new PromptFileParser();
+    const doc = {
+      _templateMeta: {},
+      steps: [
+        { type: "workflow", workflow: { prompt: "child", harness: "{h}" } },
+      ],
+    };
+    const parsed = await parser.validateAndNormalize(
+      doc,
+      "/tmp/template.ctrlyoke.json"
+    );
+    assert.strictEqual(parsed.outerTemplate, true);
+    assert.strictEqual(
+      parser.validateWorkflowSteps(parsed.steps ?? [], {
+        outerTemplate: parsed.outerTemplate,
+      }).valid,
+      true
+    );
+    assert.strictEqual(
+      parser.validateWorkflowSteps(parsed.steps ?? []).valid,
+      false
+    );
+  });
 
   test("accepts the bundled Template Starter", () => {
     const templatePath = path.resolve(

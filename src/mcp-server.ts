@@ -622,12 +622,20 @@ function laneEditChange(
   // The existing lane is checked for forbidden keys too: taking it apart and
   // wrapping it again would otherwise carry its run metadata onto the wrapper.
   const forbiddenKeyErrors = isSubWorkflowStep(existingStep)
-    ? inlineForbiddenKeyErrors(existingStep, "worktree")
+    ? inlineForbiddenKeyErrors(
+        existingStep,
+        "worktree",
+        Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+      )
     : [];
   const boundaryErrors = isSubWorkflowStep(nextStep)
     ? [
         ...inlineRunBoundaryErrors(nextStep, "worktree"),
-        ...inlineForbiddenKeyErrors(nextStep, "worktree"),
+        ...inlineForbiddenKeyErrors(
+          nextStep,
+          "worktree",
+          Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+        ),
       ]
     : [];
   const rejected = [...new Set([...forbiddenKeyErrors, ...boundaryErrors])];
@@ -666,7 +674,11 @@ function materializeAppendStep(
   );
   const boundaryErrors = [
     ...inlineRunBoundaryErrors(lane, "worktree"),
-    ...inlineForbiddenKeyErrors(lane, "worktree"),
+    ...inlineForbiddenKeyErrors(
+      lane,
+      "worktree",
+      Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+    ),
   ];
   if (boundaryErrors.length > 0) {
     throw new Error(boundaryErrors.join("; "));

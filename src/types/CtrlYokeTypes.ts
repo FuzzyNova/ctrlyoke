@@ -453,6 +453,8 @@ export const EXECUTION_PROPERTY_KEYS = [
 ] as const satisfies readonly (keyof ExecutionProperties)[];
 
 export interface PromptFile extends ExecutionProperties {
+  /** Parser-only indication that the outermost source declared template metadata. */
+  readonly outerTemplate?: boolean;
   /** Workflow definition schema version; omitted on hand-authored legacy files (format 1). */
   schemaVersion?: number;
   /**

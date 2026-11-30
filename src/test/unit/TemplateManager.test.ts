@@ -53,6 +53,28 @@ teardown(() => {
   }
 });
 
+suite("TemplateManager inline harness placeholders", () => {
+  test("substitutes nested harnesses and validates concrete results", async () => {
+    const tm = makeManager();
+    tm.getTemplateContent = async () =>
+      JSON.stringify({
+        _templateMeta: {},
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [{ prompt: "child", harness: "{h}" }] },
+          },
+        ],
+      });
+    const result = await tm.createWorkflow("custom:test", { h: "codex-cli" });
+    assert.strictEqual(result.steps[0].workflow.steps[0].harness, "codex-cli");
+    await assert.rejects(
+      tm.createWorkflow("custom:test", { h: "{other}" }),
+      /Inline harness template placeholders/
+    );
+  });
+});
+
 suite("TemplateManager variable metadata", () => {
   suite("variable default overlays", () => {
     test("applies user and per-variable workspace values with authored metadata", () => {

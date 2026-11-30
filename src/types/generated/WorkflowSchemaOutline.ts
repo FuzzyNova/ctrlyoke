@@ -782,15 +782,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "qwen-cli",
           "antigravity-cli"
         ],
-        "description": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted."
-      },
-      "steps": {
-        "valueKind": "array",
-        "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group."
-      },
-      "finalStep": {
-        "valueKind": "object",
-        "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
+        "description": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting."
       },
       "model": {
         "valueKind": "string",
@@ -944,6 +936,14 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       "name": {
         "valueKind": "string",
         "description": "Optional workflow display name shown in the dashboard heading, recent workflows and history. If omitted, the file name without its extension is used. Renaming the workflow in the dashboard does not edit this file; the next Save writes the current name back here. In a single-step file (a root `prompt` or `script`), `name` labels that step instead. Not substituted: This structural field or identity value stays as authored."
+      },
+      "steps": {
+        "valueKind": "array",
+        "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group."
+      },
+      "finalStep": {
+        "valueKind": "object",
+        "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
       },
       "worktree": {
         "valueKind": "oneOf",

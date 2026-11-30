@@ -720,6 +720,7 @@ export class SubWorkflowStepRunner {
         finalStep: parsed.finalStep,
         parallelGroups: parsed.parallelGroups,
         workflowProperties: parsed,
+        outerTemplate: parsed.outerTemplate,
       });
       if (!validation.valid) return invalid(validation.errors.join("; "));
       return withFile({

@@ -1,0 +1,1 @@
+An inline definition uses the fields for its chosen shape: a [workflow file](#workflow-file), [prompt step](#prompt-step), [script step](#script-step), or [sub-workflow step](#sub-workflow-step). Prompt and workflow definitions may also use [execution properties](#execution-properties).

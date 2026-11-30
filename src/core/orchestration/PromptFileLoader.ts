@@ -214,6 +214,7 @@ export class PromptFileLoader {
         finalStep: promptFile.finalStep,
         parallelGroups: promptFile.parallelGroups,
         workflowProperties: promptFile,
+        outerTemplate: promptFile.outerTemplate,
       }
     );
     if (!validation.valid) {
@@ -368,6 +369,7 @@ export class PromptFileLoader {
           {
             parallelGroups: workingFile.parallelGroups,
             workflowProperties: workingFile,
+            outerTemplate: workingFile.outerTemplate,
           }
         );
         if (!validation.valid) {

@@ -626,7 +626,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "finalStep.workflow.finalStep.harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "finalStep.workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "finalStep.workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "finalStep.workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -681,7 +680,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "finalStep.workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "finalStep.workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "finalStep.workflow.steps[].harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "finalStep.workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "finalStep.workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -1322,7 +1320,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "steps[].parallel[].workflow.finalStep.harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].parallel[].workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "steps[].parallel[].workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "steps[].parallel[].workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -1377,7 +1374,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].parallel[].workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].parallel[].workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "steps[].parallel[].workflow.steps[].harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].parallel[].workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "steps[].parallel[].workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -1578,7 +1574,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "steps[].workflow.finalStep.harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "steps[].workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "steps[].workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -1633,7 +1628,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "steps[].workflow.steps[].harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "steps[].workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -1728,8 +1722,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
   "workflow._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
   "workflow._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
-  "workflow._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
-  "workflow._runtime.childWorkflowKey": "Lineage key of the child run.",
   "workflow._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
   "workflow._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
   "workflow._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
@@ -1796,7 +1788,6 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
   "workflow._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow._runtime.priorContext[]": "1-based prompt number",
-  "workflow._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
   "workflow._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow._runtime.retryCount": "Number of retry attempts for this prompt",
   "workflow._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
@@ -3559,22 +3550,6 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
-  "finalStep.workflow.finalStep._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "finalStep.workflow.finalStep.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
   "finalStep.workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -3666,38 +3641,6 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "finalStep.workflow.sandboxMode": [
     "workspace-write",
     "read-only"
-  ],
-  "finalStep.workflow.steps[]._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "finalStep.workflow.steps[].harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "finalStep.workflow.steps[].parallel[]._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "finalStep.workflow.steps[].parallel[].harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
   ],
   "finalStep.workflow.toolPermissions.headlessApprovals": [
     "deny",
@@ -4750,22 +4693,6 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
-  "steps[].parallel[].workflow.finalStep._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].parallel[].workflow.finalStep.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
   "steps[].parallel[].workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -4857,38 +4784,6 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "steps[].parallel[].workflow.sandboxMode": [
     "workspace-write",
     "read-only"
-  ],
-  "steps[].parallel[].workflow.steps[]._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].parallel[].workflow.steps[].harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].parallel[].workflow.steps[].parallel[]._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].parallel[].workflow.steps[].parallel[].harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
   ],
   "steps[].parallel[].workflow.toolPermissions.headlessApprovals": [
     "deny",
@@ -5196,22 +5091,6 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
-  "steps[].workflow.finalStep._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].workflow.finalStep.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
   "steps[].workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -5303,38 +5182,6 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "steps[].workflow.sandboxMode": [
     "workspace-write",
     "read-only"
-  ],
-  "steps[].workflow.steps[]._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].workflow.steps[].harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].workflow.steps[].parallel[]._runtime.harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
-  ],
-  "steps[].workflow.steps[].parallel[].harness": [
-    "copilot-cli",
-    "claude-cli",
-    "codex-cli",
-    "opencode-cli",
-    "qwen-cli",
-    "antigravity-cli"
   ],
   "steps[].workflow.toolPermissions.headlessApprovals": [
     "deny",
@@ -6619,8 +6466,7 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "workflow.type": [
     "prompt",
-    "script",
-    "workflow"
+    "script"
   ],
   "workflow.worktree": [
     false,

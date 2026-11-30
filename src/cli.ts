@@ -2598,6 +2598,7 @@ async function validateCommand(
       finalStep: result.finalStep,
       parallelGroups: result.parallelGroups,
       workflowProperties: result,
+      outerTemplate: result.outerTemplate,
       globalMaxSteps: ConfigurationUtils.getGlobalMaxSteps(),
     });
     const warnings = [...result.warnings, ...stepValidation.warnings];

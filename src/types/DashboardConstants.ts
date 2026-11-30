@@ -6744,6 +6744,9 @@ export const INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES = {
     "Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys",
 } as const;
 
+export const INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR =
+  "Inline harness template placeholders require _templateMeta on the outermost file";
+
 // Interim (inline workflow plan, round 3 removes)
 export const MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED =
   "Multi-step inline workflows are not supported yet";

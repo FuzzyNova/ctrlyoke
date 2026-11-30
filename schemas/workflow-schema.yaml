@@ -22,62 +22,7 @@ allOf:
         required:
           - _templateMeta
     then:
-      properties:
-        harness:
-          oneOf:
-            - $ref: '#/$defs/harnessId'
-            - $ref: '#/$defs/varPlaceholder'
-          title: Harness
-        steps:
-          type: array
-          items:
-            type: object
-            properties:
-              harness:
-                oneOf:
-                  - $ref: '#/$defs/harnessId'
-                  - $ref: '#/$defs/varPlaceholder'
-                title: Harness
-              _runtime:
-                type: object
-                properties:
-                  harness:
-                    $ref: '#/$defs/harnessId'
-                    title: Harness
-                title: Runtime
-              parallel:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    harness:
-                      $ref: '#/$defs/harnessId'
-                      title: Harness
-                    _runtime:
-                      type: object
-                      properties:
-                        harness:
-                          $ref: '#/$defs/harnessId'
-                          title: Harness
-                      title: Runtime
-                title: Parallel
-          title: Steps
-        finalStep:
-          type: object
-          properties:
-            harness:
-              oneOf:
-                - $ref: '#/$defs/harnessId'
-                - $ref: '#/$defs/varPlaceholder'
-              title: Harness
-            _runtime:
-              type: object
-              properties:
-                harness:
-                  $ref: '#/$defs/harnessId'
-                  title: Harness
-              title: Runtime
-          title: Final Step
+      $ref: '#/$defs/concreteHarnessRules'
 oneOf:
   - title: Single Step
     $ref: '#/$defs/singleStepRoot'
@@ -575,45 +520,12 @@ $defs:
           Workflow definition format version. Absent means format 1. Not substituted: This
           structural field or identity value stays as authored.
         title: Schema Version
-      type:
-        $ref: '#/$defs/subWorkflowStep/properties/type'
-        title: Type
-      name:
-        $ref: '#/$defs/stepDisplayProperties/properties/name'
-        title: Name
-      enabled:
-        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
-        title: Enabled
-      color:
-        $ref: '#/$defs/stepDisplayProperties/properties/color'
-        title: Color
-      workflow:
-        $ref: '#/$defs/subWorkflowStep/properties/workflow'
-        title: Workflow
-      onFail:
-        $ref: '#/$defs/subWorkflowStep/properties/onFail'
-        title: On Fail
-      _runtime:
-        $ref: '#/$defs/subWorkflowStep/properties/_runtime'
-        title: Runtime
-      worktree:
-        $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
-        title: Worktree
-      vars:
-        $ref: '#/$defs/workflowOnlyProperties/properties/vars'
-        title: Vars
       trustedExternalRoots:
         $ref: '#/$defs/workflowOnlyProperties/properties/trustedExternalRoots'
         title: Trusted External Roots
-      maxSteps:
-        $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
-        title: Max Steps
       _templateMeta:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
-    required:
-      - type
-      - workflow
     unevaluatedProperties: false
     allOf:
       - $ref: '#/$defs/authoredWorkflowStep'
@@ -633,81 +545,12 @@ $defs:
           Workflow definition format version. Absent means format 1. Not substituted: This
           structural field or identity value stays as authored.
         title: Schema Version
-      type:
-        $ref: '#/$defs/scriptStep/properties/type'
-        title: Type
-      name:
-        $ref: '#/$defs/stepDisplayProperties/properties/name'
-        title: Name
-      enabled:
-        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
-        title: Enabled
-      color:
-        $ref: '#/$defs/stepDisplayProperties/properties/color'
-        title: Color
-      executionMode:
-        $ref: '#/$defs/scriptStep/properties/executionMode'
-        title: Execution Mode
-      script:
-        $ref: '#/$defs/scriptStep/properties/script'
-        title: Script
-      env:
-        $ref: '#/$defs/scriptStep/properties/env'
-        title: Env
-      compareSource:
-        $ref: '#/$defs/scriptStep/properties/compareSource'
-        title: Compare Source
-      timeoutSec:
-        $ref: '#/$defs/scriptStep/properties/timeoutSec'
-        title: Timeout Sec
-      shell:
-        $ref: '#/$defs/scriptStep/properties/shell'
-        title: Shell
-      errorBehavior:
-        $ref: '#/$defs/scriptStep/properties/errorBehavior'
-        title: Error Behavior
-      secrets:
-        $ref: '#/$defs/scriptStep/properties/secrets'
-        title: Secrets
-      onPass:
-        $ref: '#/$defs/scriptStep/properties/onPass'
-        title: On Pass
-      onFail:
-        $ref: '#/$defs/scriptStep/properties/onFail'
-        title: On Fail
-      _runtime:
-        $ref: '#/$defs/scriptStep/properties/_runtime'
-        title: Runtime
-      worktree:
-        $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
-        title: Worktree
-      vars:
-        $ref: '#/$defs/workflowOnlyProperties/properties/vars'
-        title: Vars
       trustedExternalRoots:
         $ref: '#/$defs/workflowOnlyProperties/properties/trustedExternalRoots'
         title: Trusted External Roots
-      maxSteps:
-        $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
-        title: Max Steps
       _templateMeta:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
-      operator:
-        $ref: '#/$defs/scriptStep/properties/operator'
-        title: Operator
-      expected:
-        $ref: '#/$defs/scriptStep/properties/expected'
-        title: Expected
-      ignoreCase:
-        $ref: '#/$defs/scriptStep/properties/ignoreCase'
-        title: Ignore Case
-      returns:
-        $ref: '#/$defs/scriptStep/properties/returns'
-        title: Returns
-    required:
-      - type
-      - script
     unevaluatedProperties: false
     allOf:
       - $ref: '#/$defs/authoredScriptStep'
@@ -3105,10 +2948,6 @@ $defs:
     required:
       - type
       - workflow
-  legacyInlineScript:
-    description: Legacy inline script step with its script-step options.
-    allOf:
-      - $ref: '#/$defs/scriptStep'
   inlineWorkflowDefinition:
     type: object
     description: >-
@@ -3133,63 +2972,6 @@ $defs:
             - definitionRevision
         - required:
             - _runtime
-    allOf:
-      - properties:
-          harness:
-            oneOf:
-              - $ref: '#/$defs/harnessId'
-              - $ref: '#/$defs/varPlaceholder'
-            title: Harness
-          steps:
-            type: array
-            items:
-              type: object
-              properties:
-                harness:
-                  oneOf:
-                    - $ref: '#/$defs/harnessId'
-                    - $ref: '#/$defs/varPlaceholder'
-                  title: Harness
-                _runtime:
-                  type: object
-                  properties:
-                    harness:
-                      $ref: '#/$defs/harnessId'
-                      title: Harness
-                  title: Runtime
-                parallel:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      harness:
-                        $ref: '#/$defs/harnessId'
-                        title: Harness
-                      _runtime:
-                        type: object
-                        properties:
-                          harness:
-                            $ref: '#/$defs/harnessId'
-                            title: Harness
-                        title: Runtime
-                  title: Parallel
-            title: Steps
-          finalStep:
-            type: object
-            properties:
-              harness:
-                oneOf:
-                  - $ref: '#/$defs/harnessId'
-                  - $ref: '#/$defs/varPlaceholder'
-                title: Harness
-              _runtime:
-                type: object
-                properties:
-                  harness:
-                    $ref: '#/$defs/harnessId'
-                    title: Harness
-                title: Runtime
-            title: Final Step
     anyOf:
       - allOf:
           - $ref: '#/$defs/authoredMultiStep'
@@ -3237,19 +3019,6 @@ $defs:
                 title: Max Steps
         unevaluatedProperties: false
       - allOf:
-          - $ref: '#/$defs/legacyInlineScript'
-          - properties:
-              worktree:
-                $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
-                title: Worktree
-              vars:
-                $ref: '#/$defs/workflowOnlyProperties/properties/vars'
-                title: Vars
-              maxSteps:
-                $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
-                title: Max Steps
-        unevaluatedProperties: false
-      - allOf:
           - $ref: '#/$defs/authoredWorkflowStep'
           - properties:
               worktree:
@@ -3262,3 +3031,61 @@ $defs:
                 $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
                 title: Max Steps
         unevaluatedProperties: false
+  concreteHarnessRules:
+    properties:
+      harness:
+        oneOf:
+          - $ref: '#/$defs/harnessId'
+          - $ref: '#/$defs/varPlaceholder'
+        title: Harness
+      steps:
+        type: array
+        items:
+          type: object
+          properties:
+            harness:
+              oneOf:
+                - $ref: '#/$defs/harnessId'
+                - $ref: '#/$defs/varPlaceholder'
+              title: Harness
+            _runtime:
+              type: object
+              properties:
+                harness:
+                  $ref: '#/$defs/harnessId'
+                  title: Harness
+              title: Runtime
+            parallel:
+              type: array
+              items:
+                type: object
+                properties:
+                  harness:
+                    $ref: '#/$defs/harnessId'
+                    title: Harness
+                  _runtime:
+                    type: object
+                    properties:
+                      harness:
+                        $ref: '#/$defs/harnessId'
+                        title: Harness
+                    title: Runtime
+              title: Parallel
+        title: Steps
+      finalStep:
+        type: object
+        properties:
+          harness:
+            oneOf:
+              - $ref: '#/$defs/harnessId'
+              - $ref: '#/$defs/varPlaceholder'
+            title: Harness
+          _runtime:
+            type: object
+            properties:
+              harness:
+                $ref: '#/$defs/harnessId'
+                title: Harness
+            title: Runtime
+        title: Final Step
+    type: object

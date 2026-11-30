@@ -91,7 +91,7 @@ const STRUCTURAL_WORKFLOW_DEFINITIONS = new Set([
   "authoredPromptStep",
   "authoredScriptStep",
   "authoredWorkflowStep",
-  "legacyInlineScript",
+  "concreteHarnessRules",
   "stepDisplayProperties",
   "stepOnFail",
 ]);
@@ -112,6 +112,8 @@ const WORKFLOW_PAGES = [
         id: "inline-workflow-definition",
         title: "Inline workflow definition",
         refs: ["#/$defs/inlineWorkflowDefinition"],
+        summary:
+          "Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), and [Sub-workflow step](#sub-workflow-step).",
       },
       {
         id: "workflow-file",
@@ -159,11 +161,7 @@ const WORKFLOW_PAGES = [
         title: "Sub-workflow step",
         summary:
           "A step that runs a referenced workflow file or an authored inline workflow as a child run.",
-        refs: [
-          "#/$defs/subWorkflowStep",
-          "#/$defs/rootWorkflowStep",
-          "#/$defs/inlineWorkflowDefinition",
-        ],
+        refs: ["#/$defs/subWorkflowStep", "#/$defs/rootWorkflowStep"],
         properties: [
           { pointer: "#/$defs/subWorkflowStep/properties" },
           { pointer: "#/$defs/stepDisplayProperties/properties" },
