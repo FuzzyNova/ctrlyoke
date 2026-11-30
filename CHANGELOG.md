@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Editing a workflow warns when a change shifts parent-step references inside an inline child.
+
 - History and prior-output previews summarize multi-step inline workflows by their step count.
 
 - Inline sub-workflows can launch definitions with multiple steps or only a final step.

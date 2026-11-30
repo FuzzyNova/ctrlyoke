@@ -1,5 +1,9 @@
 import {
   isPromptStep,
+  isSubWorkflowStep,
+  isParentPriorContext,
+  isInlineSubWorkflowDefinition,
+  isMultiStepInlineDefinition,
   type PromptFile,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
@@ -7,6 +11,7 @@ import { hasStarted } from "../utils/StepStatusDerivation";
 import {
   getPromptReferenceTexts,
   isLocalPriorContextRef,
+  isParentPriorContextRef,
   parseInlinePriorContextRefs,
 } from "../utils/FileReferenceParser";
 import { PRIOR_CONTEXT_REFERENCE_KINDS } from "../types/DashboardConstants";
@@ -24,8 +29,8 @@ export interface StepReferenceShiftOptions {
  * `priorContext` lists, and numeric `sessionId` — are authored settings. An
  * insert, move, or removal never rewrites them, on any step or at workflow
  * level: position N always means whatever step is at position N. An inline
- * workflow definition is a boundary: its references are local to the child run
- * and are neither reported nor renumbered.
+ * workflow definition is a boundary: only its immediate parent-scoped references
+ * address this queue; local and deeper references address another run.
  *
  * This only reports which references now resolve to a different step (or to
  * none), so callers can warn. It reports unstarted steps that existed before
@@ -50,21 +55,25 @@ export function findShiftedStepReferences(
 
   const affected: string[] = [];
   newSteps.forEach((step, index) => {
-    // Only a plain prompt step is read. A `type: workflow` step is the boundary
-    // of an inline definition, whose `$step:N`, `sessionId` and `priorContext`
-    // number the child's own normalized queue and so never move with the
-    // parent's; the walk must not enter it.
-    if (!isPromptStep(step) || hasStarted(step)) return;
+    // Local references in an inline definition address its own queue; only
+    // its immediate parent-scoped references address this one.
+    if (hasStarted(step)) return;
     if (!oldKeys.has(stepKey(step)) || moved.has(stepKey(step))) return;
-    if (stepPositionalReferences(step).some(shifted)) {
+    if (
+      [...stepPositionalReferences(step), ...inlineParentReferences(step)].some(
+        shifted
+      )
+    ) {
       affected.push(describeStep(step, index));
     }
   });
   const { finalStep, workflowDefaults } = options;
   if (
     finalStep &&
-    isPromptStep(finalStep) &&
-    stepPositionalReferences(finalStep).some(shifted)
+    [
+      ...stepPositionalReferences(finalStep),
+      ...inlineParentReferences(finalStep),
+    ].some(shifted)
   ) {
     affected.push("Final step");
   }
@@ -131,6 +140,39 @@ function stepPositionalReferences(step: WorkflowStep): number[] {
       )
     ),
   ];
+}
+
+/** Read only the immediate child definition; a nested child names this child's steps. */
+function inlineParentReferences(step: WorkflowStep): number[] {
+  if (!isSubWorkflowStep(step) || !isInlineSubWorkflowDefinition(step.workflow))
+    return [];
+  const definition = step.workflow;
+  const refs: number[] = [];
+  const collect = (candidate: WorkflowStep) => {
+    if (!isPromptStep(candidate)) return;
+    if (isParentPriorContext(candidate.priorContext)) {
+      refs.push(...numericReferences(candidate.priorContext.parent));
+    }
+    for (const text of getPromptReferenceTexts(candidate)) {
+      for (const { ref } of parseInlinePriorContextRefs(text)) {
+        if (
+          isParentPriorContextRef(ref) &&
+          ref.kind === PRIOR_CONTEXT_REFERENCE_KINDS.STEP
+        )
+          refs.push(...ref.indices);
+      }
+    }
+  };
+  if (isMultiStepInlineDefinition(definition)) {
+    if (isParentPriorContext(definition.priorContext))
+      refs.push(...numericReferences(definition.priorContext.parent));
+    for (const item of definition.steps ?? []) {
+      if ("parallel" in item) item.parallel.forEach(collect);
+      else collect(item);
+    }
+    if (definition.finalStep) collect(definition.finalStep);
+  } else collect(definition as WorkflowStep);
+  return refs;
 }
 
 function numericReferences(value: unknown): number[] {

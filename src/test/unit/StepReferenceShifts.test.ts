@@ -142,6 +142,37 @@ suite("StepReferenceShifts", () => {
     assert.deepStrictEqual(findShiftedStepReferences(oldSteps, inserted), []);
   });
 
+  test("warns for immediate child parent references, but not grandchild or local references", () => {
+    const child = (prompt: string, priorContext?: unknown) => ({
+      type: "workflow",
+      workflow: {
+        steps: [
+          { prompt, priorContext },
+          { type: "workflow", workflow: { prompt: "$parent:step:2" } },
+        ],
+      },
+    });
+    for (const [prompt, priorContext, expected] of [
+      ["$parent:step:2", undefined, ["Step 3"]],
+      ["local $step:2", { parent: [2] }, ["Step 3"]],
+      ["local $step:2", undefined, []],
+    ] as const) {
+      const old = ensureStepIds([
+        { prompt: "one" },
+        { prompt: "two" },
+        child(prompt, priorContext),
+      ] as WorkflowStep[]);
+      const next = ensureStepIds(
+        [old[0], { prompt: "inserted" }, old[1], old[2]] as WorkflowStep[],
+        old
+      );
+      assert.deepStrictEqual(
+        findShiftedStepReferences(old, next),
+        expected.length ? ["Step 4"] : []
+      );
+    }
+  });
+
   test("never scans the inside of an inline workflow step definition", () => {
     // References inside an inline definition could only address the child
     // run (D13), so a parent topology change never shifts them.
