@@ -1117,41 +1117,64 @@ the next round.
     numbers inside an inline queue (counted from the authored `steps`, parallel members
     individually).
 
+- **Round 4 — Phase 1 runtime (reviewed pass 5, 2026-11-29; `npm test` green, 9109 + 5070).**
+  Steps 1–3 landed in full; steps 4 and 5 committed partial subsets (both Codex
+  `gpt-6.1-terra`, both reported the remainder honestly).
+  - Normalization (~390b4c77a): `normalizeInlineWorkflowDefinition` in
+    `src/core/InlineWorkflowNormalizer.ts`, built on helpers extracted from the parser into
+    `src/core/WorkflowRootNormalization.ts`; the shorthand `type: workflow` inline root is
+    accepted and typed (`WorkflowStepInlineDefinition`).
+  - Validation (~994938017): `inlineWorkflowIssues`/`inlineWorkflowErrors` in
+    `PromptFileParser.ts` replace `inlineRunBoundaryErrors`; local reference bounds live in
+    `src/core/InlineWorkflowReferenceBounds.ts`; recursive with deep pointers through queue,
+    parallel members, `finalStep` and the shorthand root; forbidden-key findings folded in.
+    Called from text validation, `validateWorkflowSteps` and the MCP lane paths.
+  - Materializer (~af79ac00b): `materializeInlineSubWorkflow` builds the full child from the
+    normalized definition with the inheritance layers, run-scoped key exclusion, `maxSteps`
+    fallback, parent `trustedExternalRoots`, own catalogs; `loadFromMemoryOrThrow` runs
+    `prepareParsedWorkflow`, with CLI tests for `--var` beating inline `vars` at depth 1 and 2
+    and for `warnUnusedCliVariables` two inline levels down.
+  - Launch, partial (~575cb9c94): interim guard and `MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED`
+    removed; `SubWorkflowLauncher` uses `hasExecutableSteps`, so final-only children run
+    (integration test); `VarSubstitutor` run-start view no longer manufactures an undefined
+    `worktree` key; runner preflight classifies the run-start-resolved worktree.
+  - Display text, partial (~7028bfa57): `RunOutputResolver` and CLI history use
+    `getWorkflowStepDisplayText`.
+
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 4 — Phase 1 runtime, the rest of round 3 (queued).** Five sequential steps, each
-   verifying the previous one's commit before it starts:
-   1. Normalization: one shared authored-inline → flat `PromptFile` function reusing the
-      parser's own parallel-group and single-step-root normalization; accept the shorthand
-      `type: workflow` inline root in `describeInvalidInlineSubWorkflowDefinition`.
-   2. Recursive "validate as a workflow" replacing `inlineRunBoundaryErrors` (load, text
-      diagnostics/CLI validate, MCP lane paths, preflight). Today a multi-step definition gets
-      no boundary validation at all.
-   3. Materializer with the inheritance layers and I1's var order (`prepareParsedWorkflow` in
-      `loadFromMemoryOrThrow`), `maxSteps`, run-scoped keys, names, definition-relative path
-      base at any depth.
-   4. Launch: `hasExecutableSteps` in `SubWorkflowLauncher`, worktree omission vs explicit
-      placement through preflight and `PromptFileLoader`, parallel-member preflight,
-      `RunContinuationService`; remove the interim guard; end-to-end nested execution test.
-   5. Preview and CLI Dry Run (I3), nested and recursive; dashboard `DryRunModal` rendering;
-      `getWorkflowStepText` consumers (RunOutputResolver, CLI history) that still show the
-      `name ?? "Inline workflow"` placeholder for a multi-step definition.
-2. **Round 5 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
-   `PriorContext` arm and guard; launch-authorized parent resolver; parent scope recorded at
-   launch; dispatch errors for parentless runs; MCP author-only enforcement; the step-1
-   `$previous` error suggests `$parent:previous`; reference-shift warnings for `$parent:step:N`.
-3. **Rounds 6–7 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
+1. **Round 5 — finish Phase 1 runtime and preview, start `$parent:` (queued).**
+   1. Launch remainder: worktree omission vs explicit placement end to end (preflight,
+      preview, launch, `PromptFileLoader`, `inheritParentExecutionRoot`), parallel-member
+      preflight, `RunContinuationService` single-step assumptions; integration tests for a
+      multi-step inline child with a parallel group and a final-only grandchild, placement,
+      empty-definition preflight, ancestor cycle through a nested file reference.
+   2. Dry Run backend + CLI (I3): nested preview entries in `ExecutionPreviewTypes.ts`,
+      recursive `ExecutionPreviewService`, `CliTerminalFormatter` indented rendering.
+   3. Dry Run dashboard (I3): collapsible nested entry in the Dry Run modal; public docs.
+   4. `$parent:` grammar and contracts (I9, no resolution yet): token grammar in
+      `FileReferenceParser`, chips/lint/completions, `{ parent }` `PriorContext` arm with
+      `isParentPriorContext`, schema, `$previous`-in-step-1 message suggesting
+      `$parent:previous`, MCP author-only enforcement, validate warning in a root file.
+      Until round 6, every `$parent:` use fails at dispatch as unavailable (never silently
+      empty).
+2. **Round 6 — `$parent:` resolution (I9).** Parentless-run dispatch error; launch-authorized parent scope recorded per child
+   run (the manifest `launchContext` holds it, so land the `launchContext` field here),
+   boundaries for lanes, final-step children and continuations; dispatch-time index errors;
+   prior-context previews ("resolved from the parent run when it runs"); reference-shift
+   warnings for `$parent:step:N`/`{ parent }`; inheritance exclusion of `{ parent }`.
+3. **Rounds 7–8 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
    `launchContext`; `childLineages`/`parentLineage` with the start reservation; cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
-4. **Rounds 8–10 — Phase 3 dashboard editing.** Source switch and summary card; backend
+4. **Rounds 9–11 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
    (I11); nested Dry Run modal; typed-path validation (6).
-5. **Round 11 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+5. **Round 12 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
 6. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
@@ -1194,4 +1217,14 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
 - **Single-step inline roots don't take `conditions`/`worktreePresets`.** The schema admits the
   catalogs only on the multi-step arm (as "Workflow-only keys" says), and
   `copyAuthoredInlineDefinition`'s single-step allow-list matches it.
+- **Dry Run `--json` gains an additive nested-preview field (pass 5).** "CLI and MCP" says no
+  new `--json` fields, but I3's nested entry has to reach the JSON preview to be rendered by
+  the CLI and dashboard from one payload. It is additive within the current envelope version
+  and only appears for a sub-workflow step, which is unreleased.
+- **Harness choice after rounds 3–4 (pass 5).** Codex `gpt-6.1-terra` delivered only partial
+  subsets on the three broadest steps; round 5 gives the broad cross-layer steps to Claude
+  models and keeps Codex for the narrower ones.
+- **The multi-step editor notice stays plain text (pass 5).** The interim constant is gone;
+  the step editor's "read-only here" wording lives in `StepEditor.tsx` until Phase 3 replaces
+  that branch with the source switch.
 - Open questions for Nathan: none yet.
