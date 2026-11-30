@@ -472,7 +472,7 @@ parent". Nothing persistent has that identity today:
    the reused lineage).
 2. **Steps of a child run: positional IDs assigned at launch.** A fresh launch seeds the
    child's run from a new materialization or file parse, so nothing can be carried. The
-   launcher assigns deterministic IDs from each step's position in the child definition
+   child's load path (`withPositionalStepIds`) assigns deterministic IDs from each step's position in the child definition
    (`p1`, `p2`, a group member `p3.2`), so the same definition gives the same IDs on every
    launch. A re-run of the child's own lineage (not a launch by the parent) carries IDs as
    in (1). Steps appended to a running child later get random IDs, as now.
