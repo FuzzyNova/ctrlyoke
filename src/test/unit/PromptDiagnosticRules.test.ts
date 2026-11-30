@@ -262,6 +262,44 @@ suite("PromptDiagnosticRules", () => {
         );
       }
     });
+
+    test("does not judge a $parent: read against this run's steps", () => {
+      // The parent's steps are unknown to the editor: no "no prior steps",
+      // no missing step or final step, no capped count.
+      for (const text of [
+        "$parent:previous",
+        "$parent:all:summary",
+        "$parent:step:9",
+        "$parent:previous:5",
+        "$parent:finalStep",
+        "$parent:allFinalStep",
+      ]) {
+        assert.deepStrictEqual(
+          getPriorContextDiagnostics(
+            text,
+            context({ stepCount: 0, hasFinalStep: false })
+          ),
+          [],
+          text
+        );
+      }
+    });
+
+    test("reports a malformed $parent: selector like the local ones", () => {
+      for (const text of ["$parent:step:x", "$parent:previous:0"]) {
+        const [diagnostic] = getPriorContextDiagnostics(text, baseContext);
+        assert.strictEqual(
+          diagnostic?.code,
+          PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_INVALID,
+          text
+        );
+        assert.match(diagnostic.message, new RegExp(`\\$${text.slice(1)}`));
+      }
+      assert.deepStrictEqual(
+        getPriorContextDiagnostics("`$parent:step:x`", baseContext),
+        []
+      );
+    });
   });
 
   suite("condition output", () => {

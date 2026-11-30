@@ -4245,6 +4245,34 @@ export const PRIOR_CONTEXT_REFERENCE_KINDS = {
 export type PriorContextReferenceKind =
   (typeof PRIOR_CONTEXT_REFERENCE_KINDS)[keyof typeof PRIOR_CONTEXT_REFERENCE_KINDS];
 
+/**
+ * Whose output a prior-context reference reads. `parent:` in front of a kind
+ * (`$parent:previous`) addresses the workflow that launched this one; every
+ * unscoped reference reads this run's own steps.
+ */
+export const PRIOR_CONTEXT_SCOPES = {
+  LOCAL: "local",
+  PARENT: "parent",
+} as const;
+
+export type PriorContextScope =
+  (typeof PRIOR_CONTEXT_SCOPES)[keyof typeof PRIOR_CONTEXT_SCOPES];
+
+/** The token segment (`$parent:previous`) and `priorContext` key (`{ parent: … }`) of the parent scope. */
+export const PRIOR_CONTEXT_PARENT_KEY = "parent";
+
+/**
+ * Raised when a step reads its parent's output (`$parent:…` or
+ * `priorContext: { parent }`). Resolution lands with the launch snapshot, so
+ * every such use fails at dispatch rather than injecting nothing.
+ */
+export const PARENT_OUTPUT_UNAVAILABLE_MESSAGE =
+  "Parent output is not available yet: `$parent:` references and `priorContext: { parent }` cannot be resolved by this version of ctrlyoke";
+
+/** Shown in place of a preview for a `$parent:` token, whose output exists only in the parent run. */
+export const PARENT_OUTPUT_PREVIEW_NOTE =
+  "resolved from the parent run when it runs";
+
 /** Detail segment that follows the kind: `$previous:summary`, `$step:summary:1,3`. */
 export const PRIOR_CONTEXT_SUMMARY_SEGMENT = ":summary";
 export const PRIOR_CONTEXT_DETAILS = {
@@ -4259,6 +4287,8 @@ export const PRIOR_CONTEXT_SELECTION_MODES = {
   PREVIOUS_COUNT: "previousCount",
   RUN: "run",
   CUSTOM: "custom",
+  /** `{ parent: … }` — the launching workflow's output, edited in the file. */
+  PARENT: PRIOR_CONTEXT_PARENT_KEY,
 } as const;
 
 export type PriorContextSelectionMode =
@@ -4720,6 +4750,12 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
   SCRIPT_COMPARISON_INCOMPLETE: "script-comparison-incomplete",
   /** The authored queue already exceeds its workflow-level `maxSteps`. */
   STEP_LIMIT_EXCEEDED: "step-limit-exceeded",
+  /**
+   * A root file reads its parent's output (`$parent:…` or
+   * `priorContext: { parent }`), which only exists when the file runs as a
+   * child step.
+   */
+  PARENT_REFERENCE_IN_ROOT_FILE: "parent-reference-in-root-file",
 } as const;
 
 // ============================================================================
@@ -6749,8 +6785,15 @@ export const INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR =
   "Inline harness template placeholders require _templateMeta on the outermost file";
 
 /**
- * A single-step inline definition has no earlier step, so any reference to
- * prior output addresses the parent run. Each message follows the prefix.
+ * Pointer to the way a definition reads its parent's output, appended to the
+ * messages that tell an author their local reference has nothing to read.
+ */
+export const INLINE_WORKFLOW_PARENT_HINT =
+  "use $parent:previous to read the parent's output";
+
+/**
+ * A single-step inline definition has no earlier step, so any local reference
+ * to prior output addresses the parent run. Each message follows the prefix.
  */
 export const INLINE_WORKFLOW_BOUNDARY_MESSAGES = {
   PREFIX: "Inline sub-workflow starts a new run boundary",
@@ -6758,8 +6801,7 @@ export const INLINE_WORKFLOW_BOUNDARY_MESSAGES = {
     "numeric and final-pass sessionId references select parent-run sessions",
   PRIOR_CONTEXT:
     "numeric or relative priorContext selectors cannot cross into the child run",
-  PROMPT_REFERENCES:
-    "inline prior-context references cannot select parent-run output",
+  PROMPT_REFERENCES: `inline prior-context references cannot select parent-run output; ${INLINE_WORKFLOW_PARENT_HINT}`,
 } as const;
 
 /**
@@ -6768,10 +6810,24 @@ export const INLINE_WORKFLOW_BOUNDARY_MESSAGES = {
  * reference it names (`$step:5`, `sessionId: 2`).
  */
 export const INLINE_WORKFLOW_REFERENCE_MESSAGES = {
-  NO_EARLIER_STEP: "has no earlier step in this inline workflow to read",
+  NO_EARLIER_STEP: `has no earlier step in this inline workflow to read; ${INLINE_WORKFLOW_PARENT_HINT}`,
   STEP_NOT_EARLIER: "does not refer to an earlier step of this inline workflow",
   FINAL_PASS_ONLY:
     "refers to a final-step pass, which only the inline workflow's final step has before it",
   ONLY_STEP_BEFORE: "only step 1 comes before this step",
   STEPS_BEFORE: "steps 1-{count} come before this step",
+} as const;
+
+/**
+ * `$parent:step:N` and `priorContext: { parent: [N] }` name a step of the
+ * workflow that launches the inline definition, which is known when it is
+ * authored. Each message follows the reference it names.
+ */
+export const INLINE_WORKFLOW_PARENT_REFERENCE_MESSAGES = {
+  STEP_NOT_EARLIER: "does not refer to an earlier step of the parent workflow",
+  IN_OWN_GROUP:
+    "refers to a step in the parent's parallel group that launches this inline workflow, which has not finished when it starts",
+  NO_EARLIER_STEP: "the parent has no step before this inline workflow",
+  ONLY_STEP_BEFORE: "only parent step 1 comes before this inline workflow",
+  STEPS_BEFORE: "parent steps 1-{count} come before this inline workflow",
 } as const;

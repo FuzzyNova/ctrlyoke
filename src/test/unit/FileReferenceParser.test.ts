@@ -17,6 +17,7 @@ import {
   LITERAL_FENCE_INFO,
   findCodeRanges,
 } from "../../utils/FileReferenceParser";
+import { PRIOR_CONTEXT_SCOPES } from "../../types/DashboardConstants";
 import { parseSecretReferences } from "../../utils/SecretReferenceParser";
 import { scanCtrlYokeSlashTokens } from "../../utils/CtrlYokeSlashTokens";
 import {
@@ -828,6 +829,7 @@ suite("FileReferenceParser", () => {
         kind: "step",
         indices: [1, 2, 3],
         detail: "full",
+        scope: "local",
       });
       assert.strictEqual(refs[0].token, "$step:3,1-2,2");
     });
@@ -837,7 +839,11 @@ suite("FileReferenceParser", () => {
         "$workflow-xyz:step:1 $unknown $previously $previous"
       );
       assert.strictEqual(refs.length, 1);
-      assert.deepStrictEqual(refs[0].ref, { kind: "previous", detail: "full" });
+      assert.deepStrictEqual(refs[0].ref, {
+        kind: "previous",
+        detail: "full",
+        scope: "local",
+      });
     });
 
     test("skips invalid step ranges", () => {
@@ -847,13 +853,18 @@ suite("FileReferenceParser", () => {
         kind: "step",
         indices: [2],
         detail: "full",
+        scope: "local",
       });
     });
 
     test("allows punctuation after keyword tokens", () => {
       const refs = parseInlinePriorContextRefs("Use $previous, then continue.");
       assert.strictEqual(refs.length, 1);
-      assert.deepStrictEqual(refs[0].ref, { kind: "previous", detail: "full" });
+      assert.deepStrictEqual(refs[0].ref, {
+        kind: "previous",
+        detail: "full",
+        scope: "local",
+      });
     });
 
     test("leaves a prose colon after bare prior-context keywords", () => {
@@ -885,6 +896,7 @@ suite("FileReferenceParser", () => {
         kind: "step",
         indices: [1, 4],
         detail: "full",
+        scope: "local",
       });
       assert.strictEqual(refs[0].token, "$step:1,4");
     });
@@ -902,6 +914,7 @@ suite("FileReferenceParser", () => {
         kind: "previous",
         count: 3,
         detail: "full",
+        scope: "local",
       });
       assert.strictEqual(refs[0].token, "$previous:3");
       assert.strictEqual(
@@ -954,7 +967,11 @@ suite("FileReferenceParser", () => {
         );
       }
       assert.strictEqual(
-        formatInlinePriorContextBody({ kind: "step", indices: [1, 2, 3, 5] }),
+        formatInlinePriorContextBody({
+          kind: "step",
+          indices: [1, 2, 3, 5],
+          scope: PRIOR_CONTEXT_SCOPES.LOCAL,
+        }),
         "step:1,2,3,5"
       );
       assert.strictEqual(
@@ -962,6 +979,7 @@ suite("FileReferenceParser", () => {
           kind: "step",
           indices: [1, 4, 5],
           detail: "summary",
+          scope: PRIOR_CONTEXT_SCOPES.LOCAL,
         }),
         "step:summary:1,4,5"
       );
@@ -1043,6 +1061,138 @@ suite("FileReferenceParser", () => {
   // reference — regardless of which of the many call sites invokes the
   // parser directly (e.g. the editor's token-count hook, which never masks
   // itself).
+  suite("parent scope ($parent:…)", () => {
+    const parentRef = (body: string) => {
+      const parsed = parseInlinePriorContextBody(body);
+      assert.ok(parsed, body);
+      return parsed;
+    };
+
+    test("parses every kind with the parent scope and its full length", () => {
+      const cases: Array<[string, Record<string, unknown>]> = [
+        ["parent:previous", { kind: "previous", detail: "full" }],
+        ["parent:previous:2", { kind: "previous", count: 2, detail: "full" }],
+        [
+          "parent:step:1,3,4",
+          { kind: "step", indices: [1, 3, 4], detail: "full" },
+        ],
+        ["parent:all", { kind: "all", detail: "full" }],
+        ["parent:finalStep", { kind: "finalStep", detail: "full" }],
+        ["parent:allFinalStep", { kind: "allFinalStep", detail: "full" }],
+      ];
+      for (const [body, expected] of cases) {
+        const { ref, length } = parentRef(body);
+        assert.deepStrictEqual(
+          ref,
+          { ...expected, scope: PRIOR_CONTEXT_SCOPES.PARENT },
+          body
+        );
+        assert.strictEqual(length, body.length, body);
+        assert.strictEqual(formatInlinePriorContextBody(ref), body);
+      }
+    });
+
+    test("puts :summary right after the kind, as the local forms do", () => {
+      for (const body of [
+        "parent:previous:summary",
+        "parent:previous:summary:3",
+        "parent:all:summary",
+        "parent:finalStep:summary",
+        "parent:allFinalStep:summary",
+        "parent:step:summary:1,2,3",
+      ]) {
+        const { ref, length } = parentRef(body);
+        assert.strictEqual(ref.detail, "summary", body);
+        assert.strictEqual(ref.scope, PRIOR_CONTEXT_SCOPES.PARENT, body);
+        assert.strictEqual(length, body.length, body);
+        assert.strictEqual(formatInlinePriorContextBody(ref), body);
+      }
+      assert.deepStrictEqual(parentRef("parent:step:summary:1-3").ref, {
+        kind: "step",
+        indices: [1, 2, 3],
+        detail: "summary",
+        scope: PRIOR_CONTEXT_SCOPES.PARENT,
+      });
+    });
+
+    test("rejects a malformed or nested parent scope", () => {
+      for (const body of [
+        "parent",
+        "parent:",
+        "parent:summary",
+        "parent:step:",
+        "parent:step:x",
+        "parent:previous:0",
+        "parent:parent:previous",
+        "parent:unknown",
+        "parent:summary:previous",
+      ]) {
+        assert.strictEqual(parseInlinePriorContextBody(body), null, body);
+      }
+    });
+
+    test("scans tokens in text, trimming trailing punctuation, and marks them parent-scoped", () => {
+      const text =
+        "Use $parent:previous, then $parent:step:1,3. Also $parent:all:summary and $step:2.";
+      const refs = parseInlinePriorContextRefs(text);
+      assert.deepStrictEqual(
+        refs.map((match) => [match.token, match.ref.scope]),
+        [
+          ["$parent:previous", "parent"],
+          ["$parent:step:1,3", "parent"],
+          ["$parent:all:summary", "parent"],
+          ["$step:2", "local"],
+        ]
+      );
+      for (const match of refs) {
+        assert.strictEqual(
+          text.slice(match.startOffset, match.endOffset),
+          match.token
+        );
+      }
+    });
+
+    test("leaves local references and non-references unaffected", () => {
+      const refs = parseInlinePriorContextRefs(
+        "$previous $step:1 $parent $parent: price$parent:all $parentx:previous"
+      );
+      assert.deepStrictEqual(
+        refs.map((match) => [match.token, match.ref.scope]),
+        [
+          ["$previous", "local"],
+          ["$step:1", "local"],
+        ]
+      );
+      assert.ok(
+        parseInlinePriorContextRefs("$previous:summary:2").every(
+          (match) => match.ref.scope === PRIOR_CONTEXT_SCOPES.LOCAL
+        )
+      );
+    });
+
+    test("stays literal inside fenced blocks and inline code spans", () => {
+      assert.deepStrictEqual(
+        parseInlinePriorContextRefs(
+          "```\n$parent:previous\n```\nquote `$parent:all` and `$parent:step:1`"
+        ),
+        []
+      );
+      assert.strictEqual(
+        parseInlinePriorContextRefs("`code` then $parent:all").length,
+        1
+      );
+    });
+
+    test("scanning never reads a $parent: token out of an attached file's text", () => {
+      // Only the prompt text is scanned; an @path reference names a file whose
+      // content is never part of the scanned text.
+      assert.deepStrictEqual(
+        parseInlinePriorContextRefs("summarize @notes.md"),
+        []
+      );
+    });
+  });
+
   suite("triple-backtick fenced block suppression", () => {
     test("does not parse @ refs inside fenced blocks", () => {
       const text = "```\n@src/fenced.ts\n```\nUse @src/real.ts instead.";

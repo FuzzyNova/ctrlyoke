@@ -6,6 +6,7 @@ import {
 import { hasStarted } from "../utils/StepStatusDerivation";
 import {
   getPromptReferenceTexts,
+  isLocalPriorContextRef,
   parseInlinePriorContextRefs,
 } from "../utils/FileReferenceParser";
 import { PRIOR_CONTEXT_REFERENCE_KINDS } from "../types/DashboardConstants";
@@ -123,6 +124,7 @@ function stepPositionalReferences(step: WorkflowStep): number[] {
     ...numericReferences(step.priorContext),
     ...texts.flatMap((text) =>
       parseInlinePriorContextRefs(text).flatMap((match) =>
+        isLocalPriorContextRef(match.ref) &&
         match.ref.kind === PRIOR_CONTEXT_REFERENCE_KINDS.STEP
           ? match.ref.indices
           : []

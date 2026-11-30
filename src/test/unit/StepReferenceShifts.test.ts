@@ -121,6 +121,27 @@ suite("StepReferenceShifts", () => {
     );
   });
 
+  test("ignores $parent: step numbers, which address another workflow's steps", () => {
+    const oldSteps = ensureStepIds([
+      { prompt: "first" },
+      { prompt: "target" },
+      {
+        prompt: "child reads $parent:step:2 and $parent:step:summary:1-2",
+        priorContext: { parent: [2] },
+      },
+    ] as WorkflowStep[]);
+    const inserted = ensureStepIds(
+      [
+        oldSteps[0],
+        { prompt: "new" },
+        oldSteps[1],
+        oldSteps[2],
+      ] as WorkflowStep[],
+      oldSteps
+    );
+    assert.deepStrictEqual(findShiftedStepReferences(oldSteps, inserted), []);
+  });
+
   test("never scans the inside of an inline workflow step definition", () => {
     // References inside an inline definition could only address the child
     // run (D13), so a parent topology change never shifts them.

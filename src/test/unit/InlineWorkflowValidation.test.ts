@@ -6,13 +6,23 @@ import {
   inlineWorkflowIssues,
   type InlineWorkflowIssue,
 } from "../../core/PromptFileParser";
-import type { SubWorkflowStep } from "../../types/CtrlYokeTypes";
+import type {
+  ParallelGroupDefinition,
+  SubWorkflowStep,
+  WorkflowStep,
+} from "../../types/CtrlYokeTypes";
+import {
+  inlineFinalParentPosition,
+  inlineParentPositionAt,
+  type InlineParentPosition,
+} from "../../core/InlineWorkflowReferenceBounds";
 import {
   CTRLYOKE_FILE_KINDS,
   INLINE_WORKFLOW_BOUNDARY_MESSAGES,
   INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
   INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
   STEP_TYPES,
+  WORKFLOW_VALIDATION_WARNING_CODES,
 } from "../../types/DashboardConstants";
 
 /** A parent's workflow step that holds `workflow` inline. */
@@ -441,6 +451,286 @@ suite("Inline workflow validation", () => {
       assert.strictEqual(
         byPointer.has("/steps/1/parallel/1/workflow/finalStep/prompt"),
         false
+      );
+    });
+  });
+
+  suite("$parent: references", () => {
+    const parentAt = (index: number, groups: ParallelGroupDefinition[] = []) =>
+      inlineParentPositionAt(index, groups);
+    const issuesWithParent = (
+      workflow: unknown,
+      parentPosition: InlineParentPosition | undefined
+    ) =>
+      inlineWorkflowIssues(wrapper(workflow), "Step 3", {
+        stepPointer: "/steps/2",
+        parentPosition,
+      });
+
+    test("the first-step message for a local reference suggests $parent:previous", () => {
+      const [multi] = issuesOf({
+        steps: [{ prompt: "read $previous" }, { prompt: "second" }],
+      });
+      assert.match(
+        multi.message,
+        /has no earlier step in this inline workflow to read; use \$parent:previous to read the parent's output$/
+      );
+      const [single] = issuesOf({ prompt: "read $all" });
+      assert.match(
+        single.message,
+        /cannot select parent-run output; use \$parent:previous to read the parent's output$/
+      );
+    });
+
+    test("a $parent: read is never a local reference, wherever the step sits", () => {
+      const tokens = [
+        "$parent:previous",
+        "$parent:previous:2",
+        "$parent:all",
+        "$parent:finalStep",
+        "$parent:allFinalStep",
+        "$parent:previous:summary",
+      ].join(" ");
+      assert.deepStrictEqual(
+        issuesOf({ steps: [{ prompt: tokens }, { prompt: "second" }] }),
+        []
+      );
+      assert.deepStrictEqual(issuesOf({ prompt: tokens }), []);
+      assert.deepStrictEqual(
+        issuesOf({
+          steps: [
+            {
+              prompt: "a",
+              priorContext: { parent: "previous" },
+              endCondition: {
+                script: "x.sh",
+                retryPrompt: "again $parent:all",
+              },
+            },
+          ],
+        }),
+        []
+      );
+    });
+
+    test("accepts $parent:step:N and { parent: [N] } up to the parent's earlier steps", () => {
+      assert.deepStrictEqual(
+        issuesWithParent(
+          {
+            steps: [
+              { prompt: "a $parent:step:1,2" },
+              {
+                prompt: "b $parent:step:summary:1-2",
+                priorContext: { parent: [2] },
+              },
+            ],
+          },
+          parentAt(2)
+        ),
+        []
+      );
+    });
+
+    test("rejects a parent step that is not earlier, with a pointer", () => {
+      const issues = issuesWithParent(
+        {
+          steps: [
+            { prompt: "a $parent:step:3" },
+            { prompt: "b", priorContext: { parent: [1, 4] } },
+          ],
+        },
+        parentAt(2)
+      );
+      assert.strictEqual(issues.length, 2, JSON.stringify(issues));
+      assert.strictEqual(issues[0].pointer, "/steps/2/workflow/steps/0/prompt");
+      assert.match(
+        issues[0].message,
+        /^Step 3 → inline Step 1: \$parent:step:3 does not refer to an earlier step of the parent workflow \(parent steps 1-2 come before this inline workflow\)$/
+      );
+      assert.strictEqual(
+        issues[1].pointer,
+        "/steps/2/workflow/steps/1/priorContext"
+      );
+      assert.match(
+        issues[1].message,
+        /^Step 3 → inline Step 2: priorContext: \{"parent":\[1,4\]\} does not refer/
+      );
+    });
+
+    test("a first parent step has nothing earlier to read", () => {
+      const [issue] = issuesWithParent(
+        { steps: [{ prompt: "a $parent:step:1" }] },
+        parentAt(0)
+      );
+      assert.match(
+        issue.message,
+        /\(the parent has no step before this inline workflow\)$/
+      );
+    });
+
+    test("a step in the launcher's own parallel group is not earlier", () => {
+      const group: ParallelGroupDefinition = {
+        id: "g",
+        startIndex: 1,
+        endIndex: 2,
+        failFast: false,
+      };
+      assert.deepStrictEqual(
+        issuesWithParent(
+          { steps: [{ prompt: "a $parent:step:1" }] },
+          parentAt(2, [group])
+        ),
+        []
+      );
+      for (const number of [2, 3]) {
+        const [issue] = issuesWithParent(
+          { steps: [{ prompt: `a $parent:step:${number}` }] },
+          parentAt(2, [group])
+        );
+        assert.match(
+          issue.message,
+          /refers to a step in the parent's parallel group that launches this inline workflow/,
+          String(number)
+        );
+      }
+    });
+
+    test("a final-step launcher has no upper bound, and an unknown parent skips the check", () => {
+      assert.deepStrictEqual(
+        issuesWithParent(
+          { steps: [{ prompt: "a $parent:step:9" }] },
+          inlineFinalParentPosition(2)
+        ),
+        []
+      );
+      assert.deepStrictEqual(
+        issuesWithParent(
+          { steps: [{ prompt: "a $parent:step:9" }] },
+          undefined
+        ),
+        []
+      );
+    });
+
+    test("a single-step definition is judged against the parent too", () => {
+      const [issue] = issuesWithParent(
+        { prompt: "a $parent:step:4" },
+        parentAt(1)
+      );
+      assert.strictEqual(issue.pointer, "/steps/2/workflow/prompt");
+      assert.match(
+        issue.message,
+        /^Step 3: \$parent:step:4 does not refer to an earlier step of the parent workflow \(only parent step 1 comes before this inline workflow\)$/
+      );
+    });
+
+    test("validateWorkflowSteps knows where each launcher sits, groups included", () => {
+      const parser = new PromptFileParser();
+      const launcher = wrapper({ steps: [{ prompt: "x $parent:step:2" }] });
+      const outside = parser.validateWorkflowSteps([
+        { prompt: "one" },
+        { prompt: "two" },
+        launcher,
+      ]);
+      assert.deepStrictEqual(outside.errors, []);
+      const grouped = parser.validateWorkflowSteps(
+        [{ prompt: "one" }, launcher, { prompt: "three" }],
+        {
+          parallelGroups: [
+            { id: "g", startIndex: 1, endIndex: 2, failFast: false },
+          ],
+        }
+      );
+      assert.strictEqual(grouped.errors.length, 1, grouped.errors.join("\n"));
+      assert.match(
+        grouped.errors[0],
+        /^Step 2 → inline Step 1: \$parent:step:2 refers to a step in the parent's parallel group/
+      );
+      const final = parser.validateWorkflowSteps([{ prompt: "one" }], {
+        finalStep: wrapper({ steps: [{ prompt: "x $parent:step:7" }] }),
+      });
+      assert.deepStrictEqual(final.errors, []);
+    });
+
+    test("text validation bounds a nested definition by its enclosing definition", () => {
+      const parser = new PromptFileParser();
+      const result = parser.validateWorkflowText(
+        JSON.stringify({
+          steps: [
+            { prompt: "first" },
+            wrapper({
+              steps: [
+                { prompt: "outer one" },
+                wrapper({
+                  steps: [
+                    { prompt: "ok $parent:step:1" },
+                    { prompt: "bad $parent:step:2" },
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+        CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+      );
+      const parentIssues = result.issues.filter((issue) =>
+        issue.message.includes("$parent:")
+      );
+      assert.strictEqual(parentIssues.length, 1, JSON.stringify(parentIssues));
+      assert.strictEqual(
+        parentIssues[0].instancePath,
+        "/steps/1/workflow/steps/1/workflow/steps/1/prompt"
+      );
+      assert.match(
+        parentIssues[0].message,
+        /^Step 2 → inline Step 2 → inline Step 2: \$parent:step:2 does not refer to an earlier step of the parent workflow \(only parent step 1 comes before this inline workflow\)$/
+      );
+    });
+
+    test("validate warns, never errors, on a $parent: read in a root file", () => {
+      const parser = new PromptFileParser();
+      const steps = [
+        { prompt: "plan $parent:previous" },
+        { prompt: "code", priorContext: { parent: [1] } },
+        wrapper({ steps: [{ prompt: "inline owns $parent:all" }] }),
+        { prompt: "quoted `$parent:all` stays literal" },
+      ] as WorkflowStep[];
+      const quiet = parser.validateWorkflowSteps(steps);
+      assert.deepStrictEqual(quiet.warnings, []);
+      const result = parser.validateWorkflowSteps(steps, {
+        finalStep: { prompt: "end $parent:finalStep" } as WorkflowStep,
+        workflowProperties: { priorContext: { parent: "all" } },
+        warnOnParentReferences: true,
+      });
+      assert.deepStrictEqual(result.errors, []);
+      assert.strictEqual(result.valid, true);
+      assert.deepStrictEqual(
+        result.warnings.map((warning) => [
+          warning.code,
+          warning.propertyPointer,
+        ]),
+        [
+          [
+            WORKFLOW_VALIDATION_WARNING_CODES.PARENT_REFERENCE_IN_ROOT_FILE,
+            "/priorContext",
+          ],
+          [
+            WORKFLOW_VALIDATION_WARNING_CODES.PARENT_REFERENCE_IN_ROOT_FILE,
+            "/steps/0",
+          ],
+          [
+            WORKFLOW_VALIDATION_WARNING_CODES.PARENT_REFERENCE_IN_ROOT_FILE,
+            "/steps/1",
+          ],
+          [
+            WORKFLOW_VALIDATION_WARNING_CODES.PARENT_REFERENCE_IN_ROOT_FILE,
+            "/finalStep",
+          ],
+        ]
+      );
+      assert.match(
+        result.warnings[1].message,
+        /^Step 1: \$parent:previous reads the parent workflow's output/
       );
     });
   });

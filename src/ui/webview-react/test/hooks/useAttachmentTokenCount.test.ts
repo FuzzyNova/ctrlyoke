@@ -130,6 +130,35 @@ describe("useAttachmentTokenCount", () => {
     ]);
   });
 
+  it("does not count a $parent: read, and keeps counting the local ones beside it", () => {
+    renderHook(() =>
+      useAttachmentTokenCount("$parent:all $parent:step:1 $previous:2", 5)
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    const request = (getVsCodeApi().postMessage as ReturnType<typeof vi.fn>)
+      .mock.calls[0][0] as { references: string[] };
+    expect(request.references).toHaveLength(1);
+    expect(
+      parseMergedPriorContextBody(
+        decodePriorContextTokenRef(request.references[0])!.body
+      )
+    ).toEqual([{ context: { previous: 2 }, detail: "full" }]);
+  });
+
+  it("sends no request for a prompt that only reads the parent", () => {
+    renderHook(() => useAttachmentTokenCount("$parent:previous:3", 5));
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(getVsCodeApi().postMessage).not.toHaveBeenCalled();
+  });
+
   // The module cache outlives each test, so every test below uses its own paths.
   const respond = (
     counts: Record<string, number>,

@@ -16,6 +16,8 @@ import {
   TIMELINE_SCHEMA_VERSION,
   TIMELINE_STORAGE_KIND,
 } from "../../types/WorkflowTimelineTypes";
+import { PARENT_OUTPUT_UNAVAILABLE_MESSAGE } from "../../types/DashboardConstants";
+import type { PriorContextRequest } from "../../utils/PriorContextMerge";
 
 suite("AddressedPriorContextResolver", () => {
   let workspaceRoot: string;
@@ -97,6 +99,29 @@ suite("AddressedPriorContextResolver", () => {
 
   teardown(async () => {
     await fs.rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  test("a { parent } request fails as unavailable instead of resolving to nothing", async () => {
+    const imported: string[] = [];
+    let sameRunCalls = 0;
+    const requests: PriorContextRequest[] = [
+      { parent: "previous" },
+      { context: { parent: [1] }, detail: "summary" },
+    ];
+    for (const request of requests) {
+      await assert.rejects(
+        new AddressedPriorContextResolver(
+          workspaceRoot,
+          createOutputResolver(imported)
+        ).resolve(["previous", request], async () => {
+          sameRunCalls++;
+          return [];
+        }),
+        new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
+      );
+    }
+    assert.strictEqual(sameRunCalls, 0);
+    assert.deepStrictEqual(imported, []);
   });
 
   test("keeps same-run defaults and imports the source with its detail", async () => {

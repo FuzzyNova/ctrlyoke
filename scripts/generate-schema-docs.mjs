@@ -81,6 +81,7 @@ const STRUCTURAL_WORKFLOW_DEFINITIONS = new Set([
   "priorContextKeyword",
   "priorContextPromptNumbers",
   "priorContextPreviousCount",
+  "priorContextParent",
   "secrets",
   "skills",
   "singleStepRoot",

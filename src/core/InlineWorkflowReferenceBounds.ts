@@ -11,6 +11,7 @@
  * and is tolerated there, so it is never rejected for also reaching step 1.
  */
 import {
+  isParentPriorContext,
   isParentRunPriorContext,
   isParentRunSessionId,
   isPromptStep,
@@ -22,12 +23,15 @@ import {
   END_CONDITION_PROPERTIES,
   FINAL_STEP_PHASES,
   INLINE_WORKFLOW_BOUNDARY_MESSAGES,
+  INLINE_WORKFLOW_PARENT_REFERENCE_MESSAGES,
   INLINE_WORKFLOW_REFERENCE_MESSAGES,
   PRIOR_CONTEXT_KEYWORDS,
   PRIOR_CONTEXT_REFERENCE_KINDS,
   PROMPT_PROPERTIES,
 } from "../types/DashboardConstants";
 import {
+  isLocalPriorContextRef,
+  isParentPriorContextRef,
   parseInlinePriorContextRefs,
   type InlinePriorContextRef,
 } from "../utils/FileReferenceParser";
@@ -42,6 +46,49 @@ export interface InlineReferenceBoundIssue {
   readonly stepScoped: boolean;
 }
 
+/**
+ * Where the step that launches an inline definition sits in its own (parent)
+ * workflow, which bounds the `$parent:step:N` references inside it. It is
+ * judged at the parent's dispatch of the launching step: a step of the parent
+ * is earlier only if it finished before that.
+ */
+export interface InlineParentPosition {
+  /** Parent steps that finished before the launching step (or its group) starts. */
+  readonly before: number;
+  /** 1-based numbers of every member of the launcher's own parallel group, itself included. */
+  readonly groupMembers: readonly number[];
+  /** A final-step launcher: appended steps extend the numbering, so there is no upper bound. */
+  readonly isFinal: boolean;
+}
+
+/** The parent position of the flat step at `index`, given the parent's parallel groups. */
+export function inlineParentPositionAt(
+  index: number,
+  parallelGroups: ReadonlyArray<
+    Pick<ParallelGroupDefinition, "startIndex" | "endIndex">
+  > = []
+): InlineParentPosition {
+  const group = parallelGroups.find(
+    (candidate) => index >= candidate.startIndex && index <= candidate.endIndex
+  );
+  if (!group) return { before: index, groupMembers: [], isFinal: false };
+  return {
+    before: group.startIndex,
+    groupMembers: Array.from(
+      { length: group.endIndex - group.startIndex + 1 },
+      (_, offset) => group.startIndex + offset + 1
+    ),
+    isFinal: false,
+  };
+}
+
+/** The parent position of a final-step launcher in a parent queue of `queueLength` steps. */
+export function inlineFinalParentPosition(
+  queueLength: number
+): InlineParentPosition {
+  return { before: queueLength, groupMembers: [], isFinal: true };
+}
+
 export interface InlineReferenceBoundsInput {
   readonly steps: readonly WorkflowStep[];
   readonly finalStep?: WorkflowStep | null;
@@ -49,8 +96,10 @@ export interface InlineReferenceBoundsInput {
   /** Authored pointer of each flat step, in queue order. */
   readonly stepPointers: readonly string[];
   readonly finalStepPointer: string;
-  /** A lone prompt or script step, whose every prior-output reference is an error. */
+  /** A lone prompt or script step, whose every local prior-output reference is an error. */
   readonly singleStep: boolean;
+  /** Where the launching step sits in the parent, when the parent is known; unset skips the `$parent:step:N` check. */
+  readonly parentPosition?: InlineParentPosition;
 }
 
 const REFERENCE_KINDS = {
@@ -173,6 +222,8 @@ function collectStepReferences(
   for (const { text, pointer } of promptTextFields(step)) {
     if (typeof text !== "string") continue;
     for (const match of parseInlinePriorContextRefs(text)) {
+      // A `$parent:` token reads the parent's steps, judged separately.
+      if (!isLocalPriorContextRef(match.ref)) continue;
       const kind = promptReferenceKind(match.ref);
       if (!kind) continue;
       references.push({
@@ -189,6 +240,70 @@ function collectStepReferences(
   return references;
 }
 
+/** A parent step a step of the definition names explicitly. */
+interface ParentStepReference {
+  readonly numbers: readonly number[];
+  readonly text: string;
+  readonly pointer: string;
+}
+
+/** `$parent:step:N` tokens and `priorContext: { parent: [N] }`; the relative and final-pass forms need no bound. */
+function collectParentStepReferences(
+  step: PromptStep,
+  stepPointer: string
+): ParentStepReference[] {
+  const references: ParentStepReference[] = [];
+  if (isParentPriorContext(step.priorContext)) {
+    const selector = step.priorContext.parent;
+    if (Array.isArray(selector)) {
+      references.push({
+        numbers: selector,
+        text: `priorContext: ${JSON.stringify(step.priorContext)}`,
+        pointer: `${stepPointer}/${PROMPT_PROPERTIES.PRIOR_CONTEXT}`,
+      });
+    }
+  }
+  for (const { text, pointer } of promptTextFields(step)) {
+    if (typeof text !== "string") continue;
+    for (const match of parseInlinePriorContextRefs(text)) {
+      if (
+        isParentPriorContextRef(match.ref) &&
+        match.ref.kind === PRIOR_CONTEXT_REFERENCE_KINDS.STEP
+      ) {
+        references.push({
+          numbers: match.ref.indices,
+          text: match.token,
+          pointer: `${stepPointer}${pointer}`,
+        });
+      }
+    }
+  }
+  return references;
+}
+
+/** What is wrong with the parent step numbers a reference names, or undefined when they can resolve. */
+function parentReferenceProblem(
+  numbers: readonly number[],
+  position: InlineParentPosition
+): string | undefined {
+  const messages = INLINE_WORKFLOW_PARENT_REFERENCE_MESSAGES;
+  const { before, groupMembers, isFinal } = position;
+  const outOfRange = numbers.filter(
+    (number) => number < 1 || (!isFinal && number > before)
+  );
+  if (outOfRange.length === 0) return undefined;
+  if (outOfRange.some((number) => groupMembers.includes(number))) {
+    return messages.IN_OWN_GROUP;
+  }
+  if (before === 0)
+    return `${messages.STEP_NOT_EARLIER} (${messages.NO_EARLIER_STEP})`;
+  const available =
+    before === 1
+      ? messages.ONLY_STEP_BEFORE
+      : messages.STEPS_BEFORE.replace("{count}", String(before));
+  return `${messages.STEP_NOT_EARLIER} (${available})`;
+}
+
 /**
  * Today's rule for a lone prompt or script step, kept as it was: one finding
  * per field that selects prior output, because nothing precedes the step. Each
@@ -196,7 +311,8 @@ function collectStepReferences(
  */
 function singleStepIssues(
   step: WorkflowStep,
-  stepPointer: string
+  stepPointer: string,
+  parentPosition?: InlineParentPosition
 ): InlineReferenceBoundIssue[] {
   if (!isPromptStep(step)) return [];
   const prefix = INLINE_WORKFLOW_BOUNDARY_MESSAGES.PREFIX;
@@ -215,10 +331,25 @@ function singleStepIssues(
   // A script step has no prompt text, so only a prompt step can carry one.
   const hasPromptReferences = promptTextFields(step).some(
     ({ text }) =>
-      typeof text === "string" && parseInlinePriorContextRefs(text).length > 0
+      typeof text === "string" &&
+      parseInlinePriorContextRefs(text).some((match) =>
+        isLocalPriorContextRef(match.ref)
+      )
   );
   if (hasPromptReferences) {
     issues.push(issue(INLINE_WORKFLOW_BOUNDARY_MESSAGES.PROMPT_REFERENCES));
+  }
+  if (parentPosition) {
+    for (const reference of collectParentStepReferences(step, stepPointer)) {
+      const problem = parentReferenceProblem(reference.numbers, parentPosition);
+      if (problem) {
+        issues.push({
+          pointer: reference.pointer,
+          message: `${reference.text} ${problem}`,
+          stepScoped: false,
+        });
+      }
+    }
   }
   return issues;
 }
@@ -274,10 +405,10 @@ function referenceProblem(
 export function getInlineReferenceBoundIssues(
   input: InlineReferenceBoundsInput
 ): InlineReferenceBoundIssue[] {
-  const { steps, finalStep, stepPointers, singleStep } = input;
+  const { steps, finalStep, stepPointers, singleStep, parentPosition } = input;
   if (singleStep) {
     return steps.flatMap((step, index) =>
-      singleStepIssues(step, stepPointers[index] ?? "")
+      singleStepIssues(step, stepPointers[index] ?? "", parentPosition)
     );
   }
   const issues: InlineReferenceBoundIssue[] = [];
@@ -290,6 +421,16 @@ export function getInlineReferenceBoundIssues(
     if (!step || !isPromptStep(step)) return;
     for (const reference of collectStepReferences(step, stepPointer)) {
       const problem = referenceProblem(reference, position);
+      if (!problem) continue;
+      issues.push({
+        pointer: reference.pointer,
+        message: `${locator}: ${reference.text} ${problem}`,
+        stepScoped: true,
+      });
+    }
+    if (!parentPosition) return;
+    for (const reference of collectParentStepReferences(step, stepPointer)) {
+      const problem = parentReferenceProblem(reference.numbers, parentPosition);
       if (!problem) continue;
       issues.push({
         pointer: reference.pointer,

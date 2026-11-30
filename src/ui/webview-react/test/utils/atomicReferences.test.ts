@@ -463,15 +463,38 @@ describe("atomic reference presentation", () => {
         from: 12,
         to: 23,
         token: "$previous:2",
-        ref: { kind: "previous", count: 2, detail: "full" },
+        ref: { kind: "previous", count: 2, detail: "full", scope: "local" },
       },
       {
         from: 24,
         to: 31,
         token: "$step:1",
-        ref: { kind: "step", indices: [1], detail: "full" },
+        ref: { kind: "step", indices: [1], detail: "full", scope: "local" },
       },
     ]);
+  });
+
+  it("labels $parent: references and carries the scope into the chip ref", () => {
+    const chips = findAtomicReferences(
+      "$parent:previous $parent:step:summary:1-3 $parent:previous:2"
+    );
+    expect(chips.map((chip) => chip.label)).toEqual([
+      "parent previous",
+      "parent step 1-3 · summary",
+      "parent previous 2",
+    ]);
+    expect(chips[1]).toMatchObject({
+      title: "$parent:step:summary:1-3",
+      attrs: {
+        "data-type": "priorContext",
+        "data-ref": "parent:step:summary:1,2,3",
+      },
+    });
+    expect(findInlinePriorContextRefs("$parent:all")[0].ref).toEqual({
+      kind: "all",
+      detail: "full",
+      scope: "parent",
+    });
   });
 
   it("labels a $step range reference", () => {

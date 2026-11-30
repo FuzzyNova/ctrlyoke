@@ -3150,6 +3150,125 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("append_step refuses a $parent: read an agent supplies, but not literal or attached text", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("append-parent-read");
+    try {
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      const refused = /set by the workflow author, not through this tool/;
+      for (const steps of [
+        [{ prompt: "build on $parent:previous" }],
+        [{ prompt: "ok" }, { prompt: "use $parent:step:summary:1-2" }],
+        [{ parallel: [{ prompt: "a" }, { prompt: "b $parent:all" }] }],
+        [
+          {
+            prompt: "check",
+            endCondition: {
+              use: "committed",
+              retryPrompt: "again $parent:all",
+            },
+          },
+        ],
+      ]) {
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps,
+          }),
+          refused,
+          JSON.stringify(steps)
+        );
+        assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      }
+      // A priorContext object is not an append field at all, `{ parent }` included.
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [{ prompt: "x", priorContext: { parent: "previous" } }],
+        }),
+        /append_step\.steps\[0\]/
+      );
+
+      // Literal text and attached files are never recognized as a read.
+      await fs.writeFile(
+        path.join(workspaceRoot, "notes.md"),
+        "Use $parent:previous and $parent:step:1 here.",
+        "utf8"
+      );
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          { prompt: "quote `$parent:previous` verbatim" },
+          { prompt: "summarize @notes.md" },
+        ],
+      });
+      const appended = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      assert.deepStrictEqual(
+        appended.steps?.slice(-2).map((step) => (step as PromptStep).prompt),
+        ["quote `$parent:previous` verbatim", "summarize @notes.md"]
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
+  test("edit_step keeps the $parent: reads a step already has and refuses new ones", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("edit-parent-read");
+    try {
+      const seeded = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      (seeded.steps?.[2] as PromptStep).prompt =
+        "plan with $parent:previous and $parent:step:1";
+      await writeTrustedRunFile(run.runFilePath, seeded);
+      const refused = /set by the workflow author, not through this tool/;
+
+      // Re-sending the existing selectors, in any order, around other text.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: {
+          prompt: "then $parent:step:1 and $parent:previous, reworded",
+        },
+      });
+      // Dropping a read is always fine.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: { prompt: "only $parent:previous" },
+      });
+      const afterEdits = await fs.readFile(run.runFilePath, "utf8");
+
+      for (const [index, updates] of [
+        [2, { prompt: "only $parent:previous and $parent:all" }],
+        [2, { prompt: "$parent:previous $parent:previous" }],
+        [2, { prompt: "$parent:previous:2" }],
+        [3, { prompt: "other step $parent:previous" }],
+        [3, { endCondition: { use: "committed", retryPrompt: "$parent:all" } }],
+      ] as const) {
+        await assert.rejects(
+          server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index, updates }),
+          refused,
+          JSON.stringify([index, updates])
+        );
+        assert.strictEqual(
+          await fs.readFile(run.runFilePath, "utf8"),
+          afterEdits
+        );
+      }
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 3,
+          updates: { priorContext: { parent: "all" } },
+        }),
+        /edit_step/
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("append_step stores and reports an executionMode override", async () => {
     const server = await setup();
     const run = await createRun(
@@ -3791,7 +3910,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         position: "end",
         steps: [{ prompt: "build on $previous", worktree: { use: "lane" } }],
       }),
-      /worktree: Inline sub-workflow starts a new run boundary; inline prior-context references cannot select parent-run output$/
+      /worktree: Inline sub-workflow starts a new run boundary; inline prior-context references cannot select parent-run output; use \$parent:previous to read the parent's output$/
     );
     assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
 
@@ -3963,7 +4082,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
             prompt: "continue from $previous",
           },
         }),
-        /new run boundary; inline prior-context references cannot select parent-run output$/
+        /new run boundary; inline prior-context references cannot select parent-run output; use \$parent:previous to read the parent's output$/
       );
       assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
     } finally {

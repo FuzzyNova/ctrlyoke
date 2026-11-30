@@ -22,6 +22,7 @@ import {
   parseSelectionReferences,
   parseSymbolReferences,
   parseGitChangeReferences,
+  isLocalPriorContextRef,
   parseInlinePriorContextRefs,
   encodePriorContextTokenRef,
 } from "@root/utils/FileReferenceParser";
@@ -167,7 +168,11 @@ function extractRawReferences(promptText: string, stepCount: number): string[] {
   }
 
   for (const match of parseInlinePriorContextRefs(promptText)) {
-    priorContexts.push(inlinePriorContextRefToSelection(match.ref));
+    // The parent's output exists only in the parent run, so it has no
+    // countable size here.
+    if (isLocalPriorContextRef(match.ref)) {
+      priorContexts.push(inlinePriorContextRefToSelection(match.ref));
+    }
   }
   if (
     priorContexts.length > 0 &&

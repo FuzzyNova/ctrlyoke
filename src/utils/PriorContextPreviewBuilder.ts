@@ -2,7 +2,11 @@ import { buildPriorContextXmlFromItems } from "../core/HarnessIntegration";
 import { type WorkflowStep } from "../types/CtrlYokeTypes";
 import { RunOutputResolver } from "../core/orchestration/RunOutputResolver";
 import type { RunOutputProjectionOptions } from "../core/orchestration/RunOutputResolver";
-import { parseInlinePriorContextBody } from "./FileReferenceParser";
+import {
+  isParentPriorContextRef,
+  parseInlinePriorContextBody,
+} from "./FileReferenceParser";
+import { PARENT_OUTPUT_PREVIEW_NOTE } from "../types/DashboardConstants";
 import {
   inlinePriorContextRefToSelection,
   parseMergedPriorContextBody,
@@ -36,6 +40,9 @@ export class PriorContextPreviewBuilder {
   ): Promise<string> {
     const mergedContexts = parseMergedPriorContextBody(ref);
     const parsed = parseInlinePriorContextBody(ref);
+    if (parsed && isParentPriorContextRef(parsed.ref)) {
+      return `<!-- $${ref}: ${PARENT_OUTPUT_PREVIEW_NOTE} -->`;
+    }
     const contexts =
       mergedContexts ??
       (parsed ? [inlinePriorContextRefToSelection(parsed.ref)] : []);

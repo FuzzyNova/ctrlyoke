@@ -11,6 +11,7 @@ import {
   type PromptTerminalStatus,
   type WorkflowAttemptStatus,
   PRIOR_CONTEXT_KEYWORDS,
+  PRIOR_CONTEXT_PARENT_KEY,
   type ErrorBehaviorAction,
   type ConditionAction,
   type CompareSource,
@@ -91,6 +92,8 @@ export interface FailureRecord {
  * - PriorContextRunSource: Inject the complete, terminal timeline of a
  *   completed run in this workspace, selected by workflow and run number.
  *   Sources intentionally contain no path.
+ * - ParentPriorContext: Inject output of the workflow that launched this one
+ *   (`{ parent: previous }`), selected with a same-run selector.
  *
  * Context is injected as an XML block before the user's prompt text.
  * Note: When used with resumeSession:true, context may be duplicated — this is accepted behavior.
@@ -99,7 +102,52 @@ export type PriorContext =
   | (typeof PRIOR_CONTEXT_KEYWORDS)[keyof typeof PRIOR_CONTEXT_KEYWORDS]
   | number[]
   | PreviousStepsPriorContext
-  | PriorContextRunSource;
+  | PriorContextRunSource
+  | ParentPriorContext;
+
+/** The same-run selectors a {@link ParentPriorContext} applies to the parent's output. */
+export type ParentPriorContextSelector =
+  | (typeof PRIOR_CONTEXT_KEYWORDS)[keyof typeof PRIOR_CONTEXT_KEYWORDS]
+  | number[]
+  | PreviousStepsPriorContext;
+
+/**
+ * Output of the workflow that launched this one, as `$parent:previous` and
+ * its siblings read it inline. `parent` takes the existing same-run selectors,
+ * numbered in the parent's own steps. It never takes a run address or another
+ * `{ parent }`: each level reads only its immediate parent.
+ */
+export interface ParentPriorContext {
+  parent: ParentPriorContextSelector;
+}
+
+/** True when a prior-context value selects the parent workflow's output. */
+export function isParentPriorContext(
+  value: unknown
+): value is ParentPriorContext {
+  if (!value || Array.isArray(value) || typeof value !== "object") {
+    return false;
+  }
+  const selector = (value as Record<string, unknown>)[PRIOR_CONTEXT_PARENT_KEY];
+  if (typeof selector === "string") {
+    return (Object.values(PRIOR_CONTEXT_KEYWORDS) as string[]).includes(
+      selector
+    );
+  }
+  if (Array.isArray(selector)) {
+    return (
+      selector.length > 0 &&
+      selector.every((entry) => Number.isSafeInteger(entry) && entry >= 1)
+    );
+  }
+  return (
+    typeof selector === "object" &&
+    selector !== null &&
+    isPreviousStepsPriorContext(selector as PriorContext) &&
+    Number.isSafeInteger((selector as PreviousStepsPriorContext).previous) &&
+    (selector as PreviousStepsPriorContext).previous >= 1
+  );
+}
 
 /**
  * A completed run in this workspace, as a person types it: `workflow` is a

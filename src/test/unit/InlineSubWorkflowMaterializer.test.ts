@@ -103,6 +103,9 @@ suite("InlineSubWorkflowMaterializer", () => {
       "all",
       [1, 2],
       { previous: 2 },
+      { parent: "previous" },
+      { parent: [1] },
+      { parent: { previous: 2 } },
     ] as PromptFile["priorContext"][]) {
       for (const resumeSession of [true, false]) {
         const { definition } = materializeInlineSubWorkflow(
@@ -301,6 +304,25 @@ suite("InlineSubWorkflowMaterializer", () => {
         priorContext: "previous",
         sessionId: 1,
       };
+      // On the parent's root `{ parent }` means the parent's own parent, so a
+      // child that inherited it would read two levels up.
+      assert.strictEqual(
+        materialize(
+          { steps: [{ prompt: "one" }, { prompt: "two" }] },
+          { ...parent, priorContext: { parent: "previous" } }
+        ).priorContext,
+        undefined
+      );
+      assert.deepStrictEqual(
+        materialize(
+          {
+            priorContext: { parent: [1] },
+            steps: [{ prompt: "one" }, { prompt: "two" }],
+          },
+          { ...parent, priorContext: { parent: "all" } }
+        ).priorContext,
+        { parent: [1] }
+      );
       const inherited = materialize(
         { steps: [{ prompt: "one" }, { prompt: "two" }] },
         runScopedParent

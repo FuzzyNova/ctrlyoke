@@ -301,7 +301,7 @@ Script gate that runs before the prompt. Determines whether to run the prompt, s
 
 ### `priorContext` {#execution-properties-priorcontext}
 
-- **Type:** `"all" | "previous" | "none" | "finalStepAll" | "finalStepPrevious"` or `integer[]` or `{ previous }` or [Run source](#run-source)
+- **Type:** `"all" | "previous" | "none" | "finalStepAll" | "finalStepPrevious"` or `integer[]` or `{ previous }` or [Run source](#run-source) or `{ parent }`
 - **Settings default:** [`defaults.priorContext`](/reference/settings#defaults-priorcontext)
 
 Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts <code v-pre>{{name}}</code> and resolves at dispatch; unresolved placeholders fail before execution.
@@ -312,8 +312,24 @@ Accepted forms:
 - `integer[]` — Specific prior prompt numbers to include (1-based, e.g. [1, 3] includes prompts 1 and 3)
 - `{ previous }` — The last N queue prompt outputs before this prompt, oldest first (e.g. { previous: 3 }). Counted relative to the prompt, so it stays correct when steps are inserted or reordered. Like 'previous', steps that produced no output are skipped rather than counted; { previous: 1 } is the same as 'previous'. Inline equivalent: $previous:N.
 - [Run source](#run-source) — Import all resolved queue and final-step output from a completed run of another workflow in this same workspace.
+- `{ parent }` — Output of the workflow that launched this one. Reading the parent's output is not available yet: a step that uses it fails when it runs.
 
 ### `priorContext.previous` {#execution-properties-priorcontext-previous}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 1
+
+How many of the most recent earlier outputs to include
+
+### `priorContext.parent` {#execution-properties-priorcontext-parent}
+
+- **Type:** `"all" | "previous" | "none" | "finalStepAll" | "finalStepPrevious"` or `integer[]` or `{ previous }`
+- **Required:** yes
+
+Which of the parent workflow's outputs to include, chosen like a same-run priorContext: a keyword, step numbers in the parent's own numbering, or { previous: N }. It does not take another run or a nested { parent }.
+
+### `priorContext.parent.previous` {#execution-properties-priorcontext-parent-previous}
 
 - **Type:** `integer`
 - **Required:** yes

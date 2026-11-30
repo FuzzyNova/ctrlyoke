@@ -1,7 +1,11 @@
 import * as crypto from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import type { HarnessId, PromptStep } from "../../../types/CtrlYokeTypes";
+import {
+  isParentPriorContext,
+  type HarnessId,
+  type PromptStep,
+} from "../../../types/CtrlYokeTypes";
 import type { WorkflowContext } from "../../../types/WorkflowContextTypes";
 import {
   PromptFileSplitter,
@@ -23,6 +27,7 @@ import {
   MAX_PREVIEW_BODY_BYTES,
   PRIOR_CONTEXT_DETAILS,
   PRIOR_CONTEXT_KEYWORDS,
+  PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
   PREVIEW_PROMPT_CATEGORIES,
   PREVIEW_TRUNCATION_REASONS,
   PROMPT_DIAGNOSTIC_CODES,
@@ -38,6 +43,7 @@ import { ConfigurationUtils } from "../../../utils/ConfigurationUtils";
 import { ctrlYokeToolFamilies } from "./HarnessAdapterUtils";
 import {
   fenceLiteral,
+  isParentPriorContextRef,
   LITERAL_FENCE_INFO,
   parseInlinePriorContextRefs,
 } from "../../../utils/FileReferenceParser";
@@ -385,6 +391,14 @@ export class CliPromptPreparer {
     const inlineRefs = parseInlinePriorContextRefs(
       outgoingSections.userPromptText
     ).map((match) => match.ref);
+    // Parent output resolves from the launch snapshot, which does not exist
+    // yet: fail the step rather than inject nothing.
+    if (
+      isParentPriorContext(resolvedPriorContext) ||
+      inlineRefs.some(isParentPriorContextRef)
+    ) {
+      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    }
     const hasPriorContext =
       (resolvedPriorContext !== undefined &&
         resolvedPriorContext !== PRIOR_CONTEXT_KEYWORDS.NONE) ||

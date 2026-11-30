@@ -10,6 +10,7 @@ import { assertStartedStepPositionsPreserved } from "./StepIdentity";
 import { hasStarted } from "../utils/StepStatusDerivation";
 import {
   getPromptReferenceTexts,
+  isLocalPriorContextRef,
   parseInlinePriorContextRefs,
 } from "../utils/FileReferenceParser";
 import {
@@ -100,7 +101,11 @@ export function getParallelSiblingReferenceIssues(
       for (const match of getPromptReferenceTexts(step).flatMap((text) =>
         parseInlinePriorContextRefs(text)
       )) {
-        if (match.ref.kind !== PRIOR_CONTEXT_REFERENCE_KINDS.STEP) continue;
+        if (
+          !isLocalPriorContextRef(match.ref) ||
+          match.ref.kind !== PRIOR_CONTEXT_REFERENCE_KINDS.STEP
+        )
+          continue;
         for (const reference of match.ref.indices) {
           if (
             memberNumbers.includes(reference) &&

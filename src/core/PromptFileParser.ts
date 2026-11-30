@@ -21,6 +21,7 @@ import {
   SubWorkflowStep,
   isScriptStep,
   isPromptStep,
+  isParentPriorContext,
   isSubWorkflowStep,
   getStepType,
   assertNever,
@@ -41,6 +42,11 @@ import {
   splitMarkdownFrontmatter,
 } from "../utils/MarkdownFrontmatter";
 import { getVariableKeyErrors } from "../utils/KeyValueKeyKinds";
+import {
+  getPromptReferenceTexts,
+  isParentPriorContextRef,
+  parseInlinePriorContextRefs,
+} from "../utils/FileReferenceParser";
 import type { PlatformAdapter } from "../platform/PlatformAdapter";
 import {
   emitUserFeedback,
@@ -86,7 +92,12 @@ import {
   type ResolvedParallelItem,
 } from "./ParallelGroupTopology";
 import { normalizeInlineWorkflowDefinition } from "./InlineWorkflowNormalizer";
-import { getInlineReferenceBoundIssues } from "./InlineWorkflowReferenceBounds";
+import {
+  getInlineReferenceBoundIssues,
+  inlineFinalParentPosition,
+  inlineParentPositionAt,
+  type InlineParentPosition,
+} from "./InlineWorkflowReferenceBounds";
 import {
   buildMultiStepPromptFile,
   buildPromptStepFromSource,
@@ -251,6 +262,8 @@ export interface InlineWorkflowValidationOptions {
   readonly stepPointer?: string;
   /** The outermost file has `_templateMeta`, so an inline harness placeholder may stay. */
   readonly outerTemplate?: boolean;
+  /** Where the wrapper step sits in its parent, when known: bounds `$parent:step:N`. */
+  readonly parentPosition?: InlineParentPosition;
 }
 
 /** A finding in the frame of the definition it was raised in. */
@@ -290,12 +303,21 @@ interface StepValidationOptions {
   outerTemplate?: boolean;
   /** False when the caller validates nested inline definitions itself. Default true. */
   inlineDefinitions?: boolean;
+  /** `ctrlyoke validate`: warn on `$parent:` reads in the file's own steps. */
+  warnOnParentReferences?: boolean;
 }
 
 /** Where each flat step of an authored inline definition sits in its document. */
+interface InlineStepSite {
+  readonly node: unknown;
+  readonly pointer: string;
+  /** Where the step sits in its own definition, which is the parent of anything it launches. */
+  readonly position: InlineParentPosition;
+}
+
 interface InlineStepSites {
-  readonly steps: ReadonlyArray<{ node: unknown; pointer: string }>;
-  readonly finalStep: { node: unknown; pointer: string };
+  readonly steps: readonly InlineStepSite[];
+  readonly finalStep: InlineStepSite;
 }
 
 /**
@@ -310,11 +332,18 @@ function inlineStepSites(
   const finalStep = {
     node: undefined as unknown,
     pointer: `${pointer}/${PROMPT_PROPERTIES.FINAL_STEP}`,
+    position: inlineFinalParentPosition(0),
   };
   if (!isMultiStepInlineDefinition(definition)) {
-    return { steps: [{ node: definition, pointer }], finalStep };
+    return {
+      steps: [
+        { node: definition, pointer, position: inlineParentPositionAt(0) },
+      ],
+      finalStep,
+    };
   }
   const steps: Array<{ node: unknown; pointer: string }> = [];
+  const groups: Array<{ startIndex: number; endIndex: number }> = [];
   (Array.isArray(definition.steps) ? definition.steps : []).forEach(
     (item, index) => {
       const itemPointer = `${pointer}/${PROMPT_PROPERTIES.STEPS}/${index}`;
@@ -323,6 +352,12 @@ function inlineStepSites(
         return;
       }
       const members = Array.isArray(item.parallel) ? item.parallel : [];
+      if (members.length > 0) {
+        groups.push({
+          startIndex: steps.length,
+          endIndex: steps.length + members.length - 1,
+        });
+      }
       members.forEach((member, memberIndex) =>
         steps.push({
           node: member,
@@ -332,7 +367,15 @@ function inlineStepSites(
     }
   );
   finalStep.node = definition.finalStep;
-  return { steps, finalStep };
+  finalStep.position = inlineFinalParentPosition(steps.length);
+  return {
+    steps: steps.map((step, index) => ({
+      node: step.node,
+      pointer: step.pointer,
+      position: inlineParentPositionAt(index, groups),
+    })),
+    finalStep,
+  };
 }
 
 /**
@@ -816,7 +859,12 @@ export class PromptFileParser {
         step: Record<string, unknown>;
         stepPointer: string;
         label: string;
+        /** The wrapper's place in the root queue, or undefined when it is not a queue step. */
+        flatIndex?: number;
       }> = [];
+      const parallelRanges: Array<{ startIndex: number; endIndex: number }> =
+        [];
+      let queueLength = 0;
       if (Array.isArray(parsed.steps)) {
         // Flattened numbering, as the loaded queue and its messages use.
         let stepNumber = 0;
@@ -828,6 +876,12 @@ export class PromptFileParser {
                   stepPointer: `/steps/${index}/parallel/${memberIndex}`,
                 }))
               : [{ member: step, stepPointer: `/steps/${index}` }];
+          if (isObject(step) && Array.isArray(step.parallel)) {
+            parallelRanges.push({
+              startIndex: stepNumber,
+              endIndex: stepNumber + members.length - 1,
+            });
+          }
           for (const { member, stepPointer } of members) {
             stepNumber += 1;
             if (isObject(member) && member.type === STEP_TYPES.WORKFLOW) {
@@ -835,10 +889,12 @@ export class PromptFileParser {
                 step: member,
                 stepPointer,
                 label: `Step ${stepNumber}`,
+                flatIndex: stepNumber - 1,
               });
             }
           }
         });
+        queueLength = stepNumber;
       }
       if (
         isObject(parsed.finalStep) &&
@@ -869,6 +925,12 @@ export class PromptFileParser {
           {
             stepPointer: candidate.stepPointer,
             outerTemplate: hasOwn(parsed, "_templateMeta"),
+            parentPosition:
+              candidate.flatIndex !== undefined
+                ? inlineParentPositionAt(candidate.flatIndex, parallelRanges)
+                : candidate.stepPointer === "/finalStep"
+                  ? inlineFinalParentPosition(queueLength)
+                  : undefined,
           }
         )) {
           (issue.shape ? shapeIssues : issues).push({
@@ -1761,6 +1823,51 @@ export class PromptFileParser {
   }
 
   /**
+   * Non-blocking findings for `$parent:` reads in a root file. The file may
+   * only ever run as a child step, so this is a warning, not an error.
+   * Definitions inline in a step own their `$parent:` references and are not
+   * scanned.
+   */
+  private static parentReferenceWarnings(
+    items: readonly WorkflowStep[],
+    finalStep: WorkflowStep | null | undefined,
+    workflowPriorContext: unknown
+  ): WorkflowValidationWarning[] {
+    const warnings: WorkflowValidationWarning[] = [];
+    const warn = (label: string, pointer: string, reads: string[]) => {
+      if (reads.length === 0) return;
+      warnings.push({
+        code: WORKFLOW_VALIDATION_WARNING_CODES.PARENT_REFERENCE_IN_ROOT_FILE,
+        message: `${label}: ${reads.join(", ")} read${reads.length === 1 ? "s" : ""} the parent workflow's output, which only exists when this file runs as a child step`,
+        propertyPointer: pointer,
+      });
+    };
+    const reads = (step: WorkflowStep): string[] => {
+      if (!isPromptStep(step)) return [];
+      return [
+        ...(isParentPriorContext(step.priorContext)
+          ? [`priorContext: ${JSON.stringify(step.priorContext)}`]
+          : []),
+        ...getPromptReferenceTexts(step).flatMap((text) =>
+          parseInlinePriorContextRefs(text)
+            .filter((match) => isParentPriorContextRef(match.ref))
+            .map((match) => match.token)
+        ),
+      ];
+    };
+    if (isParentPriorContext(workflowPriorContext)) {
+      warn("Workflow", "/priorContext", [
+        `priorContext: ${JSON.stringify(workflowPriorContext)}`,
+      ]);
+    }
+    items.forEach((item, index) =>
+      warn(`Step ${index + 1}`, `/steps/${index}`, reads(item))
+    );
+    if (finalStep) warn("Final step", "/finalStep", reads(finalStep));
+    return warnings;
+  }
+
+  /**
    * Validate workflow steps for execution.
    *
    * `finalStep` participates in the emptiness check only: a final-step-only
@@ -1804,7 +1911,8 @@ export class PromptFileParser {
     const definitionIssues = this.inlineDefinitionIssues(
       step.workflow,
       `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
-      new Set()
+      new Set(),
+      options.parentPosition
     ).map((issue) => {
       const { pointer, message, shape } = scopeInlineIssue(label, issue);
       return { pointer, message, shape };
@@ -1820,7 +1928,8 @@ export class PromptFileParser {
   private inlineDefinitionIssues(
     definition: unknown,
     pointer: string,
-    ancestors: Set<object>
+    ancestors: Set<object>,
+    parentPosition?: InlineParentPosition
   ): InlineDefinitionIssue[] {
     const malformed = (message: string): InlineDefinitionIssue[] => [
       { pointer, message, shape: true, stepScoped: false },
@@ -1838,10 +1947,7 @@ export class PromptFileParser {
     // not as a failure of the definition that normalizes around it.
     const nestedIssues: InlineDefinitionIssue[] = [];
     ancestors.add(definition);
-    const visitNested = (
-      site: { node: unknown; pointer: string },
-      locator: string
-    ) => {
+    const visitNested = (site: InlineStepSite, locator: string) => {
       if (
         !isObject(site.node) ||
         site.node.type !== STEP_TYPES.WORKFLOW ||
@@ -1852,7 +1958,8 @@ export class PromptFileParser {
       for (const issue of this.inlineDefinitionIssues(
         site.node.workflow,
         `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
-        ancestors
+        ancestors,
+        site.position
       )) {
         nestedIssues.push(scopeInlineIssue(locator, issue));
       }
@@ -1910,6 +2017,7 @@ export class PromptFileParser {
         stepPointers: sites.steps.map((site) => site.pointer),
         finalStepPointer: sites.finalStep.pointer,
         singleStep,
+        parentPosition,
       }).map(({ pointer: issuePointer, message, stepScoped }) => ({
         pointer: issuePointer,
         message,
@@ -1941,6 +2049,15 @@ export class PromptFileParser {
       options?.globalMaxSteps
     );
     if (stepLimitWarning) warnings.push(stepLimitWarning);
+    if (options?.warnOnParentReferences) {
+      warnings.push(
+        ...PromptFileParser.parentReferenceWarnings(
+          items ?? [],
+          options.finalStep,
+          options.workflowProperties?.priorContext
+        )
+      );
+    }
 
     if (options?.parallelGroups !== undefined) {
       try {
@@ -1975,6 +2092,10 @@ export class PromptFileParser {
             ...formatInlineIssuesAsErrors(
               this.validateInlineWorkflow(item, `Step ${index + 1}`, {
                 outerTemplate: options?.outerTemplate,
+                parentPosition: inlineParentPositionAt(
+                  index,
+                  options?.parallelGroups
+                ),
               })
             ).map((message) => ({ stepIndex: index, message }))
           );
@@ -2032,6 +2153,7 @@ export class PromptFileParser {
           ...formatInlineIssuesAsErrors(
             this.validateInlineWorkflow(options.finalStep, "Final step", {
               outerTemplate: options.outerTemplate,
+              parentPosition: inlineFinalParentPosition(items.length),
             })
           ).map((message) => ({ message }))
         );

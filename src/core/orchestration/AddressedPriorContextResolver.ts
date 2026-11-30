@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import {
+  isParentPriorContext,
   isPriorContextRunSource,
   type PriorContext,
   type PriorContextRunSource,
@@ -12,6 +13,7 @@ import {
 import type { PriorContextItem } from "../HarnessIntegration";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
 import {
+  PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
   PRIOR_CONTEXT_DETAILS,
   type PriorContextDetail,
 } from "../../types/DashboardConstants";
@@ -109,6 +111,9 @@ export class AddressedPriorContextResolver {
           : undefined;
       const context = selection ? selection.context : (request as PriorContext);
       const detail = selection?.detail ?? PRIOR_CONTEXT_DETAILS.FULL;
+      if (isParentPriorContext(context)) {
+        throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+      }
       if (isPriorContextRunSource(context))
         addressed.push({ source: context, detail });
       else local.push(request);

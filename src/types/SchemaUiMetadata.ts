@@ -537,6 +537,11 @@ export const PRIOR_CONTEXT_SELECT_OPTIONS_META = {
     label: "Custom",
     pseudo: { writes: "priorContext: [1,2]" },
   },
+  [PRIOR_CONTEXT_SELECTION_MODES.PARENT]: {
+    value: PRIOR_CONTEXT_SELECTION_MODES.PARENT,
+    label: "Parent workflow output",
+    pseudo: { writes: "priorContext: { parent: previous }" },
+  },
 } as const;
 
 export const PRIOR_CONTEXT_DETAIL_OPTIONS_META = {

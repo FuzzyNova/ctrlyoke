@@ -2600,6 +2600,7 @@ async function validateCommand(
       workflowProperties: result,
       outerTemplate: result.outerTemplate,
       globalMaxSteps: ConfigurationUtils.getGlobalMaxSteps(),
+      warnOnParentReferences: true,
     });
     const warnings = [...result.warnings, ...stepValidation.warnings];
 

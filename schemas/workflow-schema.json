@@ -2214,8 +2214,33 @@
         {
           "$ref": "#/$defs/priorContextRunSource",
           "description": "Import all resolved queue and final-step output from a completed run of another workflow in this same workspace."
+        },
+        {
+          "$ref": "#/$defs/priorContextParent"
         }
       ]
+    },
+    "priorContextParent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parent"],
+      "properties": {
+        "parent": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/priorContextKeyword"
+            },
+            {
+              "$ref": "#/$defs/priorContextPromptNumbers"
+            },
+            {
+              "$ref": "#/$defs/priorContextPreviousCount"
+            }
+          ],
+          "description": "Which of the parent workflow's outputs to include, chosen like a same-run priorContext: a keyword, step numbers in the parent's own numbering, or { previous: N }. It does not take another run or a nested { parent }."
+        }
+      },
+      "description": "Output of the workflow that launched this one. Reading the parent's output is not available yet: a step that uses it fails when it runs."
     },
     "priorContextKeyword": {
       "type": "string",

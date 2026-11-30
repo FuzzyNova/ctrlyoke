@@ -28,6 +28,8 @@ import {
   EXECUTION_PROPERTY_KEYS,
   assertNever,
   getStepType,
+  isParentPriorContext,
+  isPreviousStepsPriorContext,
   isPriorContextRunSource,
   describeInvalidInlineSubWorkflowDefinition,
   isInlineSubWorkflowDefinition,
@@ -582,6 +584,16 @@ function clonePriorContext(value: unknown): PriorContext | undefined {
     return {
       workflow: value.workflow,
       ...(value.run !== undefined && { run: value.run }),
+    };
+  }
+  if (isParentPriorContext(value)) {
+    const { parent } = value;
+    return {
+      parent: Array.isArray(parent)
+        ? [...parent]
+        : isPreviousStepsPriorContext(parent)
+          ? { previous: parent.previous }
+          : parent,
     };
   }
   if (

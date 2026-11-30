@@ -1,4 +1,5 @@
 import {
+  type ParentPriorContextSelector,
   type PriorContext,
   isPreviousStepsPriorContext,
 } from "../types/CtrlYokeTypes";
@@ -8,7 +9,10 @@ import {
   PRIOR_CONTEXT_REFERENCE_KINDS,
   type PriorContextDetail,
 } from "../types/DashboardConstants";
-import type { InlinePriorContextRef } from "./FileReferenceParser";
+import {
+  isParentPriorContextRef,
+  type InlinePriorContextRef,
+} from "./FileReferenceParser";
 
 export interface PriorContextSelection {
   context: PriorContext;
@@ -52,10 +56,21 @@ export function deduplicatePriorContextItems<
   });
 }
 
-/** Convert a parsed inline reference to the runtime's shared context shape. */
+/**
+ * Convert a parsed inline reference to the runtime's shared context shape. A
+ * parent-scoped reference becomes `{ parent: <selector> }`, which the local
+ * merge never reads as a same-run selector.
+ */
 export function inlinePriorContextRefToPriorContext(
   ref: InlinePriorContextRef
 ): PriorContext {
+  const selector = inlinePriorContextRefToSelector(ref);
+  return isParentPriorContextRef(ref) ? { parent: selector } : selector;
+}
+
+function inlinePriorContextRefToSelector(
+  ref: InlinePriorContextRef
+): ParentPriorContextSelector {
   switch (ref.kind) {
     case PRIOR_CONTEXT_REFERENCE_KINDS.PREVIOUS:
       return ref.count === undefined

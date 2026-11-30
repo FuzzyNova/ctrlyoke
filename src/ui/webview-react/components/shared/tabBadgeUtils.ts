@@ -4,6 +4,7 @@ import {
 } from "@root/types/DashboardConstants";
 import {
   isPreviousStepsPriorContext,
+  isParentPriorContext,
   isPriorContextRunSource,
   type PriorContext,
   type UserHookConfig,
@@ -203,6 +204,8 @@ export function priorContextBadge(priorContext: PriorContext): {
   } else if (isPriorContextRunSource(priorContext)) {
     // The full address is in the title; it is too long for a chip.
     label = "ctx: run";
+  } else if (isParentPriorContext(priorContext)) {
+    label = "ctx: parent";
   } else {
     label = `ctx: ${PRIOR_CONTEXT_KEYWORD_OPTIONS_META[priorContext]?.short ?? priorContext}`;
   }

@@ -39,6 +39,7 @@ import {
   TEMP_FILE_CATEGORIES,
   INLINE_GENERATED_PROMPT_ROOT_TAG,
   MAX_INLINE_GENERATED_PROMPT_CHARS,
+  PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
 } from "../../types/DashboardConstants";
 
 class SimplePromptTestIntegration extends HarnessIntegration {
@@ -1783,6 +1784,114 @@ suite("CliPromptPreparer", () => {
     assert.ok(result.tempFilePaths.length >= 2);
     assert.ok(result.promptWithInstruction.includes("@C:/repo/src/index.ts"));
     assert.ok(createdFiles.length >= 2);
+  });
+
+  suite("$parent: prior-context reads", () => {
+    function createPreparer(
+      userPromptText: string,
+      excerptContent: string | null = null
+    ) {
+      return new CliPromptPreparer({
+        shouldOmitPreviouslyAttachedAgentsAndSkillsOnResume: () => false,
+        buildPromptSections: async () =>
+          createSections({ userPromptText, excerptContent }),
+        extractLeadingSlashCommand: () => null,
+        isSimplePrompt: () => true,
+        buildPriorContextXmlFromItems: () => "<priorContext />",
+        getWorkspaceRoot: () => process.cwd(),
+        getTempFileSplitConfig: () => undefined,
+        formatDirectFileRef: () => "",
+        formatTempFileRef: (_tempMgr, absolutePath: string) =>
+          `@${absolutePath}`,
+        formatCategorizedReferences: (...refs) => refs.flat().join(" | "),
+      });
+    }
+
+    async function prepare(
+      preparer: CliPromptPreparer,
+      prompt: string,
+      resolvedProperties?: ResolvedProperties
+    ): Promise<number> {
+      let resolutions = 0;
+      await preparer.preparePrompt(
+        { prompt } as PromptStep,
+        {
+          workflowName: "test-workflow",
+          promptIndex: 1,
+          allPrompts: [
+            { prompt: "first" } as PromptStep,
+            { prompt } as PromptStep,
+          ],
+          resolvePriorContextItems: async () => {
+            resolutions++;
+            return [];
+          },
+        } as WorkflowContext,
+        resolvedProperties,
+        undefined
+      );
+      return resolutions;
+    }
+
+    test("fails at dispatch with the unavailable error instead of injecting nothing", async () => {
+      for (const prompt of [
+        "use $parent:previous",
+        "use $parent:step:summary:1-2 and $previous",
+        "again $parent:allFinalStep",
+      ]) {
+        let resolutions = 0;
+        const preparer = createPreparer(prompt);
+        await assert.rejects(
+          preparer.preparePrompt(
+            { prompt } as PromptStep,
+            {
+              workflowName: "test-workflow",
+              promptIndex: 1,
+              allPrompts: [{ prompt: "first" } as PromptStep],
+              resolvePriorContextItems: async () => {
+                resolutions++;
+                return [];
+              },
+            } as WorkflowContext,
+            undefined,
+            undefined
+          ),
+          new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE),
+          prompt
+        );
+        assert.strictEqual(resolutions, 0, prompt);
+      }
+    });
+
+    test("a { parent } priorContext fails the same way", async () => {
+      await assert.rejects(
+        prepare(createPreparer("no tokens here"), "no tokens here", {
+          priorContext: { parent: [1] },
+        } as ResolvedProperties),
+        new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
+      );
+    });
+
+    test("literal and attached text is never read as a parent reference", async () => {
+      assert.strictEqual(
+        await prepare(
+          createPreparer("quote `$parent:previous`\n```\n$parent:all\n```"),
+          "quote"
+        ),
+        0
+      );
+      // An attached file's content arrives as excerpt text, never scanned.
+      assert.strictEqual(
+        await prepare(
+          createPreparer(
+            "summarize the notes",
+            "<attachment>Use $parent:previous here</attachment>"
+          ),
+          "summarize the notes"
+        ),
+        0
+      );
+    });
   });
 
   test("should create one prior-context file for inline refs", async () => {

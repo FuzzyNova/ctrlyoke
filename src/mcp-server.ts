@@ -286,6 +286,7 @@ import {
   resolveCoordinationParticipantKind,
 } from "./utils/CoordinationAttribution";
 import { CTRLYOKE_VERSION } from "./utils/BuildConfig";
+import { assertNoAddedParentReads } from "./utils/ParentReferenceGuard";
 import {
   inlineForbiddenKeyErrors,
   inlineWorkflowErrors,
@@ -1787,6 +1788,9 @@ export class CtrlYokeMCPServer {
         "Script steps cannot be appended through MCP; append_step only accepts prompt steps."
       );
     }
+    for (const step of promptSteps) {
+      assertNoAddedParentReads(MCP_APPEND_STEP_TOOL_NAME, step);
+    }
     if (
       position !== QUEUE_POSITION.NEXT &&
       position !== QUEUE_POSITION.END &&
@@ -2076,6 +2080,13 @@ export class CtrlYokeMCPServer {
       selected.filePath
     );
     const existingStep = workingFile.steps?.[index];
+    if (existingStep) {
+      assertNoAddedParentReads(
+        MCP_EDIT_STEP_TOOL_NAME,
+        updates,
+        laneOrPromptStep(existingStep)
+      );
+    }
     let change: RunStepChange | undefined;
     if (existingStep) {
       if (isScriptStep(existingStep)) {
