@@ -391,6 +391,70 @@ suite("CLI dry-run process", () => {
     );
   });
 
+  test("expands a multi-step inline child in dry-run output and JSON", async function () {
+    this.timeout(30000);
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-nested-preview-")
+    );
+    temporaryRoots.push(root);
+    const workflow = path.join(root, "nested.ctrlyoke.json");
+    await fs.writeFile(
+      workflow,
+      JSON.stringify({
+        steps: [
+          {
+            type: "workflow",
+            name: "lane",
+            workflow: {
+              vars: { x: "inline" },
+              steps: [
+                { type: "script", script: "echo {{x}} one" },
+                { type: "script", script: "echo two" },
+              ],
+              finalStep: { type: "script", script: "echo done" },
+            },
+          },
+        ],
+      }),
+      "utf8"
+    );
+    const args = [
+      "run",
+      workflow,
+      "--dry-run",
+      "--cwd",
+      root,
+      "--var",
+      "x=cli",
+    ];
+
+    const text = await runCli(args, root);
+    assert.strictEqual(text.code, 0, text.stderr);
+    assert.match(text.stdout, /Child run: lane/u);
+    assert.match(text.stdout, /Inline workflow: 2 steps \+ final step/u);
+    assert.match(text.stdout, /^ {4}Step 2 \(script\)$/mu);
+    assert.match(text.stdout, /^ {4}Final Step Pass 1 \(script\)$/mu);
+
+    const json = await runCli([...args, "--json"], root);
+    assert.strictEqual(json.code, 0, json.stderr);
+    const preview = JSON.parse(json.stdout) as {
+      steps: Array<{
+        subWorkflow: {
+          nested: {
+            queueStepCount: number;
+            steps: Array<{ command: { displayCommand: string } }>;
+            finalStep: { stepIndex: number };
+          };
+        };
+      }>;
+    };
+    const { nested } = preview.steps[0].subWorkflow;
+    assert.strictEqual(nested.queueStepCount, 2);
+    // `--var` beats the inline default.
+    assert.match(nested.steps[0].command.displayCommand, /echo cli one/u);
+    assert.strictEqual(nested.finalStep.stepIndex, 2);
+  });
+
   test("validate warns when authored steps exceed workflow maxSteps", async function () {
     this.timeout(30000);
     const root = await fs.mkdtemp(

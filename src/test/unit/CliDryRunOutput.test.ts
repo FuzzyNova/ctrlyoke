@@ -5,7 +5,10 @@ import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import { buildCliPreviewJsonResult } from "../../cli/CliJsonResultBuilder";
 import { CliTerminalFormatter } from "../../cli/CliTerminalFormatter";
-import type { WorkflowExecutionPreview } from "../../types/ExecutionPreviewTypes";
+import type {
+  InlineChildPreview,
+  WorkflowExecutionPreview,
+} from "../../types/ExecutionPreviewTypes";
 import {
   PREVIEW_PROMPT_CATEGORIES,
   PREVIEW_PROMPT_CATEGORY_LABELS,
@@ -394,6 +397,75 @@ CliTerminalFormatter.renderExecutionPreview(${JSON.stringify(fixture)});
       "  Child run: Release · step 2 · runs in its own worktree (lane/docs)"
     );
     assert.strictEqual(lines[inline + 2], "  Harness: claude-cli");
+  });
+
+  test("indents a nested inline child's steps, groups and final step under its child run line", () => {
+    const fixture = previewFixture();
+    const [prompt] = fixture.steps;
+    const leaf = (stepIndex: number, stepName: string) => ({
+      ...prompt,
+      stepIndex,
+      stepName,
+      command: undefined,
+      mcpApplication: undefined,
+    });
+    const inner: InlineChildPreview = {
+      summary: "Inline workflow: 1 step",
+      queueStepCount: 1,
+      finalStepOnly: false,
+      steps: [leaf(0, "deep")],
+      parallelGroups: [],
+      parallelGroupPreflights: [],
+    };
+    const outer: InlineChildPreview = {
+      summary: "Inline workflow: 3 steps + final step",
+      queueStepCount: 3,
+      finalStepOnly: false,
+      steps: [
+        {
+          ...leaf(0, "inner"),
+          type: "workflow",
+          subWorkflow: { source: "inline", childName: "inner", nested: inner },
+        },
+        { ...leaf(1, "a"), parallelGroupId: "g" },
+        { ...leaf(2, "b"), parallelGroupId: "g" },
+      ],
+      finalStep: leaf(3, "wrap"),
+      parallelGroups: [{ id: "g", startIndex: 1, endIndex: 2, failFast: true }],
+      parallelGroupPreflights: [
+        { parallelGroupId: "g", effectiveWidth: 2, executableMemberCount: 2 },
+      ],
+    };
+    fixture.steps = [
+      {
+        ...leaf(0, "lane"),
+        type: "workflow",
+        subWorkflow: { source: "inline", childName: "lane", nested: outer },
+      },
+    ];
+    const output = runFormatterScript(`
+CliTerminalFormatter.renderExecutionPreview(${JSON.stringify(fixture)});
+`);
+    const lines = output.split("\n");
+    const start = lines.indexOf("Step 1 — lane (workflow)");
+    assert.ok(start >= 0, output);
+    assert.deepStrictEqual(lines.slice(start + 1, start + 8), [
+      "  Child run: lane",
+      "  Inline workflow: 3 steps + final step",
+      "    Step 1 — inner (workflow)",
+      "      Child run: inner",
+      "      Inline workflow: 1 step",
+      "        Step 1 — deep (prompt)",
+      "          Harness: claude-cli",
+    ]);
+    const group = lines.indexOf("    Parallel steps 2–3 (failFast)");
+    assert.ok(group >= 0, output);
+    assert.strictEqual(
+      lines[group + 1],
+      "      2 of 2 will run concurrently (width 2)"
+    );
+    assert.strictEqual(lines[group + 2], "      Step 2 — a (prompt)");
+    assert.ok(lines.includes("    Final Step Pass 1 — wrap (prompt)"), output);
   });
 
   test("prints the shared message for every guardrail stop code", () => {

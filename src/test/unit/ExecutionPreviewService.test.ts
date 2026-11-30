@@ -43,6 +43,7 @@ import {
 } from "../../types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import type {
+  InlineChildPreview,
   StepExecutionPreview,
   WorkflowExecutionPreview,
 } from "../../types/ExecutionPreviewTypes";
@@ -2086,6 +2087,245 @@ suite("ExecutionPreviewService", () => {
         source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
         childName: "check core",
       });
+    });
+
+    /** The prompt body, without the notice a headless harness appends. */
+    function authoredPromptText(step: StepExecutionPreview): string {
+      return promptText(step).replace(/ This headless session[\s\S]*$/u, "");
+    }
+
+    function nestedOf(step: StepExecutionPreview): InlineChildPreview {
+      assert.ok(step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE);
+      assert.ok(step.subWorkflow.nested, "expected a nested child preview");
+      return step.subWorkflow.nested;
+    }
+
+    test("expands a multi-step inline child into its own steps, parallel group and final step", async () => {
+      const preview = await createService().build({
+        workflow: {
+          model: "parent-model",
+          steps: [
+            {
+              type: "workflow",
+              name: "lane",
+              workflow: {
+                steps: [
+                  { prompt: "one" },
+                  { parallel: [{ prompt: "two" }, { prompt: "three" }] },
+                  { prompt: "four" },
+                ],
+                finalStep: { prompt: "wrap up" },
+              },
+            },
+          ],
+        },
+      });
+
+      // The parent has one entry; the child's steps are inside it.
+      assert.strictEqual(preview.steps.length, 1);
+      const [entry] = preview.steps;
+      assert.strictEqual(entry.type, PREVIEW_STEP_TYPES.WORKFLOW);
+      assert.strictEqual(entry.stepName, "lane");
+      assert.strictEqual(entry.prompt, undefined);
+      assert.strictEqual(entry.command, undefined);
+      const nested = nestedOf(entry);
+      assert.strictEqual(
+        nested.summary,
+        "Inline workflow: 4 steps + final step"
+      );
+      assert.strictEqual(nested.queueStepCount, 4);
+      assert.strictEqual(nested.finalStepOnly, false);
+      assert.deepStrictEqual(
+        nested.steps.map((step) => [step.stepIndex, authoredPromptText(step)]),
+        [
+          [0, "one"],
+          [1, "two"],
+          [2, "three"],
+          [3, "four"],
+        ]
+      );
+      assert.deepStrictEqual(
+        nested.steps.map((step) => step.parallelGroupId !== undefined),
+        [false, true, true, false]
+      );
+      assert.strictEqual(nested.parallelGroups.length, 1);
+      assert.strictEqual(nested.parallelGroupPreflights.length, 1);
+      assert.strictEqual(nested.parallelGroups[0].startIndex, 1);
+      assert.strictEqual(nested.parallelGroups[0].endIndex, 2);
+      assert.strictEqual(nested.finalStep?.stepIndex, 4);
+      assert.strictEqual(authoredPromptText(nested.finalStep!), "wrap up");
+      // The root's setting reaches every child step, final step included.
+      for (const step of [...nested.steps, nested.finalStep!]) {
+        assert.strictEqual(step.resolvedProperties.model, "parent-model");
+      }
+    });
+
+    test("shows a final-step-only inline child distinctly", async () => {
+      const preview = await createService().build({
+        workflow: {
+          steps: [
+            {
+              type: "workflow",
+              workflow: { finalStep: { prompt: "only the final" } },
+            },
+          ],
+        },
+      });
+      const nested = nestedOf(preview.steps[0]);
+      assert.strictEqual(nested.summary, "Inline workflow: final step only");
+      assert.strictEqual(nested.queueStepCount, 0);
+      assert.strictEqual(nested.finalStepOnly, true);
+      assert.deepStrictEqual(nested.steps, []);
+      assert.strictEqual(
+        authoredPromptText(nested.finalStep!),
+        "only the final"
+      );
+    });
+
+    test("expands nested inline children recursively and leaves a file child as one entry", async () => {
+      const preview = await createService().build({
+        workflow: {
+          steps: [
+            {
+              type: "workflow",
+              name: "outer",
+              workflow: {
+                steps: [
+                  { prompt: "outer first" },
+                  {
+                    type: "workflow",
+                    name: "inner",
+                    workflow: {
+                      steps: [{ prompt: "inner one" }, { prompt: "inner two" }],
+                    },
+                  },
+                  {
+                    type: "workflow",
+                    name: "from file",
+                    workflow: "flows/lane.ctrlyoke.yaml",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+
+      const outer = nestedOf(preview.steps[0]);
+      assert.strictEqual(outer.steps.length, 3);
+      const inner = nestedOf(outer.steps[1]);
+      assert.deepStrictEqual(
+        inner.steps.map((step) => authoredPromptText(step)),
+        ["inner one", "inner two"]
+      );
+      assert.deepStrictEqual(outer.steps[2].subWorkflow, {
+        source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+        workflowPath: "flows/lane.ctrlyoke.yaml",
+      });
+    });
+
+    test("carries a nested inline definition through a shorthand workflow child", async () => {
+      const preview = await createService().build({
+        workflow: {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                type: "workflow",
+                workflow: { steps: [{ prompt: "deep" }] },
+              },
+            },
+          ],
+        },
+      });
+      assert.deepStrictEqual(
+        nestedOf(preview.steps[0]).steps.map((step) =>
+          authoredPromptText(step)
+        ),
+        ["deep"]
+      );
+    });
+
+    test("a requested variable beats an inline vars default in a nested child", async () => {
+      const workflow: PromptFile = {
+        vars: { target: "parent" },
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              vars: { target: "inline" },
+              steps: [{ prompt: "build {{target}}" }],
+            },
+          },
+        ],
+      };
+      const requested = await createService().build({
+        workflow,
+        variables: { target: "cli" },
+      });
+      assert.strictEqual(
+        authoredPromptText(nestedOf(requested.steps[0]).steps[0]),
+        "build cli"
+      );
+      const defaulted = await createService().build({ workflow });
+      assert.strictEqual(
+        authoredPromptText(nestedOf(defaulted.steps[0]).steps[0]),
+        "build inline"
+      );
+    });
+
+    test("redacts a credential substituted into a nested child's step", async () => {
+      const token = "sk-abcdefghijklmnopqrstuvwxyz";
+      const preview = await createService().build({
+        workflow: {
+          vars: { token },
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  {
+                    type: "script",
+                    script: "echo ok",
+                    env: { API: "{{token}}" },
+                  },
+                ],
+                finalStep: { prompt: "use {{token}}" },
+              },
+            },
+          ],
+        },
+      });
+      const nested = nestedOf(preview.steps[0]);
+      assert.ok(
+        nested.steps[0].substitutions?.some((f) => f.path === "env.API")
+      );
+      assert.ok(!JSON.stringify(preview).includes(token));
+    });
+
+    test("a nested child's blocked substitution blocks the parent step", async () => {
+      const preview = await createService().build({
+        workflow: {
+          vars: { timeout: "soon" },
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { prompt: "ok" },
+                  {
+                    type: "script",
+                    script: "echo ok",
+                    timeoutSec: "{{timeout}}" as unknown as number,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+      assert.strictEqual(preview.steps.length, 0);
+      assert.strictEqual(preview.substitutionBlockers?.[0]?.stepIndex, 0);
     });
 
     /**

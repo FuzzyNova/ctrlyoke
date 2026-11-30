@@ -281,12 +281,36 @@ function redactStep(
         }
       : {}),
     ...(redactedCommand ? { command: redactedCommand } : {}),
-    ...(step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE &&
-    step.subWorkflow.worktree
+    ...(step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE
       ? {
           subWorkflow: {
             ...step.subWorkflow,
-            worktree: redactWorktree(step.subWorkflow.worktree, exactSecrets),
+            ...(step.subWorkflow.worktree
+              ? {
+                  worktree: redactWorktree(
+                    step.subWorkflow.worktree,
+                    exactSecrets
+                  ),
+                }
+              : {}),
+            ...(step.subWorkflow.nested
+              ? {
+                  nested: {
+                    ...step.subWorkflow.nested,
+                    steps: step.subWorkflow.nested.steps.map((nestedStep) =>
+                      redactStep(nestedStep, exactSecrets)
+                    ),
+                    ...(step.subWorkflow.nested.finalStep
+                      ? {
+                          finalStep: redactStep(
+                            step.subWorkflow.nested.finalStep,
+                            exactSecrets
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
           },
         }
       : {}),

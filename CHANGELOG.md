@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Inline sub-workflows can launch definitions with multiple steps or only a final step.
 
+- A Dry Run (and `ctrlyoke run --dry-run`) of a multi-step inline sub-workflow lists the child's own steps, parallel groups and final step under its entry, resolved with the settings and variables the child inherits, and expands nested inline workflows the same way. A workflow step that runs a file stays one **Runs** _file_ entry. `--json` output gains an optional `subWorkflow.nested` object (`summary`, `queueStepCount`, `finalStepOnly`, `steps`, `finalStep`, `parallelGroups`, `parallelGroupPreflights`) on such a step; existing fields are unchanged.
+
 - Authored multi-step inline workflow definitions are retained when loaded and saved; launching them is deferred and reports that support is not yet available.
 
 - A sub-workflow step can now hold an authored inline workflow: a prompt, script, nested workflow step, or a queue of steps with an optional final step. Inline workflows can contain parallel groups and nest further workflows; file metadata and run bookkeeping remain with the enclosing workflow.

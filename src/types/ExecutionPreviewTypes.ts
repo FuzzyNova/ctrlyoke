@@ -139,14 +139,15 @@ export interface StepExecutionPreview {
 }
 
 /**
- * What a `type: workflow` step's preview stands for. The preview never
- * expands a child workflow's steps (v1).
+ * What a `type: workflow` step's preview stands for. A file child is never
+ * expanded; a multi-step inline child expands into {@link InlineChildPreview}.
  *
  * - `file`: the step previews as one `workflow`-type entry, "Runs <file>".
  *   The child resolves its own harness, model and settings when it starts,
  *   so the entry carries no prompt or command, and its `resolvedProperties`
  *   (kept for the DTO's shape) are not the child's; show `workflowPath`.
- * - `inline`: the step previews as the prompt or script step it wraps,
+ * - `inline`: a single-step definition previews as the prompt or script step
+ *   it wraps (a full one as a `workflow`-type entry with `nested`),
  *   materialized as at launch (D13): the parent's workflow-level properties
  *   and effective vars, substituted by the child. `worktree` is the child's
  *   own managed or named worktree; absent when it runs in the parent's
@@ -168,7 +169,37 @@ export type SubWorkflowStepPreview =
        * it and runs nothing, so the entry has no prompt or command to show.
        */
       note?: string;
+      /**
+       * Set when the inline definition is a full workflow (a queue and/or a
+       * `finalStep`): the entry is then a `workflow`-type step with no prompt
+       * or command of its own, and the child's steps are in here. A
+       * single-step inline definition previews as the step it wraps instead.
+       */
+      nested?: InlineChildPreview;
     };
+
+/**
+ * The preview of a full inline workflow definition's own steps, resolved with
+ * the settings it inherits and built by the same per-step preview, so an
+ * inline child nested in it carries its own `subWorkflow.nested` in turn.
+ * `StepExecutionPreview.stepIndex` is local to the child; `parallelGroupId`
+ * refers to {@link InlineChildPreview.parallelGroups}. Disabled steps have no
+ * preview, as at the top level.
+ */
+export interface InlineChildPreview {
+  /** The row summary, e.g. "Inline workflow: 3 steps + final step". */
+  summary: string;
+  /** Queue members the definition runs; parallel members count individually. */
+  queueStepCount: number;
+  /** True for a definition with a `finalStep` and no queue steps. */
+  finalStepOnly: boolean;
+  /** The child's queue steps, in order. */
+  steps: StepExecutionPreview[];
+  /** The child's `finalStep`, when it has an enabled one. */
+  finalStep?: StepExecutionPreview;
+  parallelGroups: ParallelGroupDefinition[];
+  parallelGroupPreflights: ParallelGroupPreflightPreview[];
+}
 
 export interface EffectiveSandboxPreview {
   kind: "on" | "off" | "harness";
