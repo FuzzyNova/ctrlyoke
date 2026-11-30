@@ -40,8 +40,7 @@ import {
 
 /** One row of the run panel's flat draft+run list. */
 export type RunPanelRow =
-  | { kind: "draft" }
-  | { kind: "run"; summary: RunSummary; parentWorkflowName?: string };
+  { kind: "draft" } | { kind: "run"; summary: RunSummary };
 
 interface RunSummaryRowProps {
   row: RunPanelRow;
@@ -253,7 +252,7 @@ export const RunSummaryRow: React.FC<RunSummaryRowProps> = ({
         <div className="px-3 pb-1 text-xxs text-description-fg">
           {SUB_WORKFLOW_DASHBOARD_LABELS.startedBy}{" "}
           {row.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-          row.parentWorkflowName ? (
+          summary?.parentRunName ? (
             <button
               type="button"
               className="text-link-fg hover:underline"
@@ -266,11 +265,11 @@ export const RunSummaryRow: React.FC<RunSummaryRowProps> = ({
                     kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
                     runRef: parentRun.runRef,
                   },
-                  row.parentWorkflowName
+                  summary?.parentRunName
                 );
               }}
             >
-              {row.parentWorkflowName}
+              {summary?.parentRunName}
             </button>
           ) : (
             SUB_WORKFLOW_DASHBOARD_LABELS.unavailable

@@ -168,6 +168,50 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     await fs.rm(tempWorkspace, { recursive: true, force: true });
   });
 
+  test("resolves the exact parent run and refreshes cached availability", async () => {
+    const parent = await initTestRun(manager, tempWorkspace, "Parent workflow");
+    const child = await initTestRun(manager, tempWorkspace, "Child workflow");
+    const parentRun = {
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      phase: FINAL_STEP_PHASES.QUEUE,
+      stepId: "step-id",
+    };
+    const manifestPath = WorkflowPaths.manifestPath(
+      tempWorkspace,
+      child.workflowKey,
+      child.runRef
+    );
+    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+    await fs.writeFile(
+      manifestPath,
+      JSON.stringify({ ...manifest, parentRun })
+    );
+
+    assert.strictEqual(
+      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
+      "Parent workflow"
+    );
+    await fs.rm(
+      WorkflowPaths.runDir(tempWorkspace, parent.workflowKey, parent.runRef),
+      { recursive: true }
+    );
+    assert.strictEqual(
+      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
+      undefined
+    );
+    await fs.rm(WorkflowPaths.lineageDir(tempWorkspace, parent.workflowKey), {
+      recursive: true,
+    });
+    assert.strictEqual(
+      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
+      undefined
+    );
+    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
+    const rootSummary = (await manager.getRunSummaries(root.workflowKey))[0];
+    assert.strictEqual("parentRunName" in rootSummary, false);
+  });
+
   test("strips wire-only scriptOutput before persisting the CLI aggregate", async () => {
     const { filePath } = await initTestRun(
       manager,

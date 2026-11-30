@@ -84,6 +84,7 @@ import {
 } from "./HistoryTrashRepository";
 import {
   lookupRunSummary,
+  resolveParentRunName,
   stampRunFiles,
   storeRunSummary,
   type RunFilesStamp,
@@ -1500,8 +1501,30 @@ export class OutputHistoryManager {
     const records = stamped.map(
       (entry) => entry.cached ?? missedRecords.get(entry.runRef) ?? null
     );
-    return records.filter(
-      (record): record is RunSummaryRecord => record !== null
+    return Promise.all(
+      records
+        .filter((record): record is RunSummaryRecord => record !== null)
+        .map(async (record) => {
+          const parent = record.summary.parentRun;
+          if (!parent) return record;
+          let parentRunName: string | undefined;
+          try {
+            parentRunName = await resolveParentRunName(
+              WorkflowPaths.descriptorPath(
+                this._workspaceFolderPath,
+                parent.workflowKey
+              ),
+              WorkflowPaths.manifestPath(
+                this._workspaceFolderPath,
+                parent.workflowKey,
+                parent.runRef
+              )
+            );
+          } catch {
+            // Invalid or missing parent references are unavailable.
+          }
+          return { ...record, summary: { ...record.summary, parentRunName } };
+        })
     );
   }
 

@@ -152,6 +152,8 @@ export interface RunSummary {
   workflowKey: WorkflowKey;
   runRef: RunRef;
   parentRun?: SubWorkflowParentLink;
+  /** Display name only when the exact parent run is available. */
+  parentRunName?: string;
   runDirectory: string;
   runId: number;
   startedAt: number;

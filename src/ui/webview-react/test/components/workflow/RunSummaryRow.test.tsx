@@ -62,6 +62,11 @@ function renderRow(tier: WorkflowRowTier) {
 }
 
 describe("RunSummaryRow", () => {
+  it("omits Started by for a root run", () => {
+    renderRow("stacked");
+    expect(screen.queryByText(/Started by/)).toBeNull();
+  });
+
   it("links Started by to the parent run when that workflow is available", () => {
     const parentRun = {
       workflowKey: "parent" as never,
@@ -73,8 +78,7 @@ describe("RunSummaryRow", () => {
       <RunSummaryRow
         row={{
           kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          summary: { ...summary, parentRun },
-          parentWorkflowName: "Parent workflow",
+          summary: { ...summary, parentRun, parentRunName: "Parent workflow" },
         }}
         rowKey="run:wf:run-14"
         isViewed={false}
