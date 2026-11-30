@@ -186,7 +186,11 @@ suite("Child lineage lifecycle (trash, restore, retention)", () => {
 
       // Hidden children are part of the parent's workflow, not extra ones.
       assert.strictEqual(result.restoredLineages, 1);
-      assert.deepStrictEqual(result.restoredWorkflowKeys, [parent]);
+      assert.deepStrictEqual(result.restoredWorkflowKeys, [
+        parent,
+        child,
+        grandchild,
+      ]);
       assert.strictEqual(result.restoredRuns, 3);
       assert.deepStrictEqual(
         (await lineages.listLineageKeys(workspace)).sort(),
@@ -204,6 +208,26 @@ suite("Child lineage lifecycle (trash, restore, retention)", () => {
         (await lineages.collectChildLineages(workspace, parent)).length,
         2
       );
+    });
+
+    test("a failed child move rolls the tree back", async () => {
+      const parent = await createLineage("parent");
+      const child = await createChild(parent, "a");
+      const grandchild = await createChild(child, "b");
+      const batch = trash.begin(HISTORY_TRASH_ENTRY_KINDS.LINEAGE, REQUESTER);
+      const move = batch.moveLineageDir.bind(batch);
+      batch.moveLineageDir = async (key) => {
+        if (key === grandchild) throw new Error("simulated EPERM");
+        await move(key);
+      };
+      await assert.rejects(
+        () => batch.moveLineageTree(parent),
+        /simulated EPERM/
+      );
+      assert.strictEqual(await batch.commit(), undefined);
+      for (const key of [parent, child, grandchild]) {
+        assert.ok(await exists(WorkflowPaths.lineageDir(workspace, key)));
+      }
     });
 
     test("a live descendant refuses the whole trash and moves nothing", async () => {
@@ -656,6 +680,27 @@ suite("Child lineage lifecycle (trash, restore, retention)", () => {
         !remaining.includes(finished),
         "a completed parent's child is pruned"
       );
+    });
+
+    test("an idle repositioned parent retains its recorded child", async () => {
+      const { parent, child } = await childWithRuns();
+      const needed = await addChildRunFor(
+        child,
+        1,
+        parent,
+        EXECUTION_STATES.IDLE
+      );
+      const parentRuns = await new OutputHistoryManager(
+        workspace
+      ).getRunsForWorkflow(parent);
+      const file = WorkflowPaths.runFilePath(workspace, parent, parentRuns[0]);
+      const data = JSON.parse(await fs.readFile(file, "utf8"));
+      data._runtime.currentIndex = 1;
+      await fs.writeFile(file, JSON.stringify(data));
+      await addRun(child, 2);
+      const manager = new OutputHistoryManager(workspace);
+      await manager.pruneOldRuns(child, 1);
+      assert.ok((await manager.getRunsForWorkflow(child)).includes(needed));
     });
 
     test("a child run whose parent run is gone or never recorded it is pruned", async () => {

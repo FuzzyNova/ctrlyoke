@@ -362,19 +362,61 @@ export class HistoryTrashBatch {
       workflowKey,
       isExecuting
     );
-    if (!this.items.get(workflowKey)?.wholeLineage) {
-      await this.moveLineageDir(workflowKey);
-    }
-    for (const { workflowKey: childKey, parentWorkflowKey } of descendants) {
-      if (this.items.get(childKey)?.wholeLineage) continue;
-      try {
-        await this.moveLineageDir(childKey);
-      } catch (error) {
-        if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) continue;
-        throw error;
+    const moved: Array<{ key: WorkflowKey; previous?: HistoryTrashItem }> = [];
+    try {
+      for (const link of [
+        { workflowKey, parentWorkflowKey: undefined },
+        ...descendants,
+      ]) {
+        const key = link.workflowKey;
+        const previous = this.items.get(key);
+        if (previous?.wholeLineage) continue;
+        try {
+          await this.moveLineageDir(key);
+        } catch (error) {
+          if (
+            key !== workflowKey &&
+            hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)
+          )
+            continue;
+          throw error;
+        }
+        moved.push({ key, previous });
+        const item = this.items.get(key);
+        if (item && link.parentWorkflowKey)
+          item.parentWorkflowKey = link.parentWorkflowKey;
       }
-      const item = this.items.get(childKey);
-      if (item) item.parentWorkflowKey = parentWorkflowKey;
+    } catch (error) {
+      for (const { key, previous } of moved.reverse()) {
+        try {
+          const source = this.payloadPath(key);
+          const destination = WorkflowPaths.lineageDir(
+            this.repository.stateRoot,
+            key
+          );
+          if (previous) {
+            await fs.promises.mkdir(destination, { recursive: true });
+            for (const name of await fs.promises.readdir(source)) {
+              if (!previous.runRefs.includes(name as RunRef)) {
+                await movePath(
+                  path.join(source, name),
+                  path.join(destination, name)
+                );
+              }
+            }
+            this.items.set(key, previous);
+          } else {
+            await movePath(source, destination);
+            this.items.delete(key);
+          }
+        } catch (rollbackError) {
+          Log.warn(
+            `${LOG_PREFIX} could not roll back ${key}: ${getErrorMessage(rollbackError)}`
+          );
+          break;
+        }
+      }
+      throw error;
     }
   }
 
@@ -940,10 +982,8 @@ export class HistoryTrashRepository {
         );
         result.restoredRuns += item.runRefs.length;
         // A hidden child is part of its parent's workflow, not one of its own.
-        if (item.parentWorkflowKey === undefined) {
-          result.restoredLineages += 1;
-          result.restoredWorkflowKeys.push(item.workflowKey);
-        }
+        if (item.parentWorkflowKey === undefined) result.restoredLineages += 1;
+        result.restoredWorkflowKeys.push(item.workflowKey);
         continue;
       }
       // Either only some runs were deleted, or the lineage exists again:
@@ -1002,10 +1042,7 @@ export class HistoryTrashRepository {
       // Include whole lineages whose descriptor was merged even if all runs
       // conflicted; otherwise include only lineages with a restored run.
       const hidden = item.parentWorkflowKey !== undefined;
-      if (
-        !hidden &&
-        (item.wholeLineage || result.restoredRuns > restoredRunsBeforeItem)
-      ) {
+      if (item.wholeLineage || result.restoredRuns > restoredRunsBeforeItem) {
         result.restoredWorkflowKeys.push(item.workflowKey);
       }
       if (item.wholeLineage && !hidden) result.restoredLineages += 1;

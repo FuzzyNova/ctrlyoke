@@ -712,6 +712,61 @@ suite("RunLifecycleService delete schema guard", () => {
   });
 });
 
+suite("RunLifecycleService last-run deletion", () => {
+  test("keeps viewers when a live child keeps the emptied lineage", async () => {
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-kept-view-"));
+    try {
+      const lineages = new WorkflowLineageRepository();
+      const parent = (
+        await lineages.createLineage(workspace, "parent", "parent")
+      ).workflowKey;
+      const child = (
+        await lineages.resolveChildLineage(workspace, parent, "a", {
+          nameHint: "child",
+          workflowName: "child",
+        })
+      ).workflowKey;
+      const ref = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1));
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(workspace, parent, ref),
+        parent,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await lineages.updateDescriptor(workspace, parent, (d) => ({
+        ...d,
+        latestRunRef: ref,
+      }));
+      const registry = new FakeRegistry();
+      registry.viewAddresses.set("panel", {
+        workflowKey: parent,
+        kind: "run",
+        runRef: ref,
+      });
+      const views = new FakeViews();
+      const base = createHost(registry, views, lineages);
+      const service = new RunLifecycleService({
+        ...base,
+        getWorkspaceRoot: () => workspace,
+        getExternalExecutionRunRef: (key) => (key === child ? ref : undefined),
+      });
+      await service.deleteRunAtAddress(
+        { workflowKey: parent, runRef: ref },
+        () => {},
+        "panel"
+      );
+      assert.strictEqual(
+        registry.viewAddresses.get("panel")?.workflowKey,
+        parent
+      );
+      await fs.access(WorkflowPaths.lineageDir(workspace, parent));
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
 suite("RunLifecycleService append-and-continue of a child run", () => {
   test("a refused child claim leaves the run's steps unappended", async () => {
     const workspace = await fs.mkdtemp(

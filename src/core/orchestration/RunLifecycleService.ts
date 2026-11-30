@@ -1194,15 +1194,16 @@ export class RunLifecycleService {
       address.workflowKey,
       remaining
     );
+    let kept = false;
     if (!fallback) {
       remaining = [];
-      await this.moveEmptiedLineage(trash, address.workflowKey);
+      kept = !(await this.moveEmptiedLineage(trash, address.workflowKey));
     }
     const trashed = await trash.commit();
     if (trashed) send(toHistoryTrashedMessage(trashed));
     this.host.forgetRunActivity(address.workflowKey, address.runRef);
     if (!fallback) {
-      this.unloadLineageViewers(address.workflowKey, clientId, send);
+      if (!kept) this.unloadLineageViewers(address.workflowKey, clientId, send);
       return;
     }
     const targets = [
@@ -1276,8 +1277,9 @@ export class RunLifecycleService {
       workflowKey,
       remaining
     );
+    let kept = false;
     if (!fallback && executionRunRef === undefined) {
-      await this.moveEmptiedLineage(trash, workflowKey);
+      kept = !(await this.moveEmptiedLineage(trash, workflowKey));
       remaining = [];
     }
     const trashed = await trash.commit();
@@ -1292,7 +1294,7 @@ export class RunLifecycleService {
       }
     }
     if (!fallback) {
-      this.unloadLineageViewers(workflowKey, clientId, send);
+      if (!kept) this.unloadLineageViewers(workflowKey, clientId, send);
       return;
     }
     try {
@@ -1321,17 +1323,19 @@ export class RunLifecycleService {
   private async moveEmptiedLineage(
     trash: ReturnType<HistoryTrashRepository["begin"]>,
     workflowKey: WorkflowKey
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       await trash.moveLineageTree(
         workflowKey,
         (key) => this.findExecutionRunRef(key) !== undefined
       );
+      return true;
     } catch (error) {
       if (!(error instanceof LiveLineageDeleteError)) throw error;
       Log.warn(
         `[RunLifecycleService] kept ${workflowKey}: ${getErrorMessage(error)}`
       );
+      return false;
     }
   }
 

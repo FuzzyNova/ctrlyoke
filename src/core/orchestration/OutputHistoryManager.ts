@@ -1826,7 +1826,8 @@ export class OutputHistoryManager {
       if (
         state === undefined ||
         state === EXECUTION_STATES.COMPLETED ||
-        state === EXECUTION_STATES.IDLE
+        (state === EXECUTION_STATES.IDLE &&
+          (parentFile._runtime?.currentIndex ?? 0) <= 0)
       ) {
         return false;
       }
