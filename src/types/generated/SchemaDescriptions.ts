@@ -488,10 +488,12 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "finalStep.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "finalStep.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "finalStep.workflow": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.",
+  "finalStep.workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
   "finalStep.workflow._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
   "finalStep.workflow._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
   "finalStep.workflow._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "finalStep.workflow._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "finalStep.workflow._runtime.childWorkflowKey": "Lineage key of the child run.",
   "finalStep.workflow._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
   "finalStep.workflow._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
   "finalStep.workflow._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
@@ -558,6 +560,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
   "finalStep.workflow._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow._runtime.priorContext[]": "1-based prompt number",
+  "finalStep.workflow._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
   "finalStep.workflow._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow._runtime.retryCount": "Number of retry attempts for this prompt",
   "finalStep.workflow._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
@@ -580,6 +583,24 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "finalStep.workflow.color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
   "finalStep.workflow.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "finalStep.workflow.conditions": "Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `\"$BUG_FILE\"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.",
+  "finalStep.workflow.conditions.*": "Author-defined condition preset available to MCP steps.",
+  "finalStep.workflow.conditions.*.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "finalStep.workflow.conditions.*.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "finalStep.workflow.conditions.*.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "finalStep.workflow.conditions.*.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "finalStep.workflow.conditions.*.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "finalStep.workflow.conditions.*.onFail": "Action when the condition fails. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "finalStep.workflow.conditions.*.onPass": "Action when the condition passes. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "finalStep.workflow.conditions.*.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "finalStep.workflow.conditions.*.params": "Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.",
+  "finalStep.workflow.conditions.*.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "finalStep.workflow.conditions.*.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "finalStep.workflow.conditions.*.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "finalStep.workflow.conditions.*.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "finalStep.workflow.conditions.*.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "finalStep.workflow.conditions.*.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "finalStep.workflow.conditions.*.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
   "finalStep.workflow.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
   "finalStep.workflow.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
@@ -605,6 +626,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "finalStep.workflow.finalStep.harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "finalStep.workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "finalStep.workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "finalStep.workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -612,6 +634,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
   "finalStep.workflow.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
   "finalStep.workflow.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "finalStep.workflow.maxSteps": "Maximum number of entries in the run steps array. A whole-value {{name}} placeholder is coerced and validated at run start.",
   "finalStep.workflow.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
   "finalStep.workflow.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
   "finalStep.workflow.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
@@ -658,6 +681,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "finalStep.workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "finalStep.workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "finalStep.workflow.steps[].harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "finalStep.workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "finalStep.workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "finalStep.workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -666,7 +690,9 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "finalStep.workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "finalStep.workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "finalStep.workflow.worktree": "No worktree: the workflow runs directly in the ordinary workspace checkout, sharing it with your own edits.",
+  "finalStep.workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
+  "finalStep.workflow.workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
+  "finalStep.workflow.worktree": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies.",
   "finalStep.workflow.worktree.base": "Optional Git ref resolved to a commit when the worktree is created.",
   "finalStep.workflow.worktree.branch": "Local Git branch name for the named worktree.",
   "finalStep.workflow.worktree.directory": "Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.",
@@ -674,6 +700,13 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.worktree.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
   "finalStep.workflow.worktree.mode": "Always `managed`: a fresh worktree and branch for each run.",
   "finalStep.workflow.worktree.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
+  "finalStep.workflow.worktreePresets": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
+  "finalStep.workflow.worktreePresets.*": "Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.",
+  "finalStep.workflow.worktreePresets.*.base": "Optional Git ref resolved to a commit when the worktree is created.",
+  "finalStep.workflow.worktreePresets.*.keep": "Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored.",
+  "finalStep.workflow.worktreePresets.*.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
+  "finalStep.workflow.worktreePresets.*.mode": "Always `managed`: a fresh worktree and branch for each run.",
+  "finalStep.workflow.worktreePresets.*.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
   "general": "General format, template, and behavior settings.",
   "general.autoLoadRecentSession": "When a window opens, reopen the workflow the dashboard was last showing, or the most recently modified workflow if there is none or its run no longer exists. When off, every new window starts on a new workflow, and a hosted browser without a workflow in its URL shows the same workflow as the VS Code panel. Reloading the dashboard later in the same session always keeps its current workflow.",
   "general.defaultFormat": "Default file format for new workflows.",
@@ -1151,10 +1184,12 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "steps[].parallel[].toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "steps[].parallel[].type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "steps[].parallel[].workflow": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.",
+  "steps[].parallel[].workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
   "steps[].parallel[].workflow._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
   "steps[].parallel[].workflow._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
   "steps[].parallel[].workflow._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].parallel[].workflow._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "steps[].parallel[].workflow._runtime.childWorkflowKey": "Lineage key of the child run.",
   "steps[].parallel[].workflow._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
   "steps[].parallel[].workflow._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
   "steps[].parallel[].workflow._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
@@ -1221,6 +1256,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
   "steps[].parallel[].workflow._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow._runtime.priorContext[]": "1-based prompt number",
+  "steps[].parallel[].workflow._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
   "steps[].parallel[].workflow._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow._runtime.retryCount": "Number of retry attempts for this prompt",
   "steps[].parallel[].workflow._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
@@ -1243,6 +1279,24 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].parallel[].workflow.color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
   "steps[].parallel[].workflow.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].parallel[].workflow.conditions": "Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `\"$BUG_FILE\"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.",
+  "steps[].parallel[].workflow.conditions.*": "Author-defined condition preset available to MCP steps.",
+  "steps[].parallel[].workflow.conditions.*.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].parallel[].workflow.conditions.*.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "steps[].parallel[].workflow.conditions.*.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].parallel[].workflow.conditions.*.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].parallel[].workflow.conditions.*.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].parallel[].workflow.conditions.*.onFail": "Action when the condition fails. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "steps[].parallel[].workflow.conditions.*.onPass": "Action when the condition passes. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "steps[].parallel[].workflow.conditions.*.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].parallel[].workflow.conditions.*.params": "Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.",
+  "steps[].parallel[].workflow.conditions.*.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "steps[].parallel[].workflow.conditions.*.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "steps[].parallel[].workflow.conditions.*.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "steps[].parallel[].workflow.conditions.*.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "steps[].parallel[].workflow.conditions.*.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "steps[].parallel[].workflow.conditions.*.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].parallel[].workflow.conditions.*.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
   "steps[].parallel[].workflow.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
   "steps[].parallel[].workflow.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
@@ -1268,6 +1322,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].parallel[].workflow.finalStep.harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].parallel[].workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "steps[].parallel[].workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "steps[].parallel[].workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -1275,6 +1330,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
   "steps[].parallel[].workflow.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
   "steps[].parallel[].workflow.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].parallel[].workflow.maxSteps": "Maximum number of entries in the run steps array. A whole-value {{name}} placeholder is coerced and validated at run start.",
   "steps[].parallel[].workflow.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
   "steps[].parallel[].workflow.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
   "steps[].parallel[].workflow.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
@@ -1321,6 +1377,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].parallel[].workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].parallel[].workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].parallel[].workflow.steps[].harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].parallel[].workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].parallel[].workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "steps[].parallel[].workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -1329,7 +1386,9 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "steps[].parallel[].workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "steps[].parallel[].workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "steps[].parallel[].workflow.worktree": "No worktree: the workflow runs directly in the ordinary workspace checkout, sharing it with your own edits.",
+  "steps[].parallel[].workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
+  "steps[].parallel[].workflow.workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
+  "steps[].parallel[].workflow.worktree": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies.",
   "steps[].parallel[].workflow.worktree.base": "Optional Git ref resolved to a commit when the worktree is created.",
   "steps[].parallel[].workflow.worktree.branch": "Local Git branch name for the named worktree.",
   "steps[].parallel[].workflow.worktree.directory": "Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.",
@@ -1337,6 +1396,13 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.worktree.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
   "steps[].parallel[].workflow.worktree.mode": "Always `managed`: a fresh worktree and branch for each run.",
   "steps[].parallel[].workflow.worktree.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
+  "steps[].parallel[].workflow.worktreePresets": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
+  "steps[].parallel[].workflow.worktreePresets.*": "Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.",
+  "steps[].parallel[].workflow.worktreePresets.*.base": "Optional Git ref resolved to a commit when the worktree is created.",
+  "steps[].parallel[].workflow.worktreePresets.*.keep": "Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored.",
+  "steps[].parallel[].workflow.worktreePresets.*.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
+  "steps[].parallel[].workflow.worktreePresets.*.mode": "Always `managed`: a fresh worktree and branch for each run.",
+  "steps[].parallel[].workflow.worktreePresets.*.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
   "steps[].preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
   "steps[].preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
@@ -1374,10 +1440,12 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "steps[].toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "steps[].type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "steps[].workflow": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.",
+  "steps[].workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
   "steps[].workflow._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
   "steps[].workflow._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
   "steps[].workflow._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].workflow._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "steps[].workflow._runtime.childWorkflowKey": "Lineage key of the child run.",
   "steps[].workflow._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
   "steps[].workflow._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
   "steps[].workflow._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
@@ -1444,6 +1512,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
   "steps[].workflow._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow._runtime.priorContext[]": "1-based prompt number",
+  "steps[].workflow._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
   "steps[].workflow._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow._runtime.retryCount": "Number of retry attempts for this prompt",
   "steps[].workflow._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
@@ -1466,6 +1535,24 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].workflow.color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
   "steps[].workflow.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].workflow.conditions": "Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `\"$BUG_FILE\"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.",
+  "steps[].workflow.conditions.*": "Author-defined condition preset available to MCP steps.",
+  "steps[].workflow.conditions.*.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].workflow.conditions.*.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "steps[].workflow.conditions.*.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].workflow.conditions.*.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].workflow.conditions.*.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].workflow.conditions.*.onFail": "Action when the condition fails. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "steps[].workflow.conditions.*.onPass": "Action when the condition passes. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "steps[].workflow.conditions.*.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].workflow.conditions.*.params": "Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.",
+  "steps[].workflow.conditions.*.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "steps[].workflow.conditions.*.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "steps[].workflow.conditions.*.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "steps[].workflow.conditions.*.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "steps[].workflow.conditions.*.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "steps[].workflow.conditions.*.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].workflow.conditions.*.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
   "steps[].workflow.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
   "steps[].workflow.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
@@ -1491,6 +1578,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].workflow.finalStep.harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "steps[].workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "steps[].workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -1498,6 +1586,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
   "steps[].workflow.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
   "steps[].workflow.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "steps[].workflow.maxSteps": "Maximum number of entries in the run steps array. A whole-value {{name}} placeholder is coerced and validated at run start.",
   "steps[].workflow.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
   "steps[].workflow.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
   "steps[].workflow.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
@@ -1544,6 +1633,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "steps[].workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "steps[].workflow.steps[].harness": "A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.",
   "steps[].workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "steps[].workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "steps[].workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -1552,7 +1642,9 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "steps[].workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "steps[].workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "steps[].workflow.worktree": "No worktree: the workflow runs directly in the ordinary workspace checkout, sharing it with your own edits.",
+  "steps[].workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
+  "steps[].workflow.workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
+  "steps[].workflow.worktree": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies.",
   "steps[].workflow.worktree.base": "Optional Git ref resolved to a commit when the worktree is created.",
   "steps[].workflow.worktree.branch": "Local Git branch name for the named worktree.",
   "steps[].workflow.worktree.directory": "Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.",
@@ -1560,6 +1652,13 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.worktree.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
   "steps[].workflow.worktree.mode": "Always `managed`: a fresh worktree and branch for each run.",
   "steps[].workflow.worktree.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
+  "steps[].workflow.worktreePresets": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
+  "steps[].workflow.worktreePresets.*": "Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.",
+  "steps[].workflow.worktreePresets.*.base": "Optional Git ref resolved to a commit when the worktree is created.",
+  "steps[].workflow.worktreePresets.*.keep": "Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored.",
+  "steps[].workflow.worktreePresets.*.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
+  "steps[].workflow.worktreePresets.*.mode": "Always `managed`: a fresh worktree and branch for each run.",
+  "steps[].workflow.worktreePresets.*.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
   "storage": "User-only storage location configuration.",
   "storage.runHistoryLocation": "Store run history under the user state home or beside the workspace. Recently deleted runs, observed usage, and the history search index move with it. User scope only. Takes effect after a window reload, and existing history is not moved: the other location appears as a separate history, and switching back restores it. With `workspace`, each run's live definition sits where any agent with write access to the workspace can edit it, including a pending step's scripts and permissions. ctrlyoke keeps a record of every definition it writes under the user state home: a running workflow ignores a change made outside ctrlyoke, and a run with one cannot run or be edited until you accept or restore it. Choose `workspace` only for agents and repositories you trust.",
   "storage.trashRetentionDays": "Days a deleted run or workflow stays in Recently deleted before it is permanently removed. Every history delete, including Clear all history, moves runs to Recently deleted, where they can be restored until then.",
@@ -1625,10 +1724,12 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "usageTracking.providerRefreshEnabled": "Allow provider quota refreshes from configured collectors. Requires `usageTracking.enabled`.",
   "usageTracking.warningPercentUsed": "Quota usage percentage at which ctrlyoke starts warning that a provider limit is close.",
   "vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
-  "workflow": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.",
+  "workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
   "workflow._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
   "workflow._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
   "workflow._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "workflow._runtime.childWorkflowKey": "Lineage key of the child run.",
   "workflow._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
   "workflow._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
   "workflow._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
@@ -1695,6 +1796,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
   "workflow._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow._runtime.priorContext[]": "1-based prompt number",
+  "workflow._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
   "workflow._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow._runtime.retryCount": "Number of retry attempts for this prompt",
   "workflow._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
@@ -1717,6 +1819,24 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "workflow.color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
   "workflow.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.conditions": "Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `\"$BUG_FILE\"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.",
+  "workflow.conditions.*": "Author-defined condition preset available to MCP steps.",
+  "workflow.conditions.*.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.conditions.*.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.conditions.*.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.conditions.*.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.conditions.*.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.conditions.*.onFail": "Action when the condition fails. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "workflow.conditions.*.onPass": "Action when the condition passes. Valid actions depend on whether the preset is used as an end condition or pre-condition.",
+  "workflow.conditions.*.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.conditions.*.params": "Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.",
+  "workflow.conditions.*.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.conditions.*.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.conditions.*.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.conditions.*.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.conditions.*.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.conditions.*.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.conditions.*.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow.enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
   "workflow.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
   "workflow.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
@@ -1742,6 +1862,188 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block.",
+  "workflow.finalStep._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.finalStep._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
+  "workflow.finalStep._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "workflow.finalStep._runtime.childWorkflowKey": "Lineage key of the child run.",
+  "workflow.finalStep._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
+  "workflow.finalStep._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
+  "workflow.finalStep._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
+  "workflow.finalStep._runtime.elapsed": "Completed prompt duration in seconds",
+  "workflow.finalStep._runtime.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
+  "workflow.finalStep._runtime.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep._runtime.endCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.endCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.endCondition.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.endCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.finalStep._runtime.endCondition.onFail": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.endCondition.onPass": "What to do when the end condition passes. 'continue': advance to the next step (default). 'retry': re-run the step's prompt while the condition keeps passing, up to maxRetries; exhausting the retries advances to the next step. A failure during the loop is handled by onFail. 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.endCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.endCondition.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.finalStep._runtime.endCondition.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.finalStep._runtime.endCondition.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.finalStep._runtime.endCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.finalStep._runtime.endCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.finalStep._runtime.endCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.endCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.errorBehavior": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt → workflow → the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
+  "workflow.finalStep._runtime.errorBehavior.maxRetries": "Maximum retry attempts when onError is retry or retryPhase. When omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.errorBehavior.onError": "What to do when a step phase cannot run or otherwise encounters an internal error. 'stopWorkflow': fail the step and stop the workflow (default). 'retry': re-run the whole step from its pre-condition, starting a fresh harness session; a harness error while sending an end-condition retry prompt also restarts the whole step. 'retryPhase': re-run only the phase that errored — an errored end-condition re-runs just its script against the existing response without another AI call, and a failed prompt is re-sent in a fresh harness session without re-running the pre-condition; if an end-condition retry prompt send fails, that retry prompt is resent in the existing session when available, otherwise a fresh session. For pre-conditions and script steps, retryPhase behaves like retry. 'continue': proceed as if the phase had not errored and record a warning. Each phase keeps its own retry count. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.failureKind": "Structured classification of the last failure for this step.",
+  "workflow.finalStep._runtime.failureMessage": "Human-readable message describing the last harness/session failure.",
+  "workflow.finalStep._runtime.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
+  "workflow.finalStep._runtime.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
+  "workflow.finalStep._runtime.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
+  "workflow.finalStep._runtime.hooks[].env": "Each hook receives only its own env values, merged over the harness environment when it runs. These values are not added to the harness process environment, but are written to a per-step temp file readable by the local user, so they are not hidden from a model with shell access. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep._runtime.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
+  "workflow.finalStep._runtime.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
+  "workflow.finalStep._runtime.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
+  "workflow.finalStep._runtime.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
+  "workflow.finalStep._runtime.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
+  "workflow.finalStep._runtime.mcpServers[].autoApprove": "Tools to auto-approve from this MCP server: true = all tools, string[] = tool names. For Copilot CLI, server IDs must not match built-in permission kinds or contain whitespace, parentheses, or commas, and tool names must not contain parentheses or commas.",
+  "workflow.finalStep._runtime.mcpServers[].command": "Command to run the MCP server process (stdio servers, e.g. \"npx\" or \"node\")",
+  "workflow.finalStep._runtime.mcpServers[].deniedTools": "Tool names from this server to deny at execution time. Use bare tool names without the mcp__<serverid>__ prefix (e.g. [\"append_step\"]). Translated to mcp__<id>__<tool> deny patterns and merged into the harness permission args. Supported on harnesses that accept tool deny patterns.",
+  "workflow.finalStep._runtime.mcpServers[].description": "Human-readable description shown in MCP Manager. ctrlyoke-only metadata — deliberately omitted by every harness export path so it never leaks an unrecognized key into an external tool's native config file.",
+  "workflow.finalStep._runtime.mcpServers[].env": "Environment variables for the server process (stdio servers only)",
+  "workflow.finalStep._runtime.mcpServers[].headers": "HTTP headers to send with every request (remote servers only, e.g. { \"Authorization\": \"Bearer token\" }). Secret references are allowed as ${secret:NAME} values.",
+  "workflow.finalStep._runtime.mcpServers[].id": "Unique server identifier",
+  "workflow.finalStep._runtime.mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
+  "workflow.finalStep._runtime.mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
+  "workflow.finalStep._runtime.model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "workflow.finalStep._runtime.preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
+  "workflow.finalStep._runtime.preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep._runtime.preCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.preCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.preCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.finalStep._runtime.preCondition.onFail": "What to do when the pre-condition check fails. 'continue': run the prompt anyway (pre-condition is advisory). 'skipPrompt': skip this prompt and advance the queue (default). 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.preCondition.onPass": "What to do when the pre-condition check passes (script exits 0 / returns matches). 'continue': run the prompt (default). 'skipPrompt': skip this prompt and advance the queue. 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.preCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.preCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.finalStep._runtime.preCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.finalStep._runtime.preCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.preCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.priorContext": "Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.priorContext.previous": "How many of the most recent earlier outputs to include",
+  "workflow.finalStep._runtime.priorContext.run": "Which run of the workflow to import: its number, or its run reference. Omit it to use the workflow's latest completed run, which moves on as new runs complete. A run named here cannot be deleted while a workflow references it. A string placeholder resolves at dispatch and must become an integer or stable run reference.",
+  "workflow.finalStep._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
+  "workflow.finalStep._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.priorContext[]": "1-based prompt number",
+  "workflow.finalStep._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
+  "workflow.finalStep._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep._runtime.retryCount": "Number of retry attempts for this prompt",
+  "workflow.finalStep._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
+  "workflow.finalStep._runtime.sandbox": "Terminal-command containment, separate from tool approval. `true` turns the harness's sandbox on: terminal commands may write only what `sandboxMode` allows. `false` (the shipped `defaults.sandbox`) turns the harness's sandbox off, overriding a sandbox you enabled in the harness's own settings: Codex gets `-s danger-full-access`, Claude Code `sandbox.enabled: false`, Copilot CLI `--no-sandbox` and Qwen Code `--sandbox=false` with `QWEN_SANDBOX=false`; Antigravity CLI and OpenCode have nothing to turn off. An organization or managed policy that forces a sandbox still wins. `null` (None) passes no sandbox flags, so the harness's own settings apply; with `toolPermissions` mode `none` it hands both axes to the harness. When absent, inherits the workflow, then `defaults.sandbox`. Network access, harness file tools and MCP servers follow each harness's own sandbox policy. Only Codex CLI and Claude Code support `true`: on Copilot CLI, Antigravity CLI, Qwen Code and OpenCode a `true` written in the workflow or step fails the step at launch, while one inherited from `defaults.sandbox` is skipped with a warning and the harness's own settings apply. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.finalStep._runtime.sandboxMode": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.finalStep._runtime.secrets": "Secret environment-variable names granted to this prompt or workflow. Prompt-level secrets replace workflow-level secrets (no merging). Use null to explicitly disable an inherited grant array; inline !NAME references in prompt text remain authoritative grants. Not substituted: Secret grant approval is keyed to authored grant names.",
+  "workflow.finalStep._runtime.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep._runtime.startedAt": "Timestamp when the executor claimed this step for dispatch",
+  "workflow.finalStep._runtime.stepId": "Stable internal identity for this queue step within its run",
+  "workflow.finalStep._runtime.terminalFailure": "Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure.",
+  "workflow.finalStep._runtime.terminalStatus": "Terminal state of this prompt. Absent or 'completed' means successful completion. 'noTurnStarted' means the harness handled submitted input without beginning an AI turn. Used to restore the correct visual status after a working file reload.",
+  "workflow.finalStep._runtime.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.finalStep._runtime.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
+  "workflow.finalStep._runtime.toolPermissions.deniedTools": "Tool patterns to deny (takes precedence over allow list). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search, subagent, or list/search denials. Codex enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches, passed as that server's `disabled_tools`; it does NOT ENFORCE shell or other tool patterns.",
+  "workflow.finalStep._runtime.toolPermissions.headlessApprovalTimeoutSec": "Maximum time in seconds to wait for a dashboard response to a headless approval request. Qwen Code may impose a lower limit on older versions.",
+  "workflow.finalStep._runtime.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
+  "workflow.finalStep._runtime.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.finalStep.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
+  "workflow.finalStep.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.finalStep.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
+  "workflow.finalStep.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
+  "workflow.finalStep.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep.endCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.endCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.endCondition.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.endCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.finalStep.endCondition.onFail": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.endCondition.onPass": "What to do when the end condition passes. 'continue': advance to the next step (default). 'retry': re-run the step's prompt while the condition keeps passing, up to maxRetries; exhausting the retries advances to the next step. A failure during the loop is handled by onFail. 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.endCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.endCondition.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.finalStep.endCondition.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.finalStep.endCondition.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.finalStep.endCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.finalStep.endCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.finalStep.endCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.endCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep.errorBehavior": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt → workflow → the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
+  "workflow.finalStep.errorBehavior.maxRetries": "Maximum retry attempts when onError is retry or retryPhase. When omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.errorBehavior.onError": "What to do when a step phase cannot run or otherwise encounters an internal error. 'stopWorkflow': fail the step and stop the workflow (default). 'retry': re-run the whole step from its pre-condition, starting a fresh harness session; a harness error while sending an end-condition retry prompt also restarts the whole step. 'retryPhase': re-run only the phase that errored — an errored end-condition re-runs just its script against the existing response without another AI call, and a failed prompt is re-sent in a fresh harness session without re-running the pre-condition; if an end-condition retry prompt send fails, that retry prompt is resent in the existing session when available, otherwise a fresh session. For pre-conditions and script steps, retryPhase behaves like retry. 'continue': proceed as if the phase had not errored and record a warning. Each phase keeps its own retry count. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
+  "workflow.finalStep.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
+  "workflow.finalStep.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
+  "workflow.finalStep.hooks[].env": "Each hook receives only its own env values, merged over the harness environment when it runs. These values are not added to the harness process environment, but are written to a per-step temp file readable by the local user, so they are not hidden from a model with shell access. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
+  "workflow.finalStep.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
+  "workflow.finalStep.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
+  "workflow.finalStep.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
+  "workflow.finalStep.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
+  "workflow.finalStep.mcpServers[].autoApprove": "Tools to auto-approve from this MCP server: true = all tools, string[] = tool names. For Copilot CLI, server IDs must not match built-in permission kinds or contain whitespace, parentheses, or commas, and tool names must not contain parentheses or commas.",
+  "workflow.finalStep.mcpServers[].command": "Command to run the MCP server process (stdio servers, e.g. \"npx\" or \"node\")",
+  "workflow.finalStep.mcpServers[].deniedTools": "Tool names from this server to deny at execution time. Use bare tool names without the mcp__<serverid>__ prefix (e.g. [\"append_step\"]). Translated to mcp__<id>__<tool> deny patterns and merged into the harness permission args. Supported on harnesses that accept tool deny patterns.",
+  "workflow.finalStep.mcpServers[].description": "Human-readable description shown in MCP Manager. ctrlyoke-only metadata — deliberately omitted by every harness export path so it never leaks an unrecognized key into an external tool's native config file.",
+  "workflow.finalStep.mcpServers[].env": "Environment variables for the server process (stdio servers only)",
+  "workflow.finalStep.mcpServers[].headers": "HTTP headers to send with every request (remote servers only, e.g. { \"Authorization\": \"Bearer token\" }). Secret references are allowed as ${secret:NAME} values.",
+  "workflow.finalStep.mcpServers[].id": "Unique server identifier",
+  "workflow.finalStep.mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
+  "workflow.finalStep.mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
+  "workflow.finalStep.model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "workflow.finalStep.name": "Optional human-readable display label shown in the ctrlyoke dashboard. If omitted, the dashboard shows a preview of the step's prompt or script text. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.onFail": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.onPass": "What to do when the script passes (exit 0 / returns matches). 'continue': advance the queue (default). 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
+  "workflow.finalStep.preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.finalStep.preCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.preCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.preCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.finalStep.preCondition.onFail": "What to do when the pre-condition check fails. 'continue': run the prompt anyway (pre-condition is advisory). 'skipPrompt': skip this prompt and advance the queue (default). 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.preCondition.onPass": "What to do when the pre-condition check passes (script exits 0 / returns matches). 'continue': run the prompt (default). 'skipPrompt': skip this prompt and advance the queue. 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.preCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.preCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.finalStep.preCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.finalStep.preCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.preCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.priorContext": "Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.priorContext.previous": "How many of the most recent earlier outputs to include",
+  "workflow.finalStep.priorContext.run": "Which run of the workflow to import: its number, or its run reference. Omit it to use the workflow's latest completed run, which moves on as new runs complete. A run named here cannot be deleted while a workflow references it. A string placeholder resolves at dispatch and must become an integer or stable run reference.",
+  "workflow.finalStep.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
+  "workflow.finalStep.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.priorContext[]": "1-based prompt number",
+  "workflow.finalStep.prompt": "The prompt text to send to the AI. Can be either: (1) Final-form prompt text with context references expanded inline before sending — use @path/to/file or @path/to/dir/ for files/directories, and #selection:path:line-line or #sym.<kind>:path:symbol:line-line for file excerpts and symbols. ctrlyoke inserts the kinded #sym.<kind>: form; hand-authored #sym:path:symbol:line-line remains valid and generic. OR (2) A file path to a .prompt.md, .md, or .txt file containing the prompt. File paths are resolved relative to the prompt file's directory, then workspace root, then .ctrlyoke directory. Absolute paths are also supported.",
+  "workflow.finalStep.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.finalStep.sandbox": "Terminal-command containment, separate from tool approval. `true` turns the harness's sandbox on: terminal commands may write only what `sandboxMode` allows. `false` (the shipped `defaults.sandbox`) turns the harness's sandbox off, overriding a sandbox you enabled in the harness's own settings: Codex gets `-s danger-full-access`, Claude Code `sandbox.enabled: false`, Copilot CLI `--no-sandbox` and Qwen Code `--sandbox=false` with `QWEN_SANDBOX=false`; Antigravity CLI and OpenCode have nothing to turn off. An organization or managed policy that forces a sandbox still wins. `null` (None) passes no sandbox flags, so the harness's own settings apply; with `toolPermissions` mode `none` it hands both axes to the harness. When absent, inherits the workflow, then `defaults.sandbox`. Network access, harness file tools and MCP servers follow each harness's own sandbox policy. Only Codex CLI and Claude Code support `true`: on Copilot CLI, Antigravity CLI, Qwen Code and OpenCode a `true` written in the workflow or step fails the step at launch, while one inherited from `defaults.sandbox` is skipped with a warning and the harness's own settings apply. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.finalStep.sandboxMode": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.finalStep.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.finalStep.secrets": "Secret environment-variable names granted to this prompt or workflow. Prompt-level secrets replace workflow-level secrets (no merging). Use null to explicitly disable an inherited grant array; inline !NAME references in prompt text remain authoritative grants. Not substituted: Secret grant approval is keyed to authored grant names.",
+  "workflow.finalStep.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.finalStep.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.finalStep.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.finalStep.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
+  "workflow.finalStep.toolPermissions.deniedTools": "Tool patterns to deny (takes precedence over allow list). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search, subagent, or list/search denials. Codex enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches, passed as that server's `disabled_tools`; it does NOT ENFORCE shell or other tool patterns.",
+  "workflow.finalStep.toolPermissions.headlessApprovalTimeoutSec": "Maximum time in seconds to wait for a dashboard response to a headless approval request. Qwen Code may impose a lower limit on older versions.",
+  "workflow.finalStep.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
+  "workflow.finalStep.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.finalStep.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.finalStep.workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
   "workflow.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
   "workflow.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
   "workflow.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
@@ -1749,6 +2051,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
   "workflow.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
   "workflow.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.maxSteps": "Maximum number of entries in the run steps array. A whole-value {{name}} placeholder is coerced and validated at run start.",
   "workflow.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
   "workflow.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
   "workflow.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
@@ -1762,7 +2065,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
   "workflow.mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
   "workflow.model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
-  "workflow.name": "Optional human-readable display label shown in the ctrlyoke dashboard. If omitted, the dashboard shows a preview of the step's prompt or script text. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.name": "Optional workflow display name shown in the dashboard heading, recent workflows and history. If omitted, the file name without its extension is used. Renaming the workflow in the dashboard does not edit this file; the next Save writes the current name back here. In a single-step file (a root `prompt` or `script`), `name` labels that step instead. Not substituted: This structural field or identity value stays as authored.",
   "workflow.onFail": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow.onPass": "What to do when the script passes (exit 0 / returns matches). 'continue': advance the queue (default). 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
@@ -1795,6 +2098,373 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "workflow.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "workflow.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group.",
+  "workflow.steps[]": "Shared execution configuration properties used across workflow-level defaults, prompt-level overrides, and runtime metadata",
+  "workflow.steps[]._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[]._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
+  "workflow.steps[]._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "workflow.steps[]._runtime.childWorkflowKey": "Lineage key of the child run.",
+  "workflow.steps[]._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
+  "workflow.steps[]._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
+  "workflow.steps[]._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
+  "workflow.steps[]._runtime.elapsed": "Completed prompt duration in seconds",
+  "workflow.steps[]._runtime.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
+  "workflow.steps[]._runtime.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[]._runtime.endCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.endCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.endCondition.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.endCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[]._runtime.endCondition.onFail": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.endCondition.onPass": "What to do when the end condition passes. 'continue': advance to the next step (default). 'retry': re-run the step's prompt while the condition keeps passing, up to maxRetries; exhausting the retries advances to the next step. A failure during the loop is handled by onFail. 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.endCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.endCondition.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.steps[]._runtime.endCondition.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.steps[]._runtime.endCondition.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.steps[]._runtime.endCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[]._runtime.endCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[]._runtime.endCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.endCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.errorBehavior": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt → workflow → the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
+  "workflow.steps[]._runtime.errorBehavior.maxRetries": "Maximum retry attempts when onError is retry or retryPhase. When omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.errorBehavior.onError": "What to do when a step phase cannot run or otherwise encounters an internal error. 'stopWorkflow': fail the step and stop the workflow (default). 'retry': re-run the whole step from its pre-condition, starting a fresh harness session; a harness error while sending an end-condition retry prompt also restarts the whole step. 'retryPhase': re-run only the phase that errored — an errored end-condition re-runs just its script against the existing response without another AI call, and a failed prompt is re-sent in a fresh harness session without re-running the pre-condition; if an end-condition retry prompt send fails, that retry prompt is resent in the existing session when available, otherwise a fresh session. For pre-conditions and script steps, retryPhase behaves like retry. 'continue': proceed as if the phase had not errored and record a warning. Each phase keeps its own retry count. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.failureKind": "Structured classification of the last failure for this step.",
+  "workflow.steps[]._runtime.failureMessage": "Human-readable message describing the last harness/session failure.",
+  "workflow.steps[]._runtime.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
+  "workflow.steps[]._runtime.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
+  "workflow.steps[]._runtime.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
+  "workflow.steps[]._runtime.hooks[].env": "Each hook receives only its own env values, merged over the harness environment when it runs. These values are not added to the harness process environment, but are written to a per-step temp file readable by the local user, so they are not hidden from a model with shell access. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[]._runtime.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
+  "workflow.steps[]._runtime.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
+  "workflow.steps[]._runtime.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
+  "workflow.steps[]._runtime.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
+  "workflow.steps[]._runtime.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
+  "workflow.steps[]._runtime.mcpServers[].autoApprove": "Tools to auto-approve from this MCP server: true = all tools, string[] = tool names. For Copilot CLI, server IDs must not match built-in permission kinds or contain whitespace, parentheses, or commas, and tool names must not contain parentheses or commas.",
+  "workflow.steps[]._runtime.mcpServers[].command": "Command to run the MCP server process (stdio servers, e.g. \"npx\" or \"node\")",
+  "workflow.steps[]._runtime.mcpServers[].deniedTools": "Tool names from this server to deny at execution time. Use bare tool names without the mcp__<serverid>__ prefix (e.g. [\"append_step\"]). Translated to mcp__<id>__<tool> deny patterns and merged into the harness permission args. Supported on harnesses that accept tool deny patterns.",
+  "workflow.steps[]._runtime.mcpServers[].description": "Human-readable description shown in MCP Manager. ctrlyoke-only metadata — deliberately omitted by every harness export path so it never leaks an unrecognized key into an external tool's native config file.",
+  "workflow.steps[]._runtime.mcpServers[].env": "Environment variables for the server process (stdio servers only)",
+  "workflow.steps[]._runtime.mcpServers[].headers": "HTTP headers to send with every request (remote servers only, e.g. { \"Authorization\": \"Bearer token\" }). Secret references are allowed as ${secret:NAME} values.",
+  "workflow.steps[]._runtime.mcpServers[].id": "Unique server identifier",
+  "workflow.steps[]._runtime.mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
+  "workflow.steps[]._runtime.mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
+  "workflow.steps[]._runtime.model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "workflow.steps[]._runtime.preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
+  "workflow.steps[]._runtime.preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[]._runtime.preCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.preCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.preCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[]._runtime.preCondition.onFail": "What to do when the pre-condition check fails. 'continue': run the prompt anyway (pre-condition is advisory). 'skipPrompt': skip this prompt and advance the queue (default). 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.preCondition.onPass": "What to do when the pre-condition check passes (script exits 0 / returns matches). 'continue': run the prompt (default). 'skipPrompt': skip this prompt and advance the queue. 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.preCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.preCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[]._runtime.preCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[]._runtime.preCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.preCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.priorContext": "Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.priorContext.previous": "How many of the most recent earlier outputs to include",
+  "workflow.steps[]._runtime.priorContext.run": "Which run of the workflow to import: its number, or its run reference. Omit it to use the workflow's latest completed run, which moves on as new runs complete. A run named here cannot be deleted while a workflow references it. A string placeholder resolves at dispatch and must become an integer or stable run reference.",
+  "workflow.steps[]._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
+  "workflow.steps[]._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.priorContext[]": "1-based prompt number",
+  "workflow.steps[]._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
+  "workflow.steps[]._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[]._runtime.retryCount": "Number of retry attempts for this prompt",
+  "workflow.steps[]._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
+  "workflow.steps[]._runtime.sandbox": "Terminal-command containment, separate from tool approval. `true` turns the harness's sandbox on: terminal commands may write only what `sandboxMode` allows. `false` (the shipped `defaults.sandbox`) turns the harness's sandbox off, overriding a sandbox you enabled in the harness's own settings: Codex gets `-s danger-full-access`, Claude Code `sandbox.enabled: false`, Copilot CLI `--no-sandbox` and Qwen Code `--sandbox=false` with `QWEN_SANDBOX=false`; Antigravity CLI and OpenCode have nothing to turn off. An organization or managed policy that forces a sandbox still wins. `null` (None) passes no sandbox flags, so the harness's own settings apply; with `toolPermissions` mode `none` it hands both axes to the harness. When absent, inherits the workflow, then `defaults.sandbox`. Network access, harness file tools and MCP servers follow each harness's own sandbox policy. Only Codex CLI and Claude Code support `true`: on Copilot CLI, Antigravity CLI, Qwen Code and OpenCode a `true` written in the workflow or step fails the step at launch, while one inherited from `defaults.sandbox` is skipped with a warning and the harness's own settings apply. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[]._runtime.sandboxMode": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[]._runtime.secrets": "Secret environment-variable names granted to this prompt or workflow. Prompt-level secrets replace workflow-level secrets (no merging). Use null to explicitly disable an inherited grant array; inline !NAME references in prompt text remain authoritative grants. Not substituted: Secret grant approval is keyed to authored grant names.",
+  "workflow.steps[]._runtime.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[]._runtime.startedAt": "Timestamp when the executor claimed this step for dispatch",
+  "workflow.steps[]._runtime.stepId": "Stable internal identity for this queue step within its run",
+  "workflow.steps[]._runtime.terminalFailure": "Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure.",
+  "workflow.steps[]._runtime.terminalStatus": "Terminal state of this prompt. Absent or 'completed' means successful completion. 'noTurnStarted' means the harness handled submitted input without beginning an AI turn. Used to restore the correct visual status after a working file reload.",
+  "workflow.steps[]._runtime.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[]._runtime.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
+  "workflow.steps[]._runtime.toolPermissions.deniedTools": "Tool patterns to deny (takes precedence over allow list). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search, subagent, or list/search denials. Codex enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches, passed as that server's `disabled_tools`; it does NOT ENFORCE shell or other tool patterns.",
+  "workflow.steps[]._runtime.toolPermissions.headlessApprovalTimeoutSec": "Maximum time in seconds to wait for a dashboard response to a headless approval request. Qwen Code may impose a lower limit on older versions.",
+  "workflow.steps[]._runtime.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
+  "workflow.steps[]._runtime.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
+  "workflow.steps[].agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
+  "workflow.steps[].endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
+  "workflow.steps[].endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].endCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].endCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].endCondition.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].endCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[].endCondition.onFail": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].endCondition.onPass": "What to do when the end condition passes. 'continue': advance to the next step (default). 'retry': re-run the step's prompt while the condition keeps passing, up to maxRetries; exhausting the retries advances to the next step. A failure during the loop is handled by onFail. 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].endCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].endCondition.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.steps[].endCondition.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.steps[].endCondition.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.steps[].endCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].endCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].endCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].endCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].errorBehavior": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt → workflow → the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
+  "workflow.steps[].errorBehavior.maxRetries": "Maximum retry attempts when onError is retry or retryPhase. When omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].errorBehavior.onError": "What to do when a step phase cannot run or otherwise encounters an internal error. 'stopWorkflow': fail the step and stop the workflow (default). 'retry': re-run the whole step from its pre-condition, starting a fresh harness session; a harness error while sending an end-condition retry prompt also restarts the whole step. 'retryPhase': re-run only the phase that errored — an errored end-condition re-runs just its script against the existing response without another AI call, and a failed prompt is re-sent in a fresh harness session without re-running the pre-condition; if an end-condition retry prompt send fails, that retry prompt is resent in the existing session when available, otherwise a fresh session. For pre-conditions and script steps, retryPhase behaves like retry. 'continue': proceed as if the phase had not errored and record a warning. Each phase keeps its own retry count. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].failFast": "Stop the remaining members as soon as one member fails. Default: true. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
+  "workflow.steps[].hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
+  "workflow.steps[].hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
+  "workflow.steps[].hooks[].env": "Each hook receives only its own env values, merged over the harness environment when it runs. These values are not added to the harness process environment, but are written to a per-step temp file readable by the local user, so they are not hidden from a model with shell access. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
+  "workflow.steps[].hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
+  "workflow.steps[].ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
+  "workflow.steps[].mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
+  "workflow.steps[].mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
+  "workflow.steps[].mcpServers[].autoApprove": "Tools to auto-approve from this MCP server: true = all tools, string[] = tool names. For Copilot CLI, server IDs must not match built-in permission kinds or contain whitespace, parentheses, or commas, and tool names must not contain parentheses or commas.",
+  "workflow.steps[].mcpServers[].command": "Command to run the MCP server process (stdio servers, e.g. \"npx\" or \"node\")",
+  "workflow.steps[].mcpServers[].deniedTools": "Tool names from this server to deny at execution time. Use bare tool names without the mcp__<serverid>__ prefix (e.g. [\"append_step\"]). Translated to mcp__<id>__<tool> deny patterns and merged into the harness permission args. Supported on harnesses that accept tool deny patterns.",
+  "workflow.steps[].mcpServers[].description": "Human-readable description shown in MCP Manager. ctrlyoke-only metadata — deliberately omitted by every harness export path so it never leaks an unrecognized key into an external tool's native config file.",
+  "workflow.steps[].mcpServers[].env": "Environment variables for the server process (stdio servers only)",
+  "workflow.steps[].mcpServers[].headers": "HTTP headers to send with every request (remote servers only, e.g. { \"Authorization\": \"Bearer token\" }). Secret references are allowed as ${secret:NAME} values.",
+  "workflow.steps[].mcpServers[].id": "Unique server identifier",
+  "workflow.steps[].mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
+  "workflow.steps[].mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
+  "workflow.steps[].model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "workflow.steps[].name": "Optional human-readable display label shown in the ctrlyoke dashboard. If omitted, the dashboard shows a preview of the step's prompt or script text. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].onFail": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].onPass": "What to do when the script passes (exit 0 / returns matches). 'continue': advance the queue (default). 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel": "The prompt, script or workflow steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].parallel[]": "Shared execution configuration properties used across workflow-level defaults, prompt-level overrides, and runtime metadata",
+  "workflow.steps[].parallel[]._runtime": "Per-prompt runtime execution metadata (optional, added automatically during execution). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].parallel[]._runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
+  "workflow.steps[].parallel[]._runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
+  "workflow.steps[].parallel[]._runtime.childWorkflowKey": "Lineage key of the child run.",
+  "workflow.steps[].parallel[]._runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
+  "workflow.steps[].parallel[]._runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
+  "workflow.steps[].parallel[]._runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",
+  "workflow.steps[].parallel[]._runtime.elapsed": "Completed prompt duration in seconds",
+  "workflow.steps[].parallel[]._runtime.endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
+  "workflow.steps[].parallel[]._runtime.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[]._runtime.endCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.endCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.endCondition.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.endCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[].parallel[]._runtime.endCondition.onFail": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.endCondition.onPass": "What to do when the end condition passes. 'continue': advance to the next step (default). 'retry': re-run the step's prompt while the condition keeps passing, up to maxRetries; exhausting the retries advances to the next step. A failure during the loop is handled by onFail. 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.endCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.endCondition.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.steps[].parallel[]._runtime.endCondition.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.steps[].parallel[]._runtime.endCondition.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.steps[].parallel[]._runtime.endCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].parallel[]._runtime.endCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].parallel[]._runtime.endCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.endCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.errorBehavior": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt → workflow → the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
+  "workflow.steps[].parallel[]._runtime.errorBehavior.maxRetries": "Maximum retry attempts when onError is retry or retryPhase. When omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.errorBehavior.onError": "What to do when a step phase cannot run or otherwise encounters an internal error. 'stopWorkflow': fail the step and stop the workflow (default). 'retry': re-run the whole step from its pre-condition, starting a fresh harness session; a harness error while sending an end-condition retry prompt also restarts the whole step. 'retryPhase': re-run only the phase that errored — an errored end-condition re-runs just its script against the existing response without another AI call, and a failed prompt is re-sent in a fresh harness session without re-running the pre-condition; if an end-condition retry prompt send fails, that retry prompt is resent in the existing session when available, otherwise a fresh session. For pre-conditions and script steps, retryPhase behaves like retry. 'continue': proceed as if the phase had not errored and record a warning. Each phase keeps its own retry count. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.failureKind": "Structured classification of the last failure for this step.",
+  "workflow.steps[].parallel[]._runtime.failureMessage": "Human-readable message describing the last harness/session failure.",
+  "workflow.steps[].parallel[]._runtime.harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
+  "workflow.steps[].parallel[]._runtime.hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
+  "workflow.steps[].parallel[]._runtime.hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
+  "workflow.steps[].parallel[]._runtime.hooks[].env": "Each hook receives only its own env values, merged over the harness environment when it runs. These values are not added to the harness process environment, but are written to a per-step temp file readable by the local user, so they are not hidden from a model with shell access. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[]._runtime.hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
+  "workflow.steps[].parallel[]._runtime.hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
+  "workflow.steps[].parallel[]._runtime.mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
+  "workflow.steps[].parallel[]._runtime.mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].autoApprove": "Tools to auto-approve from this MCP server: true = all tools, string[] = tool names. For Copilot CLI, server IDs must not match built-in permission kinds or contain whitespace, parentheses, or commas, and tool names must not contain parentheses or commas.",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].command": "Command to run the MCP server process (stdio servers, e.g. \"npx\" or \"node\")",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].deniedTools": "Tool names from this server to deny at execution time. Use bare tool names without the mcp__<serverid>__ prefix (e.g. [\"append_step\"]). Translated to mcp__<id>__<tool> deny patterns and merged into the harness permission args. Supported on harnesses that accept tool deny patterns.",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].description": "Human-readable description shown in MCP Manager. ctrlyoke-only metadata — deliberately omitted by every harness export path so it never leaks an unrecognized key into an external tool's native config file.",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].env": "Environment variables for the server process (stdio servers only)",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].headers": "HTTP headers to send with every request (remote servers only, e.g. { \"Authorization\": \"Bearer token\" }). Secret references are allowed as ${secret:NAME} values.",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].id": "Unique server identifier",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
+  "workflow.steps[].parallel[]._runtime.mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
+  "workflow.steps[].parallel[]._runtime.model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "workflow.steps[].parallel[]._runtime.preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
+  "workflow.steps[].parallel[]._runtime.preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[]._runtime.preCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.preCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.preCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[].parallel[]._runtime.preCondition.onFail": "What to do when the pre-condition check fails. 'continue': run the prompt anyway (pre-condition is advisory). 'skipPrompt': skip this prompt and advance the queue (default). 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.preCondition.onPass": "What to do when the pre-condition check passes (script exits 0 / returns matches). 'continue': run the prompt (default). 'skipPrompt': skip this prompt and advance the queue. 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.preCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.preCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].parallel[]._runtime.preCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].parallel[]._runtime.preCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.preCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.priorContext": "Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.priorContext.previous": "How many of the most recent earlier outputs to include",
+  "workflow.steps[].parallel[]._runtime.priorContext.run": "Which run of the workflow to import: its number, or its run reference. Omit it to use the workflow's latest completed run, which moves on as new runs complete. A run named here cannot be deleted while a workflow references it. A string placeholder resolves at dispatch and must become an integer or stable run reference.",
+  "workflow.steps[].parallel[]._runtime.priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
+  "workflow.steps[].parallel[]._runtime.priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.priorContext[]": "1-based prompt number",
+  "workflow.steps[].parallel[]._runtime.resolvedWorkflowPath": "Absolute path the workflow reference resolved to when the child launched.",
+  "workflow.steps[].parallel[]._runtime.resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[]._runtime.retryCount": "Number of retry attempts for this prompt",
+  "workflow.steps[].parallel[]._runtime.rewoundFailure": "Set when a failed step was rewound to pending, so its earlier history stays owned by this queue position.",
+  "workflow.steps[].parallel[]._runtime.sandbox": "Terminal-command containment, separate from tool approval. `true` turns the harness's sandbox on: terminal commands may write only what `sandboxMode` allows. `false` (the shipped `defaults.sandbox`) turns the harness's sandbox off, overriding a sandbox you enabled in the harness's own settings: Codex gets `-s danger-full-access`, Claude Code `sandbox.enabled: false`, Copilot CLI `--no-sandbox` and Qwen Code `--sandbox=false` with `QWEN_SANDBOX=false`; Antigravity CLI and OpenCode have nothing to turn off. An organization or managed policy that forces a sandbox still wins. `null` (None) passes no sandbox flags, so the harness's own settings apply; with `toolPermissions` mode `none` it hands both axes to the harness. When absent, inherits the workflow, then `defaults.sandbox`. Network access, harness file tools and MCP servers follow each harness's own sandbox policy. Only Codex CLI and Claude Code support `true`: on Copilot CLI, Antigravity CLI, Qwen Code and OpenCode a `true` written in the workflow or step fails the step at launch, while one inherited from `defaults.sandbox` is skipped with a warning and the harness's own settings apply. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].parallel[]._runtime.sandboxMode": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].parallel[]._runtime.secrets": "Secret environment-variable names granted to this prompt or workflow. Prompt-level secrets replace workflow-level secrets (no merging). Use null to explicitly disable an inherited grant array; inline !NAME references in prompt text remain authoritative grants. Not substituted: Secret grant approval is keyed to authored grant names.",
+  "workflow.steps[].parallel[]._runtime.sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[]._runtime.startedAt": "Timestamp when the executor claimed this step for dispatch",
+  "workflow.steps[].parallel[]._runtime.stepId": "Stable internal identity for this queue step within its run",
+  "workflow.steps[].parallel[]._runtime.terminalFailure": "Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure.",
+  "workflow.steps[].parallel[]._runtime.terminalStatus": "Terminal state of this prompt. Absent or 'completed' means successful completion. 'noTurnStarted' means the harness handled submitted input without beginning an AI turn. Used to restore the correct visual status after a working file reload.",
+  "workflow.steps[].parallel[]._runtime.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].parallel[]._runtime.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
+  "workflow.steps[].parallel[]._runtime.toolPermissions.deniedTools": "Tool patterns to deny (takes precedence over allow list). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search, subagent, or list/search denials. Codex enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches, passed as that server's `disabled_tools`; it does NOT ENFORCE shell or other tool patterns.",
+  "workflow.steps[].parallel[]._runtime.toolPermissions.headlessApprovalTimeoutSec": "Maximum time in seconds to wait for a dashboard response to a headless approval request. Qwen Code may impose a lower limit on older versions.",
+  "workflow.steps[].parallel[]._runtime.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
+  "workflow.steps[].parallel[]._runtime.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].parallel[].additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
+  "workflow.steps[].parallel[].agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].color": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].parallel[].compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].enabled": "Whether this step executes. A whole-value {{name}} placeholder is coerced to boolean and validated at run start.",
+  "workflow.steps[].parallel[].endCondition": "End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).",
+  "workflow.steps[].parallel[].endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[].endCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].endCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].endCondition.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].endCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[].parallel[].endCondition.onFail": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].endCondition.onPass": "What to do when the end condition passes. 'continue': advance to the next step (default). 'retry': re-run the step's prompt while the condition keeps passing, up to maxRetries; exhausting the retries advances to the next step. A failure during the loop is handled by onFail. 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].endCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].endCondition.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.",
+  "workflow.steps[].parallel[].endCondition.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.",
+  "workflow.steps[].parallel[].endCondition.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt.",
+  "workflow.steps[].parallel[].endCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].parallel[].endCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].parallel[].endCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].endCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[].errorBehavior": "Internal-error policy for every step phase: pre-conditions, prompts/harnesses, end-conditions, and script steps. Resolves prompt → workflow → the `defaults.errorBehavior` setting. Worktree setup is outside this policy: setup runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run is the recovery gesture. Use null to explicitly disable an inherited policy.",
+  "workflow.steps[].parallel[].errorBehavior.maxRetries": "Maximum retry attempts when onError is retry or retryPhase. When omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].errorBehavior.onError": "What to do when a step phase cannot run or otherwise encounters an internal error. 'stopWorkflow': fail the step and stop the workflow (default). 'retry': re-run the whole step from its pre-condition, starting a fresh harness session; a harness error while sending an end-condition retry prompt also restarts the whole step. 'retryPhase': re-run only the phase that errored — an errored end-condition re-runs just its script against the existing response without another AI call, and a failed prompt is re-sent in a fresh harness session without re-running the pre-condition; if an end-condition retry prompt send fails, that retry prompt is resent in the existing session when available, otherwise a fresh session. For pre-conditions and script steps, retryPhase behaves like retry. 'continue': proceed as if the phase had not errored and record a warning. Each phase keeps its own retry count. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].errorBehavior.retryDelaySec": "Delay before retrying, in seconds. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].executionMode": "Where this step runs. 'interactive' uses a live PTY/TUI; 'headless' runs in the background with output in the Output panel. Pre/end-condition scripts always run headless. Omitting this field inherits the workflow/global default. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].harness": "Harness to use for this prompt. Determines which AI CLI executes the prompt. Optional - defaults to the `defaults.harness` setting.",
+  "workflow.steps[].parallel[].hooks": "User-defined hooks run alongside ctrlyoke's completion-detection hooks. Supported events vary by harness; unsupported events are silently skipped.",
+  "workflow.steps[].parallel[].hooks[].command": "Command to execute. Resolved relative to workspace root if not absolute.",
+  "workflow.steps[].parallel[].hooks[].env": "Each hook receives only its own env values, merged over the harness environment when it runs. These values are not added to the harness process environment, but are written to a per-step temp file readable by the local user, so they are not hidden from a model with shell access. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[].hooks[].event": "Logical hook event. Unsupported events for the active harness are silently skipped. 'stop' maps to Stop (Claude/Qwen/Antigravity), Stop (Codex), agentStop (Copilot). 'notification' maps to Notification (Claude/Qwen), notification (Copilot), and is n/a for Codex/Antigravity/OpenCode.",
+  "workflow.steps[].parallel[].hooks[].timeoutSec": "Maximum time a user hook may run, in seconds. Applied by Copilot, Claude Code, Codex, Qwen Code, Antigravity, and OpenCode; harnesses that do not support per-hook timeouts use their own limit.",
+  "workflow.steps[].parallel[].ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].mcpServers": "MCP servers to attach to the harness for this prompt/workflow. Registry IDs resolve against ctrlyoke's managed MCP registry. Include \"ctrlyoke\" to let the harness append steps through ctrlyoke's MCP server (a dynamic workflow). Use /mcp:<server-id> in the prompt to force-attach a managed server; an inline reference wins over null, which otherwise explicitly disables inherited servers. Not substituted: Entries launch programs and carry authored secret grants.",
+  "workflow.steps[].parallel[].mcpServers[]": "A well-known MCP server ID, a user-defined server configuration, or the built-in `ctrlyoke` server with optional deniedTools. For the built-in server, deniedTools lists bare tool names to disable (for example, [\"append_step\"]).",
+  "workflow.steps[].parallel[].mcpServers[].args": "Arguments to pass to the command (stdio servers only)",
+  "workflow.steps[].parallel[].mcpServers[].autoApprove": "Tools to auto-approve from this MCP server: true = all tools, string[] = tool names. For Copilot CLI, server IDs must not match built-in permission kinds or contain whitespace, parentheses, or commas, and tool names must not contain parentheses or commas.",
+  "workflow.steps[].parallel[].mcpServers[].command": "Command to run the MCP server process (stdio servers, e.g. \"npx\" or \"node\")",
+  "workflow.steps[].parallel[].mcpServers[].deniedTools": "Tool names from this server to deny at execution time. Use bare tool names without the mcp__<serverid>__ prefix (e.g. [\"append_step\"]). Translated to mcp__<id>__<tool> deny patterns and merged into the harness permission args. Supported on harnesses that accept tool deny patterns.",
+  "workflow.steps[].parallel[].mcpServers[].description": "Human-readable description shown in MCP Manager. ctrlyoke-only metadata — deliberately omitted by every harness export path so it never leaks an unrecognized key into an external tool's native config file.",
+  "workflow.steps[].parallel[].mcpServers[].env": "Environment variables for the server process (stdio servers only)",
+  "workflow.steps[].parallel[].mcpServers[].headers": "HTTP headers to send with every request (remote servers only, e.g. { \"Authorization\": \"Bearer token\" }). Secret references are allowed as ${secret:NAME} values.",
+  "workflow.steps[].parallel[].mcpServers[].id": "Unique server identifier",
+  "workflow.steps[].parallel[].mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
+  "workflow.steps[].parallel[].mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
+  "workflow.steps[].parallel[].model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "workflow.steps[].parallel[].name": "Optional human-readable display label shown in the ctrlyoke dashboard. If omitted, the dashboard shows a preview of the step's prompt or script text. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].onFail": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].onPass": "What to do when the script passes (exit 0 / returns matches). 'continue': advance the queue (default). 'stopWorkflow': halt execution immediately. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
+  "workflow.steps[].parallel[].preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].parallel[].preCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].preCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].preCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[].parallel[].preCondition.onFail": "What to do when the pre-condition check fails. 'continue': run the prompt anyway (pre-condition is advisory). 'skipPrompt': skip this prompt and advance the queue (default). 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].preCondition.onPass": "What to do when the pre-condition check passes (script exits 0 / returns matches). 'continue': run the prompt (default). 'skipPrompt': skip this prompt and advance the queue. 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].preCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].preCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].parallel[].preCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].parallel[].preCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].preCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].priorContext": "Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].priorContext.previous": "How many of the most recent earlier outputs to include",
+  "workflow.steps[].parallel[].priorContext.run": "Which run of the workflow to import: its number, or its run reference. Omit it to use the workflow's latest completed run, which moves on as new runs complete. A run named here cannot be deleted while a workflow references it. A string placeholder resolves at dispatch and must become an integer or stable run reference.",
+  "workflow.steps[].parallel[].priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
+  "workflow.steps[].parallel[].priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].priorContext[]": "1-based prompt number",
+  "workflow.steps[].parallel[].prompt": "The prompt text to send to the AI. Can be either: (1) Final-form prompt text with context references expanded inline before sending — use @path/to/file or @path/to/dir/ for files/directories, and #selection:path:line-line or #sym.<kind>:path:symbol:line-line for file excerpts and symbols. ctrlyoke inserts the kinded #sym.<kind>: form; hand-authored #sym:path:symbol:line-line remains valid and generic. OR (2) A file path to a .prompt.md, .md, or .txt file containing the prompt. File paths are resolved relative to the prompt file's directory, then workspace root, then .ctrlyoke directory. Absolute paths are also supported.",
+  "workflow.steps[].parallel[].resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].parallel[].sandbox": "Terminal-command containment, separate from tool approval. `true` turns the harness's sandbox on: terminal commands may write only what `sandboxMode` allows. `false` (the shipped `defaults.sandbox`) turns the harness's sandbox off, overriding a sandbox you enabled in the harness's own settings: Codex gets `-s danger-full-access`, Claude Code `sandbox.enabled: false`, Copilot CLI `--no-sandbox` and Qwen Code `--sandbox=false` with `QWEN_SANDBOX=false`; Antigravity CLI and OpenCode have nothing to turn off. An organization or managed policy that forces a sandbox still wins. `null` (None) passes no sandbox flags, so the harness's own settings apply; with `toolPermissions` mode `none` it hands both axes to the harness. When absent, inherits the workflow, then `defaults.sandbox`. Network access, harness file tools and MCP servers follow each harness's own sandbox policy. Only Codex CLI and Claude Code support `true`: on Copilot CLI, Antigravity CLI, Qwen Code and OpenCode a `true` written in the workflow or step fails the step at launch, while one inherited from `defaults.sandbox` is skipped with a warning and the harness's own settings apply. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].parallel[].sandboxMode": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].parallel[].script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].parallel[].secrets": "Secret environment-variable names granted to this prompt or workflow. Prompt-level secrets replace workflow-level secrets (no merging). Use null to explicitly disable an inherited grant array; inline !NAME references in prompt text remain authoritative grants. Not substituted: Secret grant approval is keyed to authored grant names.",
+  "workflow.steps[].parallel[].sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].parallel[].timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].parallel[].toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].parallel[].toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
+  "workflow.steps[].parallel[].toolPermissions.deniedTools": "Tool patterns to deny (takes precedence over allow list). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search, subagent, or list/search denials. Codex enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches, passed as that server's `disabled_tools`; it does NOT ENFORCE shell or other tool patterns.",
+  "workflow.steps[].parallel[].toolPermissions.headlessApprovalTimeoutSec": "Maximum time in seconds to wait for a dashboard response to a headless approval request. Qwen Code may impose a lower limit on older versions.",
+  "workflow.steps[].parallel[].toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
+  "workflow.steps[].parallel[].toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].parallel[].type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].parallel[].workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
+  "workflow.steps[].preCondition": "Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.",
+  "workflow.steps[].preCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].preCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "workflow.steps[].preCondition.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].preCondition.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].preCondition.mcpLiteralEnvKeys": "Internal provenance for MCP supplied literal env values.",
+  "workflow.steps[].preCondition.onFail": "What to do when the pre-condition check fails. 'continue': run the prompt anyway (pre-condition is advisory). 'skipPrompt': skip this prompt and advance the queue (default). 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].preCondition.onPass": "What to do when the pre-condition check passes (script exits 0 / returns matches). 'continue': run the prompt (default). 'skipPrompt': skip this prompt and advance the queue. 'stopWorkflow': halt execution. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].preCondition.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].preCondition.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].preCondition.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].preCondition.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].preCondition.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].priorContext": "Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].priorContext.previous": "How many of the most recent earlier outputs to include",
+  "workflow.steps[].priorContext.run": "Which run of the workflow to import: its number, or its run reference. Omit it to use the workflow's latest completed run, which moves on as new runs complete. A run named here cannot be deleted while a workflow references it. A string placeholder resolves at dispatch and must become an integer or stable run reference.",
+  "workflow.steps[].priorContext.workflow": "The workflow to import from, in this workspace: its workflow key (Copy Workflow Key in the workflow list's context menu), its name, or its key without the timestamp suffix. Names are matched case-insensitively, and a name shared by several workflows is an error at execution, so use the key to be exact.",
+  "workflow.steps[].priorContextDetail": "How much prior output to include. 'full' includes the complete bounded transcript; 'summary' includes the authored prompt head, changed files, and text tail. Resolves prompt → workflow. Inline :summary references ($previous:summary, $step:summary:1,3) select summary for that reference. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].priorContext[]": "1-based prompt number",
+  "workflow.steps[].prompt": "The prompt text to send to the AI. Can be either: (1) Final-form prompt text with context references expanded inline before sending — use @path/to/file or @path/to/dir/ for files/directories, and #selection:path:line-line or #sym.<kind>:path:symbol:line-line for file excerpts and symbols. ctrlyoke inserts the kinded #sym.<kind>: form; hand-authored #sym:path:symbol:line-line remains valid and generic. OR (2) A file path to a .prompt.md, .md, or .txt file containing the prompt. File paths are resolved relative to the prompt file's directory, then workspace root, then .ctrlyoke directory. Absolute paths are also supported.",
+  "workflow.steps[].resumeSession": "Whether this step continues an earlier step's conversation instead of starting a new session. When omitted, a step inherits the workflow's value and a workflow inherits the `defaults.resumeSession` setting (default: true). Without a sessionId, a resuming step continues the most recent earlier step on the same harness, skipping steps that ran on other harnesses; the first step always starts a new session. Set false where each step must start fresh, such as orchestrated loops whose steps are self-contained. Retries continue in the same session by default; set endCondition.resumeSessionOnRetry=false to start a fresh session for each retry. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "workflow.steps[].sandbox": "Terminal-command containment, separate from tool approval. `true` turns the harness's sandbox on: terminal commands may write only what `sandboxMode` allows. `false` (the shipped `defaults.sandbox`) turns the harness's sandbox off, overriding a sandbox you enabled in the harness's own settings: Codex gets `-s danger-full-access`, Claude Code `sandbox.enabled: false`, Copilot CLI `--no-sandbox` and Qwen Code `--sandbox=false` with `QWEN_SANDBOX=false`; Antigravity CLI and OpenCode have nothing to turn off. An organization or managed policy that forces a sandbox still wins. `null` (None) passes no sandbox flags, so the harness's own settings apply; with `toolPermissions` mode `none` it hands both axes to the harness. When absent, inherits the workflow, then `defaults.sandbox`. Network access, harness file tools and MCP servers follow each harness's own sandbox policy. Only Codex CLI and Claude Code support `true`: on Copilot CLI, Antigravity CLI, Qwen Code and OpenCode a `true` written in the workflow or step fails the step at launch, while one inherited from `defaults.sandbox` is skipped with a warning and the harness's own settings apply. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].sandboxMode": "How strict `sandbox: true` is. `workspace-write` (the default) lets terminal commands write the workspace roots, approved external roots, temp directories and the harness's own caches. `read-only` lets them write none of the workspace: Codex runs `-s read-only` (which also covers its file edits), and Claude Code denies Bash writes to the workspace roots, while its built-in Write and Edit tools still follow tool permissions. Has no effect unless `sandbox` resolves to `true`. Resolves step → workflow → the `defaults.sandboxMode` setting. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "workflow.steps[].secrets": "Secret environment-variable names granted to this prompt or workflow. Prompt-level secrets replace workflow-level secrets (no merging). Use null to explicitly disable an inherited grant array; inline !NAME references in prompt text remain authoritative grants. Not substituted: Secret grant approval is keyed to authored grant names.",
+  "workflow.steps[].sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].skills": "Portable ctrlyoke prompt attachments. For skills found inside a trusted root, ctrlyoke adds the skill name, path, and description to the prompt so the harness can read the SKILL.md file when it uses the skill; skill files outside trusted roots are read and embedded. This makes workflow skills available on every harness. The Agents & Skills settings page separately manages optional harness-native discovery directories whose behavior varies by harness; native discovery does not determine workflow skills support. Prompt-level skills replace workflow-level skills (no merging). On a step, null (None in the step properties) disables inherited workflow skills; skills declared by the selected agent still attach. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "workflow.steps[].timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "workflow.steps[].toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
+  "workflow.steps[].toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
+  "workflow.steps[].toolPermissions.deniedTools": "Tool patterns to deny (takes precedence over allow list). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search, subagent, or list/search denials. Codex enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches, passed as that server's `disabled_tools`; it does NOT ENFORCE shell or other tool patterns.",
+  "workflow.steps[].toolPermissions.headlessApprovalTimeoutSec": "Maximum time in seconds to wait for a dashboard response to a headless approval request. Qwen Code may impose a lower limit on older versions.",
+  "workflow.steps[].toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
+  "workflow.steps[].toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
+  "workflow.steps[].workflow": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
   "workflow.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "workflow.toolPermissions": "Tool permission overrides for this prompt/workflow. Resolves prompt → workflow → the `defaults.toolPermissions` setting. Set mode to 'none' to pass no permission flags and rely entirely on the harness's own local configuration; null behaves the same as mode 'none'. Not substituted: Permission posture must match the reviewed value.",
   "workflow.toolPermissions.allowedTools": "Tool patterns to allow (used in custom mode). Supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity. Qwen uses inline granular support. OpenCode delivers permissions through OPENCODE_CONFIG_CONTENT and writes no workspace opencode.json. Antigravity cannot translate web search or subagent tools, or allow a command chain piecemeal. Codex has no allow list, so Allowed Tools are NOT ENFORCED there; its sandbox and approval modes decide what runs.",
@@ -1803,7 +2473,8 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "workflow.worktree": "No worktree: the workflow runs directly in the ordinary workspace checkout, sharing it with your own edits.",
+  "workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
+  "workflow.worktree": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies.",
   "workflow.worktree.base": "Optional Git ref resolved to a commit when the worktree is created.",
   "workflow.worktree.branch": "Local Git branch name for the named worktree.",
   "workflow.worktree.directory": "Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.",
@@ -1811,6 +2482,13 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.worktree.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
   "workflow.worktree.mode": "Always `managed`: a fresh worktree and branch for each run.",
   "workflow.worktree.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
+  "workflow.worktreePresets": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
+  "workflow.worktreePresets.*": "Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.",
+  "workflow.worktreePresets.*.base": "Optional Git ref resolved to a commit when the worktree is created.",
+  "workflow.worktreePresets.*.keep": "Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.worktreePresets.*.merge": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.",
+  "workflow.worktreePresets.*.mode": "Always `managed`: a fresh worktree and branch for each run.",
+  "workflow.worktreePresets.*.setup": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.",
   "worktree": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies.",
   "worktree.base": "Optional Git ref resolved to a commit when the worktree is created.",
   "worktree.branch": "Local Git branch name for the named worktree.",
@@ -2807,6 +3485,39 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "stderr",
     "exitCode"
   ],
+  "finalStep.workflow.conditions.*.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "finalStep.workflow.conditions.*.maxRetries": [
+    -1
+  ],
+  "finalStep.workflow.conditions.*.onFail": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "finalStep.workflow.conditions.*.onPass": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "finalStep.workflow.conditions.*.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
   "finalStep.workflow.endCondition.compareSource": [
     "stdout",
     "stderr",
@@ -2848,6 +3559,22 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
+  "finalStep.workflow.finalStep._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "finalStep.workflow.finalStep.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "finalStep.workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -2865,6 +3592,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "permissionRequest",
     "notification",
     "error"
+  ],
+  "finalStep.workflow.maxSteps": [
+    -1
   ],
   "finalStep.workflow.mcpServers[].id": [
     "ctrlyoke"
@@ -2937,6 +3667,38 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "workspace-write",
     "read-only"
   ],
+  "finalStep.workflow.steps[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "finalStep.workflow.steps[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "finalStep.workflow.steps[].parallel[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "finalStep.workflow.steps[].parallel[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "finalStep.workflow.toolPermissions.headlessApprovals": [
     "deny",
     "ask"
@@ -2950,7 +3712,8 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "finalStep.workflow.type": [
     "prompt",
-    "script"
+    "script",
+    "workflow"
   ],
   "finalStep.workflow.worktree": [
     false,
@@ -2959,6 +3722,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "finalStep.workflow.worktree.mode": [
     "managed",
     "named"
+  ],
+  "finalStep.workflow.worktreePresets.*.mode": [
+    "managed"
   ],
   "general.defaultFormat": [
     "yaml",
@@ -3910,6 +4676,39 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "stderr",
     "exitCode"
   ],
+  "steps[].parallel[].workflow.conditions.*.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "steps[].parallel[].workflow.conditions.*.maxRetries": [
+    -1
+  ],
+  "steps[].parallel[].workflow.conditions.*.onFail": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "steps[].parallel[].workflow.conditions.*.onPass": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "steps[].parallel[].workflow.conditions.*.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
   "steps[].parallel[].workflow.endCondition.compareSource": [
     "stdout",
     "stderr",
@@ -3951,6 +4750,22 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
+  "steps[].parallel[].workflow.finalStep._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].parallel[].workflow.finalStep.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "steps[].parallel[].workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -3968,6 +4783,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "permissionRequest",
     "notification",
     "error"
+  ],
+  "steps[].parallel[].workflow.maxSteps": [
+    -1
   ],
   "steps[].parallel[].workflow.mcpServers[].id": [
     "ctrlyoke"
@@ -4040,6 +4858,38 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "workspace-write",
     "read-only"
   ],
+  "steps[].parallel[].workflow.steps[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].parallel[].workflow.steps[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].parallel[].workflow.steps[].parallel[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].parallel[].workflow.steps[].parallel[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "steps[].parallel[].workflow.toolPermissions.headlessApprovals": [
     "deny",
     "ask"
@@ -4053,7 +4903,8 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "steps[].parallel[].workflow.type": [
     "prompt",
-    "script"
+    "script",
+    "workflow"
   ],
   "steps[].parallel[].workflow.worktree": [
     false,
@@ -4062,6 +4913,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "steps[].parallel[].workflow.worktree.mode": [
     "managed",
     "named"
+  ],
+  "steps[].parallel[].workflow.worktreePresets.*.mode": [
+    "managed"
   ],
   "steps[].preCondition.compareSource": [
     "stdout",
@@ -4268,6 +5122,39 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "stderr",
     "exitCode"
   ],
+  "steps[].workflow.conditions.*.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "steps[].workflow.conditions.*.maxRetries": [
+    -1
+  ],
+  "steps[].workflow.conditions.*.onFail": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "steps[].workflow.conditions.*.onPass": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "steps[].workflow.conditions.*.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
   "steps[].workflow.endCondition.compareSource": [
     "stdout",
     "stderr",
@@ -4309,6 +5196,22 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
+  "steps[].workflow.finalStep._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].workflow.finalStep.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "steps[].workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -4326,6 +5229,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "permissionRequest",
     "notification",
     "error"
+  ],
+  "steps[].workflow.maxSteps": [
+    -1
   ],
   "steps[].workflow.mcpServers[].id": [
     "ctrlyoke"
@@ -4398,6 +5304,38 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "workspace-write",
     "read-only"
   ],
+  "steps[].workflow.steps[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].workflow.steps[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].workflow.steps[].parallel[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "steps[].workflow.steps[].parallel[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "steps[].workflow.toolPermissions.headlessApprovals": [
     "deny",
     "ask"
@@ -4411,7 +5349,8 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "steps[].workflow.type": [
     "prompt",
-    "script"
+    "script",
+    "workflow"
   ],
   "steps[].workflow.worktree": [
     false,
@@ -4420,6 +5359,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "steps[].workflow.worktree.mode": [
     "managed",
     "named"
+  ],
+  "steps[].workflow.worktreePresets.*.mode": [
+    "managed"
   ],
   "storage.runHistoryLocation": [
     "user",
@@ -4622,6 +5564,39 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "stderr",
     "exitCode"
   ],
+  "workflow.conditions.*.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.conditions.*.maxRetries": [
+    -1
+  ],
+  "workflow.conditions.*.onFail": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.conditions.*.onPass": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.conditions.*.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
   "workflow.endCondition.compareSource": [
     "stdout",
     "stderr",
@@ -4663,6 +5638,298 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "interactive",
     "headless"
   ],
+  "workflow.finalStep._runtime.agent": [
+    ""
+  ],
+  "workflow.finalStep._runtime.endCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.finalStep._runtime.endCondition.maxRetries": [
+    -1
+  ],
+  "workflow.finalStep._runtime.endCondition.onFail": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep._runtime.endCondition.onPass": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep._runtime.endCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.finalStep._runtime.errorBehavior.onError": [
+    "stopWorkflow",
+    "retry",
+    "retryPhase",
+    "continue"
+  ],
+  "workflow.finalStep._runtime.executionMode": [
+    "interactive",
+    "headless"
+  ],
+  "workflow.finalStep._runtime.failureKind": [
+    "userCancelled",
+    "processExit",
+    "harnessError",
+    "harnessNotInstalled",
+    "timeout",
+    "unknown"
+  ],
+  "workflow.finalStep._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "workflow.finalStep._runtime.hooks[].event": [
+    "stop",
+    "sessionStart",
+    "preToolUse",
+    "postToolUse",
+    "userPromptSubmit",
+    "permissionRequest",
+    "notification",
+    "error"
+  ],
+  "workflow.finalStep._runtime.mcpServers[].id": [
+    "ctrlyoke"
+  ],
+  "workflow.finalStep._runtime.mcpServers[].transport": [
+    "streamable-http",
+    "sse"
+  ],
+  "workflow.finalStep._runtime.preCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.finalStep._runtime.preCondition.onFail": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep._runtime.preCondition.onPass": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep._runtime.preCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.finalStep._runtime.priorContext": [
+    "all",
+    "previous",
+    "none",
+    "finalStepAll",
+    "finalStepPrevious"
+  ],
+  "workflow.finalStep._runtime.priorContextDetail": [
+    "full",
+    "summary"
+  ],
+  "workflow.finalStep._runtime.sandboxMode": [
+    "workspace-write",
+    "read-only"
+  ],
+  "workflow.finalStep._runtime.terminalStatus": [
+    "completed",
+    "cancelled",
+    "failed",
+    "skipped",
+    "noTurnStarted"
+  ],
+  "workflow.finalStep._runtime.toolPermissions.headlessApprovals": [
+    "deny",
+    "ask"
+  ],
+  "workflow.finalStep._runtime.toolPermissions.mode": [
+    "dangerouslyAllowAll",
+    "allowAll",
+    "auto",
+    "custom",
+    "none"
+  ],
+  "workflow.finalStep.agent": [
+    ""
+  ],
+  "workflow.finalStep.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.finalStep.endCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.finalStep.endCondition.maxRetries": [
+    -1
+  ],
+  "workflow.finalStep.endCondition.onFail": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep.endCondition.onPass": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep.endCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.finalStep.errorBehavior.onError": [
+    "stopWorkflow",
+    "retry",
+    "retryPhase",
+    "continue"
+  ],
+  "workflow.finalStep.executionMode": [
+    "interactive",
+    "headless"
+  ],
+  "workflow.finalStep.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "workflow.finalStep.hooks[].event": [
+    "stop",
+    "sessionStart",
+    "preToolUse",
+    "postToolUse",
+    "userPromptSubmit",
+    "permissionRequest",
+    "notification",
+    "error"
+  ],
+  "workflow.finalStep.mcpServers[].id": [
+    "ctrlyoke"
+  ],
+  "workflow.finalStep.mcpServers[].transport": [
+    "streamable-http",
+    "sse"
+  ],
+  "workflow.finalStep.onFail": [
+    "continue",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep.onPass": [
+    "continue",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.finalStep.preCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.finalStep.preCondition.onFail": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep.preCondition.onPass": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.finalStep.preCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.finalStep.priorContext": [
+    "all",
+    "previous",
+    "none",
+    "finalStepAll",
+    "finalStepPrevious"
+  ],
+  "workflow.finalStep.priorContextDetail": [
+    "full",
+    "summary"
+  ],
+  "workflow.finalStep.sandboxMode": [
+    "workspace-write",
+    "read-only"
+  ],
+  "workflow.finalStep.toolPermissions.headlessApprovals": [
+    "deny",
+    "ask"
+  ],
+  "workflow.finalStep.toolPermissions.mode": [
+    "dangerouslyAllowAll",
+    "allowAll",
+    "auto",
+    "custom",
+    "none"
+  ],
+  "workflow.finalStep.type": [
+    "prompt",
+    "script",
+    "workflow"
+  ],
   "workflow.harness": [
     "copilot-cli",
     "claude-cli",
@@ -4680,6 +5947,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "permissionRequest",
     "notification",
     "error"
+  ],
+  "workflow.maxSteps": [
+    -1
   ],
   "workflow.mcpServers[].id": [
     "ctrlyoke"
@@ -4752,6 +6022,590 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "workspace-write",
     "read-only"
   ],
+  "workflow.steps[]._runtime.agent": [
+    ""
+  ],
+  "workflow.steps[]._runtime.endCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[]._runtime.endCondition.maxRetries": [
+    -1
+  ],
+  "workflow.steps[]._runtime.endCondition.onFail": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[]._runtime.endCondition.onPass": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[]._runtime.endCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[]._runtime.errorBehavior.onError": [
+    "stopWorkflow",
+    "retry",
+    "retryPhase",
+    "continue"
+  ],
+  "workflow.steps[]._runtime.executionMode": [
+    "interactive",
+    "headless"
+  ],
+  "workflow.steps[]._runtime.failureKind": [
+    "userCancelled",
+    "processExit",
+    "harnessError",
+    "harnessNotInstalled",
+    "timeout",
+    "unknown"
+  ],
+  "workflow.steps[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "workflow.steps[]._runtime.hooks[].event": [
+    "stop",
+    "sessionStart",
+    "preToolUse",
+    "postToolUse",
+    "userPromptSubmit",
+    "permissionRequest",
+    "notification",
+    "error"
+  ],
+  "workflow.steps[]._runtime.mcpServers[].id": [
+    "ctrlyoke"
+  ],
+  "workflow.steps[]._runtime.mcpServers[].transport": [
+    "streamable-http",
+    "sse"
+  ],
+  "workflow.steps[]._runtime.preCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[]._runtime.preCondition.onFail": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[]._runtime.preCondition.onPass": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[]._runtime.preCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[]._runtime.priorContext": [
+    "all",
+    "previous",
+    "none",
+    "finalStepAll",
+    "finalStepPrevious"
+  ],
+  "workflow.steps[]._runtime.priorContextDetail": [
+    "full",
+    "summary"
+  ],
+  "workflow.steps[]._runtime.sandboxMode": [
+    "workspace-write",
+    "read-only"
+  ],
+  "workflow.steps[]._runtime.terminalStatus": [
+    "completed",
+    "cancelled",
+    "failed",
+    "skipped",
+    "noTurnStarted"
+  ],
+  "workflow.steps[]._runtime.toolPermissions.headlessApprovals": [
+    "deny",
+    "ask"
+  ],
+  "workflow.steps[]._runtime.toolPermissions.mode": [
+    "dangerouslyAllowAll",
+    "allowAll",
+    "auto",
+    "custom",
+    "none"
+  ],
+  "workflow.steps[].agent": [
+    ""
+  ],
+  "workflow.steps[].compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].endCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].endCondition.maxRetries": [
+    -1
+  ],
+  "workflow.steps[].endCondition.onFail": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].endCondition.onPass": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].endCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].errorBehavior.onError": [
+    "stopWorkflow",
+    "retry",
+    "retryPhase",
+    "continue"
+  ],
+  "workflow.steps[].executionMode": [
+    "interactive",
+    "headless"
+  ],
+  "workflow.steps[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "workflow.steps[].hooks[].event": [
+    "stop",
+    "sessionStart",
+    "preToolUse",
+    "postToolUse",
+    "userPromptSubmit",
+    "permissionRequest",
+    "notification",
+    "error"
+  ],
+  "workflow.steps[].mcpServers[].id": [
+    "ctrlyoke"
+  ],
+  "workflow.steps[].mcpServers[].transport": [
+    "streamable-http",
+    "sse"
+  ],
+  "workflow.steps[].onFail": [
+    "continue",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].onPass": [
+    "continue",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].parallel[]._runtime.agent": [
+    ""
+  ],
+  "workflow.steps[].parallel[]._runtime.endCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].parallel[]._runtime.endCondition.maxRetries": [
+    -1
+  ],
+  "workflow.steps[].parallel[]._runtime.endCondition.onFail": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[]._runtime.endCondition.onPass": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[]._runtime.endCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].parallel[]._runtime.errorBehavior.onError": [
+    "stopWorkflow",
+    "retry",
+    "retryPhase",
+    "continue"
+  ],
+  "workflow.steps[].parallel[]._runtime.executionMode": [
+    "interactive",
+    "headless"
+  ],
+  "workflow.steps[].parallel[]._runtime.failureKind": [
+    "userCancelled",
+    "processExit",
+    "harnessError",
+    "harnessNotInstalled",
+    "timeout",
+    "unknown"
+  ],
+  "workflow.steps[].parallel[]._runtime.harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "workflow.steps[].parallel[]._runtime.hooks[].event": [
+    "stop",
+    "sessionStart",
+    "preToolUse",
+    "postToolUse",
+    "userPromptSubmit",
+    "permissionRequest",
+    "notification",
+    "error"
+  ],
+  "workflow.steps[].parallel[]._runtime.mcpServers[].id": [
+    "ctrlyoke"
+  ],
+  "workflow.steps[].parallel[]._runtime.mcpServers[].transport": [
+    "streamable-http",
+    "sse"
+  ],
+  "workflow.steps[].parallel[]._runtime.preCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].parallel[]._runtime.preCondition.onFail": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[]._runtime.preCondition.onPass": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[]._runtime.preCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].parallel[]._runtime.priorContext": [
+    "all",
+    "previous",
+    "none",
+    "finalStepAll",
+    "finalStepPrevious"
+  ],
+  "workflow.steps[].parallel[]._runtime.priorContextDetail": [
+    "full",
+    "summary"
+  ],
+  "workflow.steps[].parallel[]._runtime.sandboxMode": [
+    "workspace-write",
+    "read-only"
+  ],
+  "workflow.steps[].parallel[]._runtime.terminalStatus": [
+    "completed",
+    "cancelled",
+    "failed",
+    "skipped",
+    "noTurnStarted"
+  ],
+  "workflow.steps[].parallel[]._runtime.toolPermissions.headlessApprovals": [
+    "deny",
+    "ask"
+  ],
+  "workflow.steps[].parallel[]._runtime.toolPermissions.mode": [
+    "dangerouslyAllowAll",
+    "allowAll",
+    "auto",
+    "custom",
+    "none"
+  ],
+  "workflow.steps[].parallel[].agent": [
+    ""
+  ],
+  "workflow.steps[].parallel[].compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].parallel[].endCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].parallel[].endCondition.maxRetries": [
+    -1
+  ],
+  "workflow.steps[].parallel[].endCondition.onFail": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[].endCondition.onPass": [
+    "continue",
+    "retry",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[].endCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].parallel[].errorBehavior.onError": [
+    "stopWorkflow",
+    "retry",
+    "retryPhase",
+    "continue"
+  ],
+  "workflow.steps[].parallel[].executionMode": [
+    "interactive",
+    "headless"
+  ],
+  "workflow.steps[].parallel[].harness": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
+  "workflow.steps[].parallel[].hooks[].event": [
+    "stop",
+    "sessionStart",
+    "preToolUse",
+    "postToolUse",
+    "userPromptSubmit",
+    "permissionRequest",
+    "notification",
+    "error"
+  ],
+  "workflow.steps[].parallel[].mcpServers[].id": [
+    "ctrlyoke"
+  ],
+  "workflow.steps[].parallel[].mcpServers[].transport": [
+    "streamable-http",
+    "sse"
+  ],
+  "workflow.steps[].parallel[].onFail": [
+    "continue",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[].onPass": [
+    "continue",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[].operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].parallel[].preCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].parallel[].preCondition.onFail": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[].preCondition.onPass": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].parallel[].preCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].parallel[].priorContext": [
+    "all",
+    "previous",
+    "none",
+    "finalStepAll",
+    "finalStepPrevious"
+  ],
+  "workflow.steps[].parallel[].priorContextDetail": [
+    "full",
+    "summary"
+  ],
+  "workflow.steps[].parallel[].sandboxMode": [
+    "workspace-write",
+    "read-only"
+  ],
+  "workflow.steps[].parallel[].toolPermissions.headlessApprovals": [
+    "deny",
+    "ask"
+  ],
+  "workflow.steps[].parallel[].toolPermissions.mode": [
+    "dangerouslyAllowAll",
+    "allowAll",
+    "auto",
+    "custom",
+    "none"
+  ],
+  "workflow.steps[].parallel[].type": [
+    "prompt",
+    "script",
+    "workflow"
+  ],
+  "workflow.steps[].preCondition.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "workflow.steps[].preCondition.onFail": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].preCondition.onPass": [
+    "continue",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "workflow.steps[].preCondition.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "workflow.steps[].priorContext": [
+    "all",
+    "previous",
+    "none",
+    "finalStepAll",
+    "finalStepPrevious"
+  ],
+  "workflow.steps[].priorContextDetail": [
+    "full",
+    "summary"
+  ],
+  "workflow.steps[].sandboxMode": [
+    "workspace-write",
+    "read-only"
+  ],
+  "workflow.steps[].toolPermissions.headlessApprovals": [
+    "deny",
+    "ask"
+  ],
+  "workflow.steps[].toolPermissions.mode": [
+    "dangerouslyAllowAll",
+    "allowAll",
+    "auto",
+    "custom",
+    "none"
+  ],
+  "workflow.steps[].type": [
+    "prompt",
+    "script",
+    "workflow"
+  ],
   "workflow.toolPermissions.headlessApprovals": [
     "deny",
     "ask"
@@ -4765,7 +6619,8 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "workflow.type": [
     "prompt",
-    "script"
+    "script",
+    "workflow"
   ],
   "workflow.worktree": [
     false,
@@ -4774,6 +6629,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "workflow.worktree.mode": [
     "managed",
     "named"
+  ],
+  "workflow.worktreePresets.*.mode": [
+    "managed"
   ],
   "worktree": [
     false,
@@ -4860,7 +6718,13 @@ export const SCHEMA_VARIANT_DESCRIPTIONS: Readonly<Record<string, Readonly<Recor
   "finalStep.workflow.agent": {
     "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
   },
+  "finalStep.workflow.conditions.*.maxRetries": {
+    "-1": "Unlimited."
+  },
   "finalStep.workflow.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "finalStep.workflow.maxSteps": {
     "-1": "Unlimited."
   },
   "finalStep.workflow.mcpServers[]": {
@@ -4943,7 +6807,13 @@ export const SCHEMA_VARIANT_DESCRIPTIONS: Readonly<Record<string, Readonly<Recor
   "steps[].parallel[].workflow.agent": {
     "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
   },
+  "steps[].parallel[].workflow.conditions.*.maxRetries": {
+    "-1": "Unlimited."
+  },
   "steps[].parallel[].workflow.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "steps[].parallel[].workflow.maxSteps": {
     "-1": "Unlimited."
   },
   "steps[].parallel[].workflow.mcpServers[]": {
@@ -4967,7 +6837,13 @@ export const SCHEMA_VARIANT_DESCRIPTIONS: Readonly<Record<string, Readonly<Recor
   "steps[].workflow.agent": {
     "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
   },
+  "steps[].workflow.conditions.*.maxRetries": {
+    "-1": "Unlimited."
+  },
   "steps[].workflow.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "steps[].workflow.maxSteps": {
     "-1": "Unlimited."
   },
   "steps[].workflow.mcpServers[]": {
@@ -4994,10 +6870,82 @@ export const SCHEMA_VARIANT_DESCRIPTIONS: Readonly<Record<string, Readonly<Recor
   "workflow.agent": {
     "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
   },
+  "workflow.conditions.*.maxRetries": {
+    "-1": "Unlimited."
+  },
   "workflow.endCondition.maxRetries": {
     "-1": "Unlimited."
   },
+  "workflow.finalStep": {
+    "script": "A workflow step that runs a shell script/command with no AI interaction.",
+    "workflow": "Runs another ctrlyoke workflow file to completion as its own child run, with its own lineage and run history. The child keeps its own harness, vars, and finalStep. If the child file has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children."
+  },
+  "workflow.finalStep._runtime.agent": {
+    "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "workflow.finalStep._runtime.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "workflow.finalStep._runtime.mcpServers[]": {
+    "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
+  },
+  "workflow.finalStep.agent": {
+    "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "workflow.finalStep.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "workflow.finalStep.mcpServers[]": {
+    "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
+  },
+  "workflow.maxSteps": {
+    "-1": "Unlimited."
+  },
   "workflow.mcpServers[]": {
+    "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
+  },
+  "workflow.steps[]": {
+    "script": "A workflow step that runs a shell script/command with no AI interaction.",
+    "workflow": "Runs another ctrlyoke workflow file to completion as its own child run, with its own lineage and run history. The child keeps its own harness, vars, and finalStep. If the child file has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children."
+  },
+  "workflow.steps[]._runtime.agent": {
+    "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "workflow.steps[]._runtime.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "workflow.steps[]._runtime.mcpServers[]": {
+    "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
+  },
+  "workflow.steps[].agent": {
+    "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "workflow.steps[].endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "workflow.steps[].mcpServers[]": {
+    "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
+  },
+  "workflow.steps[].parallel[]": {
+    "script": "A workflow step that runs a shell script/command with no AI interaction.",
+    "workflow": "Runs another ctrlyoke workflow file to completion as its own child run, with its own lineage and run history. The child keeps its own harness, vars, and finalStep. If the child file has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children."
+  },
+  "workflow.steps[].parallel[]._runtime.agent": {
+    "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "workflow.steps[].parallel[]._runtime.endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "workflow.steps[].parallel[]._runtime.mcpServers[]": {
+    "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
+  },
+  "workflow.steps[].parallel[].agent": {
+    "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "workflow.steps[].parallel[].endCondition.maxRetries": {
+    "-1": "Unlimited."
+  },
+  "workflow.steps[].parallel[].mcpServers[]": {
     "ctrlyoke": "Configure the built-in ctrlyoke server. Omit deniedTools to enable all tools, or list bare tool names to disable selected tools."
   },
   "workflow.worktree": {

@@ -371,7 +371,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "string",
           "object"
         ],
-        "description": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step."
+        "description": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows."
       },
       "steps": {
         "valueKind": "array",
@@ -736,7 +736,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "string",
           "object"
         ],
-        "description": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step."
+        "description": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows."
       },
       "onFail": {
         "valueKind": "string",

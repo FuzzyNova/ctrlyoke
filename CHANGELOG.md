@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A sub-workflow step can now hold an authored inline workflow: a prompt, script, nested workflow step, or a queue of steps with an optional final step. Inline workflows can contain parallel groups and nest further workflows; file metadata and run bookkeeping remain with the enclosing workflow.
 - The step editor's **Prompt** / **Script** switch is now a compact step-type dropdown. It shows the current type's icon, plus its name when the editor is wide, and lists every type with a short description. On a narrow dashboard the header has room for the step name and token count again.
 - `ctrlyoke status` now ends its table with the `ctrlyoke history steps` command that shows each step of a listed workflow, ready to paste when one workflow is listed. `--json` output is unchanged.
 - The Spec-Driven Loop template declares a `lane` worktree preset, and the bundled `workflow-orchestrator` agent queues parallel work as lanes whenever a workflow declares one: each lane runs in its own fresh worktree, runs the full test command, carries the `committed` end condition, and merges back into the run's checkout, followed by a sequential step that resolves any lane that did not merge cleanly. The template's new `laneSetup` variable (default `npm ci`) prepares each lane's worktree. Workflows already created from the template, and workflows without a preset, keep queueing parallel steps in the shared checkout as before.

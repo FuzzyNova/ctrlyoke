@@ -41,11 +41,12 @@ say what it does.
 
 | Section | Purpose |
 | --- | --- |
+| [Inline workflow definition](#inline-workflow-definition) | An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. |
 | [Workflow file](#workflow-file) | Root fields of a multi-step workflow file. |
 | [Execution properties](#execution-properties) | Shared execution configuration properties used across workflow-level defaults, prompt-level overrides, and runtime metadata |
 | [Prompt step](#prompt-step) | A step that sends a prompt to a harness. |
 | [Script step](#script-step) | A workflow step that runs a shell script/command with no AI interaction. |
-| [Sub-workflow step](#sub-workflow-step) | A step that runs a referenced workflow file or an inline single step as a child run. |
+| [Sub-workflow step](#sub-workflow-step) | A step that runs a referenced workflow file or an authored inline workflow as a child run. |
 | [Parallel group](#parallel-group) | An authored group of prompt, script or workflow steps. |
 | [Pre-condition](#pre-condition) | Script gate that runs before the prompt. |
 | [End condition](#end-condition) | Validation that runs after the prompt completes. |
@@ -62,6 +63,10 @@ say what it does.
 | [Template metadata](#template-metadata) | Authoring metadata for a reusable workflow template. |
 | [Template variable](#template-variable) | One entry in `_templateMeta.variables`. |
 | [Template placeholder](#template-placeholder) | A template variable placeholder such as {harness}. |
+
+## Inline workflow definition {#inline-workflow-definition}
+
+An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. File metadata, external trust roots and run bookkeeping belong to the enclosing file and are excluded.
 
 ## Workflow file {#workflow-file}
 
@@ -625,7 +630,7 @@ Marks this step as a sub-workflow step.
 - **Type:** `string` or [Sub-workflow step](#sub-workflow-step)
 - **Required:** yes
 
-A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.
+A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.
 
 ### `onFail` {#sub-workflow-step-onfail}
 

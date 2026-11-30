@@ -38,8 +38,11 @@ function collectSchemaUiData(settingsSchema, workflowSchema) {
     return undefined;
   }
 
-  function visit(raw, source, path, depth = 0) {
+  function visit(raw, source, path, depth = 0, activeRefs = new Set()) {
     if (!raw || typeof raw !== "object" || depth > 40) return;
+    if (raw.$ref && activeRefs.has(raw.$ref)) return;
+    const nextRefs = new Set(activeRefs);
+    if (raw.$ref) nextRefs.add(raw.$ref);
     const schema = resolveSchemaRefs(raw, source, siblingSchemas);
     if (schema.description && !(path in descriptions)) {
       descriptions[path] = schema.description;
@@ -53,14 +56,27 @@ function collectSchemaUiData(settingsSchema, workflowSchema) {
     }
 
     for (const [name, child] of Object.entries(schema.properties ?? {})) {
-      visit(child, source, path ? `${path}.${name}` : name, depth + 1);
+      visit(
+        child,
+        source,
+        path ? `${path}.${name}` : name,
+        depth + 1,
+        nextRefs
+      );
     }
-    if (schema.items) visit(schema.items, source, `${path}[]`, depth + 1);
+    if (schema.items)
+      visit(schema.items, source, `${path}[]`, depth + 1, nextRefs);
     if (
       schema.additionalProperties &&
       typeof schema.additionalProperties === "object"
     ) {
-      visit(schema.additionalProperties, source, `${path}.*`, depth + 1);
+      visit(
+        schema.additionalProperties,
+        source,
+        `${path}.*`,
+        depth + 1,
+        nextRefs
+      );
     }
     for (const key of ["oneOf", "anyOf"]) {
       for (const alternative of schema[key] ?? []) {
@@ -74,7 +90,7 @@ function collectSchemaUiData(settingsSchema, workflowSchema) {
     }
     for (const key of ["oneOf", "anyOf", "allOf"]) {
       for (const alternative of schema[key] ?? []) {
-        visit(alternative, source, path, depth + 1);
+        visit(alternative, source, path, depth + 1, nextRefs);
       }
     }
   }

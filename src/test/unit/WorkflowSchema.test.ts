@@ -81,14 +81,84 @@ suite("Workflow template schema", () => {
     }
   });
 
-  test("rejects workflow-only and nested step shapes inside inline definitions", () => {
+  test("accepts recursive authored inline workflows and preserves file roots", () => {
+    const lane = (workflow: object) => ({ type: "workflow", workflow });
+    const nested = lane({
+      steps: [lane({ steps: [lane({ prompt: "deep" })] })],
+    });
+    for (const document of [
+      { prompt: "root", harness: "codex-cli" },
+      { type: "script", script: "echo root" },
+      { steps: [{ prompt: "root" }] },
+      {
+        steps: [],
+        finalStep: { prompt: "finish" },
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      },
+      { _templateMeta: {}, prompt: "template", harness: "{harness}" },
+      {
+        steps: [lane({ prompt: "lane", harness: "codex-cli", worktree: true })],
+      },
+      {
+        steps: [
+          lane({
+            type: "script",
+            script: "echo x",
+            ignoreCase: true,
+            errorBehavior: { onError: "stopWorkflow" },
+          }),
+        ],
+      },
+      {
+        steps: [
+          lane({
+            steps: [{ parallel: [{ prompt: "a" }, { prompt: "b" }] }],
+            finalStep: { prompt: "finish" },
+            conditions: {},
+            worktreePresets: {},
+          }),
+        ],
+      },
+      { steps: [lane({ steps: [], finalStep: { prompt: "finish" } })] },
+      { steps: [nested] },
+      {
+        type: "workflow",
+        workflow: { type: "workflow", workflow: { prompt: "deep" } },
+      },
+    ]) {
+      assert.strictEqual(
+        validate(document),
+        true,
+        JSON.stringify(validate.errors)
+      );
+    }
+  });
+
+  test("rejects file metadata and run bookkeeping inside inline definitions", () => {
+    for (const key of [
+      "$schema",
+      "schemaVersion",
+      "_templateMeta",
+      "trustedExternalRoots",
+      "parallelGroups",
+      "_runtime",
+      "startedAt",
+      "definitionRevision",
+    ]) {
+      const workflow = { steps: [], [key]: key === "schemaVersion" ? 1 : {} };
+      assert.strictEqual(
+        validate({ steps: [{ type: "workflow", workflow }] }),
+        false,
+        key
+      );
+    }
+  });
+
+  test("rejects incompatible and unknown inline definition shapes", () => {
     for (const workflow of [
       { prompt: "x", steps: [{ prompt: "nested" }] },
       { prompt: "x", finalStep: { prompt: "nested" } },
       { prompt: "x", parallel: [] },
-      { type: "workflow", workflow: "nested.ctrlyoke.yaml" },
-      { prompt: "x", vars: {} },
-      { prompt: "x", maxSteps: 3 },
       { prompt: "x", trustedExternalRoots: [] },
       { prompt: "x", conditions: {} },
       { prompt: "x", _runtime: { sessionId: "parent-session" } },

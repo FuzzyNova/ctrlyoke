@@ -126,35 +126,13 @@
       "title": "Multiple Steps (or Working File)",
       "allOf": [
         {
-          "$ref": "#/$defs/executionProperties"
+          "$ref": "#/$defs/authoredMultiStep"
         },
         {
           "$ref": "#/$defs/workflowOnlyProperties"
         },
         {
           "properties": {
-            "name": {
-              "type": "string",
-              "description": "Optional workflow display name shown in the dashboard heading, recent workflows and history. If omitted, the file name without its extension is used. Renaming the workflow in the dashboard does not edit this file; the next Save writes the current name back here. In a single-step file (a root `prompt` or `script`), `name` labels that step instead. Not substituted: This structural field or identity value stays as authored."
-            },
-            "steps": {
-              "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group.",
-              "type": "array",
-              "items": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/workflowStep"
-                  },
-                  {
-                    "$ref": "#/$defs/parallelGroupItem"
-                  }
-                ]
-              }
-            },
-            "finalStep": {
-              "$ref": "#/$defs/workflowStep",
-              "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
-            },
             "parallelGroups": {
               "type": "array",
               "description": "Normalized working-file topology for authored parallel groups.",
@@ -174,8 +152,7 @@
             "_runtime": {
               "$ref": "#/$defs/runtimeMetadata"
             }
-          },
-          "required": ["steps"]
+          }
         }
       ],
       "type": "object",
@@ -483,7 +460,7 @@
           "type": "object",
           "allOf": [
             {
-              "$ref": "#/$defs/promptStep"
+              "$ref": "#/$defs/authoredPromptStep"
             },
             {
               "$ref": "#/$defs/workflowOnlyProperties"
@@ -535,15 +512,23 @@
         {
           "type": "object",
           "allOf": [
-            { "$ref": "#/$defs/rootWorkflowStep" },
-            { "$ref": "#/$defs/workflowOnlyProperties" }
+            {
+              "$ref": "#/$defs/rootWorkflowStep"
+            },
+            {
+              "$ref": "#/$defs/workflowOnlyProperties"
+            }
           ],
           "properties": {
-            "$schema": { "$ref": "#/$defs/rootScriptStep/properties/$schema" },
+            "$schema": {
+              "$ref": "#/$defs/rootScriptStep/properties/$schema"
+            },
             "schemaVersion": {
               "$ref": "#/$defs/rootScriptStep/properties/schemaVersion"
             },
-            "_templateMeta": { "$ref": "#/properties/_templateMeta" }
+            "_templateMeta": {
+              "$ref": "#/properties/_templateMeta"
+            }
           }
         }
       ]
@@ -562,29 +547,50 @@
           "minimum": 1,
           "description": "Workflow definition format version. Absent means format 1. Not substituted: This structural field or identity value stays as authored."
         },
-        "type": { "$ref": "#/$defs/subWorkflowStep/properties/type" },
-        "name": { "$ref": "#/$defs/stepDisplayProperties/properties/name" },
+        "type": {
+          "$ref": "#/$defs/subWorkflowStep/properties/type"
+        },
+        "name": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/name"
+        },
         "enabled": {
           "$ref": "#/$defs/stepDisplayProperties/properties/enabled"
         },
-        "color": { "$ref": "#/$defs/stepDisplayProperties/properties/color" },
-        "workflow": { "$ref": "#/$defs/subWorkflowStep/properties/workflow" },
-        "onFail": { "$ref": "#/$defs/subWorkflowStep/properties/onFail" },
-        "_runtime": { "$ref": "#/$defs/subWorkflowStep/properties/_runtime" },
+        "color": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/color"
+        },
+        "workflow": {
+          "$ref": "#/$defs/subWorkflowStep/properties/workflow"
+        },
+        "onFail": {
+          "$ref": "#/$defs/subWorkflowStep/properties/onFail"
+        },
+        "_runtime": {
+          "$ref": "#/$defs/subWorkflowStep/properties/_runtime"
+        },
         "worktree": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
         },
-        "vars": { "$ref": "#/$defs/workflowOnlyProperties/properties/vars" },
+        "vars": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+        },
         "trustedExternalRoots": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/trustedExternalRoots"
         },
         "maxSteps": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
         },
-        "_templateMeta": { "$ref": "#/properties/_templateMeta" }
+        "_templateMeta": {
+          "$ref": "#/properties/_templateMeta"
+        }
       },
       "required": ["type", "workflow"],
-      "unevaluatedProperties": false
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/authoredWorkflowStep"
+        }
+      ]
     },
     "rootScriptStep": {
       "type": "object",
@@ -674,7 +680,12 @@
         }
       },
       "required": ["type", "script"],
-      "unevaluatedProperties": false
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/authoredScriptStep"
+        }
+      ]
     },
     "priorContextRunSource": {
       "type": "object",
@@ -1192,7 +1203,11 @@
     "subWorkflowStep": {
       "type": "object",
       "description": "Runs another ctrlyoke workflow file to completion as its own child run, with its own lineage and run history. The child keeps its own harness, vars, and finalStep. If the child file has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.",
-      "allOf": [{ "$ref": "#/$defs/stepDisplayProperties" }],
+      "allOf": [
+        {
+          "$ref": "#/$defs/stepDisplayProperties"
+        }
+      ],
       "properties": {
         "type": {
           "type": "string",
@@ -1200,10 +1215,15 @@
           "description": "Marks this step as a sub-workflow step."
         },
         "workflow": {
-          "description": "A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.",
+          "description": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.",
           "oneOf": [
-            { "type": "string", "minLength": 1 },
-            { "$ref": "#/$defs/inlineSubWorkflowDefinition" }
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/inlineWorkflowDefinition"
+            }
           ]
         },
         "onFail": {
@@ -1217,39 +1237,13 @@
       },
       "required": ["type", "workflow"]
     },
-    "inlineSubWorkflowDefinition": {
-      "oneOf": [
-        {
-          "type": "object",
-          "not": { "required": ["_runtime"] },
-          "allOf": [
-            { "$ref": "#/$defs/promptStep" },
-            {
-              "type": "object",
-              "properties": { "worktree": { "$ref": "#/$defs/worktreeConfig" } }
-            }
-          ],
-          "unevaluatedProperties": false
-        },
-        {
-          "type": "object",
-          "not": { "required": ["_runtime"] },
-          "allOf": [
-            { "$ref": "#/$defs/scriptStep" },
-            {
-              "type": "object",
-              "properties": { "worktree": { "$ref": "#/$defs/worktreeConfig" } }
-            }
-          ],
-          "unevaluatedProperties": false
-        }
-      ]
-    },
     "subWorkflowRuntimeMetadata": {
       "type": "object",
       "description": "Runtime linkage to the child run this step started (added automatically during execution).",
       "allOf": [
-        { "$ref": "#/$defs/stepLifecycleRuntime" },
+        {
+          "$ref": "#/$defs/stepLifecycleRuntime"
+        },
         {
           "properties": {
             "childWorkflowKey": {
@@ -2661,6 +2655,397 @@
           "description": "Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure."
         }
       }
+    },
+    "authoredMultiStep": {
+      "description": "An authored workflow with a step queue and optional final step.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/executionProperties"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Optional workflow display name shown in the dashboard heading, recent workflows and history. If omitted, the file name without its extension is used. Renaming the workflow in the dashboard does not edit this file; the next Save writes the current name back here. In a single-step file (a root `prompt` or `script`), `name` labels that step instead. Not substituted: This structural field or identity value stays as authored."
+            },
+            "steps": {
+              "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group.",
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/workflowStep"
+                  },
+                  {
+                    "$ref": "#/$defs/parallelGroupItem"
+                  }
+                ]
+              }
+            },
+            "finalStep": {
+              "$ref": "#/$defs/workflowStep",
+              "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
+            }
+          },
+          "required": ["steps"]
+        }
+      ]
+    },
+    "authoredPromptStep": {
+      "description": "A single prompt workflow.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/promptStep"
+        }
+      ]
+    },
+    "authoredScriptStep": {
+      "type": "object",
+      "description": "An authored single-step script definition.",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/scriptStep/properties/type"
+        },
+        "name": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/name"
+        },
+        "enabled": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/enabled"
+        },
+        "color": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/color"
+        },
+        "executionMode": {
+          "$ref": "#/$defs/scriptStep/properties/executionMode"
+        },
+        "script": {
+          "$ref": "#/$defs/scriptStep/properties/script"
+        },
+        "env": {
+          "$ref": "#/$defs/scriptStep/properties/env"
+        },
+        "compareSource": {
+          "$ref": "#/$defs/scriptStep/properties/compareSource"
+        },
+        "timeoutSec": {
+          "$ref": "#/$defs/scriptStep/properties/timeoutSec"
+        },
+        "shell": {
+          "$ref": "#/$defs/scriptStep/properties/shell"
+        },
+        "errorBehavior": {
+          "$ref": "#/$defs/scriptStep/properties/errorBehavior"
+        },
+        "secrets": {
+          "$ref": "#/$defs/scriptStep/properties/secrets"
+        },
+        "onPass": {
+          "$ref": "#/$defs/scriptStep/properties/onPass"
+        },
+        "onFail": {
+          "$ref": "#/$defs/scriptStep/properties/onFail"
+        },
+        "_runtime": {
+          "$ref": "#/$defs/scriptStep/properties/_runtime"
+        },
+        "worktree": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+        },
+        "vars": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+        },
+        "maxSteps": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+        },
+        "operator": {
+          "$ref": "#/$defs/scriptStep/properties/operator"
+        },
+        "expected": {
+          "$ref": "#/$defs/scriptStep/properties/expected"
+        },
+        "ignoreCase": {
+          "$ref": "#/$defs/scriptStep/properties/ignoreCase"
+        },
+        "returns": {
+          "$ref": "#/$defs/scriptStep/properties/returns"
+        }
+      },
+      "required": ["type", "script"]
+    },
+    "authoredWorkflowStep": {
+      "type": "object",
+      "description": "An authored single-step workflow definition.",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/subWorkflowStep/properties/type"
+        },
+        "name": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/name"
+        },
+        "enabled": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/enabled"
+        },
+        "color": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/color"
+        },
+        "workflow": {
+          "$ref": "#/$defs/subWorkflowStep/properties/workflow"
+        },
+        "onFail": {
+          "$ref": "#/$defs/subWorkflowStep/properties/onFail"
+        },
+        "_runtime": {
+          "$ref": "#/$defs/subWorkflowStep/properties/_runtime"
+        },
+        "worktree": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+        },
+        "vars": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+        },
+        "maxSteps": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+        }
+      },
+      "required": ["type", "workflow"]
+    },
+    "legacyInlineScript": {
+      "description": "Legacy inline script step with its script-step options.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/scriptStep"
+        }
+      ]
+    },
+    "inlineWorkflowDefinition": {
+      "type": "object",
+      "description": "An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. File metadata, external trust roots and run bookkeeping belong to the enclosing file and are excluded.",
+      "not": {
+        "anyOf": [
+          {
+            "required": ["$schema"]
+          },
+          {
+            "required": ["schemaVersion"]
+          },
+          {
+            "required": ["_templateMeta"]
+          },
+          {
+            "required": ["trustedExternalRoots"]
+          },
+          {
+            "required": ["parallelGroups"]
+          },
+          {
+            "required": ["startedAt"]
+          },
+          {
+            "required": ["definitionRevision"]
+          },
+          {
+            "required": ["_runtime"]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "properties": {
+            "harness": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/harnessId"
+                },
+                {
+                  "$ref": "#/$defs/varPlaceholder"
+                }
+              ]
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "harness": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/harnessId"
+                      },
+                      {
+                        "$ref": "#/$defs/varPlaceholder"
+                      }
+                    ]
+                  },
+                  "_runtime": {
+                    "type": "object",
+                    "properties": {
+                      "harness": {
+                        "$ref": "#/$defs/harnessId"
+                      }
+                    }
+                  },
+                  "parallel": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "harness": {
+                          "$ref": "#/$defs/harnessId"
+                        },
+                        "_runtime": {
+                          "type": "object",
+                          "properties": {
+                            "harness": {
+                              "$ref": "#/$defs/harnessId"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "finalStep": {
+              "type": "object",
+              "properties": {
+                "harness": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/harnessId"
+                    },
+                    {
+                      "$ref": "#/$defs/varPlaceholder"
+                    }
+                  ]
+                },
+                "_runtime": {
+                  "type": "object",
+                  "properties": {
+                    "harness": {
+                      "$ref": "#/$defs/harnessId"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/authoredMultiStep"
+            },
+            {
+              "properties": {
+                "worktree": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+                },
+                "vars": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+                },
+                "maxSteps": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/authoredPromptStep"
+            },
+            {
+              "properties": {
+                "worktree": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+                },
+                "vars": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+                },
+                "maxSteps": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/authoredScriptStep"
+            },
+            {
+              "properties": {
+                "worktree": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+                },
+                "vars": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+                },
+                "maxSteps": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/legacyInlineScript"
+            },
+            {
+              "properties": {
+                "worktree": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+                },
+                "vars": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+                },
+                "maxSteps": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/authoredWorkflowStep"
+            },
+            {
+              "properties": {
+                "worktree": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+                },
+                "vars": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+                },
+                "maxSteps": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        }
+      ]
     }
   }
 }
