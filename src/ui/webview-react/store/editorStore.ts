@@ -350,6 +350,7 @@ interface EditorState {
   // Sub-workflow (Workflow mode) step content
   /** The file-form `workflow` reference; "" for a new or inline step. */
   subWorkflowPath: string;
+  subWorkflowPathValidationRequest: { requestId: string; filePath: string } | null;
   subWorkflowOnFail: string;
   /**
    * The inline definition (D13) being edited, or null for the File form: the
@@ -598,6 +599,8 @@ interface EditorActions {
   setScriptExecutionMode: (value: ExecutionMode | undefined) => void;
   setScriptShell: (value: string | undefined) => void;
   setSubWorkflowPath: (value: string) => void;
+  setSubWorkflowPathValidationRequest: (request: { requestId: string; filePath: string } | null) => void;
+  applySubWorkflowPathValidation: (requestId: string, filePath: string, error?: string) => void;
   setSubWorkflowOnFail: (value: string) => void;
   /**
    * Switch Workflow mode between a file reference and an inline definition.
@@ -714,7 +717,10 @@ type StepKindField =
  */
 function resetStepKindFields(
   kind: WorkflowStepType
-): Pick<EditorState, "stepType" | StepKindField> {
+): Pick<
+  EditorState,
+  "stepType" | StepKindField | "subWorkflowPathValidationRequest"
+> {
   return {
     stepType: kind,
     scriptCommand: "",
@@ -729,6 +735,7 @@ function resetStepKindFields(
     scriptExecutionMode: undefined,
     scriptShell: undefined,
     subWorkflowPath: "",
+    subWorkflowPathValidationRequest: null,
     subWorkflowOnFail: CONDITION_ACTIONS.STOP_WORKFLOW,
     subWorkflowInline: null,
     subWorkflowSetAsideInline: null,
@@ -874,6 +881,7 @@ const initialState: EditorState = {
   replyContext: null,
   hasActiveQueue: false,
   ...resetStepKindFields(STEP_TYPES.PROMPT),
+  subWorkflowPathValidationRequest: null,
   stepEnabled: true,
   promptText: "",
   promptName: "",
@@ -1502,7 +1510,32 @@ export const useEditorStore = create<
     set((state) => {
       const { subWorkflowPath: _cleared, ...validationErrors } =
         state.validationErrors;
-      return { subWorkflowPath: value, isDirty: true, validationErrors };
+      return {
+        subWorkflowPath: value,
+        subWorkflowPathValidationRequest: null,
+        isDirty: true,
+        validationErrors,
+      };
+    }),
+
+  setSubWorkflowPathValidationRequest: (request) =>
+    set({ subWorkflowPathValidationRequest: request }),
+
+  applySubWorkflowPathValidation: (requestId, filePath, error) =>
+    set((state) => {
+      if (
+        state.subWorkflowPath !== filePath ||
+        state.subWorkflowPathValidationRequest?.requestId !== requestId ||
+        state.subWorkflowPathValidationRequest.filePath !== filePath
+      ) return state;
+      const { subWorkflowPath: _cleared, ...validationErrors } =
+        state.validationErrors;
+      return {
+        subWorkflowPathValidationRequest: null,
+        validationErrors: error
+          ? { ...validationErrors, subWorkflowPath: error }
+          : validationErrors,
+      };
     }),
 
   setSubWorkflowOnFail: (value) =>

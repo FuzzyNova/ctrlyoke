@@ -2784,6 +2784,18 @@ export interface NormalizeSubWorkflowStepFileMessage {
   filePath: string;
   /** Echoed on the reply, as `SelectSubWorkflowStepFileMessage.targetKey`. */
   targetKey?: string;
+  /** When set, check the path without normalizing it into the editor field. */
+  validationOnly?: boolean;
+  /** Correlates advisory validation replies with the current typed value. */
+  requestId?: string;
+}
+
+/** Extension -> Webview: advisory result for a typed workflow path. */
+export interface SubWorkflowStepFileValidatedMessage {
+  type: typeof MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED;
+  requestId: string;
+  filePath: string;
+  error?: string;
 }
 
 /**

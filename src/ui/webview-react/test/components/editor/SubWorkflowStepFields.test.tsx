@@ -59,6 +59,7 @@ beforeEach(() => {
 
 afterEach(() => {
   host.standalone = false;
+  vi.useRealTimers();
 });
 
 /** Replace a CodeMirror field's text and commit it with a blur. */
@@ -80,6 +81,16 @@ function replyWithReference(path: string, targetKey: string | undefined) {
     path,
     targetKey,
   } as never);
+}
+
+function replyWithValidation(requestId: string, filePath: string, error?: string) {
+  act(() => {
+    createMessageHandlers(false)[MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED]({
+      requestId,
+      filePath,
+      ...(error ? { error } : {}),
+    } as never);
+  });
 }
 
 describe("SubWorkflowStepFields", () => {
@@ -260,6 +271,74 @@ describe("SubWorkflowStepFields", () => {
       type: MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
       targetKey: "queue:2",
     });
+  });
+
+  it("debounces typed path validation and shows a backend error under the field", () => {
+    vi.useFakeTimers();
+    render(<SubWorkflowStepFields disabled={false} />);
+    const file = screen.getByRole("textbox", { name: /Workflow file/ });
+    fireEvent.change(file, { target: { value: "workflows/missing.yaml" } });
+    expect(postMessage).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(399));
+    expect(postMessage).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+
+    const request = postMessage.mock.calls[postMessage.mock.calls.length - 1]?.[0] as {
+      requestId: string;
+      filePath: string;
+      validationOnly: boolean;
+    };
+    expect(request).toMatchObject({
+      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+      filePath: "workflows/missing.yaml",
+      validationOnly: true,
+    });
+    replyWithValidation(request.requestId, request.filePath, "File not found");
+    expect(screen.getByRole("alert")).toHaveTextContent("File not found");
+    expect(useEditorStore.getState().subWorkflowPath).toBe("workflows/missing.yaml");
+  });
+
+  it("clears an advisory error when a valid typed path is checked", () => {
+    vi.useFakeTimers();
+    render(<SubWorkflowStepFields disabled={false} />);
+    const file = screen.getByRole("textbox", { name: /Workflow file/ });
+    fireEvent.change(file, { target: { value: "workflows/missing.yaml" } });
+    act(() => vi.advanceTimersByTime(400));
+    const invalid = postMessage.mock.calls[postMessage.mock.calls.length - 1]?.[0] as { requestId: string; filePath: string };
+    replyWithValidation(invalid.requestId, invalid.filePath, "File not found");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.change(file, { target: { value: "workflows/valid.yaml" } });
+    act(() => vi.advanceTimersByTime(400));
+    const valid = postMessage.mock.calls[postMessage.mock.calls.length - 1]?.[0] as { requestId: string; filePath: string };
+    replyWithValidation(valid.requestId, valid.filePath);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useEditorStore.getState().subWorkflowPath).toBe("workflows/valid.yaml");
+  });
+
+  it("ignores a stale validation reply after the typed path changes", () => {
+    vi.useFakeTimers();
+    render(<SubWorkflowStepFields disabled={false} />);
+    const file = screen.getByRole("textbox", { name: /Workflow file/ });
+    fireEvent.change(file, { target: { value: "workflows/old.yaml" } });
+    act(() => vi.advanceTimersByTime(400));
+    const old = postMessage.mock.calls[postMessage.mock.calls.length - 1]?.[0] as { requestId: string; filePath: string };
+    fireEvent.change(file, { target: { value: "workflows/current.yaml" } });
+    replyWithValidation(old.requestId, old.filePath, "stale failure");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("validates immediately on blur", () => {
+    vi.useFakeTimers();
+    render(<SubWorkflowStepFields disabled={false} />);
+    const file = screen.getByRole("textbox", { name: /Workflow file/ });
+    fireEvent.change(file, { target: { value: "workflows/typed.yaml" } });
+    fireEvent.blur(file);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+      filePath: "workflows/typed.yaml",
+      validationOnly: true,
+    }));
   });
 
   it("lands a pick on the step it was asked for after a reorder moves it", () => {

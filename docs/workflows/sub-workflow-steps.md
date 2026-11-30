@@ -451,6 +451,10 @@ File form shows:
 - **Workflow file**: the path the step runs. Type it (backslashes become
   forward slashes), or use **Browse…** to pick it: VS Code opens its file
   picker, and the browser dashboard lists the workspace's workflow files.
+  A typed path is checked after you pause typing and when you leave the field;
+  a missing or unusable file shows an advisory error below it. This check does
+  not change the path or prevent saving; launch preflight checks it again when
+  the step starts.
   Either way a picked file is written the way **Queue as Sub-workflow** writes
   it: relative to the workspace when it is inside it, else absolute. A file
   the step could not start from, such as one outside the workspace and its
@@ -482,8 +486,8 @@ The Inline form shows:
 `{ type: workflow, workflow: { …the step, worktree } }`, plus the fields you
 set. A field you set back to its default is removed from the step. The step's
 name, colour and enable toggle in the editor header belong to the workflow
-step, not to the step inside it. The editor does not check the file when you
-save; a file that is missing or does not parse fails the step when it starts,
+step, not to the step inside it. Saving does not require the file check to pass;
+a file that is missing or does not parse fails the step when it starts,
 under its `onFail`. An inline step that refers to the parent run's sessions or
 earlier steps (see [Inline definitions](#inline-definitions)) fails the same
 way.

@@ -2020,6 +2020,18 @@ export function createMessageHandlers(
     editor.setSubWorkflowPath(message.path);
   };
 
+  handlers[MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED] = (message) => {
+    if (
+      typeof message.requestId !== "string" ||
+      typeof message.filePath !== "string"
+    ) return;
+    useEditorStore.getState().applySubWorkflowPathValidation(
+      message.requestId,
+      message.filePath,
+      typeof message.error === "string" ? message.error : undefined
+    );
+  };
+
   // --------------------------------------------------------------------------
   // WORKFLOW_CREATED - New workflow file was created
   // --------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { editorTargetKey, useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useWorkflowStore } from "@store/workflowStore";
@@ -34,6 +34,7 @@ import { getStepKindIconClass } from "@utils/status";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { toForwardSlashPath } from "../shared/fileBrowserShared";
 import { StepColorField } from "./StepColorField";
+import { Icon } from "../shared/Icon";
 
 /**
  * Control ids, kept as literals in webview source: the schema round-trip
@@ -161,8 +162,50 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const worktreeDefaults = useSettingsStore((s) => s.globalSettings.worktree);
   const pathError = useEditorStore((s) => s.validationErrors.subWorkflowPath);
   const setSubWorkflowPath = useEditorStore((s) => s.setSubWorkflowPath);
+  const setValidationRequest = useEditorStore((s) => s.setSubWorkflowPathValidationRequest);
   const setSubWorkflowOnFail = useEditorStore((s) => s.setSubWorkflowOnFail);
   const stepColorMode = useSettingsStore((s) => s.globalSettings.stepColorMode);
+  const validationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const validationRequestSequence = useRef(0);
+  const validateTypedPath = useCallback((filePath: string) => {
+    if (validationTimer.current) clearTimeout(validationTimer.current);
+    validationTimer.current = null;
+    if (!filePath.trim()) {
+      setValidationRequest(null);
+      useEditorStore.getState().clearValidationError("subWorkflowPath");
+      return;
+    }
+    const requestId = `sub-workflow-path-${++validationRequestSequence.current}`;
+    setValidationRequest({ requestId, filePath });
+    const message: NormalizeSubWorkflowStepFileMessage = {
+      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+      filePath,
+      validationOnly: true,
+      requestId,
+    };
+    vscode.postMessage(message);
+  }, [setValidationRequest, vscode]);
+
+  useEffect(() => {
+    if (subWorkflowInline !== null || disabled) {
+      setValidationRequest(null);
+      return;
+    }
+    if (validationTimer.current) clearTimeout(validationTimer.current);
+    if (!subWorkflowPath.trim()) {
+      setValidationRequest(null);
+      useEditorStore.getState().clearValidationError("subWorkflowPath");
+      return;
+    }
+    validationTimer.current = setTimeout(() => {
+      validateTypedPath(subWorkflowPath);
+      validationTimer.current = null;
+    }, 400);
+    return () => {
+      if (validationTimer.current) clearTimeout(validationTimer.current);
+      validationTimer.current = null;
+    };
+  }, [disabled, setValidationRequest, subWorkflowInline, subWorkflowPath, validateTypedPath]);
 
   // Both pickers answer through the backend, which builds the reference the
   // step stores exactly as the queue entries build theirs (workspace-relative,
@@ -229,6 +272,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           onChange={(event) =>
             setSubWorkflowPath(toForwardSlashPath(event.target.value))
           }
+          onBlur={() => validateTypedPath(subWorkflowPath)}
           placeholder={SUB_WORKFLOW_EDITOR_LABELS.filePlaceholder}
           disabled={disabled}
           spellCheck={false}
@@ -254,9 +298,19 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         </Button>
       </div>
       {pathError && (
-        <span className="text-xs text-error-fg" role="alert">
-          {pathError}
-        </span>
+        <div
+          className="flex items-center gap-1 px-2 py-1 text-xs"
+          role="alert"
+          style={{
+            color: "var(--vscode-editorWarning-foreground)",
+            backgroundColor: "var(--vscode-editor-background)",
+            borderTop:
+              "1px solid var(--vscode-widget-border, var(--vscode-panel-border))",
+          }}
+        >
+          <Icon name="warning" style={{ fontSize: "11px" }} />
+          <span>{pathError}</span>
+        </div>
       )}
     </div>
   );

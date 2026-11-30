@@ -132,6 +132,7 @@ import type {
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
   NormalizeSubWorkflowStepFileMessage,
+  SubWorkflowStepFileValidatedMessage,
   SelectSubWorkflowStepFileMessage,
   SubWorkflowStepFileSelectedMessage,
   WorkflowVariantCreatedMessage,
@@ -1304,6 +1305,39 @@ export class DashboardMessageRouter {
     table.set(
       MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
       async (message: NormalizeSubWorkflowStepFileMessage, ctx) => {
+        if (message.validationOnly === true) {
+          if (
+            typeof message.requestId !== "string" ||
+            !message.requestId ||
+            typeof message.filePath !== "string"
+          ) return;
+          const filePath = message.filePath.trim();
+          let error: string | undefined;
+          try {
+            if (!filePath) throw new Error("No workflow file was named");
+            const orchestrator = this.getOrchestrator();
+            if (!orchestrator) {
+              throw new Error("ctrlyoke is still starting up — try again in a moment");
+            }
+            const reference = await orchestrator.buildSubWorkflowStepReferenceForClient(
+              this.resolveClientWorkflowFilePath(filePath),
+              ctx.clientId
+            );
+            if (!reference.ok) error = reference.message;
+          } catch (validationError) {
+            error = validationError instanceof Error
+              ? validationError.message
+              : String(validationError);
+          }
+          const reply: SubWorkflowStepFileValidatedMessage = {
+            type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,
+            requestId: message.requestId,
+            filePath: message.filePath,
+            ...(error ? { error } : {}),
+          };
+          ctx.emit(reply);
+          return;
+        }
         if (typeof message.filePath !== "string" || !message.filePath.trim()) {
           this.mutationCoordinator.showRunActionFailure(
             ctx,

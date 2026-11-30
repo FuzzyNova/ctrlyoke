@@ -491,6 +491,54 @@ suite("DashboardMessageRouter — sub-workflow step file picker", () => {
     ]);
   });
 
+  test("validates typed paths without normalizing the editor value or raising an action failure", async () => {
+    const emitted: unknown[] = [];
+    const orchestrator = new RecordingReferenceBuilder((filePath) =>
+      filePath.endsWith("missing.yaml")
+        ? { ok: false, message: "Workflow file is missing" }
+        : { ok: true, workflow: "flows/normalized.yaml" }
+    );
+    const router = pickerRouter(orchestrator, undefined);
+    const context = {
+      clientTag: "browser:hosted",
+      postMessage: (message: unknown) => emitted.push(message),
+    };
+
+    await router.route({
+      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+      filePath: "flows/valid.yaml",
+      validationOnly: true,
+      requestId: "validation-1",
+    }, context);
+    await router.route({
+      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+      filePath: "flows/missing.yaml",
+      validationOnly: true,
+      requestId: "validation-2",
+    }, context);
+
+    assert.deepStrictEqual(emitted, [
+      {
+        type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,
+        requestId: "validation-1",
+        filePath: "flows/valid.yaml",
+      },
+      {
+        type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,
+        requestId: "validation-2",
+        filePath: "flows/missing.yaml",
+        error: "Workflow file is missing",
+      },
+    ]);
+    assert.deepStrictEqual(
+      emitted.some((message) =>
+        (message as { type?: string }).type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      ),
+      false
+    );
+    assert.strictEqual(orchestrator.calls.length, 2);
+  });
+
   test("refuses an empty hosted pick without asking the orchestrator", async () => {
     const emitted: any[] = [];
     const orchestrator = new RecordingReferenceBuilder(workspaceRelative);
