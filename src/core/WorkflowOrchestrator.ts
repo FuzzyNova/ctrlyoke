@@ -39,6 +39,10 @@ import {
   type InlineWrapperCommit,
 } from "./orchestration/InlineProjectionService";
 import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
+import type {
+  ViewDefinition,
+  ViewDefinitionSource,
+} from "./orchestration/ViewDefinitionSource";
 import { PromptQueue } from "./PromptQueue";
 import {
   QueueState,
@@ -96,6 +100,7 @@ import {
   STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
 } from "../types/DashboardConstants";
@@ -378,7 +383,10 @@ const snapshotContentRequests = new Map<
 >();
 
 export class WorkflowOrchestrator
-  implements SubWorkflowQueueTarget, PromptEditorOrchestratorPort
+  implements
+    SubWorkflowQueueTarget,
+    PromptEditorOrchestratorPort,
+    ViewDefinitionSource
 {
   // ─────────────────────────────────────────────────────────────────────────
   // Instance registry
@@ -2967,6 +2975,11 @@ export class WorkflowOrchestrator
     displayedDefinitionRevision: number;
     preview: import("../types/ExecutionPreviewTypes").WorkflowExecutionPreview;
   }> {
+    // The bound instance is the projection's parent, and so is its base's
+    // file: neither may stand in for the projection's own preview.
+    if (this.viewsInlineProjection(clientId)) {
+      throw new Error(INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE);
+    }
     const instance =
       clientId === this.PANEL_CLIENT_ID
         ? this.getActiveInstance()
@@ -3164,12 +3177,95 @@ export class WorkflowOrchestrator
   }
 
   /**
+   * The draft or run a client's view hangs from: its own address, or for an
+   * inline projection the base the chain was opened under (null for a chain
+   * under an unaddressed new workflow).
+   */
+  private getViewBaseAddress(
+    clientId: string
+  ): WorkflowLineageViewAddress | null {
+    const viewed = this.getViewAddress(clientId);
+    if (!viewed) {
+      return this.inlineProjectionService.topFrame(clientId)?.base ?? null;
+    }
+    return viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? viewed.base
+      : viewed;
+  }
+
+  viewsInlineProjection(clientId: string): boolean {
+    return (
+      this.getViewAddress(clientId)?.kind ===
+        WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+      this.inlineProjectionService.hasFrames(clientId)
+    );
+  }
+
+  /**
+   * The definition a client is viewing (see {@link ViewDefinitionSource}). A
+   * projection is served from its session in memory with its base's revision
+   * and its top-level parent's reference and trust paths; a draft or run is
+   * read from its file as the surfaces always did. Neither case falls back to
+   * the bound instance's queue.
+   */
+  async getViewDefinition(clientId: string): Promise<ViewDefinition | null> {
+    const projected =
+      this.inlineProjectionService.projectedDefinition(clientId);
+    if (projected) {
+      const { frame, definition } = projected;
+      const instance =
+        clientId === this.PANEL_CLIENT_ID
+          ? this.getActiveInstance()
+          : this.getBoundInstance(clientId);
+      const sources = await this.getViewDefinitionSources(clientId, instance);
+      let definitionRevision = frame.session.baseRevision || 1;
+      if (frame.base) {
+        try {
+          definitionRevision = (await this.readLineageDefinition(frame.base))
+            .definitionRevision;
+        } catch (error) {
+          Log.debug(
+            `[WorkflowOrchestrator] Could not read base revision for ${clientId}: ${getErrorMessage(error)}`
+          );
+        }
+      }
+      return {
+        definition,
+        address: inlineFrameAddress(frame),
+        definitionRevision,
+        ...(sources.sourceDefinitionPath
+          ? { sourceDefinitionPath: sources.sourceDefinitionPath }
+          : {}),
+        ...(sources.workflowTrustSourcePath
+          ? { trustIdentityPath: sources.workflowTrustSourcePath }
+          : {}),
+      };
+    }
+    // An INLINE address whose frames are gone is a stale view, not its parent.
+    if (this.viewsInlineProjection(clientId)) return null;
+    const filePath = this.getViewFilePath(clientId);
+    if (!filePath) return null;
+    try {
+      const definition = JSON.parse(
+        await fs.promises.readFile(filePath, "utf8")
+      ) as WorkingFile;
+      return {
+        definition,
+        address: this.getViewAddress(clientId),
+        definitionRevision: definition.definitionRevision ?? 1,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Return the authored source definition for a client's addressed lineage.
    * This deliberately reads the lineage descriptor rather than deriving a
    * semantic base from the draft/run working-copy path in run storage.
    */
   async getViewSourceDefinitionPath(clientId: string): Promise<string | null> {
-    const address = this.getViewAddress(clientId);
+    const address = this.getViewBaseAddress(clientId);
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!address || !workspaceRoot) {
       return null;
@@ -3219,7 +3315,8 @@ export class WorkflowOrchestrator
   }> {
     // The same gate as the dry run's in-memory overlay: an older run of the
     // lineage the instance is executing is read from storage, not from it.
-    const address = this.getViewAddress(clientId);
+    // A projection resolves references and trust as its top-level parent does.
+    const address = this.getViewBaseAddress(clientId);
     if (
       instance &&
       (!address ||
@@ -3339,6 +3436,11 @@ export class WorkflowOrchestrator
     clientId: string,
     roots: readonly string[]
   ): Promise<void> {
+    // The bound instance is a projection's parent, and trusted roots are the
+    // parent's (I2): approving from inside a projection must not write them.
+    if (this.viewsInlineProjection(clientId)) {
+      throw inlineProjectionRefusal("updateWorkflowTrustedExternalRoots");
+    }
     const instance =
       clientId === this.PANEL_CLIENT_ID
         ? this.getActiveInstance()

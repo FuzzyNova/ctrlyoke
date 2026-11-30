@@ -112,6 +112,7 @@ import type {
   WorkflowStep,
   WorkflowViewAddress,
 } from "../types/CtrlYokeTypes";
+import type { ViewDefinitionSource } from "../core/orchestration/ViewDefinitionSource";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { SecretRegistryService } from "./SecretRegistryService";
 
@@ -120,7 +121,7 @@ export interface PromptEditorOutputHistoryPort {
   getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
 }
 
-export interface PromptEditorOrchestratorPort {
+export interface PromptEditorOrchestratorPort extends ViewDefinitionSource {
   getViewAddress(clientId: string): WorkflowViewAddress | null;
   getViewFilePath(clientId: string): string | null;
   getViewSourceDefinitionPath(clientId: string): Promise<string | null>;
@@ -1553,6 +1554,9 @@ export class PromptEditorSupportService {
     clientId: string
   ): string | undefined {
     if (!orchestrator) return undefined;
+    // A projection's definition is never a file, and the bound instance's
+    // queue is its parent's: neither may answer for it.
+    if (orchestrator.viewsInlineProjection(clientId)) return undefined;
     const viewFilePath = orchestrator.getViewFilePath(clientId);
     if (viewFilePath && fs.existsSync(viewFilePath)) {
       return viewFilePath;
@@ -1583,6 +1587,16 @@ export class PromptEditorSupportService {
     const isParentRef = Boolean(parsed && isParentPriorContextRef(parsed.ref));
     const parentNote = `<!-- $${ref}: ${PARENT_OUTPUT_PREVIEW_NOTE} -->`;
     const orchestrator = this.getOrchestrator();
+    if (orchestrator?.viewsInlineProjection(ctx.clientId)) {
+      // A projection has no run of its own and its steps have never executed:
+      // local step refs have no output to show, exactly as in a draft.
+      // Parent refs keep their note.
+      const view = await orchestrator.getViewDefinition(ctx.clientId);
+      if (isParentRef) return parentNote;
+      return view
+        ? `<!-- $${ref}: no executed run output is available for this draft -->`
+        : `<!-- Could not read workflow state for $${ref} -->`;
+    }
     const workingFilePath = this.resolveViewedWorkingFilePath(
       orchestrator,
       ctx.clientId

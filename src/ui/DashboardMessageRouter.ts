@@ -12,7 +12,8 @@ import {
 } from "../platform/WorkspaceRootResolver";
 import {
   MESSAGE_TYPES,
-  INLINE_PROJECTION_ALLOWED_MESSAGES,
+  isInlineProjectionAllowedMessage,
+  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
   SECRET_REGISTRY_ACTION_STATES,
@@ -880,7 +881,7 @@ export class DashboardMessageRouter {
     // even messages without an address before they can reach that executor.
     if (
       this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
-      !INLINE_PROJECTION_ALLOWED_MESSAGES.has(String(message?.type))
+      !isInlineProjectionAllowedMessage(message?.type)
     ) {
       const refusal: import("../types/WebviewMessageTypes").InlineProjectionActionRefusedMessage =
         {
@@ -902,7 +903,7 @@ export class DashboardMessageRouter {
     if (
       message?.type !== MESSAGE_TYPES.READY &&
       (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
-        !INLINE_PROJECTION_ALLOWED_MESSAGES.has(String(message?.type))) &&
+        !isInlineProjectionAllowedMessage(message?.type)) &&
       messageNamesInlineAddress(message)
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
@@ -2421,6 +2422,16 @@ export class DashboardMessageRouter {
         throw new Error(
           "ctrlyoke is still starting up — try again in a moment"
         );
+      }
+      // A projection's preview is the materialized child's, which only the
+      // Test run builds. Answering with the parent's would be wrong.
+      if (orchestrator.viewsInlineProjection(ctx.clientId)) {
+        ctx.emit({
+          type: MESSAGE_TYPES.WORKFLOW_ACTION_FAILED,
+          action: MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+          error: INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
+        });
+        return;
       }
       const result = await orchestrator.buildExecutionPreviewForClient(
         ctx.clientId,

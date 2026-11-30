@@ -3271,6 +3271,14 @@ export const WORKFLOW_VIEW_ADDRESS_KIND = {
 export const INLINE_PROJECTION_NOT_AVAILABLE =
   "Editing an inline workflow is not available yet";
 
+/**
+ * Reply to a Dry Run requested from an inline projection. Previewing the
+ * materialized child is Test-run work; previewing the parent instead would
+ * answer a different question.
+ */
+export const INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE =
+  "Dry Run is not available inside an inline workflow yet";
+
 /** Why an inline-projection edit was not committed to its parent (`INLINE_PROJECTION_COMMIT_FAILED`). */
 export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
   /** The parent's definition moved past the revision the edit was based on. */
@@ -3291,31 +3299,54 @@ export type InlineProjectionCommitFailureReason =
  * lineage address and clears the frames when moving to it. Definition edits
  * reach an inline dispatch arm that commits the projection.
  */
-export const INLINE_PROJECTION_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
-  MESSAGE_TYPES.READY,
-  MESSAGE_TYPES.LOG_MESSAGE,
-  MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT,
-  MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT_ACK,
-  MESSAGE_TYPES.LOAD_RUN_VIEW,
-  MESSAGE_TYPES.GET_RECENT_WORKFLOWS,
-  MESSAGE_TYPES.REQUEST_COMPLETIONS,
-  MESSAGE_TYPES.SCRIPT_COMPLETIONS_REQUEST,
-  MESSAGE_TYPES.HARNESS_FLAG_COMPLETIONS_REQUEST,
-  MESSAGE_TYPES.PERMISSION_COMPLETIONS_REQUEST,
-  MESSAGE_TYPES.UPDATE_PROMPT,
-  MESSAGE_TYPES.UPDATE_STEP_COLOR,
-  MESSAGE_TYPES.UPDATE_STEPS,
-  MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
-  MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
-  MESSAGE_TYPES.DELETE_PROMPT,
-  MESSAGE_TYPES.REORDER_PROMPTS,
-  MESSAGE_TYPES.UNDO_REDO_SYNC,
-  MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
-  MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-  MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
-  MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
-  MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
-]);
+export const INLINE_PROJECTION_ALLOWED_MESSAGES: ReadonlySet<MessageType> =
+  new Set<MessageType>([
+    MESSAGE_TYPES.READY,
+    MESSAGE_TYPES.LOG_MESSAGE,
+    MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT,
+    MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT_ACK,
+    MESSAGE_TYPES.LOAD_RUN_VIEW,
+    MESSAGE_TYPES.GET_RECENT_WORKFLOWS,
+    MESSAGE_TYPES.REQUEST_COMPLETIONS,
+    MESSAGE_TYPES.SCRIPT_COMPLETIONS_REQUEST,
+    MESSAGE_TYPES.HARNESS_FLAG_COMPLETIONS_REQUEST,
+    MESSAGE_TYPES.PERMISSION_COMPLETIONS_REQUEST,
+    MESSAGE_TYPES.UPDATE_PROMPT,
+    MESSAGE_TYPES.UPDATE_STEP_COLOR,
+    MESSAGE_TYPES.UPDATE_STEPS,
+    MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+    MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+    MESSAGE_TYPES.DELETE_PROMPT,
+    MESSAGE_TYPES.REORDER_PROMPTS,
+    MESSAGE_TYPES.UNDO_REDO_SYNC,
+    MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+    MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+    MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
+    MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+    MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+    // Read-only editor support. Each reads the client's projection (or nothing),
+    // never its bound parent: see `ViewDefinitionSource`.
+    MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+    MESSAGE_TYPES.REQUEST_ATTACHMENT_TOKEN_COUNTS,
+    MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW,
+    MESSAGE_TYPES.OPEN_PRIOR_CONTEXT,
+    MESSAGE_TYPES.VALIDATE_FILE_REF,
+    MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
+    MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+    MESSAGE_TYPES.BRANCH_LIST_REQUEST,
+    MESSAGE_TYPES.WORKTREE_DIRECTORY_LIST_REQUEST,
+    MESSAGE_TYPES.OPEN_FILE,
+    MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
+    // Writes one pasted image into the workspace's temp attachments directory
+    // (size- and type-capped). It touches no workflow state, so a projection's
+    // prompt editor may use it like any other.
+    MESSAGE_TYPES.SAVE_PASTED_IMAGE,
+  ]);
+
+/** Whether a client-supplied message type may be served while the client has inline frames. */
+export function isInlineProjectionAllowedMessage(type: unknown): boolean {
+  return INLINE_PROJECTION_ALLOWED_MESSAGES.has(type as MessageType);
+}
 
 // ============================================================================
 // RUN DEFINITION INTEGRITY - run files checked against their user-home anchor

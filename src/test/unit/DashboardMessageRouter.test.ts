@@ -39,6 +39,9 @@ import {
   STEPS_PARALLEL_APPEND_REFUSAL,
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
+  CTRLYOKE_FILE_KINDS,
+  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
+  isInlineProjectionAllowedMessage,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -2700,6 +2703,7 @@ suite("DashboardMessageRouter — execution preview transport", () => {
       {} as any,
       () =>
         ({
+          viewsInlineProjection: () => false,
           buildExecutionPreviewForClient: async () => ({
             address: {
               workflowKey: "workflow-a",
@@ -3645,5 +3649,129 @@ suite("DashboardMessageRouter — inline action gate", () => {
     );
     await router.route({ type: MESSAGE_TYPES.RUN }, ctx);
     assert.strictEqual(runs, 1);
+  });
+});
+
+suite("DashboardMessageRouter — inline read-only editor support", () => {
+  const inlineAddress = {
+    workflowKey: "wf",
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+    base: { workflowKey: "wf", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+    inlinePath: ["s1"],
+  };
+
+  function makeRouter(calls: string[]) {
+    return new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          viewsInlineProjection: () => true,
+          buildExecutionPreviewForClient: async () => {
+            calls.push("preview");
+            throw new Error("must not preview the parent");
+          },
+          executeLoadedPromptFile: () => {
+            calls.push("run");
+          },
+          publishViewIdentityToViewers: async () => undefined,
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+  }
+
+  test("allows the read-only editor-support messages and still refuses Run, Save and the rest", () => {
+    for (const type of [
+      MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+      MESSAGE_TYPES.REQUEST_ATTACHMENT_TOKEN_COUNTS,
+      MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW,
+      MESSAGE_TYPES.VALIDATE_FILE_REF,
+      MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
+      MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+      MESSAGE_TYPES.BRANCH_LIST_REQUEST,
+      MESSAGE_TYPES.WORKTREE_DIRECTORY_LIST_REQUEST,
+      MESSAGE_TYPES.OPEN_FILE,
+      MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
+    ]) {
+      assert.strictEqual(isInlineProjectionAllowedMessage(type), true, type);
+    }
+    for (const type of [
+      MESSAGE_TYPES.RUN,
+      MESSAGE_TYPES.SAVE_WORKFLOW,
+      MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE,
+      MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
+      MESSAGE_TYPES.OPEN_SETTINGS_FILE,
+      MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
+    ]) {
+      assert.strictEqual(isInlineProjectionAllowedMessage(type), false, type);
+    }
+  });
+
+  test("a message naming an INLINE address passes the gate when allow-listed", async () => {
+    const calls: string[] = [];
+    const replies: any[] = [];
+    const router = makeRouter(calls);
+    await router.route(
+      {
+        type: MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+        seq: 1,
+        text: "steps: []",
+        kind: CTRLYOKE_FILE_KINDS.WORKFLOW_YAML,
+        address: inlineAddress,
+      },
+      {
+        clientTag: "browser:inline-editor",
+        postMessage: (message: unknown) => replies.push(message),
+      }
+    );
+    assert.deepStrictEqual(
+      replies.map((reply) => reply.type),
+      [MESSAGE_TYPES.WORKFLOW_DOCUMENT_DIAGNOSTICS]
+    );
+
+    // A message that is not allow-listed is still refused for the address.
+    replies.length = 0;
+    await router.route(
+      { type: MESSAGE_TYPES.RUN, requestId: "run", address: inlineAddress },
+      {
+        clientTag: "browser:inline-editor",
+        postMessage: (message: unknown) => replies.push(message),
+      }
+    );
+    assert.deepStrictEqual(
+      replies.map((reply) => reply.type),
+      [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED]
+    );
+    assert.deepStrictEqual(calls, []);
+  });
+
+  test("Dry Run from a projection reports it unavailable and never previews the parent", async () => {
+    const calls: string[] = [];
+    const replies: any[] = [];
+    await makeRouter(calls).route(
+      {
+        type: MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+        requestToken: 1,
+        scope: "workflow",
+      },
+      {
+        clientTag: "browser:inline-preview",
+        postMessage: (message: unknown) => replies.push(message),
+      }
+    );
+    assert.deepStrictEqual(calls, []);
+    assert.deepStrictEqual(
+      replies.map((reply) => [reply.type, reply.action, reply.error]),
+      [
+        [
+          MESSAGE_TYPES.WORKFLOW_ACTION_FAILED,
+          MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+          INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
+        ],
+      ]
+    );
   });
 });

@@ -23,6 +23,7 @@ import {
   MAX_CONTENT_SIZE,
 } from "../../types/DashboardConstants";
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
+import type { ViewDefinition } from "../../core/orchestration/ViewDefinitionSource";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import type {
   RunRef,
@@ -904,6 +905,20 @@ suite("PromptEditorSupportService", () => {
     class FakeOrchestrator implements PromptEditorOrchestratorPort {
       viewAddress: WorkflowViewAddress | null = null;
       queueWorkingFilePath?: string;
+      /** Frames open under an unaddressed workflow (no INLINE address). */
+      framesOpen = false;
+      projection: ViewDefinition | null = null;
+      viewsInlineProjection(_clientId: string): boolean {
+        return (
+          this.framesOpen ||
+          this.viewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        );
+      }
+      async getViewDefinition(
+        _clientId: string
+      ): Promise<ViewDefinition | null> {
+        return this.projection;
+      }
       constructor(
         private readonly root: string,
         private readonly history: PromptEditorOutputHistoryPort
@@ -912,7 +927,12 @@ suite("PromptEditorSupportService", () => {
         return this.viewAddress;
       }
       getViewFilePath(_clientId: string): string | null {
-        if (!this.viewAddress) return null;
+        if (
+          !this.viewAddress ||
+          this.viewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ) {
+          return null;
+        }
         const address = requireLineageViewAddress(this.viewAddress);
         return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
           ? WorkflowPaths.draftFilePath(this.root, address.workflowKey)
@@ -1188,6 +1208,48 @@ suite("PromptEditorSupportService", () => {
       );
       assert.strictEqual(await previewFor("browser:1"), expectedNote);
       assert.strictEqual(await countFor("browser:1"), 0);
+
+      // 7. A projection never borrows its bound parent: the queue file below
+      // is a scoped child run that would resolve, and the view's base is one.
+      orchestrator.queueWorkingFilePath = WorkflowPaths.runFilePath(
+        workspaceRoot,
+        childKey,
+        scopedChildRunRef
+      );
+      const base = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: childKey,
+        runRef: scopedChildRunRef,
+      } as const;
+      orchestrator.viewAddress = {
+        workflowKey: childKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["s1"],
+      };
+      orchestrator.projection = {
+        definition: { steps: [{ prompt: "local" }] },
+        address: orchestrator.viewAddress,
+        definitionRevision: 1,
+      };
+      assert.strictEqual(await previewFor(), expectedNote);
+      assert.strictEqual(await countFor(), 0);
+      const localRef = (clientId: string = PANEL_CLIENT_ID) =>
+        service.buildPriorContextContent(
+          createDashboardClientContext(clientId, () => {}),
+          "previous",
+          0
+        );
+      assert.match(await localRef(), /no executed run output is available/);
+
+      // 8. Frames under an unaddressed workflow never fall back to the queue.
+      orchestrator.viewAddress = null;
+      orchestrator.framesOpen = true;
+      assert.strictEqual(await previewFor(), expectedNote);
+      assert.match(await localRef(), /no executed run output is available/);
+      orchestrator.projection = null;
+      assert.match(await localRef(), /Could not read workflow state/);
+      assert.strictEqual(await countFor(), 0);
     });
   });
 });

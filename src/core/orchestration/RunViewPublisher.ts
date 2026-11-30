@@ -190,6 +190,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   getViewFilePath(clientId: string): string | null {
     const address = this.getViewAddress(clientId);
     if (!address || !this.host.workspaceRoot) return null;
+    // A projection has no file under its own address, and its base's file is
+    // its parent's definition, not its own. Callers that want the projection
+    // go through the orchestrator's `getViewDefinition`.
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) return null;
     return this.resolveAddressFilePath(this.host.workspaceRoot, address);
   }
 

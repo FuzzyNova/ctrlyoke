@@ -28,6 +28,7 @@ import type {
 import {
   EXECUTION_STATES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   MESSAGE_TYPES,
   RUNNER_IDS,
   STEP_KEY_FORMAT,
@@ -987,5 +988,152 @@ suite("InlineProjectionService", () => {
     await assert.rejects(replacing, /started|completed/i);
     assert.strictEqual(built, 1);
     assert.deepStrictEqual(await readJson(draftPath), started);
+  });
+
+  /** Gives the lineage a source definition so a projection's paths are checkable. */
+  function stubOriginalFile(originalFile: string): void {
+    const repo = (orchestrator as any).lineageRepository;
+    const readDescriptor = repo.readDescriptor.bind(repo);
+    repo.readDescriptor = async (...args: unknown[]) => ({
+      ...(await readDescriptor(...args)),
+      originalFile,
+    });
+  }
+
+  function promptsOf(definition: { steps?: WorkflowStep[] }): string[] {
+    return (definition.steps ?? []).map((step) => (step as any).prompt);
+  }
+
+  for (const baseKind of ["draft", "run"] as const) {
+    test(`getViewDefinition serves the projection at depth 1 and 2 on a ${baseKind} base, never the parent's`, async () => {
+      let base: WorkflowViewAddress = draftAddress;
+      let basePath = draftPath;
+      if (baseKind === "run") {
+        const promoted = await promoteToRun();
+        base = promoted.runAddress;
+        basePath = promoted.runPath;
+      } else {
+        await bindDraftInstance(orchestrator, draftPath);
+      }
+      stubOriginalFile("/parent/source.ctrlyoke.json");
+      viewAs(orchestrator, [[CLIENT_A, base]]);
+      const parent = await readJson(basePath);
+
+      // Not projecting yet: the base is read from its file as before.
+      const baseView = await orchestrator.getViewDefinition(CLIENT_A);
+      assert.deepStrictEqual(promptsOf(baseView!.definition), [
+        "first",
+        undefined,
+      ]);
+      assert.deepStrictEqual(baseView!.address, base);
+
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        base,
+        wrapperId
+      );
+      const view1 = (await orchestrator.getViewDefinition(CLIENT_A))!;
+      assert.deepStrictEqual(view1.address, level1);
+      assert.deepStrictEqual(promptsOf(view1.definition), [
+        "inner one",
+        undefined,
+      ]);
+      assert.strictEqual(view1.definition.name, "Outer definition");
+      assert.strictEqual(
+        view1.definitionRevision,
+        parent.definitionRevision ?? 1
+      );
+      assert.strictEqual(
+        view1.sourceDefinitionPath,
+        "/parent/source.ctrlyoke.json"
+      );
+      // Never settings-backfilled: only what the author wrote.
+      assert.ok(!("harness" in view1.definition));
+      assert.ok(!("maxSteps" in view1.definition));
+      assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
+      assert.strictEqual(orchestrator.getViewFilePath(CLIENT_A), null);
+
+      const level2 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        level1,
+        "p2"
+      );
+      const view2 = (await orchestrator.getViewDefinition(CLIENT_A))!;
+      assert.deepStrictEqual(view2.address, level2);
+      assert.deepStrictEqual(promptsOf(view2.definition), ["deep one"]);
+      assert.strictEqual(
+        view2.sourceDefinitionPath,
+        "/parent/source.ctrlyoke.json"
+      );
+
+      // The revision follows the base after an edit commits, and the view
+      // shows the edit.
+      await editPrompt(
+        orchestrator,
+        CLIENT_A,
+        level2,
+        parent.definitionRevision ?? 1,
+        0,
+        "deep edited"
+      );
+      const edited = (await orchestrator.getViewDefinition(CLIENT_A))!;
+      assert.deepStrictEqual(promptsOf(edited.definition), ["deep edited"]);
+      assert.strictEqual(
+        edited.definitionRevision,
+        (parent.definitionRevision ?? 1) + 1
+      );
+    });
+  }
+
+  test("frames under an unaddressed new workflow are served from the session, not the parent's queue", async () => {
+    // The client's bound instance holds the full parent draft.
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, []);
+    await orchestrator.openPendingInlineProjection(CLIENT_A, null, {
+      wrapperFields: { name: "New inline" },
+      placement: { afterIndex: 0 },
+    } as any);
+
+    assert.strictEqual(orchestrator.getViewAddress(CLIENT_A), null);
+    assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
+    const view = (await orchestrator.getViewDefinition(CLIENT_A))!;
+    assert.deepStrictEqual(view.definition.steps, []);
+    assert.strictEqual(view.address, null);
+    assert.strictEqual(orchestrator.getViewFilePath(CLIENT_A), null);
+    await assert.rejects(
+      orchestrator.buildExecutionPreviewForClient(CLIENT_A, "workflow" as any),
+      new RegExp(INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE)
+    );
+
+    // Closing returns to the plain (empty) new-workflow view.
+    await orchestrator.closeInlineProjection(CLIENT_A, 0);
+    assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), false);
+  });
+
+  test("Dry Run from a projection is refused instead of previewing the parent", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+
+    await assert.rejects(
+      orchestrator.buildExecutionPreviewForClient(CLIENT_A, "workflow" as any),
+      new RegExp(INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE)
+    );
+  });
+
+  test("an INLINE address whose frames are gone has no definition and no parent fallback", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+    (orchestrator as any).inlineProjectionService.clear(CLIENT_A);
+
+    assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
+    assert.strictEqual(await orchestrator.getViewDefinition(CLIENT_A), null);
+    await assert.rejects(
+      orchestrator.updateWorkflowTrustedExternalRootsForClient(CLIENT_A, [
+        "/x",
+      ]),
+      /inline/i
+    );
   });
 });

@@ -495,14 +495,27 @@ export class DashboardSettingsSync {
     if (!orchestrator) {
       return;
     }
-    // A projection's properties are not on disk under its own address, and
-    // the bound instance is the parent's, so neither candidate below may stand
-    // in for it. Its properties are served from memory once the projection's
-    // definition source exists; until then nothing is pushed.
-    if (
-      orchestrator.getViewAddress(clientId)?.kind ===
-      WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-    ) {
+    // A projection's properties are not on disk under its own address, and the
+    // bound instance is the parent's, so neither candidate below may stand in
+    // for it: serve the projection's own root from memory, or nothing.
+    if (orchestrator.viewsInlineProjection(clientId)) {
+      const view = await orchestrator.getViewDefinition(clientId);
+      const definition = view?.definition as
+        Record<string, unknown> | undefined;
+      this.emitMessage(
+        {
+          type: MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE,
+          workflowProperties: definition
+            ? Object.fromEntries(
+                WORKFLOW_PROPERTY_KEYS.map((key) => [key, definition[key]])
+              )
+            : {},
+        },
+        postMessage
+      );
+      if (definition) {
+        this.emitMessage({ type: MESSAGE_TYPES.WORKFLOW_LOADED }, postMessage);
+      }
       return;
     }
 

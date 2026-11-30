@@ -233,6 +233,20 @@ export class InlineProjectionService {
     return this.registry.hasFrames(clientId);
   }
 
+  /**
+   * The client's innermost frame and its projected definition, as the editor
+   * sees it (flat steps, only keys the author wrote). A live clone: the
+   * session's queue is never handed out.
+   */
+  projectedDefinition(
+    clientId: string
+  ): { frame: InlineProjectionFrame; definition: PromptFile } | undefined {
+    const frame = this.registry.top(clientId);
+    return frame
+      ? { frame, definition: currentProjection(frame.session.queue) }
+      : undefined;
+  }
+
   /** The client's innermost frame, if any. */
   topFrame(clientId: string): InlineProjectionFrame | undefined {
     return this.registry.top(clientId);
