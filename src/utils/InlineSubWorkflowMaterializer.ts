@@ -139,40 +139,7 @@ export function materializeInlineSubWorkflow(
   const inline = step.workflow as AuthoredInlineWorkflowDefinition;
   const { promptFile: normalized, name: inlineDefinitionName } =
     normalizeInlineWorkflowDefinition(inline);
-  const definition: PromptFile = normalized;
-  const childRoot = definition as Record<string, unknown>;
-  const parentRoot = parent as Record<string, unknown>;
-
-  // Layer 3: the parent's root, under whatever the inline root declared.
-  for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
-    if (childRoot[key] === undefined && parentRoot[key] !== undefined) {
-      childRoot[key] = parentRoot[key];
-    }
-  }
-  if (
-    definition.priorContext === undefined &&
-    isPriorContextRunSource(parent.priorContext)
-  ) {
-    definition.priorContext = parent.priorContext;
-  }
-  // The declared set, null included, is inherited as authored. The child's
-  // trust approvals are keyed to the parent's definition file, so it resolves
-  // the same effective set the parent does. An inline root never declares it.
-  delete definition.trustedExternalRoots;
-  if (parent.trustedExternalRoots !== undefined) {
-    definition.trustedExternalRoots =
-      parent.trustedExternalRoots === null
-        ? null
-        : [...parent.trustedExternalRoots];
-  }
-  if (definition.maxSteps === undefined && parent.maxSteps !== undefined) {
-    definition.maxSteps = parent.maxSteps;
-  }
-  definition.vars = {
-    ...(parent.vars ?? {}),
-    ...(definition.vars ?? {}),
-    ...hostOverrides,
-  };
+  const definition = layerInlineRoot(parent, normalized, hostOverrides);
 
   const workflowName = parentName?.trim() || parent.name?.trim() || "Workflow";
   // `steps[].name` substitutes at dispatch, so the caller passes the step's
@@ -193,6 +160,44 @@ export function materializeInlineSubWorkflow(
     `${workflowName} · ${position.label}`;
   definition.name = displayName;
   return { definition, displayName };
+}
+
+/** Apply one inline inheritance boundary without changing either input. */
+export function layerInlineRoot(
+  parent: PromptFile,
+  child: PromptFile,
+  hostOverrides: Readonly<Record<string, string>> = {}
+): PromptFile {
+  const definition: PromptFile = { ...child };
+  const childRoot = definition as Record<string, unknown>;
+  const parentRoot = parent as Record<string, unknown>;
+  for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
+    if (childRoot[key] === undefined && parentRoot[key] !== undefined) {
+      childRoot[key] = parentRoot[key];
+    }
+  }
+  if (
+    definition.priorContext === undefined &&
+    isPriorContextRunSource(parent.priorContext)
+  ) {
+    definition.priorContext = parent.priorContext;
+  }
+  delete definition.trustedExternalRoots;
+  if (parent.trustedExternalRoots !== undefined) {
+    definition.trustedExternalRoots =
+      parent.trustedExternalRoots === null
+        ? null
+        : [...parent.trustedExternalRoots];
+  }
+  if (definition.maxSteps === undefined && parent.maxSteps !== undefined) {
+    definition.maxSteps = parent.maxSteps;
+  }
+  definition.vars = {
+    ...(parent.vars ?? {}),
+    ...(definition.vars ?? {}),
+    ...hostOverrides,
+  };
+  return definition;
 }
 
 /**

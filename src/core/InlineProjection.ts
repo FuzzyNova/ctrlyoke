@@ -1,0 +1,164 @@
+import {
+  isMultiStepInlineDefinition,
+  type AuthoredInlineWorkflowDefinition,
+  type InlinePath,
+  type ParallelGroupDefinition,
+  type PromptFile,
+  type SubWorkflowStep,
+  type WorkflowStep,
+} from "../types/CtrlYokeTypes";
+import {
+  PROMPT_PROPERTIES,
+  STEP_KEY_FORMAT,
+  STEP_TYPES,
+} from "../types/DashboardConstants";
+import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
+import { withPositionalStepIds } from "./StepIdentity";
+
+const SHORTHAND_ROOT_KEYS = ["worktree", "vars", "maxSteps"] as const;
+
+/** Flatten authored topology without applying execution defaults or changing authored values. */
+export function projectInlineDefinition(
+  authored: AuthoredInlineWorkflowDefinition
+): PromptFile {
+  const source = structuredClone(authored) as Record<string, any>;
+  if (!isMultiStepInlineDefinition(authored)) {
+    const step = { ...source };
+    const root: Record<string, unknown> = {};
+    for (const key of SHORTHAND_ROOT_KEYS) {
+      if (key in step) {
+        root[key] = step[key];
+        delete step[key];
+      }
+    }
+    return withPositionalStepIds({ ...root, steps: [step as WorkflowStep] });
+  }
+  const steps: WorkflowStep[] = [];
+  const parallelGroups: ParallelGroupDefinition[] = [];
+  for (const item of source.steps ?? []) {
+    if (Array.isArray(item.parallel)) {
+      const startIndex = steps.length;
+      steps.push(...item.parallel);
+      parallelGroups.push({
+        id: `inline-${parallelGroups.length + 1}`,
+        startIndex,
+        endIndex: steps.length - 1,
+        failFast: item.failFast ?? true,
+      });
+    } else steps.push(item);
+  }
+  const projection: PromptFile = { ...source, steps };
+  if (parallelGroups.length) projection.parallelGroups = parallelGroups;
+  return withPositionalStepIds(projection as PromptFile);
+}
+
+/** Restore authored topology and remove runtime metadata from every inline boundary. */
+export function toAuthoredInlineDefinition(
+  projection: PromptFile,
+  original: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  const root = structuredClone(projection) as Record<string, any>;
+  const steps: WorkflowStep[] = root.steps ?? [];
+  const groups: ParallelGroupDefinition[] = root.parallelGroups ?? [];
+  delete root.parallelGroups;
+  const shorthand =
+    !isMultiStepInlineDefinition(original) &&
+    steps.length === 1 &&
+    groups.length === 0 &&
+    root.finalStep === undefined &&
+    Object.keys(root).every(
+      (key) =>
+        key === PROMPT_PROPERTIES.STEPS ||
+        SHORTHAND_ROOT_KEYS.some((k) => k === key)
+    );
+  if (shorthand) {
+    delete root.steps;
+    return stripInlineDefinitionRuntime({
+      ...steps[0],
+      ...root,
+    }) as AuthoredInlineWorkflowDefinition;
+  }
+  const originalItems = isMultiStepInlineDefinition(original)
+    ? (original.steps ?? [])
+    : [];
+  const nested: unknown[] = [];
+  for (let i = 0; i < steps.length;) {
+    const group = groups.find((g) => g.startIndex === i);
+    if (!group) {
+      nested.push(steps[i++]);
+      continue;
+    }
+    const old = originalItems[nested.length];
+    const hadFailFast =
+      old && typeof old === "object" && "parallel" in old && "failFast" in old;
+    nested.push({
+      parallel: steps.slice(i, group.endIndex + 1),
+      ...(group.failFast !== true || hadFailFast
+        ? { failFast: group.failFast }
+        : {}),
+    });
+    i = group.endIndex + 1;
+  }
+  if (nested.length || PROMPT_PROPERTIES.STEPS in original || steps.length)
+    root.steps = nested;
+  else delete root.steps;
+  return stripInlineDefinitionRuntime(root) as AuthoredInlineWorkflowDefinition;
+}
+
+/** Resolve a wrapper in a flat definition, using carried or positional IDs. */
+export function resolveInlineWrapper(
+  definition: PromptFile,
+  segment: string
+): SubWorkflowStep | undefined {
+  const step =
+    segment === STEP_KEY_FORMAT.FINAL_STEP
+      ? definition.finalStep
+      : definition.steps?.find((item) => item._runtime?.stepId === segment);
+  return step?.type === STEP_TYPES.WORKFLOW && typeof step.workflow !== "string"
+    ? step
+    : undefined;
+}
+
+/** Walk from the top-level definition to the wrapper named by a path. */
+export function resolveInlinePath(
+  definition: PromptFile,
+  path: InlinePath
+): SubWorkflowStep | undefined {
+  let current = definition;
+  let wrapper: SubWorkflowStep | undefined;
+  for (const segment of path) {
+    wrapper = resolveInlineWrapper(current, segment);
+    if (!wrapper) return undefined;
+    current = projectInlineDefinition(
+      wrapper.workflow as AuthoredInlineWorkflowDefinition
+    );
+  }
+  return wrapper;
+}
+
+/** Replace a descendant definition; an empty path names the supplied wrapper. */
+export function replaceInlineWrapper(
+  topLevelWrapper: SubWorkflowStep,
+  path: InlinePath,
+  authored: AuthoredInlineWorkflowDefinition
+): SubWorkflowStep {
+  if (path.length === 0)
+    return { ...topLevelWrapper, workflow: structuredClone(authored) };
+  if (typeof topLevelWrapper.workflow === "string")
+    throw new Error("Cannot descend into a file-backed workflow");
+  const original = topLevelWrapper.workflow;
+  const projection = projectInlineDefinition(original);
+  const child = resolveInlineWrapper(projection, path[0]);
+  if (!child) throw new Error(`Inline wrapper not found: ${path[0]}`);
+  const replacement = replaceInlineWrapper(child, path.slice(1), authored);
+  if (path[0] === STEP_KEY_FORMAT.FINAL_STEP)
+    projection.finalStep = replacement;
+  else
+    projection.steps = projection.steps?.map((step) =>
+      step === child ? replacement : step
+    );
+  return {
+    ...topLevelWrapper,
+    workflow: toAuthoredInlineDefinition(projection, original),
+  };
+}
