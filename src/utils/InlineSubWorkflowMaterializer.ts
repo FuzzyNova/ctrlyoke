@@ -14,6 +14,9 @@ import {
 } from "./VarSubstitutor";
 import { VAR_SUBSTITUTION_PHASES } from "./VarSubstitutionPolicy";
 import { formatFinalPassPhrase } from "./FinalStepLabels";
+import { RunStartView } from "./RunStartView";
+import { classifySubWorkflowWorktree } from "./WorktreeConfigShape";
+import type { SubWorkflowWorktreePlan } from "../types/SubWorkflowTypes";
 
 /**
  * Workflow-level execution properties a parent's root never hands to an inline
@@ -190,4 +193,22 @@ export function materializeInlineSubWorkflow(
     `${workflowName} · ${position.label}`;
   definition.name = displayName;
   return { definition, displayName };
+}
+
+/**
+ * Where a materialized inline child runs, from its run-start-resolved
+ * `worktree`: the one value preflight, preview and launch all classify.
+ * `ownsCheckout` is false when the definition omits `worktree` (D4a: the
+ * child runs in the parent's execution checkout, not `defaults.worktree`),
+ * which an explicit `false` is not.
+ */
+export function classifyInlineChildWorktree(definition: PromptFile): {
+  readonly ownsCheckout: boolean;
+  readonly plan: SubWorkflowWorktreePlan;
+} {
+  const { worktree } = RunStartView.resolve(definition, false).workflow;
+  return {
+    ownsCheckout: Object.prototype.hasOwnProperty.call(definition, "worktree"),
+    plan: classifySubWorkflowWorktree(worktree),
+  };
 }

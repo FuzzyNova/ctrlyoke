@@ -39,7 +39,10 @@ import {
 } from "../../utils/OutputTargetKeys";
 import type { DefinitionRevisionContext } from "./OutputHistoryManager";
 import type { WorkspaceWorktreeResolution } from "../../utils/WorktreeResolution";
-import { resolveWorktreeForStart } from "../../utils/WorktreeResolution";
+import {
+  inheritsParentExecutionRoot,
+  resolveWorktreeForStart,
+} from "../../utils/WorktreeResolution";
 import { preflightWorkflowSecrets } from "../../utils/SecretResolver";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { SettingsPropertyResolver } from "../../utils/SettingsPropertyResolver";
@@ -697,8 +700,10 @@ export class WorkflowStartupPipeline {
     defaultWorktree = ConfigurationUtils.getDefaultWorktree()
   ): Promise<void> {
     if (
-      this.port.execution.getInheritedParentExecution?.() &&
-      !Object.prototype.hasOwnProperty.call(workflow, "worktree")
+      inheritsParentExecutionRoot(
+        workflow,
+        Boolean(this.port.execution.getInheritedParentExecution?.())
+      )
     ) {
       const resolution = await resolveWorktreeForStart(
         false,

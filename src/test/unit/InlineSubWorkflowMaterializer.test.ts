@@ -6,8 +6,10 @@ import {
   type SubWorkflowStep,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import { SUB_WORKFLOW_WORKTREE_PLACEMENTS } from "../../types/DashboardConstants";
 import {
   INLINE_INHERITED_EXECUTION_KEYS,
+  classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
@@ -482,6 +484,63 @@ suite("InlineSubWorkflowMaterializer", () => {
       const shorthand = named({ prompt: "x", name: "Solo" });
       assert.strictEqual(shorthand.displayName, "Solo");
       assert.strictEqual(shorthand.definition.steps?.[0].name, "Solo");
+    });
+  });
+
+  suite("classifyInlineChildWorktree", () => {
+    const classify = (workflow: SubWorkflowStep["workflow"], parent = {}) =>
+      classifyInlineChildWorktree(
+        materializeInlineSubWorkflow(
+          parent as PromptFile,
+          {},
+          inlineStep(workflow),
+          STEP_2
+        ).definition
+      );
+
+    test("an omitted worktree inherits the parent's checkout, even when the parent declares one", () => {
+      for (const workflow of [
+        { prompt: "x" },
+        { steps: [{ prompt: "x" }] },
+        { steps: [], finalStep: { prompt: "x" } },
+      ]) {
+        const result = classify(workflow as SubWorkflowStep["workflow"], {
+          worktree: { mode: "managed" },
+        });
+        assert.strictEqual(result.ownsCheckout, false);
+        assert.strictEqual(
+          result.plan.placement,
+          SUB_WORKFLOW_WORKTREE_PLACEMENTS.INHERITED
+        );
+      }
+    });
+
+    test("an explicit false is the main checkout, not inheritance", () => {
+      for (const workflow of [
+        { prompt: "x", worktree: false },
+        { worktree: false, steps: [{ prompt: "x" }] },
+      ]) {
+        const result = classify(workflow as SubWorkflowStep["workflow"]);
+        assert.strictEqual(result.ownsCheckout, true);
+        assert.strictEqual(
+          result.plan.placement,
+          SUB_WORKFLOW_WORKTREE_PLACEMENTS.MAIN_CHECKOUT
+        );
+      }
+    });
+
+    test("classifies a run-start-resolved selector, not its placeholder", () => {
+      const result = classifyInlineChildWorktree({
+        steps: [{ prompt: "x" }],
+        vars: { branch: "feature/x" },
+        worktree: { mode: "named", branch: "{{branch}}" },
+      } as PromptFile);
+      assert.strictEqual(result.ownsCheckout, true);
+      assert.strictEqual(
+        result.plan.placement,
+        SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED
+      );
+      assert.strictEqual(result.plan.namedBranch, "feature/x");
     });
   });
 });

@@ -68,14 +68,12 @@ import {
 } from "../types/CtrlYokeTypes";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
+  classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
-import {
-  classifySubWorkflowWorktree,
-  subWorkflowCreatesWorktree,
-} from "../utils/WorktreeConfigShape";
+import { subWorkflowCreatesWorktree } from "../utils/WorktreeConfigShape";
 import type {
   ExecutionPropertyDefaults,
   ResolvedExecutionTarget,
@@ -1069,7 +1067,8 @@ export class ExecutionPreviewService {
       // Requested variables are host overrides: they beat an inline default.
       request.variables ?? {}
     );
-    const ownsCheckout = definition.worktree !== undefined;
+    const { ownsCheckout, plan: childWorktreePlan } =
+      classifyInlineChildWorktree(definition);
     // The child's definition was authored in the parent's file, so it
     // resolves references and trust from the parent's paths (D13).
     const childPreview = await this.buildUnredacted(
@@ -1092,10 +1091,7 @@ export class ExecutionPreviewService {
       ownsCheckout ? undefined : parentCheckout
     );
     const ownWorktree =
-      ownsCheckout &&
-      subWorkflowCreatesWorktree(
-        classifySubWorkflowWorktree(definition.worktree)
-      )
+      ownsCheckout && subWorkflowCreatesWorktree(childWorktreePlan)
         ? childPreview.worktree
         : undefined;
     const child = childPreview.steps[0];

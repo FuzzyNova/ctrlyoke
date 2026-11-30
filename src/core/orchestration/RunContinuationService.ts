@@ -1733,7 +1733,7 @@ function assertStepHasRequiredContent(step: WorkflowStep): void {
         );
         if (invalid) {
           throw new Error(
-            `A workflow step must keep a valid inline step: ${invalid}`
+            `A workflow step must keep a valid inline workflow: ${invalid}`
           );
         }
       }

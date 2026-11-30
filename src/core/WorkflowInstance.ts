@@ -149,6 +149,7 @@ import {
 } from "../utils/SettingsPropertyResolver";
 import { RunStartView } from "../utils/RunStartView";
 import {
+  inheritsParentExecutionRoot,
   resolveWorktreeForStart,
   type WorkspaceWorktreeResolution,
 } from "../utils/WorktreeResolution";
@@ -1814,10 +1815,7 @@ export class WorkflowInstance
    */
   private inheritParentExecutionRoot(definition: PromptFile): void {
     const parentExecution = this.inheritedParentExecution;
-    if (
-      !parentExecution ||
-      Object.prototype.hasOwnProperty.call(definition, "worktree")
-    ) {
+    if (!parentExecution || !inheritsParentExecutionRoot(definition, true)) {
       return;
     }
     const executionRoot = parentExecution.executionRoot;
@@ -3180,9 +3178,18 @@ export class WorkflowInstance
               },
             }
           : resolvedRunStartWorkflow;
+      // D4a: a child without a `worktree` key keeps its parent's checkout on
+      // resume too, never `defaults.worktree`.
+      const inheritsRoot = inheritsParentExecutionRoot(
+        authoredWorkflow,
+        Boolean(this.inheritedParentExecution)
+      );
       this.worktreeResolution = await resolveWorktreeForStart(
-        continueWorkflow.worktree,
-        runStart.defaultWorktree ?? ConfigurationUtils.getDefaultWorktree(),
+        inheritsRoot ? false : continueWorkflow.worktree,
+        inheritsRoot
+          ? false
+          : (runStart.defaultWorktree ??
+              ConfigurationUtils.getDefaultWorktree()),
         this.platform.getNamedWorkspaceRoots(),
         (this.promptQueue.getWorkflowFile() as WorkingFile)._runtime?.worktree,
         true

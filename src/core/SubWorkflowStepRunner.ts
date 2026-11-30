@@ -38,6 +38,7 @@ import {
 import type { WorkflowRunManifest } from "../types/WorkflowTimelineTypes";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import {
+  classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
@@ -606,8 +607,8 @@ export class SubWorkflowStepRunner {
             target.kind === FINAL_STEP_PHASES.FINAL_STEP ? -1 : stepIndex
           )
         );
-        const worktreePlan = classifySubWorkflowWorktree(
-          RunStartView.resolve(materialized.definition, false).workflow.worktree
+        const { plan: worktreePlan } = classifyInlineChildWorktree(
+          materialized.definition
         );
         return {
           ok: true,

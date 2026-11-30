@@ -2873,6 +2873,253 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("runs a multi-step inline child with a parallel group and a nested final-only grandchild", async () => {
+    const workspace = makeTempDir("ctrlyoke-inline-tree-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const write = (file: string, text: string) => ({
+      type: "script",
+      script: `node -e "require('fs').writeFileSync('${file}','${text}')"`,
+    });
+    const grandchild = {
+      steps: [],
+      finalStep: write("grandchild.txt", "g"),
+    };
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                write("first.txt", "1"),
+                {
+                  parallel: [
+                    write("lane-a.txt", "a"),
+                    write("lane-b.txt", "b"),
+                  ],
+                },
+                { type: "workflow", workflow: grandchild },
+              ],
+              finalStep: write("final.txt", "f"),
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      for (const [file, text] of [
+        ["first.txt", "1"],
+        ["lane-a.txt", "a"],
+        ["lane-b.txt", "b"],
+        ["grandchild.txt", "g"],
+        ["final.txt", "f"],
+      ]) {
+        assert.strictEqual(
+          await fs.readFile(path.join(workspace, file), "utf8"),
+          text,
+          file
+        );
+      }
+      const child = launchedChild(instances, parent);
+      assert.strictEqual(
+        child.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      // The grandchild is the child's flat step 3 (the group holds two).
+      const spawned = launchedChild(instances, child, 3);
+      assert.strictEqual(
+        spawned.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      // The child's run file keeps the nested definition as authored.
+      const runFile = JSON.parse(
+        await fs.readFile(child.promptQueue.getState().workingFilePath!, "utf8")
+      ) as { steps: Array<{ workflow?: unknown }> };
+      assert.deepStrictEqual(runFile.steps[3]!.workflow, grandchild);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("an inline child with no steps and no finalStep is refused with the no-steps message", async () => {
+    const workspace = makeTempDir("ctrlyoke-inline-empty-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const emptyPath = path.join(workspace, "empty.ctrlyoke.json");
+      await writeJson(emptyPath, {
+        steps: [{ type: "workflow", workflow: { steps: [] } }],
+      });
+      const loader = createInstance();
+      instances.push(loader);
+      assert.strictEqual(await loader.loadPromptFile(emptyPath), false);
+      assert.ok(
+        loader.promptFileParser
+          .validateWorkflowSteps(
+            [{ type: "workflow", workflow: { steps: [] } }],
+            {}
+          )
+          .errors.some((message) => message.includes("No steps found")),
+        "file validation reports the no-steps message"
+      );
+
+      // A definition saved into a run (a name-only first edit stores
+      // `steps: []`) is refused when the run is reloaded to continue.
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [{ type: "script", script: 'node -e "process.exit(1)"' }],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      const state = parent.promptQueue.getState();
+      const edited = await WorkingFileManager.updateStepAtRun(
+        workspace,
+        state.workflowKey!,
+        state.runRef!,
+        0,
+        { updates: { type: "workflow", workflow: { steps: [] } } },
+        state.definitionRevision
+      );
+      await assert.rejects(
+        parent.executeContinuationAtRun(
+          state.workflowKey!,
+          state.runRef!,
+          edited.definitionRevision
+        ),
+        /No steps found/
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a file reference nested in an inline child that names an ancestor file is refused", async () => {
+    const workspace = makeTempDir("ctrlyoke-inline-cycle-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ type: "workflow", workflow: "parent.ctrlyoke.json" }],
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      const failures = instances.flatMap((instance) =>
+        instance.promptQueue
+          .getState()
+          .steps.map((step) => step._runtime?.failureMessage ?? "")
+      );
+      assert.ok(
+        failures.some((message) =>
+          message.includes("Sub-workflow cycle detected")
+        ),
+        failures.join("\n")
+      );
+      assert.strictEqual(parent.promptQueue.getState().status, "error");
+      assert.strictEqual(
+        instances.length,
+        2,
+        "no workflow launched a third level"
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("an inline child omitting worktree shares its managed parent's checkout, an explicit false does not", async function () {
+    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-inline-placement-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const probe = (file: string) => ({
+      type: "script",
+      script: `node -e "require('fs').writeFileSync('${file}',process.cwd())"`,
+    });
+    try {
+      initGitRepository(workspace);
+      await writeJson(path.join(workspace, "parent.ctrlyoke.json"), {
+        worktree: { mode: "managed", keep: true },
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [probe("inherited-cwd.txt")] },
+          },
+          {
+            type: "workflow",
+            workflow: { worktree: false, steps: [probe("main-cwd.txt")] },
+          },
+        ],
+      });
+      commitAll(workspace, "add parent");
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(
+        await parent.loadPromptFile(
+          path.join(workspace, "parent.ctrlyoke.json")
+        ),
+        true
+      );
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const worktree = execFileSync(
+        "git",
+        ["-C", workspace, "worktree", "list", "--porcelain"],
+        { encoding: "utf8" }
+      )
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith("worktree "))
+        .map((line) => line.slice("worktree ".length))
+        .find(
+          (candidate) => path.resolve(candidate) !== path.resolve(workspace)
+        );
+      assert.ok(worktree, "the managed parent created a linked worktree");
+      assert.strictEqual(
+        await fs.realpath(
+          await fs.readFile(path.join(worktree, "inherited-cwd.txt"), "utf8")
+        ),
+        await fs.realpath(worktree)
+      );
+      await assert.rejects(
+        fs.access(path.join(workspace, "inherited-cwd.txt"))
+      );
+      assert.strictEqual(
+        await fs.realpath(
+          await fs.readFile(path.join(workspace, "main-cwd.txt"), "utf8")
+        ),
+        await fs.realpath(workspace)
+      );
+    } finally {
+      restoreGitTimeouts();
+      await disposeAll(instances, workspace);
+      removeTempDir(`${workspace}.worktrees`);
+    }
+  });
+
   test("reattaches an inline child run without a source file", async () => {
     const workspace = makeTempDir("ctrlyoke-inline-reattach-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
