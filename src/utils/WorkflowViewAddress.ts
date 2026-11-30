@@ -78,7 +78,8 @@ export function describeViewAddress(
 /**
  * Validate a view address received from a client as a draft or run address.
  * The INLINE arm is refused here: only the host opens a projection, so a client
- * can never name one in `READY` or `LOAD_RUN_VIEW`.
+ * can never name one in `LOAD_RUN_VIEW`. `READY` may remember one
+ * ({@link parseClientViewAddress}); the host reopens its chain from the base.
  */
 export function parseClientLineageViewAddress(
   value: unknown

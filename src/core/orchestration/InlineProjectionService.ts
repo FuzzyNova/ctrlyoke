@@ -23,6 +23,7 @@ import {
   type InlineProjectionCommitFailureReason,
 } from "../../types/DashboardConstants";
 import type {
+  InlineProjectionAncestorDefinition,
   InlineProjectionCommitFailedMessage,
   InlineProjectionFramesCommittedMessage,
   InlineProjectionInheritedLayer,
@@ -174,6 +175,23 @@ interface PublishOptions {
   force?: boolean;
   /** The base a now-empty stack hung from. */
   closedBase?: WorkflowLineageViewAddress | null;
+  /** Attach every ancestor level's definition: set by the publish that follows a commit. */
+  withAncestors?: boolean;
+}
+
+/** One level's flat definition, as the client's undo stash holds it. */
+function ancestorLevel(
+  level: number,
+  definition: PromptFile
+): InlineProjectionAncestorDefinition {
+  return structuredClone({
+    level,
+    steps: definition.steps,
+    ...(definition.parallelGroups
+      ? { parallelGroups: definition.parallelGroups }
+      : {}),
+    ...(definition.finalStep ? { finalStep: definition.finalStep } : {}),
+  });
 }
 
 const STALE_TARGET_MESSAGE =
@@ -425,6 +443,43 @@ export class InlineProjectionService {
   }
 
   /**
+   * Reopen a remembered projection after a reload (`READY`): the client is
+   * already viewing `address.base`. The whole path must still resolve before
+   * any frame opens, so a path that no longer does leaves the client on its
+   * base with nothing sent. Frames open outermost first, each publishing its
+   * view to `reply`. Resolves to whether the chain was restored. An
+   * uncommitted frame is never restorable: it has no address to remember.
+   */
+  async restoreChain(
+    clientId: string,
+    address: InlineViewAddress,
+    reply?: (message: unknown) => void
+  ): Promise<boolean> {
+    try {
+      const { definition } = await this.port.readBaseDefinition(address.base);
+      if (!resolveInlinePath(definition, address.inlinePath)) return false;
+    } catch (error) {
+      Log.debug(
+        `[InlineProjectionService] not restoring ${describeViewAddress(address)}: ${getErrorMessage(error)}`
+      );
+      return false;
+    }
+    let from: WorkflowViewAddress = address.base;
+    try {
+      for (const segment of address.inlinePath) {
+        from = await this.open(clientId, from, segment, reply);
+      }
+      return true;
+    } catch (error) {
+      Log.warn(
+        `[InlineProjectionService] could not restore ${describeViewAddress(address)}: ${getErrorMessage(error)}`
+      );
+      await this.close(clientId, 0, reply);
+      return false;
+    }
+  }
+
+  /**
    * Open a new, empty inline workflow the step editor is drafting, one level
    * below `from` (the client's current address, null for a new workflow with
    * no address). The frame is uncommitted and its session starts empty:
@@ -592,7 +647,7 @@ export class InlineProjectionService {
         await this.reresolveClient(clientId, { force: true });
         throw failure;
       }
-      await this.publishView(clientId, { force: true });
+      await this.publishView(clientId, { force: true, withAncestors: true });
       if (frame.base) this.refreshLinkedViewers(frame.base, clientId);
       return result;
     });
@@ -849,9 +904,46 @@ export class InlineProjectionService {
     }
     const message: InlineProjectionViewMessage = options.notice
       ? { ...view, notice: options.notice }
-      : view;
+      : { ...view };
+    if (options.withAncestors) {
+      const ancestors = await this.buildAncestors(clientId);
+      if (ancestors) message.ancestors = ancestors;
+    }
     if (options.reply) options.reply(message);
     else this.port.sendToClient(clientId, message);
+  }
+
+  /**
+   * What every level above the innermost frame holds in the base right now,
+   * lowest level first. Read from the base, not from the stack's sessions:
+   * only the innermost session is current after a commit.
+   */
+  private async buildAncestors(
+    clientId: string
+  ): Promise<InlineProjectionAncestorDefinition[] | undefined> {
+    const stack = this.registry.frames(clientId);
+    const base = stack[0]?.base;
+    if (!base || stack.length === 0) return undefined;
+    try {
+      const { definition } = await this.port.readBaseDefinition(base);
+      const levels = [ancestorLevel(0, definition)];
+      let parent = definition;
+      for (let index = 0; index < stack.length - 1; index++) {
+        const path = stack[index].inlinePath;
+        const wrapper = resolveInlineWrapper(parent, path[path.length - 1]);
+        if (!wrapper) return undefined;
+        parent = projectInlineDefinition(
+          wrapper.workflow as AuthoredInlineWorkflowDefinition
+        );
+        levels.push(ancestorLevel(index + 1, parent));
+      }
+      return levels;
+    } catch (error) {
+      Log.debug(
+        `[InlineProjectionService] no ancestor levels for ${describeViewAddress(base)}: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
   }
 
   /** The client's view; with no frames, the now-empty view of `closedBase`. */

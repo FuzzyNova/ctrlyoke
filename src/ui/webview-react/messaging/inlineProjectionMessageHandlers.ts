@@ -11,7 +11,9 @@
 import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
+  USER_FEEDBACK_SEVERITY,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  meetsToastLevel,
 } from "@root/types/DashboardConstants";
 import type {
   PromptFile,
@@ -25,13 +27,24 @@ import type {
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import {
   normalizeWorkflowProperties,
+  selectToastLevel,
   useSettingsStore,
   type WorkflowProperties,
 } from "@store/settingsStore";
 import { inlineFrameEpochKey, useUiStore } from "@store/uiStore";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import { WebviewLog } from "@utils/logger";
+import { showWebviewToast } from "@utils/notifyUser";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import {
+  advanceInlineStash,
+  appendInlineAncestorEntries,
+  dropInlineUndoStash,
+  parkInlineBaseReturn,
+  restoreInlineStashEntry,
+  takeInlineBaseReturn,
+} from "@utils/inlineUndoStash";
+import { useAnnouncerStore } from "@store/announcerStore";
 import type { MessageHandlerMap } from "./inboundMessageRouter";
 
 /**
@@ -105,15 +118,26 @@ function leaveInlineProjection(
   const ui = useUiStore.getState();
   const wasInProjection = ui.inlineFrames.length > 0;
   ui.clearInlineProjection(exit?.notice ?? null);
+  if (exit?.notice) announceInlineNotice(exit.notice);
   useSettingsStore.getState().setInheritedWorkflowProperties(null);
   const stash = baseEpochStash;
   baseEpochStash = null;
-  if (!wasInProjection || !exit) return;
-  if (useUiStore.getState().pendingRunViewRequestId !== null) return;
+  if (!wasInProjection || !exit) {
+    dropInlineUndoStash();
+    return;
+  }
+  if (useUiStore.getState().pendingRunViewRequestId !== null) {
+    dropInlineUndoStash();
+    return;
+  }
   if (exit.base) {
+    // The base's history comes back when its run view loads
+    // (`restoreInlineBaseReturn`, called by the RUN_VIEW_LOADED handler).
+    parkInlineBaseReturn(exit.base);
     navigateToWorkflowAddress(getVsCodeApi(), exit.base);
     return;
   }
+  const returned = parkInlineBaseReturn(null);
   useUiStore.setState({
     displayedViewAddress: null,
     appliedViewAddress: null,
@@ -133,6 +157,19 @@ function leaveInlineProjection(
   useWorkflowStore
     .getState()
     .syncIncomingWorkflowProperties(stash.workflowProperties);
+  // An unaddressed base is restored in place, so its history comes back now.
+  takeInlineBaseReturn();
+  if (returned) restoreInlineStashEntry(returned);
+}
+
+/**
+ * The base's run view was just loaded after the client left its projection:
+ * put the history the base had before the first frame opened back. Only the
+ * view the client was sent to gets it; any other drops it.
+ */
+export function restoreInlineBaseReturn(loaded: WorkflowViewAddress): void {
+  const entry = takeInlineBaseReturn(loaded);
+  if (entry) restoreInlineStashEntry(entry);
 }
 
 /**
@@ -190,6 +227,17 @@ function reconcileCommitFailure(definitionRevision: number | undefined): void {
   }
 }
 
+/** Say why the host closed frames on its own, through the toast (a live region) or, when toasts are off, the announcer. */
+function announceInlineNotice(notice: string): void {
+  if (!meetsToastLevel(USER_FEEDBACK_SEVERITY.WARNING, selectToastLevel())) {
+    useAnnouncerStore.getState().announce(notice);
+    return;
+  }
+  showWebviewToast(notice, USER_FEEDBACK_SEVERITY.WARNING, {
+    dedupeKey: `inline-projection-notice:${notice}`,
+  });
+}
+
 function applyInlineProjectionView(
   message: InlineProjectionViewMessage,
   applyWorkflowChange: (options?: { preserveViewAddress?: boolean }) => void
@@ -203,12 +251,20 @@ function applyInlineProjectionView(
     return;
   }
   const ui = useUiStore.getState();
-  const entering = ui.inlineFrames.length === 0;
+  const prevDepth = ui.inlineFrames.length;
+  const entering = prevDepth === 0;
   const epochKey = inlineFrameEpochKey(top);
   // A re-publish of the frame already on screen (a commit, a re-resolution,
   // a parent change) keeps its undo history; any other frame is a new epoch.
   const sameEpoch = !entering && ui.inlineEpochKey === epochKey;
   if (entering) stashBaseEpoch();
+  // Park the level being left (or pick up the one being returned to) before
+  // the new epoch overwrites the stores.
+  const returnedLevel = advanceInlineStash({
+    prevDepth,
+    nextDepth: message.frames.length,
+    sameEpoch,
+  });
   if (!sameEpoch) {
     ui.setInlineCommitFailure(null);
     applyWorkflowChange({ preserveViewAddress: true });
@@ -242,6 +298,11 @@ function applyInlineProjectionView(
   // host could not read the base and sent no layer.
   settings.setInheritedWorkflowProperties(message.inheritedLayer ?? {});
   useWorkflowStore.getState().syncIncomingWorkflowProperties(properties);
+  // Going back: the level's own history replaces the fresh epoch's empty one.
+  if (returnedLevel) restoreInlineStashEntry(returnedLevel);
+  // A commit landed: every ancestor's parked history takes one more entry.
+  if (message.ancestors) appendInlineAncestorEntries(message.ancestors);
+  if (message.notice) announceInlineNotice(message.notice);
 
   // The host's address and the base's revisions: the next mutation names them.
   useUiStore.setState({
@@ -309,4 +370,5 @@ export function registerInlineProjectionHandlers(
 /** Test-only: forget the stashed base view between cases. */
 export function resetInlineProjectionHandlersForTests(): void {
   baseEpochStash = null;
+  dropInlineUndoStash();
 }

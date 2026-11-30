@@ -66,6 +66,9 @@ export function runNavIndicatorLabel(
   return isNarrow ? `#${runId}` : `Run ${runId}`;
 }
 
+/** Separates breadcrumb segments (header, tab title, announcements). */
+export const INLINE_BREADCRUMB_SEPARATOR = " › ";
+
 /**
  * The header badge's label: the *viewed* run's manifest `runId`, resolved by
  * matching `address.runRef` against `runSummaries` — never derived from array
@@ -74,8 +77,12 @@ export function runNavIndicatorLabel(
 export function viewedRunLabel(
   address: WorkflowViewAddress,
   runSummaries: RunSummary[],
-  isNarrow: boolean
+  isNarrow: boolean,
+  inlineFrames: ReadonlyArray<{ label: string }> = []
 ): string {
+  if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    return inlineBreadcrumbLabel(inlineFrames);
+  }
   if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
     return "Draft";
   }
@@ -83,6 +90,15 @@ export function viewedRunLabel(
     runSummaries.find((summary) => summary.runRef === address.runRef)?.runId ??
     "?";
   return isNarrow ? `#${runId}` : `Run ${runId}`;
+}
+
+/** The breadcrumb the host published, as one label: "Step 3 › Final Step". */
+export function inlineBreadcrumbLabel(
+  frames: ReadonlyArray<{ label: string }>
+): string {
+  return frames.length > 0
+    ? frames.map((frame) => frame.label).join(INLINE_BREADCRUMB_SEPARATOR)
+    : "Inline workflow";
 }
 
 interface VsCodeLike {

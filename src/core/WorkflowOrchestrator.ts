@@ -2900,7 +2900,15 @@ export class WorkflowOrchestrator
     }
 
     if (options?.preferredViewAddress && restoresStartupView) {
-      const preferredAddress = options.preferredViewAddress;
+      // A remembered projection reloads its base like any view, then reopens
+      // its committed chain frame by frame below.
+      const inlineRestore =
+        options.preferredViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+          ? options.preferredViewAddress
+          : undefined;
+      const preferredAddress = inlineRestore
+        ? inlineRestore.base
+        : options.preferredViewAddress;
       const preferredRunExists =
         preferredAddress.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
         (await this.runLifecycleService.runAddressExists(preferredAddress));
@@ -2918,6 +2926,13 @@ export class WorkflowOrchestrator
             undefined,
             true
           );
+          if (inlineRestore) {
+            await this.inlineProjectionService.restoreChain(
+              clientId,
+              inlineRestore,
+              send
+            );
+          }
           // Record the replayed workflowId after the first successful panel startup replay.
           if (
             !skipPanelStartupReplay &&

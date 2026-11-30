@@ -64,7 +64,6 @@ import { Log } from "../utils/Log";
 import {
   inlineProjectionRefusal,
   messageNamesInlineAddress,
-  parseClientLineageViewAddress,
   parseClientViewAddress,
 } from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
@@ -898,8 +897,7 @@ export class DashboardMessageRouter {
     // messages serve one (each definition edit's orchestrator method has an
     // `inline` dispatch arm). Any other message naming an INLINE address is
     // refused before its handler can read it as its base draft or run. READY
-    // is exempt: its `preferredViewAddress` is validated down to "no
-    // preference" instead.
+    // is exempt: the host reopens its `preferredViewAddress` chain itself.
     if (
       message?.type !== MESSAGE_TYPES.READY &&
       (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
@@ -1079,7 +1077,9 @@ export class DashboardMessageRouter {
         await orchestrator.handleClientReady(ctx.clientId, ctx.postMessage, {
           skipTerminalReplay:
             this.terminalHandlers.shouldSkipClientReadyReplay(ctx),
-          preferredViewAddress: parseClientLineageViewAddress(
+          // The INLINE arm is accepted here: the host reopens the committed
+          // chain from its base, or falls back to the base alone.
+          preferredViewAddress: parseClientViewAddress(
             message.preferredViewAddress
           ),
           interactionPort: ctx.interactionPort,

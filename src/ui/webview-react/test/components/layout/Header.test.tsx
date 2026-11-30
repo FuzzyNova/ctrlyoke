@@ -1282,3 +1282,61 @@ describe("Header deleted-workflow banner", () => {
     ).toBeEnabled();
   });
 });
+
+describe("Header inline projection breadcrumb", () => {
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.getState().resetUi();
+    useExecutionPreviewStore.getState().reset();
+    postMessage.mockReset();
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(), setState: vi.fn() },
+    });
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.json",
+      workflowName: "Outer workflow",
+      steps: [{ prompt: "first" }],
+      executionState: EXECUTION_STATES.IDLE,
+    });
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "workflow-a" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+    });
+  });
+
+  afterEach(cleanup);
+
+  it("replaces the workflow title while frames are open", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 3",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    render(<Header />);
+
+    expect(
+      screen.getByRole("navigation", { name: "Inline workflow breadcrumb" })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Parent" }));
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      toDepth: 0,
+    });
+  });
+
+  it("shows no breadcrumb outside a projection", () => {
+    render(<Header />);
+    expect(
+      screen.queryByRole("navigation", { name: "Inline workflow breadcrumb" })
+    ).not.toBeInTheDocument();
+  });
+});

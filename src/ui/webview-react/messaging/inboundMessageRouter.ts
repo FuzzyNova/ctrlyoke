@@ -87,6 +87,7 @@ import { registerTerminalHandlers } from "./terminalMessageHandlers";
 import {
   deliversWhileInlineProjectionOpen,
   registerInlineProjectionHandlers,
+  restoreInlineBaseReturn,
 } from "./inlineProjectionMessageHandlers";
 import { drainPanelInboundBuffer } from "./panelInboundBuffer";
 import { createInboundMessageDispatcher } from "./inboundMessageDispatcher";
@@ -132,7 +133,7 @@ import {
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
-import { serializeRoute } from "@/navigation/route";
+import { routeForAddress, serializeRoute } from "@/navigation/route";
 import { notifyUser, showWebviewToast } from "@utils/notifyUser";
 import { notePanelMessage } from "@utils/memorySampler";
 import { sendMessage, captureAndSendThemeVars } from "./sendMessage";
@@ -147,7 +148,7 @@ export type MessageHandlerMap = Record<string, MessageHandler>;
 function openWorkflowAddressInNewTab(address: WorkflowViewAddress): void {
   if (typeof window === "undefined") return;
   const url = `${window.location.pathname}${serializeRoute(
-    { workflow: address },
+    routeForAddress(address),
     window.location.search
   )}`;
   window.open(url, "_blank", "noopener,noreferrer");
@@ -2914,6 +2915,9 @@ export function createMessageHandlers(
     );
     useSettingsStore.getState().setWorkflowProperties(normalized);
     useWorkflowStore.getState().syncIncomingWorkflowProperties(normalized);
+    // Back out of an inline projection: this is the base the client was sent
+    // to, so the history it had before the first frame opened comes back.
+    restoreInlineBaseReturn(address);
     const ui = useUiStore.getState();
     // workflowStore now genuinely holds this address's content — record it
     // separately from the optimistic displayedViewAddress below so a later

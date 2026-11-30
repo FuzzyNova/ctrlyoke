@@ -2654,6 +2654,27 @@ export interface InlineProjectionViewMessage {
   /** Set when re-resolution closed frames; says why. */
   notice?: string;
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /**
+   * Set only on the view that follows a successful commit (an edit, or an
+   * undo/redo): what every level above the innermost frame now holds, so the
+   * client can append one undo entry to each ancestor's stashed history
+   * (design §3). Lowest level first; level 0 is the base.
+   */
+  ancestors?: InlineProjectionAncestorDefinition[];
+}
+
+/**
+ * One ancestor level's definition after a commit. The design names the new
+ * wrapper; the whole level is sent instead because a lazily created wrapper
+ * has no step to replace in the client's stashed copy, and inserting it there
+ * would repeat the queue's parallel-group index shifting.
+ */
+export interface InlineProjectionAncestorDefinition {
+  /** 0 is the base definition; n is the inline workflow of the frame at depth n. */
+  level: number;
+  steps: PromptFile["steps"];
+  parallelGroups?: PromptFile["parallelGroups"];
+  finalStep?: PromptFile["finalStep"];
 }
 
 export interface LoadRunViewMessage {

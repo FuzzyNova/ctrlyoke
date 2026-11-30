@@ -22,6 +22,7 @@ import {
 } from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
+import { InlineProjectionBreadcrumb } from "../workflow/InlineProjectionBreadcrumb";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
 import { SaveWorkflowDialog } from "../workflow/SaveWorkflowDialog";
 import { ExportRunDialog } from "../workflow/ExportRunDialog";
@@ -154,6 +155,14 @@ export const Header: React.FC<{
   );
   const isDisplayedFavorite = useIsDisplayedWorkflowFavorite();
   const workflowName = useWorkflowStore((s) => s.workflowName);
+  // While an inline workflow is open, the breadcrumb takes the switcher's place.
+  const isInlineProjectionOpen = useUiStore((s) => s.inlineFrames.length > 0);
+  const titleControl = (className: string): React.ReactNode =>
+    isInlineProjectionOpen ? (
+      <InlineProjectionBreadcrumb className={className} />
+    ) : (
+      <WorkflowSwitcher className={className} />
+    );
   const [rerunConfirmOpen, setRerunConfirmOpen] = React.useState(false);
 
   const activeWorkflow = loadedWorkflows.find(
@@ -643,7 +652,7 @@ export const Header: React.FC<{
           {/* Center (1fr): WorkflowSwitcher fills the space between the pulls. Mount-gated on
               isMobile so only one tier's (stateful) WorkflowSwitcher ever exists. */}
           <div className="flex items-center min-w-0">
-            {isMobile && <WorkflowSwitcher className="flex-1 min-w-0" />}
+            {isMobile && titleControl("flex-1 min-w-0")}
           </div>
 
           {/* Right (auto): Workflow Properties drawer pull — rounded toward content, flat right edge to screen */}
@@ -724,9 +733,8 @@ export const Header: React.FC<{
             region back into dedicated tracks so WorkflowSwitcher stays perfectly page-centered. */}
         <div className="hidden sm:flex sm:col-start-2 sm:row-start-1 lg:hidden min-w-0 items-center justify-center gap-0">
           <NavHistoryControls className="hidden md:flex shrink-0" />
-          {isMediumLayout && (
-            <WorkflowSwitcher className="flex-1 min-w-[200px] max-w-[500px] mr-1" />
-          )}
+          {isMediumLayout &&
+            titleControl("flex-1 min-w-[200px] max-w-[500px] mr-1")}
           {isMediumLayout && runControls}
         </div>
 
@@ -735,9 +743,7 @@ export const Header: React.FC<{
         </div>
 
         <div className="hidden lg:flex lg:col-start-4 lg:row-start-1 items-center justify-center min-w-0">
-          {isWideLayout && (
-            <WorkflowSwitcher className="w-full min-w-0 max-w-[500px]" />
-          )}
+          {isWideLayout && titleControl("w-full min-w-0 max-w-[500px]")}
         </div>
 
         <div className="hidden lg:flex lg:col-start-5 lg:row-start-1 items-center justify-start min-w-0 ml-1">

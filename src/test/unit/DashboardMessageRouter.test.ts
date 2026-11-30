@@ -2489,6 +2489,64 @@ suite(
       );
     });
 
+    test("READY passes an INLINE preferred view to the host, and drops a malformed one", async () => {
+      const preferred: unknown[] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        {
+          sendInitialState: async () => {},
+          sendWorkflowPropertiesToSettings: async () => {},
+          sendStartupComplete: () => {},
+        } as any,
+        {} as any,
+        () =>
+          ({
+            handleClientReady: async (
+              _clientId: string,
+              _send: unknown,
+              options: { preferredViewAddress?: unknown }
+            ) => {
+              preferred.push(options.preferredViewAddress);
+            },
+            getActivationWorktreeOwnership: () => undefined,
+            awaitStartupAutoLoad: async () => null,
+            hasViewedWorkflow: () => true,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      };
+      const inline = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-1", "p2"],
+      };
+      const ctx = { clientTag: "browser:7", postMessage: () => {} };
+
+      await router.route(
+        { type: MESSAGE_TYPES.READY, preferredViewAddress: inline },
+        ctx
+      );
+      await router.route(
+        {
+          type: MESSAGE_TYPES.READY,
+          preferredViewAddress: { ...inline, inlinePath: [] },
+        },
+        ctx
+      );
+      await router.route(
+        { type: MESSAGE_TYPES.READY, preferredViewAddress: base },
+        ctx
+      );
+
+      assert.deepStrictEqual(preferred, [inline, undefined, base]);
+    });
+
     test("opens and closes an inline projection for the sending client only", async () => {
       const calls: unknown[][] = [];
       const router = new DashboardMessageRouter(

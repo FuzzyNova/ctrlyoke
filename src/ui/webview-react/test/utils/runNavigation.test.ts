@@ -139,6 +139,24 @@ describe("viewedRunLabel", () => {
     expect(viewedRunLabel(address, runSummaries, false)).toBe("Draft");
   });
 
+  it("labels an inline view with the breadcrumb, not Draft", () => {
+    const address = {
+      workflowKey: WORKFLOW_KEY,
+      kind: "inline" as const,
+      base: { workflowKey: WORKFLOW_KEY, kind: "draft" as const },
+      inlinePath: ["a", "p2"],
+    };
+    expect(
+      viewedRunLabel(address, runSummaries, false, [
+        { label: "Step 3" },
+        { label: "Final Step" },
+      ])
+    ).toBe("Step 3 › Final Step");
+    expect(viewedRunLabel(address, runSummaries, false)).toBe(
+      "Inline workflow"
+    );
+  });
+
   it("renders the narrow #<id> form", () => {
     const address = {
       workflowKey: WORKFLOW_KEY,

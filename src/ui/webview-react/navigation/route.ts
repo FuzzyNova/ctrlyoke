@@ -9,6 +9,8 @@
  *
  * URL scheme (query params, carried alongside the existing `?token=`):
  *   workflowKey=<key>&runRef=<ref>         stable workflow/run selection
+ *   inline=<pathKey>                      open inline-projection chain below that
+ *                                         workflow (`inlinePathKey`, `/`-joined)
  *   viewer=explorer|scm|search            workspace viewer open + active tab
  *   file=<relPath>                        explorer file, or scm diff file
  *   dir=<relPath>                         explorer directory (when no file)
@@ -24,8 +26,12 @@
  * while Route stays aligned with the workspace-viewer store types.
  */
 
-import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import type {
+  WorkflowLineageViewAddress,
+  WorkflowViewAddress,
+} from "@root/types/CtrlYokeTypes";
 import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
+import { inlinePathKey, parseInlinePathKey } from "@root/utils/InlinePath";
 import type {
   LanguageReferencePosition,
   LanguageReferenceSelection,
@@ -33,6 +39,7 @@ import type {
 import type { WorkspaceSearchScope } from "@root/types/HostedWorkspaceViewerTypes";
 import {
   BOOLEAN_STRING_VALUES,
+  STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
   WORKSPACE_SEARCH_SCOPES,
   WORKSPACE_VIEWER_TABS,
@@ -62,8 +69,17 @@ const VIEWER_TABS_BY_URL_TOKEN: Record<string, ViewerTab | undefined> =
   );
 
 export interface Route {
-  /** Active lineage draft or promoted run, addressed without a filesystem path. */
-  workflow?: WorkflowViewAddress;
+  /**
+   * Active lineage draft or promoted run, addressed without a filesystem path.
+   * Never an INLINE address: an open projection is this base plus `inline`.
+   */
+  workflow?: WorkflowLineageViewAddress;
+  /**
+   * The inline-projection chain open below `workflow`, as `inlinePathKey`.
+   * Only a committed chain can be named, so an uncommitted frame leaves the
+   * route at its last committed one.
+   */
+  inline?: string;
   /** Open workspace viewer tab; absent means the viewer is closed. */
   viewer?: ViewerTab;
   /** Explorer-selected file, or (in scm) the diff file. */
@@ -177,8 +193,11 @@ function linesEqual(
 
 function normalizeWorkflowAddress(
   address: WorkflowViewAddress | undefined
-): WorkflowViewAddress | undefined {
+): WorkflowLineageViewAddress | undefined {
   if (!address || !address.workflowKey.trim()) return undefined;
+  if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    return normalizeWorkflowAddress(address.base);
+  }
   if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
     return address.runRef.trim()
       ? {
@@ -191,6 +210,61 @@ function normalizeWorkflowAddress(
   return {
     workflowKey: address.workflowKey,
     kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+  };
+}
+
+/**
+ * The path key of an inline address, or undefined when `address` is not one.
+ * An uncommitted frame's placeholder segment names nothing the host could
+ * reopen, so the key stops at the last committed frame.
+ */
+function inlineKeyOf(
+  address: WorkflowViewAddress | null | undefined
+): string | undefined {
+  if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) return undefined;
+  const committed = address.inlinePath.findIndex((segment) =>
+    segment.startsWith(STEP_KEY_FORMAT.PENDING_PREFIX)
+  );
+  const path =
+    committed < 0 ? address.inlinePath : address.inlinePath.slice(0, committed);
+  return path.length > 0 ? inlinePathKey(path) : undefined;
+}
+
+/** The route that names `address`: its base, plus the chain when it is an INLINE address. */
+export function routeForAddress(address: WorkflowViewAddress): Route {
+  return {
+    workflow: normalizeWorkflowAddress(address),
+    inline: inlineKeyOf(address),
+  };
+}
+
+/** A well-formed path key, or undefined (an unreadable `inline=` is ignored, not fatal). */
+function cleanInlineKey(value: string | undefined): string | undefined {
+  const key = clean(value);
+  if (!key) return undefined;
+  try {
+    return parseInlinePathKey(key).length > 0 ? key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The view address a route names: the base, or the INLINE address below it
+ * when the route carries a chain. What `READY` sends so the host can reopen it.
+ */
+export function routeViewAddress(
+  route: Route
+): WorkflowViewAddress | undefined {
+  const base = route.workflow;
+  if (!base) return undefined;
+  const key = cleanInlineKey(route.inline);
+  if (!key) return base;
+  return {
+    workflowKey: base.workflowKey,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+    base,
+    inlinePath: parseInlinePathKey(key),
   };
 }
 
@@ -213,6 +287,8 @@ export function normalizeRoute(route: Route): Route {
   const out: Route = {};
   const workflow = normalizeWorkflowAddress(route.workflow);
   if (workflow) out.workflow = workflow;
+  const inline = workflow ? cleanInlineKey(route.inline) : undefined;
+  if (inline) out.inline = inline;
 
   if (!route.viewer) return out;
   out.viewer = route.viewer;
@@ -297,6 +373,7 @@ export function parseRoute(search: string): Route {
     searchScope: parseSearchScope(params.get("scope")),
     searchIncludeGitIgnored: parseBoolean(params.get("includeGitIgnored")),
     searchRepo: clean(params.get("repo")),
+    inline: clean(params.get("inline")),
   });
 }
 
@@ -317,6 +394,7 @@ export function serializeRoute(route: Route, currentSearch = ""): string {
     if (normalized.workflow.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       params.set("runRef", normalized.workflow.runRef);
     }
+    if (normalized.inline) params.set("inline", normalized.inline);
   }
 
   if (normalized.viewer) {
@@ -373,6 +451,7 @@ export function sameNavigation(a: Route, b: Route): boolean {
   const nb = normalizeRoute(b);
   return (
     workflowAddressesEqual(na.workflow, nb.workflow) &&
+    na.inline === nb.inline &&
     na.viewer === nb.viewer &&
     na.file === nb.file &&
     na.dir === nb.dir &&
@@ -394,6 +473,7 @@ export function routesEqual(a: Route, b: Route): boolean {
   const nb = normalizeRoute(b);
   return (
     workflowAddressesEqual(na.workflow, nb.workflow) &&
+    na.inline === nb.inline &&
     na.viewer === nb.viewer &&
     na.file === nb.file &&
     na.dir === nb.dir &&
@@ -420,7 +500,8 @@ export function isSearchStateChange(a: Route, b: Route): boolean {
   return (
     na.viewer === WORKSPACE_VIEWER_TABS.SEARCH &&
     nb.viewer === WORKSPACE_VIEWER_TABS.SEARCH &&
-    workflowAddressesEqual(na.workflow, nb.workflow)
+    workflowAddressesEqual(na.workflow, nb.workflow) &&
+    na.inline === nb.inline
   );
 }
 
@@ -435,7 +516,8 @@ export function isSearchStateChange(a: Route, b: Route): boolean {
 export function deriveRoute(s: RouteSourceState): Route {
   const raw: Route = {};
   if (s.displayedViewAddress) {
-    raw.workflow = s.displayedViewAddress;
+    raw.workflow = normalizeWorkflowAddress(s.displayedViewAddress);
+    raw.inline = inlineKeyOf(s.displayedViewAddress);
   }
 
   if (s.isOpen) {

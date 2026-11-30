@@ -297,6 +297,130 @@ suite("InlineProjectionService", () => {
     assertNoRuntimeInside(outer);
   });
 
+  test("the view that follows a commit carries every ancestor level, and no other view does", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    const level2 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      level1,
+      "p2"
+    );
+    const opened = messages
+      .get(CLIENT_A)!
+      .filter((m: any) => m.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW);
+    assert.ok(opened.every((view: any) => view.ancestors === undefined));
+
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      level2,
+      before.definitionRevision ?? 1,
+      0,
+      "deep edited"
+    );
+
+    const committed = lastView(messages, CLIENT_A);
+    assert.strictEqual(committed.frames.length, 2);
+    assert.deepStrictEqual(
+      committed.ancestors.map((ancestor: any) => ancestor.level),
+      [0, 1]
+    );
+    // Level 0 is the base's flat steps; level 1 is the outer wrapper's, with
+    // the nested wrapper now holding the edit.
+    assert.strictEqual(committed.ancestors[0].steps.length, 2);
+    assert.deepStrictEqual(committed.ancestors[1].steps[0], {
+      prompt: "inner one",
+      _runtime: { stepId: "p1" },
+    });
+    assert.deepStrictEqual(committed.ancestors[1].steps[1].workflow, {
+      steps: [{ prompt: "deep edited" }],
+    });
+  });
+
+  suite("READY restore", () => {
+    const inlineAt = (...inlinePath: string[]): InlineAddress => ({
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: draftAddress as InlineAddress["base"],
+      inlinePath,
+    });
+
+    async function readyWith(preferred: WorkflowViewAddress): Promise<any[]> {
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const internal = orchestrator as any;
+      // The base's own reload is exercised elsewhere; here the client simply lands on it.
+      internal.loadRunViewForClient = async () => undefined;
+      internal.getWorkflowSummaries = () => [];
+      const sent: any[] = [];
+      await orchestrator.handleClientReady(
+        CLIENT_A,
+        (message) => sent.push(message),
+        { preferredViewAddress: preferred }
+      );
+      void messages;
+      return sent;
+    }
+
+    test("reopens the committed chain from its base, one frame at a time", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const chain = inlineAt(wrapperId, "p2");
+      const before = await readJson(draftPath);
+
+      const sent = await readyWith(chain);
+
+      const views = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+      );
+      assert.deepStrictEqual(
+        views.map((view) => view.frames.length),
+        [1, 2]
+      );
+      assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), chain);
+      assert.deepStrictEqual(views[1].address, chain);
+      assert.strictEqual(views[1].frames[1].committed, true);
+      // Restoring writes nothing.
+      assert.deepStrictEqual(await readJson(draftPath), before);
+    });
+
+    test("falls back to the base when the path no longer resolves", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+
+      const sent = await readyWith(inlineAt(wrapperId, "p9"));
+
+      assert.strictEqual(
+        sent.filter((m) => m.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW)
+          .length,
+        0
+      );
+      assert.deepStrictEqual(
+        orchestrator.getViewAddress(CLIENT_A),
+        draftAddress
+      );
+      assert.strictEqual(
+        orchestrator.hasInlineProjectionFrames(CLIENT_A),
+        false
+      );
+    });
+
+    test("falls back to the base for a step that is not an inline workflow", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const firstId = (await readJson(draftPath)).steps![0]._runtime!.stepId!;
+
+      await readyWith(inlineAt(firstId));
+
+      assert.deepStrictEqual(
+        orchestrator.getViewAddress(CLIENT_A),
+        draftAddress
+      );
+    });
+  });
+
   test("a final-step wrapper keeps its shorthand form", async () => {
     await bindDraftInstance(orchestrator, draftPath);
     viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
