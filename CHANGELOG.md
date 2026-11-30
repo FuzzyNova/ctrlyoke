@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- History and prior-output previews summarize multi-step inline workflows by their step count.
+
 - Inline sub-workflows can launch definitions with multiple steps or only a final step.
 
 - Authored multi-step inline workflow definitions are retained when loaded and saved; launching them is deferred and reports that support is not yet available.

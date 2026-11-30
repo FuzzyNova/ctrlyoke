@@ -1,3 +1,4 @@
+import { getWorkflowStepDisplayText } from "../../utils/InlineWorkflowSummary";
 import * as path from "path";
 import * as fs from "fs";
 import type {
@@ -9,7 +10,6 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   getStepType,
-  getWorkflowStepText,
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
@@ -1430,7 +1430,7 @@ export class RunOutputResolver {
                 index,
                 name: step.name,
                 stepKind: getStepType(step),
-                prompt: getWorkflowStepText(step),
+                prompt: getWorkflowStepDisplayText(step),
                 detail:
                   merged.detailByQueueIndex.get(index) ?? merged.allQueueDetail,
                 filesChanged:

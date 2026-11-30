@@ -1,3 +1,4 @@
+import { getWorkflowStepDisplayText } from "../utils/InlineWorkflowSummary";
 import {
   isTerminalExecutionState,
   type OutputHistoryManager,
@@ -39,7 +40,6 @@ import {
   getStepType,
   isPromptStep,
   isScriptStep,
-  getWorkflowStepText,
 } from "../types/CtrlYokeTypes";
 import { STEP_TYPES } from "../types/DashboardConstants";
 import {
@@ -1936,7 +1936,7 @@ function historyAttemptPrompt(attempt: ResolvedRunAttemptValue): string {
       return isPromptStep(step) ? step.prompt : "";
     case STEP_TYPES.WORKFLOW:
       return "workflow" in step
-        ? getWorkflowStepText(
+        ? getWorkflowStepDisplayText(
             step as import("../types/CtrlYokeTypes").WorkflowStep
           )
         : "";

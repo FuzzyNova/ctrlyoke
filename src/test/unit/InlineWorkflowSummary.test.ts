@@ -75,5 +75,18 @@ suite("InlineWorkflowSummary", () => {
       ),
       "Inline workflow: 1 step"
     );
+    assert.strictEqual(
+      getWorkflowStepDisplayText(
+        step({
+          steps: [{ parallel: [{ prompt: "a" }, { prompt: "b" }] }],
+          finalStep: { prompt: "f" },
+        })
+      ),
+      "Inline workflow: 2 steps + final step"
+    );
+    assert.strictEqual(
+      getWorkflowStepDisplayText(step({ finalStep: { prompt: "f" } })),
+      "Inline workflow: final step only"
+    );
   });
 });
