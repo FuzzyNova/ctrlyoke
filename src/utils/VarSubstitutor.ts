@@ -159,13 +159,17 @@ export class VarSubstitutor {
     return {
       workflow: {
         ...workflow,
-        worktree: this.walkView(
-          workflow.worktree,
-          VAR_SUBSTITUTION_VIEWS.WORKFLOW_WORKTREE,
-          RUN_START,
-          vars,
-          "worktree"
-        ),
+        ...(Object.prototype.hasOwnProperty.call(workflow, "worktree")
+          ? {
+              worktree: this.walkView(
+                workflow.worktree,
+                VAR_SUBSTITUTION_VIEWS.WORKFLOW_WORKTREE,
+                RUN_START,
+                vars,
+                "worktree"
+              ),
+            }
+          : {}),
       },
       defaultWorktree: this.walkView(
         defaultWorktree,

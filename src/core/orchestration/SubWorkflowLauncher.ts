@@ -24,6 +24,7 @@ import { TimelineRecorder } from "./TimelineRecorder";
 import { Log } from "../../utils/Log";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
+  hasExecutableSteps,
   isPromptStep,
   type WorkflowStep,
   type WorkingFile,
@@ -239,7 +240,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
           }
         );
       } else {
-        await instance.loadFromMemoryOrThrow(
+        const loadedPath = await instance.loadFromMemoryOrThrow(
           request.source.definition,
           request.source.displayName,
           {
@@ -249,7 +250,9 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
             parentDefinition: request.source.parentDefinition,
           }
         );
-        loaded = !!instance.promptQueue.getWorkflowFile().steps?.length;
+        loaded =
+          Boolean(loadedPath) &&
+          hasExecutableSteps(instance.promptQueue.getWorkflowFile());
       }
       if (!loaded) {
         return { ok: false, message: "Failed to load sub-workflow file" };

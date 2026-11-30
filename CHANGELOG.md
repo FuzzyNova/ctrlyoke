@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Inline sub-workflows can launch definitions with multiple steps or only a final step.
+
 - Authored multi-step inline workflow definitions are retained when loaded and saved; launching them is deferred and reports that support is not yet available.
 
 - A sub-workflow step can now hold an authored inline workflow: a prompt, script, nested workflow step, or a queue of steps with an optional final step. Inline workflows can contain parallel groups and nest further workflows; file metadata and run bookkeeping remain with the enclosing workflow.

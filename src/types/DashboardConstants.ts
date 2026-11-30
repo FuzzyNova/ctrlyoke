@@ -6775,7 +6775,3 @@ export const INLINE_WORKFLOW_REFERENCE_MESSAGES = {
   ONLY_STEP_BEFORE: "only step 1 comes before this step",
   STEPS_BEFORE: "steps 1-{count} come before this step",
 } as const;
-
-// Interim (inline workflow plan, round 3 removes)
-export const MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED =
-  "Multi-step inline workflows are not supported yet";

@@ -3,7 +3,6 @@ import {
   FINAL_STEP_PHASES,
   STEP_STATUS,
   STEP_TYPES,
-  MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED,
   WORKFLOW_ATTEMPT_COMMANDS,
   ExecutionState,
   FinalStepPhase,
@@ -1196,15 +1195,6 @@ export function isSingleStepInlineDefinition(
     !isMultiStepInlineDefinition(value) &&
     !isWorkflowStepInlineDefinition(value)
   );
-}
-
-// Interim (inline workflow plan, round 3 removes)
-export function assertSupportedInlineWorkflow(
-  definition: InlineSubWorkflowDefinition
-): asserts definition is SingleStepInlineDefinition {
-  if (!isSingleStepInlineDefinition(definition)) {
-    throw new Error(MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED);
-  }
 }
 
 /** The step kinds an inline sub-workflow definition can wrap (D13). */

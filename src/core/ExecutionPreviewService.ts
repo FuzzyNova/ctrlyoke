@@ -9,10 +9,7 @@ import type {
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../types/CompatibilityTypes";
 import { formatComparison } from "../utils/ScriptComparison";
 import { relativePathEscapes } from "../utils/PathSecurity";
-import {
-  assertSupportedInlineWorkflow,
-  getExecutionRuntime,
-} from "../types/CtrlYokeTypes";
+import { getExecutionRuntime } from "../types/CtrlYokeTypes";
 import { foldPathForCompare } from "../utils/PathCasing";
 import {
   CONDITION_ACTIONS,
@@ -1056,8 +1053,6 @@ export class ExecutionPreviewService {
     const viewIndex = target.isFinalStep
       ? FINAL_STEP_VIEW_INDEX
       : target.stepIndex;
-    // Interim guard (inline workflow plan): remove with the launch step.
-    assertSupportedInlineWorkflow(authored.workflow);
     const outerName = substituteInlineStepName(authored, variables, viewIndex);
     const { definition, displayName } = materializeInlineSubWorkflow(
       authoredWorkflow,

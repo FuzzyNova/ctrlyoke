@@ -11,7 +11,6 @@ import type {
   WorkflowKey,
 } from "../types/CtrlYokeTypes";
 import {
-  assertSupportedInlineWorkflow,
   EXECUTION_STATES,
   SubWorkflowStep,
   type WorkflowAttemptTarget,
@@ -589,8 +588,6 @@ export class SubWorkflowStepRunner {
   ): Promise<PreparedSubWorkflowLaunch> {
     try {
       if (typeof authoredStep.workflow !== "string") {
-        // Interim guard (inline workflow plan): remove with the launch step.
-        assertSupportedInlineWorkflow(authoredStep.workflow);
         // Materialize from the authored definition: the child substitutes its
         // own fields with its merged vars, exactly once.
         const materialized = materializeInlineSubWorkflow(
@@ -610,7 +607,7 @@ export class SubWorkflowStepRunner {
           )
         );
         const worktreePlan = classifySubWorkflowWorktree(
-          materialized.definition.worktree
+          RunStartView.resolve(materialized.definition, false).workflow.worktree
         );
         return {
           ok: true,

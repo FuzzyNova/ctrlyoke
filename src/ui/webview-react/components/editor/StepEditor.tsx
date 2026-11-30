@@ -73,7 +73,6 @@ import {
   USER_FEEDBACK_SEVERITY,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   STEER_ORIGIN_KINDS,
-  MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED,
 } from "@root/types/DashboardConstants";
 import type { ExecutePromptErrorMessage } from "@root/types/WebviewMessageTypes";
 import { looksLikeFilePath } from "@root/utils/promptPathUtils";
@@ -1515,8 +1514,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
       {isMultiStepInline && (
         <div className="px-3 py-3 text-xs">
-          {MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED}. This definition is preserved
-          when saved.
+          Multi-step inline workflows are read-only here. This definition is
+          preserved when saved.
         </div>
       )}
 

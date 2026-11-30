@@ -2832,6 +2832,47 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("runs a final-only inline child", async () => {
+    const workspace = makeTempDir("ctrlyoke-inline-final-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [],
+              finalStep: {
+                type: "script",
+                script:
+                  "node -e \"require('fs').writeFileSync('final-result.txt','done')\"",
+              },
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "final-result.txt"), "utf8"),
+        "done"
+      );
+      assert.strictEqual(
+        launchedChild(instances, parent).promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("reattaches an inline child run without a source file", async () => {
     const workspace = makeTempDir("ctrlyoke-inline-reattach-");
     const { createInstance, instances } = makeInstanceFactory(workspace);

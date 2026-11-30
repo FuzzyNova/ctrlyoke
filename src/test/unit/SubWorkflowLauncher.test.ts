@@ -900,6 +900,22 @@ suite("SubWorkflowLauncher", () => {
     assert.equal(result.failedToStart, true);
   });
 
+  test("launches an inline child containing only a final step", async () => {
+    const factory = new FakeFactory();
+    factory.child.worktree = { steps: [], finalStep: { prompt: "finish" } };
+    const handle = await new SubWorkflowLauncher(factory.create).launch({
+      ...request(),
+      source: {
+        kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        definition: { steps: [], finalStep: { prompt: "finish" } },
+        displayName: "inline child",
+        parentDefinition: {},
+      },
+    });
+    await handle.done;
+    assert.equal(factory.child.executeCalls, 1);
+  });
+
   test("settles a thrown load error without executing", async () => {
     const factory = new FakeFactory();
     factory.child.loadError = new Error("invalid child document");
