@@ -35,6 +35,7 @@ import {
   toAuthoredInlineDefinition,
 } from "../InlineProjection";
 import { PromptQueue } from "../PromptQueue";
+import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
 import { sanitizeClipboardWorkflowStep } from "../WorkflowStepSanitizer";
 import {
@@ -122,11 +123,13 @@ export function inlineWrapperLost(
   );
 }
 
-function classifyCommitFailure(error: unknown): InlineProjectionCommitError {
+export function classifyCommitFailure(
+  error: unknown
+): InlineProjectionCommitError {
   if (error instanceof InlineProjectionCommitError) return error;
   const message = getErrorMessage(error);
   return new InlineProjectionCommitError(
-    /revision conflict/i.test(message)
+    error instanceof RevisionConflictError
       ? INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
       : INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
     message
@@ -406,6 +409,10 @@ export class InlineProjectionService {
             inlinePath: frame.inlinePath,
             authored,
             ...expected,
+            // The session is what the edit was staged on, so the write must be
+            // based on the revision it was projected from, not the one the
+            // client was last sent: another session's commit moves that on.
+            expectedDefinitionRevision: session.baseRevision,
           });
           session.authoredBase = structuredClone(authored);
           session.baseRevision = definitionRevision;
@@ -416,7 +423,12 @@ export class InlineProjectionService {
       } catch (error) {
         session.queue = createSessionQueue(staged);
         const failure = classifyCommitFailure(error);
-        await this.reloadFrame(frame);
+        // Every committed frame of the stack is re-projected: the refused edit
+        // may have been based on a stale ancestor session (an uncommitted
+        // frame's first edit writes through its committed parent).
+        for (const open of this.registry.frames(clientId)) {
+          await this.reloadFrame(open);
+        }
         Log.warn(
           `[InlineProjectionService] commit to ${describeViewAddress(frame.base)} refused (${failure.reason}): ${failure.message}`
         );
@@ -577,6 +589,8 @@ export class InlineProjectionService {
         inlinePath: parent.inlinePath,
         authored,
         ...expected,
+        // As in `applyEdit`: based on what the parent's session holds.
+        expectedDefinitionRevision: parent.session.baseRevision,
       });
       parent.session.authoredBase = structuredClone(authored);
       parent.session.baseRevision = definitionRevision;

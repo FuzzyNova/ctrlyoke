@@ -4446,15 +4446,23 @@ export class WorkflowInstance
     build: (existing: WorkflowStep | undefined) => WorkflowStep
   ): Promise<void> {
     if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
-      const replacement = build(this.promptQueue.getWorkflowFile().finalStep);
-      // The write applies the property to the in-memory workflow file only once
-      // it is durable, so a rejected write leaves memory untouched.
-      const written = await this.promptQueue.updateWorkingFileProperties({
-        finalStep: replacement,
-      });
+      // The final step is resolved and built inside the queue's operation
+      // lock, from the file the write is about to replace, so a step that
+      // starts while the write waits cannot be overwritten. The write applies
+      // the property to the in-memory workflow file only once it is durable,
+      // so a rejected write leaves memory untouched.
+      const written = await this.promptQueue.updateWorkingFileProperties(
+        {},
+        {
+          resolveProperties: (workingFile) => ({
+            finalStep: build(workingFile.finalStep),
+          }),
+        }
+      );
       if (!written) {
         throw new Error("This workflow has no working file to edit");
       }
+      const replacement = written.workingFile.finalStep as WorkflowStep;
       if (this.currentPromptFile) {
         this.currentPromptFile.promptFile.finalStep = replacement;
       }

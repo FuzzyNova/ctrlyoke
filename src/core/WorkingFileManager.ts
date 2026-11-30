@@ -3234,6 +3234,12 @@ export class WorkingFileManager {
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /**
+       * Computes the properties to write from the working file read under the
+       * lock (so a check against it cannot go stale before the write), and may
+       * throw to refuse. Replaces `properties` when set.
+       */
+      resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
     } = {}
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
     const workingFilePath = this.queueAccess.getWorkingFilePath();
@@ -3250,6 +3256,9 @@ export class WorkingFileManager {
       await withFileLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         this.assertExpectedDefinitionRevision(workingFile);
+        const effectiveProperties = options.resolveProperties
+          ? options.resolveProperties(workingFile)
+          : properties;
 
         // Properties aren't part of the restricted prefix/suffix a pending
         // rewind protects (only step topology is, via PromptQueue's own
@@ -3261,7 +3270,7 @@ export class WorkingFileManager {
         appliedKeys.push(
           ...applyWorkflowPropertyWrites(
             workingFile as unknown as Record<string, unknown>,
-            properties,
+            effectiveProperties,
             {
               onlyIfUndefined: options.onlyIfUndefined,
               allowDeletes: options.allowDeletes,
@@ -3293,7 +3302,7 @@ export class WorkingFileManager {
             skipLock: true,
             operation: "updateWorkingFileProperties",
             attemptedFields: [
-              ...Object.keys(properties),
+              ...Object.keys(effectiveProperties),
               "harness",
               "model",
               "definitionRevision",

@@ -2884,6 +2884,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
     } = {}
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
     return this.workingFileManager.updateWorkingFileProperties(

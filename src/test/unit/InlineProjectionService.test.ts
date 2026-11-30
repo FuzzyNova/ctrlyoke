@@ -6,8 +6,18 @@ import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import { assertStepMutable } from "../../core/StepIdentity";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
-import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
+import {
+  InlineProjectionCommitError,
+  classifyCommitFailure,
+} from "../../core/orchestration/InlineProjectionService";
+import {
+  DefinitionRevisionConflictError,
+  DescriptorRevisionConflictError,
+  assertDefinitionRevision,
+  assertDescriptorRevision,
+} from "../../core/orchestration/RevisionPrecondition";
 import type {
   RunRef,
   WorkflowKey,
@@ -644,7 +654,100 @@ suite("InlineProjectionService", () => {
     assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), level1);
   });
 
-  test("two clients keep separate stacks and both commit", async () => {
+  function sessionPrompts(clientId: string): Array<string | undefined> {
+    const registry = (
+      orchestrator as any
+    ).workflowInstanceRegistry.getInlineProjectionRegistry();
+    return registry
+      .top(clientId)
+      .session.queue.getState()
+      .steps.map((step: any) => step.prompt);
+  }
+
+  async function assertConflictRefused(
+    attempt: Promise<unknown>
+  ): Promise<void> {
+    await assert.rejects(attempt, (error: unknown) => {
+      assert.ok(error instanceof InlineProjectionCommitError);
+      assert.strictEqual(
+        error.reason,
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+      );
+      return true;
+    });
+  }
+
+  test("two clients keep separate stacks, and the one with a stale session is refused, re-projected, and can retry", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    const messages = viewAs(orchestrator, [
+      [CLIENT_A, runAddress],
+      [CLIENT_B, runAddress],
+    ]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const a1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const b1 = await orchestrator.openInlineProjection(
+      CLIENT_B,
+      runAddress,
+      wrapperId
+    );
+
+    await editPrompt(orchestrator, CLIENT_A, a1, revision, 0, "from A");
+    // B was told the new revision, but its session still holds the old wrapper.
+    const staleInsert = mutationFor(b1, revision + 1);
+    await orchestrator.prepareDefinitionMutation(staleInsert, CLIENT_B);
+    await assertConflictRefused(
+      orchestrator.insertWorkflowStepAfterIndex(
+        staleInsert,
+        1,
+        { prompt: "from B" } as WorkflowStep,
+        CLIENT_B
+      )
+    );
+
+    // A's edit survived; B's write never happened.
+    const afterRefusal = await readJson(runPath);
+    assert.strictEqual(afterRefusal.definitionRevision, revision + 1);
+    assert.deepStrictEqual(
+      (afterRefusal.steps![1] as any).workflow.steps.map((s: any) => s.prompt),
+      ["from A", undefined]
+    );
+    const failure = messages
+      .get(CLIENT_B)!
+      .find(
+        (message: any) =>
+          message.type === MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED
+      ) as any;
+    assert.strictEqual(
+      failure?.reason,
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+    );
+    // B's session now holds A's edit, and its retry commits on top of it.
+    assert.deepStrictEqual(sessionPrompts(CLIENT_B), ["from A", undefined]);
+    await orchestrator.insertWorkflowStepAfterIndex(
+      mutationFor(b1, revision + 1),
+      1,
+      { prompt: "from B" } as WorkflowStep,
+      CLIENT_B
+    );
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    assert.deepStrictEqual(
+      (after.steps![1] as any).workflow.steps.map((s: any) => s.prompt),
+      ["from A", undefined, "from B"]
+    );
+
+    // Each client's stack is its own: B's Back never touches A's view.
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), a1);
+    await orchestrator.closeInlineProjection(CLIENT_B, 0);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_B), runAddress);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), a1);
+  });
+
+  test("a depth-2 session whose ancestor was rewritten by another client is refused instead of overwriting it", async () => {
     const { runAddress, runPath } = await promoteToRun();
     viewAs(orchestrator, [
       [CLIENT_A, runAddress],
@@ -664,20 +767,92 @@ suite("InlineProjectionService", () => {
     const b2 = await orchestrator.openInlineProjection(CLIENT_B, b1, "p2");
 
     await editPrompt(orchestrator, CLIENT_A, a1, revision, 0, "from A");
-    await editPrompt(orchestrator, CLIENT_B, b2, revision + 1, 0, "from B");
+    const staleEdit = mutationFor(b2, revision + 1);
+    await orchestrator.prepareDefinitionMutation(staleEdit, CLIENT_B);
+    await assertConflictRefused(
+      orchestrator.updatePromptInQueue(
+        staleEdit,
+        0,
+        "from B",
+        {},
+        undefined,
+        undefined,
+        CLIENT_B
+      )
+    );
+    const refused = await readJson(runPath);
+    assert.strictEqual(refused.definitionRevision, revision + 1);
+    const refusedOuter = (refused.steps![1] as any).workflow;
+    assert.strictEqual(refusedOuter.steps[0].prompt, "from A");
+    assert.strictEqual(
+      refusedOuter.steps[1].workflow.steps[0].prompt,
+      "deep one"
+    );
 
-    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), a1);
-    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_B), b2);
+    // The re-projected level-2 session retries on top of A's edit.
+    await orchestrator.updatePromptInQueue(
+      mutationFor(b2, revision + 1),
+      0,
+      "from B",
+      {},
+      undefined,
+      undefined,
+      CLIENT_B
+    );
     const after = await readJson(runPath);
     assert.strictEqual(after.definitionRevision, revision + 2);
     const outer = (after.steps![1] as any).workflow;
     assert.strictEqual(outer.steps[0].prompt, "from A");
     assert.strictEqual(outer.steps[1].workflow.steps[0].prompt, "from B");
+  });
 
-    // B's Back touches only B's stack.
-    await orchestrator.closeInlineProjection(CLIENT_B, 1);
-    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_B), b1);
-    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), a1);
+  test("a stale ancestor session refuses the first edit of a new inline workflow under it, and every committed frame is re-projected", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [
+      [CLIENT_A, runAddress],
+      [CLIENT_B, runAddress],
+    ]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const a1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const b1 = await orchestrator.openInlineProjection(
+      CLIENT_B,
+      runAddress,
+      wrapperId
+    );
+    const pending = (await orchestrator.openPendingInlineProjection(
+      CLIENT_B,
+      b1,
+      { wrapperFields: { name: "New" }, placement: { afterIndex: 0 } }
+    )) as InlineAddress;
+    await editPrompt(orchestrator, CLIENT_A, a1, revision, 0, "from A");
+
+    const staleInsert = mutationFor(pending, revision + 1);
+    await assertConflictRefused(
+      orchestrator.insertWorkflowStepAfterIndex(
+        staleInsert,
+        -1,
+        { prompt: "fresh" } as WorkflowStep,
+        CLIENT_B
+      )
+    );
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    assert.strictEqual(
+      (after.steps![1] as any).workflow.steps[0].prompt,
+      "from A"
+    );
+    assert.strictEqual((after.steps![1] as any).workflow.steps.length, 2);
+    const registry = (
+      orchestrator as any
+    ).workflowInstanceRegistry.getInlineProjectionRegistry();
+    assert.strictEqual(
+      registry.frames(CLIENT_B)[0].session.baseRevision,
+      revision + 1
+    );
   });
 
   test("unregistering a client drops its frames", async () => {
@@ -743,5 +918,74 @@ suite("InlineProjectionService", () => {
       ),
       /no longer targets this client's open inline workflow/
     );
+  });
+
+  test("commit failures are classified by error type, never by message text", () => {
+    const conflict = new DefinitionRevisionConflictError(2, 3);
+    assert.strictEqual(
+      conflict.message,
+      "Definition revision conflict: expected 2, found 3"
+    );
+    assert.throws(() => assertDefinitionRevision(2, 3), conflict.constructor);
+    assert.throws(
+      () => assertDescriptorRevision(1, 2),
+      (error: unknown) =>
+        error instanceof DescriptorRevisionConflictError &&
+        error.message === "Descriptor revision conflict: expected 1, found 2"
+    );
+    for (const typed of [conflict, new DescriptorRevisionConflictError(1, 2)]) {
+      assert.strictEqual(
+        classifyCommitFailure(typed).reason,
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+      );
+    }
+    // The same words from an unrelated failure are not a revision conflict.
+    assert.strictEqual(
+      classifyCommitFailure(
+        new Error("Definition revision conflict: expected 1, found 2")
+      ).reason,
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED
+    );
+    const lost = new InlineProjectionCommitError(
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED,
+      "revision conflict"
+    );
+    assert.strictEqual(classifyCommitFailure(lost), lost);
+  });
+
+  test("a finalStep wrapper that starts while the write waits for the queue lock is refused and not overwritten", async () => {
+    const queue = await bindDraftInstance(orchestrator, draftPath);
+    const instance = (orchestrator as any).getInstanceForClient(CLIENT_A);
+    const before = await readJson(draftPath);
+
+    // Hold the queue's operation lock, schedule the replacement behind it, and
+    // start the final step on disk before the lock is released.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const holding = (queue as any).workingFileManager.runInQueue(() => held);
+    let built = 0;
+    const replacing = instance.replaceStepByKey(
+      STEP_KEY_FORMAT.FINAL_STEP,
+      (existing: WorkflowStep | undefined) => {
+        built++;
+        assertStepMutable(existing, "edit");
+        return {
+          ...existing,
+          workflow: { prompt: "overwritten" },
+        } as WorkflowStep;
+      }
+    );
+    const started = structuredClone(before);
+    started.finalStep = {
+      ...started.finalStep,
+      _runtime: { ...(started.finalStep as any)._runtime, startedAt: 1 },
+    } as WorkflowStep;
+    await writeTrustedRunFile(draftPath, started);
+    release();
+    await holding;
+
+    await assert.rejects(replacing, /started|completed/i);
+    assert.strictEqual(built, 1);
+    assert.deepStrictEqual(await readJson(draftPath), started);
   });
 });
