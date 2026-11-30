@@ -1172,36 +1172,62 @@ the next round.
     `clonePriorContext` keeps `{ parent }` on Save/export.
   - Review fix (pass 6): two stale `CHANGELOG.md` `[Unreleased]` lines (launch "deferred",
     a duplicate Dry Run line) folded into the existing entries.
+- **Round 6 — `$parent:` resolution (I9) (reviewed pass 7, 2026-11-30; `npm test` green,
+  9193 + 5074).** Steps 1, 2 and 4 landed in full; step 3 landed a subset.
+  - `launchContext` (~316954e5e): `ChildRunLaunchContext` (`SubWorkflowTypes.ts`) on the
+    child's first manifest write; `computeParentLaunchScope` (`src/core/SubWorkflowLaunchContext.ts`)
+    gives `queueBoundary` (group start for a lane, whole queue for a final-step child),
+    `finalStepPassesVisible` (`loopIndex` for a final-step child, completed passes for a queue
+    child), `timelineCutoff` (parent manifest `nextSequence - 1`) and `definitionRevision`;
+    one scope per parallel group (`groupParentScopes`). Continuation passes no context, so the
+    recorded one stays. `parentScope` is omitted if the parent manifest can't be read.
+  - Resolution (~c559ff51a): `AddressedPriorContextResolver.resolveParent` reads the parent
+    only through the running child's own manifest (`parentRun` + `launchContext.parentScope`),
+    via a `RunReadCutoff` in `RunOutputResolver` (sequence/revision for the parent, timestamp
+    for runs reached through its workflow steps); parentless, unavailable and index-error
+    messages in `DashboardConstants.ts`; items tagged `parent="true"`. Integration tests: file
+    and inline children, lane boundary + sibling index error, continuation after the parent
+    grew, parentless root, unscoped child.
+  - Shifts (~b80f4bdc3): `StepReferenceShifts` warns for an inline child's parent-scoped
+    selectors when the parent's steps move; validate-warning code in `docs/cli/ctrlyoke.md`.
+  - Docs (~8eb4bafeb): "Reading the parent's output" in `docs/workflows/sub-workflow-steps.md`,
+    syntax skill rows, `CHANGELOG.md`.
+  - Review fix (pass 7, ~396c7f8a6): the `{ parent }` schema description still said "not
+    available yet"; regenerated.
+  - Deferred to round 7: dashboard prior-context preview and token counts still show
+    `PARENT_OUTPUT_PREVIEW_NOTE` even when viewing a child run that has a parent scope; no
+    integration test for a parallel group's shared scope, ad-hoc promotion, or a pass-2
+    final-step child actually receiving pass 1 (blocked by the bug below).
+  - Filed `dev/bugs/backlog/final-step-append-drops-workflow-step-pass-output.md` (reported
+    by step 2, unconfirmed): a final-step pass that appends steps settles with a revision whose
+    `definitionRevisionCommitted` is recorded after it, so the resolver drops that pass's
+    workflow-step output.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 6 — `$parent:` resolution (I9) (queued).**
-   1. Manifest `launchContext` (all fields from "Launch context is per run") written in the
-      child's first manifest write, with the I9 parent scope (`queueBoundary`,
-      `timelineCutoff`, `definitionRevision`) computed for queue, lane/group and final-step
-      launchers; reattach and direct continue reuse the recorded value.
-   2. Parent-scope resolver: `createPriorContextResolver` gains a launch-authorized parent
-      scope read from `launchContext`; `PARENT_OUTPUT_UNAVAILABLE_MESSAGE` stays only for a
-      missing/unverifiable scope; parentless-run error; dispatch-time index errors;
-      end-to-end integration tests.
-   3. Previews and shifts: dashboard prior-context preview and token counts resolve against
-      the viewed parent run; reference-shift warnings for `$parent:step:N`/`{ parent }` when
-      the parent's steps move; validate-warning code in the CLI docs table.
-   4. Public docs for `$parent:` and the `CHANGELOG.md` entry.
-2. **Round 7 — Phase 2 history, part 1.** I10 step identity (carried and positional IDs);
-   reading `launchContext` for replay/preview; `childLineages`/`parentLineage` with the start
-   reservation.
-3. **Round 8 — Phase 2 history, part 2.** Cascade
+1. **Round 7 — I9 leftovers and I10 step identity (queued).**
+   1. Confirm and fix the final-step revision-ordering bug, then the missing I9 integration
+      tests (lane group shares one scope; pass-2 final-step child receives pass 1).
+   2. Dashboard prior-context preview and token counts resolve `$parent:` against the viewed
+      child run's recorded parent scope; otherwise keep the note.
+   3. I10 (1): carry top-level `stepId` into new runs of a lineage; audit UUID/uniqueness
+      assumptions.
+   4. I10 (2)–(3): positional child-step IDs at launch (`p1`, `p3.2`) and the constant
+      `finalStep`.
+2. **Round 8 — Phase 2 history, part 1b.** `childLineages`/`parentLineage` (I5) keyed by
+   the I10 step key, with the start reservation and the older-writer spread test; reading
+   `launchContext` for replay/preview/direct continue.
+3. **Round 9 — Phase 2 history, part 2.** Cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
-4. **Rounds 9–11 — Phase 3 dashboard editing.** Source switch and summary card; backend
+4. **Rounds 10–12 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
    (I11); nested Dry Run modal; typed-path validation (6).
-5. **Round 12 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+5. **Round 13 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
 6. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
@@ -1264,4 +1290,12 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   preview and direct continue of source/trust fields.
 - **Inline-definition error wording still says "single prompt or script step"** in shared
   messages (a test pins it). Fold into the final round's docs/wording sweep.
+- **Accepted from round 6 (pass 7).** An ad-hoc promoted group's adopted anchor computes its
+  parent scope while still sequential, so its `timelineCutoff` can be slightly earlier than
+  its siblings' (same `queueBoundary`); harmless, since nothing in the group is visible to
+  any of them. A missing parent manifest at launch omits `parentScope` but still writes the
+  rest of `launchContext`; the resolver treats that as unavailable, as the plan requires.
+  Dry Run with no run returns no parent items rather than throwing.
+- **I5 split from I10 (pass 7).** The child-lineage index and start reservation move to
+  round 8 so the step keys they depend on land and get reviewed first.
 - Open questions for Nathan: none yet.
