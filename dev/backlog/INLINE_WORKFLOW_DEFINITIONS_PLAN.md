@@ -1202,24 +1202,51 @@ the next round.
     by step 2, unconfirmed): a final-step pass that appends steps settles with a revision whose
     `definitionRevisionCommitted` is recorded after it, so the resolver drops that pass's
     workflow-step output.
+- **Round 7 — I9 leftovers and I10 step identity (reviewed pass 8, 2026-11-30; `npm test`
+  green, 9210 + 5077).** All four steps landed.
+  - Revision-ordering bug confirmed and fixed (~eea3857ca): `recordSubWorkflowSettled` in
+    `OutputHistoryManager.ts` commits the definition revision before appending the settle
+    event; bug moved to `dev/bugs/implemented/`. Integration tests: a parallel group's two
+    workflow-step lanes record one identical `parentScope`; a pass-2 final-step child receives
+    pass 1 through `$parent:finalStep` (the old test only asserted `<= 1` pass).
+  - Dashboard `$parent:` preview and token counts (~0fccf49ae): `PromptEditorSupportService`
+    resolves through the client's viewed working file (`getViewFilePath`, queue fallback only
+    for the panel or an addressed view) and `createPriorContextResolver`; drafts, roots,
+    unscoped runs, file previews and errors keep `PARENT_OUTPUT_PREVIEW_NOTE` and 0 tokens.
+    `useAttachmentTokenCount` sends parent refs only for a run-addressed view;
+    `PriorContextMerge` accepts `{ parent }`. Narrow `PromptEditorOrchestratorPort`.
+  - I10 (1) (~74cbd4f94): `WorkingFileManager` seeding keeps top-level `_runtime.stepId` and
+    strips the rest; insert/append paths in `PromptQueue`/`WorkingFileManager` strip incoming
+    `_runtime` so a copy mints a fresh ID. Audit: `RunSummaryCache` keys by run directory,
+    history by workflow + run, nothing validates UUID shape. `editorTargetKey` takes the
+    applied run address.
+  - I10 (2)–(3) (~df34031ad): `positionalStepIds`/`withPositionalStepIds`/`stepKeyOfParentLink`
+    in `StepIdentity.ts`, formats in `STEP_KEY_FORMAT` (`DashboardConstants.ts`). Applied in
+    `WorkflowInstance.loadPromptFile`/`loadFromMemoryOrThrow` whenever a parent link is
+    present (not in `SubWorkflowLauncher`, which the plan named); a step already holding an ID
+    keeps it. The final step has no `stepId`; its key comes from `stepKeyOfParentLink`.
+  - Deferred to round 8: integration tests for same-position replacement between runs,
+    switching to an older run with the same step IDs, and an appended step in a live child;
+    no integration test for ad-hoc group promotion's parent scope.
+  - Filed (pass 8) `dev/bugs/backlog/antigravity-interactive-env-inherits-outer-statusline-vars.md`,
+    reported by step 2: nested agy runs inherit the outer run's statusline env, which also
+    fails one adapter test when `npm test` runs inside an agy step.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 7 — I9 leftovers and I10 step identity (queued).**
-   1. Confirm and fix the final-step revision-ordering bug, then the missing I9 integration
-      tests (lane group shares one scope; pass-2 final-step child receives pass 1).
-   2. Dashboard prior-context preview and token counts resolve `$parent:` against the viewed
-      child run's recorded parent scope; otherwise keep the note.
-   3. I10 (1): carry top-level `stepId` into new runs of a lineage; audit UUID/uniqueness
-      assumptions.
-   4. I10 (2)–(3): positional child-step IDs at launch (`p1`, `p3.2`) and the constant
-      `finalStep`.
-2. **Round 8 — Phase 2 history, part 1b.** `childLineages`/`parentLineage` (I5) keyed by
-   the I10 step key, with the start reservation and the older-writer spread test; reading
-   `launchContext` for replay/preview/direct continue.
-3. **Round 9 — Phase 2 history, part 2.** Cascade
+1. **Round 8 — I5 child lineage per parent step (queued).**
+   1. Descriptor contract and repository: optional `childLineages`/`parentLineage`,
+      lookup-or-allocate under the parent descriptor lock with incomplete-allocation
+      recovery, older-writer spread test. No launch change.
+   2. Launch reuses the child lineage keyed by `stepKeyOfParentLink`, with the start
+      reservation and conflict tests (older child continued while a newer parent run reaches
+      the same step).
+   3. I10 deferred integration tests; tighten `editorTargetKey`'s `address?: unknown`.
+   4. Audit and wire `launchContext` readers for replay, preview and D6 reattach (direct
+      continue itself is round 9).
+2. **Round 9 — Phase 2 history, part 2.** Cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
@@ -1298,4 +1325,12 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   Dry Run with no run returns no parent items rather than throwing.
 - **I5 split from I10 (pass 7).** The child-lineage index and start reservation move to
   round 8 so the step keys they depend on land and get reviewed first.
-- Open questions for Nathan: none yet.
+- **Positional IDs are assigned at child load, not in the launcher (pass 8).** I10 (2) says
+  "the launcher assigns"; round 7 did it in `WorkflowInstance`'s two load paths whenever a
+  parent link is present, because that is where the parsed definition exists before the
+  working file is written. Same effect, accepted. A continuation reload keeps the IDs already
+  in the run file, since `withPositionalStepIds` never overwrites an existing ID.
+- **Open question for Nathan (pass 8): the dashboard prior-context preview now follows the
+  client's viewed run** rather than the bound instance's queue (round 7, step 2). That is what
+  I9 needs and also changes local `$previous`/`$step:` previews when viewing an older run.
+  This looks like the intended behaviour; say so if not.
