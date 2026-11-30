@@ -75,7 +75,7 @@ Parallel-group members may use the built-in `ctrlyoke` server. A member can:
 
 - append a future parallel group with `position: "end"`, `"next"`, or an index — `"next"` always lands after the running group, never inside it
 - join the running group with `position: "parallelWithCurrent"` (flat steps only), subject to the `queue.maxParallelSteps` limit
-- read output only from steps before the group started
+- read output only from steps before the group started, and, through `run`, only from child runs started by a step before the group or by the member's own step (not a sibling's)
 
 To let members read state but not change the workflow's steps, deny the mutation tools:
 

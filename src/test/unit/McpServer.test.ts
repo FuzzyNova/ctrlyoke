@@ -1730,6 +1730,133 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
   });
 
+  suite("descendant reads from a parallel group member", () => {
+    const SIBLING_RULE =
+      /parallel group member may only read runs started by a step before its group or by its own step/;
+
+    // Steps 0-1 precede the group (steps 2-4); the caller is member 3.
+    async function setupGroupWithChildren(options: { grouped: boolean }) {
+      const server = await setup();
+      const parent = await createRun(
+        "lane-parent",
+        "2026-04-01T00-00-00-000Z",
+        {
+          stepCount: 5,
+          currentIndex: 3,
+          executionState: EXECUTION_STATES.RUNNING,
+          ...(options.grouped
+            ? {
+                parallelGroups: [
+                  {
+                    id: "lane-group",
+                    startIndex: 2,
+                    endIndex: 4,
+                    failFast: true,
+                  },
+                ],
+              }
+            : {}),
+        }
+      );
+      const parentFile = JSON.parse(
+        await fs.readFile(parent.runFilePath, "utf8")
+      ) as WorkingFile;
+      parentFile.steps = (parentFile.steps ?? []).map((step, index) => ({
+        ...step,
+        _runtime: { ...step._runtime, stepId: `lane-step-${index}` },
+      })) as WorkflowStep[];
+      await writeTrustedRunFile(parent.runFilePath, parentFile);
+      process.env.CTRLYOKE_WORKING_FILE = parent.runFilePath;
+      if (options.grouped) {
+        process.env.CTRLYOKE_PROMPT_INDEX = "3";
+        process.env.CTRLYOKE_PARALLEL_GROUP_ID = "lane-group";
+      }
+      const childOf = (
+        suffix: string,
+        day: string,
+        under: RunFixture,
+        stepId: string
+      ) =>
+        createRun(suffix, `2026-04-${day}T00-00-00-000Z`, {
+          parentRun: {
+            workflowKey: under.workflowKey,
+            runRef: under.runRef,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId,
+          },
+        });
+      const earlier = await childOf(
+        "lane-earlier",
+        "02",
+        parent,
+        "lane-step-1"
+      );
+      const own = await childOf("lane-own", "03", parent, "lane-step-3");
+      const ownGrandchild = await childOf(
+        "lane-own-grand",
+        "04",
+        own,
+        "own-child-step"
+      );
+      const sibling = await childOf(
+        "lane-sibling",
+        "05",
+        parent,
+        "lane-step-4"
+      );
+      const siblingGrandchild = await childOf(
+        "lane-sibling-grand",
+        "06",
+        sibling,
+        "sibling-child-step"
+      );
+      const readFrom = (tool: string, run: RunFixture) =>
+        server.invokeTool(tool, {
+          run: { workflowKey: run.workflowKey, runRef: run.runRef },
+          ...(tool === "read_output" ? { indices: [0] } : {}),
+        });
+      return {
+        earlier,
+        own,
+        ownGrandchild,
+        sibling,
+        siblingGrandchild,
+        readFrom,
+      };
+    }
+
+    for (const tool of ["read_output", "workflow_status"]) {
+      test(`${tool}: refuses a sibling lane's child run and its descendants`, async () => {
+        const lanes = await setupGroupWithChildren({ grouped: true });
+        for (const run of [lanes.sibling, lanes.siblingGrandchild]) {
+          await assert.rejects(() => lanes.readFrom(tool, run), SIBLING_RULE);
+        }
+      });
+
+      test(`${tool}: allows the member's own child run, its grandchild and a child started before the group`, async () => {
+        const lanes = await setupGroupWithChildren({ grouped: true });
+        for (const run of [lanes.own, lanes.ownGrandchild, lanes.earlier]) {
+          const result = responseJson(await lanes.readFrom(tool, run));
+          assert.ok(result, `${tool} ${run.workflowKey}`);
+        }
+      });
+
+      test(`${tool}: lets a caller outside a group read every descendant`, async () => {
+        const lanes = await setupGroupWithChildren({ grouped: false });
+        for (const run of [
+          lanes.earlier,
+          lanes.own,
+          lanes.ownGrandchild,
+          lanes.sibling,
+          lanes.siblingGrandchild,
+        ]) {
+          const result = responseJson(await lanes.readFrom(tool, run));
+          assert.ok(result, `${tool} ${run.workflowKey}`);
+        }
+      });
+    }
+  });
+
   test("workflow_status reports each step's effective resumeSession", async () => {
     const server = await setup();
     const run = await createRun("resume", "2026-01-01T00-00-00-000Z", {

@@ -125,6 +125,7 @@ import {
   type RunHistoryLocation,
 } from "./types/CtrlYokeSettings";
 import { resolveStepHarnessAndModel } from "./types/ExecutionPropertyResolver";
+import type { SubWorkflowParentLink } from "./types/SubWorkflowTypes";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
@@ -897,7 +898,7 @@ export class CtrlYokeMCPServer {
     const call = validateMcpToolCall(name, args);
     switch (call.name) {
       case MCP_WORKFLOW_STATUS_TOOL_NAME:
-        return this.handleWorkflowStatus(call.args);
+        return this.handleWorkflowStatus(call.args, callingContext);
       case MCP_APPEND_STEP_TOOL_NAME:
         return this.queueOperation(() => this.handleAppendStep(call.args));
       case MCP_EDIT_STEP_TOOL_NAME:
@@ -1504,10 +1505,14 @@ export class CtrlYokeMCPServer {
    * Handle workflow_status tool invocation
    * Returns queue metadata and a one-row summary per step
    */
-  private async handleWorkflowStatus(args: McpWorkflowStatusArguments) {
+  private async handleWorkflowStatus(
+    args: McpWorkflowStatusArguments,
+    context: McpToolCallingContext
+  ) {
     const selected = await this.resolveSelectedRun(
       MCP_WORKFLOW_STATUS_TOOL_NAME,
-      args.run
+      args.run,
+      context
     );
     const workingFile = selected.filePath;
 
@@ -2415,7 +2420,8 @@ export class CtrlYokeMCPServer {
   ) {
     const selected = await this.resolveSelectedRun(
       MCP_READ_OUTPUT_TOOL_NAME,
-      args.run
+      args.run,
+      context
     );
     const workingFile = selected.filePath;
 
@@ -2438,8 +2444,8 @@ export class CtrlYokeMCPServer {
     );
 
     const attachedAddress = this.requireRunAddress(MCP_READ_OUTPUT_TOOL_NAME);
-    // Parallel sub-workflow members do not exist yet; rounds 6–7 must restrict
-    // a group member to runs its own step started.
+    // A descendant run's own steps are not group-scoped; `resolveSelectedRun`
+    // already confined a member to descendants on its side of the group.
     const groupBoundary =
       selected.workflowKey === attachedAddress.workflowKey &&
       selected.runRef === attachedAddress.runRef
@@ -2738,15 +2744,22 @@ export class CtrlYokeMCPServer {
     return { workflowKey: address.workflowKey, runRef: address.runRef };
   }
 
-  /** Resolve either the attached run or a verified descendant shared by read tools. */
+  /**
+   * Resolve either the attached run or a verified descendant shared by read
+   * tools. A parallel group member may only reach descendants started by a
+   * step before its group or by its own step, never a sibling lane's.
+   */
   private async resolveSelectedRun(
     operation: string,
-    requestedRun?: { workflowKey: string; runRef: string }
+    requestedRun?: { workflowKey: string; runRef: string },
+    context?: McpToolCallingContext
   ): Promise<Awaited<ReturnType<CtrlYokeMCPServer["resolveRun"]>>> {
     const attached = await this.resolveRun(operation);
     if (!requestedRun) return attached;
 
     const scopeMessage = `${operation}: run must be this workflow or a descendant started by one of its sub-workflow steps`;
+    // The link from the attached run's direct child down to the requested run.
+    let topLevelLink: SubWorkflowParentLink | undefined;
     let workflowKey = requestedRun.workflowKey as WorkflowKey;
     let runRef = requestedRun.runRef as RunRef;
     const addressKey = (key: string, ref: string) => `${key}\0${ref}`;
@@ -2776,6 +2789,14 @@ export class CtrlYokeMCPServer {
         } catch {
           throw new Error(scopeMessage);
         }
+        if (context?.groupStartBoundary !== undefined) {
+          await this.assertGroupMemberMayReadDescendant(
+            operation,
+            attached.filePath,
+            topLevelLink,
+            context
+          );
+        }
         return {
           workflowKey: requestedRun.workflowKey as WorkflowKey,
           runRef: requestedRun.runRef as RunRef,
@@ -2801,10 +2822,46 @@ export class CtrlYokeMCPServer {
       if (manifest.workflowId !== workflowKey || !manifest.parentRun) {
         throw new Error(scopeMessage);
       }
+      topLevelLink = manifest.parentRun;
       workflowKey = manifest.parentRun.workflowKey;
       runRef = manifest.parentRun.runRef;
     }
     throw new Error(scopeMessage);
+  }
+
+  /**
+   * Refuse a descendant that a sibling lane's step started. `topLevelLink` is
+   * the attached run's own step (by stable step id) that started the descendant's
+   * top-level ancestor; a final-step link has no queue position before the
+   * group, so it is refused too.
+   */
+  private async assertGroupMemberMayReadDescendant(
+    operation: string,
+    attachedFilePath: string,
+    topLevelLink: SubWorkflowParentLink | undefined,
+    context: McpToolCallingContext
+  ): Promise<void> {
+    const boundary = context.groupStartBoundary;
+    let startingIndex = -1;
+    if (topLevelLink?.phase === FINAL_STEP_PHASES.QUEUE) {
+      const attachedRun = await this.readAttachedRun(
+        operation,
+        attachedFilePath
+      );
+      startingIndex = (attachedRun.steps ?? []).findIndex(
+        (step) => step._runtime?.stepId === topLevelLink.stepId
+      );
+    }
+    const allowed =
+      boundary !== undefined &&
+      startingIndex >= 0 &&
+      (startingIndex < boundary ||
+        startingIndex === context.address?.stepIndex);
+    if (!allowed) {
+      throw new Error(
+        `${operation}: a parallel group member may only read runs started by a step before its group or by its own step; this run was started by another lane or by a step outside that scope`
+      );
+    }
   }
 
   private async resolveRun(operation: string): Promise<{
