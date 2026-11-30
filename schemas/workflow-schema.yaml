@@ -2082,6 +2082,15 @@ $defs:
         type: string
         description: Durable notice recorded when an inherited worktree default degraded to ordinary execution
         title: Worktree Notice
+      settingsDefaultedKeys:
+        type: array
+        items:
+          type: string
+        uniqueItems: true
+        description: >-
+          Workflow-level properties whose value was filled in from settings rather than written by
+          the author, sorted. Writing one of them explicitly removes it from the list.
+        title: Settings Defaulted Keys
       finalStep:
         type: object
         description: >-

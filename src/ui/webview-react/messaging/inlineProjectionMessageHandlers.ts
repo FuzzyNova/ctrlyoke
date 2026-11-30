@@ -1,0 +1,312 @@
+/**
+ * Inline-projection message handlers (design §1 and §3).
+ *
+ * The host owns a client's projection stack and publishes it whole
+ * (`INLINE_PROJECTION_VIEW`); this module renders what it publishes and never
+ * derives an address itself. While frames are open the client stays bound to
+ * the parent's instance, so the parent's own queue, draft and execution pushes
+ * still arrive: {@link deliversWhileInlineProjectionOpen} is the one gate that
+ * keeps them off the projection's `workflowStore` epoch.
+ */
+import {
+  EXECUTION_STATES,
+  MESSAGE_TYPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import type {
+  PromptFile,
+  WorkflowViewAddress,
+} from "@root/types/CtrlYokeTypes";
+import type {
+  InlineProjectionCommitFailedMessage,
+  InlineProjectionFramesCommittedMessage,
+  InlineProjectionViewMessage,
+} from "@root/types/WebviewMessageTypes";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import {
+  normalizeWorkflowProperties,
+  useSettingsStore,
+  type WorkflowProperties,
+} from "@store/settingsStore";
+import { inlineFrameEpochKey, useUiStore } from "@store/uiStore";
+import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
+import { WebviewLog } from "@utils/logger";
+import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import type { MessageHandlerMap } from "./inboundMessageRouter";
+
+/**
+ * Parent pushes that would overwrite the projection's epoch: instance-bound
+ * definition pushes (the client is still bound to the parent's instance) and
+ * the parent's execution progress, whose step indices name the parent's steps.
+ */
+const PARENT_PUSHES_SHADOWED_BY_PROJECTION: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.FILE_SELECTED,
+  MESSAGE_TYPES.SESSION_RESTORED,
+  MESSAGE_TYPES.STEPS_EXTENDED,
+  MESSAGE_TYPES.STEP_COLOR_UPDATED,
+  MESSAGE_TYPES.REORDER_PROMPTS_CONFIRMED,
+  MESSAGE_TYPES.PROMPT_DELETED,
+  MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+  MESSAGE_TYPES.WORKFLOW_NAME_UPDATED,
+  MESSAGE_TYPES.EXECUTION_STARTED,
+  MESSAGE_TYPES.EXECUTION_STATE_CHANGED,
+  MESSAGE_TYPES.EXECUTION_COMPLETED,
+  MESSAGE_TYPES.STEP_STATUS_CHANGED,
+  MESSAGE_TYPES.PROGRESS_UPDATE,
+  MESSAGE_TYPES.ACTIVE_STEP_INDICES_CHANGED,
+  MESSAGE_TYPES.FINAL_PROMPT_STATUS_CHANGED,
+  MESSAGE_TYPES.RETRY_ATTEMPT_CHANGED,
+]);
+
+/**
+ * Messages whose arrival means the host has already moved this client off its
+ * projection: a view snapshot is only ever loaded after the host cleared the
+ * client's frames (`WorkflowOrchestrator.loadRunViewForClient`), and INIT
+ * restarts the whole client state.
+ */
+const MESSAGES_THAT_LEAVE_PROJECTION: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.RUN_VIEW_LOADED,
+  MESSAGE_TYPES.INIT,
+]);
+
+/** The base view the client was on when it entered an unaddressed projection. */
+interface BaseEpochStash {
+  fileName: string;
+  workflowName: string | null;
+  steps: WorkflowStep[];
+  parallelGroups: PromptFile["parallelGroups"];
+  finalStep: WorkflowStep | null;
+  workflowProperties: WorkflowProperties;
+}
+
+let baseEpochStash: BaseEpochStash | null = null;
+
+function stashBaseEpoch(): void {
+  const workflow = useWorkflowStore.getState();
+  baseEpochStash = {
+    fileName: workflow.fileName ?? "",
+    workflowName: workflow.workflowName ?? null,
+    steps: workflow.steps,
+    parallelGroups: workflow.parallelGroups,
+    finalStep: workflow.finalStep ?? null,
+    workflowProperties: useSettingsStore.getState().workflowProperties,
+  };
+}
+
+/**
+ * Drop the client's frames. A host-initiated exit (an empty view) returns to
+ * the base: a lineage base is reloaded through the ordinary addressed load,
+ * unless the client is already navigating somewhere else; an unaddressed base
+ * never wrote anything, so its stashed view comes back as it was.
+ */
+function leaveInlineProjection(
+  exit: { base: WorkflowViewAddress | null; notice?: string } | null
+): void {
+  const ui = useUiStore.getState();
+  const wasInProjection = ui.inlineFrames.length > 0;
+  ui.clearInlineProjection(exit?.notice ?? null);
+  useSettingsStore.getState().setInheritedWorkflowProperties(null);
+  const stash = baseEpochStash;
+  baseEpochStash = null;
+  if (!wasInProjection || !exit) return;
+  if (useUiStore.getState().pendingRunViewRequestId !== null) return;
+  if (exit.base) {
+    navigateToWorkflowAddress(getVsCodeApi(), exit.base);
+    return;
+  }
+  useUiStore.setState({
+    displayedViewAddress: null,
+    appliedViewAddress: null,
+    displayedDefinitionRevision: null,
+    appliedDefinitionRevision: null,
+    displayedDescriptorRevision: null,
+  });
+  if (!stash) return;
+  useWorkflowStore.getState().loadWorkflow({
+    fileName: stash.fileName,
+    workflowName: stash.workflowName ?? undefined,
+    steps: stash.steps,
+    parallelGroups: stash.parallelGroups ?? [],
+    finalStep: stash.finalStep,
+  });
+  useSettingsStore.getState().setWorkflowProperties(stash.workflowProperties);
+  useWorkflowStore
+    .getState()
+    .syncIncomingWorkflowProperties(stash.workflowProperties);
+}
+
+/**
+ * Whether `message` may reach its handler while this client has inline frames
+ * open. The single gate for parent broadcasts: a pushed parent definition or
+ * execution update is dropped, an identity for any address but a projection's
+ * is dropped, and a message that means the host already left the projection
+ * clears the frames locally before it is delivered.
+ */
+export function deliversWhileInlineProjectionOpen(message: {
+  type: string;
+  address?: WorkflowViewAddress | null;
+}): boolean {
+  if (useUiStore.getState().inlineFrames.length === 0) return true;
+  if (MESSAGES_THAT_LEAVE_PROJECTION.has(message.type)) {
+    leaveInlineProjection(null);
+    return true;
+  }
+  if (PARENT_PUSHES_SHADOWED_BY_PROJECTION.has(message.type)) {
+    WebviewLog.debug(
+      `[inlineProjection] ignoring parent ${message.type} while frames are open`
+    );
+    return false;
+  }
+  if (message.type === MESSAGE_TYPES.WORKFLOW_VIEW_IDENTITY) {
+    return message.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+  }
+  return true;
+}
+
+/** The projection's own root properties, as the stores hold workflow properties. */
+function projectionProperties(definition: PromptFile): WorkflowProperties {
+  return normalizeWorkflowProperties(definition as Partial<WorkflowProperties>);
+}
+
+/**
+ * Settle the commit-failure state against a new view: the first view after a
+ * refusal is the host's reload and keeps it; a later view whose base revision
+ * moved past that reload follows a commit, and clears it.
+ */
+function reconcileCommitFailure(definitionRevision: number | undefined): void {
+  const ui = useUiStore.getState();
+  const failure = ui.inlineCommitFailure;
+  if (!failure) return;
+  if (failure.reloadedAtRevision === null) {
+    ui.setInlineCommitFailure({
+      ...failure,
+      reloadedAtRevision: definitionRevision ?? 0,
+    });
+  } else if (
+    definitionRevision !== undefined &&
+    definitionRevision > failure.reloadedAtRevision
+  ) {
+    ui.setInlineCommitFailure(null);
+  }
+}
+
+function applyInlineProjectionView(
+  message: InlineProjectionViewMessage,
+  applyWorkflowChange: (options?: { preserveViewAddress?: boolean }) => void
+): void {
+  const top = message.frames[message.frames.length - 1];
+  if (!top) {
+    leaveInlineProjection({
+      base: message.base,
+      ...(message.notice ? { notice: message.notice } : {}),
+    });
+    return;
+  }
+  const ui = useUiStore.getState();
+  const entering = ui.inlineFrames.length === 0;
+  const epochKey = inlineFrameEpochKey(top);
+  // A re-publish of the frame already on screen (a commit, a re-resolution,
+  // a parent change) keeps its undo history; any other frame is a new epoch.
+  const sameEpoch = !entering && ui.inlineEpochKey === epochKey;
+  if (entering) stashBaseEpoch();
+  if (!sameEpoch) {
+    ui.setInlineCommitFailure(null);
+    applyWorkflowChange({ preserveViewAddress: true });
+  } else {
+    reconcileCommitFailure(message.definitionRevision);
+  }
+  ui.setInlineProjectionView({
+    frames: message.frames,
+    base: message.base,
+    readOnly: message.readOnly ?? null,
+    notice: message.notice ?? null,
+    epochKey,
+  });
+
+  const definition = message.definition ?? { steps: [] };
+  const name = definition.name?.trim() || top.label;
+  useWorkflowStore.getState().loadWorkflow({
+    fileName: name,
+    workflowName: name,
+    steps: definition.steps ?? [],
+    parallelGroups: definition.parallelGroups ?? [],
+    finalStep: definition.finalStep ?? null,
+    executionState: EXECUTION_STATES.IDLE,
+    preserveLiveOutput: sameEpoch,
+    preserveUndoHistory: sameEpoch,
+  });
+  const properties = projectionProperties(definition);
+  const settings = useSettingsStore.getState();
+  settings.setWorkflowProperties(properties);
+  // Non-null marks "inside a projection" for the resolvers even when the
+  // host could not read the base and sent no layer.
+  settings.setInheritedWorkflowProperties(message.inheritedLayer ?? {});
+  useWorkflowStore.getState().syncIncomingWorkflowProperties(properties);
+
+  // The host's address and the base's revisions: the next mutation names them.
+  useUiStore.setState({
+    displayedViewAddress: message.address,
+    appliedViewAddress: message.address,
+    displayedRunDirectory: null,
+    isViewingHistory: false,
+    ...(typeof message.definitionRevision === "number"
+      ? {
+          displayedDefinitionRevision: message.definitionRevision,
+          appliedDefinitionRevision: message.definitionRevision,
+        }
+      : {}),
+    ...(typeof message.descriptorRevision === "number"
+      ? { displayedDescriptorRevision: message.descriptorRevision }
+      : {}),
+  });
+}
+
+function applyFramesCommitted(
+  message: InlineProjectionFramesCommittedMessage
+): void {
+  const ui = useUiStore.getState();
+  if (ui.inlineFrames.length === 0) return;
+  ui.markInlineFramesCommitted(message.frames);
+  const frames = useUiStore.getState().inlineFrames;
+  const top = frames[frames.length - 1];
+  if (!top?.address) return;
+  // The innermost frame now has a real address: the next edit must name it.
+  useUiStore.setState({
+    displayedViewAddress: top.address,
+    appliedViewAddress: top.address,
+    displayedDefinitionRevision: message.definitionRevision,
+    appliedDefinitionRevision: message.definitionRevision,
+  });
+}
+
+function applyCommitFailed(message: InlineProjectionCommitFailedMessage): void {
+  if (useUiStore.getState().inlineFrames.length === 0) return;
+  useUiStore.getState().setInlineCommitFailure({
+    reason: message.reason,
+    error: message.error,
+    address: message.address,
+    reloadedAtRevision: null,
+  });
+}
+
+export function registerInlineProjectionHandlers(
+  handlers: MessageHandlerMap,
+  dependencies: {
+    applyWorkflowChange: (options?: { preserveViewAddress?: boolean }) => void;
+  }
+): void {
+  handlers[MESSAGE_TYPES.INLINE_PROJECTION_VIEW] = (
+    message: InlineProjectionViewMessage
+  ) => applyInlineProjectionView(message, dependencies.applyWorkflowChange);
+  handlers[MESSAGE_TYPES.INLINE_PROJECTION_FRAMES_COMMITTED] = (
+    message: InlineProjectionFramesCommittedMessage
+  ) => applyFramesCommitted(message);
+  handlers[MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED] = (
+    message: InlineProjectionCommitFailedMessage
+  ) => applyCommitFailed(message);
+}
+
+/** Test-only: forget the stashed base view between cases. */
+export function resetInlineProjectionHandlersForTests(): void {
+  baseEpochStash = null;
+}

@@ -43,9 +43,13 @@ import type {
   WorktreeRunProjection,
   WorkspaceWorktreeOwnership,
   WorkflowSchedule,
+  WorkflowLineageViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import type {
   CreateWorkflowVariantRequest,
+  InlineProjectionCommitFailedMessage,
+  InlineProjectionReadOnlyState,
+  InlineProjectionViewFrame,
   RecentWorkflowParentLink,
   TemplateCatalogItem,
 } from "@root/types/WebviewMessageTypes";
@@ -53,7 +57,10 @@ import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
 import type { WorkspaceEntrySort } from "@root/types/HostedWorkspaceViewerTypes";
 import { DEFAULT_WORKSPACE_ENTRY_SORT } from "@root/types/HostedWorkspaceViewerTypes";
-import { areWorkflowAddressesEqual } from "@utils/viewAddress";
+import {
+  areWorkflowAddressesEqual,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 import { isWorkflowRunning } from "@utils/status";
 import {
   DEFAULT_DESKTOP_SIZES,
@@ -181,6 +188,20 @@ function reconcileObservedRunning(
  * must NOT get this treatment — a discarded continuation legitimately restores
  * an older definition head.
  */
+/**
+ * The identity of one inline-projection frame across re-publishes: its
+ * address once it has one, else its depth (an uncommitted frame under an
+ * unaddressed workflow). A frame keeps its key until it is closed, except that
+ * `markInlineFramesCommitted` rekeys a frame whose pending address became real.
+ */
+export function inlineFrameEpochKey(
+  frame: Pick<InlineProjectionViewFrame, "depth" | "address">
+): string {
+  return frame.address
+    ? workflowViewAddressKey(frame.address)
+    : `inline-unaddressed:${frame.depth}`;
+}
+
 function mergeDescriptorRevision(
   state: {
     displayedViewAddress: WorkflowViewAddress | null;
@@ -761,6 +782,41 @@ interface UiState {
     unrecorded?: boolean;
   } | null;
   /**
+   * This client's inline-projection stack exactly as the host last published
+   * it (`INLINE_PROJECTION_VIEW`), outermost first; empty outside a
+   * projection. The webview never derives a frame's address: an uncommitted
+   * frame keeps `address: null` and `pending: true` until
+   * `INLINE_PROJECTION_FRAMES_COMMITTED` names it. Not persisted: an
+   * uncommitted chain cannot survive a reload.
+   */
+  inlineFrames: InlineProjectionViewFrame[];
+  /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
+  inlineProjectionBase: WorkflowLineageViewAddress | null;
+  /** Why the innermost frame cannot be edited, while its level-1 step has started. */
+  inlineProjectionReadOnly: InlineProjectionReadOnlyState | null;
+  /** Why the host last closed frames on its own (re-resolution), until the next view. */
+  inlineProjectionNotice: string | null;
+  /**
+   * The last projection edit the parent refused, until a later commit lands.
+   * The banner and the rejected input it keeps visible are rendered from this.
+   * A refusal is followed by the host re-projecting the frame from the parent;
+   * `reloadedAtRevision` records that reload's base revision (null until it
+   * arrives), and only a view past it — a commit made after the reload —
+   * clears the failure.
+   */
+  inlineCommitFailure:
+    | (Pick<
+        InlineProjectionCommitFailedMessage,
+        "reason" | "error" | "address"
+      > & { reloadedAtRevision: number | null })
+    | null;
+  /**
+   * Identity of the frame whose snapshot `workflowStore` holds (its
+   * {@link inlineFrameEpochKey}), so a re-publish of the same frame keeps the
+   * undo history and a different frame starts a new epoch. Not persisted.
+   */
+  inlineEpochKey: string | null;
+  /**
    * Set when the lineage currently displayed is deleted (from history) while
    * being viewed in this session — the backing files are gone, but the cached
    * view stays on screen until the user navigates away. Not persisted: a
@@ -1274,6 +1330,27 @@ interface UiActions {
   setDefinitionChangedOutside: (
     value: UiState["definitionChangedOutside"]
   ) => void;
+  /** Adopt a published inline-projection stack with at least one frame. */
+  setInlineProjectionView: (view: {
+    frames: InlineProjectionViewFrame[];
+    base: WorkflowLineageViewAddress | null;
+    readOnly: InlineProjectionReadOnlyState | null;
+    notice: string | null;
+    epochKey: string;
+  }) => void;
+  /**
+   * A lazy first write gave uncommitted frames their real addresses: swap
+   * each one's pending marker for it, without reloading anything.
+   */
+  markInlineFramesCommitted: (
+    frames: Array<{
+      depth: number;
+      address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+    }>
+  ) => void;
+  setInlineCommitFailure: (failure: UiState["inlineCommitFailure"]) => void;
+  /** The client left its projection: drop every frame and its state. */
+  clearInlineProjection: (notice?: string | null) => void;
   requestRunViewLoad: (
     address: WorkflowViewAddress,
     summaries: RunSummary[],
@@ -1465,6 +1542,12 @@ const initialState: UiState = {
   displayedDescriptorRevision: null,
   pendingRewind: null,
   definitionChangedOutside: null,
+  inlineFrames: [],
+  inlineProjectionBase: null,
+  inlineProjectionReadOnly: null,
+  inlineProjectionNotice: null,
+  inlineCommitFailure: null,
+  inlineEpochKey: null,
   viewingDeletedWorkflow: null,
   footerOpenPicker: null,
   mobileStepsOpen: false,
@@ -2627,6 +2710,54 @@ export const useUiStore = create<UiState & UiActions>()(
       setDefinitionChangedOutside: (value) =>
         set({ definitionChangedOutside: value }),
 
+      setInlineProjectionView: ({ frames, base, readOnly, notice, epochKey }) =>
+        set({
+          inlineFrames: frames,
+          inlineProjectionBase: base,
+          inlineProjectionReadOnly: readOnly,
+          inlineProjectionNotice: notice,
+          inlineEpochKey: epochKey,
+        }),
+
+      markInlineFramesCommitted: (committed) =>
+        set((state) => {
+          const frames = state.inlineFrames.map((frame) => {
+            const named = committed.find(
+              (entry) => entry.depth === frame.depth
+            );
+            if (!named) return frame;
+            const { pending: _pending, ...rest } = frame;
+            void _pending;
+            return { ...rest, address: named.address, committed: true };
+          });
+          const top = frames[frames.length - 1];
+          const topCommitted = committed.some(
+            (entry) => entry.depth === top?.depth
+          );
+          return {
+            inlineFrames: frames,
+            inlineProjectionBase:
+              committed[0]?.address.base ?? state.inlineProjectionBase,
+            // Still the same frame: its new address must not read as a new epoch.
+            ...(topCommitted && top
+              ? { inlineEpochKey: inlineFrameEpochKey(top) }
+              : {}),
+          };
+        }),
+
+      setInlineCommitFailure: (failure) =>
+        set({ inlineCommitFailure: failure }),
+
+      clearInlineProjection: (notice = null) =>
+        set({
+          inlineFrames: [],
+          inlineProjectionBase: null,
+          inlineProjectionReadOnly: null,
+          inlineProjectionNotice: notice,
+          inlineCommitFailure: null,
+          inlineEpochKey: null,
+        }),
+
       requestRunViewLoad: (
         address,
         summaries,
@@ -2940,6 +3071,12 @@ export const useUiStore = create<UiState & UiActions>()(
           suffixEditConfirmation: null,
           contentPreviewModal: null,
           harnessDetectionRetryResult: null,
+          inlineFrames: [],
+          inlineProjectionBase: null,
+          inlineProjectionReadOnly: null,
+          inlineProjectionNotice: null,
+          inlineCommitFailure: null,
+          inlineEpochKey: null,
         }),
 
       resetLayoutState: () => {

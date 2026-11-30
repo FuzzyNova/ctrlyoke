@@ -510,6 +510,10 @@ export class DashboardSettingsSync {
                 WORKFLOW_PROPERTY_KEYS.map((key) => [key, definition[key]])
               )
             : {},
+          // The middle layer between the projection's own root and settings.
+          ...(view?.inheritedLayer
+            ? { inheritedLayer: view.inheritedLayer }
+            : {}),
         },
         postMessage
       );

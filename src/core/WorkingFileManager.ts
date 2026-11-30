@@ -154,11 +154,69 @@ function normalizeWorkflowPropertyValue(key: string, value: unknown): unknown {
  *
  * Shared by the instance-owned path (`updateWorkingFileProperties`) and the
  * addressed-run path (`updatePropertiesAtRun`) so the two cannot drift.
+ *
+ * It also keeps `_runtime.settingsDefaultedKeys` in step: an applied key named
+ * in `options.settingsDefaultedKeys` was backfilled from settings, and any
+ * other applied key is now the author's own value.
  */
 export function applyWorkflowPropertyWrites(
   target: Record<string, unknown>,
   properties: Record<string, unknown>,
-  options: { onlyIfUndefined?: boolean; allowDeletes?: boolean } = {}
+  options: {
+    onlyIfUndefined?: boolean;
+    allowDeletes?: boolean;
+    settingsDefaultedKeys?: readonly string[];
+  } = {}
+): string[] {
+  const appliedKeys = applyPropertyValues(target, properties, options);
+  recordSettingsDefaultedKeys(
+    target,
+    appliedKeys,
+    options.settingsDefaultedKeys ?? []
+  );
+  return appliedKeys;
+}
+
+/**
+ * Mark the applied keys that were backfilled from settings in the root
+ * `_runtime.settingsDefaultedKeys`, and unmark every other applied key. A file
+ * with no root `_runtime` records nothing.
+ */
+export function recordSettingsDefaultedKeys(
+  target: Record<string, unknown>,
+  appliedKeys: readonly string[],
+  settingsDefaultedKeys: readonly string[]
+): void {
+  const runtime = target._runtime as WorkingFileRuntime | undefined;
+  if (!runtime || appliedKeys.length === 0) return;
+  const defaulted = new Set(runtime.settingsDefaultedKeys ?? []);
+  const fromSettings = new Set(settingsDefaultedKeys);
+  for (const key of appliedKeys) {
+    if (fromSettings.has(key) && target[key] !== undefined) defaulted.add(key);
+    else defaulted.delete(key);
+  }
+  if (defaulted.size > 0) runtime.settingsDefaultedKeys = [...defaulted].sort();
+  else delete runtime.settingsDefaultedKeys;
+}
+
+/**
+ * The settings-defaulted keys a new run inherits from the file it is built
+ * from, minus keys the new run sets explicitly.
+ */
+function carriedSettingsDefaultedKeys(
+  source: Pick<WorkingFile, "_runtime"> | undefined,
+  explicitKeys: readonly string[] = []
+): Pick<WorkingFileRuntime, "settingsDefaultedKeys"> {
+  const keys = (source?._runtime?.settingsDefaultedKeys ?? []).filter(
+    (key) => !explicitKeys.includes(key)
+  );
+  return keys.length > 0 ? { settingsDefaultedKeys: keys } : {};
+}
+
+function applyPropertyValues(
+  target: Record<string, unknown>,
+  properties: Record<string, unknown>,
+  options: { onlyIfUndefined?: boolean; allowDeletes?: boolean }
 ): string[] {
   const appliedKeys: string[] = [];
   for (const [key, value] of Object.entries(properties)) {
@@ -1067,6 +1125,7 @@ export class WorkingFileManager {
         executionState: this.queueAccess.getStatus(),
         ...this.getPersistedExecutionTiming(),
         ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
+        ...carriedSettingsDefaultedKeys(head),
       },
     };
 
@@ -1266,6 +1325,12 @@ export class WorkingFileManager {
       _runtime: {
         currentIndex: 0,
         executionState: EXECUTION_STATES.IDLE,
+        ...carriedSettingsDefaultedKeys(
+          source,
+          Object.keys(overrides).filter(
+            (key) => overrides[key as keyof typeof overrides]
+          )
+        ),
       },
     };
 
@@ -3234,6 +3299,8 @@ export class WorkingFileManager {
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Keys of `properties` whose values were backfilled from settings. */
+      settingsDefaultedKeys?: readonly string[];
       /**
        * Computes the properties to write from the working file read under the
        * lock (so a check against it cannot go stale before the write), and may
@@ -3274,24 +3341,33 @@ export class WorkingFileManager {
             {
               onlyIfUndefined: options.onlyIfUndefined,
               allowDeletes: options.allowDeletes,
+              settingsDefaultedKeys: options.settingsDefaultedKeys,
             }
           )
         );
         let modified = appliedKeys.length > 0;
 
         if (options.ensureHarnessAndModel) {
+          const backfilled: string[] = [];
           if (!workingFile.harness) {
             workingFile.harness = ConfigurationUtils.getIntegrationMode();
-            modified = true;
-            appliedKeys.push("harness");
+            backfilled.push(PROMPT_PROPERTIES.HARNESS);
           }
 
           if (!workingFile.model) {
             workingFile.model = ConfigurationUtils.getModelForHarness(
               workingFile.harness
             );
+            backfilled.push(PROMPT_PROPERTIES.MODEL);
+          }
+          if (backfilled.length > 0) {
             modified = true;
-            appliedKeys.push("model");
+            appliedKeys.push(...backfilled);
+            recordSettingsDefaultedKeys(
+              workingFile as unknown as Record<string, unknown>,
+              backfilled,
+              backfilled
+            );
           }
         }
 

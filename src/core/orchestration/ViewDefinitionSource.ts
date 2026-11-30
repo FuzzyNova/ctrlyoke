@@ -3,6 +3,7 @@ import type {
   WorkflowViewAddress,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
+import type { InlineProjectionInheritedLayer } from "../../types/WebviewMessageTypes";
 
 /**
  * The definition a dashboard client is viewing, resolved from its view address
@@ -21,6 +22,8 @@ export interface ViewDefinition {
   sourceDefinitionPath?: string;
   /** The identity the definition is trusted by; for a projection, the top-level parent's (I2). */
   trustIdentityPath?: string;
+  /** A projection only: what its root inherits from its ancestors (design §3). */
+  inheritedLayer?: InlineProjectionInheritedLayer;
 }
 
 /**

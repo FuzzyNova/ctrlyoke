@@ -21,6 +21,7 @@ import {
   type WorkflowStep,
 } from "@store/workflowStore";
 import {
+  normalizeWorkflowProperties,
   useSettingsStore,
   type WorkflowProperties,
 } from "@store/settingsStore";
@@ -40,7 +41,6 @@ import {
   FINAL_STEP_PHASES,
   OUTPUT_HISTORY_KINDS,
   getExecutionPhaseForScriptOutputSource,
-  WORKFLOW_PROPERTY_KEYS,
   type WorkflowPropertyKey,
   type ExecutionState,
   type StepStatus,
@@ -84,6 +84,10 @@ import { useBatchApprovalStore } from "@store/batchApprovalStore";
 import { useChoiceStore } from "@store/choiceStore";
 import { terminalRegistry } from "../terminalRegistry";
 import { registerTerminalHandlers } from "./terminalMessageHandlers";
+import {
+  deliversWhileInlineProjectionOpen,
+  registerInlineProjectionHandlers,
+} from "./inlineProjectionMessageHandlers";
 import { drainPanelInboundBuffer } from "./panelInboundBuffer";
 import { createInboundMessageDispatcher } from "./inboundMessageDispatcher";
 import { rememberUndoRedoRuntime } from "@hooks/useUndoRedoKeyHandler";
@@ -217,16 +221,6 @@ export type WorkflowPropertyKeysAreComplete = AssertNoKeyDrift<
 export type WorkflowPropertyKeysAreReal = AssertNoKeyDrift<
   Exclude<WorkflowPropertyKey, keyof WorkflowProperties>
 >;
-
-function normalizeWorkflowProperties(
-  workflowProperties?: Partial<WorkflowProperties>
-): WorkflowProperties {
-  // Rebuilt from the shared key list rather than a literal, so a property added
-  // to the panel cannot be persisted by the extension yet silently dropped here.
-  return Object.fromEntries(
-    WORKFLOW_PROPERTY_KEYS.map((key) => [key, workflowProperties?.[key]])
-  ) as WorkflowProperties;
-}
 
 function applyWorkflowPropertiesFromMessage(message: {
   workflowProperties?: Partial<WorkflowProperties>;
@@ -2339,6 +2333,13 @@ export function createMessageHandlers(
       // Replace rather than merge so cleared overrides from undo/redo actually disappear.
       workflowStore.syncIncomingWorkflowProperties(normalized);
     }
+    // A projection's push carries the layer it inherits; outside one there is
+    // none. A projection push without one keeps the layer the view published.
+    if (data.inheritedLayer) {
+      settingsStore.setInheritedWorkflowProperties(data.inheritedLayer);
+    } else if (useUiStore.getState().inlineFrames.length === 0) {
+      settingsStore.setInheritedWorkflowProperties(null);
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -3610,6 +3611,7 @@ export function createMessageHandlers(
   // ========================================================================
 
   registerTerminalHandlers(handlers);
+  registerInlineProjectionHandlers(handlers, { applyWorkflowChange });
 
   return handlers;
 }
@@ -3661,6 +3663,11 @@ export function useInboundMessageRouter(): void {
         message.type !== MESSAGE_TYPES.RUN_VIEW_LOADED &&
         !RUN_VIEW_INDEPENDENT_MESSAGE_TYPES.has(message.type)
       ) {
+        return;
+      }
+      // While inline frames are open the client is still bound to the
+      // parent's instance; its pushes must not overwrite the projection.
+      if (!deliversWhileInlineProjectionOpen(message)) {
         return;
       }
       const handler = handlers[message.type];

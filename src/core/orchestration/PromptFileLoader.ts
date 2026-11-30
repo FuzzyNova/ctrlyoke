@@ -300,7 +300,9 @@ export class PromptFileLoader {
           const defaults = PromptFileLoader.populateSettingsDefaults(updates);
 
           if (Object.keys(defaults).length > 0) {
-            await this.promptQueue.updateWorkingFileProperties(defaults);
+            await this.promptQueue.updateWorkingFileProperties(defaults, {
+              settingsDefaultedKeys: Object.keys(defaults),
+            });
             Object.assign(promptFile, defaults);
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`

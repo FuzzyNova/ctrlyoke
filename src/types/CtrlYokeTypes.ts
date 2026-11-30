@@ -988,6 +988,13 @@ export interface WorkingFileRuntime {
   worktree?: WorkingFileWorktreeRuntime;
   /** Durable notice when an inherited worktree default degraded to none. */
   worktreeNotice?: string;
+  /**
+   * Root properties whose value was backfilled from settings rather than
+   * written by the author (sorted). An explicit write of a key removes it.
+   * An inline child's inherited-values panel treats these as coming from
+   * settings, not from the parent.
+   */
+  settingsDefaultedKeys?: string[];
   /** Provenance chain for a run materialized from an exported run bundle. */
   importedFrom?: {
     provenance: {

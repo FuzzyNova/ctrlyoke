@@ -6,6 +6,7 @@ import { suite, test, afterEach } from "mocha";
 import { PromptFileParser } from "../../core/PromptFileParser";
 import { PromptFileLoader } from "../../core/orchestration/PromptFileLoader";
 import { PromptQueue } from "../../core/PromptQueue";
+import { applyWorkflowPropertyWrites } from "../../core/WorkingFileManager";
 import {
   EXECUTION_MODES,
   HARNESS_IDS,
@@ -403,6 +404,68 @@ suite("PromptFileLoader Tests", () => {
         const workingFile = await queue.readWorkingFile(workingFilePath);
         assert.deepStrictEqual(workingFile.worktree, form.expected);
       }
+    });
+  });
+
+  suite("settings-defaulted keys", () => {
+    test("records backfilled keys and unmarks one the author then writes", async () => {
+      const workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-settings-defaulted-")
+      );
+      tempDirs.push(workspaceRoot);
+      const queue = new PromptQueue();
+      const loader = new PromptFileLoader(new PromptFileParser(), queue);
+      const workingFilePath = await loader.loadFromMemory(
+        { steps: [{ prompt: "prompt" }], harness: HARNESS_IDS.CLAUDE_CLI },
+        "settings-defaulted",
+        workspaceRoot
+      );
+      if (!workingFilePath) throw new Error("working file should be created");
+
+      let workingFile = await queue.readWorkingFile(workingFilePath);
+      const defaulted = workingFile._runtime?.settingsDefaultedKeys ?? [];
+      assert.ok(defaulted.includes("model"), JSON.stringify(defaulted));
+      assert.ok(!defaulted.includes("harness"), "harness was authored");
+      assert.deepStrictEqual(defaulted, [...defaulted].sort());
+
+      await queue.updateWorkingFileProperties({ model: "chosen-model" });
+      workingFile = await queue.readWorkingFile(workingFilePath);
+      assert.ok(
+        !workingFile._runtime?.settingsDefaultedKeys?.includes("model"),
+        "an explicit write makes the key the author's"
+      );
+    });
+
+    test("applyWorkflowPropertyWrites marks only applied settings keys", () => {
+      const target: Record<string, unknown> = {
+        harness: "claude-cli",
+        agent: "settings-agent",
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.IDLE,
+          settingsDefaultedKeys: ["agent"],
+        },
+      };
+      applyWorkflowPropertyWrites(
+        target,
+        { harness: "codex-cli", model: "m", skills: [] },
+        { onlyIfUndefined: true, settingsDefaultedKeys: ["harness", "model"] }
+      );
+      // harness was already set, so nothing was backfilled for it.
+      assert.deepStrictEqual((target._runtime as any).settingsDefaultedKeys, [
+        "agent",
+        "model",
+      ]);
+
+      applyWorkflowPropertyWrites(
+        target,
+        { agent: undefined, model: "m2" },
+        { allowDeletes: true }
+      );
+      assert.strictEqual(
+        (target._runtime as any).settingsDefaultedKeys,
+        undefined
+      );
     });
   });
 

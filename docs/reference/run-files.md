@@ -366,6 +366,12 @@ Whether source checkout changes existed when the managed worktree was created
 
 Durable notice recorded when an inherited worktree default degraded to ordinary execution
 
+### `settingsDefaultedKeys` {#workflow-runtime-settingsdefaultedkeys}
+
+- **Type:** `string[]`
+
+Workflow-level properties whose value was filled in from settings rather than written by the author, sorted. Writing one of them explicitly removes it from the list.
+
 ### `finalStep` {#workflow-runtime-finalstep}
 
 - **Type:** `{ phase, loopCount, status?, … }`

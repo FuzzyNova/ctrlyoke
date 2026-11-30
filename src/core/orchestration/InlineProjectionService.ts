@@ -25,6 +25,7 @@ import {
 import type {
   InlineProjectionCommitFailedMessage,
   InlineProjectionFramesCommittedMessage,
+  InlineProjectionInheritedLayer,
   InlineProjectionReadOnlyState,
   InlineProjectionViewFrame,
   InlineProjectionViewMessage,
@@ -36,6 +37,10 @@ import {
   describeViewAddress,
   sameViewAddress,
 } from "../../utils/WorkflowViewAddress";
+import {
+  authoredWorkingRoot,
+  computeInlineInheritedLayer,
+} from "../InlineInheritedLayer";
 import {
   projectInlineDefinition,
   resolveInlinePath,
@@ -884,7 +889,40 @@ export class InlineProjectionService {
         );
       }
     }
+    const inheritedLayer = await this.inheritedLayer(clientId);
+    if (inheritedLayer) view.inheritedLayer = inheritedLayer;
     return view;
+  }
+
+  /**
+   * What the client's innermost frame inherits from its ancestors (design §3):
+   * the base's authored root (minus its settings-backfilled keys) layered
+   * through every enclosing frame's definition. Each frame's session holds the
+   * definition at its level; an uncommitted frame's is still empty. Undefined
+   * with no frames; a base that cannot be read contributes nothing.
+   */
+  async inheritedLayer(
+    clientId: string
+  ): Promise<InlineProjectionInheritedLayer | undefined> {
+    const stack = this.registry.frames(clientId);
+    if (stack.length === 0) return undefined;
+    const base = stack[0].base;
+    let topLevelRoot: PromptFile = { steps: [] };
+    if (base) {
+      try {
+        topLevelRoot = authoredWorkingRoot(
+          (await this.port.readBaseDefinition(base)).definition
+        );
+      } catch (error) {
+        Log.debug(
+          `[InlineProjectionService] no base root for ${describeViewAddress(base)}: ${getErrorMessage(error)}`
+        );
+      }
+    }
+    return computeInlineInheritedLayer(
+      topLevelRoot,
+      stack.map((frame) => frame.session.authoredBase)
+    );
   }
 
   // ─────────────────────────────────────────────────────────────────────────

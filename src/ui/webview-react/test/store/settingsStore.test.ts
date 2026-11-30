@@ -5,6 +5,7 @@ import {
   PERMISSION_MODES,
   EXECUTION_MODES,
   WORKTREE_MODES,
+  WORKTREE_MODE_SELECTIONS,
   TOAST_LEVEL_MODES,
   EDITOR_FONT_SIZE_VSCODE,
 } from "@root/types/DashboardConstants";
@@ -492,5 +493,76 @@ describe("resetSettings", () => {
       .getState()
       .getModelsForHarness(HARNESS_IDS.COPILOT_CLI);
     expect(opts[0].value).toBe("gpt-5");
+  });
+});
+
+describe("inline projection middle layer", () => {
+  const store = () => useSettingsStore.getState();
+
+  beforeEach(() => {
+    store().updateGlobalSetting("harness", HARNESS_IDS.COPILOT_CLI);
+    store().updateGlobalSetting("agent", "settings-agent");
+    store().updateGlobalSetting("worktree", { mode: WORKTREE_MODES.MANAGED });
+  });
+
+  it("resolves workflow, then inherited, then settings", () => {
+    store().setInheritedWorkflowProperties({
+      harness: { value: HARNESS_IDS.CLAUDE_CLI, fromDepth: 0 },
+      skills: { value: ["parent-skill"], fromDepth: 1 },
+      executionMode: { value: EXECUTION_MODES.HEADLESS, fromDepth: 0 },
+    });
+    expect(store().getEffectiveHarness()).toBe(HARNESS_IDS.CLAUDE_CLI);
+    expect(store().getEffectiveSkills()).toEqual(["parent-skill"]);
+    expect(store().getEffectiveExecutionMode()).toBe(EXECUTION_MODES.HEADLESS);
+    // Nothing inherited for agent: settings still applies.
+    expect(store().getEffectiveAgent()).toBe("settings-agent");
+
+    store().setWorkflowProperties({ harness: HARNESS_IDS.CODEX_CLI });
+    expect(store().getEffectiveHarness()).toBe(HARNESS_IDS.CODEX_CLI);
+  });
+
+  it("keeps an explicit null override over the inherited value", () => {
+    store().setInheritedWorkflowProperties({
+      agent: { value: "parent-agent", fromDepth: 0 },
+    });
+    expect(store().getEffectiveAgent()).toBe("parent-agent");
+    store().setWorkflowProperties({ agent: null });
+    expect(store().getEffectiveAgent()).toBe("");
+  });
+
+  it("resolves an omitted worktree to the parent's checkout", () => {
+    store().setInheritedWorkflowProperties({});
+    expect(store().getEffectiveWorktree()).toBe(
+      WORKTREE_MODE_SELECTIONS.INHERIT
+    );
+    store().setWorkflowProperties({ worktree: false });
+    expect(store().getEffectiveWorktree()).toBe(false);
+
+    store().setInheritedWorkflowProperties(null);
+    store().setWorkflowProperties({});
+    expect(store().getEffectiveWorktree()).toEqual({
+      mode: WORKTREE_MODES.MANAGED,
+    });
+  });
+
+  it("shows the parent's trusted external roots, never the projection's own", () => {
+    store().setWorkflowProperties({ trustedExternalRoots: ["/own"] });
+    expect(store().getEffectiveTrustedExternalRoots()).toEqual(["/own"]);
+
+    store().setInheritedWorkflowProperties({
+      trustedExternalRoots: { value: ["/parent"], fromDepth: 0 },
+    });
+    expect(store().getEffectiveTrustedExternalRoots()).toEqual(["/parent"]);
+    store().setInheritedWorkflowProperties({});
+    expect(store().getEffectiveTrustedExternalRoots()).toBeUndefined();
+  });
+
+  it("resetSettings drops the projection layer", () => {
+    store().setInheritedWorkflowProperties({
+      harness: { value: HARNESS_IDS.CLAUDE_CLI, fromDepth: 0 },
+    });
+    store().resetSettings();
+    expect(store().inheritedWorkflowProperties).toBeNull();
+    expect(store().getEffectiveHarness()).toBe(HARNESS_IDS.COPILOT_CLI);
   });
 });

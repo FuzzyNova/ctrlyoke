@@ -4302,6 +4302,9 @@ export class WorkflowInstance
       if (Object.keys(allInitialValues).length > 0) {
         await this.promptQueue.updateWorkingFileProperties(allInitialValues, {
           onlyIfUndefined: true,
+          settingsDefaultedKeys: Object.keys(defaults).filter(
+            (key) => explicitValues[key] === undefined
+          ),
         });
       }
 
@@ -7520,6 +7523,7 @@ export class WorkflowInstance
         if (Object.keys(defaults).length > 0) {
           await this.promptQueue.updateWorkingFileProperties(defaults, {
             onlyIfUndefined: true,
+            settingsDefaultedKeys: Object.keys(defaults),
           });
         }
       } catch (error) {

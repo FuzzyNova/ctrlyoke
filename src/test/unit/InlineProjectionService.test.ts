@@ -1126,4 +1126,83 @@ suite("InlineProjectionService", () => {
       /inline/i
     );
   });
+  suite("inherited layer", () => {
+    /**
+     * The parent root: the author wrote harness, vars, trustedExternalRoots
+     * and a step-scoped priorContext; model was only backfilled from settings.
+     * The outer inline definition adds its own agent and a variable.
+     */
+    async function seedInheritableRoots(): Promise<void> {
+      const draft = await readJson(draftPath);
+      Object.assign(draft, {
+        harness: "claude-cli",
+        model: "settings-model",
+        vars: { region: "eu" },
+        trustedExternalRoots: ["/shared"],
+        priorContext: "previous",
+      });
+      draft._runtime = {
+        ...draft._runtime!,
+        settingsDefaultedKeys: ["model"],
+      };
+      const outer = draft.steps![1] as any;
+      outer.workflow = {
+        ...outer.workflow,
+        agent: "outer-agent",
+        vars: { tier: "gold" },
+        trustedExternalRoots: ["/ignored"],
+      };
+      await writeTrustedRunFile(draftPath, draft);
+    }
+
+    test("depth 1 inherits the parent's authored root, not its settings backfill", async () => {
+      await seedInheritableRoots();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      const expected = {
+        harness: { value: "claude-cli", fromDepth: 0 },
+        vars: { value: { region: "eu" }, fromDepth: 0 },
+        trustedExternalRoots: { value: ["/shared"], fromDepth: 0 },
+      };
+      // `model` comes from settings and `priorContext: previous` addresses
+      // the parent run, so neither is inherited; the level's own agent is
+      // its own value, not an inherited one.
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).inheritedLayer,
+        expected
+      );
+      assert.deepStrictEqual(
+        (await orchestrator.getViewDefinition(CLIENT_A))?.inheritedLayer,
+        expected
+      );
+    });
+
+    test("depth 2 layers through the enclosing inline definition", async () => {
+      await seedInheritableRoots();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      await orchestrator.openInlineProjection(CLIENT_A, level1, "p2");
+
+      assert.deepStrictEqual(lastView(messages, CLIENT_A).inheritedLayer, {
+        harness: { value: "claude-cli", fromDepth: 0 },
+        agent: { value: "outer-agent", fromDepth: 1 },
+        vars: { value: { region: "eu", tier: "gold" }, fromDepth: 1 },
+        // Always the top-level workflow's own set (I2).
+        trustedExternalRoots: { value: ["/shared"], fromDepth: 0 },
+      });
+    });
+  });
 });

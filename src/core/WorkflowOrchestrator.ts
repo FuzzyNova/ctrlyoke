@@ -3268,10 +3268,13 @@ export class WorkflowOrchestrator
           );
         }
       }
+      const inheritedLayer =
+        await this.inlineProjectionService.inheritedLayer(clientId);
       return {
         definition,
         address: inlineFrameAddress(frame),
         definitionRevision,
+        ...(inheritedLayer ? { inheritedLayer } : {}),
         ...(sources.sourceDefinitionPath
           ? { sourceDefinitionPath: sources.sourceDefinitionPath }
           : {}),

@@ -369,10 +369,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const effectiveModel = getEffectiveModel();
   const effectiveExecutionMode = getEffectiveExecutionMode();
   const effectiveWorktree = getEffectiveWorktree();
+  // INHERIT only inside an inline projection: the parent's checkout.
   const effectiveWorktreeMode =
     effectiveWorktree === false
       ? WORKTREE_MODE_SELECTIONS.NONE
-      : effectiveWorktree.mode;
+      : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
+        ? WORKTREE_MODE_SELECTIONS.INHERIT
+        : effectiveWorktree.mode;
   const effectiveAgent = getEffectiveAgent();
   const effectiveSkills = getEffectiveSkills();
   const effectiveSecrets = getEffectiveSecrets();
@@ -1865,7 +1868,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <WorktreeConfigEditor
                   idPrefix="settings"
                   label="Worktree"
-                  value={effectiveWorktree}
+                  value={
+                    effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
+                      ? undefined
+                      : effectiveWorktree
+                  }
                   options={toSelectOptions(
                     WORKTREE_SELECTION_OPTIONS_META,
                     "worktree"
@@ -1888,7 +1895,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 />
 
                 {workflowProperties.worktree === undefined &&
-                  effectiveWorktreeMode !== WORKTREE_MODE_SELECTIONS.NONE && (
+                  effectiveWorktreeMode !== WORKTREE_MODE_SELECTIONS.NONE &&
+                  effectiveWorktreeMode !==
+                    WORKTREE_MODE_SELECTIONS.INHERIT && (
                     <p className="text-xxs text-warning-fg" role="status">
                       This worktree default is inherited from settings.
                       {effectiveWorktreeMode === WORKTREE_MODES.NAMED &&

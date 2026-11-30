@@ -1728,20 +1728,27 @@ suite("DashboardSettingsSync", () => {
       orchestrator.getQueueState = () => {
         throw new Error("a projection must not read the bound queue");
       };
+      const inheritedLayer = {
+        model: { value: "parent-model", fromDepth: 0 },
+      };
       orchestrator.getViewDefinition = async () => ({
         definition: { steps: [{ prompt: "x" }], harness: "codex-cli" },
         definitionRevision: 1,
+        inheritedLayer,
       });
       const sync = new DashboardSettingsSync(postMessage, () => orchestrator);
 
       await sync.sendWorkflowPropertiesToSettings(postMessage, "panel");
 
-      const props = messages.find(
+      const update = messages.find(
         (m) => m.type === MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE
-      )?.workflowProperties;
+      );
+      const props = update?.workflowProperties;
       assert.strictEqual(props.harness, "codex-cli");
-      // The projection wrote no model, so none is shown (not the parent's).
+      // The projection wrote no model, so none is shown (not the parent's)...
       assert.strictEqual(props.model, undefined);
+      // ...the parent's rides beside it as the inherited middle layer.
+      assert.deepStrictEqual(update.inheritedLayer, inheritedLayer);
       assert.ok(messages.some((m) => m.type === MESSAGE_TYPES.WORKFLOW_LOADED));
     });
 

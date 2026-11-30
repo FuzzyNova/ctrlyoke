@@ -85,6 +85,7 @@ export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type {
   EndCondition,
   ErrorBehavior,
+  EXECUTION_PROPERTY_KEYS,
   WorkflowSummary,
   WorkspaceWorktreeOwnership,
   McpServerConfig,
@@ -1241,6 +1242,12 @@ export interface SkillsUpdateMessage {
 export interface WorkflowPropertiesUpdateMessage {
   type: typeof MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE;
   workflowProperties: Record<string, any>;
+  /**
+   * Inside an inline projection: what its root inherits from its ancestors,
+   * the middle layer between its own properties and settings. Absent outside
+   * a projection.
+   */
+  inheritedLayer?: InlineProjectionInheritedLayer;
 }
 
 /** One template as listed to the webview by every template-catalog message. */
@@ -2593,11 +2600,35 @@ export interface InlineProjectionReadOnlyState {
   childRun?: { workflowKey: WorkflowKey; runRef: RunRef };
 }
 
+/** A root property an inline workflow inherits, and the ancestor that supplies it. */
+export interface InlineInheritedValue {
+  value: unknown;
+  /**
+   * The level that supplies the value: 0 is the top-level workflow the stack
+   * hangs from, n is the inline workflow of the stack's frame at depth n.
+   * For `vars`, the deepest level that contributes any variable.
+   */
+  fromDepth: number;
+}
+
+/** The root properties an inline workflow can inherit from its ancestors. */
+export type InlineInheritableKey =
+  | (typeof EXECUTION_PROPERTY_KEYS)[number]
+  | "maxSteps"
+  | "vars"
+  | "trustedExternalRoots";
+
 /**
- * Reserved for the inherited-values panel (design §3): each inheritable key's
- * value and the ancestor that supplies it. Not populated yet.
+ * What the innermost frame's inline workflow inherits from its ancestors
+ * (design §3, inherited-values panel): the values a launch would layer under
+ * its own root, before settings. A key absent here falls through to settings,
+ * including a parent value that was itself only backfilled from settings.
+ * `trustedExternalRoots` is always the top-level workflow's own set, and
+ * `worktree` is never inherited (omitted means the parent's checkout).
  */
-export type InlineProjectionInheritedLayer = Readonly<Record<string, unknown>>;
+export type InlineProjectionInheritedLayer = Readonly<
+  Partial<Record<InlineInheritableKey, InlineInheritedValue>>
+>;
 
 /**
  * Extension → Webview: this client's inline-projection stack (design §1). Sent
