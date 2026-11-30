@@ -85,6 +85,8 @@ export type PriorContextItem = {
   type?: PriorContextItemType;
   /** Budget chronology only: addressed items precede items from the current run. */
   importedRun?: boolean;
+  /** Read from the parent workflow's run as it looked when this run launched (I9). */
+  fromParent?: boolean;
   /** Structured script output. Present only for ScriptStep items; triggers script-specific XML rendering. */
   scriptOutput?: ScriptRuntimeOutput;
   stepKind: WorkflowStepType;
@@ -333,7 +335,8 @@ function priorContextStepAttributes(item: PriorContextItem): string {
     item.detail === PRIOR_CONTEXT_DETAILS.SUMMARY
       ? ` detail="${PRIOR_CONTEXT_DETAILS.SUMMARY}"`
       : "";
-  return `index="${item.index + 1}"${typeAttr}${nameAttr}${detailAttr}`;
+  const parentAttr = item.fromParent ? ` parent="true"` : "";
+  return `index="${item.index + 1}"${parentAttr}${typeAttr}${nameAttr}${detailAttr}`;
 }
 
 /**

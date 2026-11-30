@@ -16,7 +16,11 @@ import {
   TIMELINE_SCHEMA_VERSION,
   TIMELINE_STORAGE_KIND,
 } from "../../types/WorkflowTimelineTypes";
-import { PARENT_OUTPUT_UNAVAILABLE_MESSAGE } from "../../types/DashboardConstants";
+import {
+  PARENT_OUTPUT_PARENTLESS_MESSAGE,
+  PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
+} from "../../types/DashboardConstants";
+import type { RunReadCutoff } from "../../core/orchestration/RunOutputResolver";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
 
 suite("AddressedPriorContextResolver", () => {
@@ -122,6 +126,174 @@ suite("AddressedPriorContextResolver", () => {
     }
     assert.strictEqual(sameRunCalls, 0);
     assert.deepStrictEqual(imported, []);
+  });
+
+  suite("parent scope", () => {
+    const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
+    const childRunRef = "run-2026-07-22T00-05-00-000Z" as RunRef;
+    const parentScope = {
+      queueBoundary: 2,
+      finalStepPassesVisible: 1,
+      timelineCutoff: 10,
+      definitionRevision: 3,
+    };
+    let ownManifest: Record<string, unknown>;
+    let parentManifest: Record<string, unknown> | undefined;
+    let calls: Array<{
+      manifest: string;
+      contexts: unknown;
+      boundary: number;
+      cutoff?: RunReadCutoff;
+    }>;
+
+    const resolver = () =>
+      ({
+        getManifest: async (manifestPath: string) => {
+          const runRef = path.basename(path.dirname(manifestPath));
+          if (runRef === childRunRef) return ownManifest;
+          if (runRef === parentRunRef && parentManifest) return parentManifest;
+          throw new Error("missing");
+        },
+        resolvePriorContextItems: async (
+          manifest: string,
+          contexts: unknown,
+          _prompts: unknown,
+          boundary: number,
+          _options: unknown,
+          _visited: unknown,
+          cutoff?: RunReadCutoff
+        ) => {
+          calls.push({ manifest, contexts, boundary, cutoff });
+          return [
+            {
+              index: 0,
+              stepKind: "prompt",
+              text: "parent output",
+              detail: "full",
+            },
+          ];
+        },
+      }) as unknown as RunOutputResolver;
+
+    const resolveParent = (
+      requests: PriorContextRequest[],
+      options: { ownManifestPath?: string } = {
+        ownManifestPath: WorkflowPaths.manifestPath(
+          workspaceRoot,
+          workflowKey,
+          childRunRef
+        ),
+      }
+    ) =>
+      new AddressedPriorContextResolver(
+        workspaceRoot,
+        resolver(),
+        { workspaceRoot },
+        undefined,
+        options.ownManifestPath
+      ).resolve(requests, async () => []);
+
+    setup(async () => {
+      calls = [];
+      for (const runRef of [parentRunRef, childRunRef]) {
+        await fs.mkdir(
+          WorkflowPaths.runDir(workspaceRoot, workflowKey, runRef),
+          { recursive: true }
+        );
+      }
+      parentManifest = { runId: 3, nextSequence: 40 };
+      ownManifest = {
+        runId: 4,
+        parentRun: {
+          workflowKey,
+          runRef: parentRunRef,
+          phase: "queue",
+          stepId: "s2",
+        },
+        launchContext: { ancestorPaths: [], parentScope },
+      };
+    });
+
+    test("reads the immediate parent through the recorded scope, tagged as parent output", async () => {
+      const items = await resolveParent([
+        { parent: "previous" },
+        { context: { parent: [1, 2] }, detail: "summary" },
+      ]);
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(
+        path.basename(path.dirname(calls[0].manifest)),
+        parentRunRef
+      );
+      assert.deepStrictEqual(calls[0].contexts, [
+        { context: "previous", detail: "full" },
+        { context: [1, 2], detail: "summary" },
+      ]);
+      assert.strictEqual(calls[0].boundary, 2);
+      assert.deepStrictEqual(calls[0].cutoff, {
+        maxSequence: 10,
+        maxDefinitionRevision: 3,
+        finalStepPassesVisible: 1,
+      });
+      assert.deepStrictEqual(
+        items.map((item) => [item.fromParent, item.importedRun]),
+        [[true, true]]
+      );
+    });
+
+    test("a running parent is readable: only an imported run must be terminal", async () => {
+      // The parent manifest above has no completedAt.
+      await resolveParent([{ parent: "all" }]);
+      assert.strictEqual(calls.length, 1);
+    });
+
+    test("a run with no parent fails with the parentless message", async () => {
+      delete ownManifest.parentRun;
+      delete ownManifest.launchContext;
+      await assert.rejects(
+        resolveParent([{ parent: "previous" }]),
+        new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE)
+      );
+      assert.deepStrictEqual(calls, []);
+    });
+
+    test("a missing or unverifiable scope is unavailable, never the latest run", async () => {
+      const unavailable = new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+      // An imported run: a parentRun backlink and nothing else.
+      delete ownManifest.launchContext;
+      await assert.rejects(resolveParent([{ parent: "all" }]), unavailable);
+      ownManifest.launchContext = { ancestorPaths: [] };
+      await assert.rejects(resolveParent([{ parent: "all" }]), unavailable);
+      // The parent run was deleted.
+      ownManifest.launchContext = { ancestorPaths: [], parentScope };
+      parentManifest = undefined;
+      await assert.rejects(resolveParent([{ parent: "all" }]), unavailable);
+      // The parent's timeline is shorter than the recorded cutoff.
+      parentManifest = { runId: 3, nextSequence: 5 };
+      await assert.rejects(resolveParent([{ parent: "all" }]), unavailable);
+      // No run to read the scope from.
+      await assert.rejects(resolveParent([{ parent: "all" }], {}), unavailable);
+      assert.deepStrictEqual(calls, []);
+    });
+
+    test("an explicit parent step outside the visible range names the index", async () => {
+      await assert.rejects(
+        resolveParent([{ parent: [1, 3] }]),
+        /Parent step 3 is not visible to this workflow: only parent steps 1-2/
+      );
+      await assert.rejects(
+        resolveParent([{ context: { parent: [4, 3] }, detail: "full" }]),
+        /Parent step 3, 4 is not visible/
+      );
+      ownManifest.launchContext = {
+        ancestorPaths: [],
+        parentScope: { ...parentScope, queueBoundary: 0 },
+      };
+      await assert.rejects(
+        resolveParent([{ parent: [1] }]),
+        /Parent step 1 is not visible to this workflow: no parent step finished/
+      );
+      assert.deepStrictEqual(calls, []);
+    });
   });
 
   test("keeps same-run defaults and imports the source with its detail", async () => {

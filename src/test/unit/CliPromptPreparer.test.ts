@@ -1833,42 +1833,71 @@ suite("CliPromptPreparer", () => {
       return resolutions;
     }
 
-    test("fails at dispatch with the unavailable error instead of injecting nothing", async () => {
-      for (const prompt of [
-        "use $parent:previous",
-        "use $parent:step:summary:1-2 and $previous",
-        "again $parent:allFinalStep",
-      ]) {
-        let resolutions = 0;
-        const preparer = createPreparer(prompt);
-        await assert.rejects(
-          preparer.preparePrompt(
-            { prompt } as PromptStep,
-            {
-              workflowName: "test-workflow",
-              promptIndex: 1,
-              allPrompts: [{ prompt: "first" } as PromptStep],
-              resolvePriorContextItems: async () => {
-                resolutions++;
-                return [];
-              },
-            } as WorkflowContext,
-            undefined,
-            undefined
-          ),
-          new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE),
-          prompt
+    function context(requests: unknown[], failWith?: Error): WorkflowContext {
+      return {
+        workflowName: "test-workflow",
+        promptIndex: 1,
+        allPrompts: [{ prompt: "first" } as PromptStep],
+        resolvePriorContextItems: async (contexts: unknown[]) => {
+          requests.push(...contexts);
+          if (failWith) throw failWith;
+          return [];
+        },
+      } as unknown as WorkflowContext;
+    }
+
+    test("hands parent reads to the resolver as { parent } requests, apart from local ones", async () => {
+      for (const [prompt, expected] of [
+        [
+          "use $parent:previous",
+          [{ context: { parent: "previous" }, detail: "full" }],
+        ],
+        [
+          "use $parent:step:summary:1-2 and $previous",
+          [
+            { context: { parent: [1, 2] }, detail: "summary" },
+            { context: "previous", detail: "full" },
+          ],
+        ],
+        [
+          "again $parent:allFinalStep",
+          [{ context: { parent: "finalStepAll" }, detail: "full" }],
+        ],
+      ] as const) {
+        const requests: unknown[] = [];
+        await createPreparer(prompt).preparePrompt(
+          { prompt } as PromptStep,
+          context(requests),
+          undefined,
+          undefined
         );
-        assert.strictEqual(resolutions, 0, prompt);
+        assert.deepStrictEqual(requests, expected, prompt);
       }
     });
 
-    test("a { parent } priorContext fails the same way", async () => {
+    test("a { parent } priorContext property is requested too", async () => {
+      const requests: unknown[] = [];
+      await createPreparer("no tokens here").preparePrompt(
+        { prompt: "no tokens here" } as PromptStep,
+        context(requests),
+        { priorContext: { parent: [1] } } as ResolvedProperties,
+        undefined
+      );
+      assert.deepStrictEqual(requests, [
+        { context: { parent: [1] }, detail: "full" },
+      ]);
+    });
+
+    test("a resolver failure fails the step rather than injecting nothing", async () => {
+      const failure = new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
       await assert.rejects(
-        prepare(createPreparer("no tokens here"), "no tokens here", {
-          priorContext: { parent: [1] },
-        } as ResolvedProperties),
-        new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
+        createPreparer("use $parent:previous").preparePrompt(
+          { prompt: "use $parent:previous" } as PromptStep,
+          context([], failure),
+          undefined,
+          undefined
+        ),
+        failure
       );
     });
 

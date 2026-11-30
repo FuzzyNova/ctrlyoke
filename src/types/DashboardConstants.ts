@@ -4262,12 +4262,31 @@ export type PriorContextScope =
 export const PRIOR_CONTEXT_PARENT_KEY = "parent";
 
 /**
- * Raised when a step reads its parent's output (`$parent:…` or
- * `priorContext: { parent }`). Resolution lands with the launch snapshot, so
- * every such use fails at dispatch rather than injecting nothing.
+ * Raised at dispatch when a step reads its parent's output (`$parent:…` or
+ * `priorContext: { parent }`) but this run has no verifiable record of what
+ * its parent looked like at launch: an imported run with only a `parentRun`
+ * backlink, a run launched before launch contexts existed, or a parent run
+ * that no longer exists. Never falls back to the parent's latest run.
  */
 export const PARENT_OUTPUT_UNAVAILABLE_MESSAGE =
-  "Parent output is not available yet: `$parent:` references and `priorContext: { parent }` cannot be resolved by this version of ctrlyoke";
+  "Parent output is unavailable: this run has no recorded view of its parent workflow at launch, or the parent run no longer exists";
+
+/** Raised at dispatch when a run with no parent reads `$parent:…` or `priorContext: { parent }`. */
+export const PARENT_OUTPUT_PARENTLESS_MESSAGE =
+  "this workflow was not started by a parent workflow";
+
+/**
+ * Raised at dispatch when an explicit parent step number is outside what the
+ * launching step could see (zero, beyond the parent's earlier steps, or a
+ * step in the launcher's own parallel group). `{numbers}` lists the offending
+ * 1-based numbers and `{visible}` how many parent steps were visible.
+ */
+export const PARENT_OUTPUT_INDEX_ERROR_TEMPLATE =
+  "Parent step {numbers} is not visible to this workflow: only parent steps 1-{visible} finished before it was launched";
+
+/** Same, when no parent step finished before the launch. */
+export const PARENT_OUTPUT_INDEX_ERROR_NONE_TEMPLATE =
+  "Parent step {numbers} is not visible to this workflow: no parent step finished before it was launched";
 
 /** Shown in place of a preview for a `$parent:` token, whose output exists only in the parent run. */
 export const PARENT_OUTPUT_PREVIEW_NOTE =

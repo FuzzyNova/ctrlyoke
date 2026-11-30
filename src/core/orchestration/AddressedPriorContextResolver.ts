@@ -3,6 +3,7 @@ import * as path from "path";
 import {
   isParentPriorContext,
   isPriorContextRunSource,
+  type ParentPriorContextSelector,
   type PriorContext,
   type PriorContextRunSource,
   type RunRef,
@@ -13,6 +14,9 @@ import {
 import type { PriorContextItem } from "../HarnessIntegration";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
 import {
+  PARENT_OUTPUT_INDEX_ERROR_NONE_TEMPLATE,
+  PARENT_OUTPUT_INDEX_ERROR_TEMPLATE,
+  PARENT_OUTPUT_PARENTLESS_MESSAGE,
   PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
   PRIOR_CONTEXT_DETAILS,
   type PriorContextDetail,
@@ -22,6 +26,7 @@ import { relativePathEscapes } from "../../utils/PathSecurity";
 import {
   RunOutputResolver,
   type RunOutputProjectionOptions,
+  type RunReadCutoff,
 } from "./RunOutputResolver";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import {
@@ -61,10 +66,16 @@ export function createPriorContextResolver({
     if (!workspaceRoot || !historyFilePath) {
       return [];
     }
-    return new AddressedPriorContextResolver(workspaceRoot, outputResolver, {
+    return new AddressedPriorContextResolver(
       workspaceRoot,
-      ...projectionOptions,
-    }).resolve(contexts, (sameRunContexts) =>
+      outputResolver,
+      {
+        workspaceRoot,
+        ...projectionOptions,
+      },
+      undefined,
+      historyFilePath
+    ).resolve(contexts, (sameRunContexts) =>
       outputResolver.resolvePriorContextItems(
         historyFilePath,
         sameRunContexts,
@@ -88,7 +99,13 @@ export class AddressedPriorContextResolver {
     private readonly projectionOptions: RunOutputProjectionOptions = {
       workspaceRoot,
     },
-    private readonly lineages: WorkflowLineageLookup = new WorkflowLineageRepository()
+    private readonly lineages: WorkflowLineageLookup = new WorkflowLineageRepository(),
+    /**
+     * Manifest of the run whose prompt is being prepared. A `{ parent }`
+     * request reads its parent through this run's own recorded launch
+     * context, never through a caller-supplied address.
+     */
+    private readonly ownManifestPath?: string
   ) {}
 
   async resolve(
@@ -98,6 +115,10 @@ export class AddressedPriorContextResolver {
     ) => Promise<PriorContextItem[]>
   ): Promise<PriorContextItem[]> {
     const local: PriorContextRequest[] = [];
+    const parent: {
+      selector: ParentPriorContextSelector;
+      detail: PriorContextDetail;
+    }[] = [];
     const addressed: {
       source: PriorContextRunSource;
       detail: PriorContextDetail;
@@ -112,17 +133,23 @@ export class AddressedPriorContextResolver {
       const context = selection ? selection.context : (request as PriorContext);
       const detail = selection?.detail ?? PRIOR_CONTEXT_DETAILS.FULL;
       if (isParentPriorContext(context)) {
-        throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+        parent.push({ selector: context.parent, detail });
+        continue;
       }
       if (isPriorContextRunSource(context))
         addressed.push({ source: context, detail });
       else local.push(request);
     }
 
+    // Resolved first: a parent read that cannot be satisfied fails the step
+    // before any of its other context is read.
+    const parentItems =
+      parent.length > 0 ? await this.resolveParent(parent) : [];
     const items = await resolveSameRun(local);
+    items.push(...parentItems);
     for (const { source, detail } of addressed) {
       const address = await this.resolveSource(source);
-      await this.assertAuthorizedTerminalRun(address);
+      await this.assertAuthorizedRun(address, true);
       items.push(
         ...(
           await this.outputResolver.resolveAllPriorContextItems(
@@ -138,6 +165,100 @@ export class AddressedPriorContextResolver {
       );
     }
     return items;
+  }
+
+  /**
+   * Read the immediate parent as the launching step saw it. The parent is the
+   * run this run's own manifest names in `parentRun`, and what is visible is
+   * the `launchContext.parentScope` recorded when the launch happened, so a
+   * continuation after the parent grew or was rewound sees the launch-time
+   * view. A run with no verifiable scope fails; it never reads the parent's
+   * latest state.
+   */
+  private async resolveParent(
+    requests: readonly {
+      selector: ParentPriorContextSelector;
+      detail: PriorContextDetail;
+    }[]
+  ): Promise<PriorContextItem[]> {
+    if (!this.ownManifestPath) {
+      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    }
+    let ownManifest;
+    try {
+      ownManifest = await this.outputResolver.getManifest(this.ownManifestPath);
+    } catch {
+      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    }
+    const { parentRun, launchContext } = ownManifest;
+    if (!parentRun) {
+      throw new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE);
+    }
+    const scope = launchContext?.parentScope;
+    if (!scope) {
+      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    }
+
+    const invalid = requests.flatMap(({ selector }) =>
+      Array.isArray(selector)
+        ? selector.filter(
+            (number) => number < 1 || number > scope.queueBoundary
+          )
+        : []
+    );
+    if (invalid.length > 0) {
+      const numbers = [...new Set(invalid)].sort((a, b) => a - b).join(", ");
+      throw new Error(
+        (scope.queueBoundary === 0
+          ? PARENT_OUTPUT_INDEX_ERROR_NONE_TEMPLATE
+          : PARENT_OUTPUT_INDEX_ERROR_TEMPLATE
+        )
+          .replace("{numbers}", numbers)
+          .replace("{visible}", String(scope.queueBoundary))
+      );
+    }
+
+    const address: WorkflowRunAddress = {
+      workflowKey: parentRun.workflowKey,
+      runRef: parentRun.runRef,
+    };
+    const parentManifestPath = WorkflowPaths.manifestPath(
+      this.workspaceRoot,
+      address.workflowKey,
+      address.runRef
+    );
+    try {
+      await this.assertAuthorizedRun(address, false);
+      const parentManifest =
+        await this.outputResolver.getManifest(parentManifestPath);
+      // A timeline shorter than the recorded cutoff is not the run that was
+      // launched from.
+      if (parentManifest.nextSequence - 1 < scope.timelineCutoff) {
+        throw new Error("unverifiable");
+      }
+    } catch {
+      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    }
+
+    const cutoff: RunReadCutoff = {
+      maxSequence: scope.timelineCutoff,
+      maxDefinitionRevision: scope.definitionRevision,
+      finalStepPassesVisible: scope.finalStepPassesVisible,
+    };
+    const items = await this.outputResolver.resolvePriorContextItems(
+      parentManifestPath,
+      requests.map(({ selector, detail }) => ({ context: selector, detail })),
+      [],
+      scope.queueBoundary,
+      this.projectionOptions,
+      undefined,
+      cutoff
+    );
+    return items.map((item) => ({
+      ...item,
+      importedRun: true,
+      fromParent: true,
+    }));
   }
 
   /**
@@ -212,8 +333,14 @@ export class AddressedPriorContextResolver {
     return runs.filter((run) => run !== undefined);
   }
 
-  private async assertAuthorizedTerminalRun(
-    address: WorkflowRunAddress
+  /**
+   * Check that an address names a real run directory under this workspace's
+   * `.runs` root. An imported source must also be terminal; a parent read
+   * (launch-authorized, bounded by its recorded cutoff) may be live.
+   */
+  private async assertAuthorizedRun(
+    address: WorkflowRunAddress,
+    requireTerminal: boolean
   ): Promise<void> {
     try {
       WorkflowPaths.assertValidWorkflowKey(address.workflowKey);
@@ -241,7 +368,7 @@ export class AddressedPriorContextResolver {
         !runStat.isDirectory() ||
         runStat.isSymbolicLink() ||
         !isContained(realRunDir, root) ||
-        !manifest.completedAt
+        (requireTerminal && !manifest.completedAt)
       ) {
         throw new Error("unavailable");
       }

@@ -64,6 +64,13 @@ import { HarnessAdapterUtils } from "../../core/harness/shared/HarnessAdapterUti
 import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import { PromptFileResolver } from "../../core/PromptFileResolver";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { buildPriorContextXmlFromItems } from "../../core/HarnessIntegration";
+import { parseInlinePriorContextRefs } from "../../utils/FileReferenceParser";
+import { inlinePriorContextRefToSelection } from "../../utils/PriorContextMerge";
+import {
+  PARENT_OUTPUT_PARENTLESS_MESSAGE,
+  PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
+} from "../../types/DashboardConstants";
 import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
 import { CtrlYokeMCPServer } from "../../mcp-server";
@@ -1686,6 +1693,415 @@ suite("Sub-workflow host end to end", () => {
       );
     } finally {
       await disposeRegistry(residents, built, workspace);
+    }
+  });
+
+  /**
+   * A harness that prepares a prompt the way the real one does for inline
+   * prior-context references: the references go through the context the
+   * executor hands every prompt (`resolvePriorContextItems`) and the resolved
+   * XML is sent ahead of the prompt text. A resolver failure fails the step.
+   */
+  function parentReadingHarness(): MockHarnessIntegration {
+    const recorder = new MockHarnessIntegration(undefined, false);
+    recorder.prepareSentPrompt = async (prompt, workflowContext) => {
+      const selections = parseInlinePriorContextRefs(prompt.prompt).map(
+        (match) => inlinePriorContextRefToSelection(match.ref)
+      );
+      if (selections.length === 0) return prompt.prompt;
+      const items = await workflowContext!.resolvePriorContextItems!(
+        selections,
+        workflowContext!.allPrompts,
+        workflowContext!.groupStartBoundary ?? workflowContext!.promptIndex
+      );
+      return `${buildPriorContextXmlFromItems(items)}\n${prompt.prompt}`;
+    };
+    return recorder;
+  }
+
+  /** The prompts sent for steps that read the parent, matched by their text. */
+  function sentFor(recorder: MockHarnessIntegration, marker: string): string {
+    const sent = recorder.sentPrompts.filter((prompt) =>
+      prompt.includes(marker)
+    );
+    assert.strictEqual(sent.length, 1, JSON.stringify(recorder.sentPrompts));
+    return sent[0];
+  }
+
+  test("file and inline queue children read the parent's output before the launching step", async () => {
+    const workspace = makeTempDir("ctrlyoke-parent-read-queue-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "FILE-CHILD $parent:previous and $parent:step:1" }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { prompt: "alpha-plan" },
+          { prompt: "beta-design" },
+          { type: "workflow", workflow: "child.ctrlyoke.json" },
+          {
+            type: "workflow",
+            workflow: { prompt: "INLINE-CHILD $parent:step:summary:1-2" },
+          },
+          { prompt: "delta-after" },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+
+      const fileChild = sentFor(recorder, "FILE-CHILD");
+      assert.match(fileChild, /parent="true"/);
+      // `previous` is the step just before the workflow step; step 1 is named.
+      assert.ok(fileChild.includes("ok:beta-design"), fileChild);
+      assert.ok(fileChild.includes("ok:alpha-plan"), fileChild);
+      assert.ok(!fileChild.includes("delta-after"), fileChild);
+
+      const inlineChild = sentFor(recorder, "INLINE-CHILD");
+      // Steps 1-2 only: the file child's output (step 3) is not requested.
+      assert.ok(inlineChild.includes("alpha-plan"), inlineChild);
+      assert.ok(inlineChild.includes("beta-design"), inlineChild);
+      assert.ok(!inlineChild.includes("FILE-CHILD"), inlineChild);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a parallel member reads only the steps before its group", async () => {
+    const workspace = makeTempDir("ctrlyoke-parent-read-group-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      await writeJson(path.join(workspace, "all.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "READS-ALL $parent:all" }],
+      });
+      await writeJson(path.join(workspace, "sibling.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "READS-SIBLING $parent:step:2" }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { prompt: "alpha-plan" },
+          {
+            parallel: [
+              { type: "workflow", workflow: "all.ctrlyoke.json" },
+              { type: "workflow", workflow: "sibling.ctrlyoke.json" },
+              { prompt: "sibling-gamma" },
+            ],
+            failFast: false,
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+
+      const reads = sentFor(recorder, "READS-ALL");
+      assert.ok(reads.includes("ok:alpha-plan"), reads);
+      assert.ok(!reads.includes("sibling-gamma"), reads);
+      // Step 2 is the member itself: an index error, and its prompt never sent.
+      assert.ok(
+        !recorder.sentPrompts.some((prompt) =>
+          prompt.includes("READS-SIBLING")
+        ),
+        JSON.stringify(recorder.sentPrompts)
+      );
+      const failed = launchedChild(instances, parent, 2);
+      assert.match(
+        JSON.stringify(failed.promptQueue.getState().results),
+        /Parent step 2 is not visible to this workflow: only parent steps 1-1/
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a stopped child continued after the parent grew still sees its launch-time view", async () => {
+    const workspace = makeTempDir("ctrlyoke-parent-read-continue-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [
+          { type: "script", script: startFinishScript("sentinel") },
+          { prompt: "LATE-READ $parent:step:1 $parent:allFinalStep" },
+        ],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { prompt: "alpha-plan" },
+          { type: "workflow", workflow: "child.ctrlyoke.json" },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const execution = parent.executeLoadedPromptFile();
+      await waitForFile(path.join(workspace, "marker"));
+      await withoutStopFallback(async () => {
+        await parent.stop();
+        await execution;
+      });
+      assert.strictEqual(parent.promptQueue.getState().status, "stopped");
+
+      // The parent's step 1 gains a newer attempt while the child is stopped.
+      const state = parent.promptQueue.getState();
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+      const identity = { target, runIndex: 0, attemptIndex: 1 } as const;
+      const parentManifest = parent.outputHistoryManager.getHistoryFilePath(
+        state.workflowKey!,
+        state.runRef!
+      );
+      await new TimelineRecorder().appendEvents(parentManifest, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: Date.now(),
+          ...identity,
+          definitionRevision: state.definitionRevision,
+          payload: {
+            kind: "ai",
+            startReason: "initial",
+            prompt: "alpha-plan",
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: Date.now(),
+          ...identity,
+          definitionRevision: state.definitionRevision,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [{ type: "text", data: { text: "GROWN-LATER" } }],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+          timestampMs: Date.now(),
+          ...identity,
+          definitionRevision: state.definitionRevision,
+          payload: { terminalState: "completed" },
+        },
+      ]);
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await withoutStopFallback(() => continueParent(parent));
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const read = sentFor(recorder, "LATE-READ");
+      assert.ok(read.includes("ok:alpha-plan"), read);
+      assert.ok(!read.includes("GROWN-LATER"), read);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a final-step child in pass 2 sees the queue as extended and never its own pass", async () => {
+    const environment = {
+      CTRLYOKE_WORKING_FILE: process.env.CTRLYOKE_WORKING_FILE,
+      CTRLYOKE_EXECUTION_ROOT: process.env.CTRLYOKE_EXECUTION_ROOT,
+    };
+    const workspace = makeTempDir("ctrlyoke-parent-read-final-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    let parent: WorkflowInstance | undefined;
+    let appendError: unknown;
+    let appended = false;
+    const resolvingSend = recorder.prepareSentPrompt!;
+    // Pass 1's child queues one more step through MCP, which makes the final
+    // step run again as pass 2.
+    recorder.prepareSentPrompt = async (prompt, workflowContext) => {
+      const sent = await resolvingSend(prompt, workflowContext);
+      if (prompt.prompt.startsWith("FINAL-READ") && !appended) {
+        appended = true;
+        try {
+          const queue = parent!.promptQueue;
+          process.env.CTRLYOKE_WORKING_FILE = queue.getState().workingFilePath;
+          process.env.CTRLYOKE_EXECUTION_ROOT = workspace;
+          await new CtrlYokeMCPServer({ workspaceRoot: workspace }).invokeTool(
+            MCP_APPEND_STEP_TOOL_NAME,
+            { position: "end", steps: [{ prompt: "more-work" }] }
+          );
+          await queue.mergeStepsFromDisk();
+        } catch (error) {
+          appendError = error;
+        }
+      }
+      return sent;
+    };
+    try {
+      await ensureMcpStorageInitialized(workspace);
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "FINAL-READ $parent:all $parent:allFinalStep" }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [{ prompt: "alpha-plan" }],
+        finalStep: { type: "workflow", workflow: "child.ctrlyoke.json" },
+      });
+      parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+
+      assert.ifError(appendError);
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const reads = recorder.sentPrompts.filter((prompt) =>
+        prompt.includes("FINAL-READ")
+      );
+      assert.strictEqual(reads.length, 2, JSON.stringify(recorder.sentPrompts));
+      const finalPasses = (sent: string) =>
+        sent.match(/<step [^>]*type="finalStep"/g)?.length ?? 0;
+      // Pass 1 launched after step 1 only; no final-step pass existed.
+      assert.strictEqual(finalPasses(reads[0]), 0, reads[0]);
+      assert.ok(reads[0].includes("ok:alpha-plan"), reads[0]);
+      assert.ok(!reads[0].includes("more-work"), reads[0]);
+      // Pass 2 launched after the appended step too, and may see pass 1 but
+      // never the pass it is itself part of.
+      assert.ok(reads[1].includes("ok:alpha-plan"), reads[1]);
+      assert.ok(reads[1].includes("ok:more-work"), reads[1]);
+      assert.ok(finalPasses(reads[1]) <= 1, reads[1]);
+      const pass2 = await childManifestOf(
+        parent,
+        parent.promptQueue.getWorkflowFile().finalStep
+      );
+      assert.deepStrictEqual(
+        [
+          pass2.launchContext?.parentScope?.queueBoundary,
+          pass2.launchContext?.parentScope?.finalStepPassesVisible,
+        ],
+        [2, 1]
+      );
+    } finally {
+      restoreEnvironmentValues(environment);
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a root run that reads $parent: fails because it was not started by a parent", async () => {
+    const workspace = makeTempDir("ctrlyoke-parent-read-root-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      const rootPath = path.join(workspace, "root.ctrlyoke.json");
+      await writeJson(rootPath, {
+        ...HEADLESS,
+        steps: [{ prompt: "ROOT-READ $parent:previous" }],
+      });
+      const root = createInstance();
+      instances.push(root);
+      assert.strictEqual(await root.loadPromptFile(rootPath), true);
+      await root.executeLoadedPromptFile();
+      const state = root.promptQueue.getState();
+      assert.notStrictEqual(state.status, "completed");
+      assert.ok(
+        JSON.stringify(state.results).includes(
+          PARENT_OUTPUT_PARENTLESS_MESSAGE
+        ),
+        JSON.stringify(state.results)
+      );
+      assert.deepStrictEqual(recorder.sentPrompts, []);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a child with no recorded launch scope cannot read its parent", async () => {
+    const workspace = makeTempDir("ctrlyoke-parent-read-unscoped-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "UNSCOPED $parent:previous" }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { prompt: "alpha-plan" },
+          { type: "workflow", workflow: "child.ctrlyoke.json" },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      // An imported run keeps its parentRun backlink but not the scope.
+      const original = TimelineRecorder.prototype.initializeRunAt;
+      TimelineRecorder.prototype.initializeRunAt = function (
+        ...args: Parameters<typeof original>
+      ) {
+        args[8] = undefined;
+        return original.apply(this, args);
+      };
+      try {
+        assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+        await parent.executeLoadedPromptFile();
+      } finally {
+        TimelineRecorder.prototype.initializeRunAt = original;
+      }
+      const child = launchedChild(instances, parent, 1);
+      assert.ok(
+        JSON.stringify(child.promptQueue.getState().results).includes(
+          PARENT_OUTPUT_UNAVAILABLE_MESSAGE
+        ),
+        JSON.stringify(child.promptQueue.getState().results)
+      );
+      assert.ok(
+        !recorder.sentPrompts.some((prompt) => prompt.includes("UNSCOPED"))
+      );
+    } finally {
+      await disposeAll(instances, workspace);
     }
   });
 
