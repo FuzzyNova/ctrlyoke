@@ -35,15 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Dry Run shows the steps of inline workflows recursively in the dashboard.
-
 - History and prior-output previews summarize multi-step inline workflows by their step count.
 
 - Inline sub-workflows can launch definitions with multiple steps or only a final step.
 
-- A Dry Run (and `ctrlyoke run --dry-run`) of a multi-step inline sub-workflow lists the child's own steps, parallel groups and final step under its entry, resolved with the settings and variables the child inherits, and expands nested inline workflows the same way. A workflow step that runs a file stays one **Runs** _file_ entry. `--json` output gains an optional `subWorkflow.nested` object (`summary`, `queueStepCount`, `finalStepOnly`, `steps`, `finalStep`, `parallelGroups`, `parallelGroupPreflights`) on such a step; existing fields are unchanged.
-
-- Authored multi-step inline workflow definitions are retained when loaded and saved; launching them is deferred and reports that support is not yet available.
+- A Dry Run (and `ctrlyoke run --dry-run`) of a multi-step inline sub-workflow lists the child's own steps, parallel groups and final step under its entry, resolved with the settings and variables the child inherits, and expands nested inline workflows the same way; in the dashboard the entry is collapsed until you open it. A workflow step that runs a file stays one **Runs** _file_ entry. `--json` output gains an optional `subWorkflow.nested` object (`summary`, `queueStepCount`, `finalStepOnly`, `steps`, `finalStep`, `parallelGroups`, `parallelGroupPreflights`) on such a step; existing fields are unchanged.
 
 - A sub-workflow step can now hold an authored inline workflow: a prompt, script, nested workflow step, or a queue of steps with an optional final step. Inline workflows can contain parallel groups and nest further workflows; file metadata and run bookkeeping remain with the enclosing workflow.
 - The step editor's **Prompt** / **Script** switch is now a compact step-type dropdown. It shows the current type's icon, plus its name when the editor is wide, and lists every type with a short description. On a narrow dashboard the header has room for the step name and token count again.

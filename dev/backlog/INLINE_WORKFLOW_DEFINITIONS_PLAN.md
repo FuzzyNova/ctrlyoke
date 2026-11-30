@@ -941,7 +941,9 @@ and the phase that replaces them removes them.
   1–2, with level 3's wrapper left as a step-editor draft. A first edit at level 3 creates all
   three levels in one commit, and one undo removes the two wrapper steps (the top-level draft
   stays, as an undone first step leaves a new workflow's draft today). A name-only first edit stores
-  `steps: []`, saves, and fails launch preflight with the no-steps message.
+  `steps: []` and saves; validation then reports the existing "No steps found" message for
+  that inline definition, which blocks the launch (an empty inline definition is rejected
+  when the file loads, before launch preflight is reached).
 - **Editor and conversion:** exercise initial draft, queue and `finalStep` wrappers,
   nested edit/undo, two clients editing one parent, and parent dispatch while open. Read
   the saved parent back, including anchors and revisions. Round-trip copy/extract
@@ -1140,33 +1142,58 @@ the next round.
     `worktree` key; runner preflight classifies the run-start-resolved worktree.
   - Display text, partial (~7028bfa57): `RunOutputResolver` and CLI history use
     `getWorkflowStepDisplayText`.
+- **Round 5 — Phase 1 runtime, Dry Run, `$parent:` grammar (reviewed pass 6, 2026-11-29;
+  `npm test` green, 9169 + 5074).** All four steps landed.
+  - Launch (~de38677b3): D4a single-sourced as `inheritsParentExecutionRoot`
+    (`WorktreeResolution.ts`), used by startup, `inheritParentExecutionRoot` and the resume
+    path (which used to fall back to `defaults.worktree`; unit-tested only, no
+    pause/restart integration test). `classifyInlineChildWorktree` is the one placement
+    classifier for preflight and preview. Integration tests: multi-step child with a
+    parallel group and final-only grandchild (run file keeps the authored shape), omitted vs
+    explicit `worktree: false`, empty definition, ancestor file reference. No single-step
+    assumption remained in parallel preflight or `RunContinuationService`.
+  - Dry Run backend + CLI (~2d2427d49): `InlineChildPreview` as `subWorkflow.nested`
+    (`summary`, `queueStepCount`, `finalStepOnly`, `steps`, `finalStep`, `parallelGroups`,
+    `parallelGroupPreflights`); a single-step inline child still previews as the step it
+    wraps. Child blockers block the parent step; child diagnostics are re-addressed to the
+    parent's `workflow` pointer. `PreviewRedactor` recurses. CLI renders nested steps
+    indented; `--json` carries the field.
+  - Dry Run dashboard (~f4126ded2): `NestedWorkflowPreview` in `DryRunModal.tsx`, a
+    collapsed `<details>` reusing `StepDetail` recursively; export already serialized the
+    whole preview; docs in `docs/guide/dry-run.md` and `docs/workflows/sub-workflow-steps.md`.
+  - `$parent:` grammar and contracts (~906ffaf36): parsed refs carry `scope`
+    (`PRIOR_CONTEXT_SCOPES`, `isLocalPriorContextRef`/`isParentPriorContextRef`) and local
+    callers skip parent refs; `ParentPriorContext` + `isParentPriorContext` and schema arm;
+    authoring-time bounds for `$parent:step:N`/`{ parent: [N] }` against the launcher's
+    position; validate warning `parent-reference-in-root-file`; `PARENT_OUTPUT_UNAVAILABLE_MESSAGE`
+    thrown by `CliPromptPreparer` and `AddressedPriorContextResolver`; chips, lint,
+    completions and a priorContext dropdown mode; MCP `ParentReferenceGuard`
+    (`src/utils/ParentReferenceGuard.ts`, also scans condition `params`);
+    `clonePriorContext` keeps `{ parent }` on Save/export.
+  - Review fix (pass 6): two stale `CHANGELOG.md` `[Unreleased]` lines (launch "deferred",
+    a duplicate Dry Run line) folded into the existing entries.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 5 — finish Phase 1 runtime and preview, start `$parent:` (queued).**
-   1. Launch remainder: worktree omission vs explicit placement end to end (preflight,
-      preview, launch, `PromptFileLoader`, `inheritParentExecutionRoot`), parallel-member
-      preflight, `RunContinuationService` single-step assumptions; integration tests for a
-      multi-step inline child with a parallel group and a final-only grandchild, placement,
-      empty-definition preflight, ancestor cycle through a nested file reference.
-   2. Dry Run backend + CLI (I3): nested preview entries in `ExecutionPreviewTypes.ts`,
-      recursive `ExecutionPreviewService`, `CliTerminalFormatter` indented rendering.
-   3. Dry Run dashboard (I3): collapsible nested entry in the Dry Run modal; public docs.
-   4. `$parent:` grammar and contracts (I9, no resolution yet): token grammar in
-      `FileReferenceParser`, chips/lint/completions, `{ parent }` `PriorContext` arm with
-      `isParentPriorContext`, schema, `$previous`-in-step-1 message suggesting
-      `$parent:previous`, MCP author-only enforcement, validate warning in a root file.
-      Until round 6, every `$parent:` use fails at dispatch as unavailable (never silently
-      empty).
-2. **Round 6 — `$parent:` resolution (I9).** Parentless-run dispatch error; launch-authorized parent scope recorded per child
-   run (the manifest `launchContext` holds it, so land the `launchContext` field here),
-   boundaries for lanes, final-step children and continuations; dispatch-time index errors;
-   prior-context previews ("resolved from the parent run when it runs"); reference-shift
-   warnings for `$parent:step:N`/`{ parent }`; inheritance exclusion of `{ parent }`.
-3. **Rounds 7–8 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
-   `launchContext`; `childLineages`/`parentLineage` with the start reservation; cascade
+1. **Round 6 — `$parent:` resolution (I9) (queued).**
+   1. Manifest `launchContext` (all fields from "Launch context is per run") written in the
+      child's first manifest write, with the I9 parent scope (`queueBoundary`,
+      `timelineCutoff`, `definitionRevision`) computed for queue, lane/group and final-step
+      launchers; reattach and direct continue reuse the recorded value.
+   2. Parent-scope resolver: `createPriorContextResolver` gains a launch-authorized parent
+      scope read from `launchContext`; `PARENT_OUTPUT_UNAVAILABLE_MESSAGE` stays only for a
+      missing/unverifiable scope; parentless-run error; dispatch-time index errors;
+      end-to-end integration tests.
+   3. Previews and shifts: dashboard prior-context preview and token counts resolve against
+      the viewed parent run; reference-shift warnings for `$parent:step:N`/`{ parent }` when
+      the parent's steps move; validate-warning code in the CLI docs table.
+   4. Public docs for `$parent:` and the `CHANGELOG.md` entry.
+2. **Round 7 — Phase 2 history, part 1.** I10 step identity (carried and positional IDs);
+   reading `launchContext` for replay/preview; `childLineages`/`parentLineage` with the start
+   reservation.
+3. **Round 8 — Phase 2 history, part 2.** Cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
@@ -1227,4 +1254,14 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
 - **The multi-step editor notice stays plain text (pass 5).** The interim constant is gone;
   the step editor's "read-only here" wording lives in `StepEditor.tsx` until Phase 3 replaces
   that branch with the source switch.
+- **Empty inline definition is a load-time error (pass 6).** Round 5 found that `steps: []`
+  is rejected when the file loads (and when a run holding it is reloaded), with the existing
+  "No steps found" message, before launch preflight. That is kept; the Phase 3
+  acceptance check now says a name-only first edit saves and then fails validation with that
+  message. The Phase 3 editing round must make the projection commit accept it.
+- **The `launchContext` field lands with I9 resolution (pass 6)**, not with Phase 2,
+  because the parent scope is its first consumer. Phase 2 adds the readers for replay,
+  preview and direct continue of source/trust fields.
+- **Inline-definition error wording still says "single prompt or script step"** in shared
+  messages (a test pins it). Fold into the final round's docs/wording sweep.
 - Open questions for Nathan: none yet.
