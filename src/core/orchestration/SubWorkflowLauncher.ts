@@ -146,6 +146,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     try {
       const execution = await this.startChild(instance, request);
       if (!execution.ok) {
+        await instance.releaseLaunchReservation?.();
         return this.createFailedToLoadHandle(instance, execution.message);
       }
       handedOver = true;
@@ -158,6 +159,8 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     } finally {
       if (!handedOver) {
         watch.dispose();
+        // Idempotent; covers a launch that threw past the release above.
+        void instance.releaseLaunchReservation?.();
         this.releaseInstance?.(instance);
       }
     }

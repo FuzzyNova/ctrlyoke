@@ -2684,7 +2684,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     workspaceFolderPath: string,
     startedAt: number,
     parentRun?: SubWorkflowParentLink,
-    launchContext?: ChildRunLaunchContext
+    launchContext?: ChildRunLaunchContext,
+    /** A RunRef this instance already holds the lineage's runner lock under. */
+    reservedRunRef?: RunRef
   ): Promise<{
     workingFilePath: string;
     runRef: RunRef;
@@ -2711,7 +2713,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workflowKey,
       startedAt,
       parentRun,
-      launchContext
+      launchContext,
+      reservedRunRef
     );
 
     this.state.workingFilePath = result.workingFilePath;

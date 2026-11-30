@@ -299,11 +299,17 @@ export class WorkflowLineageRepository {
    * must first write workflow.json, manifest.json, and events.jsonl, then call
    * `finalizeAllocatedRun`.  This is what makes a promoted run atomically visible as a
    * complete three-artifact unit.
+   *
+   * `preferredRunRef` is a RunRef the caller already reserved the lineage's
+   * runner lock under (a child launch reserves before it touches the lineage).
+   * It is used exactly or the allocation fails: a different RunRef would leave
+   * the lock naming a run that never exists.
    */
   async allocateRun(
     workspaceRoot: string,
     workflowKey: WorkflowKey,
-    expectedDescriptorRevision?: number
+    expectedDescriptorRevision?: number,
+    preferredRunRef?: RunRef
   ): Promise<AllocatedRun> {
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
@@ -325,12 +331,13 @@ export class WorkflowLineageRepository {
       }
       const isFirstRun = !descriptor.latestRunRef;
 
-      const maxAttempts = 25;
+      const maxAttempts = preferredRunRef === undefined ? 25 : 1;
       let runRef: RunRef | undefined;
       let runDir = "";
       let stagingRunDir = "";
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const candidate = WorkflowPaths.formatRunRef(Date.now() + attempt);
+        const candidate =
+          preferredRunRef ?? WorkflowPaths.formatRunRef(Date.now() + attempt);
         const candidateDir = WorkflowPaths.runDir(
           workspaceRoot,
           workflowKey,
@@ -363,7 +370,9 @@ export class WorkflowLineageRepository {
       }
       if (!runRef) {
         throw new Error(
-          `Failed to allocate a unique runRef for lineage "${workflowKey}" after ${maxAttempts} attempts`
+          preferredRunRef === undefined
+            ? `Failed to allocate a unique runRef for lineage "${workflowKey}" after ${maxAttempts} attempts`
+            : `Reserved runRef ${preferredRunRef} already exists in lineage "${workflowKey}"`
         );
       }
 

@@ -9,7 +9,11 @@ import {
   isPromptStep,
   type WorkflowValidationWarning,
 } from "../../types/CtrlYokeTypes";
-import type { ParsedPromptFile } from "../../types/CtrlYokeTypes";
+import type {
+  ParsedPromptFile,
+  WorkflowLineageCreationOptions,
+} from "../../types/CtrlYokeTypes";
+import { ChildLineageBusyError } from "./ChildLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
@@ -77,7 +81,8 @@ export class PromptFileLoader {
   async loadPromptFile(
     filePath: string,
     workspaceFolderPath?: string,
-    parsedPromptFile?: ParsedPromptFile | null
+    parsedPromptFile?: ParsedPromptFile | null,
+    lineageOptions?: WorkflowLineageCreationOptions
   ): Promise<string | undefined> {
     try {
       Log.debug(`[PromptFileLoader] Loading prompt file: ${filePath}`);
@@ -103,9 +108,14 @@ export class PromptFileLoader {
         workspaceFolderPath,
         filePath, // real source file path — stored as originalFile
         promptFile.warnings,
-        promptFile.name
+        promptFile.name,
+        false,
+        undefined,
+        lineageOptions
       );
     } catch (error) {
+      // The parent's step reports a busy child lineage under its onFail.
+      if (error instanceof ChildLineageBusyError) throw error;
       notifyUserFeedback(
         this.userFeedbackSink,
         USER_FEEDBACK_SEVERITY.ERROR,
@@ -161,7 +171,8 @@ export class PromptFileLoader {
     displayName: string,
     workspaceFolderPath?: string,
     lineageName?: string,
-    sourceDefinitionPath?: string
+    sourceDefinitionPath?: string,
+    lineageOptions?: WorkflowLineageCreationOptions
   ): Promise<string | undefined> {
     return this.loadParsedPromptFile(
       promptFile,
@@ -171,7 +182,8 @@ export class PromptFileLoader {
       [],
       lineageName,
       true,
-      sourceDefinitionPath
+      sourceDefinitionPath,
+      lineageOptions
     );
   }
 
@@ -192,7 +204,8 @@ export class PromptFileLoader {
     schemaWarnings: WorkflowValidationWarning[],
     authoredName?: string,
     throwOnFailure = false,
-    assetSourceDefinitionPath?: string
+    assetSourceDefinitionPath?: string,
+    lineageOptions?: WorkflowLineageCreationOptions
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
     if (!promptFile.steps) {
@@ -244,7 +257,7 @@ export class PromptFileLoader {
           promptFile.steps,
           workspaceFolderPath,
           originalFilePath,
-          undefined,
+          lineageOptions,
           promptFile.parallelGroups
         );
 
@@ -284,6 +297,9 @@ export class PromptFileLoader {
           }
         }
       } catch (error) {
+        // A child launch without its lineage has no run to report on, so its
+        // failure must reach the launching step rather than fall back.
+        if (lineageOptions?.childLineage) throw error;
         Log.error("[PromptFileLoader] Failed to create working file:", error);
         // Continue without working file (fallback to in-memory queue)
       }

@@ -4,6 +4,13 @@ A sub-workflow step runs another workflow file as a child run and waits for it t
 finish. The child has its own run history and workflow settings, while the parent
 continues with the next step after the child completes.
 
+Each step keeps one child history. When you run the parent again (Run, Re-run or
+Continue), the step's next child run is added to the same child workflow and
+numbered in that history, whether the step runs a file or an inline definition.
+Each member of a parallel group, and the final step, has a history of its own.
+If an earlier child run of the step is still running or paused, the new child
+cannot start, and the step fails under its `onFail` without touching that run.
+
 ```yaml
 steps:
   - name: implement

@@ -8,7 +8,8 @@ import { PromptFileParser } from "./PromptFileParser";
 import type { PromptFileResolutionInput } from "./PromptFileResolutionOptions";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import { PromptQueue, type ParallelGroupMemberInsertion } from "./PromptQueue";
-import { withPositionalStepIds } from "./StepIdentity";
+import { stepKeyOfParentLink, withPositionalStepIds } from "./StepIdentity";
+import { reserveChildLineage } from "./orchestration/ChildLineageReservation";
 import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
@@ -434,6 +435,12 @@ export class WorkflowInstance
   private loadedParentRun?: SubWorkflowParentLink;
   /** Recorded on a fresh child run's first manifest write; never on a continuation. */
   private loadedLaunchContext?: ChildRunLaunchContext;
+  /**
+   * The RunRef a child launch reserved its lineage's runner lock under (I5).
+   * Set between the load that reserved it and the promotion that consumes
+   * it; while set, this instance holds a lock for a run that does not exist.
+   */
+  private reservedChildRunRef?: RunRef;
   private inheritedParentExecution?: {
     executionRoot: string;
     executionCheckoutRoot: string;
@@ -1962,10 +1969,13 @@ export class WorkflowInstance
       parsedPromptFile = withPositionalStepIds(parsedPromptFile);
     }
 
-    const workingFilePath = await this.promptFileLoader.loadPromptFile(
-      filePath,
-      this.workspaceFolderPath,
-      parsedPromptFile
+    const workingFilePath = await this.withLaunchReservation(() =>
+      this.promptFileLoader.loadPromptFile(
+        filePath,
+        this.workspaceFolderPath,
+        parsedPromptFile,
+        this.childLineageOptions(options)
+      )
     );
 
     if (!workingFilePath) {
@@ -1988,6 +1998,72 @@ export class WorkflowInstance
     this.setupPromptFileWatcher(workingFilePath);
     this.propagateWorkflowNameToIntegrations();
     return true;
+  }
+
+  /**
+   * A parent's launch loads its child into the child lineage the parent keeps
+   * for that step (I5), so the step's runs accumulate in one history across
+   * the parent's runs. Only a fresh launch comes through here; a continued
+   * child run is addressed exactly by `executeContinuationAtRun`.
+   */
+  private childLineageOptions(
+    options: SubWorkflowLoadOptions | undefined
+  ): WorkflowLineageCreationOptions | undefined {
+    const parentRun = options?.parentRun;
+    if (!parentRun) return undefined;
+    return {
+      childLineage: {
+        parentWorkflowKey: parentRun.workflowKey,
+        stepKey: stepKeyOfParentLink(parentRun),
+        reserve: async (workspaceRoot, workflowKey) => {
+          this.reservedChildRunRef = await reserveChildLineage(
+            workspaceRoot,
+            workflowKey,
+            (runRef) =>
+              this.runnerLockCoordinator.reserveLineage(
+                workspaceRoot,
+                workflowKey,
+                runRef
+              ),
+            () => this.runnerLockCoordinator.releaseRunnerLock()
+          );
+        },
+      },
+    };
+  }
+
+  /**
+   * Run a load that may take a child launch's reservation, and give the
+   * reservation back if the load does not leave a working file behind.
+   */
+  private async withLaunchReservation<T>(
+    load: () => Promise<T | undefined>
+  ): Promise<T | undefined> {
+    await this.releaseLaunchReservation();
+    let loaded: T | undefined;
+    try {
+      loaded = await load();
+    } finally {
+      if (!loaded) await this.releaseLaunchReservation();
+    }
+    return loaded;
+  }
+
+  /**
+   * Give back a child launch's lineage reservation that no run consumed: the
+   * launch failed after the load, or before it. A promoted run's lock is the
+   * run's own and is released by its execution.
+   */
+  async releaseLaunchReservation(): Promise<void> {
+    if (this.reservedChildRunRef === undefined) return;
+    this.reservedChildRunRef = undefined;
+    this.stopRunnerLockHeartbeat();
+    await this.releaseRunnerLock().catch((error) =>
+      Log.warn(
+        `[inst:${this.id.slice(0, 8)}] Failed to release a child launch's lineage reservation:`,
+        error
+      )
+    );
   }
 
   /**
@@ -2039,12 +2115,15 @@ export class WorkflowInstance
     // is the materializer's own copy, so changing it in place is safe.
     this.executionOptions.prepareParsedWorkflow?.(promptFile);
     if (options?.parentRun) promptFile = withPositionalStepIds(promptFile);
-    const workingFilePath = await this.promptFileLoader.loadFromMemoryOrThrow(
-      promptFile,
-      displayName,
-      this.workspaceFolderPath,
-      displayName,
-      this.inheritedParentDefinition?.sourceDefinitionPath
+    const workingFilePath = await this.withLaunchReservation(() =>
+      this.promptFileLoader.loadFromMemoryOrThrow(
+        promptFile,
+        displayName,
+        this.workspaceFolderPath,
+        displayName,
+        this.inheritedParentDefinition?.sourceDefinitionPath,
+        this.childLineageOptions(options)
+      )
     );
     if (workingFilePath) {
       this.inheritParentExecutionRoot(promptFile);
@@ -2290,6 +2369,11 @@ export class WorkflowInstance
         getDefinitionRevisionContext: () => this.getDefinitionRevisionContext(),
         getParentRun: () => this.loadedParentRun,
         getLaunchContext: () => this.loadedLaunchContext,
+        takeReservedRunRef: () => {
+          const runRef = this.reservedChildRunRef;
+          this.reservedChildRunRef = undefined;
+          return runRef;
+        },
         getInheritedParentExecution: () =>
           Boolean(this.inheritedParentExecution),
         getResolvedHistoryFilePath: () => this.resolveHistoryFilePath(),

@@ -25,12 +25,9 @@ import {
   type SubWorkflowHost,
 } from "../../types/SubWorkflowTypes";
 import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { WorkflowInstance } from "../../core/WorkflowInstance";
-import {
-  isScriptStep,
-  type RunRef,
-  type WorkflowKey,
-} from "../../types/CtrlYokeTypes";
+import { isScriptStep, type RunRef } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 class UnusedSubWorkflowHost implements SubWorkflowHost {
@@ -141,6 +138,13 @@ suite("createCliSubWorkflowInstance", () => {
     const children: WorkflowInstance[] = [];
     try {
       const dependencies = makeDependencies(workspace);
+      // A launch files its child under the parent's lineage, so it needs one.
+      const { workflowKey: parentKey } =
+        await new WorkflowLineageRepository().createLineage(
+          workspace,
+          "parent",
+          "Parent"
+        );
       let launcher: SubWorkflowLauncher;
       launcher = new SubWorkflowLauncher((options) => {
         const child = createCliSubWorkflowInstance(
@@ -167,7 +171,7 @@ suite("createCliSubWorkflowInstance", () => {
           parentDefinition: {},
         },
         parent: {
-          workflowKey: "parent-key" as WorkflowKey,
+          workflowKey: parentKey,
           runRef: "run-parent" as RunRef,
           phase: FINAL_STEP_PHASES.QUEUE,
           stepId: "lane",

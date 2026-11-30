@@ -122,6 +122,43 @@ suite("RunnerLockCoordinator", () => {
     }
   });
 
+  test("a lineage reservation names its runRef and is released before the queue has a lineage", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-runner-lock-reserve-")
+    );
+    try {
+      const workflowKey = await WorkflowPaths.allocateWorkflowKey(
+        workspaceRoot,
+        "reserved"
+      );
+      const runRef = WorkflowPaths.formatRunRef(Date.now());
+      // A child launch reserves while its queue still has no lineage.
+      const host = new TestRunnerLockHost(workspaceRoot, undefined, undefined);
+      const coordinator = new RunnerLockCoordinator(host);
+      await coordinator.reserveLineage(workspaceRoot, workflowKey, runRef);
+      assert.strictEqual(coordinator.ownsLock(), true);
+      assert.strictEqual(
+        (await readWorkflowLock(workspaceRoot, workflowKey))?.runRef,
+        runRef
+      );
+      // Promotion's own ensureRunnerLock keeps the reservation.
+      await coordinator.ensureRunnerLock("working-file.json");
+      await assert.rejects(
+        coordinator.reserveLineage(workspaceRoot, workflowKey, runRef),
+        /already holds/
+      );
+
+      await coordinator.releaseRunnerLock();
+      assert.strictEqual(coordinator.ownsLock(), false);
+      assert.strictEqual(
+        await readWorkflowLock(workspaceRoot, workflowKey),
+        null
+      );
+    } finally {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
   suite("heartbeat interval lifecycle", () => {
     interface FakeInterval {
       readonly callback: () => void;

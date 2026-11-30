@@ -12,6 +12,7 @@ import type {
   WorkingFileWorktreeRuntimePatch,
   WorkflowTokenTotals,
   WorkflowLineageCreationOptions,
+  ChildLineageLaunch,
   ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
@@ -860,15 +861,23 @@ export class WorkingFileManager {
       parallelGroups,
     });
     const identifiedSteps = ensureStepIds(topology.steps);
-    const { workflowKey, draftFilePath } =
-      await this.lineageRepository.createLineage(
-        workspaceFolderPath,
-        nameForFile,
-        workflowName,
-        originalFilePath,
-        undefined,
-        options
-      );
+    const { workflowKey, draftFilePath } = options?.childLineage
+      ? await this.createChildLineageDraftTarget(
+          workspaceFolderPath,
+          nameForFile,
+          workflowName,
+          originalFilePath,
+          options.childLineage,
+          options.isSystemGenerated
+        )
+      : await this.lineageRepository.createLineage(
+          workspaceFolderPath,
+          nameForFile,
+          workflowName,
+          originalFilePath,
+          undefined,
+          options
+        );
 
     const workingFile: WorkingFile = {
       startedAt: Date.now(),
@@ -888,6 +897,61 @@ export class WorkingFileManager {
       `[WorkingFileManager] Created draft working file: ${draftFilePath}`
     );
     return { workingFilePath: draftFilePath, workflowKey };
+  }
+
+  /**
+   * The draft target of a parent step's child launch (I5): the child lineage
+   * the parent's index names for that step, allocated on first use, reserved
+   * before anything in it is written. A reused lineage's name and source file
+   * follow the definition being launched now; a refused reservation leaves the
+   * lineage, its runs and its descriptor exactly as they were.
+   */
+  private async createChildLineageDraftTarget(
+    workspaceFolderPath: string,
+    nameForFile: string,
+    workflowName: string,
+    originalFilePath: string | undefined,
+    launch: ChildLineageLaunch,
+    isSystemGenerated: boolean | undefined
+  ): Promise<{ workflowKey: WorkflowKey; draftFilePath: string }> {
+    const resolved = await this.lineageRepository.resolveChildLineage(
+      workspaceFolderPath,
+      launch.parentWorkflowKey,
+      launch.stepKey,
+      {
+        nameHint: nameForFile,
+        workflowName,
+        originalFile: originalFilePath,
+        isSystemGenerated,
+      }
+    );
+    const workflowKey = resolved.workflowKey;
+    await launch.reserve(workspaceFolderPath, workflowKey);
+    if (
+      !resolved.created &&
+      (resolved.descriptor.workflowName !== workflowName ||
+        resolved.descriptor.originalFile !== originalFilePath)
+    ) {
+      await this.lineageRepository.updateDescriptorMetadata(
+        workspaceFolderPath,
+        workflowKey,
+        ({ originalFile: _previous, ...current }) => ({
+          ...current,
+          workflowName,
+          ...(originalFilePath ? { originalFile: originalFilePath } : {}),
+        })
+      );
+    }
+    await fs.mkdir(WorkflowPaths.draftDir(workspaceFolderPath, workflowKey), {
+      recursive: true,
+    });
+    return {
+      workflowKey,
+      draftFilePath: WorkflowPaths.draftFilePath(
+        workspaceFolderPath,
+        workflowKey
+      ),
+    };
   }
 
   /**
@@ -928,7 +992,8 @@ export class WorkingFileManager {
     workflowKey: WorkflowKey,
     startedAt: number,
     parentRun?: SubWorkflowParentLink,
-    launchContext?: ChildRunLaunchContext
+    launchContext?: ChildRunLaunchContext,
+    reservedRunRef?: RunRef
   ): Promise<{
     workingFilePath: string;
     runRef: RunRef;
@@ -949,10 +1014,25 @@ export class WorkingFileManager {
         this.queueAccess.getWorkingFilePath()
       );
     }
-    const allocation = await this.lineageRepository.allocateRun(
+    const allocated = await this.lineageRepository.allocateRun(
+      workspaceFolderPath,
+      workflowKey,
+      undefined,
+      reservedRunRef
+    );
+    // A reused child lineage promotes from a draft written beside its earlier
+    // runs; that draft is superseded exactly like a first run's.
+    const draftFilePath = WorkflowPaths.draftFilePath(
       workspaceFolderPath,
       workflowKey
     );
+    const currentPath = this.queueAccess.getWorkingFilePath();
+    const allocation =
+      !allocated.draftFilePathToRemove &&
+      currentPath !== undefined &&
+      pathsEqual(currentPath, draftFilePath)
+        ? { ...allocated, draftFilePathToRemove: draftFilePath }
+        : allocated;
     const descriptor = await this.lineageRepository.readDescriptor(
       workspaceFolderPath,
       workflowKey

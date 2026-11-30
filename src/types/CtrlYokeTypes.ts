@@ -771,6 +771,24 @@ export interface WorkflowLineageDescriptor {
 export interface WorkflowLineageCreationOptions {
   existingWorkflowKey?: WorkflowKey;
   isSystemGenerated?: boolean;
+  /**
+   * A parent step's launch of a child (I5): the draft goes into the child
+   * lineage the parent's index names for this step, allocated on first use.
+   */
+  childLineage?: ChildLineageLaunch;
+}
+
+/** Where a launched child's lineage comes from, and how its launch reserves it. */
+export interface ChildLineageLaunch {
+  parentWorkflowKey: WorkflowKey;
+  /** `stepKeyOfParentLink` of the launching step. */
+  stepKey: string;
+  /**
+   * Takes the child lineage's start reservation (its runner lock). Called
+   * after the lineage is resolved and before anything in it is touched;
+   * throws when an older run still owns the lineage.
+   */
+  reserve(workspaceRoot: string, workflowKey: WorkflowKey): Promise<void>;
 }
 
 /**

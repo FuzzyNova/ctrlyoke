@@ -1,6 +1,7 @@
 import type {
   QueueState,
   RunnerHostIdentity,
+  RunRef,
   WorkflowKey,
 } from "../../types/CtrlYokeTypes";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
@@ -63,6 +64,12 @@ export class HeartbeatFailureReporter {
 /** Owns the per-lineage runner lock, heartbeat, and cross-process stop request. */
 export class RunnerLockCoordinator {
   private currentLockOwnerToken: string | undefined;
+  /**
+   * Where the held lock lives. A launch reservation is taken before the
+   * queue has a lineage, so release cannot read it off the queue.
+   */
+  private lockedLineage:
+    { workspaceRoot: string; workflowKey: WorkflowKey } | undefined;
   private stopRequestPollInterval: ReturnType<typeof setInterval> | undefined;
   private stopRequestPollInFlight = false;
   private heartbeatInterval: ReturnType<typeof setInterval> | undefined;
@@ -85,24 +92,46 @@ export class RunnerLockCoordinator {
     ) {
       return;
     }
+    await this.acquire(lockWorkspaceRoot, state.workflowKey, state.runRef);
+  }
+
+  /**
+   * Take the lineage's runner lock for a run that does not exist yet: a
+   * child launch reserves its lineage before it writes a draft or promotes
+   * `runRef`, which the promotion must then allocate exactly. Throws when a
+   * live owner holds the lock, or this coordinator already holds one.
+   */
+  async reserveLineage(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<void> {
+    if (this.currentLockOwnerToken) {
+      throw new Error("This instance already holds a runner lock");
+    }
+    await this.acquire(workspaceRoot, workflowKey, runRef);
+  }
+
+  private async acquire(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<void> {
     const ownerToken = WorkflowLockManager.generateOwnerToken();
-    await WorkflowLockManager.acquireLock(
-      lockWorkspaceRoot,
-      state.workflowKey,
-      {
-        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
-        workflowKey: state.workflowKey,
-        runRef: state.runRef,
-        runner: this.port.runnerHostIdentity.runner,
-        pid: this.port.runnerHostIdentity.pid,
-        hostInstanceId: this.port.runnerHostIdentity.hostInstanceId,
-        executionInstanceId: this.port.id,
-        ownerToken,
-        startedAt: Date.now(),
-        lastHeartbeat: Date.now(),
-      }
-    );
+    await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
+      schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+      workflowKey,
+      runRef,
+      runner: this.port.runnerHostIdentity.runner,
+      pid: this.port.runnerHostIdentity.pid,
+      hostInstanceId: this.port.runnerHostIdentity.hostInstanceId,
+      executionInstanceId: this.port.id,
+      ownerToken,
+      startedAt: Date.now(),
+      lastHeartbeat: Date.now(),
+    });
     this.currentLockOwnerToken = ownerToken;
+    this.lockedLineage = { workspaceRoot, workflowKey };
     this.startStopRequestPolling();
   }
 
@@ -157,17 +186,20 @@ export class RunnerLockCoordinator {
 
   async releaseRunnerLock(): Promise<void> {
     const state = this.port.getQueueState();
-    const lockWorkspaceRoot = this.port.getWorkspaceRoot();
+    const lockWorkspaceRoot =
+      this.lockedLineage?.workspaceRoot ?? this.port.getWorkspaceRoot();
+    const workflowKey = this.lockedLineage?.workflowKey ?? state.workflowKey;
     const ownerToken = this.currentLockOwnerToken;
-    if (!lockWorkspaceRoot || !state.workflowKey || !ownerToken) return;
+    if (!lockWorkspaceRoot || !workflowKey || !ownerToken) return;
     this.currentLockOwnerToken = undefined;
+    this.lockedLineage = undefined;
     this.stopStopRequestPolling();
     // The interval captured the owner token, so it would otherwise keep
     // heartbeating a lock this coordinator no longer holds.
     this.stopHeartbeat();
     await WorkflowLockManager.releaseLock(
       lockWorkspaceRoot,
-      state.workflowKey,
+      workflowKey,
       ownerToken
     );
   }

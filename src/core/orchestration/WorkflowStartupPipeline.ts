@@ -182,6 +182,11 @@ export interface WorkflowStartupExecutionPort {
     import("../../types/SubWorkflowTypes").SubWorkflowParentLink | undefined;
   readonly getLaunchContext?: () =>
     import("../../types/SubWorkflowTypes").ChildRunLaunchContext | undefined;
+  /**
+   * The RunRef a child launch reserved its lineage's runner lock under, if
+   * any; returned once, for the promotion that consumes it.
+   */
+  readonly takeReservedRunRef?: () => RunRef | undefined;
   readonly getInheritedParentExecution?: () => boolean;
   readonly getResolvedHistoryFilePath: () => string;
   readonly getActiveHistoryFilePath: () => string;
@@ -1396,7 +1401,8 @@ export class WorkflowStartupPipeline {
       runWorkspaceRoot,
       startedAt,
       this.port.execution.getParentRun?.(),
-      this.port.execution.getLaunchContext?.()
+      this.port.execution.getLaunchContext?.(),
+      this.port.execution.takeReservedRunRef?.()
     );
     if (!promoted) return workingFilePath;
 

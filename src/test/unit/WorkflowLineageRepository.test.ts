@@ -155,6 +155,43 @@ suite("WorkflowLineageRepository", () => {
       assert.strictEqual(allocation.draftFilePathToRemove, undefined);
     });
 
+    test("allocateRun uses a reserved runRef exactly and refuses one that exists", async () => {
+      const ws = await makeWorkspace("ctrlyoke-lineage-reserved-");
+      const lineage = await repository.createLineage(ws, "wf", "Wf");
+      const reserved = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 2));
+      const allocation = await repository.allocateRun(
+        ws,
+        lineage.workflowKey,
+        undefined,
+        reserved
+      );
+      assert.strictEqual(allocation.runRef, reserved);
+      await fs.writeFile(allocation.stagingRunFilePath, "{}");
+      await fs.writeFile(
+        path.join(allocation.stagingRunDir, "manifest.json"),
+        "{}"
+      );
+      await fs.writeFile(
+        path.join(allocation.stagingRunDir, "events.jsonl"),
+        ""
+      );
+      await repository.finalizeAllocatedRun(
+        ws,
+        lineage.workflowKey,
+        allocation
+      );
+      const before = await repository.readDescriptor(ws, lineage.workflowKey);
+      await assert.rejects(
+        repository.allocateRun(ws, lineage.workflowKey, undefined, reserved),
+        /Reserved runRef .* already exists/
+      );
+      // A refused reservation allocates nothing.
+      assert.strictEqual(
+        (await repository.readDescriptor(ws, lineage.workflowKey)).nextRunId,
+        before.nextRunId
+      );
+    });
+
     test("allocateRun rejects on descriptor revision mismatch", async () => {
       const ws = await makeWorkspace("ctrlyoke-lineage-revconflict-");
       const lineage = await repository.createLineage(ws, "wf", "Wf");

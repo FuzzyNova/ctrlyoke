@@ -331,6 +331,11 @@ export interface SubWorkflowInstance {
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined>;
   executeLoadedPromptFile(): Promise<void>;
+  /**
+   * Give back the child lineage reservation a load took (I5) when the launch
+   * fails before a run consumes it. A no-op once a run was promoted.
+   */
+  releaseLaunchReservation?(): Promise<void>;
   executeContinuationAtRun(
     workflowKey: WorkflowKey,
     runRef: RunRef,
