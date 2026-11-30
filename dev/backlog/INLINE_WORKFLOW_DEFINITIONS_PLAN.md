@@ -1231,33 +1231,60 @@ the next round.
   - Filed (pass 8) `dev/bugs/backlog/antigravity-interactive-env-inherits-outer-statusline-vars.md`,
     reported by step 2: nested agy runs inherit the outer run's statusline env, which also
     fails one adapter test when `npm test` runs inside an agy step.
+- **Round 8 — I5 child lineage per parent step (reviewed pass 9, 2026-11-30; `npm test`
+  green, 9241 + 5077).** All four steps landed.
+  - Repository (~d9d8a2737): optional `childLineages`/`parentLineage` on
+    `WorkflowLineageDescriptor`; `WorkflowLineageRepository.resolveChildLineage` looks up or
+    allocates under the parent descriptor lock (parent lock outermost), trusts an index entry
+    only with a matching back-link, and publishes the index without bumping `revision`.
+    `createLineage` writes `parentLineage` in the child's first descriptor write. Older-writer
+    spread pinned.
+  - Launch (~992072943): `WorkflowInstance.childLineageOptions` routes every parent launch
+    (file, inline, queue, member, lane, final step) through
+    `WorkingFileManager.createChildLineageDraftTarget`. Start reservation in
+    `src/core/orchestration/ChildLineageReservation.ts`: resolve → refuse a live lock → take
+    the runner lock under a pre-minted RunRef (`RunnerLockCoordinator.reserveLineage`) → refuse
+    an active/paused latest run → rename/draft → `allocateRun(preferredRunRef)`. Refusal is
+    `ChildLineageBusyError` under the step's `onFail`; an unused reservation is released
+    (`releaseLaunchReservation`). A reused lineage's `workflowName`/`originalFile` follow the
+    launched definition. Integration tests for file, inline, final step, parallel members,
+    two-level chain, busy (live lock and paused) and mismatched back-link.
+  - I10 tests (~f85b56ad8): same-position replacement, insertion/reorder, run-addressed
+    output for two runs sharing step IDs, appended step in a launched child; `editorTargetKey`
+    takes `WorkflowViewAddress | null`.
+  - `launchContext` readers (~a57e58a9b): `readChildLaunchContext`/`readRunLaunchContext`
+    (`src/core/orchestration/RunLaunchContextReader.ts`, purposes `RESOLVE`/`DISPLAY`; an
+    imported run yields display only). Wired into `WorkflowInstance.readRunSourceDefinition`
+    (restore, auto-load, file watch), D6 reattach in `SubWorkflowLauncher`, the
+    orchestrator's view definition sources and run-addressed append, the reload assets
+    warning and CLI `run append`. Runs without a context keep the descriptor fallback.
+  - Deferred by the steps (now on the roadmap): a seeded **Re-run** of a child run is a root
+    run and still reads the descriptor's latest `originalFile`; `RunBundleExporter` provenance
+    and the dashboard's fresh-start Re-run still promote before taking the runner lock (only
+    the child path was reordered).
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 8 — I5 child lineage per parent step (queued).**
-   1. Descriptor contract and repository: optional `childLineages`/`parentLineage`,
-      lookup-or-allocate under the parent descriptor lock with incomplete-allocation
-      recovery, older-writer spread test. No launch change.
-   2. Launch reuses the child lineage keyed by `stepKeyOfParentLink`, with the start
-      reservation and conflict tests (older child continued while a newer parent run reaches
-      the same step).
-   3. I10 deferred integration tests; tighten `editorTargetKey`'s `address?: unknown`.
-   4. Audit and wire `launchContext` readers for replay, preview and D6 reattach (direct
-      continue itself is round 9).
-2. **Round 9 — Phase 2 history, part 2.** Cascade
-   trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
-   "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
-   history grouping.
-4. **Rounds 10–12 — Phase 3 dashboard editing.** Source switch and summary card; backend
+1. **Round 9 — Phase 2 history, part 2 (queued).**
+   1. Cascade trash/restore of hidden child lineages and child-run retention protection.
+   2. `WorkflowRunSelector` name rules and CLI `history` grouping.
+   3. Dropdown nesting and the bubbled-up state badge (I13).
+   4. "Started by" through the exact `parentRun` (cleanup 5).
+   5. Direct continue of a child run (cleanup 4, I7), dashboard and `ctrlyoke run --run`.
+2. **Round 10 — Phase 2 leftovers, then Phase 3 design.** Seeded Re-run of a child run
+   (see Decisions); `global_status` labelling is deferred to I4 (no test-run lineages yet);
+   finalize the Phase 3 projection design against the code (lazy creation, one authoritative
+   commit, undo) as its own step before implementation.
+3. **Rounds 11–13 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
-   (I11); nested Dry Run modal; typed-path validation (6).
-5. **Round 13 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+   (I11) and its `global_status` labelling; nested Dry Run modal; typed-path validation (6).
+4. **Round 14 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
-6. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
+5. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
    a requirement-by-requirement sweep of [Acceptance checks](#acceptance-checks).
 
 ### Decisions
@@ -1334,3 +1361,27 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   client's viewed run** rather than the bound instance's queue (round 7, step 2). That is what
   I9 needs and also changes local `$previous`/`$step:` previews when viewing an older run.
   This looks like the intended behaviour; say so if not.
+- **Accepted from round 8 (pass 9).**
+  - Incomplete-allocation recovery in `resolveChildLineage` is process-local (a pending map):
+    it covers a failed index publish or a retry in the same process. A crash between the
+    child's descriptor write and the index publish leaves an unreferenced child lineage, and
+    the next launch allocates a new one. Recovering that without scanning would need a durable
+    pending marker on the parent; not worth it for a rare orphan.
+  - The busy check reads only the child lineage's latest run, and any active state there
+    (including a RUNNING run left without a lock by a crash) refuses a newer parent's launch
+    until that child is continued or stopped. Direct continue (round 9) is the way out; the
+    refusal names the child lineage key.
+  - A child launch whose parent has no lineage descriptor now fails. Every real parent run has
+    one; only a test fake lacked it.
+  - The CHANGELOG line went under **Added** (folded into the unreleased sub-workflow entry),
+    not **Changed**, because sub-workflow steps are unreleased.
+- **Seeded Re-run of a child run (pass 9, to settle in round 10).** `seedNewRun` makes a root
+  run in the child lineage, so it has no `parentRun`/`launchContext` and falls back to the
+  descriptor's latest `originalFile` (which may now name a different file than the run it
+  re-runs). Proposed: the seeded run copies the source run's `sourceDefinitionPath` and
+  `trustIdentityPath` (not `parentRun` or `parentScope`), and is refused for an imported run.
+- **Open question for Nathan (pass 9): `launchContext.trustIdentityPath` is read back from
+  the run's `manifest.json`.** In workspace state mode an agent with write access to
+  `.ctrlyoke/.runs` could point it at a trusted file. That is the same exposure the
+  descriptor's `originalFile` already had, so nothing regressed, but manifests have no
+  definition anchor. Should `launchContext` be anchored like definitions are? Not blocking.
