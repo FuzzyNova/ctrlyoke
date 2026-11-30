@@ -4,6 +4,8 @@ import {
   getStepType,
   getWorkflowStepText,
   type InlineSubWorkflowDefinition,
+  type SingleStepInlineDefinition,
+  type MultiStepInlineDefinition,
   type InlineSubWorkflowStepKind,
   type PromptStep,
   type SubWorkflowStep,
@@ -56,6 +58,7 @@ export interface InlineSubWorkflowEditorShell {
   worktree: WorktreeConfig | undefined;
   /** The wrapped step's own display fields and explicit `type`, as authored. */
   preserved: Record<string, unknown>;
+  multiStep?: MultiStepInlineDefinition;
 }
 
 /** The kind a freshly chosen Inline form wraps. */
@@ -88,7 +91,7 @@ export function isInlineSubWorkflowShellEdited(
 
 /** The kind an inline definition wraps. */
 export function getInlineSubWorkflowStepKind(
-  definition: InlineSubWorkflowDefinition
+  definition: SingleStepInlineDefinition
 ): InlineSubWorkflowStepKind {
   const kind = getStepType(definition);
   switch (kind) {
@@ -109,9 +112,9 @@ export function getInlineSubWorkflowStepKind(
  * editor loads and the shell the inline form keeps.
  */
 export function splitInlineSubWorkflowDefinition(
-  definition: InlineSubWorkflowDefinition
+  definition: SingleStepInlineDefinition
 ): {
-  wrapped: InlineSubWorkflowDefinition;
+  wrapped: SingleStepInlineDefinition;
   shell: InlineSubWorkflowEditorShell;
 } {
   const { worktree, ...wrapped } = definition;
@@ -126,7 +129,7 @@ export function splitInlineSubWorkflowDefinition(
     preserved.type = STEP_TYPES.PROMPT;
   }
   return {
-    wrapped: wrapped as InlineSubWorkflowDefinition,
+    wrapped: wrapped as SingleStepInlineDefinition,
     shell: { kind, worktree, preserved },
   };
 }
@@ -166,6 +169,7 @@ export function buildInlineSubWorkflowDefinition(
   editor: SubWorkflowEditorContent,
   shell: InlineSubWorkflowEditorShell
 ): InlineSubWorkflowDefinition {
+  if (shell.multiStep) return shell.multiStep;
   const worktree =
     shell.worktree !== undefined ? { worktree: shell.worktree } : {};
   switch (shell.kind) {

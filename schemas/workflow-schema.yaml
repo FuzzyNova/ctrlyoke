@@ -100,6 +100,8 @@ oneOf:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
   - title: Multiple Steps (or Working File)
+    required:
+      - steps
     allOf:
       - $ref: '#/$defs/authoredMultiStep'
       - $ref: '#/$defs/workflowOnlyProperties'
@@ -2984,8 +2986,11 @@ $defs:
               harness/model/session metadata on finalStep._runtime; workflow phase/status remains in
               the root _runtime.finalStep block.
             title: Final Step
-        required:
-          - steps
+        anyOf:
+          - required:
+              - steps
+          - required:
+              - finalStep
   authoredPromptStep:
     description: A single prompt workflow.
     allOf:

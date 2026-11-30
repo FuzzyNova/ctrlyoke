@@ -3,6 +3,7 @@ import {
   FINAL_STEP_PHASES,
   STEP_STATUS,
   STEP_TYPES,
+  MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED,
   WORKFLOW_ATTEMPT_COMMANDS,
   ExecutionState,
   FinalStepPhase,
@@ -1121,15 +1122,65 @@ export interface ScriptStep extends ScriptProperties, StepDisplayProperties {
 /** A step that executes another workflow as a child run. */
 export interface SubWorkflowStep extends StepDisplayProperties {
   type: typeof STEP_TYPES.WORKFLOW;
-  workflow: string | InlineSubWorkflowDefinition;
+  workflow: string | AuthoredInlineWorkflowDefinition;
   onFail?: ScriptStepAction;
   _runtime?: SubWorkflowRuntimeMetadata;
 }
 
 /** A single prompt or script step authored inline as a child workflow. */
-export type InlineSubWorkflowDefinition = (PromptStep | ScriptStep) & {
+export type SingleStepInlineDefinition = (
+  Omit<PromptStep, "_runtime"> | Omit<ScriptStep, "_runtime">
+) & {
   worktree?: WorktreeConfig;
-};
+} & Pick<PromptFile, "vars" | "maxSteps">;
+
+/** An authored workflow, retaining parallel containers rather than runtime topology. */
+export type MultiStepInlineDefinition = Omit<
+  PromptFile,
+  | "schemaVersion"
+  | "trustedExternalRoots"
+  | "prompt"
+  | "steps"
+  | "parallelGroups"
+  | "finalStep"
+> &
+  (
+    | {
+        steps: import("../core/ParallelGroupTopology").ResolvedParallelItem[];
+        finalStep?: WorkflowStep;
+      }
+    | {
+        steps?: import("../core/ParallelGroupTopology").ResolvedParallelItem[];
+        finalStep: WorkflowStep;
+      }
+  );
+
+export type AuthoredInlineWorkflowDefinition =
+  SingleStepInlineDefinition | MultiStepInlineDefinition;
+
+/** Compatibility name for existing consumers of the authored definition. */
+export type InlineSubWorkflowDefinition = AuthoredInlineWorkflowDefinition;
+
+export function isMultiStepInlineDefinition(
+  value: InlineSubWorkflowDefinition
+): value is MultiStepInlineDefinition {
+  return "steps" in value || "finalStep" in value;
+}
+
+export function isSingleStepInlineDefinition(
+  value: InlineSubWorkflowDefinition
+): value is SingleStepInlineDefinition {
+  return !isMultiStepInlineDefinition(value);
+}
+
+// Interim (inline workflow plan, round 3 removes)
+export function assertSupportedInlineWorkflow(
+  definition: InlineSubWorkflowDefinition
+): asserts definition is SingleStepInlineDefinition {
+  if (isMultiStepInlineDefinition(definition)) {
+    throw new Error(MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED);
+  }
+}
 
 /** The step kinds an inline sub-workflow definition can wrap (D13). */
 export type InlineSubWorkflowStepKind =
@@ -1168,12 +1219,16 @@ export function describeInvalidInlineSubWorkflowDefinition(
     prompt?: unknown;
     script?: unknown;
   };
-  if (
-    candidate.type === STEP_TYPES.WORKFLOW ||
-    "steps" in candidate ||
-    "finalStep" in candidate ||
-    "parallel" in candidate
-  ) {
+  if ("steps" in candidate || "finalStep" in candidate) {
+    return (!("steps" in candidate) || Array.isArray(candidate.steps)) &&
+      (!("finalStep" in candidate) ||
+        (candidate.finalStep !== null &&
+          typeof candidate.finalStep === "object" &&
+          !Array.isArray(candidate.finalStep)))
+      ? undefined
+      : "Inline workflow steps must be an array and finalStep must be an object";
+  }
+  if (candidate.type === STEP_TYPES.WORKFLOW || "parallel" in candidate) {
     return "Inline workflow definition must be a single prompt or script step; use a workflow file for anything larger";
   }
   if (candidate.type === STEP_TYPES.SCRIPT) {
@@ -1305,6 +1360,8 @@ export function getWorkflowStepText(step: WorkflowStep): string {
   if (isPromptStep(step)) return step.prompt;
   if (isScriptStep(step)) return step.script;
   if (typeof step.workflow === "string") return step.workflow;
+  if (isMultiStepInlineDefinition(step.workflow))
+    return step.workflow.name ?? "Inline workflow";
   return isPromptStep(step.workflow)
     ? step.workflow.prompt
     : step.workflow.script;

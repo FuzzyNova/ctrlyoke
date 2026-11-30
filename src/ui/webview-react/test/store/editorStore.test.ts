@@ -1140,6 +1140,17 @@ describe("Workflow mode", () => {
     useUiStore.setState({ promptPropertiesDrawerOpen: false });
   });
 
+  it("keeps a multi-step inline workflow when editing its wrapper", () => {
+    const workflow = {
+      steps: [{ parallel: [{ prompt: "one" }, { prompt: "two" }] }],
+      finalStep: { prompt: "finish" },
+    };
+    store().enterEditMode(0, { type: STEP_TYPES.WORKFLOW, workflow });
+    expect(store().hasContent()).toBe(true);
+    expect(store().validateRequired()).toBe(true);
+    expect(store().subWorkflowInline?.multiStep).toEqual(workflow);
+  });
+
   it("setStepType(WORKFLOW) stores the kind and closes the properties drawer", () => {
     useUiStore.setState({ promptPropertiesDrawerOpen: true });
     store().setPromptText("kept for the way back");

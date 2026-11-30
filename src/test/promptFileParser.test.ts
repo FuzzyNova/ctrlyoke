@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { PromptFileParser } from "../core/PromptFileParser";
+import { buildAuthoredWorkflow } from "../core/WorkflowStepSanitizer";
 import {
   isSubWorkflowStep,
   type PromptStep,
@@ -45,6 +46,15 @@ suite("PromptFileParser Tests", () => {
 
   setup(() => {
     parser = new PromptFileParser();
+  });
+
+  test("round-trips authored inline workflow forms", async () => {
+    const filePath = path.join(fixturesPath, "inline-authored.ctrlyoke.json");
+    const authored = JSON.parse(await fs.readFile(filePath, "utf8"));
+    const parsed = await parser.parsePromptFile(filePath);
+    assert.ok(parsed, parser.lastParseError?.message ?? "Parse failed");
+    const saved = buildAuthoredWorkflow(parsed);
+    assert.deepStrictEqual(saved.steps, authored.steps);
   });
 
   suite("run-start variable schema", () => {

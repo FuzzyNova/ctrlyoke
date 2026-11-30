@@ -2,6 +2,7 @@ import {
   assertNever,
   getStepType,
   isPromptStep,
+  isMultiStepInlineDefinition,
   type ManagedWorktreeConfig,
   type PromptStep,
   type SubWorkflowStep,
@@ -123,7 +124,12 @@ export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
     return undefined;
   }
   const inline = wrapper.workflow;
-  if (typeof inline === "string" || !isPromptStep(inline)) return undefined;
+  if (
+    typeof inline === "string" ||
+    isMultiStepInlineDefinition(inline) ||
+    !isPromptStep(inline)
+  )
+    return undefined;
   const { worktree, ...promptFields } = inline;
   if (
     worktree === undefined ||

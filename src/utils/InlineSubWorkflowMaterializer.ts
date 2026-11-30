@@ -1,6 +1,7 @@
 import {
   EXECUTION_PROPERTY_KEYS,
   isPriorContextRunSource,
+  assertSupportedInlineWorkflow,
   type ExecutionProperties,
   type InlineSubWorkflowDefinition,
   type PromptFile,
@@ -111,6 +112,7 @@ export function materializeInlineSubWorkflow(
   if (typeof step.workflow === "string") {
     throw new Error("Cannot materialize a file-backed sub-workflow");
   }
+  assertSupportedInlineWorkflow(step.workflow);
   const { worktree, ...childStep } =
     step.workflow as InlineSubWorkflowDefinition;
   const definition: PromptFile = {
@@ -143,7 +145,17 @@ export function materializeInlineSubWorkflow(
   // to the default label, never to the authored `{{…}}` text.
   const stepName =
     substitutedStepName !== undefined ? substitutedStepName : step.name;
-  const displayName = stepName?.trim() || `${workflowName} · ${position.label}`;
+  const inlineName = step.workflow.name
+    ? substituteInlineStepName(
+        { ...step, name: step.workflow.name },
+        effectiveVars,
+        0
+      )
+    : undefined;
+  const displayName =
+    stepName?.trim() ||
+    inlineName?.trim() ||
+    `${workflowName} · ${position.label}`;
   definition.name = displayName;
   return { definition, displayName };
 }

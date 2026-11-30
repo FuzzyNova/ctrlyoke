@@ -3,6 +3,7 @@ import type { VsCodeApi } from "../types/vscode";
 import {
   assertNever,
   getStepType,
+  isMultiStepInlineDefinition,
   type EndCondition,
   type ErrorBehavior,
   type InlineSubWorkflowStepKind,
@@ -823,6 +824,21 @@ function loadStepFields(step: WorkflowStep): LoadedStepFields {
       // The wrapped step loads into the prompt or script fields exactly as
       // it would on its own; the outer step keeps its name, colour, enabled
       // state and onFail.
+      if (isMultiStepInlineDefinition(subWorkflow.workflow)) {
+        return {
+          ...resetStepKindFields(STEP_TYPES.WORKFLOW),
+          ...shared,
+          promptText: "",
+          subWorkflowInline: {
+            kind: STEP_TYPES.PROMPT,
+            worktree: undefined,
+            preserved: {},
+            multiStep: subWorkflow.workflow,
+          },
+          subWorkflowOnFail,
+          properties: { ...PROPERTY_DEFAULTS, color: subWorkflow.color },
+        };
+      }
       const { wrapped, shell } = splitInlineSubWorkflowDefinition(
         subWorkflow.workflow
       );
@@ -1932,7 +1948,7 @@ export const useEditorStore = create<
     const errors: Record<string, string> = {};
 
     const content = getStepDraftContent(state);
-    if (!content.trim()) {
+    if (!state.subWorkflowInline?.multiStep && !content.trim()) {
       switch (contentKind) {
         case STEP_TYPES.PROMPT:
           errors.promptText = "Prompt text is required";
@@ -2159,7 +2175,10 @@ export const useEditorStore = create<
   },
 
   hasContent: () => {
-    return getStepDraftContent(get()).trim().length > 0;
+    return (
+      !!get().subWorkflowInline?.multiStep ||
+      getStepDraftContent(get()).trim().length > 0
+    );
   },
 
   hasEndCondition: () => {

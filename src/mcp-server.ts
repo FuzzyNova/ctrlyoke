@@ -51,6 +51,7 @@ import {
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
+  assertSupportedInlineWorkflow,
 } from "./types/CtrlYokeTypes";
 import { mergeWorkflowStepUpdate } from "./core/WorkflowStepSanitizer";
 
@@ -2088,6 +2089,12 @@ export class CtrlYokeMCPServer {
         }
       }
       const lane = agentLaneParts(existingStep);
+      if (
+        isSubWorkflowStep(existingStep) &&
+        typeof existingStep.workflow !== "string"
+      ) {
+        assertSupportedInlineWorkflow(existingStep.workflow);
+      }
       if (isSubWorkflowStep(existingStep) && !lane) {
         throw new Error(
           `${MCP_EDIT_STEP_TOOL_NAME}: step ${index} is a workflow step without a lane's shape, so it cannot be edited through MCP. ${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step whose inline prompt step has a managed worktree and no onFail. A file reference, an inline script, a child with onFail or a child without a managed worktree cannot be edited here.`

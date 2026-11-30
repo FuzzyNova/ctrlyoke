@@ -73,6 +73,7 @@ import {
   USER_FEEDBACK_SEVERITY,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   STEER_ORIGIN_KINDS,
+  MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED,
 } from "@root/types/DashboardConstants";
 import type { ExecutePromptErrorMessage } from "@root/types/WebviewMessageTypes";
 import { looksLikeFilePath } from "@root/utils/promptPathUtils";
@@ -359,8 +360,11 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   // dispatch path checks Workflow mode first.
   const contentKind = getEditorContentKind({ stepType, subWorkflowInline });
   const isSubWorkflowMode = isSubWorkflowEditorStepType(stepType);
-  const isScriptMode = isScriptEditorStepType(contentKind);
-  const isPromptMode = isPromptEditorStepType(contentKind);
+  const isMultiStepInline = !!subWorkflowInline?.multiStep;
+  const isScriptMode =
+    !isMultiStepInline && isScriptEditorStepType(contentKind);
+  const isPromptMode =
+    !isMultiStepInline && isPromptEditorStepType(contentKind);
   // A prompt step's own text can move to a prompt file. An inline workflow
   // step's wrapped prompt cannot: its save would be an `UPDATE_PROMPT` with no
   // `type`, which replaces the workflow step with a plain prompt step.
@@ -1504,7 +1508,16 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       />
       {/* Workflow mode's File / Inline switch, above the wrapped step's editor */}
       {isSubWorkflowMode && !isBulkMode && (
-        <SubWorkflowFormBar disabled={isExternallyManaged} />
+        <SubWorkflowFormBar
+          disabled={isExternallyManaged || isMultiStepInline}
+        />
+      )}
+
+      {isMultiStepInline && (
+        <div className="px-3 py-3 text-xs">
+          {MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED}. This definition is preserved
+          when saved.
+        </div>
       )}
 
       {/* CodeMirror Editor + Properties Drawer container (prompt mode only) */}
@@ -1660,7 +1673,9 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           }
         >
           {!isBulkMode && (
-            <SubWorkflowStepFields disabled={isExternallyManaged} />
+            <SubWorkflowStepFields
+              disabled={isExternallyManaged || isMultiStepInline}
+            />
           )}
         </div>
       )}

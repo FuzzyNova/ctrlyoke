@@ -9,6 +9,7 @@ import {
   ParsedPromptFile,
   PromptStep,
   InlineSubWorkflowDefinition,
+  isMultiStepInlineDefinition,
   describeInvalidInlineSubWorkflowDefinition,
   isParentRunPriorContext,
   isParentRunSessionId,
@@ -137,6 +138,7 @@ export function inlineRunBoundaryErrors(
   if (typeof inline === "string") return [];
   const invalid = describeInvalidInlineSubWorkflowDefinition(inline);
   if (invalid) return [`${label}: ${invalid}`];
+  if (isMultiStepInlineDefinition(inline)) return [];
   const errors: string[] = [];
   const boundary = `${label}: Inline sub-workflow starts a new run boundary`;
   if ("sessionId" in inline && isParentRunSessionId(inline.sessionId)) {
@@ -1471,7 +1473,10 @@ export class PromptFileParser {
         throw new Error(invalid);
       }
       const inlineStep = source.workflow as InlineSubWorkflowDefinition;
-      if (isPromptStep(inlineStep)) {
+      if (
+        !isMultiStepInlineDefinition(inlineStep) &&
+        isPromptStep(inlineStep)
+      ) {
         await this.validatePromptReference(inlineStep.prompt, promptFilePath);
       }
       const step = {

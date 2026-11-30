@@ -22,6 +22,18 @@ function inlineStep(
 }
 
 suite("InlineSubWorkflowMaterializer", () => {
+  test("refuses multi-step inline workflows before materializing", () => {
+    assert.throws(
+      () =>
+        materializeInlineSubWorkflow(
+          {},
+          {},
+          { type: "workflow", workflow: { steps: [{ prompt: "one" }] } },
+          { label: "step 1" }
+        ),
+      /Multi-step inline workflows are not supported yet/
+    );
+  });
   test("inherits every execution property except the run-scoped ones", () => {
     assert.deepStrictEqual(
       [...INLINE_INHERITED_EXECUTION_KEYS].sort(),

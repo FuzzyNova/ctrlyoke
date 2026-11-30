@@ -81,7 +81,6 @@ Optional workflow display name shown in the dashboard heading, recent workflows 
 ### `steps` {#workflow-file-steps}
 
 - **Type:** array of ([Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step) or [Parallel group](#parallel-group))
-- **Required:** yes
 
 The ordered step queue. Each item is a prompt step, a script step, or a parallel group.
 

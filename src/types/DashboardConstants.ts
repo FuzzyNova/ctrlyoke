@@ -6731,3 +6731,6 @@ export const VSCODE_CONTEXT_KEYS = {
   // Getting Started walkthrough's "verify a harness" step.
   HARNESS_DETECTED: "ctrlyoke.harnessDetected",
 } as const;
+// Interim (inline workflow plan, round 3 removes)
+export const MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED =
+  "Multi-step inline workflows are not supported yet";
