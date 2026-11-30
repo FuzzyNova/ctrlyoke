@@ -2920,11 +2920,15 @@ suite("Sub-workflow host end to end", () => {
   ): WorkflowInstance {
     const step = parent.promptQueue.getState().steps[stepIndex];
     assert.ok(isSubWorkflowStep(step));
-    const child = instances.find(
-      (instance) =>
+    // Concurrent lanes can share a run timestamp, so match the lineage too.
+    const child = instances.find((instance) => {
+      const { workflowKey, runRef } = instance.promptQueue.getState();
+      return (
         instance !== parent &&
-        instance.promptQueue.getState().runRef === step._runtime?.childRunRef
-    );
+        workflowKey === step._runtime?.childWorkflowKey &&
+        runRef === step._runtime?.childRunRef
+      );
+    });
     assert.ok(child, "the step's child instance");
     return child;
   }
