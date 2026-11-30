@@ -10,21 +10,17 @@ import {
 } from "../utils/InlineWorkflowDefinitionWalker";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
-  ExecutionProperties,
   ParallelGroupDefinition,
   PromptFile,
   ParsedPromptFile,
-  PromptStep,
   InlineSubWorkflowDefinition,
   isMultiStepInlineDefinition,
+  isSingleStepInlineDefinition,
   describeInvalidInlineSubWorkflowDefinition,
   isParentRunPriorContext,
   isParentRunSessionId,
   WorkflowStep,
-  ScriptStep,
   SubWorkflowStep,
-  StepDisplayProperties,
-  EXECUTION_PROPERTY_KEYS,
   isScriptStep,
   isPromptStep,
   isSubWorkflowStep,
@@ -59,14 +55,10 @@ import {
   INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
   INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
   PROMPT_PROPERTIES,
-  WORKFLOW_PROPERTY_KEYS,
   WORKFLOW_VALIDATION_WARNING_CODES,
   type WorkflowDocumentIssueSeverity,
   USER_FEEDBACK_ACTIONS,
   USER_FEEDBACK_SEVERITY,
-  WORKTREE_MODES,
-  SCRIPT_STEP_COPY_FIELDS,
-  SUB_WORKFLOW_STEP_COPY_FIELDS,
   PROMPT_FILE_RESOLUTION_STATUSES,
 } from "../types/DashboardConstants";
 import {
@@ -89,11 +81,21 @@ import {
 } from "../utils/WorkflowDefinitionPath";
 import { PromptFileResolver } from "./PromptFileResolver";
 import {
-  flattenParallelItems,
   getParallelSiblingReferenceErrors,
   normalizeParallelGroupTopology,
   type ResolvedParallelItem,
 } from "./ParallelGroupTopology";
+import {
+  buildMultiStepPromptFile,
+  buildPromptStepFromSource,
+  buildScriptStepFromSource,
+  buildSubWorkflowStepFromSource,
+  copyWorkflowLevelProperties,
+  isParallelItemSource,
+  normalizeQueueItems,
+  readParallelItem,
+  type ParallelValidationProperties,
+} from "./WorkflowRootNormalization";
 import {
   CURRENT_SCHEMA_VERSIONS,
   assertWritableSchema,
@@ -108,11 +110,6 @@ import {
   getPromptReferenceTexts,
   parseInlinePriorContextRefs,
 } from "../utils/FileReferenceParser";
-
-type ParallelValidationProperties = Pick<
-  PromptFile,
-  "priorContext" | "sessionId" | "maxSteps"
->;
 
 export interface WorkflowTextValidationIssue {
   instancePath: string;
@@ -147,7 +144,8 @@ export function inlineRunBoundaryErrors(
   if (typeof inline === "string") return [];
   const invalid = describeInvalidInlineSubWorkflowDefinition(inline);
   if (invalid) return [`${label}: ${invalid}`];
-  if (isMultiStepInlineDefinition(inline)) return [];
+  // Only a single prompt or script step is checked until recursive validation.
+  if (!isSingleStepInlineDefinition(inline)) return [];
   const errors: string[] = [];
   const boundary = `${label}: Inline sub-workflow starts a new run boundary`;
   if ("sessionId" in inline && isParentRunSessionId(inline.sessionId)) {
@@ -1300,48 +1298,6 @@ export class PromptFileParser {
   }
 
   /**
-   * Build a ScriptStep from a parsed source object
-   * @param source The source object (parsed JSON/YAML)
-   * @returns ScriptStep with only defined properties
-   */
-  private buildScriptStep(source: any): ScriptStep {
-    const step: ScriptStep = { type: STEP_TYPES.SCRIPT, script: source.script };
-    this.copyStepDisplayProperties(source, step);
-    for (const field of SCRIPT_STEP_COPY_FIELDS) {
-      if (source[field] !== undefined) {
-        Object.assign(step, { [field]: source[field] });
-      }
-    }
-    return step;
-  }
-
-  /**
-   * Build a PromptStep with only explicitly set properties
-   * @param promptText The authored prompt text, retained verbatim
-   * @param source The source object (parsed JSON/YAML)
-   * @returns PromptStep with only defined properties
-   */
-  private buildPromptStep(promptText: string, source: any): PromptStep {
-    const promptStep: PromptStep = { prompt: promptText };
-
-    // Only include properties that are explicitly set
-    if (source.type !== undefined) promptStep.type = source.type;
-    this.copyStepDisplayProperties(source, promptStep);
-    this.copyExecutionProperties(source, promptStep);
-
-    return promptStep;
-  }
-
-  private copyStepDisplayProperties(
-    source: Record<string, unknown>,
-    step: StepDisplayProperties
-  ): void {
-    if (source.name !== undefined) step.name = source.name as string;
-    if (source.enabled !== undefined) step.enabled = source.enabled as boolean;
-    if (source.color !== undefined) step.color = source.color as string;
-  }
-
-  /**
    * Normalize prompt file to consistent format
    * Resolves any prompt values that are file paths to their content
    *
@@ -1357,9 +1313,9 @@ export class PromptFileParser {
       case STEP_TYPES.SCRIPT: {
         if (typeof parsed.script !== "string") break;
         const promptFile: PromptFile = {
-          steps: [this.buildScriptStep(parsed)],
+          steps: [buildScriptStepFromSource(parsed)],
         };
-        this.copyWorkflowLevelProperties(parsed, promptFile);
+        copyWorkflowLevelProperties(parsed, promptFile);
         return promptFile;
       }
       case STEP_TYPES.PROMPT:
@@ -1367,7 +1323,7 @@ export class PromptFileParser {
       case STEP_TYPES.WORKFLOW: {
         const step = await this.buildSubWorkflowStep(parsed, promptFilePath);
         const promptFile: PromptFile = { steps: [step] };
-        this.copyWorkflowLevelProperties(parsed, promptFile);
+        copyWorkflowLevelProperties(parsed, promptFile);
         return promptFile;
       }
       default:
@@ -1383,11 +1339,11 @@ export class PromptFileParser {
 
       // Build PromptFile with workflow-level properties and single prompt
       const promptFile: PromptFile = {
-        steps: [this.buildPromptStep(promptValue, parsed)],
+        steps: [buildPromptStepFromSource(promptValue, parsed)],
       };
 
       // Copy workflow-level properties (if present)
-      this.copyWorkflowLevelProperties(parsed, promptFile);
+      copyWorkflowLevelProperties(parsed, promptFile);
 
       return promptFile;
     }
@@ -1396,18 +1352,15 @@ export class PromptFileParser {
     if (parsed.steps && Array.isArray(parsed.steps)) {
       const resolvedItems: ResolvedParallelItem[] = [];
       let resolvedStepCount = 0;
-      let hasAuthoredParallelGroups = false;
 
       for (const item of parsed.steps) {
-        if (isObject(item) && hasOwn(item, "parallel")) {
-          const failFast = item.failFast;
-          if (failFast !== undefined && typeof failFast !== "boolean") {
-            throw new Error(
-              `Step ${resolvedStepCount + 1}: parallel failFast must be a boolean`
-            );
-          }
+        if (isParallelItemSource(item)) {
+          const { members, failFast } = readParallelItem(
+            item,
+            resolvedStepCount + 1
+          );
           const resolvedMembers: WorkflowStep[] = await Promise.all(
-            (item.parallel as any[]).map((member) =>
+            members.map((member) =>
               this.buildNormalizedStep(member, promptFilePath)
             )
           );
@@ -1416,7 +1369,6 @@ export class PromptFileParser {
             failFast,
           });
           resolvedStepCount += resolvedMembers.length;
-          hasAuthoredParallelGroups = true;
           continue;
         }
 
@@ -1426,56 +1378,15 @@ export class PromptFileParser {
         resolvedStepCount += 1;
       }
 
-      const hasParallelGroups =
-        hasAuthoredParallelGroups || parsed.parallelGroups !== undefined;
-      // Flatten first so both branches agree on step order. Root
-      // `parallelGroups` and authored `parallel:` items are mutually exclusive
-      // (`validateAuthoredParallelStructure` rejects a file carrying both), so
-      // in the root branch flattening is the identity over a flat array.
-      const flattened = flattenParallelItems(resolvedItems);
-      const normalizedTopology =
-        parsed.parallelGroups !== undefined
-          ? normalizeParallelGroupTopology({
-              steps: flattened.topology.steps,
-              parallelGroups: parsed.parallelGroups,
-            })
-          : flattened.topology;
-      const resolvedPrompts = normalizedTopology.steps;
-      if (hasParallelGroups) {
-        this.throwOnParallelReferenceErrors(
-          resolvedPrompts,
-          normalizedTopology.parallelGroups,
-          parsed
-        );
-      }
-
-      // Build PromptFile with workflow-level properties and prompts array.
-      // Only this multi-step form has a workflow `name`; in the single-step
-      // forms above a root `name` belongs to the step.
-      const promptFile: PromptFile = {
-        steps: resolvedPrompts,
-      };
-      const workflowName =
-        typeof parsed.name === "string" ? parsed.name.trim() : "";
-      if (workflowName) {
-        promptFile.name = workflowName;
-      }
-      if (hasParallelGroups) {
-        promptFile.parallelGroups = normalizedTopology.parallelGroups;
-      }
-
+      // Root `parallelGroups` and authored `parallel:` items are mutually
+      // exclusive (`validateAuthoredParallelStructure` rejects a file carrying
+      // both).
+      const queue = normalizeQueueItems(parsed, resolvedItems);
       const rawFinalStep = parsed.finalStep;
-      if (rawFinalStep) {
-        promptFile.finalStep = await this.buildNormalizedStep(
-          rawFinalStep,
-          promptFilePath
-        );
-      }
-
-      // Copy workflow-level properties (if present)
-      this.copyWorkflowLevelProperties(parsed, promptFile);
-
-      return promptFile;
+      const finalStep = rawFinalStep
+        ? await this.buildNormalizedStep(rawFinalStep, promptFilePath)
+        : undefined;
+      return buildMultiStepPromptFile(parsed, queue, finalStep);
     }
 
     throw new Error("Invalid prompt file format");
@@ -1586,7 +1497,7 @@ export class PromptFileParser {
     const sourceType = getStepType(source);
     switch (sourceType) {
       case STEP_TYPES.SCRIPT:
-        return this.buildScriptStep(source);
+        return buildScriptStepFromSource(source);
       case STEP_TYPES.WORKFLOW:
         return this.buildSubWorkflowStep(source, promptFilePath);
       case STEP_TYPES.PROMPT: {
@@ -1594,7 +1505,7 @@ export class PromptFileParser {
           source.prompt,
           promptFilePath
         );
-        return this.buildPromptStep(promptValue, source);
+        return buildPromptStepFromSource(promptValue, source);
       }
       default:
         return assertNever(sourceType);
@@ -1619,17 +1530,7 @@ export class PromptFileParser {
       ) {
         await this.validatePromptReference(inlineStep.prompt, promptFilePath);
       }
-      const step = {
-        type: STEP_TYPES.WORKFLOW,
-        workflow: source.workflow,
-      } as Extract<WorkflowStep, { type: typeof STEP_TYPES.WORKFLOW }>;
-      for (const key of SUB_WORKFLOW_STEP_COPY_FIELDS) {
-        const value = source[key];
-        if (value !== undefined) Object.assign(step, { [key]: value });
-      }
-      if (source._runtime !== undefined)
-        step._runtime = source._runtime as typeof step._runtime;
-      return step;
+      return buildSubWorkflowStepFromSource(source);
     }
     if (source.workflow.trim() === "") {
       throw new Error("Sub-workflow step requires a non-empty workflow path");
@@ -1653,17 +1554,7 @@ export class PromptFileParser {
         `Sub-workflow file reference "${source.workflow}" ${reason}`
       );
     }
-    const step = {
-      type: STEP_TYPES.WORKFLOW,
-      workflow: source.workflow,
-    } as Extract<WorkflowStep, { type: typeof STEP_TYPES.WORKFLOW }>;
-    for (const key of SUB_WORKFLOW_STEP_COPY_FIELDS) {
-      const value = source[key];
-      if (value !== undefined) Object.assign(step, { [key]: value });
-    }
-    if (source._runtime !== undefined)
-      step._runtime = source._runtime as typeof step._runtime;
-    return step;
+    return buildSubWorkflowStepFromSource(source);
   }
 
   private getParallelReferenceErrors(
@@ -1676,61 +1567,6 @@ export class PromptFileParser {
       parallelGroups,
       workflowProperties
     );
-  }
-
-  private throwOnParallelReferenceErrors(
-    items: WorkflowStep[],
-    parallelGroups: ParallelGroupDefinition[],
-    workflowProperties?: ParallelValidationProperties
-  ): void {
-    const errors = this.getParallelReferenceErrors(
-      items,
-      parallelGroups,
-      workflowProperties
-    );
-    if (errors.length > 0) {
-      throw new Error(errors.join("; "));
-    }
-  }
-
-  /**
-   * Copy workflow-level properties from parsed source to PromptFile.
-   * Centralizes the property copying to avoid duplication between
-   * single-prompt and multi-prompt normalization paths.
-   */
-  private copyWorkflowLevelProperties(
-    parsed: any,
-    promptFile: PromptFile
-  ): void {
-    for (const key of WORKFLOW_PROPERTY_KEYS) {
-      const value = parsed[key];
-      if (value !== undefined) {
-        Object.assign(promptFile, {
-          [key]:
-            key === PROMPT_PROPERTIES.WORKTREE && value === true
-              ? { mode: WORKTREE_MODES.MANAGED }
-              : value,
-        });
-      }
-    }
-    if (parsed.vars !== undefined) promptFile.vars = parsed.vars;
-    if (parsed.conditions !== undefined)
-      promptFile.conditions = parsed.conditions;
-    if (parsed.worktreePresets !== undefined)
-      promptFile.worktreePresets = parsed.worktreePresets;
-  }
-
-  /** Copy every schema-backed execution property while preserving null values. */
-  private copyExecutionProperties(
-    source: Record<string, unknown>,
-    target: ExecutionProperties
-  ): void {
-    for (const key of EXECUTION_PROPERTY_KEYS) {
-      const value = source[key];
-      if (value !== undefined) {
-        Object.assign(target, { [key]: value });
-      }
-    }
   }
 
   /**

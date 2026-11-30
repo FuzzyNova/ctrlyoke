@@ -6,6 +6,7 @@ import {
   type InlineSubWorkflowDefinition,
   type SingleStepInlineDefinition,
   type MultiStepInlineDefinition,
+  type WorkflowStepInlineDefinition,
   type InlineSubWorkflowStepKind,
   type PromptStep,
   type SubWorkflowStep,
@@ -58,7 +59,8 @@ export interface InlineSubWorkflowEditorShell {
   worktree: WorktreeConfig | undefined;
   /** The wrapped step's own display fields and explicit `type`, as authored. */
   preserved: Record<string, unknown>;
-  multiStep?: MultiStepInlineDefinition;
+  /** A definition the step editor cannot open (a queue or a workflow step), kept as authored. */
+  multiStep?: MultiStepInlineDefinition | WorkflowStepInlineDefinition;
 }
 
 /** The kind a freshly chosen Inline form wraps. */

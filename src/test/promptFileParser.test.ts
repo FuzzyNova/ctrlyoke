@@ -6,8 +6,11 @@ import * as path from "path";
 import * as yaml from "js-yaml";
 import { PromptFileParser } from "../core/PromptFileParser";
 import { buildAuthoredWorkflow } from "../core/WorkflowStepSanitizer";
+import { normalizeInlineWorkflowDefinition } from "../core/InlineWorkflowNormalizer";
 import {
   isSubWorkflowStep,
+  type AuthoredInlineWorkflowDefinition,
+  type PromptFile,
   type PromptStep,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
@@ -1435,6 +1438,64 @@ suite("PromptFileParser Tests", () => {
           endIndex: 1,
           failFast: false,
         });
+      } finally {
+        await fs.rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    test("loads a queue file to the same PromptFile the inline normalizer builds", async () => {
+      const authoredQueue = {
+        name: "Queue",
+        harness: "codex-cli",
+        worktree: true,
+        vars: { A: "1" },
+        maxSteps: 7,
+        steps: [
+          { prompt: "before" },
+          {
+            parallel: [
+              { prompt: "left" },
+              { type: "script", script: "echo right" },
+            ],
+            failFast: false,
+          },
+          { prompt: "after" },
+        ],
+        finalStep: { prompt: "wrap up" },
+      };
+      const { tempDir, filePath } = await writeWorkflow(
+        ".ctrlyoke.json",
+        JSON.stringify(authoredQueue)
+      );
+      // Generated group ids and the file's own `schemaVersion` are not normalization output.
+      const withoutIds = ({
+        schemaVersion: _version,
+        ...file
+      }: PromptFile) => ({
+        ...file,
+        parallelGroups: file.parallelGroups?.map(
+          ({ id: _id, ...range }) => range
+        ),
+      });
+
+      try {
+        const loaded = await parser.parsePromptFile(filePath);
+
+        assert.ok(loaded, String(parser.lastParseError));
+        assert.deepStrictEqual(
+          withoutIds(loaded),
+          withoutIds(
+            normalizeInlineWorkflowDefinition(
+              authoredQueue as AuthoredInlineWorkflowDefinition
+            ).promptFile
+          )
+        );
+        assert.deepStrictEqual(withoutIds(loaded).parallelGroups, [
+          { startIndex: 1, endIndex: 2, failFast: false },
+        ]);
+        assert.strictEqual(loaded.name, "Queue");
+        assert.deepStrictEqual(loaded.worktree, { mode: "managed" });
+        assert.deepStrictEqual(loaded.finalStep, { prompt: "wrap up" });
       } finally {
         await fs.rm(tempDir, { recursive: true, force: true });
       }

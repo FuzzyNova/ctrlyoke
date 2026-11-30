@@ -1136,6 +1136,15 @@ export type SingleStepInlineDefinition = (
   worktree?: WorktreeConfig;
 } & Pick<PromptFile, "vars" | "maxSteps">;
 
+/**
+ * A workflow step authored as the inline definition itself
+ * (`workflow: { type: workflow, workflow: … }`): the nested value is a file
+ * path or another inline definition.
+ */
+export type WorkflowStepInlineDefinition = Omit<SubWorkflowStep, "_runtime"> & {
+  worktree?: WorktreeConfig;
+} & Pick<PromptFile, "vars" | "maxSteps">;
+
 /** An authored workflow, retaining parallel containers rather than runtime topology. */
 export type MultiStepInlineDefinition = Omit<
   PromptFile,
@@ -1158,7 +1167,9 @@ export type MultiStepInlineDefinition = Omit<
   );
 
 export type AuthoredInlineWorkflowDefinition =
-  SingleStepInlineDefinition | MultiStepInlineDefinition;
+  | SingleStepInlineDefinition
+  | WorkflowStepInlineDefinition
+  | MultiStepInlineDefinition;
 
 /** Compatibility name for existing consumers of the authored definition. */
 export type InlineSubWorkflowDefinition = AuthoredInlineWorkflowDefinition;
@@ -1169,17 +1180,29 @@ export function isMultiStepInlineDefinition(
   return "steps" in value || "finalStep" in value;
 }
 
+export function isWorkflowStepInlineDefinition(
+  value: InlineSubWorkflowDefinition
+): value is WorkflowStepInlineDefinition {
+  return (
+    !isMultiStepInlineDefinition(value) && value.type === STEP_TYPES.WORKFLOW
+  );
+}
+
+/** A single prompt or script step, the shapes the step editor can open. */
 export function isSingleStepInlineDefinition(
   value: InlineSubWorkflowDefinition
 ): value is SingleStepInlineDefinition {
-  return !isMultiStepInlineDefinition(value);
+  return (
+    !isMultiStepInlineDefinition(value) &&
+    !isWorkflowStepInlineDefinition(value)
+  );
 }
 
 // Interim (inline workflow plan, round 3 removes)
 export function assertSupportedInlineWorkflow(
   definition: InlineSubWorkflowDefinition
 ): asserts definition is SingleStepInlineDefinition {
-  if (isMultiStepInlineDefinition(definition)) {
+  if (!isSingleStepInlineDefinition(definition)) {
     throw new Error(MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED);
   }
 }
@@ -1202,14 +1225,27 @@ function hasNonEmptyText(value: unknown): boolean {
 /**
  * Why a `workflow` value that is not a path is not an inline sub-workflow
  * definition (D13), or `undefined` when it is one. An inline definition is a
- * prompt step with non-empty `prompt` text or a script step with a non-empty
- * `script`; anything else (`null`, `{}`, `{ name }`) would otherwise fail only
- * when the child loads. The single source of the shape rule and its messages
- * for the parser, the dashboard sanitizer and run continuation.
+ * prompt step with non-empty `prompt` text, a script step with a non-empty
+ * `script`, a workflow step whose own `workflow` is a non-empty path or an
+ * inline definition, or a queue (`steps`/`finalStep`); anything else (`null`,
+ * `{}`, `{ name }`) would otherwise fail only when the child loads. The single
+ * source of the shape rule and its messages for the parser, the dashboard
+ * sanitizer and run continuation.
  */
 export function describeInvalidInlineSubWorkflowDefinition(
   value: unknown
 ): string | undefined {
+  return describeInvalidInlineDefinitionAt(value, new Set());
+}
+
+function describeInvalidInlineDefinitionAt(
+  value: unknown,
+  ancestors: Set<object>
+): string | undefined {
+  // An aliased YAML anchor can make a document cyclic.
+  if (typeof value === "object" && value !== null && ancestors.has(value)) {
+    return "Inline workflow definition cannot contain itself";
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return "A workflow step needs a workflow file path or an inline definition, which must be a single prompt or script step";
   }
@@ -1230,8 +1266,19 @@ export function describeInvalidInlineSubWorkflowDefinition(
       ? undefined
       : "Inline workflow steps must be an array and finalStep must be an object";
   }
-  if (candidate.type === STEP_TYPES.WORKFLOW || "parallel" in candidate) {
+  if ("parallel" in candidate) {
     return "Inline workflow definition must be a single prompt or script step; use a workflow file for anything larger";
+  }
+  if (candidate.type === STEP_TYPES.WORKFLOW) {
+    const nested = (candidate as { workflow?: unknown }).workflow;
+    return typeof nested === "string"
+      ? hasNonEmptyText(nested)
+        ? undefined
+        : "Inline workflow definition's workflow step needs a non-empty workflow path"
+      : describeInvalidInlineDefinitionAt(
+          nested,
+          new Set(ancestors).add(value)
+        );
   }
   if (candidate.type === STEP_TYPES.SCRIPT) {
     return hasNonEmptyText(candidate.script)
@@ -1362,11 +1409,21 @@ export function getWorkflowStepText(step: WorkflowStep): string {
   if (isPromptStep(step)) return step.prompt;
   if (isScriptStep(step)) return step.script;
   if (typeof step.workflow === "string") return step.workflow;
-  if (isMultiStepInlineDefinition(step.workflow))
-    return step.workflow.name ?? "Inline workflow";
-  return isPromptStep(step.workflow)
-    ? step.workflow.prompt
-    : step.workflow.script;
+  return getInlineDefinitionText(step.workflow);
+}
+
+function getInlineDefinitionText(
+  definition: InlineSubWorkflowDefinition
+): string {
+  if (isMultiStepInlineDefinition(definition))
+    return definition.name ?? "Inline workflow";
+  if (isWorkflowStepInlineDefinition(definition)) {
+    if (definition.name !== undefined) return definition.name;
+    return typeof definition.workflow === "string"
+      ? definition.workflow
+      : getInlineDefinitionText(definition.workflow);
+  }
+  return isPromptStep(definition) ? definition.prompt : definition.script;
 }
 
 /** Display a child by its authored name, or the inner prompt/script text. */

@@ -117,7 +117,7 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
   test("rejects every object that is not an inline definition", () => {
     for (const workflow of [
       { type: "parallel", prompt: "child" },
-      { type: "workflow", workflow: "child.ctrlyoke.yaml" },
+      { type: "workflow", workflow: { type: "parallel", prompt: "child" } },
       ["child.ctrlyoke.yaml"],
       42,
     ]) {

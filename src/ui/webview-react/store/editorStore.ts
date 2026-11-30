@@ -3,7 +3,7 @@ import type { VsCodeApi } from "../types/vscode";
 import {
   assertNever,
   getStepType,
-  isMultiStepInlineDefinition,
+  isSingleStepInlineDefinition,
   type EndCondition,
   type ErrorBehavior,
   type InlineSubWorkflowStepKind,
@@ -824,7 +824,7 @@ function loadStepFields(step: WorkflowStep): LoadedStepFields {
       // The wrapped step loads into the prompt or script fields exactly as
       // it would on its own; the outer step keeps its name, colour, enabled
       // state and onFail.
-      if (isMultiStepInlineDefinition(subWorkflow.workflow)) {
+      if (!isSingleStepInlineDefinition(subWorkflow.workflow)) {
         return {
           ...resetStepKindFields(STEP_TYPES.WORKFLOW),
           ...shared,
