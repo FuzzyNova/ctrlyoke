@@ -8,6 +8,7 @@ import { OutputHistoryManager } from "./OutputHistoryManager";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import {
   HistoryTrashRepository,
+  LiveLineageDeleteError,
   toHistoryTrashedMessage,
 } from "./HistoryTrashRepository";
 import {
@@ -1158,8 +1159,8 @@ export class RunLifecycleService {
       remaining
     );
     if (!fallback) {
-      await trash.moveLineageDir(address.workflowKey);
       remaining = [];
+      await this.moveEmptiedLineage(trash, address.workflowKey);
     }
     const trashed = await trash.commit();
     if (trashed) send(toHistoryTrashedMessage(trashed));
@@ -1240,7 +1241,7 @@ export class RunLifecycleService {
       remaining
     );
     if (!fallback && executionRunRef === undefined) {
-      await trash.moveLineageDir(workflowKey);
+      await this.moveEmptiedLineage(trash, workflowKey);
       remaining = [];
     }
     const trashed = await trash.commit();
@@ -1272,6 +1273,28 @@ export class RunLifecycleService {
     } catch (error) {
       Log.warn(
         `[RunLifecycleService] could not refresh views after deleting runs for ${workflowKey}: ${getErrorMessage(error)}`
+      );
+    }
+  }
+
+  /**
+   * A lineage left with no runs and no draft goes to Recently deleted with
+   * its hidden child lineages. A live descendant keeps the (empty) lineage
+   * instead: the runs already in the batch stay deleted and nothing else moves.
+   */
+  private async moveEmptiedLineage(
+    trash: ReturnType<HistoryTrashRepository["begin"]>,
+    workflowKey: WorkflowKey
+  ): Promise<void> {
+    try {
+      await trash.moveLineageTree(
+        workflowKey,
+        (key) => this.findExecutionRunRef(key) !== undefined
+      );
+    } catch (error) {
+      if (!(error instanceof LiveLineageDeleteError)) throw error;
+      Log.warn(
+        `[RunLifecycleService] kept ${workflowKey}: ${getErrorMessage(error)}`
       );
     }
   }

@@ -76,6 +76,12 @@ export interface ChildLineageOptions {
   isSystemGenerated?: boolean;
 }
 
+/** One hidden child lineage and the lineage whose index names it. */
+export interface ChildLineageLink {
+  workflowKey: WorkflowKey;
+  parentWorkflowKey: WorkflowKey;
+}
+
 export interface DeletedRun {
   /** Run refs still present after the deletion, newest first. */
   remainingRunRefs: RunRef[];
@@ -753,16 +759,116 @@ export class WorkflowLineageRepository {
 
       this.unpublishedChildLineages.set(pendingKey, childKey);
       // An index publish is metadata: keep `revision` so client descriptor
-      // snapshots are not invalidated by a child launch.
-      await this.writeDescriptorDirect(workspaceRoot, parentWorkflowKey, {
-        ...parent,
-        childLineages: { ...parent.childLineages, [stepKey]: childKey },
-        lastModifiedAt: Date.now(),
-        revision: parent.revision,
-      });
+      // snapshots are not invalidated by a child launch. It never recreates
+      // the parent's directory: a parent moved to Recently deleted mid-launch
+      // fails the launch instead of reappearing as a half-trashed lineage.
+      try {
+        await this.writeDescriptorDirect(
+          workspaceRoot,
+          parentWorkflowKey,
+          {
+            ...parent,
+            childLineages: { ...parent.childLineages, [stepKey]: childKey },
+            lastModifiedAt: Date.now(),
+            revision: parent.revision,
+          },
+          false
+        );
+      } catch (error) {
+        if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
+          this.unpublishedChildLineages.delete(pendingKey);
+          if (created) {
+            await this.removeIncompleteLineage(workspaceRoot, childKey).catch(
+              () => undefined
+            );
+          }
+          throw new Error(
+            `Workflow "${parentWorkflowKey}" was deleted while its step was launching a child workflow`
+          );
+        }
+        throw error;
+      }
       this.unpublishedChildLineages.delete(pendingKey);
       return { workflowKey: childKey, created, descriptor: child };
     });
+  }
+
+  /**
+   * Every hidden child lineage under `rootKey`, recursively through
+   * `childLineages`, parents before their children. An index entry is followed
+   * only when the child descriptor exists and names that parent and step in
+   * its `parentLineage`; a missing or mismatched child is skipped, never
+   * adopted. Read-only and cycle-safe.
+   */
+  async collectChildLineages(
+    workspaceRoot: string,
+    rootKey: WorkflowKey
+  ): Promise<ChildLineageLink[]> {
+    const found: ChildLineageLink[] = [];
+    const seen = new Set<WorkflowKey>([rootKey]);
+    const visit = async (parentKey: WorkflowKey): Promise<void> => {
+      const parent = await this.tryReadDescriptor(workspaceRoot, parentKey);
+      for (const [stepKey, childKey] of Object.entries(
+        parent?.childLineages ?? {}
+      )) {
+        if (seen.has(childKey)) continue;
+        const child = await this.tryReadDescriptor(workspaceRoot, childKey);
+        if (
+          child?.workflowKey !== childKey ||
+          child.parentLineage?.workflowKey !== parentKey ||
+          child.parentLineage.stepKey !== stepKey
+        ) {
+          continue;
+        }
+        seen.add(childKey);
+        found.push({ workflowKey: childKey, parentWorkflowKey: parentKey });
+        await visit(childKey);
+      }
+    };
+    await visit(rootKey);
+    return found;
+  }
+
+  /**
+   * Like {@link collectChildLineages}, but taken under `rootKey`'s descriptor
+   * lock (the lock `resolveChildLineage` uses), so no launch can allocate a
+   * new child into the tree while the caller inspects it. The caller must not
+   * hold the lock while it moves the lineage: the lock file lives inside it.
+   */
+  async collectChildLineagesLocked(
+    workspaceRoot: string,
+    rootKey: WorkflowKey
+  ): Promise<ChildLineageLink[]> {
+    if (!(await this.tryReadDescriptor(workspaceRoot, rootKey))) return [];
+    return withFileLock(
+      WorkflowPaths.descriptorPath(workspaceRoot, rootKey),
+      () => this.collectChildLineages(workspaceRoot, rootKey)
+    );
+  }
+
+  /**
+   * True when `key` is a hidden child that its parent's index still names,
+   * so it travels with that parent instead of standing alone.
+   */
+  async isIndexedChildLineage(
+    workspaceRoot: string,
+    key: WorkflowKey
+  ): Promise<boolean> {
+    const child = await this.tryReadDescriptor(workspaceRoot, key);
+    const link = child?.parentLineage;
+    if (!link) return false;
+    const parent = await this.tryReadDescriptor(
+      workspaceRoot,
+      link.workflowKey
+    );
+    return (
+      parent !== undefined &&
+      Object.prototype.hasOwnProperty.call(
+        parent.childLineages ?? {},
+        link.stepKey
+      ) &&
+      parent.childLineages?.[link.stepKey] === key
+    );
   }
 
   /** Marks `isFavorite` and/or bumps `lastModifiedAt` without allocating anything. */
@@ -1001,7 +1107,8 @@ export class WorkflowLineageRepository {
   protected async writeDescriptorDirect(
     workspaceRoot: string,
     workflowKey: WorkflowKey,
-    descriptor: WorkflowLineageDescriptor
+    descriptor: WorkflowLineageDescriptor,
+    createDirectory: boolean = true
   ): Promise<void> {
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
@@ -1015,9 +1122,11 @@ export class WorkflowLineageRepository {
       descriptor,
       descriptorPath
     );
-    await fs.promises.mkdir(path.dirname(descriptorPath), {
-      recursive: true,
-    });
+    if (createDirectory) {
+      await fs.promises.mkdir(path.dirname(descriptorPath), {
+        recursive: true,
+      });
+    }
     try {
       await writeFileAtomic(
         descriptorPath,

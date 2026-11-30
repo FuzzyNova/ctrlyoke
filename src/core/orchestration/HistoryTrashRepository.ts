@@ -41,7 +41,10 @@ import {
   getErrnoCode,
 } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
-import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import {
+  WorkflowLineageRepository,
+  type ChildLineageLink,
+} from "./WorkflowLineageRepository";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 
 const ENTRY_FILE_NAME = "entry.json";
@@ -340,6 +343,41 @@ export class HistoryTrashBatch {
     });
   }
 
+  /**
+   * Moves a lineage and every hidden child lineage under it (recursively
+   * through `childLineages`, back-linked children only) into this batch, so one
+   * Undo restores the whole tree. Nothing is moved when a descendant is live:
+   * the whole call fails with {@link LiveLineageDeleteError} for `workflowKey`.
+   * The tree is collected under the root descriptor's lock, which excludes a
+   * concurrent child allocation; a launch that loses the race afterwards finds
+   * its parent gone and fails (see `resolveChildLineage`). The root moves
+   * first so no new child can be indexed into it. A lineage already in this
+   * batch is not moved twice.
+   */
+  async moveLineageTree(
+    workflowKey: WorkflowKey,
+    isExecuting?: ExecutingLineagePredicate
+  ): Promise<void> {
+    const descendants = await this.repository.collectTrashableDescendants(
+      workflowKey,
+      isExecuting
+    );
+    if (!this.items.get(workflowKey)?.wholeLineage) {
+      await this.moveLineageDir(workflowKey);
+    }
+    for (const { workflowKey: childKey, parentWorkflowKey } of descendants) {
+      if (this.items.get(childKey)?.wholeLineage) continue;
+      try {
+        await this.moveLineageDir(childKey);
+      } catch (error) {
+        if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) continue;
+        throw error;
+      }
+      const item = this.items.get(childKey);
+      if (item) item.parentWorkflowKey = parentWorkflowKey;
+    }
+  }
+
   markSkippedLive(workflowKey: WorkflowKey): void {
     this.skippedLive.push(workflowKey);
   }
@@ -451,6 +489,27 @@ export class HistoryTrashRepository {
     }
   }
 
+  /**
+   * The hidden child lineages that travel with `workflowKey`, collected under
+   * its descriptor lock. Throws {@link LiveLineageDeleteError} for
+   * `workflowKey` when any of them is live.
+   */
+  async collectTrashableDescendants(
+    workflowKey: WorkflowKey,
+    isExecuting?: ExecutingLineagePredicate
+  ): Promise<ChildLineageLink[]> {
+    const descendants = await this.lineageRepository.collectChildLineagesLocked(
+      this.stateRoot,
+      workflowKey
+    );
+    for (const { workflowKey: childKey } of descendants) {
+      if (await this.isLineageLive(childKey, isExecuting)) {
+        throw new LiveLineageDeleteError(workflowKey);
+      }
+    }
+    return descendants;
+  }
+
   /** Moves one whole lineage to Recently deleted, refusing a live one. */
   async trashLineage(
     workflowKey: WorkflowKey,
@@ -462,7 +521,7 @@ export class HistoryTrashRepository {
     }
     const batch = this.begin(HISTORY_TRASH_ENTRY_KINDS.LINEAGE, requestedBy);
     try {
-      await batch.moveLineageDir(workflowKey);
+      await batch.moveLineageTree(workflowKey, isExecuting);
     } catch (error) {
       await batch.commit();
       if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
@@ -491,13 +550,27 @@ export class HistoryTrashRepository {
     for (const workflowKey of await this.lineageRepository.listLineageKeys(
       this.stateRoot
     )) {
+      // A hidden child travels with its parent's tree below; moving it alone
+      // would strand the parent's index entry.
+      if (
+        await this.lineageRepository.isIndexedChildLineage(
+          this.stateRoot,
+          workflowKey
+        )
+      ) {
+        continue;
+      }
       if (await this.isLineageLive(workflowKey, isExecuting)) {
         batch.markSkippedLive(workflowKey);
         continue;
       }
       try {
-        await batch.moveLineageDir(workflowKey);
+        await batch.moveLineageTree(workflowKey, isExecuting);
       } catch (error) {
+        if (error instanceof LiveLineageDeleteError) {
+          batch.markSkippedLive(workflowKey);
+          continue;
+        }
         failed.push(workflowKey);
         Log.warn(
           `${LOG_PREFIX} could not move ${workflowKey} to Recently deleted: ${getErrorMessage(error)}`
@@ -521,17 +594,43 @@ export class HistoryTrashRepository {
     for (const workflowKey of await this.lineageRepository.listLineageKeys(
       this.stateRoot
     )) {
-      if (await this.isLineageLive(workflowKey, isExecuting)) {
+      if (
+        await this.lineageRepository.isIndexedChildLineage(
+          this.stateRoot,
+          workflowKey
+        )
+      ) {
+        continue;
+      }
+      const tree = [
+        workflowKey,
+        ...(
+          await this.lineageRepository.collectChildLineages(
+            this.stateRoot,
+            workflowKey
+          )
+        ).map((link) => link.workflowKey),
+      ];
+      let live = false;
+      for (const key of tree) {
+        if (await this.isLineageLive(key, isExecuting)) {
+          live = true;
+          break;
+        }
+      }
+      if (live) {
         preview.liveLineages.push({
           workflowKey,
           workflowName: await this.readWorkflowName(workflowKey),
         });
         continue;
       }
-      const lineageDir = WorkflowPaths.lineageDir(this.stateRoot, workflowKey);
       preview.lineageCount += 1;
-      preview.runCount += (await listRunDirNames(lineageDir)).length;
-      preview.bytes += await directorySize(lineageDir);
+      for (const key of tree) {
+        const lineageDir = WorkflowPaths.lineageDir(this.stateRoot, key);
+        preview.runCount += (await listRunDirNames(lineageDir)).length;
+        preview.bytes += await directorySize(lineageDir);
+      }
     }
     return preview;
   }
@@ -839,9 +938,12 @@ export class HistoryTrashRepository {
           item.workflowName,
           async () => []
         );
-        result.restoredLineages += 1;
         result.restoredRuns += item.runRefs.length;
-        result.restoredWorkflowKeys.push(item.workflowKey);
+        // A hidden child is part of its parent's workflow, not one of its own.
+        if (item.parentWorkflowKey === undefined) {
+          result.restoredLineages += 1;
+          result.restoredWorkflowKeys.push(item.workflowKey);
+        }
         continue;
       }
       // Either only some runs were deleted, or the lineage exists again:
@@ -899,10 +1001,14 @@ export class HistoryTrashRepository {
       );
       // Include whole lineages whose descriptor was merged even if all runs
       // conflicted; otherwise include only lineages with a restored run.
-      if (item.wholeLineage || result.restoredRuns > restoredRunsBeforeItem) {
+      const hidden = item.parentWorkflowKey !== undefined;
+      if (
+        !hidden &&
+        (item.wholeLineage || result.restoredRuns > restoredRunsBeforeItem)
+      ) {
         result.restoredWorkflowKeys.push(item.workflowKey);
       }
-      if (item.wholeLineage) result.restoredLineages += 1;
+      if (item.wholeLineage && !hidden) result.restoredLineages += 1;
       // For an existing lineage with real edits, its descriptor remains the
       // metadata source and its draft wins. Restore consumed the trashed draft
       // only when no live draft existed.

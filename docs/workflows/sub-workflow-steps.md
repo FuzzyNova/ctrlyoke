@@ -11,6 +11,15 @@ Each member of a parallel group, and the final step, has a history of its own.
 If an earlier child run of the step is still running or paused, the new child
 cannot start, and the step fails under its `onFail` without touching that run.
 
+A step's child history belongs to its parent workflow. Deleting the parent
+workflow, or using Clear all history, moves its child workflows to Recently
+deleted with it, at every depth, as one entry that Undo restores whole. The
+delete is refused, and nothing moves, while any child workflow is running or
+paused. Deleting one parent run does not touch child history, since that
+history also serves the parent's other runs. When `runs.maxRuns` prunes a child
+workflow's runs, it keeps any child run that a paused, stopped or interrupted
+parent run would reattach to when you continue it.
+
 ```yaml
 steps:
   - name: implement

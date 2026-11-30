@@ -33,6 +33,16 @@ export class ChildLineageBusyError extends Error {
   }
 }
 
+/** The child lineage was moved to Recently deleted before its launch reserved it. */
+export class ChildLineageDeletedError extends Error {
+  constructor(readonly workflowKey: WorkflowKey) {
+    super(
+      `This step's child workflow ${workflowKey} was deleted while the step was starting. Run the step again.`
+    );
+    this.name = "ChildLineageDeletedError";
+  }
+}
+
 export function childLineageBusyMessage(
   workflowKey: WorkflowKey,
   runRef: RunRef | undefined,
@@ -87,9 +97,20 @@ export async function reserveChildLineage(
     );
   }
   try {
+    // A lineage moved to Recently deleted since it was resolved has no
+    // descriptor left. Taking its lock recreated the directory; fail the
+    // launch and clean up rather than leave a half-trashed lineage behind.
+    if (!(await repository.tryReadDescriptor(workspaceRoot, workflowKey))) {
+      throw new ChildLineageDeletedError(workflowKey);
+    }
     await assertLatestRunSettled(workspaceRoot, workflowKey, repository);
   } catch (error) {
     await release();
+    if (error instanceof ChildLineageDeletedError) {
+      await fs.promises
+        .rmdir(WorkflowPaths.lineageDir(workspaceRoot, workflowKey))
+        .catch(() => undefined);
+    }
     throw error;
   }
   return runRef;

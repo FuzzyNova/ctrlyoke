@@ -1731,7 +1731,28 @@ export class OutputHistoryManager {
     for (const runRef of runs.slice(0, maxRuns)) {
       protectedRunRefs.add(runRef);
     }
-    const toDelete = runs.filter((runRef) => !protectedRunRefs.has(runRef));
+    // A child lineage's runs serve parent runs. Only the runs about to be
+    // deleted are checked, so the cost is O(deletion candidates): one manifest
+    // and one parent run file each, never a scan of other lineages.
+    const candidates = runs.filter((runRef) => !protectedRunRefs.has(runRef));
+    const toDelete: RunRef[] = [];
+    const isChildLineage =
+      candidates.length > 0 &&
+      (
+        await this.lineageRepository.tryReadDescriptor(
+          this._workspaceFolderPath,
+          workflowKey
+        )
+      )?.parentLineage !== undefined;
+    for (const runRef of candidates) {
+      if (
+        isChildLineage &&
+        (await this.isNeededByResumableParent(workflowKey, runRef))
+      ) {
+        continue;
+      }
+      toDelete.push(runRef);
+    }
     for (const runRef of toDelete) {
       try {
         await this.lineageRepository.deleteRun(
@@ -1749,6 +1770,46 @@ export class OutputHistoryManager {
     }
     if (toDelete.length > 0) {
       await this.refreshSearchIndex();
+    }
+  }
+
+  /**
+   * True when this child run is the one a still-resumable parent run recorded
+   * for its step (`_runtime.childRunRef`), i.e. the run a parent continue
+   * reattaches to (D6). The exact parent run comes from this run's manifest
+   * `parentRun`. A parent that completed, never started, or is gone does not
+   * need it; neither does a run whose manifest or parent file is unreadable,
+   * which keeps the existing unavailable state for pruned history (D12a).
+   */
+  private async isNeededByResumableParent(
+    childWorkflowKey: WorkflowKey,
+    childRunRef: RunRef
+  ): Promise<boolean> {
+    try {
+      const parent = (await this.readRunManifest(childWorkflowKey, childRunRef))
+        .parentRun;
+      if (!parent) return false;
+      const parentFile = JSON.parse(
+        await fs.promises.readFile(
+          WorkflowPaths.runFilePath(
+            this._workspaceFolderPath,
+            parent.workflowKey,
+            parent.runRef
+          ),
+          "utf8"
+        )
+      ) as WorkingFile;
+      const state = parentFile._runtime?.executionState;
+      if (
+        state === undefined ||
+        state === EXECUTION_STATES.COMPLETED ||
+        state === EXECUTION_STATES.IDLE
+      ) {
+        return false;
+      }
+      return recordsChildRun(parentFile, childWorkflowKey, childRunRef);
+    } catch {
+      return false;
     }
   }
 
@@ -2247,4 +2308,35 @@ function mostUsedValue(
     }
   }
   return best;
+}
+
+/**
+ * Whether any step of `value` (queue, parallel member, or final step, at any
+ * depth) records this child run in its `_runtime`.
+ */
+function recordsChildRun(
+  value: unknown,
+  childWorkflowKey: WorkflowKey,
+  childRunRef: RunRef
+): boolean {
+  if (Array.isArray(value)) {
+    return value.some((item) =>
+      recordsChildRun(item, childWorkflowKey, childRunRef)
+    );
+  }
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  const runtime = record._runtime as
+    { childWorkflowKey?: unknown; childRunRef?: unknown } | undefined;
+  if (
+    runtime?.childWorkflowKey === childWorkflowKey &&
+    runtime.childRunRef === childRunRef
+  ) {
+    return true;
+  }
+  return Object.entries(record).some(
+    ([key, child]) =>
+      key !== "_runtime" &&
+      recordsChildRun(child, childWorkflowKey, childRunRef)
+  );
 }
