@@ -72,6 +72,8 @@ For the same reason, references inside an inline definition would address the
 child run, so a numeric or `finalStep` `sessionId`, a numeric or relative
 `priorContext` selector, and `$previous`, `$step:N`, `$all` or `$finalStep` in
 its prompt or retry prompts are a validation error that names the run boundary.
+To read the parent's output instead, use `$parent:` references; see
+[Reading the parent's output](#reading-parent-output).
 
 The child workflow is named after the step's `name`, or else after the parent
 and its position, such as `Release · step 3` or `Release · final step pass 2`.
@@ -579,6 +581,65 @@ has output, so `onFail: continue` does not hide it from later steps. Its
 metadata carries the outcome `failed` and the failure message in a `<failure>`
 element, with no `workflowKey` or `runRef` and no child steps. There is no child
 run to read, so it has no `readOutput` hint either.
+
+## Reading the parent's output {#reading-parent-output}
+
+A child can read the output of the workflow that launched it. Put `parent:` in
+front of a [prior output selector](/workflows/context-files#prior-output-references):
+
+| Token                                       | Includes                                                               |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| `$parent:previous`, `$parent:previous:3`    | the parent's last 1 or 3 outputs before this step                      |
+| `$parent:step:1,3,4-5`                      | those parent steps, by the parent's own step numbers                   |
+| `$parent:all`                               | every parent step before this step                                     |
+| `$parent:finalStep`, `$parent:allFinalStep` | the parent's final-step passes that finished before this step launched |
+
+Add `summary` after the kind for a bounded excerpt, as in `$parent:step:summary:1-3`.
+The property form takes the same selectors a step's `priorContext` does: a keyword,
+`{ previous: N }`, or step numbers such as `[1, 3]`.
+
+```yaml
+priorContext: { parent: previous }
+```
+
+"Before this step" means the parent steps that finished before the child was
+launched:
+
+- A queue child sees the parent steps before it. A member of a `parallel` group
+  sees only the steps before its group, so it cannot read a sibling or itself.
+  Authoring validation flags such a reference before the run.
+- A child in the parent's `finalStep` sees every queue step and the final-step
+  passes that finished before it.
+- A stopped child that is continued keeps the view it launched with, even if the
+  parent has gained steps or passes since.
+
+This works for file children and inline children alike. A reference that falls
+outside the visible steps fails the child at dispatch and names the step numbers
+it could not read.
+
+```yaml
+steps:
+  - prompt: Plan the change and list the files it touches.
+
+  - type: workflow
+    name: implement
+    workflow:
+      prompt: |
+        Implement the plan from the parent run:
+        $parent:previous
+        Stay within the files named in the plan:
+        $parent:step:summary:1
+```
+
+Two cases fail rather than read anything. A run that no parent started, such as
+a file you run directly, fails with "this workflow was not started by a parent
+workflow", and `ctrlyoke validate` warns about a `$parent:` reference in a file
+that is not meant to run as a child. A child whose parent view was not recorded,
+such as a run imported without it, fails with "Parent output is unavailable".
+
+An agent working through the MCP tools cannot add a `$parent:` reference or a
+`{ parent }` priorContext. `append_step` refuses them, and `edit_step` refuses
+any new one; the workflow author writes them in the file.
 
 ## Inspecting a child run from an agent
 
