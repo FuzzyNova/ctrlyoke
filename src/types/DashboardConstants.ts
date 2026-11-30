@@ -1712,6 +1712,20 @@ export const FINAL_STEP_PHASES = {
 } as const;
 
 // ============================================================================
+// STEP KEYS - Durable step identity formats (I10)
+// ============================================================================
+/**
+ * Step-key formats that are not random UUIDs. A launching parent gives its
+ * child's queue steps positional IDs (`p1`, `p2`, a parallel-group member
+ * `p3.2`); the `finalStep` has no per-run ID and is keyed by a constant.
+ */
+export const STEP_KEY_FORMAT = {
+  POSITIONAL_PREFIX: "p",
+  GROUP_MEMBER_SEPARATOR: ".",
+  FINAL_STEP: "finalStep",
+} as const;
+
+// ============================================================================
 // STATUS MESSAGE SEVERITY - Visual severity levels for status messages
 // ============================================================================
 export const STATUS_MESSAGE_SEVERITY = {

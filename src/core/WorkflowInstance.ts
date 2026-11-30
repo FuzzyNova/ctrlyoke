@@ -8,6 +8,7 @@ import { PromptFileParser } from "./PromptFileParser";
 import type { PromptFileResolutionInput } from "./PromptFileResolutionOptions";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import { PromptQueue, type ParallelGroupMemberInsertion } from "./PromptQueue";
+import { withPositionalStepIds } from "./StepIdentity";
 import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
@@ -1952,10 +1953,14 @@ export class WorkflowInstance
 
     // Parse once when a host hook must change the file before it is written.
     const prepare = this.executionOptions.prepareParsedWorkflow;
-    if (prepare && parsedPromptFile === undefined) {
+    // A parent's launch also needs the parse, to give the child's steps IDs.
+    if ((prepare || options?.parentRun) && parsedPromptFile === undefined) {
       parsedPromptFile = await this.promptFileParser.parsePromptFile(filePath);
     }
     if (prepare && parsedPromptFile) prepare(parsedPromptFile);
+    if (options?.parentRun && parsedPromptFile) {
+      parsedPromptFile = withPositionalStepIds(parsedPromptFile);
+    }
 
     const workingFilePath = await this.promptFileLoader.loadPromptFile(
       filePath,
@@ -2033,6 +2038,7 @@ export class WorkflowInstance
     // default never beats them, exactly as for a file child. The definition
     // is the materializer's own copy, so changing it in place is safe.
     this.executionOptions.prepareParsedWorkflow?.(promptFile);
+    if (options?.parentRun) promptFile = withPositionalStepIds(promptFile);
     const workingFilePath = await this.promptFileLoader.loadFromMemoryOrThrow(
       promptFile,
       displayName,

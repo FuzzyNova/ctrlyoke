@@ -3584,6 +3584,192 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  /** The step IDs a run's queue holds, in flat step order. */
+  function stepIdsOf(instance: WorkflowInstance): Array<string | undefined> {
+    return instance.promptQueue
+      .getState()
+      .steps.map((step) => step._runtime?.stepId);
+  }
+
+  test("the same inline definition launched twice gives its child steps the same positional IDs", async () => {
+    const workspace = makeTempDir("ctrlyoke-positional-ids-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const write = (file: string) => ({
+      type: "script",
+      script: `node -e "require('fs').writeFileSync('${file}','x')"`,
+    });
+    const definition = {
+      steps: [
+        write("a.txt"),
+        { parallel: [write("b.txt"), write("c.txt")] },
+        write("d.txt"),
+      ],
+    };
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          { type: "workflow", workflow: definition },
+          { type: "workflow", workflow: definition },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      const expected = ["p1", "p2.1", "p2.2", "p3"];
+      const first = launchedChild(instances, parent, 0);
+      const second = launchedChild(instances, parent, 1);
+      assert.notStrictEqual(
+        first.promptQueue.getState().runRef,
+        second.promptQueue.getState().runRef
+      );
+      assert.deepStrictEqual(stepIdsOf(first), expected);
+      assert.deepStrictEqual(stepIdsOf(second), expected);
+      // The run file on disk carries them, not just the live queue.
+      const runFile = JSON.parse(
+        await fs.readFile(first.promptQueue.getState().workingFilePath!, "utf8")
+      ) as { steps: Array<{ _runtime?: { stepId?: string } }> };
+      assert.deepStrictEqual(
+        runFile.steps.map((step) => step._runtime?.stepId),
+        expected
+      );
+      // The parent's own steps keep minted, non-positional IDs.
+      for (const id of stepIdsOf(parent)) {
+        assert.ok(id && !/^p\d/.test(id), String(id));
+      }
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a file child and a two-level inline child get positional IDs at each level", async () => {
+    const workspace = makeTempDir("ctrlyoke-positional-ids-levels-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const write = (file: string) => ({
+      type: "script",
+      script: `node -e "require('fs').writeFileSync('${file}','x')"`,
+    });
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [write("f1.txt"), write("f2.txt")],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          { type: "workflow", workflow: "child.ctrlyoke.json" },
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                write("i1.txt"),
+                {
+                  type: "workflow",
+                  workflow: { steps: [write("g1.txt"), write("g2.txt")] },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.deepStrictEqual(stepIdsOf(launchedChild(instances, parent, 0)), [
+        "p1",
+        "p2",
+      ]);
+      const inline = launchedChild(instances, parent, 1);
+      assert.deepStrictEqual(stepIdsOf(inline), ["p1", "p2"]);
+      assert.deepStrictEqual(stepIdsOf(launchedChild(instances, inline, 1)), [
+        "p1",
+        "p2",
+      ]);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a final-only inline child gets no queue step IDs and runs", async () => {
+    const workspace = makeTempDir("ctrlyoke-positional-ids-final-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [],
+              finalStep: {
+                type: "script",
+                script: "node -e \"require('fs').writeFileSync('f.txt','1')\"",
+              },
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      const child = launchedChild(instances, parent);
+      assert.deepStrictEqual(stepIdsOf(child), []);
+      assert.strictEqual(
+        child.promptQueue.getWorkflowFile().finalStep?._runtime?.stepId,
+        undefined
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a re-run of a launched child's own lineage carries its positional IDs", async () => {
+    const workspace = makeTempDir("ctrlyoke-positional-ids-rerun-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const write = (file: string) => ({
+      type: "script",
+      script: `node -e "require('fs').writeFileSync('${file}','x')"`,
+    });
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [write("r1.txt"), write("r2.txt")] },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      const child = launchedChild(instances, parent);
+      const firstRun = child.promptQueue.getState().runRef;
+      await child.executeLoadedPromptFile();
+      assert.notStrictEqual(child.promptQueue.getState().runRef, firstRun);
+      assert.deepStrictEqual(stepIdsOf(child), ["p1", "p2"]);
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("an inline child with no steps and no finalStep is refused with the no-steps message", async () => {
     const workspace = makeTempDir("ctrlyoke-inline-empty-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
