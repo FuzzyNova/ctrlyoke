@@ -3589,3 +3589,61 @@ suite("DashboardMessageRouter — license actions", () => {
     });
   });
 });
+
+suite("DashboardMessageRouter — inline action gate", () => {
+  test("refuses unaddressed Run and Save until the client closes its projection", async () => {
+    let open = true;
+    let runs = 0;
+    const replies: any[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => open,
+          closeInlineProjection: async () => {
+            open = false;
+            return null;
+          },
+          executeLoadedPromptFile: () => {
+            runs++;
+          },
+          publishViewIdentityToViewers: async () => undefined,
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const ctx = {
+      clientTag: "browser:gate",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route({ type: MESSAGE_TYPES.RUN, requestId: "run" }, ctx);
+    await router.route(
+      { type: MESSAGE_TYPES.SAVE_WORKFLOW, requestId: "save" },
+      ctx
+    );
+    assert.deepStrictEqual(
+      replies.map((reply) => [reply.type, reply.action, reply.requestId]),
+      [
+        [
+          MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          MESSAGE_TYPES.RUN,
+          "run",
+        ],
+        [
+          MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          MESSAGE_TYPES.SAVE_WORKFLOW,
+          "save",
+        ],
+      ]
+    );
+    assert.strictEqual(runs, 0);
+    await router.route(
+      { type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION, toDepth: 0 },
+      ctx
+    );
+    await router.route({ type: MESSAGE_TYPES.RUN }, ctx);
+    assert.strictEqual(runs, 1);
+  });
+});

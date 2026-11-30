@@ -897,6 +897,7 @@ export const MESSAGE_TYPES = {
   WORKFLOW_ACTION_FAILED: "workflowActionFailed", // Extension -> Webview: { action, error, requestId? } an addressed view/mutation/run action was rejected
   OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
   CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
+  INLINE_PROJECTION_ACTION_REFUSED: "inlineProjectionActionRefused", // Extension -> Webview: action blocked while a projection is open
   INLINE_PROJECTION_COMMIT_FAILED: "inlineProjectionCommitFailed", // Extension -> Webview: { requestId?, reason, error } an inline-projection edit was not committed to its parent
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
@@ -3282,12 +3283,21 @@ export type InlineProjectionCommitFailureReason =
   (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
 
 /**
- * Client messages that may name an INLINE address. Every other message naming
- * one is refused by the router before a handler can read it as its base draft
- * or run. Each definition edit here reaches an orchestrator method whose
- * `inline` dispatch arm commits through the projection.
+ * Messages permitted while a client has inline frames, and messages that may
+ * name an INLINE address. The router refuses all others before dispatch.
+ * Definition edits reach an inline dispatch arm that commits the projection.
  */
 export const INLINE_PROJECTION_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.READY,
+  MESSAGE_TYPES.LOG_MESSAGE,
+  MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT,
+  MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT_ACK,
+  MESSAGE_TYPES.LOAD_RUN_VIEW,
+  MESSAGE_TYPES.GET_RECENT_WORKFLOWS,
+  MESSAGE_TYPES.REQUEST_COMPLETIONS,
+  MESSAGE_TYPES.SCRIPT_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.HARNESS_FLAG_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.PERMISSION_COMPLETIONS_REQUEST,
   MESSAGE_TYPES.UPDATE_PROMPT,
   MESSAGE_TYPES.UPDATE_STEP_COLOR,
   MESSAGE_TYPES.UPDATE_STEPS,

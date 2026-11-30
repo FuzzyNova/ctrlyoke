@@ -2515,6 +2515,12 @@ export interface CloseInlineProjectionMessage {
   requestId?: string;
 }
 
+export interface InlineProjectionActionRefusedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED;
+  action: string;
+  requestId?: string;
+}
+
 /**
  * An inline-projection edit was not committed to its parent. The projection
  * has been reloaded from the parent; the client keeps the rejected input

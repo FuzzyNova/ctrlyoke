@@ -876,6 +876,23 @@ export class DashboardMessageRouter {
     message: any,
     ctx: DashboardClientContext
   ): Promise<void> {
+    // The bound executor remains the parent while a projection is open. Gate
+    // even messages without an address before they can reach that executor.
+    if (
+      this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
+      !INLINE_PROJECTION_ALLOWED_MESSAGES.has(String(message?.type))
+    ) {
+      const refusal: import("../types/WebviewMessageTypes").InlineProjectionActionRefusedMessage =
+        {
+          type: MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          action: String(message?.type),
+          ...(typeof message?.requestId === "string"
+            ? { requestId: message.requestId }
+            : {}),
+        };
+      ctx.emit(refusal);
+      return;
+    }
     // Only the host opens an inline projection, and only the allow-listed
     // messages serve one (each definition edit's orchestrator method has an
     // `inline` dispatch arm). Any other message naming an INLINE address is
@@ -884,7 +901,8 @@ export class DashboardMessageRouter {
     // preference" instead.
     if (
       message?.type !== MESSAGE_TYPES.READY &&
-      !INLINE_PROJECTION_ALLOWED_MESSAGES.has(String(message?.type)) &&
+      (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
+        !INLINE_PROJECTION_ALLOWED_MESSAGES.has(String(message?.type))) &&
       messageNamesInlineAddress(message)
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
