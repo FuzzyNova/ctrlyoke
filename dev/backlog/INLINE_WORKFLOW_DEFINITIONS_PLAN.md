@@ -1,7 +1,7 @@
 # Inline Workflow Definitions Plan
 
 **Status:** Proposed follow-up to `WORKFLOW_STEP_PLAN.md`; reviewed against the implementation
-on 2026-11-29. Nothing in this follow-up is implemented. See [Decisions](#decisions) and
+on 2026-11-29. Implementation is under way; see [Progress](#progress). See [Decisions](#decisions) and
 [Review 3](#review-3-2026-11-29) and [Review 4](#review-4-2026-11-29) for the amendments to the
 original design. Review 4 settles every point Review 3 left open, for a single all-at-once
 implementation.
@@ -1058,47 +1058,52 @@ the next round.
 
 ### Done
 
-Nothing has landed yet. Pass 1 (2026-11-29) re-checked the phase-0 citations against the code
-(`WorkflowExecutor.ts` sub-workflow methods at `:3436`–`:4191`, `APPEND_MODES` at
-`DashboardConstants.ts:3619`, the stale `read_output` guard at `mcp-server.ts:2441`, the
-double `delegationChain` path through `CliWorkflowInstanceFactory.ts:103` and
-`WorkflowInstance.ts:1799`); all still match.
+- **Round 1 — Phase 0 prep (reviewed pass 2, 2026-11-29; `npm test` green, 8996 + 5069).**
+  - Cleanup 1: `SubWorkflowStepRunner` extracted (~7e7ea36e4). `src/core/SubWorkflowStepRunner.ts`
+    (~1k lines) takes a narrow `SubWorkflowStepRunnerDependencies`; `WorkflowExecutor.ts` is
+    now 6.8k lines. Later sub-workflow line citations in this plan (`WorkflowExecutor.ts:3885`,
+    `:4191`) now live in the runner.
+  - Cleanup 2: `APPEND_MODES.STEPS` (`"steps"`) and `STEPS_PARALLEL_APPEND_REFUSAL` (~0f1619b16).
+  - Cleanup 7: the child's delegation chain arrives only through the load/continuation options
+    into `WorkflowInstance.loadedDelegationChain` (~1e1a4e659).
+  - Cleanup 8: `resolveSelectedRun` confines a group member to descendants started before its
+    group or by its own step, for both `read_output` and `workflow_status` (~d31f7a5ac).
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 1 — Phase 0 prep (queued).** Extract `SubWorkflowStepRunner` (cleanup 1); rename
-   `APPEND_MODES.INLINE` → `APPEND_MODES.STEPS` (2); pass `delegationChain` to a child once
-   (7); confine a parallel member's `read_output { run }` (8).
-2. **Round 2 — Phase 1 schema.** Open shared authored arms with separately closed file and
-   inline wrappers; recursive `workflow` through shorthand, queue, parallel members and
-   `finalStep`; recursion-safe `generate-schema-docs.mjs`, outline, `SchemaDescriptions.ts`,
+1. **Round 2 — Phase 1 schema (queued).** Open shared authored arms with separately closed
+   file and inline wrappers; recursive `workflow` through shorthand, queue, parallel members
+   and `finalStep`; recursion-safe `generate-schema-docs.mjs`, outline, `SchemaDescriptions.ts`,
    completions and `VarSubstitutionPolicy.test.ts`; hard rejection of forbidden inline keys
    and nested `_runtime`; legacy lane/script fixtures; the inline TypeScript type replacing
-   `InlineSubWorkflowDefinition`.
-3. **Round 3 — Phase 1 runtime.** Normalization and recursive "validate as a workflow"
+   `InlineSubWorkflowDefinition`. Queued as four sequential steps (schema + generators,
+   completions/walkers, type + fixtures, parser rejection). Until round 3 lands, a multi-step
+   inline definition parses but is refused before launch with an explicit interim message,
+   an in-phase guard that round 3 removes.
+2. **Round 3 — Phase 1 runtime.** Normalization and recursive "validate as a workflow"
    (replacing `inlineRunBoundaryErrors`) shared by load, validate, MCP and preflight;
    materializer with I1's var order (`prepareParsedWorkflow` in `loadFromMemoryOrThrow`);
    `hasExecutableSteps` launch; worktree omission vs explicit placement; nested preview and CLI
    Dry Run (I3); `buildAuthoredWorkflow`/`WorkflowBundleAnalyzer` traversal; MCP lane
    detection and refusal text; reference-shift boundary rules; display summary.
-4. **Round 4 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
+3. **Round 4 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
    `PriorContext` arm and guard; launch-authorized parent resolver; parent scope recorded at
    launch; dispatch errors for parentless runs; MCP author-only enforcement.
-5. **Rounds 5–6 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
+4. **Rounds 5–6 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
    `launchContext`; `childLineages`/`parentLineage` with the start reservation; cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
-6. **Rounds 7–9 — Phase 3 dashboard editing.** Source switch and summary card; backend
+5. **Rounds 7–9 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
    (I11); nested Dry Run modal; typed-path validation (6).
-7. **Round 10 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+6. **Round 10 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
-8. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
+7. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
    a requirement-by-requirement sweep of [Acceptance checks](#acceptance-checks).
 
 ### Decisions
@@ -1108,4 +1113,6 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   migration; released file roots must stay valid, which round 2 pins with fixtures.
 - **Steps run on Codex and Copilot CLI in headless mode**, so every queued step runs its gate
   in the foreground (no background waits) and commits before ending its turn.
+- **A group member may not read a child the attached run started from a final-step pass**
+  (cleanup 8). The group runs in the queue phase, so no final-step child can be "before" it.
 - Open questions for Nathan: none yet.
