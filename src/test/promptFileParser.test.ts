@@ -128,6 +128,123 @@ suite("PromptFileParser Tests", () => {
     });
   });
 
+  suite("inline definition unknown property suggestions", () => {
+    const wrap = (workflow: unknown) => ({
+      steps: [{ type: "workflow", workflow }],
+    });
+    function suggestion(document: unknown, pointer: string): string {
+      const warning = parser
+        .getSchemaWarnings(document)
+        .find((candidate) => candidate.propertyPointer === pointer);
+      assert.ok(warning, `no warning at ${pointer}`);
+      return warning.message;
+    }
+
+    test("suggests the queue keys of an inline queue definition", () => {
+      const message = suggestion(
+        wrap({ steps: [{ prompt: "a" }], finalStp: { prompt: "b" } }),
+        "/steps/0/workflow/finalStp"
+      );
+      assert.ok(message.includes("Did you mean 'finalStep'?"), message);
+      const presets = suggestion(
+        wrap({ steps: [{ prompt: "a" }], worktreePreset: {} }),
+        "/steps/0/workflow/worktreePreset"
+      );
+      assert.ok(presets.includes("Did you mean 'worktreePresets'?"), presets);
+    });
+
+    test("picks the inline arm the authored keys decide", () => {
+      const prompt = suggestion(
+        wrap({ prompt: "a", harnes: "claude-cli", shel: "bash" }),
+        "/steps/0/workflow/harnes"
+      );
+      assert.ok(prompt.includes("Did you mean 'harness'?"), prompt);
+      assert.ok(
+        !suggestion(
+          wrap({ prompt: "a", shel: "bash" }),
+          "/steps/0/workflow/shel"
+        ).includes("Did you mean 'shell'?")
+      );
+      assert.ok(
+        suggestion(
+          wrap({ type: "script", script: "echo", shel: "bash" }),
+          "/steps/0/workflow/shel"
+        ).includes("Did you mean 'shell'?")
+      );
+      assert.ok(
+        suggestion(
+          wrap({ type: "workflow", workflow: "a.ctrlyoke.yaml", onFial: "x" }),
+          "/steps/0/workflow/onFial"
+        ).includes("Did you mean 'onFail'?")
+      );
+    });
+
+    test("suggests step keys in inline queue steps, parallel members and finalStep", () => {
+      const inlineQueue = wrap({
+        steps: [
+          { prompt: "a", harnes: "claude-cli" },
+          {
+            parallel: [
+              { prompt: "b" },
+              { type: "script", script: "echo", shel: "bash" },
+            ],
+          },
+        ],
+        finalStep: { prompt: "c", harnes: "claude-cli" },
+      });
+      for (const [pointer, expected] of [
+        ["/steps/0/workflow/steps/0/harnes", "harness"],
+        ["/steps/0/workflow/steps/1/parallel/1/shel", "shell"],
+        ["/steps/0/workflow/finalStep/harnes", "harness"],
+      ]) {
+        assert.ok(
+          suggestion(inlineQueue, pointer).includes(
+            `Did you mean '${expected}'?`
+          ),
+          pointer
+        );
+      }
+    });
+
+    test("never suggests file-only keys inside an inline definition", () => {
+      const control = parser
+        .getSchemaWarnings({ prompt: "a", schemaVersoin: 1 })
+        .find((warning) => warning.propertyPointer === "/schemaVersoin");
+      assert.ok(control?.message.includes("Did you mean 'schemaVersion'?"));
+
+      for (const [typo, excluded] of [
+        ["schemaVersoin", "schemaVersion"],
+        ["trustedExternalRoot", "trustedExternalRoots"],
+        ["parallelGroup", "parallelGroups"],
+      ]) {
+        for (const workflow of [
+          { prompt: "a", [typo]: 1 },
+          { steps: [{ prompt: "a" }], [typo]: 1 },
+        ]) {
+          const message = suggestion(
+            wrap(workflow),
+            `/steps/0/workflow/${typo}`
+          );
+          assert.ok(!message.includes(`'${excluded}'`), message);
+        }
+      }
+    });
+
+    test("finds keys at any nesting depth without expanding the recursive schema", () => {
+      let workflow: Record<string, unknown> = {
+        prompt: "deep",
+        harnes: "claude-cli",
+      };
+      let pointer = "/harnes";
+      for (let level = 0; level < 6; level++) {
+        workflow = { steps: [{ type: "workflow", workflow }] };
+        pointer = `/steps/0/workflow${pointer}`;
+      }
+      const message = suggestion(wrap(workflow), `/steps/0/workflow${pointer}`);
+      assert.ok(message.includes("Did you mean 'harness'?"), message);
+    });
+  });
+
   suite("step-kind-specific unknown property suggestions", () => {
     function warningFor(step: Record<string, unknown>, property: string) {
       const warnings = parser.getSchemaWarnings({ steps: [step] });

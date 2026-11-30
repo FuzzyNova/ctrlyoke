@@ -53,6 +53,7 @@ const OBJECT_SOURCES = {
     pointers: ["#/$defs/subWorkflowStep"],
     forbiddenFrom: ["#/$defs/workflowStep"],
   },
+  inlineWorkflow: { pointers: ["#/$defs/inlineWorkflowDefinition"] },
   parallelGroup: { pointers: ["#/$defs/parallelGroupItem"] },
   endCondition: { pointers: ["#/$defs/endCondition"] },
   preCondition: { pointers: ["#/$defs/preCondition"] },
@@ -116,14 +117,19 @@ function collectProperties(schema, raw, properties = new Map(), depth = 0) {
   return properties;
 }
 
-/** Keys an object cannot carry, from `not: { required: [key] }` branches. */
+/**
+ * Keys an object cannot carry, from `not: { required: [key] }` branches and
+ * from a `not: { anyOf: [{ required: [key] }, ...] }` list of them.
+ */
 function collectForbiddenKeys(schema, raw, forbidden = new Set(), depth = 0) {
   if (depth > 20) return forbidden;
   const node = deref(schema, raw);
   if (!isObject(node)) return forbidden;
-  const required = node.not?.required;
-  if (Array.isArray(required) && required.length === 1) {
-    forbidden.add(required[0]);
+  const forbids = [node.not, ...(node.not?.anyOf ?? [])];
+  for (const { required } of forbids.filter(isObject)) {
+    if (Array.isArray(required) && required.length === 1) {
+      forbidden.add(required[0]);
+    }
   }
   for (const keyword of ["allOf", "oneOf", "anyOf"]) {
     for (const branch of node[keyword] ?? []) {

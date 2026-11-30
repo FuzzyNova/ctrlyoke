@@ -806,37 +806,108 @@ suite("WorkflowFileCompletionCore: sub-workflow steps", () => {
     assert.ok(labels(complete("prompt: hi\n§\n")).includes("conditions"));
   });
 
-  test("an inline definition is a prompt or script step plus worktree", () => {
-    const keys = labels(
-      complete("steps:\n  - type: workflow\n    workflow:\n      §\n")
-    );
-    for (const key of ["prompt", "script", "harness", "worktree"]) {
-      assert.ok(keys.includes(key), key);
-    }
-    for (const key of [
-      "steps",
-      "finalStep",
-      "parallel",
-      "workflow",
-      "vars",
-      "maxSteps",
-      "conditions",
-      "worktreePresets",
-      "trustedExternalRoots",
+  const INLINE_EXCLUDED_KEYS = [
+    "$schema",
+    "schemaVersion",
+    "_templateMeta",
+    "trustedExternalRoots",
+    "_runtime",
+    "parallelGroups",
+    "startedAt",
+    "definitionRevision",
+  ];
+  const STEP_ONLY_EXCLUDED_KEYS = [
+    "steps",
+    "finalStep",
+    "vars",
+    "worktree",
+    "maxSteps",
+    "conditions",
+    "worktreePresets",
+  ];
+
+  test("an inline definition offers a whole workflow's keys and none of the file's", () => {
+    for (const marked of [
+      "steps:\n  - type: workflow\n    workflow:\n      §\n",
+      "finalStep:\n  type: workflow\n  workflow:\n    §\n",
     ]) {
-      assert.ok(!keys.includes(key), key);
+      const keys = labels(complete(marked));
+      for (const key of [
+        "steps",
+        "finalStep",
+        "vars",
+        "worktree",
+        "maxSteps",
+        "conditions",
+        "worktreePresets",
+        "prompt",
+        "script",
+        "harness",
+        "workflow",
+      ]) {
+        assert.ok(keys.includes(key), `${marked}: ${key}`);
+      }
+      for (const key of INLINE_EXCLUDED_KEYS) {
+        assert.ok(!keys.includes(key), `${marked}: ${key}`);
+      }
     }
+    // The file root still offers its own keys.
+    const root = labels(complete("§\n"));
+    for (const key of ["$schema", "schemaVersion", "trustedExternalRoots"]) {
+      assert.ok(root.includes(key), key);
+    }
+    const json = labels(
+      complete(
+        '{ "steps": [ { "type": "workflow", "workflow": { § } } ] }',
+        WORKFLOW_JSON
+      )
+    );
+    assert.ok(json.includes("steps") && json.includes("vars"));
+    for (const key of INLINE_EXCLUDED_KEYS) {
+      assert.ok(!json.includes(key), key);
+    }
+  });
+
+  test("an inline shorthand definition offers only its own shape's keys", () => {
     const prompt = labels(
       complete(
         "finalStep:\n  type: workflow\n  workflow:\n    prompt: hi\n    §\n"
       )
     );
-    assert.ok(prompt.includes("worktree") && !prompt.includes("script"));
+    for (const key of ["worktree", "vars", "maxSteps", "conditions"]) {
+      assert.ok(prompt.includes(key), key);
+    }
+    for (const key of [
+      "script",
+      "steps",
+      "finalStep",
+      ...INLINE_EXCLUDED_KEYS,
+    ]) {
+      assert.ok(!prompt.includes(key), key);
+    }
+    const script = labels(
+      complete(
+        "steps:\n  - type: workflow\n    workflow:\n      type: script\n      §\n"
+      )
+    );
+    assert.ok(script.includes("script") && script.includes("worktree"));
+    for (const key of ["steps", "conditions", "worktreePresets", "prompt"]) {
+      assert.ok(!script.includes(key), key);
+    }
+    const queue = labels(
+      complete(
+        "steps:\n  - type: workflow\n    workflow:\n      steps: []\n      §\n"
+      )
+    );
+    assert.ok(queue.includes("finalStep") && queue.includes("worktreePresets"));
+    for (const key of ["prompt", "script", "type", "onFail"]) {
+      assert.ok(!queue.includes(key), key);
+    }
     assert.deepStrictEqual(
       labels(
         complete("steps:\n  - type: workflow\n    workflow:\n      type: §\n")
       ),
-      ["prompt", "script"]
+      ["prompt", "script", "workflow"]
     );
     assert.deepStrictEqual(
       labels(
@@ -846,6 +917,99 @@ suite("WorkflowFileCompletionCore: sub-workflow steps", () => {
       ).sort(),
       ["false", "true"]
     );
+  });
+
+  /** An inline definition nested `depth` levels deep inside queue steps. */
+  function nestedInline(depth: number, tail: string): string {
+    const lines: string[] = [];
+    for (let level = 0; level < depth; level++) {
+      const indent = "      ".repeat(level);
+      lines.push(
+        `${indent}steps:`,
+        `${indent}  - type: workflow`,
+        `${indent}    workflow:`
+      );
+    }
+    return `${lines.join("\n")}\n${tail}`;
+  }
+
+  test("every slot of an inline definition offers that slot's keys, at any depth", () => {
+    for (const depth of [1, 2, 3]) {
+      const indent = "      ".repeat(depth);
+      const slot = (body: string) =>
+        labels(complete(nestedInline(depth, body)));
+
+      const definition = slot(`${indent}§\n`);
+      for (const key of ["steps", "finalStep", "vars", "worktree"]) {
+        assert.ok(
+          definition.includes(key),
+          `depth ${depth} definition: ${key}`
+        );
+      }
+      for (const key of INLINE_EXCLUDED_KEYS) {
+        assert.ok(!definition.includes(key), `depth ${depth}: ${key}`);
+      }
+
+      const queueStep = slot(
+        `${indent}steps:\n${indent}  - prompt: a\n${indent}    §\n`
+      );
+      assert.ok(queueStep.includes("harness"), `depth ${depth} queue step`);
+      for (const key of [...STEP_ONLY_EXCLUDED_KEYS, ...INLINE_EXCLUDED_KEYS]) {
+        assert.ok(
+          !queueStep.includes(key),
+          `depth ${depth} queue step: ${key}`
+        );
+      }
+      assert.ok(!queueStep.includes("script"));
+
+      const undecided = slot(`${indent}steps:\n${indent}  - §\n`);
+      for (const key of ["prompt", "script", "type", "parallel", "workflow"]) {
+        assert.ok(undecided.includes(key), `depth ${depth} undecided: ${key}`);
+      }
+      assert.ok(!undecided.includes("steps"));
+
+      const member = slot(
+        `${indent}steps:\n${indent}  - parallel:\n${indent}      - type: script\n${indent}        §\n`
+      );
+      assert.ok(member.includes("script") && member.includes("shell"));
+      for (const key of [...STEP_ONLY_EXCLUDED_KEYS, "prompt", "parallel"]) {
+        assert.ok(!member.includes(key), `depth ${depth} member: ${key}`);
+      }
+
+      const finalStep = slot(
+        `${indent}finalStep:\n${indent}  prompt: done\n${indent}  §\n`
+      );
+      assert.ok(finalStep.includes("endCondition"));
+      for (const key of [...STEP_ONLY_EXCLUDED_KEYS, "script"]) {
+        assert.ok(!finalStep.includes(key), `depth ${depth} finalStep: ${key}`);
+      }
+
+      const workflowStep = slot(
+        `${indent}steps:\n${indent}  - type: workflow\n${indent}    §\n`
+      );
+      assert.ok(
+        workflowStep.includes("workflow") && workflowStep.includes("onFail")
+      );
+      assert.ok(!workflowStep.includes("harness"));
+    }
+  });
+
+  test("an inline queue step's nested objects use the schema outline", () => {
+    const endCondition = labels(
+      complete(
+        nestedInline(
+          2,
+          "            steps:\n              - prompt: a\n                endCondition:\n                  §\n"
+        )
+      )
+    );
+    assert.ok(
+      endCondition.includes("script") && endCondition.includes("maxRetries")
+    );
+    const worktree = labels(
+      complete(nestedInline(2, "            worktree:\n              §\n"))
+    );
+    assert.ok(worktree.includes("mode") || worktree.includes("branch"));
   });
 
   test("an inline definition offers no parent step numbers, sessions or relative selectors", () => {
@@ -874,6 +1038,31 @@ suite("WorkflowFileCompletionCore: sub-workflow steps", () => {
       "harness: claude-cli\nsteps:\n  - type: workflow\n    workflow:\n      prompt: x\n      model: §\n"
     );
     assert.deepStrictEqual(labels(inherited), ["none", "claude-sonnet"]);
+  });
+
+  test("a nested inline step's model follows the nearest enclosing harness", () => {
+    const prefix = (inner: string) =>
+      `harness: codex-cli\nsteps:\n  - type: workflow\n    workflow:\n      harness: claude-cli\n      steps:\n        - type: workflow\n          workflow:\n${inner}`;
+    assert.deepStrictEqual(
+      labels(
+        complete(
+          prefix(
+            "            steps:\n              - prompt: x\n                model: §\n"
+          )
+        )
+      ),
+      ["none", "claude-sonnet"]
+    );
+    assert.deepStrictEqual(
+      labels(
+        complete(
+          prefix(
+            "            harness: codex-cli\n            steps:\n              - prompt: x\n                model: §\n"
+          )
+        )
+      ),
+      ["none", "gpt-codex"]
+    );
   });
 
   test("sessionId skips workflow steps; priorContext still offers them", () => {

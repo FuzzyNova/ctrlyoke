@@ -149,14 +149,27 @@ const SCHEMA_TYPES = {
  */
 export function describeWorkflowSchemaValue(pointer: string): string {
   const root = loadCompiledWorkflowSchema().schema;
-  const describe = (node: unknown): string => {
+  // `$ref`s on the path being described: a recursive definition (an inline
+  // workflow can contain one) must not be followed back into itself.
+  const describe = (
+    node: unknown,
+    activeRefs: ReadonlySet<string> = new Set()
+  ): string => {
     if (!isRecord(node)) return "a valid value";
-    if (typeof node.$ref === "string" && node.$ref.startsWith(LOCAL_REF_PREFIX))
+    if (
+      typeof node.$ref === "string" &&
+      node.$ref.startsWith(LOCAL_REF_PREFIX)
+    ) {
+      if (activeRefs.has(node.$ref)) return "a valid value";
       return describe(
-        resolveSchemaPointer(root, node.$ref.slice(LOCAL_REF_PREFIX.length))
+        resolveSchemaPointer(root, node.$ref.slice(LOCAL_REF_PREFIX.length)),
+        new Set(activeRefs).add(node.$ref)
       );
+    }
     const choices = node.oneOf ?? node.anyOf;
-    if (Array.isArray(choices)) return choices.map(describe).join(" or ");
+    if (Array.isArray(choices)) {
+      return choices.map((choice) => describe(choice, activeRefs)).join(" or ");
+    }
     if ("const" in node) return JSON.stringify(node.const);
     if (Array.isArray(node.enum))
       return node.enum.length === 1

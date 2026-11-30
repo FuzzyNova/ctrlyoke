@@ -1,5 +1,11 @@
 import { isRecord } from "../utils/JsonTypeGuards";
 import {
+  isSubWorkflowNode,
+  locateWorkflowPath,
+  valueAt,
+  type WorkflowPath,
+} from "../utils/WorkflowDefinitionPath";
+import {
   END_CONDITION_PROPERTIES,
   PROMPT_PROPERTIES,
   STEP_TYPES,
@@ -11,8 +17,7 @@ import {
   type WorkflowObjectKind,
 } from "../types/DashboardConstants";
 
-/** Path segments from the document root, e.g. `["steps", 2, "endCondition"]`. */
-export type WorkflowPath = readonly (string | number)[];
+export { valueAt, type WorkflowPath };
 
 /** Half-open character offsets into the document text. */
 export interface WorkflowTextRange {
@@ -48,8 +53,8 @@ export interface WorkflowLocation {
   /** Inside a YAML flow collection (`{ ... }`, `[ ... ]`), where only single-line flow syntax is valid. */
   readonly inFlowCollection?: boolean;
   /**
-   * Inside a sub-workflow step's inline `workflow` definition, which is the
-   * first step of a new child run: step numbers, sessions and `$previous`-style
+   * Inside a sub-workflow step's inline `workflow` definition, at any depth.
+   * It starts a new child run: step numbers, sessions and `$previous`-style
    * references cannot reach the parent run from here (D13).
    */
   readonly inlineDefinition?: boolean;
@@ -66,6 +71,7 @@ export const WORKFLOW_TEXT_FIELDS: readonly {
 }[] = [
   ...[
     WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT,
+    WORKFLOW_OBJECT_KINDS.INLINE_WORKFLOW,
     WORKFLOW_OBJECT_KINDS.PROMPT_STEP,
   ].map((objectKind) => ({
     objectKind,
@@ -84,6 +90,7 @@ export const WORKFLOW_TEXT_FIELDS: readonly {
   },
   ...[
     WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT,
+    WORKFLOW_OBJECT_KINDS.INLINE_WORKFLOW,
     WORKFLOW_OBJECT_KINDS.SCRIPT_STEP,
     WORKFLOW_OBJECT_KINDS.END_CONDITION,
     WORKFLOW_OBJECT_KINDS.PRE_CONDITION,
@@ -99,6 +106,7 @@ export const WORKFLOW_TEXT_FIELDS: readonly {
   },
   ...[
     WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT,
+    WORKFLOW_OBJECT_KINDS.INLINE_WORKFLOW,
     WORKFLOW_OBJECT_KINDS.SUB_WORKFLOW_STEP,
   ].map((objectKind) => ({
     objectKind,
@@ -119,59 +127,19 @@ export function getTextRole(
   );
 }
 
-export function valueAt(root: unknown, path: WorkflowPath): unknown {
-  let node = root;
-  for (const segment of path) {
-    if (Array.isArray(node) && typeof segment === "number") {
-      node = node[segment];
-    } else if (isRecord(node) && typeof segment === "string") {
-      node = node[segment];
-    } else {
-      return undefined;
-    }
-  }
-  return node;
-}
-
-/** How many leading segments address a step (0 = the workflow root itself). */
-function stepPrefixLength(path: WorkflowPath): number {
-  if (path[0] === PROMPT_PROPERTIES.FINAL_STEP) return 1;
-  if (path[0] === PROMPT_PROPERTIES.STEPS && typeof path[1] === "number") {
-    return path[2] === PROMPT_PROPERTIES.PARALLEL && typeof path[3] === "number"
-      ? 4
-      : 2;
-  }
-  return 0;
-}
-
-function isSubWorkflowNode(node: unknown): boolean {
-  return (
-    isRecord(node) && node[PROMPT_PROPERTIES.STEP_TYPE] === STEP_TYPES.WORKFLOW
-  );
-}
-
 /**
- * The step a path is inside. A `type: workflow` step's `workflow` object is an
- * inline definition, a step of its own, so it extends the prefix by one.
+ * The path of the innermost inline sub-workflow definition `path` is in, if
+ * any (D13). A definition is entered by a `type: workflow` step's (or
+ * definition's) `workflow` key, at any nesting depth.
  */
-function locateStep(
-  path: WorkflowPath,
-  root: unknown
-): { readonly length: number; readonly inline: boolean } {
-  const length = stepPrefixLength(path);
-  const inline =
-    path[length] === PROMPT_PROPERTIES.WORKFLOW_REF &&
-    isSubWorkflowNode(valueAt(root, path.slice(0, length)));
-  return inline ? { length: length + 1, inline } : { length, inline };
-}
-
-/** The path of the inline sub-workflow definition `path` is in, if any (D13). */
 export function getInlineDefinitionPath(
   path: WorkflowPath,
   root: unknown
 ): WorkflowPath | undefined {
-  const step = locateStep(path, root);
-  return step.inline ? path.slice(0, step.length) : undefined;
+  const { definitions } = locateWorkflowPath(path, root);
+  return definitions.length > 1
+    ? definitions[definitions.length - 1]
+    : undefined;
 }
 
 const NESTED_OBJECT_KINDS: Readonly<Record<string, WorkflowObjectKind>> = {
@@ -180,54 +148,66 @@ const NESTED_OBJECT_KINDS: Readonly<Record<string, WorkflowObjectKind>> = {
   [PROMPT_PROPERTIES.TOOL_PERMISSIONS]: WORKFLOW_OBJECT_KINDS.TOOL_PERMISSIONS,
   [PROMPT_PROPERTIES.ERROR_BEHAVIOR]: WORKFLOW_OBJECT_KINDS.ERROR_BEHAVIOR,
 };
-const ROOT_ONLY_OBJECT_KINDS: Readonly<Record<string, WorkflowObjectKind>> = {
+/** Object-valued keys only a definition root (not a step) holds. */
+const DEFINITION_OBJECT_KINDS: Readonly<Record<string, WorkflowObjectKind>> = {
   [PROMPT_PROPERTIES.WORKTREE]: WORKFLOW_OBJECT_KINDS.WORKTREE,
   [PROMPT_PROPERTIES.VARS]: WORKFLOW_OBJECT_KINDS.VARS,
+};
+/** A file root alone carries template metadata; an inline definition never does. */
+const FILE_ROOT_OBJECT_KINDS: Readonly<Record<string, WorkflowObjectKind>> = {
+  ...DEFINITION_OBJECT_KINDS,
   [PROMPT_PROPERTIES.TEMPLATE_META]: WORKFLOW_OBJECT_KINDS.TEMPLATE_META,
 };
 
 /**
  * Which schema object lives at `objectPath`, given the (possibly partial)
- * parsed document. On a step, `type: workflow` makes a sub-workflow step,
- * `type: script`, or a `script` without a `prompt`, makes a script step, and a
- * `parallel` list makes a group. A sub-workflow step's inline `workflow`
- * object is a prompt or script step by the same rules (D13).
+ * parsed document. The file root is the workflow root and a sub-workflow
+ * step's inline `workflow` object, at any depth, is an inline workflow: a
+ * definition with its own queue, final step and nested inline definitions. On
+ * a step, `type: workflow` makes a sub-workflow step, `type: script`, or a
+ * `script` without a `prompt`, makes a script step, and a `parallel` list
+ * makes a group.
  */
 export function classifyWorkflowObject(
   objectPath: WorkflowPath,
   root: unknown
 ): WorkflowObjectKind {
-  const { length: prefix, inline } = locateStep(objectPath, root);
-  const rest = objectPath.slice(prefix);
+  const { definitions, stepLength } = locateWorkflowPath(objectPath, root);
+  const definitionLength = definitions[definitions.length - 1].length;
+  const inline = definitions.length > 1;
+  const rest = objectPath.slice(stepLength);
+  const isDefinitionRoot = stepLength === definitionLength;
   if (rest.length === 0) {
-    const node = valueAt(root, objectPath);
-    const fields = isRecord(node) ? node : {};
     // The root stays the root even in a single-step script workflow: it still
     // allows root-only keys (`worktree`, `maxSteps`) that a script step forbids.
-    if (prefix === 0) return WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT;
-    if (!inline) {
-      if (prefix === 2 && fields[PROMPT_PROPERTIES.PARALLEL] !== undefined) {
-        return WORKFLOW_OBJECT_KINDS.PARALLEL_GROUP;
-      }
-      if (isSubWorkflowNode(fields)) {
-        return WORKFLOW_OBJECT_KINDS.SUB_WORKFLOW_STEP;
-      }
+    if (isDefinitionRoot) {
+      return inline
+        ? WORKFLOW_OBJECT_KINDS.INLINE_WORKFLOW
+        : WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT;
     }
+    const fields = valueAt(root, objectPath);
+    const step = isRecord(fields) ? fields : {};
+    if (
+      stepLength - definitionLength === 2 &&
+      step[PROMPT_PROPERTIES.PARALLEL] !== undefined
+    ) {
+      return WORKFLOW_OBJECT_KINDS.PARALLEL_GROUP;
+    }
+    if (isSubWorkflowNode(step)) return WORKFLOW_OBJECT_KINDS.SUB_WORKFLOW_STEP;
     const isScript =
-      fields[PROMPT_PROPERTIES.STEP_TYPE] === STEP_TYPES.SCRIPT ||
-      (fields[PROMPT_PROPERTIES.STEP_TYPE] === undefined &&
-        fields[PROMPT_PROPERTIES.SCRIPT] !== undefined &&
-        fields[PROMPT_PROPERTIES.PROMPT] === undefined);
+      step[PROMPT_PROPERTIES.STEP_TYPE] === STEP_TYPES.SCRIPT ||
+      (step[PROMPT_PROPERTIES.STEP_TYPE] === undefined &&
+        step[PROMPT_PROPERTIES.SCRIPT] !== undefined &&
+        step[PROMPT_PROPERTIES.PROMPT] === undefined);
     return isScript
       ? WORKFLOW_OBJECT_KINDS.SCRIPT_STEP
       : WORKFLOW_OBJECT_KINDS.PROMPT_STEP;
   }
   // A sub-workflow step's only object-valued key is its inline `workflow`,
-  // which `locateStep` already treated as a step.
+  // which `locateWorkflowPath` already treated as a definition.
   if (
-    !inline &&
-    prefix > 0 &&
-    isSubWorkflowNode(valueAt(root, objectPath.slice(0, prefix)))
+    !isDefinitionRoot &&
+    isSubWorkflowNode(valueAt(root, objectPath.slice(0, stepLength)))
   ) {
     return WORKFLOW_OBJECT_KINDS.UNKNOWN;
   }
@@ -235,10 +215,8 @@ export function classifyWorkflowObject(
   if (rest.length === 1) {
     return (
       NESTED_OBJECT_KINDS[head] ??
-      (prefix === 0 ? ROOT_ONLY_OBJECT_KINDS[head] : undefined) ??
-      // An inline definition's only workflow-only key (D13).
-      (inline && head === PROMPT_PROPERTIES.WORKTREE
-        ? WORKFLOW_OBJECT_KINDS.WORKTREE
+      (isDefinitionRoot
+        ? (inline ? DEFINITION_OBJECT_KINDS : FILE_ROOT_OBJECT_KINDS)[head]
         : undefined) ??
       WORKFLOW_OBJECT_KINDS.UNKNOWN
     );

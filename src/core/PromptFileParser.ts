@@ -73,6 +73,10 @@ import {
   resolveEffectiveMaxSteps,
 } from "../utils/QueueLimitUtils";
 import { buildQueueSizeLimitStopReason } from "../utils/GuardrailStopMessages";
+import {
+  locateWorkflowPath,
+  workflowPathFromInstancePath,
+} from "../utils/WorkflowDefinitionPath";
 import { PromptFileResolver } from "./PromptFileResolver";
 import {
   flattenParallelItems,
@@ -819,6 +823,8 @@ export class PromptFileParser {
       schemas = [defs.endCondition];
     } else if (instancePointer.endsWith("/preCondition")) {
       schemas = [defs.preCondition];
+    } else if (this.isInlineDefinitionPointer(original, instancePointer)) {
+      schemas = this.inlineDefinitionSchemas(target, suggestionCandidatesOnly);
     } else if (isObject(target) && Array.isArray(target.parallel)) {
       schemas = [defs.parallelGroupItem];
     } else {
@@ -835,10 +841,12 @@ export class PromptFileParser {
     }
 
     const propertySchemas = new Map<string, unknown[]>();
-    const visited = new Set<unknown>();
+    // Only the schemas on the current composition path are guarded, so a
+    // schema reached twice by different siblings still contributes both times.
+    const activePath = new Set<unknown>();
     const visit = (schema: unknown): void => {
-      if (!isObject(schema) || visited.has(schema)) return;
-      visited.add(schema);
+      if (!isObject(schema) || activePath.has(schema)) return;
+      activePath.add(schema);
       const referenced = this.resolveLocalSchemaRef(schema.$ref);
       if (referenced !== undefined) visit(referenced);
       if (isObject(schema.properties)) {
@@ -854,6 +862,7 @@ export class PromptFileParser {
         const alternatives = schema[key];
         if (Array.isArray(alternatives)) alternatives.forEach(visit);
       }
+      activePath.delete(schema);
     };
     schemas.forEach(visit);
 
@@ -881,6 +890,52 @@ export class PromptFileParser {
           )
       )
       .map(([name]) => name);
+  }
+
+  /**
+   * True when the pointer addresses an inline sub-workflow definition (the
+   * `workflow` object of a `type: workflow` step or definition) at any depth.
+   * It is decided on the real instance path, so the recursive schema is never
+   * expanded to find it.
+   */
+  private isInlineDefinitionPointer(
+    original: unknown,
+    instancePointer: string
+  ): boolean {
+    const target = workflowPathFromInstancePath(instancePointer, original);
+    const { definitions } = locateWorkflowPath(target, original);
+    return (
+      definitions.length > 1 &&
+      definitions[definitions.length - 1].length === target.length
+    );
+  }
+
+  /**
+   * The schemas that define the keys of an inline definition. An inline
+   * definition is any authored workflow shape, so suggestions use the arm the
+   * authored keys decide (a queue, a prompt, a script, a workflow step) and an
+   * undecided object offers every arm.
+   */
+  private inlineDefinitionSchemas(
+    target: unknown,
+    suggestionCandidatesOnly: boolean
+  ): unknown[] {
+    const definition = this.promptSchema?.$defs?.inlineWorkflowDefinition;
+    const arms: unknown[] = Array.isArray(definition?.anyOf)
+      ? definition.anyOf
+      : [];
+    const armRefs = isObject(target)
+      ? inlineDefinitionArmRefs(target)
+      : undefined;
+    if (!suggestionCandidatesOnly || armRefs === undefined) return [definition];
+    const selected = arms.filter(
+      (arm) =>
+        isObject(arm) &&
+        Array.isArray(arm.allOf) &&
+        isObject(arm.allOf[0]) &&
+        armRefs.includes(String(arm.allOf[0].$ref))
+    );
+    return selected.length > 0 ? selected : [definition];
   }
 
   /** The schema a local `#/...` `$ref` points at, or `undefined` for any other value. */
@@ -1778,6 +1833,47 @@ export class PromptFileParser {
       propertyPointer: workflowMaxSteps === undefined ? "/steps" : "/maxSteps",
     };
   }
+}
+
+const INLINE_DEFINITION_ARM_REFS = {
+  QUEUE: ["#/$defs/authoredMultiStep"],
+  PROMPT: ["#/$defs/authoredPromptStep"],
+  SCRIPT: ["#/$defs/authoredScriptStep", "#/$defs/legacyInlineScript"],
+  WORKFLOW: ["#/$defs/authoredWorkflowStep"],
+} as const;
+
+/**
+ * The inline-definition arms (named by the `$ref` each arm composes) that the
+ * authored keys select, or `undefined` while the object has not decided a shape.
+ */
+function inlineDefinitionArmRefs(
+  definition: Record<string, unknown>
+): readonly string[] | undefined {
+  if (
+    hasOwn(definition, PROMPT_PROPERTIES.STEPS) ||
+    hasOwn(definition, PROMPT_PROPERTIES.FINAL_STEP)
+  ) {
+    return INLINE_DEFINITION_ARM_REFS.QUEUE;
+  }
+  const stepType = definition[PROMPT_PROPERTIES.STEP_TYPE];
+  if (stepType === STEP_TYPES.WORKFLOW) {
+    return INLINE_DEFINITION_ARM_REFS.WORKFLOW;
+  }
+  if (
+    stepType === STEP_TYPES.SCRIPT ||
+    (stepType === undefined &&
+      hasOwn(definition, PROMPT_PROPERTIES.SCRIPT) &&
+      !hasOwn(definition, PROMPT_PROPERTIES.PROMPT))
+  ) {
+    return INLINE_DEFINITION_ARM_REFS.SCRIPT;
+  }
+  if (
+    stepType === STEP_TYPES.PROMPT ||
+    hasOwn(definition, PROMPT_PROPERTIES.PROMPT)
+  ) {
+    return INLINE_DEFINITION_ARM_REFS.PROMPT;
+  }
+  return undefined;
 }
 
 /** Index of a step kind in the schema's prompt/script single-step union. */

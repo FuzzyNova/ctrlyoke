@@ -228,6 +228,47 @@ suite("getWorkflowPromptDiagnostics", () => {
     );
   });
 
+  test("lints an inline definition's prompts against its own queue and the vars it inherits", async () => {
+    const text = [
+      "vars:",
+      "  outer: x",
+      "steps:",
+      "  - prompt: parent a",
+      "  - prompt: parent b",
+      "  - type: workflow",
+      "    workflow:",
+      "      vars:",
+      "        inner: y",
+      "      steps:",
+      "        - prompt: '$step:1 {{outer}} {{inner}}'",
+      "        - prompt: '$step:2 $step:1 {{nope}}'",
+      "      finalStep:",
+      "        prompt: '$step:2 $step:3'",
+      "",
+    ].join("\n");
+    assert.deepStrictEqual(
+      await diagnose(text, CTRLYOKE_FILE_KINDS.WORKFLOW_YAML),
+      [
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_STEP_MISSING,
+          text: "$step:1",
+        },
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_STEP_MISSING,
+          text: "$step:2",
+        },
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.VARIABLE_UNDEFINED,
+          text: "{{nope}}",
+        },
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_STEP_MISSING,
+          text: "$step:3",
+        },
+      ]
+    );
+  });
+
   test("does not lint vars in a .prompt.md body, which any workflow can run", async () => {
     assert.deepStrictEqual(
       await diagnose("Use {{anything}}\n", CTRLYOKE_FILE_KINDS.PROMPT_MARKDOWN),

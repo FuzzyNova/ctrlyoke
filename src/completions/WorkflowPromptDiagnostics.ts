@@ -15,7 +15,11 @@ import {
 } from "../utils/PromptDiagnosticRules";
 import { parseWorkflowDocumentRoot } from "./WorkflowDocumentLocation";
 import { getWorkflowTextSpans } from "./WorkflowPromptRanges";
-import type { WorkflowPath } from "./WorkflowLocationTypes";
+import {
+  locateWorkflowPath,
+  valueAt,
+  type WorkflowPath,
+} from "../utils/WorkflowDefinitionPath";
 import { isRecord } from "../utils/JsonTypeGuards";
 import type { WorkflowTextSpan } from "./WorkflowTextDecoding";
 import { resolveNullable } from "../types/ExecutionPropertyResolver";
@@ -85,6 +89,39 @@ const PROMPT_MARKDOWN_SPAN_CONTEXT: PromptDiagnosticContext = {
 };
 
 /**
+ * The workflow definition a span runs in, seen as a root of its own: the file
+ * for a top-level prompt, or the innermost inline definition (a child run with
+ * its own queue). `path` is the span's path inside it, and `vars` are the
+ * variables every enclosing definition declares, innermost winning (I1).
+ */
+function getSpanScope(
+  span: WorkflowTextSpan,
+  root: unknown
+): {
+  readonly fields: Record<string, unknown>;
+  readonly path: WorkflowPath;
+  readonly vars: Record<string, unknown>;
+  /** The nearest definition that sets `key`, innermost first. */
+  readonly inherited: (key: string) => unknown;
+} {
+  const { definitions } = locateWorkflowPath(span.path, root);
+  const nodes = definitions.map((definition) => {
+    const node = valueAt(root, definition);
+    return isRecord(node) ? node : {};
+  });
+  const innermost = definitions[definitions.length - 1];
+  const varsOf = (node: Record<string, unknown>) =>
+    isRecord(node[PROMPT_PROPERTIES.VARS]) ? node[PROMPT_PROPERTIES.VARS] : {};
+  return {
+    fields: nodes[nodes.length - 1],
+    path: span.path.slice(innermost.length),
+    vars: Object.assign({}, ...nodes.map(varsOf)) as Record<string, unknown>,
+    inherited: (key) =>
+      [...nodes].reverse().find((node) => node[key] !== undefined)?.[key],
+  };
+}
+
+/**
  * What the file says about where a prompt sits. `stepCount` counts the flat
  * steps before it (a parallel group's members share the group's start, and the
  * final step sees every step). A workflow-level default such as the root
@@ -103,18 +140,17 @@ function getSpanContext(
   if (span.kind === CTRLYOKE_FILE_KINDS.PROMPT_MARKDOWN) {
     return PROMPT_MARKDOWN_SPAN_CONTEXT;
   }
-  const fields = isRecord(root) ? root : {};
+  const { fields, path, vars, inherited } = getSpanScope(span, root);
   const steps = Array.isArray(fields[PROMPT_PROPERTIES.STEPS])
     ? (fields[PROMPT_PROPERTIES.STEPS] as unknown[])
     : [];
-  const path: WorkflowPath = span.path;
   let stepIndex = 0;
   // Final-step and workflow-level text see every step.
   let stepCount = steps.reduce<number>(
     (n, entry) => n + flatStepCount(entry),
     0
   );
-  let owner: unknown = root;
+  let owner: unknown = fields;
   let promptOwner: unknown;
   if (path[0] === PROMPT_PROPERTIES.FINAL_STEP) {
     owner = fields[PROMPT_PROPERTIES.FINAL_STEP];
@@ -145,7 +181,7 @@ function getSpanContext(
           (promptOwner as Record<string, unknown>)[
             PROMPT_PROPERTIES.PRE_CONDITION
           ],
-          fields[PROMPT_PROPERTIES.PRE_CONDITION],
+          inherited(PROMPT_PROPERTIES.PRE_CONDITION),
           settingsPreCondition
         ).value
       : undefined;
@@ -161,9 +197,7 @@ function getSpanContext(
       isRecord(owner) && owner[PROMPT_PROPERTIES.END_CONDITION] != null,
     field: promptField(span),
     variableField: variableField(span),
-    vars: isRecord(fields[PROMPT_PROPERTIES.VARS])
-      ? (fields[PROMPT_PROPERTIES.VARS] as Record<string, unknown>)
-      : {},
+    vars,
   };
 }
 
@@ -185,7 +219,7 @@ export function getWorkflowPromptCompletionContext(
     kind === CTRLYOKE_FILE_KINDS.PROMPT_MARKDOWN
       ? undefined
       : parseWorkflowDocumentRoot(text, kind);
-  const fields = isRecord(root) ? root : {};
+  const { fields } = getSpanScope(span, root);
   const steps = Array.isArray(fields[PROMPT_PROPERTIES.STEPS])
     ? (fields[PROMPT_PROPERTIES.STEPS] as unknown[])
     : [];

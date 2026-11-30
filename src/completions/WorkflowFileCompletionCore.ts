@@ -27,9 +27,9 @@ import {
   isParentRunPriorContext,
   isParentRunSessionId,
 } from "../types/CtrlYokeTypes";
+import { locateWorkflowPath } from "../utils/WorkflowDefinitionPath";
 import {
   classifyWorkflowObject,
-  getInlineDefinitionPath,
   splitValuePath,
   valueAt,
   YAML_SCALAR_STYLES,
@@ -90,6 +90,7 @@ const OUTLINE_VALUE_KINDS = {
 /** The keys whose values come from a host data source, and the objects that own them. */
 const DYNAMIC_VALUE_OWNERS: readonly WorkflowObjectKind[] = [
   WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT,
+  WORKFLOW_OBJECT_KINDS.INLINE_WORKFLOW,
   WORKFLOW_OBJECT_KINDS.PROMPT_STEP,
   WORKFLOW_OBJECT_KINDS.SCRIPT_STEP,
 ];
@@ -101,10 +102,10 @@ const STEP_KINDS: readonly WorkflowObjectKind[] = [
   WORKFLOW_OBJECT_KINDS.SUB_WORKFLOW_STEP,
 ];
 
-/** An inline sub-workflow definition is one prompt or script step (D13). */
-const INLINE_STEP_KINDS: readonly WorkflowObjectKind[] = [
-  WORKFLOW_OBJECT_KINDS.PROMPT_STEP,
-  WORKFLOW_OBJECT_KINDS.SCRIPT_STEP,
+/** The objects that hold a whole workflow definition: the file root and an inline definition. */
+const DEFINITION_KINDS: readonly WorkflowObjectKind[] = [
+  WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT,
+  WORKFLOW_OBJECT_KINDS.INLINE_WORKFLOW,
 ];
 
 /**
@@ -171,20 +172,20 @@ function stepSlotKinds(
   ownerPath: WorkflowPath,
   root: unknown
 ): readonly WorkflowObjectKind[] {
-  const inlinePath = getInlineDefinitionPath(ownerPath, root);
-  if (inlinePath) {
-    return inlinePath.length === ownerPath.length ? INLINE_STEP_KINDS : [];
-  }
+  const { definitions, stepLength } = locateWorkflowPath(ownerPath, root);
+  if (stepLength !== ownerPath.length) return [];
+  // Slots are relative to the innermost definition: the file root or an inline one.
+  const slot = ownerPath.slice(definitions[definitions.length - 1].length);
   const isGroupSlot =
-    ownerPath.length === 2 &&
-    ownerPath[0] === PROMPT_PROPERTIES.STEPS &&
-    typeof ownerPath[1] === "number";
+    slot.length === 2 &&
+    slot[0] === PROMPT_PROPERTIES.STEPS &&
+    typeof slot[1] === "number";
   const isMemberSlot =
-    ownerPath.length === 4 &&
-    ownerPath[0] === PROMPT_PROPERTIES.STEPS &&
-    ownerPath[2] === PROMPT_PROPERTIES.PARALLEL;
+    slot.length === 4 &&
+    slot[0] === PROMPT_PROPERTIES.STEPS &&
+    slot[2] === PROMPT_PROPERTIES.PARALLEL;
   const isFinalStepSlot =
-    ownerPath.length === 1 && ownerPath[0] === PROMPT_PROPERTIES.FINAL_STEP;
+    slot.length === 1 && slot[0] === PROMPT_PROPERTIES.FINAL_STEP;
   if (isGroupSlot) return [...STEP_KINDS, WORKFLOW_OBJECT_KINDS.PARALLEL_GROUP];
   return isMemberSlot || isFinalStepSlot ? STEP_KINDS : [];
 }
@@ -214,22 +215,6 @@ function keySourceKinds(
   }
   const slotKinds = stepSlotKinds(ownerPath, root);
   return slotKinds.length > 0 ? slotKinds : [location.objectKind];
-}
-
-/** Keys an object owns beyond its outline: an inline definition's `worktree` (D13). */
-function extraKeySources(
-  ownerPath: WorkflowPath,
-  root: unknown
-): { readonly key: string; readonly sourceKind: WorkflowObjectKind }[] {
-  const inlinePath = getInlineDefinitionPath(ownerPath, root);
-  return inlinePath && inlinePath.length === ownerPath.length
-    ? [
-        {
-          key: PROMPT_PROPERTIES.WORKTREE,
-          sourceKind: WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT,
-        },
-      ]
-    : [];
 }
 
 /** Keys only a sub-workflow step declares; offered on no other step. */
@@ -378,10 +363,9 @@ function getKeyItems(
   const taken = new Set(location.siblingKeys);
   const offered = new Set<string>();
   const items: PlainCompletionItem[] = [];
-  const isRelevant =
-    location.objectKind === WORKFLOW_OBJECT_KINDS.WORKFLOW_ROOT
-      ? rootKeyIsRelevant(documentRoot)
-      : () => true;
+  const isRelevant = DEFINITION_KINDS.includes(location.objectKind)
+    ? rootKeyIsRelevant(valueAt(documentRoot, toKeyOwnerPath(location)))
+    : () => true;
   const replaceRange = getReplaceRange(request);
   const keyOnly = hasKeyColon(request.text, replaceRange.end);
   const separator = jsonSeparator(request, replaceRange.start);
@@ -400,13 +384,6 @@ function getKeyItems(
         candidates.push({ key, property, sourceKind });
       }
     }
-  }
-  for (const { key, sourceKind } of extraKeySources(
-    toKeyOwnerPath(location),
-    documentRoot
-  )) {
-    const property = WORKFLOW_SCHEMA_OUTLINE[sourceKind]?.properties[key];
-    if (property) candidates.push({ key, property, sourceKind });
   }
 
   for (const { key, property, sourceKind } of candidates) {
@@ -522,20 +499,19 @@ function effectiveHarness(
   ownerPath: WorkflowPath,
   data: WorkflowValueDataSource
 ): string | undefined {
-  // An inline definition inherits the parent's workflow harness, not the
+  // The step's own `harness` wins, then each enclosing definition's, innermost
+  // first: an inline definition inherits its parent's workflow harness, not the
   // wrapping step's (which has none), when it is materialized (D13).
-  const stepPath =
-    getInlineDefinitionPath(ownerPath, root) ??
-    (ownerPath[0] === PROMPT_PROPERTIES.FINAL_STEP
-      ? ownerPath.slice(0, 1)
-      : ownerPath.slice(
-          0,
-          ownerPath[2] === PROMPT_PROPERTIES.PARALLEL ? 4 : 2
-        ));
-  const step = valueAt(root, stepPath);
+  const { definitions, stepLength } = locateWorkflowPath(ownerPath, root);
+  const holders = [
+    ownerPath.slice(0, stepLength),
+    ...[...definitions].reverse(),
+  ];
   const candidates = [
-    isRecord(step) ? step[PROMPT_PROPERTIES.HARNESS] : undefined,
-    isRecord(root) ? root[PROMPT_PROPERTIES.HARNESS] : undefined,
+    ...holders.map((holder) => {
+      const node = valueAt(root, holder);
+      return isRecord(node) ? node[PROMPT_PROPERTIES.HARNESS] : undefined;
+    }),
     data.getDefaultHarness(),
   ];
   return candidates.find((candidate): candidate is string =>
@@ -673,7 +649,7 @@ function formatValue(
 /**
  * The outline definitions of `key` in the object at `ownerPath`. A step's
  * `type` lists every kind its slot allows, so a step can be switched to
- * `script` or `workflow`; an inline definition adds its `worktree`.
+ * `script` or `workflow`.
  */
 function getOwnedProperties(
   location: WorkflowLocation,
@@ -686,19 +662,11 @@ function getOwnedProperties(
     stepSlotKinds(ownerPath, root).length > 0
       ? stepSlotKinds(ownerPath, root)
       : [location.objectKind];
-  const properties = kinds.map(
-    (kind) => WORKFLOW_SCHEMA_OUTLINE[kind]?.properties[key]
-  );
-  for (const extra of extraKeySources(ownerPath, root)) {
-    if (extra.key === key) {
-      properties.push(
-        WORKFLOW_SCHEMA_OUTLINE[extra.sourceKind]?.properties[key]
-      );
-    }
-  }
-  return properties.filter(
-    (property): property is WorkflowOutlineProperty => property !== undefined
-  );
+  return kinds
+    .map((kind) => WORKFLOW_SCHEMA_OUTLINE[kind]?.properties[key])
+    .filter(
+      (property): property is WorkflowOutlineProperty => property !== undefined
+    );
 }
 
 /** A literal that would select parent-run steps or sessions from an inline definition (D13). */

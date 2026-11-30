@@ -128,3 +128,53 @@ test("a removed key (`not: {}`) is forbidden, never offered", () => {
   }
   assert.ok(outline.scriptStep.forbiddenKeys.includes("returns"));
 });
+
+test("an inline workflow offers a whole workflow's keys without the file's", () => {
+  const keys = Object.keys(outline.inlineWorkflow.properties);
+  for (const key of [
+    "steps",
+    "finalStep",
+    "vars",
+    "worktree",
+    "maxSteps",
+    "conditions",
+    "worktreePresets",
+    "prompt",
+    "script",
+    "workflow",
+    "harness",
+  ]) {
+    assert.ok(keys.includes(key), key);
+  }
+  const excluded = [
+    "$schema",
+    "schemaVersion",
+    "_templateMeta",
+    "trustedExternalRoots",
+    "_runtime",
+    "parallelGroups",
+    "startedAt",
+    "definitionRevision",
+  ];
+  for (const key of excluded) {
+    assert.ok(!keys.includes(key), `inline workflow must not offer ${key}`);
+    assert.ok(
+      outline.inlineWorkflow.forbiddenKeys.includes(key),
+      `inline workflow must forbid ${key}`
+    );
+  }
+  assert.ok(Object.keys(outline.workflowRoot.properties).includes("$schema"));
+});
+
+test("building the outline terminates on the recursive inline definition", () => {
+  assert.ok(
+    schema.$defs.subWorkflowStep.properties.workflow.oneOf.some(
+      (branch) => branch.$ref === "#/$defs/inlineWorkflowDefinition"
+    )
+  );
+  assert.equal(outline.subWorkflowStep.properties.workflow.valueKind, "oneOf");
+  assert.deepEqual(outline.subWorkflowStep.properties.workflow.alternatives, [
+    "string",
+    "object",
+  ]);
+});

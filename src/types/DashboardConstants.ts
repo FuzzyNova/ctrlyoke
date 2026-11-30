@@ -4977,8 +4977,14 @@ export const WORKFLOW_OBJECT_KINDS = {
   WORKFLOW_ROOT: "workflowRoot",
   PROMPT_STEP: "promptStep",
   SCRIPT_STEP: "scriptStep",
-  /** A `type: workflow` step. Its inline `workflow` object is a prompt or script step. */
+  /** A `type: workflow` step. Its inline `workflow` object is an {@link INLINE_WORKFLOW}. */
   SUB_WORKFLOW_STEP: "subWorkflowStep",
+  /**
+   * A sub-workflow step's inline `workflow` object, at any depth: an authored
+   * workflow definition (queue, final step, single-step shorthand) without the
+   * file-only keys.
+   */
+  INLINE_WORKFLOW: "inlineWorkflow",
   PARALLEL_GROUP: "parallelGroup",
   END_CONDITION: "endCondition",
   PRE_CONDITION: "preCondition",
