@@ -93,7 +93,9 @@ place of a harness icon. The child workflow picks its own harness, model and
 settings when it starts, so the entry has no tabs, payload or command, and the
 Dry Run doesn't list the child's steps. Its timeline entry is the same line.
 
-A workflow step with an
+A full inline workflow appears as a collapsed **Runs Inline workflow** entry with its step count. Expand it to inspect its steps; nested inline workflows expand in the same way. The CLI shows the same nested steps indented.
+
+A workflow step with a single-step
 [inline definition](/workflows/sub-workflow-steps#inline-definitions) is shown
 as the prompt or script step it holds, with the usual tabs, as its child run
 will start it: with this workflow's harness, model and other settings unless

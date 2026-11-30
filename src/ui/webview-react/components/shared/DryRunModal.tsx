@@ -37,6 +37,7 @@ import type {
   CommandPreview,
   ConditionDefinitionPreview,
   StepExecutionPreview,
+  InlineChildPreview,
   SubstitutedFieldPreview,
   VariableSubstitutionBlockerPreview,
   WorkflowExecutionPreview,
@@ -163,9 +164,20 @@ function getInlineSubWorkflowWorktree(
     : undefined;
 }
 
+function nestedPreview(
+  step: StepExecutionPreview
+): InlineChildPreview | undefined {
+  return step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE
+    ? step.subWorkflow.nested
+    : undefined;
+}
+
 function stepLabel(step: StepExecutionPreview): string {
   const workflowPath = getFileSubWorkflowPath(step);
   return (
+    (nestedPreview(step)
+      ? `${SUB_WORKFLOW_DASHBOARD_LABELS.previewRuns} ${nestedPreview(step)!.summary}`
+      : undefined) ||
     step.stepName?.trim() ||
     (workflowPath !== undefined
       ? formatSubWorkflowRunsLabel(workflowPath)
@@ -762,7 +774,7 @@ function OverviewPanel({
   const mutations = preview.steps.flatMap((step) => step.workspaceMutations);
   const stepsWithTimeline = preview.steps
     .map((step) => ({ step, entries: buildStepTimeline(step) }))
-    .filter(({ entries }) => entries.length > 0);
+    .filter(({ step, entries }) => entries.length > 0 || nestedPreview(step));
   const renderedGroupIds = new Set<string>();
   return (
     <div className="flex flex-col gap-5 p-4">
@@ -831,13 +843,22 @@ function OverviewPanel({
             if (!group) {
               return [
                 <section key={step.stepIndex} className="flex flex-col gap-2">
-                  <StepTimelineHeading step={step} />
-                  <TimelineSection
-                    entries={entries}
-                    onNavigate={(tab) =>
-                      onNavigateToStepTab(step.stepIndex, tab)
-                    }
-                  />
+                  {!nestedPreview(step) && <StepTimelineHeading step={step} />}
+                  {nestedPreview(step) ? (
+                    <NestedWorkflowPreview
+                      nested={nestedPreview(step)!}
+                      worktree={
+                        getInlineSubWorkflowWorktree(step) ?? preview.worktree
+                      }
+                    />
+                  ) : (
+                    <TimelineSection
+                      entries={entries}
+                      onNavigate={(tab) =>
+                        onNavigateToStepTab(step.stepIndex, tab)
+                      }
+                    />
+                  )}
                 </section>,
               ];
             }
@@ -876,13 +897,25 @@ function OverviewPanel({
                     key={member.step.stepIndex}
                     className="flex flex-col gap-2 border-l border-panel-border pl-2"
                   >
-                    <StepTimelineHeading step={member.step} />
-                    <TimelineSection
-                      entries={member.entries}
-                      onNavigate={(tab) =>
-                        onNavigateToStepTab(member.step.stepIndex, tab)
-                      }
-                    />
+                    {!nestedPreview(member.step) && (
+                      <StepTimelineHeading step={member.step} />
+                    )}
+                    {nestedPreview(member.step) ? (
+                      <NestedWorkflowPreview
+                        nested={nestedPreview(member.step)!}
+                        worktree={
+                          getInlineSubWorkflowWorktree(member.step) ??
+                          preview.worktree
+                        }
+                      />
+                    ) : (
+                      <TimelineSection
+                        entries={member.entries}
+                        onNavigate={(tab) =>
+                          onNavigateToStepTab(member.step.stepIndex, tab)
+                        }
+                      />
+                    )}
                   </div>
                 ))}
               </section>,
@@ -1549,7 +1582,14 @@ function StepDetail({
           Step {step.stepIndex + 1}
         </span>
       </div>
-      {workflowPath !== undefined ? (
+      {nestedPreview(step) ? (
+        <div className="overflow-y-auto p-4">
+          <NestedWorkflowPreview
+            nested={nestedPreview(step)!}
+            worktree={ownWorktree ?? worktree}
+          />
+        </div>
+      ) : workflowPath !== undefined ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <FileSubWorkflowPanel step={step} workflowPath={workflowPath} />
         </div>
@@ -1589,6 +1629,62 @@ function StepDetail({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function NestedWorkflowPreview({
+  nested,
+  worktree,
+}: {
+  nested: InlineChildPreview;
+  worktree: WorktreeExecutionPreview | undefined;
+}): React.ReactElement {
+  return (
+    <details className="rounded-sm border border-panel-border p-3">
+      <summary className="cursor-pointer text-xs font-semibold text-foreground">
+        {SUB_WORKFLOW_DASHBOARD_LABELS.previewRuns} {nested.summary}
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">
+        {[...nested.steps, ...(nested.finalStep ? [nested.finalStep] : [])].map(
+          (step, index) => (
+            <NestedStepDetail key={index} step={step} worktree={worktree} />
+          )
+        )}
+      </div>
+    </details>
+  );
+}
+
+function NestedStepDetail({
+  step,
+  worktree,
+}: {
+  step: StepExecutionPreview;
+  worktree: WorktreeExecutionPreview | undefined;
+}): React.ReactElement {
+  const [tab, setTab] = useState<DryRunTab>(DRY_RUN_TABS.SUMMARY);
+  const [chunks, setChunks] = useState<Record<string, boolean>>({});
+  const [shell, setShell] = useState<CommandDisplayShell>();
+  return (
+    <div className="rounded-sm border border-panel-border">
+      <StepDetail
+        step={step}
+        worktree={worktree}
+        activeTab={tab}
+        onTabChange={setTab}
+        onNavigateToTab={setTab}
+        expandedChunks={chunks}
+        onToggleChunk={(index) =>
+          setChunks((current) => ({
+            ...current,
+            [`${step.stepIndex}:${index}`]:
+              !current[`${step.stepIndex}:${index}`],
+          }))
+        }
+        selectedShell={shell}
+        onSelectShell={setShell}
+      />
     </div>
   );
 }

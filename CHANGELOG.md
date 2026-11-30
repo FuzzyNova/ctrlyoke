@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dry Run shows the steps of inline workflows recursively in the dashboard.
+
 - History and prior-output previews summarize multi-step inline workflows by their step count.
 
 - Inline sub-workflows can launch definitions with multiple steps or only a final step.

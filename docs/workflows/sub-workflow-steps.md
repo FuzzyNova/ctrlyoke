@@ -527,7 +527,7 @@ present in the current project.
 
 In a [Dry Run](/guide/dry-run#workflow-steps), a workflow step that runs a file
 is a single **Runs** _file_ entry: the child's steps, harness and model are not
-previewed, because the child resolves them when it starts. An inline step is
+previewed, because the child resolves them when it starts. A full inline workflow appears as a collapsible entry with its step count in the dashboard; expand it to inspect its steps, including nested inline workflows. The CLI displays these steps indented. A single-step inline definition is
 previewed as the prompt or script it holds, built the way its child run will
 be: with this workflow's settings and variables, substituted once, and with
 `$previous`-style references left to the child run. One with its own managed

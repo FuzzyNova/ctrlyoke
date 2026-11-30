@@ -1288,6 +1288,66 @@ describe("DryRunModal", () => {
       steps: [...preview.steps, fileChild, inlineLane],
     };
 
+    it("expands nested inline workflows recursively, including a final-only child", async () => {
+      const user = userEvent.setup();
+      const finalChild: WorkflowExecutionPreview["steps"][number] = {
+        ...inlineLane,
+        stepName: "Inner workflow",
+        type: PREVIEW_STEP_TYPES.WORKFLOW,
+        subWorkflow: {
+          source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          childName: "Inner workflow",
+          nested: {
+            summary: "Inline workflow: final step only",
+            queueStepCount: 0,
+            finalStepOnly: true,
+            steps: [],
+            finalStep: { ...preview.steps[1], stepName: "Final child" },
+            parallelGroups: [],
+            parallelGroupPreflights: [],
+          },
+        },
+      };
+      const parent: WorkflowExecutionPreview["steps"][number] = {
+        ...inlineLane,
+        type: PREVIEW_STEP_TYPES.WORKFLOW,
+        subWorkflow: {
+          source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          childName: "Outer workflow",
+          nested: {
+            summary: "Inline workflow: 2 steps",
+            queueStepCount: 2,
+            finalStepOnly: false,
+            steps: [
+              { ...preview.steps[0], stepName: "First child" },
+              finalChild,
+            ],
+            parallelGroups: [],
+            parallelGroupPreflights: [],
+          },
+        },
+      } as const;
+      openPreview(
+        { kind: "step", stepIndex: 3 },
+        { ...preview, steps: [parent] }
+      );
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 3 }} />);
+
+      const outer = screen.getByText("Runs Inline workflow: 2 steps", {
+        selector: "summary",
+      });
+      expect(outer.parentElement).not.toHaveAttribute("open");
+      expect(screen.queryByText("First child")).not.toBeVisible();
+      await user.click(outer);
+      expect(screen.getByText("First child")).toBeVisible();
+      const inner = screen.getByText("Runs Inline workflow: final step only", {
+        selector: "summary",
+      });
+      expect(inner.parentElement).not.toHaveAttribute("open");
+      await user.click(inner);
+      expect(screen.getByText("Final child")).toBeVisible();
+    });
+
     it("lists a file child as 'Runs <file>' in the rail and the timeline", () => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
         width: 800,
