@@ -546,6 +546,7 @@ export class WorkflowLineageRepository {
           workspaceRoot,
           workflowKey,
           descriptor.workflowName,
+          descriptor.parentLineage,
           runRef
         )
       ) {
@@ -1050,6 +1051,7 @@ export class WorkflowLineageRepository {
     workspaceRoot: string,
     workflowKey: WorkflowKey,
     workflowName: string,
+    parentLineage: WorkflowLineageDescriptor["parentLineage"],
     runRef: RunRef
   ): Promise<boolean> {
     let runId: number | undefined;
@@ -1067,7 +1069,12 @@ export class WorkflowLineageRepository {
       context.run !== undefined &&
       (context.run === runRef || context.run === runId) &&
       (context.workflow === workflowKey ||
-        selectorNamesLineage(context.workflow, workflowKey, workflowName));
+        selectorNamesLineage(
+          context.workflow,
+          workflowKey,
+          workflowName,
+          parentLineage
+        ));
 
     for (const key of await this.listLineageKeys(workspaceRoot)) {
       const files = [

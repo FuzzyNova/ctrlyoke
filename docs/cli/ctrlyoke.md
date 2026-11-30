@@ -684,7 +684,7 @@ lineage's key, name, run count, newest run time, and newest manifest state.
 Text names are capped at 48 characters and end in `…` when shortened; JSON
 names remain complete.
 `--json` emits an array containing descriptor metadata and the newest run
-summary.
+summary. Child lineages appear indented beneath their parent in text; children whose parent is absent from the listing appear at the top level. JSON retains a flat array and adds `parentLineage` (the parent workflow key and step key) to child rows. Select a child by its exact workflow key; name and slug selectors match only top-level and older unlinked lineages.
 `--state` filters by the latest run's outcome, `--since` filters by its start
 time (ISO-8601 or a relative value such as `7d`, `24h`, or `30m`), and `--limit`
 caps the returned lineages. Rows are sorted before `--limit` applies:

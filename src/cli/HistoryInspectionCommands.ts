@@ -200,6 +200,7 @@ export interface HistorySearchCommandService {
 interface HistoryListRow {
   workflowKey: WorkflowKey;
   workflowName: string;
+  parentLineage?: WorkflowLineageDescriptor["parentLineage"];
   isFavorite: boolean;
   createdAt: number | null;
   lastModifiedAt: number | null;
@@ -2085,6 +2086,9 @@ function createHistoryListRow(
   return {
     workflowKey,
     workflowName,
+    ...(descriptor?.parentLineage
+      ? { parentLineage: descriptor.parentLineage }
+      : {}),
     isFavorite: descriptor?.isFavorite ?? false,
     createdAt: descriptor?.createdAt ?? null,
     lastModifiedAt,
@@ -2098,8 +2102,32 @@ function renderHistoryList(
   io: HistoryInspectionCommandIo
 ): void {
   const headers = ["KEY", "NAME", "RUNS", "LATEST", "STATE"];
-  const values = rows.map((row) => [
-    row.workflowKey,
+  const byParent = new Map<string, HistoryListRow[]>();
+  const keys = new Set(rows.map((row) => row.workflowKey));
+  for (const row of rows) {
+    const parent = row.parentLineage?.workflowKey;
+    if (parent && parent !== row.workflowKey && keys.has(parent)) {
+      const children = byParent.get(parent) ?? [];
+      children.push(row);
+      byParent.set(parent, children);
+    }
+  }
+  const ordered: Array<{ row: HistoryListRow; depth: number }> = [];
+  const visited = new Set<WorkflowKey>();
+  const visit = (row: HistoryListRow, depth: number): void => {
+    if (visited.has(row.workflowKey)) return;
+    visited.add(row.workflowKey);
+    ordered.push({ row, depth });
+    for (const child of byParent.get(row.workflowKey) ?? [])
+      visit(child, depth + 1);
+  };
+  for (const row of rows) {
+    if (!row.parentLineage || !keys.has(row.parentLineage.workflowKey))
+      visit(row, 0);
+  }
+  for (const row of rows) visit(row, 0);
+  const values = ordered.map(({ row, depth }) => [
+    `${"  ".repeat(depth)}${row.workflowKey}`,
     truncateText(row.workflowName, 47),
     String(row.runCount),
     formatDate(row.latestRun?.startedAt),

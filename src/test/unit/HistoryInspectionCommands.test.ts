@@ -1391,6 +1391,62 @@ suite("CLI history inspection command handlers", () => {
     assert.match(io.output[1], /completed/);
   });
 
+  test("groups child lineages in text and retains flat JSON rows with parent links", async () => {
+    const [parent, child, grandchild, orphan] = [
+      "parent",
+      "child",
+      "grandchild",
+      "orphan",
+    ] as WorkflowKey[];
+    const link = { workflowKey: parent, stepKey: "build" };
+    const repository = new TestLineageRepository(
+      [child, orphan, grandchild, parent],
+      new Map([
+        [parent, descriptor(parent)],
+        [child, descriptor(child, { parentLineage: link })],
+        [
+          grandchild,
+          descriptor(grandchild, {
+            parentLineage: { workflowKey: child, stepKey: "test" },
+          }),
+        ],
+        [
+          orphan,
+          descriptor(orphan, {
+            parentLineage: {
+              workflowKey: "missing" as WorkflowKey,
+              stepKey: "x",
+            },
+          }),
+        ],
+      ]),
+      new Map()
+    );
+    const deps = dependencies(
+      repository,
+      new TestHistoryManager(new Map(), new Map())
+    );
+    const text = new TestIo();
+    await listHistoryCommand({}, text, deps);
+    const lines = text.output.slice(1);
+    const parentIndex = lines.findIndex((line) => line.startsWith("parent"));
+    assert.ok(parentIndex >= 0);
+    assert.ok(lines[parentIndex + 1].startsWith("  child"));
+    assert.ok(lines[parentIndex + 2].startsWith("    grandchild"));
+    assert.ok(lines.some((line) => line.startsWith("orphan")));
+    const json = new TestIo();
+    await listHistoryCommand({ json: true }, json, deps);
+    const rows = JSON.parse(json.output[0]) as Array<{
+      workflowKey: WorkflowKey;
+      parentLineage?: typeof link;
+    }>;
+    assert.strictEqual(rows.length, 4);
+    assert.deepStrictEqual(
+      rows.find((row) => row.workflowKey === child)?.parentLineage,
+      link
+    );
+  });
+
   test("caps history list names in text while preserving full JSON names", async () => {
     const key = "release" as WorkflowKey;
     const longName = "A".repeat(70);
