@@ -46,6 +46,7 @@ import type {
 } from "@root/types/CtrlYokeTypes";
 import type {
   CreateWorkflowVariantRequest,
+  RecentWorkflowParentLink,
   TemplateCatalogItem,
 } from "@root/types/WebviewMessageTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
@@ -349,6 +350,8 @@ export interface RecentWorkflow {
   scheduleNextRunAt?: number;
   scheduleLastMissedAt?: number;
   scheduleOnOtherHost?: boolean;
+  /** Set on a child lineage whose parent exists; the dropdown nests it there. */
+  parentLineage?: RecentWorkflowParentLink;
 }
 
 /** Panel size snapshot for the desktop layout (steps/settings/editor in px; output as %). */

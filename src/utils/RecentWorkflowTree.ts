@@ -98,13 +98,13 @@ const STATE_ATTENTION_RANK: Readonly<Record<string, number>> = {
   [EXECUTION_STATES.CANCELLING]: 1,
 };
 
-export interface BubbledChildState {
+export interface BubbledChildState<T extends RecentWorkflowTreeNode> {
   /** The most urgent descendant's own state. */
   state: string;
   /** That descendant is waiting on an interactive terminal. */
   waitingOnTerminal: boolean;
   /** The descendant that earned the badge, so the row can name it. */
-  source: RecentWorkflowTreeNode;
+  source: T;
 }
 
 /** The most urgent state among all descendants, or undefined when none needs attention. */
@@ -112,7 +112,7 @@ export function bubbledChildState<T extends RecentWorkflowTreeNode>(
   childrenOf: ReadonlyMap<WorkflowKey, readonly T[]>,
   workflowKey: WorkflowKey,
   hasActiveTerminal: (entry: T) => boolean = () => false
-): BubbledChildState | undefined {
+): BubbledChildState<T> | undefined {
   let best: { rank: number; node: T; terminal: boolean } | undefined;
   for (const node of collectDescendants(childrenOf, workflowKey)) {
     const terminal = hasActiveTerminal(node);

@@ -520,6 +520,18 @@ live child state when that child is tracked. Once the child run is created, use
 **Open run →** to view its own output and history. The parent's output shows the
 child outcome and any worktree branch, merge result and conflicting files.
 
+In the workflow dropdown, a step's child workflow has no row of its own. It is
+listed under its parent's row, in an expandable **sub-workflows** group, live
+ones first; each entry names the parent step it came from, and selecting it
+opens that workflow like any other. A child that has children of its own shows
+a group of its own. The group header stays visible when collapsed and shows the
+most urgent state among all the parent's descendants: waiting on a terminal,
+failed, paused, then running. A child that needs attention can therefore be
+found from the parent's row without opening it. Searching the dropdown for a
+child's name or state keeps its parent listed and opens the group. A child whose
+parent is no longer in the project, for instance because it was deleted on its
+own, appears at the top level, so it can always be reached.
+
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model
 it inherits, as an ordinary step in its place would, and is coloured by that

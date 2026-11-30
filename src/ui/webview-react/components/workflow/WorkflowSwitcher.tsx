@@ -109,13 +109,17 @@ import { formatMultiFilterLabel } from "../../utils/filterLabels";
 import { Icon } from "../shared/Icon";
 import { getWorkflowNameFromPath } from "@utils/workflowDisplayName";
 import { upcomingScheduleRunAt } from "@utils/workflowScheduleDisplay";
+import {
+  buildRecentWorkflowTree,
+  collectDescendants,
+} from "@root/utils/RecentWorkflowTree";
 
 interface WorkflowSwitcherProps {
   className?: string;
 }
 
 const WORKFLOW_ROW_SELECTOR =
-  ".running-workflow-item, .workflow-menu-item, .run-panel-row";
+  ".running-workflow-item, .workflow-menu-item:not([data-nested]), .run-panel-row";
 const WORKFLOW_ROW_WIDTH_CSS_VAR = "--workflow-row-usable-width";
 
 interface PendingDelete {
@@ -391,6 +395,20 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     () => sortRecentWorkflows(recentWorkflows),
     [recentWorkflows]
   );
+  // Child lineages (a parent step's sub-workflow runs) are nested under their
+  // parent's row instead of listed at the top level (I13). The host sends them
+  // flat, linked by `parentLineage`, so single-row pushes need no merging.
+  const recentTree = useMemo(
+    () => buildRecentWorkflowTree(sortedRecentWorkflows),
+    [sortedRecentWorkflows]
+  );
+  const nestedLineageKeys = useMemo(() => {
+    const keys = new Set<WorkflowKey>();
+    for (const children of recentTree.childrenOf.values()) {
+      for (const child of children) keys.add(child.address.workflowKey);
+    }
+    return keys;
+  }, [recentTree]);
 
   // Dropdown view state — ephemeral per-open-session, reset on close. Drilling
   // into a lineage swaps the workflow list for its run panel without closing
@@ -1599,8 +1617,25 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     ].some((value) => value?.toLowerCase().includes(normalizedWorkflowSearch));
   };
 
+  // A parent stays listed while any of its nested children matches, so a
+  // search for a child's name or state still leads to it.
+  const lineageMatchesWithDescendants = (
+    workflowKey: WorkflowKey | undefined,
+    selfMatches: boolean
+  ) =>
+    selfMatches ||
+    (workflowKey !== undefined &&
+      collectDescendants(recentTree.childrenOf, workflowKey).some(
+        workflowMatchesSearch
+      ));
   const filteredRunningWorkflows = runningSectionWorkflows.filter(
-    workflowMatchesSearch
+    (workflow) =>
+      // A running child shows under its parent, not as its own running row.
+      !(workflow.workflowKey && nestedLineageKeys.has(workflow.workflowKey)) &&
+      lineageMatchesWithDescendants(
+        workflow.workflowKey,
+        workflowMatchesSearch(workflow)
+      )
   );
   // Each lineage has exactly one row, in the first section it belongs to:
   // Running, then Scheduled, then history. Scheduled holds upcoming schedules
@@ -1608,10 +1643,13 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   // again, and while it runs its Running row carries the clock instead.
   const scheduledWorkflows: RecentWorkflow[] = [];
   const filteredRecentWorkflows: RecentWorkflow[] = [];
-  for (const recentWorkflow of sortedRecentWorkflows) {
+  for (const recentWorkflow of recentTree.topLevel) {
     if (
       runningSectionWorkflowKeys.has(recentWorkflow.address.workflowKey) ||
-      !workflowMatchesSearch(recentWorkflow)
+      !lineageMatchesWithDescendants(
+        recentWorkflow.address.workflowKey,
+        workflowMatchesSearch(recentWorkflow)
+      )
     ) {
       continue;
     }
@@ -2029,6 +2067,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
             <WorkflowList
               rows={workflowListRows}
               scheduledWorkflows={scheduledWorkflows}
+              childrenOf={recentTree.childrenOf}
               currentAddress={displayedViewAddress}
               activeWorkflowId={activeWorkflowId}
               runningHasActiveTerminal={workflowHasActiveTerminal}
