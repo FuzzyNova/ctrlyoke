@@ -1,5 +1,8 @@
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
-import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../../types/SubWorkflowTypes";
 import type { WorkflowRunManifest } from "../../types/WorkflowTimelineTypes";
 import { manifestPath } from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
@@ -50,11 +53,31 @@ export async function readRunLaunchContext(
   address: { workflowKey: WorkflowKey; runRef: RunRef },
   options: { imported?: boolean; purpose?: LaunchContextPurpose } = {}
 ): Promise<ChildRunLaunchContext | undefined> {
+  return (await readRunChildLaunch(stateRoot, address, options))?.launchContext;
+}
+
+/**
+ * A recorded child run's launch: the exact parent step that started it and
+ * the launch context it recorded, under the same rules as
+ * {@link readChildLaunchContext}. A direct continue of the child restores
+ * both (I7). Never throws.
+ */
+export async function readRunChildLaunch(
+  stateRoot: string,
+  address: { workflowKey: WorkflowKey; runRef: RunRef },
+  options: { imported?: boolean; purpose?: LaunchContextPurpose } = {}
+): Promise<
+  | { parentRun: SubWorkflowParentLink; launchContext: ChildRunLaunchContext }
+  | undefined
+> {
   try {
     const manifest = await new TimelineRecorder().readManifest(
       manifestPath(stateRoot, address.workflowKey, address.runRef)
     );
-    return readChildLaunchContext(manifest, options);
+    const launchContext = readChildLaunchContext(manifest, options);
+    return launchContext && manifest?.parentRun
+      ? { parentRun: manifest.parentRun, launchContext }
+      : undefined;
   } catch {
     return undefined;
   }

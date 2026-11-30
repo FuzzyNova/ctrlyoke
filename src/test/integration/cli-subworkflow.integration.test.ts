@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -487,6 +488,76 @@ suite("CLI sub-workflow runs", () => {
     }
   });
 
+  test("continuing an interrupted child run directly re-runs the step its stop interrupted (I7)", async function () {
+    // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
+    if (process.platform === "win32") this.skip();
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-continue-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "marker").replace(/\\/gu, "/");
+    const sentinel = path.join(root, "sentinel").replace(/\\/gu, "/");
+    await writeWorkflow(root, "child.ctrlyoke.json", {
+      name: "Child",
+      steps: [
+        {
+          type: "script",
+          script:
+            "node -e \"const fs=require('fs');fs.appendFileSync('" +
+            marker +
+            "','start\\n');const t=setInterval(()=>{if(fs.existsSync('" +
+            sentinel +
+            "')){clearInterval(t);fs.appendFileSync('" +
+            marker +
+            "','done\\n');process.exit(0)}},50)\"",
+        },
+        {
+          type: "script",
+          script:
+            "node -e \"require('fs').appendFileSync('" +
+            marker +
+            "','second\\n')\"",
+        },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      name: "Parent",
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+    });
+
+    const interrupted = await runCliUntilFileThenInterrupt(
+      ["run", parent, "--headless", "--cwd", root],
+      root,
+      env,
+      marker
+    );
+    assert.strictEqual(interrupted.code, 5, interrupted.stderr);
+    assert.strictEqual(await fs.readFile(marker, "utf8"), "start\n");
+
+    const childKey = await findChildLineageKey(path.join(root, "state"));
+    await fs.writeFile(sentinel, "go");
+    const continued = await runCli(
+      [
+        "continue",
+        "--workflow",
+        childKey,
+        "--run",
+        "1",
+        "--headless",
+        "--cwd",
+        root,
+      ],
+      root,
+      env
+    );
+
+    assert.strictEqual(continued.code, 0, continued.stderr);
+    // The old rule moved past the interrupted step: "start\nsecond\n".
+    assert.strictEqual(
+      await fs.readFile(marker, "utf8"),
+      "start\nstart\ndone\nsecond\n"
+    );
+  });
+
   test("reports a child's prompt headers and final-step pass label under its prefix", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-final-");
@@ -584,6 +655,74 @@ const ROOT_GOLDEN_OUTPUT = [
   "Run ID: <run>",
   "",
 ].join("\n");
+
+/**
+ * Spawns the compiled CLI, waits for `file` to appear, then sends SIGINT and
+ * resolves with the exit code once the CLI has shut down.
+ */
+async function runCliUntilFileThenInterrupt(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  file: string
+): Promise<{ code: number | null; stderr: string }> {
+  const cliPath = path.join(__dirname, "..", "..", "cli.js");
+  const child = spawn("node", [cliPath, ...args], {
+    cwd,
+    env: { ...process.env, FORCE_COLOR: "0", ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stdout.resume();
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  let exited = false;
+  const closed = new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", () => {
+      exited = true;
+    });
+    child.once("close", resolve);
+  });
+  closed.catch(() => undefined);
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    if (exited)
+      throw new Error(`CLI exited before ${file} appeared: ${stderr}`);
+    const present = await fs
+      .access(file)
+      .then(() => true)
+      .catch(() => false);
+    if (present) break;
+    if (Date.now() > deadline) {
+      child.kill("SIGKILL");
+      throw new Error(`Timed out waiting for ${file}: ${stderr}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  child.kill("SIGINT");
+  return { code: await closed, stderr };
+}
+
+/** The one lineage under `stateHome` that a parent step launched. */
+async function findChildLineageKey(stateHome: string): Promise<string> {
+  const keys: string[] = [];
+  const projects = path.join(stateHome, "projects");
+  for (const project of await fs.readdir(projects)) {
+    const runs = path.join(projects, project, ".runs");
+    const lineages = await fs.readdir(runs).catch(() => [] as string[]);
+    for (const key of lineages) {
+      const descriptor = await fs
+        .readFile(path.join(runs, key, "workflow.json"), "utf8")
+        .then((text) => JSON.parse(text) as { parentLineage?: unknown })
+        .catch(() => undefined);
+      if (descriptor?.parentLineage) keys.push(key);
+    }
+  }
+  assert.strictEqual(keys.length, 1, `child lineages: ${keys.join(", ")}`);
+  return keys[0];
+}
 
 function passedVerdict(): string[] {
   return [

@@ -53,6 +53,8 @@ import {
 } from "../../types/CtrlYokeTypes";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
+import { readRunLaunchContext } from "../../core/orchestration/RunLaunchContextReader";
+import { RUN_IMPORT_SOURCE_KINDS } from "../../types/RunBundleTypes";
 import {
   gitCommonDir,
   setGitTimeoutOverridesForTests,
@@ -5100,6 +5102,567 @@ suite("Sub-workflow host end to end", () => {
       );
     } finally {
       await disposeAll(instances, workspace);
+    }
+  });
+
+  // ── I7: continuing a child run directly ─────────────────────────────────
+
+  const SECOND_STEP_SCRIPT =
+    "node -e \"require('fs').appendFileSync('marker','second\\n')\"";
+
+  /**
+   * Runs a parent whose file child waits on `sentinel` in its first step,
+   * stops the parent there, and hands back the stopped child run.
+   */
+  async function stopParentMidTwoStepChild(
+    workspace: string,
+    createInstance: () => WorkflowInstance,
+    instances: WorkflowInstance[],
+    onFail?: "continue"
+  ): Promise<{
+    parent: WorkflowInstance;
+    child: { workflowKey: WorkflowKey; runRef: RunRef };
+  }> {
+    await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+      steps: [
+        { type: "script", script: startFinishScript("sentinel") },
+        { type: "script", script: SECOND_STEP_SCRIPT },
+      ],
+    });
+    const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+    await writeJson(parentPath, {
+      steps: [
+        {
+          type: "workflow",
+          workflow: "child.ctrlyoke.json",
+          ...(onFail ? { onFail } : {}),
+        },
+      ],
+    });
+    const parent = createInstance();
+    instances.push(parent);
+    assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+    const execution = parent.executeLoadedPromptFile();
+    await waitForFile(path.join(workspace, "marker"));
+    await withoutStopFallback(async () => {
+      await parent.stop();
+      await execution;
+    });
+    const stopped = launchedChild(instances, parent);
+    assert.strictEqual(stopped.promptQueue.getState().status, "stopped");
+    assert.strictEqual(
+      stopped.promptQueue.getState().results[0].status,
+      STEP_STATUS.CANCELLED
+    );
+    return { parent, child: childRunOf(parent, 0) };
+  }
+
+  /** Continues `child` from a fresh instance, as the CLI or its own row does. */
+  async function continueChildDirectly(
+    workspace: string,
+    createInstance: () => WorkflowInstance,
+    instances: WorkflowInstance[],
+    child: { workflowKey: WorkflowKey; runRef: RunRef }
+  ): Promise<WorkflowInstance> {
+    const target = await RunContinuationService.validateContinuationTarget(
+      workspace,
+      child.workflowKey,
+      child.runRef
+    );
+    const direct = createInstance();
+    instances.push(direct);
+    await direct.executeContinuationAtRun(
+      child.workflowKey,
+      child.runRef,
+      target.definitionRevision
+    );
+    return direct;
+  }
+
+  async function runFileAndManifestBytes(
+    workspace: string,
+    run: { workflowKey: WorkflowKey; runRef: RunRef }
+  ): Promise<string[]> {
+    return Promise.all([
+      fs.readFile(
+        WorkflowPaths.runFilePath(workspace, run.workflowKey, run.runRef),
+        "utf8"
+      ),
+      fs.readFile(
+        WorkflowPaths.manifestPath(workspace, run.workflowKey, run.runRef),
+        "utf8"
+      ),
+    ]);
+  }
+
+  test("a stopped child run continued directly re-runs the step its stop interrupted (I7)", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-direct-continue-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances
+      );
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+
+      const direct = await continueChildDirectly(
+        workspace,
+        createInstance,
+        instances,
+        child
+      );
+
+      assert.strictEqual(direct.promptQueue.getState().runRef, child.runRef);
+      assert.strictEqual(direct.promptQueue.getState().status, "completed");
+      // The interrupted step ran again, then the run went on.
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "marker"), "utf8"),
+        "start\nstart\ndone\nsecond\n"
+      );
+      // The continue took and gave back the child lineage's runner lock.
+      await assert.rejects(
+        fs.access(WorkflowPaths.runnerLockPath(workspace, child.workflowKey))
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("an imported child run continued directly keeps the top-level rule and moves past its interrupted step", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-direct-imported-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances
+      );
+      // A bundle's parent hints are not authority on this machine.
+      await new WorkflowLineageRepository().updateDescriptor(
+        workspace,
+        child.workflowKey,
+        (descriptor) => ({
+          ...descriptor,
+          importedFrom: {
+            kind: RUN_IMPORT_SOURCE_KINDS.RUN_BUNDLE,
+            provenance: {
+              workflowKey: child.workflowKey,
+              runRef: child.runRef,
+              runId: 1,
+              steps: [],
+            },
+            sourceRoot: path.join(workspace, "elsewhere"),
+            exportedAt: new Date(0).toISOString(),
+            exportedByVersion: "0.0.0",
+            bundleName: "child.ctrlyoke-run.zip",
+          },
+        })
+      );
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+
+      const direct = await continueChildDirectly(
+        workspace,
+        createInstance,
+        instances,
+        child
+      );
+
+      assert.strictEqual(direct.promptQueue.getState().status, "completed");
+      assert.strictEqual(
+        direct.promptQueue.getState().results[0].status,
+        STEP_STATUS.CANCELLED
+      );
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "marker"), "utf8"),
+        "start\nsecond\n"
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a child run held by another owner refuses a direct continue and stays unchanged", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-direct-locked-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    let ownerToken: string | undefined;
+    let held: { workflowKey: WorkflowKey } | undefined;
+    try {
+      const { child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances
+      );
+      const target = await RunContinuationService.validateContinuationTarget(
+        workspace,
+        child.workflowKey,
+        child.runRef
+      );
+      // Another owner (a parent's reattach or a newer launch, in another
+      // process) took the lineage between validation and the continue.
+      ownerToken = WorkflowLockManager.generateOwnerToken();
+      await WorkflowLockManager.acquireLock(workspace, child.workflowKey, {
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey: child.workflowKey,
+        runRef: child.runRef,
+        runner: "cli",
+        pid: process.pid,
+        hostInstanceId: "other-host",
+        executionInstanceId: "other-execution",
+        ownerToken,
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+      });
+      held = child;
+      const lockPath = WorkflowPaths.runnerLockPath(
+        workspace,
+        child.workflowKey
+      );
+      const lockBytes = await fs.readFile(lockPath, "utf8");
+      const before = await runFileAndManifestBytes(workspace, child);
+
+      const direct = createInstance();
+      instances.push(direct);
+      await assert.rejects(
+        direct.executeContinuationAtRun(
+          child.workflowKey,
+          child.runRef,
+          target.definitionRevision
+        ),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message.includes(`cannot continue run ${child.runRef}`)
+      );
+
+      assert.deepStrictEqual(
+        await runFileAndManifestBytes(workspace, child),
+        before
+      );
+      assert.strictEqual(await fs.readFile(lockPath, "utf8"), lockBytes);
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "marker"), "utf8"),
+        "start\n"
+      );
+    } finally {
+      if (held && ownerToken) {
+        await WorkflowLockManager.releaseLock(
+          workspace,
+          held.workflowKey,
+          ownerToken
+        );
+      }
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a direct continue holding a child run refuses the parent's reattach and a newer parent's launch, and keeps head and draft", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-direct-race-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const lineages = new WorkflowLineageRepository();
+    let continuation: Promise<WorkflowInstance> | undefined;
+    try {
+      const { parent, child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances,
+        "continue"
+      );
+      const stoppedParentRun = parent.promptQueue.getState();
+      const marker = path.join(workspace, "marker");
+
+      continuation = continueChildDirectly(
+        workspace,
+        createInstance,
+        instances,
+        child
+      );
+      // The direct continue re-runs the interrupted step and waits in it.
+      let markerText = "";
+      await waitFor(
+        "the direct continue to re-run the interrupted step",
+        () => {
+          void fs.readFile(marker, "utf8").then((text) => {
+            markerText = text;
+          });
+          return markerText === "start\nstart\n";
+        },
+        10000,
+        () => JSON.stringify(markerText)
+      );
+
+      const assertLineageUnchanged = async () => {
+        const descriptor = await lineages.readDescriptor(
+          workspace,
+          child.workflowKey
+        );
+        assert.strictEqual(descriptor.latestRunRef, child.runRef);
+        assert.deepStrictEqual(
+          await lineages.listRunRefs(workspace, child.workflowKey),
+          [child.runRef]
+        );
+        await assert.rejects(
+          fs.access(WorkflowPaths.draftFilePath(workspace, child.workflowKey))
+        );
+      };
+      const stepFailure = () =>
+        parent.promptQueue.getState().steps[0]?._runtime?.failureMessage ?? "";
+
+      // The stopped parent continues and tries to reattach (D6).
+      await parent.executeContinuationAtRun(
+        stoppedParentRun.workflowKey!,
+        stoppedParentRun.runRef!,
+        stoppedParentRun.definitionRevision
+      );
+      assert.ok(
+        stepFailure().includes(`cannot continue run ${child.runRef}`),
+        stepFailure()
+      );
+      await assertLineageUnchanged();
+
+      // A newer parent run reaches the same step.
+      await parent.executeLoadedPromptFile();
+      assert.notStrictEqual(
+        parent.promptQueue.getState().runRef,
+        stoppedParentRun.runRef
+      );
+      assert.ok(
+        stepFailure().includes("cannot start a new run") &&
+          stepFailure().includes(child.runRef),
+        stepFailure()
+      );
+      await assertLineageUnchanged();
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      const direct = await continuation;
+      continuation = undefined;
+      assert.strictEqual(direct.promptQueue.getState().status, "completed");
+      assert.strictEqual(
+        await fs.readFile(marker, "utf8"),
+        "start\nstart\ndone\nsecond\n"
+      );
+      await assertLineageUnchanged();
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await continuation?.catch(() => undefined);
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  /**
+   * A managed parent (`keep: true`) in `flows/`, whose inline child runs in
+   * the parent's worktree: its first step records its cwd and waits on
+   * `sentinel` in `probe`, its second sends `./notes.prompt.md`. Returns once
+   * the parent is stopped inside that first step.
+   */
+  async function stopManagedParentMidInlineChild(
+    workspace: string,
+    probe: string,
+    createInstance: () => WorkflowInstance,
+    instances: WorkflowInstance[]
+  ): Promise<{
+    parentPath: string;
+    child: { workflowKey: WorkflowKey; runRef: RunRef };
+  }> {
+    initGitRepository(workspace);
+    const flows = path.join(workspace, "flows");
+    await fs.mkdir(flows, { recursive: true });
+    await fs.writeFile(path.join(flows, "notes.prompt.md"), "FROM-FLOWS");
+    // A root decoy: losing the parent's folder as the base finds it.
+    await fs.writeFile(path.join(workspace, "notes.prompt.md"), "WRONG");
+    const probeDir = probe.replace(/\\/g, "\\\\");
+    const waitScript =
+      "node -e \"const fs=require('fs');fs.appendFileSync('" +
+      probeDir +
+      "/cwd',process.cwd()+'\\n');const t=setInterval(()=>{if(fs.existsSync('" +
+      probeDir +
+      "/sentinel')){clearInterval(t);process.exit(0)}},50)\"";
+    const parentPath = path.join(flows, "parent.ctrlyoke.json");
+    await writeJson(parentPath, {
+      worktree: { mode: "managed", keep: true },
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              { type: "script", script: waitScript },
+              { prompt: "./notes.prompt.md" },
+            ],
+          },
+        },
+      ],
+    });
+    commitAll(workspace, "add parent");
+
+    const parent = createInstance();
+    instances.push(parent);
+    assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+    const execution = parent.executeLoadedPromptFile();
+    await waitForFile(path.join(probe, "cwd"));
+    await withoutStopFallback(async () => {
+      await parent.stop();
+      await execution;
+    });
+    assert.strictEqual(parent.promptQueue.getState().status, "stopped");
+    return { parentPath, child: childRunOf(parent, 0) };
+  }
+
+  test("a child continued directly runs in its parent's recorded worktree and resolves from its recorded base", async function () {
+    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-child-direct-worktree-");
+    // Outside the repository, so probing never dirties either checkout.
+    const probe = makeTempDir("ctrlyoke-child-direct-worktree-probe-");
+    const recorder = new MockHarnessIntegration(undefined, false);
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      const { parentPath, child } = await stopManagedParentMidInlineChild(
+        workspace,
+        probe,
+        createInstance,
+        instances
+      );
+      const recorded = await readRunLaunchContext(workspace, child);
+      assert.ok(recorded?.executionRoot, "the launch recorded its root");
+      assert.notStrictEqual(
+        path.resolve(recorded.executionRoot),
+        path.resolve(workspace),
+        "the parent ran in its own worktree"
+      );
+      await fs.writeFile(path.join(probe, "sentinel"), "go");
+
+      const direct = await continueChildDirectly(
+        workspace,
+        createInstance,
+        instances,
+        child
+      );
+
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(direct.promptQueue.getState().results)
+      );
+      const cwds = (await fs.readFile(path.join(probe, "cwd"), "utf8"))
+        .split("\n")
+        .filter(Boolean);
+      assert.strictEqual(cwds.length, 2, "ran once, then once more continued");
+      for (const cwd of cwds) {
+        assert.strictEqual(
+          await fs.realpath(cwd),
+          await fs.realpath(recorded.executionRoot)
+        );
+      }
+      // `./` resolved beside the parent's file, its recorded base.
+      assert.deepStrictEqual(recorder.sentPrompts, ["FROM-FLOWS"]);
+      assert.strictEqual(direct.getSourceDefinitionPath(), parentPath);
+    } finally {
+      restoreGitTimeouts();
+      await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
+      await disposeAll(instances, workspace);
+      removeTempDir(probe);
+    }
+  });
+
+  test("a child continued directly refuses, unchanged, while another run holds its root's lease or once the root is gone", async function () {
+    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-child-direct-lease-");
+    const probe = makeTempDir("ctrlyoke-child-direct-lease-probe-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    let lease: { release(): Promise<void> } | undefined;
+    try {
+      const { child } = await stopManagedParentMidInlineChild(
+        workspace,
+        probe,
+        createInstance,
+        instances
+      );
+      const recorded = await readRunLaunchContext(workspace, child);
+      assert.ok(recorded?.executionRoot);
+      const executionRoot = recorded.executionRoot;
+      const target = await RunContinuationService.validateContinuationTarget(
+        workspace,
+        child.workflowKey,
+        child.runRef
+      );
+      const before = await runFileAndManifestBytes(workspace, child);
+      const continueDirectly = () => {
+        const direct = createInstance();
+        instances.push(direct);
+        return direct.executeContinuationAtRun(
+          child.workflowKey,
+          child.runRef,
+          target.definitionRevision
+        );
+      };
+      const assertUnchanged = async () => {
+        assert.deepStrictEqual(
+          await runFileAndManifestBytes(workspace, child),
+          before
+        );
+        await assert.rejects(
+          fs.access(WorkflowPaths.runnerLockPath(workspace, child.workflowKey))
+        );
+        const cwds = (await fs.readFile(path.join(probe, "cwd"), "utf8"))
+          .split("\n")
+          .filter(Boolean);
+        assert.strictEqual(cwds.length, 1, "nothing ran again");
+      };
+
+      // Another run works in the parent's worktree, as the parent would.
+      lease = await ExecutionRootLeaseManager.acquireLease({
+        mode: "exclusive-worktree",
+        stateRoot: workspace,
+        executionRoot,
+        workflowKey: "other-workflow",
+        runRef: "run-other",
+        runner: "cli",
+        instanceId: "other-instance",
+      });
+      await assert.rejects(continueDirectly(), /Execution root is in use/);
+      await assertUnchanged();
+      await lease.release();
+      lease = undefined;
+
+      // The parent's worktree has since been removed.
+      execFileSync("git", [
+        "-C",
+        workspace,
+        "worktree",
+        "remove",
+        "--force",
+        executionRoot,
+      ]);
+      await assert.rejects(
+        continueDirectly(),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message.includes(executionRoot) &&
+          error.message.includes("no longer exists")
+      );
+      await assertUnchanged();
+    } finally {
+      restoreGitTimeouts();
+      await lease?.release().catch(() => undefined);
+      await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
+      await disposeAll(instances, workspace);
+      removeTempDir(probe);
     }
   });
 

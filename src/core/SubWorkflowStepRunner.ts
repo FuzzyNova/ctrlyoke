@@ -570,6 +570,7 @@ export class SubWorkflowStepRunner {
         ? inlineParent.sourceCheckoutRoot
         : checkoutRoot,
       executionRoot,
+      executionCheckoutRoot: checkoutRoot,
       ancestorPaths: this.ancestorPathsForChild(
         context,
         filePath,

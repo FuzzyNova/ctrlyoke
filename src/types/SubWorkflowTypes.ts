@@ -195,6 +195,12 @@ export interface ChildRunLaunchContext {
   readonly sourceCheckoutRoot?: string;
   /** The parent's execution root a child without its own worktree inherits (D4a). */
   readonly executionRoot?: string;
+  /**
+   * The Git toplevel of the parent's execution checkout, which an inheriting
+   * child shares (D4a). Absent on runs recorded before it existed; a direct
+   * continue then takes `executionRoot`.
+   */
+  readonly executionCheckoutRoot?: string;
   /** Workflow files active above the child, root first (D10). */
   readonly ancestorPaths: readonly string[];
   /** What the launching step could see (I9); absent when it could not be established. */

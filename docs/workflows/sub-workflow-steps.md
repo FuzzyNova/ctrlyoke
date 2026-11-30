@@ -577,6 +577,35 @@ workflow on its own, which moves on past that step. Starting an explicit new run
 from the parent definition starts a fresh child. Each `finalStep` pass has its own
 child run; continuing a pass that was stopped reconnects to that pass's child.
 
+### Continuing a child run directly {#continuing-a-child-run-directly}
+
+You can also continue a stopped child run on its own, from its row in the
+workflow dropdown or with `ctrlyoke continue --workflow <child> --run <run>`.
+It continues as its parent's step would: it re-runs the step its stop
+interrupted, then the rest of the child. The child keeps what its launch
+recorded rather than what its parent or its workflow file says now:
+
+- `./` and `../` references resolve from the same folder as when it launched,
+  and trust approvals come from the same workflow file.
+- A child without its own `worktree` runs in the checkout its parent ran in,
+  such as the parent's managed worktree. A child with a worktree reuses it, as
+  described in [Execution directory and worktrees](#execution-directory-and-worktrees).
+- A workflow step inside it still refuses a file already active above it.
+
+The child runs on its own account, not under its parent. The continue is
+refused, and the run is left unchanged, while:
+
+- its parent's step is reconnecting to it, or a newer parent run is starting
+  the step's next child run (that launch is refused in turn while the child
+  runs);
+- another run of the same child history is running or paused;
+- another run works in the checkout the child runs in, for example the parent
+  itself in its managed worktree;
+- that checkout no longer exists.
+
+A child run imported from a run bundle continues as a top-level run does: it
+moves on past the step its stop interrupted.
+
 ## Using child output in later steps
 
 `$previous` and `$step:N` count a workflow step as one step, whatever the child

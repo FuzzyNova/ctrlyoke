@@ -10,7 +10,9 @@ import {
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
+  ChildLineageBusyError,
   ChildLineageDeletedError,
+  claimChildRunForContinuation,
   reserveChildLineage,
 } from "../../core/orchestration/ChildLineageReservation";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -455,6 +457,103 @@ suite("Child lineage lifecycle (trash, restore, retention)", () => {
 
       assert.strictEqual(released, true);
       assert.strictEqual(await exists(childDir), false);
+    });
+  });
+
+  suite("claiming a child run to continue it (I7)", () => {
+    async function setRunState(
+      workflowKey: WorkflowKey,
+      runRef: RunRef,
+      state: ExecutionState
+    ): Promise<void> {
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspace, workflowKey, runRef),
+        {
+          steps: [{ type: "script", script: "echo x" }],
+          _runtime: { executionState: state },
+        }
+      );
+    }
+
+    function claim(
+      workflowKey: WorkflowKey,
+      runRef: RunRef,
+      calls: string[]
+    ): Promise<void> {
+      return claimChildRunForContinuation(
+        workspace,
+        workflowKey,
+        runRef,
+        async () => {
+          calls.push("acquire");
+        },
+        async () => {
+          calls.push("release");
+        }
+      );
+    }
+
+    test("a live runner lock refuses the continue before it acquires anything", async () => {
+      const parent = await createLineage("parent");
+      const child = await createChild(parent, "a");
+      const runRef = await addRun(child, 1);
+      await setRunState(child, runRef, EXECUTION_STATES.STOPPED);
+      await holdRunnerLock(child, runRef);
+      const calls: string[] = [];
+
+      await assert.rejects(
+        () => claim(child, runRef, calls),
+        (error: unknown) =>
+          error instanceof ChildLineageBusyError &&
+          error.continuedRunRef === runRef &&
+          error.message.includes(`cannot continue run ${runRef}`)
+      );
+      assert.deepStrictEqual(calls, []);
+    });
+
+    test("a newer active run of the lineage refuses the continue and gives the lock back", async () => {
+      const parent = await createLineage("parent");
+      const child = await createChild(parent, "a");
+      const older = await addRun(child, 1);
+      await setRunState(child, older, EXECUTION_STATES.STOPPED);
+      const newer = await addRun(child, 2);
+      // A paused run holds no lock; its run file says it owns the lineage.
+      await setRunState(child, newer, EXECUTION_STATES.PAUSED);
+      const calls: string[] = [];
+
+      await assert.rejects(
+        () => claim(child, older, calls),
+        (error: unknown) =>
+          error instanceof ChildLineageBusyError &&
+          error.runRef === newer &&
+          error.executionState === EXECUTION_STATES.PAUSED
+      );
+      assert.deepStrictEqual(calls, ["acquire", "release"]);
+    });
+
+    test("the continued run may itself be the lineage's latest run", async () => {
+      const parent = await createLineage("parent");
+      const child = await createChild(parent, "a");
+      await addRun(child, 1);
+      const latest = await addRun(child, 2);
+      await setRunState(child, latest, EXECUTION_STATES.PAUSED);
+      const calls: string[] = [];
+
+      await claim(child, latest, calls);
+      assert.deepStrictEqual(calls, ["acquire"]);
+    });
+
+    test("an older settled run continues while the latest run is settled too", async () => {
+      const parent = await createLineage("parent");
+      const child = await createChild(parent, "a");
+      const older = await addRun(child, 1);
+      await setRunState(child, older, EXECUTION_STATES.STOPPED);
+      const newer = await addRun(child, 2);
+      await setRunState(child, newer, EXECUTION_STATES.COMPLETED);
+      const calls: string[] = [];
+
+      await claim(child, older, calls);
+      assert.deepStrictEqual(calls, ["acquire"]);
     });
   });
 
