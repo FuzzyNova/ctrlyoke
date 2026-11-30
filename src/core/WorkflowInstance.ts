@@ -2026,6 +2026,11 @@ export class WorkflowInstance
     this.promptQueue.clearQueue();
     this.filePath = displayName;
     this.adoptInheritedParentDefinition(this.inheritedParentDefinition);
+    // The host re-applies its overrides (the CLI's `--var`) after the
+    // materializer merged the inline `vars` over the parent's, so an inline
+    // default never beats them, exactly as for a file child. The definition
+    // is the materializer's own copy, so changing it in place is safe.
+    this.executionOptions.prepareParsedWorkflow?.(promptFile);
     const workingFilePath = await this.promptFileLoader.loadFromMemoryOrThrow(
       promptFile,
       displayName,

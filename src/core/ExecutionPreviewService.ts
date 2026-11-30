@@ -9,7 +9,10 @@ import type {
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../types/CompatibilityTypes";
 import { formatComparison } from "../utils/ScriptComparison";
 import { relativePathEscapes } from "../utils/PathSecurity";
-import { getExecutionRuntime } from "../types/CtrlYokeTypes";
+import {
+  assertSupportedInlineWorkflow,
+  getExecutionRuntime,
+} from "../types/CtrlYokeTypes";
 import { foldPathForCompare } from "../utils/PathCasing";
 import {
   CONDITION_ACTIONS,
@@ -1053,6 +1056,8 @@ export class ExecutionPreviewService {
     const viewIndex = target.isFinalStep
       ? FINAL_STEP_VIEW_INDEX
       : target.stepIndex;
+    // Interim guard (inline workflow plan): remove with the launch step.
+    assertSupportedInlineWorkflow(authored.workflow);
     const outerName = substituteInlineStepName(authored, variables, viewIndex);
     const { definition, displayName } = materializeInlineSubWorkflow(
       authoredWorkflow,
@@ -1065,7 +1070,9 @@ export class ExecutionPreviewService {
       ),
       // The launch names an unnamed parent after its file, as this does.
       this.resolveNamedWorkflow(request),
-      outerName
+      outerName,
+      // Requested variables are host overrides: they beat an inline default.
+      request.variables ?? {}
     );
     const ownsCheckout = definition.worktree !== undefined;
     // The child's definition was authored in the parent's file, so it

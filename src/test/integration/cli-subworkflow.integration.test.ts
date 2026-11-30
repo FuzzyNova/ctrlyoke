@@ -236,6 +236,114 @@ suite("CLI sub-workflow runs", () => {
     );
   });
 
+  test("--var beats an inline child's own `vars` default, at depth 1 and 2", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-inline-vars-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    await writeWorkflow(root, "child.ctrlyoke.json", {
+      vars: { name: "child-default" },
+      steps: [
+        { type: "script", script: varScript("child") },
+        {
+          type: "workflow",
+          workflow: {
+            type: "script",
+            script: varScript("deep"),
+            vars: { name: "deep-inline" },
+          },
+        },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      vars: { name: "parent-default" },
+      steps: [
+        { type: "script", script: varScript("parent") },
+        {
+          type: "workflow",
+          workflow: {
+            type: "script",
+            script: varScript("inline"),
+            vars: { name: "inline-default" },
+          },
+        },
+        { type: "workflow", workflow: "child.ctrlyoke.json" },
+      ],
+    });
+
+    const defaults = await runCli(
+      ["run", parent, "--headless", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(defaults.code, 0, defaults.stderr);
+    // An inline default overrides the parent's authored default.
+    assert.deepStrictEqual(varLines(defaults.stdout), [
+      "parent=parent-default",
+      "inline=inline-default",
+      "child=child-default",
+      "deep=deep-inline",
+    ]);
+
+    const overridden = await runCli(
+      ["run", parent, "--headless", "--cwd", root, "--var", "name=cli"],
+      root,
+      env
+    );
+    assert.strictEqual(overridden.code, 0, overridden.stderr);
+    assert.deepStrictEqual(varLines(overridden.stdout), [
+      "parent=cli",
+      "inline=cli",
+      "child=cli",
+      "deep=cli",
+    ]);
+  });
+
+  test("does not warn about a --var referenced only two inline levels down", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-inline-var-warning-");
+    const env = {
+      CTRLYOKE_HOME: path.join(root, "state"),
+      FORCE_COLOR: "0",
+    };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          onFail: "continue",
+          workflow: {
+            type: "workflow",
+            workflow: {
+              type: "script",
+              script: `node -e "console.log('USES:{{deep}}')"`,
+            },
+          },
+        },
+      ],
+    });
+    const run = await runCli(
+      [
+        "run",
+        parent,
+        "--headless",
+        "--cwd",
+        root,
+        "--var",
+        "deep=1",
+        "--var",
+        "nobody=2",
+      ],
+      root,
+      env
+    );
+    const unused = (name: string) =>
+      countMatches(
+        run.stderr,
+        new RegExp(`--var ${name}=\\.\\.\\. is unused`, "g")
+      );
+    assert.strictEqual(unused("deep"), 0, run.stderr);
+    assert.strictEqual(unused("nobody"), 1, run.stderr);
+  });
+
   test("does not warn about a --var only a file child references, however it is reached", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-var-warning-");
