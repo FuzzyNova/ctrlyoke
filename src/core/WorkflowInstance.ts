@@ -72,6 +72,7 @@ import type {
   SubWorkflowControl,
   SubWorkflowHost,
   SubWorkflowInstance,
+  ChildRunLaunchContext,
   SubWorkflowLoadOptions,
   SubWorkflowParentLink,
   InlineParentDefinition,
@@ -430,6 +431,8 @@ export class WorkflowInstance
   /** Reference to the loaded source prompt file */
   private currentPromptFile?: { filePath: string; promptFile: PromptFile };
   private loadedParentRun?: SubWorkflowParentLink;
+  /** Recorded on a fresh child run's first manifest write; never on a continuation. */
+  private loadedLaunchContext?: ChildRunLaunchContext;
   private inheritedParentExecution?: {
     executionRoot: string;
     executionCheckoutRoot: string;
@@ -1800,6 +1803,7 @@ export class WorkflowInstance
     options: SubWorkflowLoadOptions | undefined
   ): void {
     this.loadedParentRun = options?.parentRun;
+    this.loadedLaunchContext = options?.launchContext;
     this.inheritedParentExecution = options?.parentExecution;
     this.loadedDelegationChain = options?.delegationChain ?? [];
     this.inheritedParentDefinition = options?.parentDefinition;
@@ -2279,6 +2283,7 @@ export class WorkflowInstance
           this.getMissingAssetDedupeKey(missingDirectories),
         getDefinitionRevisionContext: () => this.getDefinitionRevisionContext(),
         getParentRun: () => this.loadedParentRun,
+        getLaunchContext: () => this.loadedLaunchContext,
         getInheritedParentExecution: () =>
           Boolean(this.inheritedParentExecution),
         getResolvedHistoryFilePath: () => this.resolveHistoryFilePath(),
@@ -2780,6 +2785,7 @@ export class WorkflowInstance
   ): Promise<void> {
     // A seeded re-run is a new top-level execution, even when its source was a child.
     this.loadedParentRun = undefined;
+    this.loadedLaunchContext = undefined;
     await this.closeRetainedTerminalsForFreshRun();
     await this.loadWorkingFile(seeded.workingFilePath);
     await onPrepared?.();

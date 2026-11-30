@@ -15,7 +15,10 @@ import type {
   ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
-import type { SubWorkflowParentLink } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
@@ -924,7 +927,8 @@ export class WorkingFileManager {
     workspaceFolderPath: string,
     workflowKey: WorkflowKey,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink
+    parentRun?: SubWorkflowParentLink,
+    launchContext?: ChildRunLaunchContext
   ): Promise<{
     workingFilePath: string;
     runRef: RunRef;
@@ -1000,7 +1004,8 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      parentRun
+      parentRun,
+      launchContext
     );
     await WorkingFileManager.publishAnchoredRun(
       workspaceFolderPath,

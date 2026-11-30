@@ -237,6 +237,9 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
             parentRun: request.parent,
             parentExecution: request.parentExecution,
             delegationChain: request.delegationChain,
+            ...(request.launchContext
+              ? { launchContext: request.launchContext }
+              : {}),
           }
         );
       } else {
@@ -248,6 +251,9 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
             parentExecution: request.parentExecution,
             delegationChain: request.delegationChain,
             parentDefinition: request.source.parentDefinition,
+            ...(request.launchContext
+              ? { launchContext: request.launchContext }
+              : {}),
           }
         );
         loaded =

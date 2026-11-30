@@ -738,6 +738,8 @@ export class WorkflowExecutor {
         ),
       getPromptFileResolutionOptions: (context) =>
         this.getPromptFileResolutionOptions(context),
+      getParallelGroupStartBoundary: (stepIndex) =>
+        this.getParallelGroupStartBoundary(stepIndex),
     });
     this.scriptExecutionReporter = new ScriptExecutionReporter(
       endConditionEvaluator

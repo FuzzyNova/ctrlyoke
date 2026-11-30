@@ -50,7 +50,10 @@ import { OutputHistoryTimelineAdapter } from "./OutputHistoryTimelineAdapter";
 import { HistorySearchIndexService } from "./HistorySearchIndexService";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 import { TimelineRecorder } from "./TimelineRecorder";
-import type { SubWorkflowParentLink } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
 import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
@@ -416,7 +419,8 @@ export class OutputHistoryManager {
     startedAt: number,
     retentionProtectedRunRefs: readonly RunRef[] = [],
     initialDefinition?: WorkflowDefinitionSnapshot,
-    parentRun?: SubWorkflowParentLink
+    parentRun?: SubWorkflowParentLink,
+    launchContext?: ChildRunLaunchContext
   ): Promise<{ filePath: string; runCount: number }> {
     Log.debug(
       `[OutputHistoryManager] initializeRunAt: ${workflowKey}/${runRef} (runId=${runId})`
@@ -430,7 +434,8 @@ export class OutputHistoryManager {
         EXECUTION_STATES.RUNNING,
         1,
         initialDefinition,
-        parentRun
+        parentRun,
+        launchContext
       );
 
       // Prune old runs if needed (disk-only operation)

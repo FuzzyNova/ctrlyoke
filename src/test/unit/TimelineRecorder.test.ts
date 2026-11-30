@@ -4,7 +4,10 @@ import * as os from "os";
 import * as path from "path";
 import { setup, suite, teardown, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import type { SubWorkflowParentLink } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../../types/SubWorkflowTypes";
 import type { WorkflowKey, RunRef } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
@@ -137,6 +140,100 @@ suite("TimelineRecorder", () => {
       parentRun
     );
     assert.ok(!("parentRun" in (await recorder.readManifest(manifestPath))));
+  });
+
+  suite("launchContext", () => {
+    const parentRun: SubWorkflowParentLink = {
+      workflowKey: "parent-workflow" as WorkflowKey,
+      runRef: "parent-run" as RunRef,
+      phase: "queue",
+      stepId: "step-1",
+    };
+    const launchContext: ChildRunLaunchContext = {
+      sourceDefinitionPath: "/repo/child.ctrlyoke.json",
+      trustIdentityPath: "/repo/child.ctrlyoke.json",
+      sourceCheckoutRoot: "/repo",
+      executionRoot: "/repo",
+      ancestorPaths: ["/repo/root.ctrlyoke.json"],
+      parentScope: {
+        queueBoundary: 2,
+        finalStepPassesVisible: 0,
+        timelineCutoff: 41,
+        definitionRevision: 3,
+      },
+    };
+
+    async function initializeChild(
+      withContext: ChildRunLaunchContext | undefined,
+      withParent: SubWorkflowParentLink | null = parentRun
+    ): Promise<string> {
+      return recorder.initializeRunAt(
+        path.join(tempDir, `child-${Math.random().toString(36).slice(2)}`),
+        "child-workflow",
+        2,
+        200,
+        EXECUTION_STATES.RUNNING,
+        1,
+        undefined,
+        withParent ?? undefined,
+        withContext
+      );
+    }
+
+    test("is written with parentRun and survives every later manifest write", async () => {
+      const childPath = await initializeChild(launchContext);
+      assert.deepStrictEqual(
+        (await recorder.readManifest(childPath)).launchContext,
+        launchContext
+      );
+      await recorder.appendEvents(childPath, [
+        createStatusEventDraft(210, "updated"),
+      ]);
+      await recorder.commitDefinitionRevisionIfNewer(
+        childPath,
+        2,
+        buildDefinitionSnapshot("child", [], undefined, undefined),
+        220
+      );
+      await recorder.reopenRun(childPath, EXECUTION_STATES.RUNNING, 2, 0);
+      await recorder.updateManifest(childPath, (manifest) => ({
+        ...manifest,
+        executionState: EXECUTION_STATES.COMPLETED,
+      }));
+      assert.deepStrictEqual(
+        (await recorder.readManifest(childPath)).launchContext,
+        launchContext
+      );
+    });
+
+    test("a rewrite that spreads an unknown-field manifest keeps it, and a manifest without it still reads", async () => {
+      const childPath = await initializeChild(launchContext);
+      // An older writer spreads the manifest it read, including fields it
+      // does not know, and rewrites it.
+      await recorder.updateManifest(childPath, (manifest) => ({
+        ...manifest,
+        ...({ futureField: "kept" } as object),
+      }));
+      const rewritten = await recorder.readManifest(childPath);
+      assert.deepStrictEqual(rewritten.launchContext, launchContext);
+      assert.strictEqual(
+        (rewritten as unknown as { futureField?: string }).futureField,
+        "kept"
+      );
+
+      const bare = await initializeChild(undefined);
+      assert.ok(!("launchContext" in (await recorder.readManifest(bare))));
+      await recorder.appendEvents(bare, [createStatusEventDraft(210, "x")]);
+      assert.strictEqual(
+        (await recorder.readManifest(bare)).parentRun?.workflowKey,
+        parentRun.workflowKey
+      );
+    });
+
+    test("a run with no parent records none", async () => {
+      const rootPath = await initializeChild(launchContext, null);
+      assert.ok(!("launchContext" in (await recorder.readManifest(rootPath))));
+    });
   });
 
   test("reads legacy cli output events that contain callerType", async () => {

@@ -27,7 +27,10 @@ import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
 import { Log } from "../../utils/Log";
 import { hasErrnoCode, getErrnoCode } from "../../utils/ErrorUtils";
-import type { SubWorkflowParentLink } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../../types/SubWorkflowTypes";
 
 export class TimelineRecorder {
   static readonly MANIFEST_FILE_NAME = TIMELINE_STORAGE_FILES.MANIFEST;
@@ -59,7 +62,8 @@ export class TimelineRecorder {
     executionState: ExecutionState,
     definitionRevision: number = 1,
     initialDefinition?: WorkflowDefinitionSnapshot,
-    parentRun?: SubWorkflowParentLink
+    parentRun?: SubWorkflowParentLink,
+    launchContext?: ChildRunLaunchContext
   ): Promise<string> {
     const manifestPath =
       TimelineRecorder.getManifestPathForRunDirectory(runDirectoryPath);
@@ -96,6 +100,7 @@ export class TimelineRecorder {
       definitionRevision,
       ...(initialDefinition ? { initialDefinition } : {}),
       ...(parentRun ? { parentRun } : {}),
+      ...(parentRun && launchContext ? { launchContext } : {}),
       stepCount: 0,
       eventCount: 0,
       nextSequence: 1,

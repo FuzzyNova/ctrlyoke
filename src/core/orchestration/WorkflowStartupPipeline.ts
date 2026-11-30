@@ -180,6 +180,8 @@ export interface WorkflowStartupExecutionPort {
   readonly getDefinitionRevisionContext: () => DefinitionRevisionContext;
   readonly getParentRun?: () =>
     import("../../types/SubWorkflowTypes").SubWorkflowParentLink | undefined;
+  readonly getLaunchContext?: () =>
+    import("../../types/SubWorkflowTypes").ChildRunLaunchContext | undefined;
   readonly getInheritedParentExecution?: () => boolean;
   readonly getResolvedHistoryFilePath: () => string;
   readonly getActiveHistoryFilePath: () => string;
@@ -1393,7 +1395,8 @@ export class WorkflowStartupPipeline {
     const promoted = await this.port.queue.promoteToNewRun(
       runWorkspaceRoot,
       startedAt,
-      this.port.execution.getParentRun?.()
+      this.port.execution.getParentRun?.(),
+      this.port.execution.getLaunchContext?.()
     );
     if (!promoted) return workingFilePath;
 
@@ -1410,7 +1413,8 @@ export class WorkflowStartupPipeline {
       startedAt,
       [],
       this.port.execution.getDefinitionRevisionContext().definition,
-      this.port.execution.getParentRun?.()
+      this.port.execution.getParentRun?.(),
+      this.port.execution.getLaunchContext?.()
     );
     if (!historyInit.filePath) {
       throw new Error(

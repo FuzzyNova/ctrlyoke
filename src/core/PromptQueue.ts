@@ -29,7 +29,10 @@ import {
   type WorkflowLineageCreationOptions,
 } from "../types/CtrlYokeTypes";
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
-import type { SubWorkflowParentLink } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -2677,7 +2680,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public async promoteToNewRun(
     workspaceFolderPath: string,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink
+    parentRun?: SubWorkflowParentLink,
+    launchContext?: ChildRunLaunchContext
   ): Promise<{
     workingFilePath: string;
     runRef: RunRef;
@@ -2703,7 +2707,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workspaceFolderPath,
       workflowKey,
       startedAt,
-      parentRun
+      parentRun,
+      launchContext
     );
 
     this.state.workingFilePath = result.workingFilePath;

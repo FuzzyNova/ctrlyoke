@@ -13,6 +13,7 @@ import type {
 import {
   EXECUTION_STATES,
   SubWorkflowStep,
+  getFinalStepPassCount,
   type WorkflowAttemptTarget,
 } from "../types/CtrlYokeTypes";
 import {
@@ -24,6 +25,7 @@ import {
   type SubWorkflowCancellationSource,
 } from "../types/DashboardConstants";
 import type {
+  ChildRunLaunchContext,
   PreparedSubWorkflowLaunch,
   SubWorkflowHandle,
   SubWorkflowHost,
@@ -52,6 +54,7 @@ import {
   classifySubWorkflowWorktree,
   subWorkflowCreatesWorktree,
 } from "../utils/WorktreeConfigShape";
+import { computeParentLaunchScope } from "./SubWorkflowLaunchContext";
 import { toOutputExecutionTarget as toWorkflowOutputExecutionTarget } from "./orchestration/StatusMessageReporter";
 import { SubWorkflowControlRelay } from "./orchestration/SubWorkflowControlRelay";
 import {
@@ -114,6 +117,8 @@ interface SubWorkflowStepRunnerDependencies {
     target: ExecutionTarget
   ): number;
   markMemberStoppingWorkflowAtJoin(target: ExecutionTarget): void;
+  /** The runtime's admission boundary for a queue step (its group's start, else its own index). */
+  getParallelGroupStartBoundary(stepIndex: number): number;
   getPromptFileResolutionOptions(
     context: WorkflowExecutionContext
   ): PromptFileResolutionOptions;
@@ -136,6 +141,15 @@ export class SubWorkflowStepRunner {
     string,
     PreparedSubWorkflowMemberEntry
   >();
+  /**
+   * The parent scope computed for a parallel group's first launching member,
+   * by group start boundary, so every lane of one group records the same
+   * timeline cutoff and revision. Cleared with the prepared members.
+   */
+  private readonly groupParentScopes = new Map<
+    number,
+    NonNullable<ChildRunLaunchContext["parentScope"]>
+  >();
   /** Parses sub-workflow members' child files for group preflight. */
   private subWorkflowParser: PromptFileParser | undefined;
 
@@ -143,6 +157,7 @@ export class SubWorkflowStepRunner {
 
   clearPreparedMembers(): void {
     this.preparedSubWorkflowMembers.clear();
+    this.groupParentScopes.clear();
   }
 
   async executeSubWorkflowStep(
@@ -346,6 +361,18 @@ export class SubWorkflowStepRunner {
         completedChild = recorded?.completed === true;
         const resumeChildRun =
           recorded && !recorded.completed ? recorded.run : undefined;
+        // A continued child keeps the launch context its first launch
+        // recorded; only a fresh child run records one.
+        const launchContext =
+          recorded || control.wasStopRequested
+            ? undefined
+            : await this.buildLaunchContext(
+                context,
+                target,
+                stepIndex,
+                prepared,
+                filePath
+              );
         if (recorded?.completed) {
           // Settles from the child's run file like a launched child does, so
           // its worktree and ran-with metadata survive the reattach.
@@ -371,6 +398,7 @@ export class SubWorkflowStepRunner {
           handle = await host.launch({
             source,
             parent,
+            ...(launchContext ? { launchContext } : {}),
             ...(resumeChildRun ? { resumeChildRun } : {}),
             stateRoot: context.executionWorkspace.stateRoot,
             parentExecution: {
@@ -512,6 +540,87 @@ export class SubWorkflowStepRunner {
       }
       return settleFailure(message, handle !== undefined);
     }
+  }
+
+  /**
+   * The launch context a fresh child run records (see `ChildRunLaunchContext`).
+   * The parent scope is read once here, at dispatch, and never recomputed from
+   * the parent's current file. It is omitted when the parent's timeline cannot
+   * be read, which the child's `$parent:` resolution treats as unavailable.
+   */
+  private async buildLaunchContext(
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    stepIndex: number,
+    prepared: Extract<PreparedSubWorkflowLaunch, { ok: true }>,
+    filePath: string | undefined
+  ): Promise<ChildRunLaunchContext> {
+    const { executionRoot, executionCheckoutRoot } = context.executionWorkspace;
+    const checkoutRoot = executionCheckoutRoot ?? executionRoot;
+    const inlineParent =
+      prepared.source.kind === SUB_WORKFLOW_SOURCE_KINDS.INLINE
+        ? prepared.source.parentDefinition
+        : undefined;
+    return {
+      // A file child is its own definition, resolved in the parent's
+      // execution checkout; an inline child resolves against its parent's.
+      sourceDefinitionPath: filePath ?? inlineParent?.sourceDefinitionPath,
+      trustIdentityPath: filePath ?? inlineParent?.trustIdentityPath,
+      sourceCheckoutRoot: inlineParent
+        ? inlineParent.sourceCheckoutRoot
+        : checkoutRoot,
+      executionRoot,
+      ancestorPaths: this.ancestorPathsForChild(
+        context,
+        filePath,
+        prepared.worktreePlan
+      ),
+      ...(await this.resolveParentScope(context, target, stepIndex)),
+    };
+  }
+
+  private async resolveParentScope(
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    stepIndex: number
+  ): Promise<Pick<ChildRunLaunchContext, "parentScope">> {
+    const queueState = this.deps.promptQueue.getState();
+    const groupMember = this.deps.isParallelGroupMemberTarget(target);
+    const groupStart =
+      target.kind === FINAL_STEP_PHASES.QUEUE
+        ? this.deps.getParallelGroupStartBoundary(target.stepIndex)
+        : queueState.steps.length;
+    if (groupMember) {
+      const shared = this.groupParentScopes.get(groupStart);
+      if (shared) return { parentScope: shared };
+    }
+    if (!queueState.workflowKey || !queueState.runRef) return {};
+    let nextSequence: number;
+    try {
+      nextSequence =
+        (
+          await context.outputHistoryManager?.readRunManifest(
+            queueState.workflowKey,
+            queueState.runRef
+          )
+        )?.nextSequence ?? Number.NaN;
+    } catch {
+      return {};
+    }
+    if (!Number.isFinite(nextSequence)) return {};
+    const parentScope = computeParentLaunchScope({
+      target,
+      groupStartBoundary:
+        target.kind === FINAL_STEP_PHASES.QUEUE ? groupStart : stepIndex,
+      queueLength: queueState.steps.length,
+      completedFinalStepPasses: getFinalStepPassCount(
+        this.deps.promptQueue.getFinalStepRuntime()
+      ),
+      timelineCutoff: nextSequence - 1,
+      definitionRevision: queueState.definitionRevision,
+    });
+    if (groupMember) this.groupParentScopes.set(groupStart, parentScope);
+    return { parentScope };
   }
 
   /**

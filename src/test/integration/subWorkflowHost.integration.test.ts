@@ -38,7 +38,10 @@ import {
   WORKFLOW_ATTEMPT_COMMANDS,
   type TerminalEndReason,
 } from "../../types/DashboardConstants";
-import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import {
+  TIMELINE_EVENT_TYPES,
+  type WorkflowRunManifest,
+} from "../../types/WorkflowTimelineTypes";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import {
   isSubWorkflowStep,
@@ -1535,6 +1538,152 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(await countLines(path.join(workspace, "marker")), 2);
       assert.strictEqual(await countLines(path.join(workspace, "after")), 1);
+    } finally {
+      await disposeRegistry(residents, built, workspace);
+    }
+  });
+
+  /** The manifest of the child run `parent`'s workflow step at `step` launched. */
+  async function childManifestOf(
+    parent: WorkflowInstance,
+    step: unknown
+  ): Promise<WorkflowRunManifest> {
+    assert.ok(isSubWorkflowStep(step as never));
+    const runtime = (step as { _runtime?: Record<string, string> })._runtime;
+    assert.ok(runtime?.childWorkflowKey && runtime.childRunRef);
+    return new TimelineRecorder().readManifest(
+      parent.outputHistoryManager.getHistoryFilePath(
+        runtime.childWorkflowKey as never,
+        runtime.childRunRef as never
+      )
+    );
+  }
+
+  test("a file child records the parent's launch scope on its manifest and keeps it when continued", async () => {
+    const workspace = makeTempDir("ctrlyoke-launch-context-queue-");
+    const { registry, parent, residents } = makeRegistry(workspace);
+    const built = trackBuiltInstances(registry);
+    try {
+      const childPath = path.join(workspace, "child.ctrlyoke.json");
+      await writeJson(childPath, {
+        ...HEADLESS,
+        steps: [
+          {
+            type: "script",
+            script:
+              "node -e \"process.exit(require('fs').existsSync('sentinel')?0:1)\"",
+          },
+        ],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { type: "script", script: 'node -e "process.exit(0)"' },
+          { type: "script", script: 'node -e "process.exit(0)"' },
+          { type: "workflow", workflow: "child.ctrlyoke.json" },
+        ],
+      });
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(parent.promptQueue.getState().status, "error");
+
+      const launched = await childManifestOf(
+        parent,
+        parent.promptQueue.getState().steps[2]
+      );
+      const realChildPath = await fs.realpath(childPath);
+      const context = launched.launchContext;
+      assert.ok(context, "the child's first manifest write records it");
+      assert.strictEqual(
+        await fs.realpath(context.sourceDefinitionPath!),
+        realChildPath
+      );
+      assert.strictEqual(
+        await fs.realpath(context.trustIdentityPath!),
+        realChildPath
+      );
+      assert.strictEqual(
+        await fs.realpath(
+          context.ancestorPaths[context.ancestorPaths.length - 1]
+        ),
+        realChildPath
+      );
+      const parentState = parent.promptQueue.getState();
+      const parentManifest = await new TimelineRecorder().readManifest(
+        parent.outputHistoryManager.getHistoryFilePath(
+          parentState.workflowKey!,
+          parentState.runRef!
+        )
+      );
+      const scope = context.parentScope;
+      assert.ok(scope);
+      // The two scripts before the workflow step; no final-step pass ran.
+      assert.strictEqual(scope.queueBoundary, 2);
+      assert.strictEqual(scope.finalStepPassesVisible, 0);
+      assert.ok(scope.timelineCutoff >= 1);
+      assert.ok(scope.timelineCutoff <= parentManifest.nextSequence - 1);
+      assert.strictEqual(
+        scope.definitionRevision,
+        parentState.definitionRevision
+      );
+
+      // Continue the parent after it moved on: the same child run is
+      // continued, and its manifest keeps the value its launch recorded.
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await withoutStopFallback(() => continueParent(parent));
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const continued = await childManifestOf(
+        parent,
+        parent.promptQueue.getState().steps[2]
+      );
+      assert.strictEqual(continued.runId, launched.runId);
+      assert.strictEqual(continued.executionState, "completed");
+      assert.deepStrictEqual(continued.launchContext, launched.launchContext);
+    } finally {
+      await disposeRegistry(residents, built, workspace);
+    }
+  });
+
+  test("a final-step child sees the whole queue and no final-step pass", async () => {
+    const workspace = makeTempDir("ctrlyoke-launch-context-final-");
+    const { registry, parent, residents } = makeRegistry(workspace);
+    const built = trackBuiltInstances(registry);
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ type: "script", script: 'node -e "process.exit(0)"' }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { type: "script", script: 'node -e "process.exit(0)"' },
+          { type: "script", script: 'node -e "process.exit(0)"' },
+          { type: "script", script: 'node -e "process.exit(0)"' },
+        ],
+        finalStep: { type: "workflow", workflow: "child.ctrlyoke.json" },
+      });
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const manifest = await childManifestOf(
+        parent,
+        parent.promptQueue.getWorkflowFile().finalStep
+      );
+      assert.strictEqual(manifest.launchContext?.parentScope?.queueBoundary, 3);
+      assert.strictEqual(
+        manifest.launchContext?.parentScope?.finalStepPassesVisible,
+        0
+      );
     } finally {
       await disposeRegistry(residents, built, workspace);
     }
