@@ -1200,17 +1200,18 @@ export class WorkingFileManager {
         "Cannot re-run an imported child run: its source definition paths belong to another workspace"
       );
     }
-    const seededContext =
-      sourceManifest?.parentRun && sourceContext
-        ? {
-            ...(sourceContext.sourceDefinitionPath !== undefined
-              ? { sourceDefinitionPath: sourceContext.sourceDefinitionPath }
-              : {}),
-            ...(sourceContext.trustIdentityPath !== undefined
-              ? { trustIdentityPath: sourceContext.trustIdentityPath }
-              : {}),
-          }
-        : undefined;
+    // A child run's context, or a seeded re-run's (which kept only these two
+    // paths), carries over so a re-run of a re-run keeps the same definition.
+    const seededContext = sourceContext
+      ? {
+          ...(sourceContext.sourceDefinitionPath !== undefined
+            ? { sourceDefinitionPath: sourceContext.sourceDefinitionPath }
+            : {}),
+          ...(sourceContext.trustIdentityPath !== undefined
+            ? { trustIdentityPath: sourceContext.trustIdentityPath }
+            : {}),
+        }
+      : undefined;
     if (sourceDescriptor.pendingEdit) {
       throw new Error(
         "A draft or continuation is already being prepared for this workflow"

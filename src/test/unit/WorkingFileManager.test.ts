@@ -1130,6 +1130,28 @@ suite("WorkingFileManager", () => {
         sourceDefinitionPath: "flows/a.yaml",
         trustIdentityPath: "flows/trusted.yaml",
       });
+
+      // Re-running the seeded run keeps the same source and trust paths.
+      const reseeded = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as WorkflowKey,
+        seeded.runRef
+      );
+      const second = JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.manifestPath(
+            tmpWorkspace,
+            workflowKey as WorkflowKey,
+            reseeded.runRef
+          ),
+          "utf8"
+        )
+      );
+      assert.strictEqual(second.parentRun, undefined);
+      assert.deepStrictEqual(second.launchContext, {
+        sourceDefinitionPath: "flows/a.yaml",
+        trustIdentityPath: "flows/trusted.yaml",
+      });
     });
 
     test("refuses a re-run of an imported child", async () => {
