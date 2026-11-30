@@ -21,6 +21,7 @@ import {
 } from "../../types/DashboardConstants";
 import { manifestPath, runFilePath } from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
+import { readRunLaunchContext } from "./RunLaunchContextReader";
 import { Log } from "../../utils/Log";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
@@ -137,9 +138,15 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
   }
 
   async launch(request: SubWorkflowLaunchRequest): Promise<SubWorkflowHandle> {
+    // A continued child (D6) keeps the ancestor chain its own launch
+    // recorded; only a fresh child takes the chain the parent computed now.
+    const recordedContext = request.resumeChildRun
+      ? await readRunLaunchContext(request.stateRoot, request.resumeChildRun)
+      : undefined;
     const instance = this.createInstance({
       concurrent: request.concurrent,
-      ancestorPaths: request.ancestorPaths ?? [],
+      ancestorPaths:
+        recordedContext?.ancestorPaths ?? request.ancestorPaths ?? [],
     });
     const watch = new LaunchedChildWatch(instance);
     let handedOver = false;
@@ -212,6 +219,9 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
             parentRun: request.parent,
             parentExecution: request.parentExecution,
             delegationChain: request.delegationChain,
+            // The restored run applies its own recorded definition base and
+            // trust identity once it loads; this is the fallback for a run
+            // recorded without a launch context.
             ...(parentDefinition ? { parentDefinition } : {}),
           }
         );

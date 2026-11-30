@@ -39,6 +39,7 @@ import {
   type RunRef,
   type WorkflowRunAddress,
   type WorkflowViewAddress,
+  type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
   type WorktreeRunProjection,
   type WorkspaceWorktreeOwnership,
@@ -117,6 +118,7 @@ import {
   isSelfOwnedLock,
   readWorkflowLockOwnershipInspection,
 } from "../utils/WorkflowLockInspector";
+import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   WorkflowScheduler,
@@ -173,6 +175,7 @@ import {
   type StepColorInvalidation,
 } from "./orchestration/RunViewPublisher";
 import { sameViewAddress } from "../utils/WorkflowViewAddress";
+import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
 import {
   RunLifecycleService,
   type RunLifecycleViewPort,
@@ -2224,14 +2227,23 @@ export class WorkflowOrchestrator
       throw new Error("No steps found in file");
     }
     const workspaceRoot = this.currentWorkspaceFolderPath;
-    const destinationDefinitionPath = workspaceRoot
-      ? (
-          await this.lineageRepository.readDescriptor(
-            workspaceRoot,
-            mutation.address.workflowKey
-          )
-        ).originalFile
+    const destinationDescriptor = workspaceRoot
+      ? await this.lineageRepository.readDescriptor(
+          workspaceRoot,
+          mutation.address.workflowKey
+        )
       : undefined;
+    const destinationContext =
+      workspaceRoot && destinationDescriptor
+        ? await this.readAddressedLaunchContext(
+            workspaceRoot,
+            mutation.address,
+            destinationDescriptor
+          )
+        : undefined;
+    const destinationDefinitionPath = destinationContext
+      ? destinationContext.sourceDefinitionPath
+      : destinationDescriptor?.originalFile;
     const steps = workspaceRoot
       ? await rebaseWorkflowStepPaths(parsed.steps, filePath, workspaceRoot, {
           namedRoots: this.platform.getNamedWorkspaceRoots(),
@@ -3072,6 +3084,22 @@ export class WorkflowOrchestrator
   }
 
   /**
+   * The launch context the addressed run recorded for itself (a child run's
+   * reference base and trust identity). A draft, a root run, an older run
+   * and an imported run have none to resolve against.
+   */
+  private async readAddressedLaunchContext(
+    workspaceRoot: string,
+    address: WorkflowViewAddress,
+    descriptor: Pick<WorkflowLineageDescriptor, "importedFrom">
+  ): Promise<ChildRunLaunchContext | undefined> {
+    if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
+    return readRunLaunchContext(workspaceRoot, address, {
+      imported: Boolean(descriptor.importedFrom),
+    });
+  }
+
+  /**
    * Return the authored source definition for a client's addressed lineage.
    * This deliberately reads the lineage descriptor rather than deriving a
    * semantic base from the draft/run working-copy path in run storage.
@@ -3088,7 +3116,16 @@ export class WorkflowOrchestrator
         workspaceRoot,
         address.workflowKey
       );
-      return descriptor.originalFile ?? null;
+      const launchContext = await this.readAddressedLaunchContext(
+        workspaceRoot,
+        address,
+        descriptor
+      );
+      // A child run's own recorded base wins over the lineage's latest file,
+      // even when that base is "none" (an inline child of a fileless parent).
+      return launchContext
+        ? (launchContext.sourceDefinitionPath ?? null)
+        : (descriptor.originalFile ?? null);
     } catch (error) {
       Log.debug(
         `[WorkflowOrchestrator] Could not read source definition for ${clientId}: ${getErrorMessage(error)}`
@@ -3129,9 +3166,26 @@ export class WorkflowOrchestrator
         workflowTrustSourcePath: instance.getWorkflowTrustSourcePath(),
       };
     }
+    const sourceDefinitionPath =
+      (await this.getViewSourceDefinitionPath(clientId)) ?? undefined;
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    const launchContext =
+      address && workspaceRoot
+        ? await this.readAddressedLaunchContext(
+            workspaceRoot,
+            address,
+            (await this.lineageRepository.tryReadDescriptor(
+              workspaceRoot,
+              address.workflowKey
+            )) ?? {}
+          )
+        : undefined;
     return {
-      sourceDefinitionPath:
-        (await this.getViewSourceDefinitionPath(clientId)) ?? undefined,
+      sourceDefinitionPath,
+      // A non-resident child run is trusted by the identity it launched with.
+      ...(launchContext?.trustIdentityPath
+        ? { workflowTrustSourcePath: launchContext.trustIdentityPath }
+        : {}),
     };
   }
 

@@ -1006,6 +1006,56 @@ suite("SubWorkflowLauncher", () => {
     }
   });
 
+  test("a continued child keeps the ancestor chain its own launch recorded", async () => {
+    const stateRoot = makeTempDir("ctrlyoke-launcher-resume-ancestors-");
+    try {
+      const key = "child-key" as WorkflowKey;
+      const withContext = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27));
+      const withoutContext = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 28));
+      const launchRequest = { ...request(), stateRoot };
+      for (const [index, runRef] of [withContext, withoutContext].entries()) {
+        await new TimelineRecorder().initializeRunAt(
+          WorkflowPaths.runDir(stateRoot, key, runRef),
+          key,
+          index + 1,
+          Date.now(),
+          EXECUTION_STATES.STOPPED,
+          1,
+          undefined,
+          launchRequest.parent,
+          runRef === withContext
+            ? { ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"] }
+            : undefined
+        );
+      }
+      const resume = async (runRef: RunRef) => {
+        const factory = new FakeFactory();
+        factory.child.continuationError = new Error("stop here");
+        await (
+          await new SubWorkflowLauncher(factory.create).launch({
+            ...launchRequest,
+            resumeChildRun: { workflowKey: key, runRef },
+          })
+        ).done;
+        return factory.options?.ancestorPaths;
+      };
+      assert.deepStrictEqual(await resume(withContext), [
+        "/tmp/recorded-root.ctrlyoke.yaml",
+      ]);
+      // No recorded context: the chain the parent computed now, as before.
+      assert.deepStrictEqual(
+        await resume(withoutContext),
+        launchRequest.ancestorPaths
+      );
+    } finally {
+      await fs.rm(path.dirname(WorkflowPaths.runsRoot(stateRoot)), {
+        recursive: true,
+        force: true,
+      });
+      removeTempDir(stateRoot);
+    }
+  });
+
   test("classifies stop through the handle as parent cancellation", async () => {
     const factory = new FakeFactory();
     factory.child.executionGate = new Promise<void>((resolve) => {

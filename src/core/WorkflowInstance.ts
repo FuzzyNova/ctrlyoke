@@ -81,6 +81,7 @@ import type {
 } from "../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
+import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import { resolveReportedScriptProperties } from "../utils/ScriptComparison";
 import { pathsEqual } from "../utils/PathCasing";
 import { VarSubstitutor } from "../utils/VarSubstitutor";
@@ -435,6 +436,12 @@ export class WorkflowInstance
   private loadedParentRun?: SubWorkflowParentLink;
   /** Recorded on a fresh child run's first manifest write; never on a continuation. */
   private loadedLaunchContext?: ChildRunLaunchContext;
+  /**
+   * The launch context the run restored from disk recorded for itself. A
+   * continued child (D6) resolves its checkouts and references from this,
+   * never from what its parent hands it now.
+   */
+  private restoredLaunchContext?: ChildRunLaunchContext;
   /**
    * The RunRef a child launch reserved its lineage's runner lock under (I5).
    * Set between the load that reserved it and the promotion that consumes
@@ -1812,6 +1819,7 @@ export class WorkflowInstance
   ): void {
     this.loadedParentRun = options?.parentRun;
     this.loadedLaunchContext = options?.launchContext;
+    this.restoredLaunchContext = undefined;
     this.inheritedParentExecution = options?.parentExecution;
     this.loadedDelegationChain = options?.delegationChain ?? [];
     this.inheritedParentDefinition = options?.parentDefinition;
@@ -1830,15 +1838,19 @@ export class WorkflowInstance
     if (!parentExecution || !inheritsParentExecutionRoot(definition, true)) {
       return;
     }
-    const executionRoot = parentExecution.executionRoot;
+    const recorded = this.restoredLaunchContext;
+    const executionRoot =
+      recorded?.executionRoot ?? parentExecution.executionRoot;
     const checkoutRoot = parentExecution.executionCheckoutRoot;
     const workspace = this.executionWorkspace;
     this.executionWorkspace = {
       ...workspace,
       executionRoot,
-      sourceCheckoutRoot: this.inheritedParentDefinition
-        ? (this.inheritedParentDefinition.sourceCheckoutRoot ?? checkoutRoot)
-        : checkoutRoot,
+      sourceCheckoutRoot:
+        recorded?.sourceCheckoutRoot ??
+        (this.inheritedParentDefinition
+          ? (this.inheritedParentDefinition.sourceCheckoutRoot ?? checkoutRoot)
+          : checkoutRoot),
       executionCheckoutRoot: checkoutRoot,
       workspaceRoots: workspace.workspaceRoots.map((root) =>
         root === workspace.stateRoot ? executionRoot : root
@@ -1873,9 +1885,17 @@ export class WorkflowInstance
    * references against. Any definition this instance loads for itself has its
    * own trust identity, so an inherited one is dropped.
    */
-  private setSourceDefinition(sourceDefinitionPath: string | undefined): void {
+  private setSourceDefinition(
+    sourceDefinitionPath: string | undefined,
+    trustIdentityPath?: string
+  ): void {
     this.sourceDefinitionPath = sourceDefinitionPath;
-    this.inheritedTrustIdentityPath = undefined;
+    // A recorded launch context names the trust identity its run launched
+    // with; otherwise the definition is its own identity.
+    this.inheritedTrustIdentityPath =
+      trustIdentityPath !== sourceDefinitionPath
+        ? trustIdentityPath
+        : undefined;
   }
 
   /**
@@ -2210,11 +2230,17 @@ export class WorkflowInstance
     // Read working file FIRST so this.filePath is correct when queue state fires
     // (onDidChangeState → getSummary() → filePath must already be set)
     const workingFile = await this.promptQueue.readWorkingFile(workingFilePath);
-    const originalFile = await this.readLineageOriginalFile(workingFilePath);
+    const source = await this.readRunSourceDefinition(
+      workingFilePath,
+      workingFile
+    );
     if (workingFile?.steps) {
-      const filePath = originalFile || workingFilePath;
+      const filePath = source.sourceDefinitionPath || workingFilePath;
       this.filePath = filePath;
-      this.setSourceDefinition(originalFile);
+      this.setSourceDefinition(
+        source.sourceDefinitionPath,
+        source.trustIdentityPath
+      );
       this.currentPromptFile = {
         filePath,
         promptFile: {
@@ -2270,11 +2296,17 @@ export class WorkflowInstance
   async autoLoadFromWorkingFile(workingFilePath: string): Promise<void> {
     // Read working file FIRST so this.filePath is correct when queue state fires
     const workingFile = await this.promptQueue.readWorkingFile(workingFilePath);
-    const originalFile = await this.readLineageOriginalFile(workingFilePath);
+    const source = await this.readRunSourceDefinition(
+      workingFilePath,
+      workingFile
+    );
     if (workingFile?.steps) {
-      const filePath = originalFile || workingFilePath;
+      const filePath = source.sourceDefinitionPath || workingFilePath;
       this.filePath = filePath;
-      this.setSourceDefinition(originalFile);
+      this.setSourceDefinition(
+        source.sourceDefinitionPath,
+        source.trustIdentityPath
+      );
       this.currentPromptFile = {
         filePath,
         promptFile: {
@@ -2876,6 +2908,7 @@ export class WorkflowInstance
     // A seeded re-run is a new top-level execution, even when its source was a child.
     this.loadedParentRun = undefined;
     this.loadedLaunchContext = undefined;
+    this.restoredLaunchContext = undefined;
     await this.closeRetainedTerminalsForFreshRun();
     await this.loadWorkingFile(seeded.workingFilePath);
     await onPrepared?.();
@@ -2936,7 +2969,9 @@ export class WorkflowInstance
     if (subWorkflowOptions) {
       // An inline child's lineage records no source file, so restoring it
       // cleared the parent definition it resolves against.
-      if (this.inheritedParentDefinition) {
+      // A run that recorded its own launch context keeps it: the restore
+      // above applied it, and the parent's current definition may differ.
+      if (this.inheritedParentDefinition && !this.restoredLaunchContext) {
         this.adoptInheritedParentDefinition(this.inheritedParentDefinition);
       }
       this.inheritParentExecutionRoot(this.promptQueue.getWorkflowFile());
@@ -6772,8 +6807,8 @@ export class WorkflowInstance
           await this.promptQueue.readWorkingFile(changedFilePath);
         if (workingFile?.steps) {
           const fp =
-            (await this.readLineageOriginalFile(changedFilePath)) ??
-            changedFilePath;
+            (await this.readRunSourceDefinition(changedFilePath, workingFile))
+              .sourceDefinitionPath ?? changedFilePath;
           this.currentPromptFile = {
             filePath: fp,
             promptFile: {
@@ -6807,21 +6842,46 @@ export class WorkflowInstance
     );
   }
 
-  private async readLineageOriginalFile(
-    workingFilePath: string
-  ): Promise<string | undefined> {
+  /**
+   * The base a run's workflow-relative references resolve against, and the
+   * identity its trust approvals are keyed by. A child run reads its own
+   * recorded `launchContext`, never the lineage's latest `originalFile`: one
+   * child lineage serves a parent step across runs, so that slot can name
+   * file A, file B or no file at all. A run without a context (a root run, an
+   * older child, an imported bundle) reads the descriptor as before.
+   */
+  private async readRunSourceDefinition(
+    workingFilePath: string,
+    workingFile?: Pick<WorkingFile, "_runtime">
+  ): Promise<{ sourceDefinitionPath?: string; trustIdentityPath?: string }> {
+    this.restoredLaunchContext = undefined;
     const address =
       WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
     const workspaceRoot = this.getStateRoot();
-    if (!address || !workspaceRoot) return undefined;
-    return (
-      (
-        await this.lineageRepository.tryReadDescriptor(
-          workspaceRoot,
-          address.workflowKey
-        )
-      )?.originalFile ?? undefined
+    if (!address || !workspaceRoot) return {};
+    const descriptor = await this.lineageRepository.tryReadDescriptor(
+      workspaceRoot,
+      address.workflowKey
     );
+    if (address.runRef) {
+      const launchContext = await readRunLaunchContext(
+        workspaceRoot,
+        { workflowKey: address.workflowKey, runRef: address.runRef },
+        {
+          imported: Boolean(
+            descriptor?.importedFrom || workingFile?._runtime?.importedFrom
+          ),
+        }
+      );
+      this.restoredLaunchContext = launchContext;
+      if (launchContext) {
+        return {
+          sourceDefinitionPath: launchContext.sourceDefinitionPath,
+          trustIdentityPath: launchContext.trustIdentityPath,
+        };
+      }
+    }
+    return { sourceDefinitionPath: descriptor?.originalFile ?? undefined };
   }
 
   private getAuthoritativeExecutionState(): QueueState["status"] {

@@ -33,6 +33,9 @@ import { PromptQueue } from "../../core/PromptQueue";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { RunDidNotPrepareError } from "../../core/orchestration/RunLifecycleService";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
@@ -689,6 +692,150 @@ suite("WorkflowOrchestrator execution preview definition sources", () => {
       { sourceDefinitionPath: "/ws/descriptor.ctrlyoke.json" }
     );
     assert.deepStrictEqual(descriptorReads, ["client", "client"]);
+  });
+});
+
+suite("WorkflowOrchestrator addressed run launch context", () => {
+  const parent = {
+    workflowKey: "parent-key" as WorkflowKey,
+    runRef: "run-parent" as RunRef,
+    phase: "queue",
+    stepId: "step-1",
+  } as const;
+  let root: string;
+  let key: WorkflowKey;
+  const runA = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 1));
+  const runB = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 2));
+  const runPlain = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 3));
+
+  setup(async () => {
+    root = makeTempDir("ctrlyoke-orch-launch-context-");
+    // The lineage's latest source is file B, as after a slot switched files.
+    const lineage = await new WorkflowLineageRepository().createLineage(
+      root,
+      "child",
+      "child",
+      "/ws/b.ctrlyoke.yaml"
+    );
+    key = lineage.workflowKey;
+    const recorder = new TimelineRecorder();
+    const record = async (
+      runRef: RunRef,
+      runId: number,
+      launchContext?: ChildRunLaunchContext
+    ) =>
+      recorder.initializeRunAt(
+        WorkflowPaths.runDir(root, key, runRef),
+        key,
+        runId,
+        Date.now(),
+        EXECUTION_STATES.COMPLETED,
+        1,
+        undefined,
+        launchContext ? parent : undefined,
+        launchContext
+      );
+    await record(runA, 1, {
+      sourceDefinitionPath: "/ws/a.ctrlyoke.yaml",
+      trustIdentityPath: "/ws/a identity",
+      ancestorPaths: [],
+    });
+    await record(runB, 2, {
+      sourceDefinitionPath: "/ws/b.ctrlyoke.yaml",
+      ancestorPaths: [],
+    });
+    await record(runPlain, 3);
+  });
+
+  teardown(async () => {
+    await fs.rm(WorkflowPaths.runsRoot(root), { recursive: true, force: true });
+    removeTempDir(root);
+  });
+
+  function orchestratorViewing(runRef?: RunRef): WorkflowOrchestrator {
+    const orchestrator = createTestOrchestrator({
+      workspaceFolderPathResolver: () => root,
+    });
+    Object.assign(orchestrator, {
+      getViewAddress: () =>
+        runRef
+          ? { workflowKey: key, kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN, runRef }
+          : { workflowKey: key, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+    });
+    return orchestrator;
+  }
+
+  test("a child run resolves against its own recorded base, not the lineage's latest file", async () => {
+    assert.strictEqual(
+      await orchestratorViewing(runA).getViewSourceDefinitionPath("c"),
+      "/ws/a.ctrlyoke.yaml"
+    );
+    assert.strictEqual(
+      await orchestratorViewing(runB).getViewSourceDefinitionPath("c"),
+      "/ws/b.ctrlyoke.yaml"
+    );
+  });
+
+  test("a run without a launch context, and a draft, keep the descriptor's file", async () => {
+    assert.strictEqual(
+      await orchestratorViewing(runPlain).getViewSourceDefinitionPath("c"),
+      "/ws/b.ctrlyoke.yaml"
+    );
+    assert.strictEqual(
+      await orchestratorViewing().getViewSourceDefinitionPath("c"),
+      "/ws/b.ctrlyoke.yaml"
+    );
+  });
+
+  test("a non-resident child run is trusted by its recorded identity", async () => {
+    const seam = orchestratorViewing(runA) as unknown as {
+      getViewDefinitionSources(
+        clientId: string,
+        instance: undefined
+      ): Promise<{
+        sourceDefinitionPath?: string;
+        workflowTrustSourcePath?: string;
+      }>;
+    };
+    assert.deepStrictEqual(
+      await seam.getViewDefinitionSources("c", undefined),
+      {
+        sourceDefinitionPath: "/ws/a.ctrlyoke.yaml",
+        workflowTrustSourcePath: "/ws/a identity",
+      }
+    );
+  });
+
+  test("an imported run gains no base or trust from its launch context", async () => {
+    const descriptorPath = WorkflowPaths.descriptorPath(root, key);
+    const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+    descriptor.importedFrom = {
+      kind: "run-bundle",
+      provenance: {
+        workflowKey: "src",
+        runRef: "run-src",
+        runId: 1,
+        steps: [],
+      },
+      exportedAt: "2026-11-01T00:00:00.000Z",
+      exportedByVersion: "0.0.0",
+      sourceRoot: "/elsewhere",
+    };
+    await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+    const orchestrator = orchestratorViewing(runA);
+    assert.strictEqual(
+      await orchestrator.getViewSourceDefinitionPath("c"),
+      "/ws/b.ctrlyoke.yaml"
+    );
+    const sources = await (
+      orchestrator as unknown as {
+        getViewDefinitionSources(
+          clientId: string,
+          instance: undefined
+        ): Promise<{ workflowTrustSourcePath?: string }>;
+      }
+    ).getViewDefinitionSources("c", undefined);
+    assert.strictEqual(sources.workflowTrustSourcePath, undefined);
   });
 });
 

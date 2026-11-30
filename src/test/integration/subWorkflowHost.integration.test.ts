@@ -1643,6 +1643,19 @@ suite("Sub-workflow host end to end", () => {
         parentState.definitionRevision
       );
 
+      // The child lineage's latest source is now a different file (its slot
+      // switched files between runs): the continued run must still resolve
+      // against the file its own launch recorded, not the descriptor's.
+      const childKey = (
+        parent.promptQueue.getState().steps[2]._runtime as {
+          childWorkflowKey: WorkflowKey;
+        }
+      ).childWorkflowKey;
+      const descriptorFile = WorkflowPaths.descriptorPath(workspace, childKey);
+      const descriptor = JSON.parse(await fs.readFile(descriptorFile, "utf8"));
+      descriptor.originalFile = path.join(workspace, "other.ctrlyoke.json");
+      await fs.writeFile(descriptorFile, JSON.stringify(descriptor));
+
       // Continue the parent after it moved on: the same child run is
       // continued, and its manifest keeps the value its launch recorded.
       await fs.writeFile(path.join(workspace, "sentinel"), "go");
@@ -1652,6 +1665,16 @@ suite("Sub-workflow host end to end", () => {
         "completed",
         JSON.stringify(parent.promptQueue.getState().results)
       );
+      const reattached = built.filter(
+        (instance) => instance.promptQueue.getState().workflowKey === childKey
+      );
+      assert.ok(reattached.length > 0, "the child was reattached");
+      for (const instance of reattached) {
+        assert.strictEqual(
+          await fs.realpath(instance.getSourceDefinitionPath()!),
+          realChildPath
+        );
+      }
       const continued = await childManifestOf(
         parent,
         parent.promptQueue.getState().steps[2]

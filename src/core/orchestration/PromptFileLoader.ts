@@ -30,6 +30,7 @@ import { findMissingWorkflowAssetDirectories } from "../../utils/WorkflowAssetWa
 import { StatusMessageReporter } from "./StatusMessageReporter";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import { readRunLaunchContext } from "./RunLaunchContextReader";
 
 /**
  * PromptFileLoader
@@ -376,7 +377,22 @@ export class PromptFileLoader {
       if (descriptor) {
         this.promptQueue.syncWorkflowName(descriptor.workflowName);
       }
-      const originalFilePath = descriptor?.originalFile;
+      // A child run's own recorded base, not the lineage's latest file.
+      const runLaunchContext =
+        address?.runRef && workspaceFolderPath
+          ? await readRunLaunchContext(
+              workspaceFolderPath,
+              { workflowKey: address.workflowKey, runRef: address.runRef },
+              {
+                imported: Boolean(
+                  descriptor?.importedFrom || workingFile._runtime?.importedFrom
+                ),
+              }
+            )
+          : undefined;
+      const originalFilePath = runLaunchContext
+        ? runLaunchContext.sourceDefinitionPath
+        : descriptor?.originalFile;
 
       // Validate prompts (only if there are prompts to validate)
       if (workingFile.steps?.length) {
