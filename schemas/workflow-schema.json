@@ -2240,7 +2240,7 @@
           "description": "Which of the parent workflow's outputs to include, chosen like a same-run priorContext: a keyword, step numbers in the parent's own numbering, or { previous: N }. It does not take another run or a nested { parent }."
         }
       },
-      "description": "Output of the workflow that launched this one. Reading the parent's output is not available yet: a step that uses it fails when it runs."
+      "description": "Output of the workflow that launched this one, as it was when this run was launched: only the parent steps before the launching workflow step (before its parallel group, for a lane), and only final-step passes before the launching one. A run with no parent fails a step that uses it, and a parent step number outside what was visible at launch is an error."
     },
     "priorContextKeyword": {
       "type": "string",

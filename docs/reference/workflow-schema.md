@@ -312,7 +312,7 @@ Accepted forms:
 - `integer[]` — Specific prior prompt numbers to include (1-based, e.g. [1, 3] includes prompts 1 and 3)
 - `{ previous }` — The last N queue prompt outputs before this prompt, oldest first (e.g. { previous: 3 }). Counted relative to the prompt, so it stays correct when steps are inserted or reordered. Like 'previous', steps that produced no output are skipped rather than counted; { previous: 1 } is the same as 'previous'. Inline equivalent: $previous:N.
 - [Run source](#run-source) — Import all resolved queue and final-step output from a completed run of another workflow in this same workspace.
-- `{ parent }` — Output of the workflow that launched this one. Reading the parent's output is not available yet: a step that uses it fails when it runs.
+- `{ parent }` — Output of the workflow that launched this one, as it was when this run was launched: only the parent steps before the launching workflow step (before its parallel group, for a lane), and only final-step passes before the launching one. A run with no parent fails a step that uses it, and a parent step number outside what was visible at launch is an error.
 
 ### `priorContext.previous` {#execution-properties-priorcontext-previous}
 
