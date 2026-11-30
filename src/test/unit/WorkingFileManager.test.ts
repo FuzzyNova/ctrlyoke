@@ -1214,6 +1214,83 @@ suite("WorkingFileManager", () => {
       assert.ok(!ids.includes(result.steps![1]._runtime?.stepId));
     });
 
+    test("a same-position replacement in a later run gets a fresh identity", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [{ prompt: "A" }],
+        EXECUTION_STATES.COMPLETED
+      );
+      const sourcePath = WorkflowPaths.runFilePath(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const runOne = JSON.parse(await fs.readFile(sourcePath, "utf8")) as WorkingFile;
+      const idA = runOne.steps![0]._runtime!.stepId;
+      runOne.steps = [{ prompt: "B" }];
+      await writeTrustedRunFile(sourcePath, runOne);
+
+      const runTwo = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const seeded = JSON.parse(
+        await fs.readFile(runTwo.workingFilePath, "utf8")
+      ) as WorkingFile;
+
+      assert.strictEqual((seeded.steps![0] as PromptStep).prompt, "B");
+      assert.ok(seeded.steps![0]._runtime?.stepId);
+      assert.notStrictEqual(seeded.steps![0]._runtime?.stepId, idA);
+    });
+
+    test("insertions and reorders carry each surviving identity with its step", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [{ prompt: "A" }, { prompt: "B" }, { prompt: "C" }],
+        EXECUTION_STATES.COMPLETED
+      );
+      const sourcePath = WorkflowPaths.runFilePath(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const runOne = JSON.parse(await fs.readFile(sourcePath, "utf8")) as WorkingFile;
+      const idsByPrompt = new Map(
+        runOne.steps!.map((step) => [
+          (step as PromptStep).prompt,
+          step._runtime!.stepId,
+        ])
+      );
+      runOne.steps = [runOne.steps![2], { prompt: "inserted" }, runOne.steps![0]];
+      await writeTrustedRunFile(sourcePath, runOne);
+
+      const runTwo = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const seeded = JSON.parse(
+        await fs.readFile(runTwo.workingFilePath, "utf8")
+      ) as WorkingFile;
+
+      assert.deepStrictEqual(
+        seeded.steps!.map((step) => [
+          (step as PromptStep).prompt,
+          step._runtime?.stepId,
+        ]),
+        [
+          ["C", idsByPrompt.get("C")],
+          ["inserted", seeded.steps![1]._runtime?.stepId],
+          ["A", idsByPrompt.get("A")],
+        ]
+      );
+      assert.ok(!idsByPrompt.has("inserted"));
+      assert.ok(![...idsByPrompt.values()].includes(seeded.steps![1]._runtime?.stepId));
+    });
+
     test("keeps the authored worktree definition but strips worktree runtime on re-run", async () => {
       tmpWorkspace = await makeTmpWorkspace();
       const { workflowKey, runRef } = await makeSourceRun(

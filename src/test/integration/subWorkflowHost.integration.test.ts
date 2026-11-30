@@ -3778,6 +3778,37 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("an appended step in a launched child keeps a random ID after positional steps", async () => {
+    const workspace = makeTempDir("ctrlyoke-positional-ids-append-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [{ prompt: "first" }, { prompt: "second" }] },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      const child = launchedChild(instances, parent);
+
+      await child.promptQueue.appendSteps([{ prompt: "appended" }], "test");
+
+      const ids = stepIdsOf(child);
+      assert.deepStrictEqual(ids.slice(0, 2), ["p1", "p2"]);
+      assert.ok(ids[2]);
+      assert.notStrictEqual(ids[2], "p3");
+      assert.ok(!ids[2]!.startsWith("p"));
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   // ── I5: one child lineage per parent step ─────────────────────────────
 
   /** The child lineage and run the parent's step (or final step) recorded. */

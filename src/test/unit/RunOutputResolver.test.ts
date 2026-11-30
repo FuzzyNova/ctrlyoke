@@ -204,6 +204,76 @@ suite("RunOutputResolver", () => {
     }
   });
 
+  test("resolves output for the selected older run when lineage step IDs are carried", async () => {
+    const resolver = new RunOutputResolver(recorder);
+    const snapshot: WorkflowDefinitionSnapshot = {
+      workflowName: "shared lineage",
+      steps: [{ prompt: "same carried step" }],
+    };
+    const olderManifest = await recorder.initializeRunAt(
+      path.join(workspaceRoot, "run-older"),
+      "shared-lineage",
+      2,
+      1,
+      EXECUTION_STATES.COMPLETED,
+      1,
+      snapshot
+    );
+    const newerManifest = await recorder.initializeRunAt(
+      path.join(workspaceRoot, "run-newer"),
+      "shared-lineage",
+      3,
+      2,
+      EXECUTION_STATES.COMPLETED,
+      1,
+      snapshot
+    );
+    const appendOutput = (manifest: string, timestampMs: number, text: string) =>
+      recorder.appendEvents(manifest, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [{ type: CLI_EVENT_TYPES.TEXT, data: { text } }],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ]);
+    await appendOutput(olderManifest, 10, "run one output");
+    await appendOutput(newerManifest, 20, "run two output");
+
+    const older = await resolver.resolveAttempt(
+      olderManifest,
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      0,
+      0
+    );
+    assert.strictEqual(
+      getStepOutputText(
+        { output: older?.output },
+        StepOutputTextMode.TRANSCRIPT
+      ),
+      "run one output"
+    );
+    assert.ok(
+      !getStepOutputText(
+        { output: older?.output },
+        StepOutputTextMode.TRANSCRIPT
+      ).includes("run two output")
+    );
+  });
+
   test("reconstructs runtime response, prior-context, preview, script, retry, resumed, and terminal values", async () => {
     const queueZero = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
     const queueScript = {

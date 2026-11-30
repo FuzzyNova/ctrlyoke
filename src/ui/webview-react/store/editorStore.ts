@@ -9,6 +9,7 @@ import {
   type InlineSubWorkflowStepKind,
   type SubWorkflowStep,
   type UserHookConfig,
+  type WorkflowViewAddress,
   type WorkflowStepType,
 } from "@root/types/CtrlYokeTypes";
 import type { PromptStep } from "./workflowStore";
@@ -275,7 +276,7 @@ const STEP_ID_TARGET_KEY_PREFIX = "step:";
 export function editorTargetKey(
   target: EditorSelectionTarget,
   steps: readonly WorkflowStep[],
-  address?: unknown
+  address?: WorkflowViewAddress | null
 ): string {
   if (address != null) {
     return JSON.stringify([address, editorTargetKey(target, steps)]);
