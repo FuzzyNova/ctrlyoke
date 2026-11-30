@@ -230,9 +230,11 @@ suite("TimelineRecorder", () => {
       );
     });
 
-    test("a run with no parent records none", async () => {
+    test("a run with no parent retains its supplied context", async () => {
       const rootPath = await initializeChild(launchContext, null);
-      assert.ok(!("launchContext" in (await recorder.readManifest(rootPath))));
+      const manifest = await recorder.readManifest(rootPath);
+      assert.strictEqual(manifest.parentRun, undefined);
+      assert.deepStrictEqual(manifest.launchContext, launchContext);
     });
   });
 

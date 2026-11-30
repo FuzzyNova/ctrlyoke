@@ -4,6 +4,7 @@ import { suite, suiteTeardown, suiteSetup, test } from "mocha";
 import {
   LAUNCH_CONTEXT_PURPOSES,
   readChildLaunchContext,
+  readRunChildLaunch,
   readRunLaunchContext,
 } from "../../core/orchestration/RunLaunchContextReader";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
@@ -58,9 +59,9 @@ suite("RunLaunchContextReader", () => {
       readChildLaunchContext({ parentRun: parent }),
       undefined
     );
-    assert.strictEqual(
+    assert.deepStrictEqual(
       readChildLaunchContext({ launchContext: context }),
-      undefined
+      context
     );
   });
 
@@ -83,6 +84,34 @@ suite("RunLaunchContextReader", () => {
         purpose: LAUNCH_CONTEXT_PURPOSES.DISPLAY,
       }),
       context
+    );
+  });
+
+  test("a parentless context resolves but does not become a child launch", async () => {
+    const key = "seeded-key" as WorkflowKey;
+    const runRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 4));
+    const paths = {
+      sourceDefinitionPath: "flows/a.yaml",
+      trustIdentityPath: "flows/trust.yaml",
+    };
+    await new TimelineRecorder().initializeRunAt(
+      WorkflowPaths.runDir(stateRoot, key, runRef),
+      key,
+      1,
+      Date.now(),
+      EXECUTION_STATES.IDLE,
+      1,
+      undefined,
+      undefined,
+      paths
+    );
+    assert.deepStrictEqual(
+      await readRunLaunchContext(stateRoot, { workflowKey: key, runRef }),
+      paths
+    );
+    assert.strictEqual(
+      await readRunChildLaunch(stateRoot, { workflowKey: key, runRef }),
+      undefined
     );
   });
 

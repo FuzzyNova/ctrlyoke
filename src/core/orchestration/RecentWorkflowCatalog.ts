@@ -242,14 +242,20 @@ export class RecentWorkflowCatalog {
     descriptor: WorkflowLineageDescriptor
   ): Promise<RecentWorkflowParentLink | undefined> {
     const link = descriptor.parentLineage;
-    if (!link || link.workflowKey === workflowKey) {
+    if (
+      !link ||
+      !(await this.lineageRepository.isIndexedChildLineage(
+        workspaceRoot,
+        workflowKey
+      ))
+    ) {
       return undefined;
     }
     const parent = await this.lineageRepository.tryReadDescriptor(
       workspaceRoot,
       link.workflowKey
     );
-    if (!parent || parent.childLineages?.[link.stepKey] !== workflowKey) {
+    if (!parent) {
       return undefined;
     }
     return {

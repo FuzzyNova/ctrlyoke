@@ -100,7 +100,7 @@ export class TimelineRecorder {
       definitionRevision,
       ...(initialDefinition ? { initialDefinition } : {}),
       ...(parentRun ? { parentRun } : {}),
-      ...(parentRun && launchContext ? { launchContext } : {}),
+      ...(launchContext ? { launchContext } : {}),
       stepCount: 0,
       eventCount: 0,
       nextSequence: 1,

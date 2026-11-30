@@ -116,7 +116,14 @@ export class WorkspaceSessionManager {
               workspaceFolderPath,
               workflowKey
             );
-            if (!descriptor) return undefined;
+            if (
+              !descriptor ||
+              (await this.lineageRepository.isIndexedChildLineage(
+                workspaceFolderPath,
+                workflowKey
+              ))
+            )
+              return undefined;
             const upperBound = await getLineageLastModifiedUpperBound(
               workspaceFolderPath,
               workflowKey,

@@ -1622,7 +1622,7 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(
         await fs.realpath(
-          context.ancestorPaths[context.ancestorPaths.length - 1]
+          context.ancestorPaths![context.ancestorPaths!.length - 1]
         ),
         realChildPath
       );

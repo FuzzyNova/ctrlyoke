@@ -182,7 +182,8 @@ export interface ParentLaunchScope {
 /**
  * Per-run launch context, recorded on the child's manifest beside `parentRun`
  * in its first manifest write. Optional everywhere (no schema bump): a run
- * with no parent has none, and an older manifest without it still reads.
+ * seeded re-run can retain the source and trust paths without a parent, and an
+ * older manifest without it still reads.
  * Replay, reattach and direct continue read the run's own value, never the
  * lineage's latest source.
  */
@@ -202,7 +203,7 @@ export interface ChildRunLaunchContext {
    */
   readonly executionCheckoutRoot?: string;
   /** Workflow files active above the child, root first (D10). */
-  readonly ancestorPaths: readonly string[];
+  readonly ancestorPaths?: readonly string[];
   /** What the launching step could see (I9); absent when it could not be established. */
   readonly parentScope?: ParentLaunchScope;
 }

@@ -27,8 +27,8 @@ export type LaunchContextPurpose =
  * file A, file B and an inline definition) or the launcher's in-memory options
  * (which do not survive a reload).
  *
- * A run without a `parentRun`, or recorded before `launchContext` existed, has
- * none: callers keep their previous behavior. A run imported from a bundle
+ * A seeded re-run may carry only source and trust paths without a parent.
+ * A run recorded before `launchContext` existed has none. A run imported from a bundle
  * carries the exporting machine's paths, so it yields a context for display
  * only and never for resolution or trust.
  */
@@ -37,7 +37,7 @@ export function readChildLaunchContext(
     Pick<WorkflowRunManifest, "parentRun" | "launchContext"> | undefined,
   options: { imported?: boolean; purpose?: LaunchContextPurpose } = {}
 ): ChildRunLaunchContext | undefined {
-  if (!manifest?.parentRun || !manifest.launchContext) return undefined;
+  if (!manifest?.launchContext) return undefined;
   if (options.imported && options.purpose !== LAUNCH_CONTEXT_PURPOSES.DISPLAY) {
     return undefined;
   }
@@ -53,7 +53,14 @@ export async function readRunLaunchContext(
   address: { workflowKey: WorkflowKey; runRef: RunRef },
   options: { imported?: boolean; purpose?: LaunchContextPurpose } = {}
 ): Promise<ChildRunLaunchContext | undefined> {
-  return (await readRunChildLaunch(stateRoot, address, options))?.launchContext;
+  try {
+    const manifest = await new TimelineRecorder().readManifest(
+      manifestPath(stateRoot, address.workflowKey, address.runRef)
+    );
+    return readChildLaunchContext(manifest, options);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

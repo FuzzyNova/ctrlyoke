@@ -1084,6 +1084,91 @@ suite("WorkingFileManager", () => {
       return { workflowKey, runRef };
     }
 
+    test("re-run preserves a child source context without its parent", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [],
+        EXECUTION_STATES.COMPLETED
+      );
+      const manifestPath = WorkflowPaths.manifestPath(
+        tmpWorkspace,
+        workflowKey as WorkflowKey,
+        runRef as RunRef
+      );
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+      manifest.parentRun = {
+        workflowKey: "parent",
+        runRef: "run-parent",
+        phase: "queue",
+        stepId: "step",
+      };
+      manifest.launchContext = {
+        sourceDefinitionPath: "flows/a.yaml",
+        trustIdentityPath: "flows/trusted.yaml",
+        ancestorPaths: ["parent.yaml"],
+        executionRoot: "checkout",
+      };
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+      const seeded = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as WorkflowKey,
+        runRef as RunRef
+      );
+      const result = JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.manifestPath(
+            tmpWorkspace,
+            workflowKey as WorkflowKey,
+            seeded.runRef
+          ),
+          "utf8"
+        )
+      );
+      assert.strictEqual(result.parentRun, undefined);
+      assert.deepStrictEqual(result.launchContext, {
+        sourceDefinitionPath: "flows/a.yaml",
+        trustIdentityPath: "flows/trusted.yaml",
+      });
+    });
+
+    test("refuses a re-run of an imported child", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [],
+        EXECUTION_STATES.COMPLETED
+      );
+      const manifestPath = WorkflowPaths.manifestPath(
+        tmpWorkspace,
+        workflowKey as WorkflowKey,
+        runRef as RunRef
+      );
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+      manifest.parentRun = {
+        workflowKey: "parent",
+        runRef: "run-parent",
+        phase: "queue",
+        stepId: "step",
+      };
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+      const descriptorPath = WorkflowPaths.descriptorPath(
+        tmpWorkspace,
+        workflowKey as WorkflowKey
+      );
+      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+      descriptor.importedFrom = { source: "bundle" };
+      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+      await assert.rejects(
+        WorkingFileManager.seedNewRun(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        ),
+        /imported child run/
+      );
+    });
+
     test("seeds a new run from an existing run's persisted definition", async () => {
       tmpWorkspace = await makeTmpWorkspace();
       const steps: WorkingFile["steps"] = [
@@ -1226,7 +1311,9 @@ suite("WorkingFileManager", () => {
         workflowKey as any,
         runRef as any
       );
-      const runOne = JSON.parse(await fs.readFile(sourcePath, "utf8")) as WorkingFile;
+      const runOne = JSON.parse(
+        await fs.readFile(sourcePath, "utf8")
+      ) as WorkingFile;
       const idA = runOne.steps![0]._runtime!.stepId;
       runOne.steps = [{ prompt: "B" }];
       await writeTrustedRunFile(sourcePath, runOne);
@@ -1257,14 +1344,20 @@ suite("WorkingFileManager", () => {
         workflowKey as any,
         runRef as any
       );
-      const runOne = JSON.parse(await fs.readFile(sourcePath, "utf8")) as WorkingFile;
+      const runOne = JSON.parse(
+        await fs.readFile(sourcePath, "utf8")
+      ) as WorkingFile;
       const idsByPrompt = new Map(
         runOne.steps!.map((step) => [
           (step as PromptStep).prompt,
           step._runtime!.stepId,
         ])
       );
-      runOne.steps = [runOne.steps![2], { prompt: "inserted" }, runOne.steps![0]];
+      runOne.steps = [
+        runOne.steps![2],
+        { prompt: "inserted" },
+        runOne.steps![0],
+      ];
       await writeTrustedRunFile(sourcePath, runOne);
 
       const runTwo = await WorkingFileManager.seedNewRun(
@@ -1288,7 +1381,9 @@ suite("WorkingFileManager", () => {
         ]
       );
       assert.ok(!idsByPrompt.has("inserted"));
-      assert.ok(![...idsByPrompt.values()].includes(seeded.steps![1]._runtime?.stepId));
+      assert.ok(
+        ![...idsByPrompt.values()].includes(seeded.steps![1]._runtime?.stepId)
+      );
     });
 
     test("keeps the authored worktree definition but strips worktree runtime on re-run", async () => {

@@ -86,7 +86,10 @@ import type {
 } from "../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
-import { readRunChildLaunch } from "./orchestration/RunLaunchContextReader";
+import {
+  readRunChildLaunch,
+  readRunLaunchContext,
+} from "./orchestration/RunLaunchContextReader";
 import { resolveReportedScriptProperties } from "../utils/ScriptComparison";
 import { pathsEqual } from "../utils/PathCasing";
 import { VarSubstitutor } from "../utils/VarSubstitutor";
@@ -7037,8 +7040,18 @@ export class WorkflowInstance
           ),
         }
       );
-      const launchContext = childLaunch?.launchContext;
-      this.restoredLaunchContext = launchContext;
+      const launchContext =
+        childLaunch?.launchContext ??
+        (await readRunLaunchContext(
+          workspaceRoot,
+          { workflowKey: address.workflowKey, runRef: address.runRef },
+          {
+            imported: Boolean(
+              descriptor?.importedFrom || workingFile?._runtime?.importedFrom
+            ),
+          }
+        ));
+      this.restoredLaunchContext = childLaunch?.launchContext;
       this.restoredParentRun = childLaunch?.parentRun;
       if (launchContext) {
         return {

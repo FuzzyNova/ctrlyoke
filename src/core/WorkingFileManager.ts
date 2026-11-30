@@ -86,6 +86,7 @@ import {
 } from "./orchestration/RevisionPrecondition";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
+import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
   getTerminalFailureRetry,
   reorderMovesProtectedFailure,
@@ -1176,6 +1177,40 @@ export class WorkingFileManager {
       workspaceFolderPath,
       workflowKey
     );
+    const sourceManifest = await new TimelineRecorder()
+      .readManifest(
+        WorkflowPaths.manifestPath(workspaceFolderPath, workflowKey, fromRunRef)
+      )
+      .catch(() => undefined);
+    const sourceContext = await readRunLaunchContext(
+      workspaceFolderPath,
+      { workflowKey, runRef: fromRunRef },
+      {
+        imported: Boolean(
+          sourceDescriptor.importedFrom || source._runtime?.importedFrom
+        ),
+      }
+    );
+    if (
+      sourceManifest?.parentRun &&
+      !sourceContext &&
+      (sourceDescriptor.importedFrom || source._runtime?.importedFrom)
+    ) {
+      throw new Error(
+        "Cannot re-run an imported child run: its source definition paths belong to another workspace"
+      );
+    }
+    const seededContext =
+      sourceManifest?.parentRun && sourceContext
+        ? {
+            ...(sourceContext.sourceDefinitionPath !== undefined
+              ? { sourceDefinitionPath: sourceContext.sourceDefinitionPath }
+              : {}),
+            ...(sourceContext.trustIdentityPath !== undefined
+              ? { trustIdentityPath: sourceContext.trustIdentityPath }
+              : {}),
+          }
+        : undefined;
     if (sourceDescriptor.pendingEdit) {
       throw new Error(
         "A draft or continuation is already being prepared for this workflow"
@@ -1244,7 +1279,9 @@ export class WorkingFileManager {
         workingFile.finalStep,
         workingFile.worktree,
         workingFile.parallelGroups
-      )
+      ),
+      undefined,
+      seededContext
     );
     await WorkingFileManager.publishAnchoredRun(
       workspaceFolderPath,

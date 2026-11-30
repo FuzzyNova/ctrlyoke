@@ -3085,8 +3085,8 @@ export class WorkflowOrchestrator
 
   /**
    * The launch context the addressed run recorded for itself (a child run's
-   * reference base and trust identity). A draft, a root run, an older run
-   * and an imported run have none to resolve against.
+   * reference base and trust identity, also retained by a seeded re-run).
+   * Drafts, older runs and imported runs have none to resolve against.
    */
   private async readAddressedLaunchContext(
     workspaceRoot: string,

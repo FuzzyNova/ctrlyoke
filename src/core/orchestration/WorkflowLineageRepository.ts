@@ -857,7 +857,7 @@ export class WorkflowLineageRepository {
   ): Promise<boolean> {
     const child = await this.tryReadDescriptor(workspaceRoot, key);
     const link = child?.parentLineage;
-    if (!link) return false;
+    if (!link || link.workflowKey === key) return false;
     const parent = await this.tryReadDescriptor(
       workspaceRoot,
       link.workflowKey

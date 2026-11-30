@@ -5,6 +5,8 @@ import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
+import { projectKey } from "../../utils/ProjectStatePaths";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
 const temporaryRoots: string[] = [];
 
@@ -22,6 +24,70 @@ suite("CLI sub-workflow runs", () => {
         retryDelay: 100,
       });
     }
+  });
+
+  test("rerun of a child resolves from its recorded definition", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-rerun-");
+    const stateHome = path.join(root, "state");
+    const env = { CTRLYOKE_HOME: stateHome };
+    await fs.mkdir(path.join(root, "flows"));
+    await writeWorkflow(root, "flows/leaf.ctrlyoke.json", {
+      steps: [{ type: "script", script: markerScript("leaf") }],
+    });
+    const childPath = await writeWorkflow(root, "flows/child.ctrlyoke.json", {
+      steps: [{ type: "workflow", workflow: "./leaf.ctrlyoke.json" }],
+    });
+    const parentPath = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [{ type: "workflow", workflow: "flows/child.ctrlyoke.json" }],
+    });
+    const initial = await runCli(
+      ["run", parentPath, "--headless", "--json", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stderr);
+    const child = (JSON.parse(initial.stdout) as CliJsonWithChildren)
+      .subWorkflowRuns[0];
+    const stateRoot = path.join(stateHome, "projects", projectKey(root));
+    const lineageRoot = path.join(
+      WorkflowPaths.runsRootForProjectState(stateRoot),
+      child.workflowKey
+    );
+    const descriptorPath = path.join(lineageRoot, "workflow.json");
+    const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+    descriptor.originalFile = path.join(
+      root,
+      "elsewhere",
+      "other.ctrlyoke.json"
+    );
+    await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+    const rerun = await runCli(
+      [
+        "rerun",
+        "--workflow",
+        child.workflowKey,
+        "--from",
+        child.runRef,
+        "--headless",
+        "--json",
+        "--cwd",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(rerun.code, 0, rerun.stderr);
+    const result = JSON.parse(rerun.stdout) as { runRef: string };
+    const manifest = JSON.parse(
+      await fs.readFile(
+        path.join(lineageRoot, result.runRef, "manifest.json"),
+        "utf8"
+      )
+    );
+    assert.strictEqual(manifest.parentRun, undefined);
+    assert.strictEqual(manifest.launchContext.sourceDefinitionPath, childPath);
+    assert.strictEqual(manifest.launchContext.trustIdentityPath, childPath);
   });
 
   test("keeps the root run's progress output unprefixed", async function () {
