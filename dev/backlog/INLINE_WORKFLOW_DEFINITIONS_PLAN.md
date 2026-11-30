@@ -59,8 +59,9 @@ inline use sites with `unevaluatedProperties: false`. Merely adding wrapper prop
 to a `$ref` to today's closed root arms will still reject those properties inside the
 referenced arms. The file wrapper retains the existing template harness exception (R8),
 file metadata and working-file arm; the inline wrapper applies concrete harness rules.
-If an outer template can defer an inline harness placeholder, verify it again with the
-concrete rules when the template is instantiated. Then:
+An outer template can defer an inline harness placeholder: the inline schema admits the
+pattern, the parser rejects it unless the outermost file has `_templateMeta`, and the
+instantiated file is verified with the concrete rules. Then:
 
 - **Today's inline shape stays valid.** `{ prompt, harness, worktree }` is a single-step prompt
   root. Normalize shorthand through the file parser's single-step rules, but do not move
@@ -70,7 +71,10 @@ concrete rules when the template is instantiated. Then:
   (including `ignoreCase` and `errorBehavior`) in schema **and** load/save fixtures,
   not just an example with `script`.
 - **Recursion.** Reuse the inline schema through `subWorkflowStep.workflow` in the
-  shorthand workflow arm, queue (including parallel members) and `finalStep`.
+  shorthand workflow arm, queue (including parallel members) and `finalStep`. The inline
+  definition itself may also be that shorthand (`workflow: { type: workflow, workflow: … }`);
+  the parser and normalizer must accept it as the schema does (`describeInvalidInlineSubWorkflowDefinition`
+  still rejects it after round 2).
 - **Excluded inline:** `$schema`, `schemaVersion` and `_templateMeta`. `schemaVersion` belongs
   to the file, so an inline definition always has the enclosing file's version. Also excluded:
   the working-file-only keys the "Multiple Steps (or Working File)" arm admits (root `_runtime`,
@@ -1068,42 +1072,71 @@ the next round.
     into `WorkflowInstance.loadedDelegationChain` (~1e1a4e659).
   - Cleanup 8: `resolveSelectedRun` confines a group member to descendants started before its
     group or by its own step, for both `read_output` and `workflow_status` (~d31f7a5ac).
+- **Round 2 — Phase 1 schema (reviewed pass 3, 2026-11-29; `npm test` green, 9039 + 5070).**
+  - Schema (~f9056063e, required-steps fix in ~b9b1a5380): open `authored*` arms, closed file
+    root and `$defs/inlineWorkflowDefinition` (its `not/anyOf` lists the forbidden root keys);
+    recursion through queue, parallel members, `finalStep` and the shorthand workflow root.
+    Released file roots verified accept/reject-identical against the previous schema with
+    Ajv. The docs generator documents the inline definition as its own section; the UI
+    descriptions generator guards `$ref`s on the active path.
+  - Walkers and completions (~cc543fbfe): `src/utils/WorkflowDefinitionPath.ts` finds the
+    enclosing definitions from the instance path; completions use an `inlineWorkflow` outline
+    kind; `getValidKeysAtPointer`, `describeWorkflowSchemaValue` and
+    `VarSubstitutionPolicy.test.ts` guard cycles on the active path;
+    `WorkflowPromptDiagnostics` judges an inline definition as its own run.
+  - Type (~b9b1a5380): `AuthoredInlineWorkflowDefinition` =
+    `SingleStepInlineDefinition | MultiStepInlineDefinition` with `isSingleStepInlineDefinition`
+    / `isMultiStepInlineDefinition`; `InlineSubWorkflowDefinition` survives as an alias.
+    Interim guard `assertSupportedInlineWorkflow` (`CtrlYokeTypes.ts`, message
+    `MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED`) is called by the materializer (launch and
+    preview) and MCP `edit_step`; the step editor shows multi-step inline as unsupported and
+    preserves it. Fixture `src/test/fixtures/prompts/inline-authored.ctrlyoke.json`.
+  - Forbidden keys (~9d4cc6695): `src/utils/InlineWorkflowDefinitionWalker.ts` (structure-only
+    walk, `stripInlineDefinitionRuntime`); `inlineForbiddenKeyIssues`/`Errors` in
+    `PromptFileParser.ts` read the key list from the schema; called from text validation,
+    `validateWorkflowSteps` (load + CLI validate) and both MCP lane paths;
+    `buildAuthoredWorkflow` strips inline `_runtime`.
+  - Review fix: the `launchedChild` test helper in `subWorkflowHost.integration.test.ts`
+    matched concurrent lanes by run ref alone and flaked (~eaf297a13).
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 2 — Phase 1 schema (queued).** Open shared authored arms with separately closed
-   file and inline wrappers; recursive `workflow` through shorthand, queue, parallel members
-   and `finalStep`; recursion-safe `generate-schema-docs.mjs`, outline, `SchemaDescriptions.ts`,
-   completions and `VarSubstitutionPolicy.test.ts`; hard rejection of forbidden inline keys
-   and nested `_runtime`; legacy lane/script fixtures; the inline TypeScript type replacing
-   `InlineSubWorkflowDefinition`. Queued as four sequential steps (schema + generators,
-   completions/walkers, type + fixtures, parser rejection). Until round 3 lands, a multi-step
-   inline definition parses but is refused before launch with an explicit interim message,
-   an in-phase guard that round 3 removes.
-2. **Round 3 — Phase 1 runtime.** Normalization and recursive "validate as a workflow"
-   (replacing `inlineRunBoundaryErrors`) shared by load, validate, MCP and preflight;
-   materializer with I1's var order (`prepareParsedWorkflow` in `loadFromMemoryOrThrow`);
-   `hasExecutableSteps` launch; worktree omission vs explicit placement; nested preview and CLI
-   Dry Run (I3); `buildAuthoredWorkflow`/`WorkflowBundleAnalyzer` traversal; MCP lane
-   detection and refusal text; reference-shift boundary rules; display summary.
-3. **Round 4 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
+1. **Round 3 — Phase 1 runtime (queued).** Six sequential steps:
+   1. Schema follow-ups: the inline template-harness exception (see Decisions), single-source
+      the duplicated root/authored arms and harness-rule block, drop `legacyInlineScript` if
+      redundant.
+   2. Normalization + recursive "validate as a workflow" replacing `inlineRunBoundaryErrors`
+      (shared by load, text diagnostics/CLI validate, MCP and preflight), accepting the
+      shorthand `type: workflow` inline root.
+   3. Materializer with the inheritance layers and I1's var order (`prepareParsedWorkflow` in
+      `loadFromMemoryOrThrow`), `maxSteps`, run-scoped keys, names, definition-relative path
+      base at any depth.
+   4. Launch: `hasExecutableSteps` in `SubWorkflowLauncher`, worktree omission vs explicit
+      placement through preflight and `PromptFileLoader`, parallel-member preflight,
+      `RunContinuationService`; remove the interim guard; end-to-end nested execution test.
+   5. Preview and CLI Dry Run (I3), nested and recursive; dashboard `DryRunModal` rendering.
+   6. Save/export traversal (`buildAuthoredWorkflow`, `WorkflowBundleAnalyzer`), MCP lane
+      detection and refusal text, shared display summary, reference-shift boundary rules for
+      local inline references, local step numbers in inline completions.
+2. **Round 4 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
    `PriorContext` arm and guard; launch-authorized parent resolver; parent scope recorded at
-   launch; dispatch errors for parentless runs; MCP author-only enforcement.
-4. **Rounds 5–6 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
+   launch; dispatch errors for parentless runs; MCP author-only enforcement; the step-1
+   `$previous` error suggests `$parent:previous`; reference-shift warnings for `$parent:step:N`.
+3. **Rounds 5–6 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
    `launchContext`; `childLineages`/`parentLineage` with the start reservation; cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
-5. **Rounds 7–9 — Phase 3 dashboard editing.** Source switch and summary card; backend
+4. **Rounds 7–9 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
    (I11); nested Dry Run modal; typed-path validation (6).
-6. **Round 10 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+5. **Round 10 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
-7. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
+6. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
    a requirement-by-requirement sweep of [Acceptance checks](#acceptance-checks).
 
 ### Decisions
@@ -1115,4 +1148,18 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   in the foreground (no background waits) and commits before ending its turn.
 - **A group member may not read a child the attached run started from a final-step pass**
   (cleanup 8). The group runs in the queue phase, so no final-step child can be "before" it.
+- **Template harness placeholders inside inline definitions (pass 3).** Round 2's inline
+  wrapper rejects a `{placeholder}` harness everywhere, but the schema cannot see whether the
+  outer file is a template. Decision: the inline schema admits the placeholder pattern, and
+  the parser hard-rejects an inline `{placeholder}` harness unless the outermost file has
+  `_templateMeta`. Instantiation substitutes it like any other placeholder, and the
+  instantiated file is then validated with the concrete rules. Not a released-file
+  regression either way, since no released file can contain a sub-workflow step.
+- **`SchemaDescriptions.ts` stays one inline level deep (pass 3).** It is keyed by path for
+  settings/UI lookups only; editor hover resolves through the outline's object kind at any
+  depth, which round 2 tests.
+- **Duplicate reports for a forbidden inline root key are accepted** (Ajv's `not` and the
+  parser's hard check), because the plan does not rely on closure.
+- **Prompt diagnostics treat an inline definition as its own run** (round 2): a `$previous` in
+  its first step is flagged, matching the child-run semantics.
 - Open questions for Nathan: none yet.
