@@ -748,6 +748,16 @@ export class OutputHistoryManager {
     stepId?: string
   ): Promise<{ timestampMs: number; sequence: number } | undefined> {
     if (!historyFilePath) return undefined;
+    // A workflow step's settle event is its only output, so nothing else has
+    // committed the revision it is stamped with (a pass that appended steps
+    // advanced it). Without the snapshot first, a reader streaming the
+    // timeline finds no definition for this step and drops its output.
+    if (definitionContext) {
+      await this.commitDefinitionRevisionIfNeeded(
+        historyFilePath,
+        definitionContext
+      );
+    }
     const [event] = await this.timelineRecorder.appendEvents(historyFilePath, [
       {
         eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,

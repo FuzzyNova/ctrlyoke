@@ -2480,6 +2480,43 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     }
   });
 
+  test("recordSubWorkflowSettled commits its definition revision before the settle event that references it", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-settled-revision"
+    );
+    const target = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 0,
+    } as const;
+    const snapshotV2 = { workflowName: "wf", steps: [{ prompt: "appended" }] };
+
+    // A workflow step is its own only output event, so nothing else commits
+    // the revision a mid-pass append produced before this one is written.
+    await manager.recordSubWorkflowSettled(
+      historyInit.filePath,
+      target,
+      0,
+      0,
+      { outcome: { status: "completed" } } as never,
+      { definitionRevision: 2, definition: snapshotV2 }
+    );
+
+    const events = await recorder.readEvents(historyInit.filePath);
+    const committedAt = events.findIndex(
+      (e) => e.eventType === TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED
+    );
+    const settledAt = events.findIndex(
+      (e) => e.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED
+    );
+    assert.ok(settledAt >= 0, "settle event recorded");
+    assert.ok(
+      committedAt >= 0 && committedAt < settledAt,
+      `revision 2 must be committed before its settle event (committed at ${committedAt}, settled at ${settledAt})`
+    );
+  });
+
   test("saveExecutionOutput commits a definition revision snapshot only when it advances, and tags output with it", async () => {
     const historyInit = await initTestRun(
       manager,

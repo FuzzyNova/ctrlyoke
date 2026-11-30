@@ -1,8 +1,8 @@
 # Final-step pass that appends steps loses its workflow-step output in prior-context reads
 
-- **Found:** 2026-11-30 by the inline-workflow round 6 resolution step (claude-cli, sonnet), unconfirmed
+- **Found:** 2026-11-30 by the inline-workflow round 6 resolution step (claude-cli, sonnet); confirmed in round 7
 - **Area:** `src/core/orchestration/RunOutputResolver.ts`, `src/core/orchestration/TimelineRecorder.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit. Confirmed: `OutputHistoryManager.recordSubWorkflowSettled` stamped its event with the current definition revision but, unlike the streaming/save output writers, never committed that revision first, and a workflow step's settle event is its only output. It now calls `commitDefinitionRevisionIfNeeded` before appending. No event-format change.
 
 ## Symptom
 

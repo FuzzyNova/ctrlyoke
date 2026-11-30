@@ -1837,6 +1837,69 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("parallel workflow lanes record one shared parent scope and read the step before their group", async () => {
+    const workspace = makeTempDir("ctrlyoke-parent-scope-group-");
+    const recorder = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      recorder
+    );
+    try {
+      await writeJson(path.join(workspace, "lane-a.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "LANE-A $parent:previous" }],
+      });
+      await writeJson(path.join(workspace, "lane-b.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "LANE-B $parent:previous" }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { prompt: "alpha-plan" },
+          { prompt: "beta-design" },
+          {
+            parallel: [
+              { type: "workflow", workflow: "lane-a.ctrlyoke.json" },
+              { type: "workflow", workflow: "lane-b.ctrlyoke.json" },
+            ],
+            failFast: false,
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+
+      const steps = parent.promptQueue.getState().steps;
+      const laneA = await childManifestOf(parent, steps[2]);
+      const laneB = await childManifestOf(parent, steps[3]);
+      const scopeA = laneA.launchContext?.parentScope;
+      const scopeB = laneB.launchContext?.parentScope;
+      assert.ok(scopeA && scopeB, "both lanes record a parent scope");
+      // The group starts at step index 2, so both lanes see the two steps
+      // before it, at one cutoff and one revision.
+      assert.strictEqual(scopeA.queueBoundary, 2);
+      assert.deepStrictEqual(scopeB, scopeA);
+
+      for (const lane of ["LANE-A", "LANE-B"]) {
+        const sent = sentFor(recorder, lane);
+        assert.match(sent, /parent="true"/);
+        assert.ok(sent.includes("ok:beta-design"), sent);
+        assert.ok(!sent.includes("ok:alpha-plan"), sent);
+      }
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("a stopped child continued after the parent grew still sees its launch-time view", async () => {
     const workspace = makeTempDir("ctrlyoke-parent-read-continue-");
     const recorder = parentReadingHarness();
@@ -2001,11 +2064,18 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(finalPasses(reads[0]), 0, reads[0]);
       assert.ok(reads[0].includes("ok:alpha-plan"), reads[0]);
       assert.ok(!reads[0].includes("more-work"), reads[0]);
-      // Pass 2 launched after the appended step too, and may see pass 1 but
-      // never the pass it is itself part of.
+      // Pass 2 launched after the appended step too, and sees pass 1 but
+      // never the pass it is itself part of. (Pass 1's workflow-step settle
+      // event is stamped with the revision the append produced; the revision
+      // is committed before it, so the resolver finds the step definition.)
       assert.ok(reads[1].includes("ok:alpha-plan"), reads[1]);
       assert.ok(reads[1].includes("ok:more-work"), reads[1]);
-      assert.ok(finalPasses(reads[1]) <= 1, reads[1]);
+      // Exactly pass 1: its child's output, not pass 2's own.
+      assert.strictEqual(finalPasses(reads[1]), 1, reads[1]);
+      assert.ok(
+        reads[1].includes("ok:<priorContext>"),
+        `pass 1's child output reaches pass 2: ${reads[1]}`
+      );
       const pass2 = await childManifestOf(
         parent,
         parent.promptQueue.getWorkflowFile().finalStep
