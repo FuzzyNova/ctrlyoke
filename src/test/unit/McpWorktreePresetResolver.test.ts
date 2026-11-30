@@ -1,8 +1,13 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import type { PromptStep, WorkingFile } from "../../types/CtrlYokeTypes";
+import type {
+  PromptStep,
+  WorkflowStep,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
 import { STEP_TYPES } from "../../types/DashboardConstants";
 import {
+  agentLaneParts,
   laneOrPromptStep,
   materializeMcpWorktreePreset,
   MCP_NO_WORKTREE_PRESETS_MESSAGE,
@@ -172,5 +177,41 @@ suite("McpWorktreePresetResolver", () => {
       }),
       undefined
     );
+  });
+
+  test("a lane is only a single-step prompt root whose only workflow-only key is a managed worktree", () => {
+    const managed = { mode: "managed" } as const;
+    const lane = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: { prompt: "implement", worktree: managed },
+    } as WorkflowStep;
+    assert.deepStrictEqual(agentLaneParts(lane)?.promptStep, {
+      prompt: "implement",
+    });
+    assert.ok(laneOrPromptStep(lane));
+
+    const notLanes: Array<Record<string, unknown>> = [
+      { steps: [{ prompt: "one" }], worktree: managed },
+      { finalStep: { prompt: "last" }, worktree: managed },
+      { prompt: "x", worktree: managed, vars: { a: "1" } },
+      { prompt: "x", worktree: managed, maxSteps: 2 },
+      { prompt: "x", worktree: managed, conditions: {} },
+      { prompt: "x", worktree: managed, worktreePresets: {} },
+      { prompt: "x", worktree: false },
+      { prompt: "x" },
+    ];
+    for (const workflow of notLanes) {
+      const step = { type: STEP_TYPES.WORKFLOW, workflow } as WorkflowStep;
+      assert.strictEqual(
+        agentLaneParts(step),
+        undefined,
+        JSON.stringify(workflow)
+      );
+      assert.strictEqual(
+        laneOrPromptStep(step),
+        undefined,
+        JSON.stringify(workflow)
+      );
+    }
   });
 });

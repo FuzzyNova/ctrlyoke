@@ -4882,6 +4882,7 @@ export const PROMPT_PROPERTIES = {
   // Workflow-level properties (multi-step format)
   STEPS: "steps",
   PARALLEL: "parallel",
+  FAIL_FAST: "failFast",
   FINAL_STEP: "finalStep",
   VARS: "vars",
   CONDITIONS: "conditions",

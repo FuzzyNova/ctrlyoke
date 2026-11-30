@@ -6,6 +6,7 @@ import { StepDetailRows } from "./StepDetailRows";
 import { ContextWindowBar } from "./ContextWindowBar";
 import { resolveEffectiveContextWindow } from "@utils/tokenUtils";
 import { resolveDisplayedAttemptTokens } from "@root/utils/TokenUsage";
+import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import type { StepOverrideChip } from "./StepDetailRows";
 import {
   FINAL_STEP_PHASES,
@@ -23,7 +24,6 @@ import {
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
-  getWorkflowStepText,
   type PromptStep,
   type ScriptStep,
 } from "@root/types/CtrlYokeTypes";
@@ -48,7 +48,7 @@ function getStepDisplayText(step: WorkflowStep): string {
     case STEP_TYPES.SCRIPT:
       return (step as ScriptStep).script;
     case STEP_TYPES.WORKFLOW:
-      return isSubWorkflowStep(step) ? getWorkflowStepText(step) : "";
+      return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
     default:
       return assertNever(stepType);
   }

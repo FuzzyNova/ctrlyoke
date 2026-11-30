@@ -492,6 +492,175 @@ suite("RunBundleImporter", () => {
     );
   });
 
+  test("round-trips a nested inline definition authored and without run metadata", async () => {
+    const sourceWorkspace = path.join(root, "inline-source");
+    await fs.mkdir(path.join(sourceWorkspace, ".ctrlyoke", "attachments"), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(sourceWorkspace, ".ctrlyoke", "attachments", "note.md"),
+      "inline attachment\n"
+    );
+    const repository = new WorkflowLineageRepository();
+    const lineage = await repository.createLineage(
+      sourceWorkspace,
+      "inline-source",
+      "Inline source"
+    );
+    const allocation = await repository.allocateRun(
+      sourceWorkspace,
+      lineage.workflowKey
+    );
+    const nestedRuntime = { sessionId: "child-session", completedAt: 120 };
+    const workingFile = {
+      steps: [
+        {
+          type: "workflow",
+          name: "Lane",
+          workflow: {
+            vars: { topic: "x" },
+            worktree: true,
+            _runtime: nestedRuntime,
+            steps: [
+              {
+                prompt: "Read @.ctrlyoke/attachments/note.md",
+                _runtime: nestedRuntime,
+              },
+              {
+                type: "workflow",
+                workflow: { prompt: "deep", _runtime: nestedRuntime },
+              },
+            ],
+            finalStep: { prompt: "wrap up", _runtime: nestedRuntime },
+          },
+          _runtime: { completedAt: 130 },
+        },
+      ],
+      startedAt: 100,
+      definitionRevision: 1,
+      _runtime: {
+        currentIndex: 1,
+        executionState: EXECUTION_STATES.COMPLETED,
+        executionEndTime: 200,
+      },
+    } as unknown as WorkingFile;
+    await WorkingFileManager.writeWorkingFileAtomic(
+      allocation.stagingRunFilePath,
+      workingFile
+    );
+    const timeline = new TimelineRecorder();
+    const manifestPath = await timeline.initializeRunAt(
+      allocation.stagingRunDir,
+      lineage.workflowKey,
+      allocation.runId,
+      100,
+      EXECUTION_STATES.RUNNING
+    );
+    await timeline.updateManifest(manifestPath, (manifest) => ({
+      ...manifest,
+      completedAt: 200,
+      executionState: EXECUTION_STATES.COMPLETED,
+      stepCount: 1,
+    }));
+    await WorkingFileManager.publishAnchoredRun(
+      sourceWorkspace,
+      lineage.workflowKey,
+      allocation,
+      workingFile,
+      repository
+    );
+    const exported = await exportRunBundle({
+      stateRoot: sourceWorkspace,
+      workspaceRoot: sourceWorkspace,
+      workflowKey: lineage.workflowKey,
+      runRef: allocation.runRef,
+      bundleDir: path.join(root, "inline.ctrlyokerun"),
+      exportedByVersion: "test",
+      homeDir: root,
+    });
+
+    const exportedDefinitionText = await fs.readFile(
+      path.join(exported.bundleDir, "workflow.ctrlyoke.json"),
+      "utf8"
+    );
+    assert.doesNotMatch(exportedDefinitionText, /child-session|_runtime/);
+    const exportedDefinition = JSON.parse(exportedDefinitionText) as {
+      steps: Array<{ workflow: Record<string, any> }>;
+    };
+    const exportedChild = exportedDefinition.steps[0].workflow;
+    assert.deepStrictEqual(exportedChild.vars, { topic: "x" });
+    assert.strictEqual(exportedChild.worktree, true);
+    assert.match(exportedChild.steps[0].prompt, /assets\/note\.md/);
+    assert.doesNotMatch(exportedChild.steps[0].prompt, /\.ctrlyoke/);
+    assert.deepStrictEqual(exportedChild.steps[1], {
+      type: "workflow",
+      workflow: { prompt: "deep" },
+    });
+    assert.deepStrictEqual(exportedChild.finalStep, { prompt: "wrap up" });
+
+    const imported = await importer.importRun({
+      workspaceRoot: workspace,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    const runFile = JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runFilePath(
+          workspace,
+          imported.workflowKey,
+          imported.runRef
+        ),
+        "utf8"
+      )
+    ) as { steps: Array<{ workflow: Record<string, any> }> };
+    const importedChild = runFile.steps[0].workflow;
+    assert.strictEqual(importedChild.worktree, true);
+    assert.strictEqual(importedChild.steps.length, 2);
+    assert.strictEqual(importedChild.finalStep.prompt, "wrap up");
+    assert.strictEqual(
+      JSON.stringify(importedChild).includes("child-session"),
+      false
+    );
+  });
+
+  test("refuses a bundle a newer ctrlyoke wrote, nested inline definition or not", async () => {
+    const nested = JSON.stringify({
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [{ prompt: "inline" }],
+            finalStep: { prompt: "f" },
+          },
+        },
+      ],
+    });
+    await fs.writeFile(path.join(bundle, "workflow.ctrlyoke.json"), nested);
+    const runPath = path.join(bundle, "run.json");
+    const run = JSON.parse(await fs.readFile(runPath, "utf8")) as {
+      schemaVersion: number;
+    };
+    await fs.writeFile(
+      runPath,
+      JSON.stringify({ ...run, schemaVersion: run.schemaVersion + 99 })
+    );
+    await assert.rejects(
+      importer.importRun({ workspaceRoot: workspace, bundleDir: bundle }),
+      /newer ctrlyoke/
+    );
+
+    await fs.writeFile(runPath, JSON.stringify(run));
+    await fs.writeFile(
+      path.join(bundle, "workflow.ctrlyoke.json"),
+      JSON.stringify({ ...JSON.parse(nested), schemaVersion: 999 })
+    );
+    await assert.rejects(
+      importer.importRun({ workspaceRoot: workspace, bundleDir: bundle }),
+      /newer ctrlyoke/i
+    );
+  });
+
   test("recomputes output workingDirectory and detects a repeated bundle", async () => {
     const first = await importer.importRun({
       workspaceRoot: workspace,

@@ -9,8 +9,13 @@ import {
   type WorkflowStep,
   type WorkingFile,
 } from "../types/CtrlYokeTypes";
-import { STEP_TYPES, WORKTREE_MODES } from "../types/DashboardConstants";
 import {
+  PROMPT_PROPERTIES,
+  STEP_TYPES,
+  WORKTREE_MODES,
+} from "../types/DashboardConstants";
+import {
+  MCP_EDIT_STEP_TOOL_NAME,
   MCP_WORKFLOW_STATUS_TOOL_NAME,
   type McpWorktreePresetSummary,
   type McpWorktreePresetUse,
@@ -24,6 +29,12 @@ import {
 /** Refusal for a `worktree` reference on a workflow that declares no presets. */
 export const MCP_NO_WORKTREE_PRESETS_MESSAGE =
   "This workflow defines no worktree presets, so steps can't be queued in their own worktree";
+
+/**
+ * What `edit_step` can edit, appended to its refusal of a workflow step that
+ * is not a lane (see {@link agentLaneParts}).
+ */
+export const MCP_EDIT_STEP_LANE_GUIDANCE = `${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step wrapping a single-step inline prompt definition whose only workflow-level setting is a managed worktree, with no onFail. A file reference, an inline script, a multi-step inline workflow, an inline definition that also declares vars, worktreePresets, conditions or maxSteps, a child with onFail and a child without a managed worktree cannot be edited here.`;
 
 function hasWorktreePresets(workingFile: WorkingFile): boolean {
   return Object.keys(workingFile.worktreePresets ?? {}).length > 0;
@@ -106,11 +117,57 @@ export interface AgentLaneParts {
 }
 
 /**
+ * Workflow-level keys besides `worktree` that an inline definition's root may
+ * carry. A definition that declares any of them is a workflow of its own, not
+ * a lane, and rebuilding it from a prompt step would silently drop them.
+ */
+const NON_LANE_INLINE_KEYS = [
+  PROMPT_PROPERTIES.VARS,
+  PROMPT_PROPERTIES.MAX_STEPS,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+] as const;
+
+/**
+ * The prompt fields and managed worktree of an inline definition with a
+ * lane's shape: a single-step prompt root whose only workflow-only key is a
+ * managed `worktree`. Anything else (a file reference, a multi-step queue, a
+ * script, a named or `false` worktree, none, or any other workflow-only key)
+ * is not a lane.
+ */
+function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
+  | {
+      promptFields: Omit<PromptStep, "_runtime">;
+      worktree: ManagedWorktreeConfig;
+    }
+  | undefined {
+  if (
+    typeof inline === "string" ||
+    isMultiStepInlineDefinition(inline) ||
+    !isPromptStep(inline) ||
+    NON_LANE_INLINE_KEYS.some((key) => key in inline)
+  ) {
+    return undefined;
+  }
+  const { worktree, ...promptFields } = inline;
+  if (
+    worktree === undefined ||
+    typeof worktree !== "object" ||
+    worktree.mode !== WORKTREE_MODES.MANAGED
+  ) {
+    return undefined;
+  }
+  return { promptFields, worktree: worktree as ManagedWorktreeConfig };
+}
+
+/**
  * Take apart a step that has exactly the shape `wrapPromptStepAsLane` builds:
  * a `type: workflow` wrapper holding only display fields and runtime, around
- * an inline prompt step with a managed `worktree` and no name of its own. Any
- * other workflow step (a file reference, an inline script, `onFail`, a named
- * or `false` worktree, or none) is not an agent lane, and MCP cannot edit it.
+ * an inline lane definition (see {@link inlineLaneParts}) with no name of its
+ * own. Any other workflow step (a file reference, an inline script or
+ * multi-step definition, `onFail`, a definition that declares `vars`,
+ * `worktreePresets`, `conditions` or `maxSteps`, a named or `false` worktree,
+ * or none) is not an agent lane, and MCP cannot edit it.
  */
 export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
   if (getStepType(step) !== STEP_TYPES.WORKFLOW) return undefined;
@@ -123,19 +180,10 @@ export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
   if (Object.keys(wrapper).some((key) => !wrapperFields.has(key))) {
     return undefined;
   }
-  const inline = wrapper.workflow;
+  const inline = inlineLaneParts(wrapper.workflow);
   if (
-    typeof inline === "string" ||
-    isMultiStepInlineDefinition(inline) ||
-    !isPromptStep(inline)
-  )
-    return undefined;
-  const { worktree, ...promptFields } = inline;
-  if (
-    worktree === undefined ||
-    typeof worktree !== "object" ||
-    worktree.mode !== WORKTREE_MODES.MANAGED ||
-    Object.prototype.hasOwnProperty.call(promptFields, "name")
+    !inline ||
+    Object.prototype.hasOwnProperty.call(inline.promptFields, "name")
   ) {
     return undefined;
   }
@@ -145,10 +193,10 @@ export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
       ...(name === undefined ? {} : { name }),
       ...(enabled === undefined ? {} : { enabled }),
       ...(color === undefined ? {} : { color }),
-      ...promptFields,
+      ...inline.promptFields,
       ...(_runtime === undefined ? {} : { _runtime }),
     } as PromptStep,
-    worktree: worktree as ManagedWorktreeConfig,
+    worktree: inline.worktree,
   };
 }
 
@@ -156,6 +204,7 @@ export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
  * The prompt step a queued step runs: the step itself, or the inline prompt
  * step of a lane. Its execution properties resolve against the same workflow
  * defaults either way, because an inline child inherits the parent's root.
+ * Any other workflow step has none.
  */
 export function laneOrPromptStep(step: WorkflowStep): PromptStep | undefined {
   const stepType = getStepType(step);
@@ -164,12 +213,9 @@ export function laneOrPromptStep(step: WorkflowStep): PromptStep | undefined {
       return step as PromptStep;
     case STEP_TYPES.SCRIPT:
       return undefined;
-    case STEP_TYPES.WORKFLOW: {
-      const inline = (step as SubWorkflowStep).workflow;
-      if (typeof inline === "string" || !isPromptStep(inline)) return undefined;
-      const { worktree: _worktree, ...promptFields } = inline;
-      return promptFields as PromptStep;
-    }
+    case STEP_TYPES.WORKFLOW:
+      return inlineLaneParts((step as SubWorkflowStep).workflow)
+        ?.promptFields as PromptStep | undefined;
     default:
       return assertNever(stepType);
   }

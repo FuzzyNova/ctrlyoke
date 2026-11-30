@@ -177,6 +177,61 @@ suite("StepReferenceShifts", () => {
     );
   });
 
+  test("stops at a multi-step inline definition's boundary at every depth", () => {
+    // The child numbers its own normalized queue: $step:1 is the child's
+    // first step and parallel members count individually.
+    const child = {
+      type: "workflow",
+      name: "child",
+      workflow: {
+        sessionId: 1,
+        priorContext: [2],
+        steps: [
+          { prompt: "child one" },
+          {
+            parallel: [
+              { prompt: "member $step:1" },
+              { prompt: "member $step:summary:1-2", priorContext: [1] },
+            ],
+          },
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ prompt: "grandchild $step:1" }, { prompt: "$step:1" }],
+              finalStep: { prompt: "grandchild final $step:2", sessionId: 1 },
+            },
+          },
+        ],
+        finalStep: { prompt: "child final $step:1 $step:2", priorContext: [1] },
+      },
+    };
+    const oldSteps = ensureStepIds([
+      { prompt: "first" },
+      { prompt: "second" },
+      child,
+      { prompt: "parent reads $step:1" },
+    ] as WorkflowStep[]);
+
+    const inserted = ensureStepIds(
+      [oldSteps[0], { prompt: "new" }, ...oldSteps.slice(1)] as WorkflowStep[],
+      oldSteps
+    );
+    // Only the parent's own reference is reported, never the child's.
+    assert.deepStrictEqual(findShiftedStepReferences(oldSteps, inserted), []);
+    const removed = oldSteps.filter((_, index) => index !== 0);
+    assert.deepStrictEqual(findShiftedStepReferences(oldSteps, removed), [
+      "Step 3",
+    ]);
+    assert.deepStrictEqual(
+      findShiftedStepReferences(
+        oldSteps,
+        [oldSteps[1], oldSteps[0], oldSteps[2], oldSteps[3]],
+        { finalStep: child as unknown as WorkflowStep }
+      ),
+      ["Step 4"]
+    );
+  });
+
   test("reports a parent reference to a workflow step's position like any step's", () => {
     const oldSteps = ensureStepIds([
       { prompt: "first" },

@@ -22,7 +22,9 @@ export interface StepReferenceShiftOptions {
  * Positional references — inline `$step:N` / `$step:summary:N`, numeric
  * `priorContext` lists, and numeric `sessionId` — are authored settings. An
  * insert, move, or removal never rewrites them, on any step or at workflow
- * level: position N always means whatever step is at position N.
+ * level: position N always means whatever step is at position N. An inline
+ * workflow definition is a boundary: its references are local to the child run
+ * and are neither reported nor renumbered.
  *
  * This only reports which references now resolve to a different step (or to
  * none), so callers can warn. It reports unstarted steps that existed before
@@ -47,6 +49,10 @@ export function findShiftedStepReferences(
 
   const affected: string[] = [];
   newSteps.forEach((step, index) => {
+    // Only a plain prompt step is read. A `type: workflow` step is the boundary
+    // of an inline definition, whose `$step:N`, `sessionId` and `priorContext`
+    // number the child's own normalized queue and so never move with the
+    // parent's; the walk must not enter it.
     if (!isPromptStep(step) || hasStarted(step)) return;
     if (!oldKeys.has(stepKey(step)) || moved.has(stepKey(step))) return;
     if (stepPositionalReferences(step).some(shifted)) {

@@ -177,6 +177,37 @@ suite("getWorkflowPromptDiagnostics", () => {
     assert.strictEqual(context?.stepCount, 1);
   });
 
+  test("completion context lists an inline definition's own earlier steps", () => {
+    const text = [
+      "steps:",
+      "  - name: Parent step",
+      "    prompt: parent",
+      "  - type: workflow",
+      "    workflow:",
+      "      steps:",
+      "        - name: Child one",
+      "          prompt: one",
+      "        - parallel:",
+      "            - prompt: two",
+      "            - name: Child three",
+      "              prompt: three",
+      "        - prompt: use $step:",
+      "",
+    ].join("\n");
+    const context = getWorkflowPromptCompletionContext(
+      text,
+      CTRLYOKE_FILE_KINDS.WORKFLOW_YAML,
+      text.indexOf("$step:") + "$step:".length
+    );
+
+    assert.deepStrictEqual(context?.stepNames, [
+      "Child one",
+      undefined,
+      "Child three",
+    ]);
+    assert.strictEqual(context?.stepCount, 3);
+  });
+
   test("completion context includes a settings default pre-condition", () => {
     const text = 'steps:\n  - prompt: "Check $preC now"\n';
     const offset = text.indexOf("$preC") + "$preC".length;

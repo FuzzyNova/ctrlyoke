@@ -1,5 +1,6 @@
 import { isRecord } from "../utils/JsonTypeGuards";
 import {
+  hasLocalQueue,
   isSubWorkflowNode,
   locateWorkflowPath,
   valueAt,
@@ -54,10 +55,17 @@ export interface WorkflowLocation {
   readonly inFlowCollection?: boolean;
   /**
    * Inside a sub-workflow step's inline `workflow` definition, at any depth.
-   * It starts a new child run: step numbers, sessions and `$previous`-style
-   * references cannot reach the parent run from here (D13).
+   * It starts a new child run, so references here are local to it and never
+   * reach the parent run.
    */
   readonly inlineDefinition?: boolean;
+  /**
+   * The innermost inline definition has a queue of its own (`steps` or
+   * `finalStep`), so step numbers, sessions and `$previous`-style references
+   * resolve against it. A shorthand definition (one prompt or script) has
+   * none, and offers no step references.
+   */
+  readonly inlineQueue?: boolean;
 }
 
 /**
@@ -282,6 +290,10 @@ export function buildWorkflowLocation(
   input: WorkflowLocationInput
 ): WorkflowLocation {
   const objectKind = classifyWorkflowObject(input.ownerPath, input.root);
+  const inlineDefinitionPath = getInlineDefinitionPath(
+    input.ownerPath,
+    input.root
+  );
   const role =
     input.role ??
     (input.isKey
@@ -308,8 +320,10 @@ export function buildWorkflowLocation(
     jsonString: input.jsonString,
     scalarStyle: input.scalarStyle,
     inFlowCollection: input.inFlowCollection || undefined,
-    inlineDefinition:
-      getInlineDefinitionPath(input.ownerPath, input.root) !== undefined ||
+    inlineDefinition: inlineDefinitionPath !== undefined || undefined,
+    inlineQueue:
+      (inlineDefinitionPath !== undefined &&
+        hasLocalQueue(valueAt(input.root, inlineDefinitionPath))) ||
       undefined,
   };
 }

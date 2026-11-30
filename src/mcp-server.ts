@@ -19,7 +19,7 @@
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
 import { queueTargetKey } from "./utils/OutputTargetKeys";
-import { getWorkflowStepText } from "./types/CtrlYokeTypes";
+import { getWorkflowStepDisplayText } from "./utils/InlineWorkflowSummary";
 ensureMinFsThreadpoolSize(64);
 
 // Use require with CJS paths - package.json has wildcard export "./*" mapping to "./dist/cjs/*"
@@ -51,7 +51,6 @@ import {
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
-  assertSupportedInlineWorkflow,
 } from "./types/CtrlYokeTypes";
 import { mergeWorkflowStepUpdate } from "./core/WorkflowStepSanitizer";
 
@@ -82,7 +81,7 @@ function stepOutputContent(step: WorkflowStep) {
       return isPromptStep(step) ? { prompt: step.prompt } : {};
     case STEP_TYPES.WORKFLOW:
       return isSubWorkflowStep(step)
-        ? { workflow: getWorkflowStepText(step) }
+        ? { workflow: getWorkflowStepDisplayText(step) }
         : {};
     default:
       return assertNever(stepType);
@@ -99,7 +98,7 @@ function getWorkflowStatusStepText(step: WorkflowStep): string {
       if (!isPromptStep(step)) return "";
       return step.prompt;
     case STEP_TYPES.WORKFLOW:
-      return isSubWorkflowStep(step) ? getWorkflowStepText(step) : "";
+      return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
     default:
       return assertNever(stepType);
   }
@@ -275,6 +274,7 @@ import {
 } from "./utils/McpConditionPresetResolver";
 import {
   agentLaneParts,
+  MCP_EDIT_STEP_LANE_GUIDANCE,
   type AgentLaneParts,
   laneOrPromptStep,
   materializeMcpWorktreePreset,
@@ -2112,15 +2112,9 @@ export class CtrlYokeMCPServer {
         }
       }
       const lane = agentLaneParts(existingStep);
-      if (
-        isSubWorkflowStep(existingStep) &&
-        typeof existingStep.workflow !== "string"
-      ) {
-        assertSupportedInlineWorkflow(existingStep.workflow);
-      }
       if (isSubWorkflowStep(existingStep) && !lane) {
         throw new Error(
-          `${MCP_EDIT_STEP_TOOL_NAME}: step ${index} is a workflow step without a lane's shape, so it cannot be edited through MCP. ${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step whose inline prompt step has a managed worktree and no onFail. A file reference, an inline script, a child with onFail or a child without a managed worktree cannot be edited here.`
+          `${MCP_EDIT_STEP_TOOL_NAME}: step ${index} is a workflow step without a lane's shape, so it cannot be edited through MCP. ${MCP_EDIT_STEP_LANE_GUIDANCE}`
         );
       }
       if (clearsWorktree && !lane) {

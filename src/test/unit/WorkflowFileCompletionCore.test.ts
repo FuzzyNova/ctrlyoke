@@ -1012,6 +1012,66 @@ suite("WorkflowFileCompletionCore: sub-workflow steps", () => {
     assert.ok(worktree.includes("mode") || worktree.includes("branch"));
   });
 
+  test("a multi-step inline definition offers its own local step numbers and sessions", () => {
+    // The parent queue has two steps; the child's numbers restart at 1 and
+    // count parallel members individually.
+    const prefix = [
+      "steps:",
+      "  - prompt: parent a",
+      "  - prompt: parent b",
+      "  - type: workflow",
+      "    workflow:",
+      "      steps:",
+      "        - prompt: child a",
+      "        - parallel:",
+      "            - prompt: member b",
+      "            - type: script",
+      "              script: x",
+      "            - prompt: member d",
+      "        - prompt: child e",
+      "          sessionId: §",
+      "      finalStep:",
+      "        prompt: wrap",
+      "",
+    ].join("\n");
+    assert.deepStrictEqual(labels(complete(prefix)), [
+      "finalStep",
+      "1",
+      "2",
+      "4",
+    ]);
+    const priorContext = complete(
+      prefix.replace("sessionId: §", "priorContext:\n            - §")
+    );
+    assert.deepStrictEqual(labels(priorContext), ["1", "2", "3", "4"]);
+    // A parallel member cannot point at its own group.
+    const member = complete(
+      prefix
+        .replace("sessionId: §\n", "\n")
+        .replace(
+          "- prompt: member d",
+          "- prompt: member d\n              sessionId: §"
+        )
+    );
+    assert.deepStrictEqual(labels(member), ["finalStep", "1"]);
+    // The inline final step sees every inline queue step, not the parent's.
+    const final = complete(
+      "steps:\n  - prompt: p\n  - type: workflow\n    workflow:\n      steps:\n        - prompt: a\n        - prompt: b\n      finalStep:\n        prompt: z\n        sessionId: §\n"
+    );
+    assert.deepStrictEqual(labels(final), ["finalStep", "1", "2"]);
+    // A nested definition numbers against its own queue again.
+    const nested = complete(
+      "steps:\n  - type: workflow\n    workflow:\n      steps:\n        - prompt: outer a\n        - prompt: outer b\n        - type: workflow\n          workflow:\n            steps:\n              - prompt: inner a\n              - prompt: inner b\n                sessionId: §\n"
+    );
+    assert.deepStrictEqual(labels(nested), ["1"]);
+  });
+
+  test("an inline definition with a queue also offers the relative selectors", () => {
+    const text =
+      "steps:\n  - type: workflow\n    workflow:\n      steps:\n        - prompt: a\n        - prompt: b\n          priorContext: §\n";
+    assert.ok(labels(complete(text)).includes("previous"));
+  });
+
   test("an inline definition offers no parent step numbers, sessions or relative selectors", () => {
     const prefix =
       "steps:\n  - prompt: a\n  - prompt: b\n  - type: workflow\n    workflow:\n      prompt: c\n";

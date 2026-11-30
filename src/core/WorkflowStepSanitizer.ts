@@ -1,5 +1,10 @@
 import { isRecord } from "../utils/JsonTypeGuards";
-import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
+import {
+  INLINE_BOUNDARY_KINDS,
+  stripInlineDefinitionRuntime,
+  visitInlineDefinitionBoundaries,
+  type InlineBoundaryKind,
+} from "../utils/InlineWorkflowDefinitionWalker";
 import {
   STEP_TYPES,
   BULK_EDITABLE_PROMPT_STEP_KEYS,
@@ -26,6 +31,7 @@ import {
   isPriorContextRunSource,
   describeInvalidInlineSubWorkflowDefinition,
   isInlineSubWorkflowDefinition,
+  isMultiStepInlineDefinition,
   type InlineSubWorkflowDefinition,
   type ErrorBehavior,
   type EndCondition,
@@ -203,7 +209,80 @@ const AUTHORED_STEP_FIELDS = [
   ...EXECUTION_PROPERTY_KEYS,
 ] as const;
 
-/** A step's authored fields, with its inline definition free of run metadata. */
+/**
+ * Keys an inline definition keeps beyond a step's own when it is a single
+ * step: the workflow-only keys its schema arm admits.
+ */
+const INLINE_SINGLE_STEP_EXTRA_FIELDS = [
+  PROMPT_PROPERTIES.WORKTREE,
+  PROMPT_PROPERTIES.VARS,
+  PROMPT_PROPERTIES.MAX_STEPS,
+] as const;
+
+/**
+ * Keys a multi-step inline definition keeps: an authored root minus what
+ * belongs to the enclosing file (`schemaVersion`, `trustedExternalRoots`, the
+ * template metadata). Unlike a file root, an inline one carries its own
+ * `name`, which labels the child run.
+ */
+const INLINE_MULTI_STEP_FIELDS: ReadonlySet<string> = new Set([
+  PROMPT_PROPERTIES.NAME,
+  PROMPT_PROPERTIES.STEPS,
+  PROMPT_PROPERTIES.FINAL_STEP,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  ...WORKFLOW_PROPERTY_KEYS.filter(
+    (key) => key !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+  ),
+]);
+
+const INLINE_SINGLE_STEP_FIELDS: ReadonlySet<string> = new Set([
+  ...AUTHORED_STEP_FIELDS,
+  ...INLINE_SINGLE_STEP_EXTRA_FIELDS,
+]);
+
+const AUTHORED_PARALLEL_GROUP_FIELDS: ReadonlySet<string> = new Set([
+  PROMPT_PROPERTIES.PARALLEL,
+  PROMPT_PROPERTIES.FAIL_FAST,
+]);
+
+const AUTHORED_STEP_FIELD_SET: ReadonlySet<string> = new Set(
+  AUTHORED_STEP_FIELDS
+);
+
+function authoredFieldsAt(
+  node: Record<string, unknown>,
+  kind: InlineBoundaryKind
+): ReadonlySet<string> {
+  if (Array.isArray(node[PROMPT_PROPERTIES.PARALLEL])) {
+    return AUTHORED_PARALLEL_GROUP_FIELDS;
+  }
+  if (kind === INLINE_BOUNDARY_KINDS.STEP) return AUTHORED_STEP_FIELD_SET;
+  return isMultiStepInlineDefinition(node as InlineSubWorkflowDefinition)
+    ? INLINE_MULTI_STEP_FIELDS
+    : INLINE_SINGLE_STEP_FIELDS;
+}
+
+/**
+ * An inline definition reduced to authored content at every definition and
+ * step boundary inside it, by the same allow-lists top-level steps use (so a
+ * nested step never keeps `_runtime` or view-only fields) and without the
+ * root-only metadata of a file. Anything that is not an object, such as a
+ * workflow file path, is returned unchanged.
+ */
+export function copyAuthoredInlineDefinition<T>(definition: T): T {
+  if (!isRecord(definition)) return definition;
+  const clone = structuredClone(definition);
+  visitInlineDefinitionBoundaries(clone, "", ({ node, kind }) => {
+    const allowed = authoredFieldsAt(node, kind);
+    for (const key of Object.keys(node)) {
+      if (!allowed.has(key)) delete node[key];
+    }
+  });
+  return clone;
+}
+
+/** A step's authored fields, with its inline definition reduced likewise. */
 function copyAuthoredStepFields(
   step: Record<string, unknown>
 ): Record<string, unknown> {
@@ -211,7 +290,12 @@ function copyAuthoredStepFields(
   for (const field of AUTHORED_STEP_FIELDS) {
     if (field in step) clean[field] = step[field];
   }
-  return withoutInlineRuntime(clean);
+  if (isRecord(clean[PROMPT_PROPERTIES.WORKFLOW_REF])) {
+    clean[PROMPT_PROPERTIES.WORKFLOW_REF] = copyAuthoredInlineDefinition(
+      clean[PROMPT_PROPERTIES.WORKFLOW_REF]
+    );
+  }
+  return clean;
 }
 
 /**

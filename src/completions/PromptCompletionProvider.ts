@@ -289,7 +289,7 @@ export class PromptCompletionProvider implements vscode.CompletionItemProvider {
     | {
         escape: InsertTextEscape | undefined;
         jsonStyleEscapes: boolean;
-        /** False in an inline sub-workflow prompt, which cannot read parent steps (D13). */
+        /** False in a shorthand inline definition, which has no queue of its own to read. */
         stepOutputs: boolean;
       }
     | undefined {
@@ -304,7 +304,7 @@ export class PromptCompletionProvider implements vscode.CompletionItemProvider {
         ? {
             escape: getWorkflowInsertEscape(location),
             jsonStyleEscapes: usesJsonStyleEscapes(location),
-            stepOutputs: !location.inlineDefinition,
+            stepOutputs: !location.inlineDefinition || !!location.inlineQueue,
           }
         : undefined;
     }

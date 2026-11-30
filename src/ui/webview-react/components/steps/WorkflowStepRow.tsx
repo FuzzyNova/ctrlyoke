@@ -12,7 +12,6 @@ import {
   getStepType,
   isPromptStep,
   isSubWorkflowStep,
-  getWorkflowStepText,
   getSubWorkflowDisplayName,
   type PromptStep,
   type ScriptStep,
@@ -30,6 +29,7 @@ import type { WorkflowStep } from "@store/workflowStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
+import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import {
   ExecutingStepHighlight,
   PauseBoundary,
@@ -127,7 +127,7 @@ function getStepText(step: WorkflowStep): string {
     case STEP_TYPES.SCRIPT:
       return (step as ScriptStep).script;
     case STEP_TYPES.WORKFLOW:
-      return isSubWorkflowStep(step) ? getWorkflowStepText(step) : "";
+      return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
     default:
       return assertNever(stepType);
   }

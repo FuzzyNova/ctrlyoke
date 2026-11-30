@@ -434,8 +434,18 @@ interface FlatStep {
   readonly node: Record<string, unknown>;
 }
 
-function flattenSteps(root: unknown): FlatStep[] {
-  const steps = isRecord(root) ? root[PROMPT_PROPERTIES.STEPS] : undefined;
+/**
+ * The flat steps of one definition (the file root or an inline one at
+ * `definitionPath`), numbered the way the loader numbers them. Paths are
+ * absolute in the document.
+ */
+function flattenSteps(
+  definition: unknown,
+  definitionPath: WorkflowPath
+): FlatStep[] {
+  const steps = isRecord(definition)
+    ? definition[PROMPT_PROPERTIES.STEPS]
+    : undefined;
   if (!Array.isArray(steps)) return [];
   const flat: FlatStep[] = [];
   steps.forEach((entry: unknown, index) => {
@@ -446,6 +456,7 @@ function flattenSteps(root: unknown): FlatStep[] {
         if (!isRecord(member)) return;
         flat.push({
           path: [
+            ...definitionPath,
             PROMPT_PROPERTIES.STEPS,
             index,
             PROMPT_PROPERTIES.PARALLEL,
@@ -459,7 +470,7 @@ function flattenSteps(root: unknown): FlatStep[] {
       return;
     }
     flat.push({
-      path: [PROMPT_PROPERTIES.STEPS, index],
+      path: [...definitionPath, PROMPT_PROPERTIES.STEPS, index],
       number: flat.length + 1,
       node: entry,
     });
@@ -478,10 +489,27 @@ function describeStep(step: FlatStep): string {
   return `Step ${step.number}`;
 }
 
-/** The steps a numeric `priorContext` or `sessionId` at `ownerPath` may point at. */
+/** The definition (file root or inline) whose queue `ownerPath` is numbered against. */
+function enclosingDefinition(
+  root: unknown,
+  ownerPath: WorkflowPath
+): { readonly path: WorkflowPath; readonly node: unknown } {
+  const { definitions } = locateWorkflowPath(ownerPath, root);
+  const path = definitions[definitions.length - 1];
+  return { path, node: valueAt(root, path) };
+}
+
+/**
+ * The steps a numeric `priorContext` or `sessionId` at `ownerPath` may point
+ * at: those of its own definition, which is the child's queue inside an inline
+ * definition.
+ */
 function earlierSteps(root: unknown, ownerPath: WorkflowPath): FlatStep[] {
-  const steps = flattenSteps(root);
-  if (ownerPath[0] === PROMPT_PROPERTIES.FINAL_STEP) return steps;
+  const definition = enclosingDefinition(root, ownerPath);
+  const steps = flattenSteps(definition.node, definition.path);
+  if (ownerPath[definition.path.length] === PROMPT_PROPERTIES.FINAL_STEP) {
+    return steps;
+  }
   const current = steps.find((step) =>
     step.path.every((segment, index) => ownerPath[index] === segment)
   );
@@ -557,10 +585,9 @@ function getDynamicCandidates(
         : [];
     case PROMPT_PROPERTIES.SECRETS:
       return isElement ? names(data.getSecretNames()) : [];
-    // Step numbers inside an inline definition would address the child run,
-    // where they select nothing (D13).
+    // Step numbers address the enclosing definition's own queue, so inside an
+    // inline definition they are the child's local numbers.
     case PROMPT_PROPERTIES.PRIOR_CONTEXT:
-      if (location.inlineDefinition) return [];
       return earlierSteps(root, ownerPath).map((step) =>
         isElement
           ? { value: step.number, detail: describeStep(step) }
@@ -572,8 +599,9 @@ function getDynamicCandidates(
             }
       );
     case PROMPT_PROPERTIES.SESSION_ID: {
-      if (location.inlineDefinition) return [];
-      const final = isRecord(root) && root[FINAL_STEP_SESSION] !== undefined;
+      const { node: definition } = enclosingDefinition(root, ownerPath);
+      const final =
+        isRecord(definition) && definition[FINAL_STEP_SESSION] !== undefined;
       return [
         ...(final
           ? [{ value: FINAL_STEP_SESSION, detail: "Session of the final step" }]
@@ -669,7 +697,10 @@ function getOwnedProperties(
     );
 }
 
-/** A literal that would select parent-run steps or sessions from an inline definition (D13). */
+/**
+ * A literal that would select steps or sessions from an inline definition that
+ * has no queue of its own, where nothing local exists for it to address.
+ */
 function crossesRunBoundary(
   key: string,
   value: ValueCandidate["value"]
@@ -706,6 +737,7 @@ function getValueItems(
       .filter(
         (candidate) =>
           !location.inlineDefinition ||
+          location.inlineQueue ||
           !crossesRunBoundary(key, candidate.value)
       )
       .map((candidate, index) => ({

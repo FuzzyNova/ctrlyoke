@@ -9,9 +9,9 @@ import type { PlainCompletionItem } from "./CompletionCore";
 export interface PriorContextCompletionOptions {
   /**
    * Offer the step-output selectors (`$previous`, `$step:`, `$all`,
-   * `$finalStep`, ...). Off inside an inline sub-workflow definition, whose
-   * prompt runs as the first step of a new child run (D13); the script-output
-   * placeholders are still offered there.
+   * `$finalStep`, ...). Off inside a shorthand inline definition, which is the
+   * only step of a new child run and has no earlier output to select; the
+   * script-output placeholders are still offered there.
    */
   readonly stepOutputs?: boolean;
 }

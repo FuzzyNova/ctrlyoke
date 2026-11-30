@@ -113,3 +113,17 @@ export function locateWorkflowPath(
     definitions.push(path.slice(0, definitionLength));
   }
 }
+
+/**
+ * True when `definition` has a queue of its own (`steps` or a `finalStep`), as
+ * opposed to a shorthand definition that is one prompt or script step. Step
+ * numbers and prior-context references inside a definition resolve against
+ * that queue, so a shorthand one has nothing for them to address.
+ */
+export function hasLocalQueue(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    (Array.isArray(definition[PROMPT_PROPERTIES.STEPS]) ||
+      definition[PROMPT_PROPERTIES.FINAL_STEP] != null)
+  );
+}

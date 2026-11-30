@@ -2252,6 +2252,61 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
   });
 
+  test("workflow_status and read_output summarize a full inline definition and keep a shorthand step's text", async () => {
+    const server = await setup();
+    const run = await createRun("inline-summary", "2026-01-01T00-00-00-000Z", {
+      stepCount: 4,
+    });
+    const parentFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    parentFile.steps = [
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          name: "Named child",
+          steps: [
+            { prompt: "a" },
+            { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+          ],
+          finalStep: { prompt: "wrap up" },
+        },
+      },
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { finalStep: { prompt: "only final" } },
+      },
+      { type: STEP_TYPES.WORKFLOW, workflow: { steps: [] } },
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt: "shorthand prompt", worktree: true },
+      },
+    ] as unknown as WorkflowStep[];
+    await writeTrustedRunFile(run.runFilePath, parentFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const expected = [
+      "Inline workflow: 3 steps + final step",
+      "Inline workflow: final step only",
+      "Inline workflow: no steps",
+      "shorthand prompt",
+    ];
+
+    const status = responseJson(
+      await server.invokeTool("workflow_status", {})
+    ) as { steps: Array<{ workflow?: string }> };
+    assert.deepStrictEqual(
+      status.steps.map((step) => step.workflow),
+      expected
+    );
+    const output = responseJson(
+      await server.invokeTool("read_output", { indices: [0, 1, 2, 3] })
+    ) as { outputs: Array<{ workflow?: string }> };
+    assert.deepStrictEqual(
+      output.outputs.map((item) => item.workflow),
+      expected
+    );
+  });
+
   test("workflow_status reports each step's harness, model, and executionMode", async () => {
     const server = await setup();
     const run = await createRun("modes", "2026-01-01T00-00-00-000Z", {
@@ -3915,6 +3970,32 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           type: STEP_TYPES.WORKFLOW,
           workflow: { type: "script", script: "npm test" },
         },
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            steps: [{ prompt: "one" }, { prompt: "two" }],
+            worktree: { mode: "managed" },
+          },
+        },
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { finalStep: { prompt: "only final" } },
+        },
+        // Workflow-level keys make an inline definition a workflow of its own:
+        // rebuilding it as a lane would drop them.
+        ...[
+          { vars: { topic: "x" } },
+          { maxSteps: 3 },
+          { conditions: { gate: { script: "true" } } },
+          { worktreePresets: { lane: { mode: "managed" } } },
+        ].map((extra) => ({
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            prompt: "inline",
+            worktree: { mode: "managed" },
+            ...extra,
+          },
+        })),
       ] as WorkflowStep[];
       for (const step of authored) {
         const workingFile = JSON.parse(
@@ -3930,7 +4011,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         ]) {
           await assert.rejects(
             server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index: 2, ...args }),
-            /step 2 is a workflow step without a lane's shape, so it cannot be edited through MCP\. edit_step edits prompt steps and lanes/
+            /step 2 is a workflow step without a lane's shape, so it cannot be edited through MCP\. edit_step edits prompt steps and lanes: .* a multi-step inline workflow, an inline definition that also declares vars, worktreePresets, conditions or maxSteps/
           );
         }
         assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
