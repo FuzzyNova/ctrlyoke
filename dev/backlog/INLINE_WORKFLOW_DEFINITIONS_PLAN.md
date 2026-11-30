@@ -1262,22 +1262,56 @@ the next round.
     run and still reads the descriptor's latest `originalFile`; `RunBundleExporter` provenance
     and the dashboard's fresh-start Re-run still promote before taking the runner lock (only
     the child path was reordered).
+- **Round 9 — Phase 2 history, part 2 (reviewed pass 10, 2026-11-30; `npm test` green,
+  9279 + 5087).** All five steps landed.
+  - Cascade trash and retention (~004f4a5a3): `trashLineage`, Clear all and the last-run
+    delete move a parent's whole back-linked child tree into one entry (child items carry
+    `parentWorkflowKey`); a live descendant refuses all of it. Collection and the live check
+    run under the parent descriptor lock; the moves run after it (the lock file lives in the
+    moved directory). A launch that loses the race fails with `ChildLineageDeletedError` and
+    `resolveChildLineage` no longer recreates a trashed parent's directory. `pruneOldRuns` on a
+    child lineage keeps a run whose `parentRun` names a non-settled parent run recording that
+    exact `childRunRef`. Tests in `src/test/unit/ChildLineageLifecycle.test.ts`.
+  - Selectors and CLI history (~0be11cf87): `selectorNamesLineage` skips lineages with
+    `parentLineage` (exact keys still hit); `ctrlyoke history` indents children under a listed
+    parent; `--json` adds `parentLineage` to the existing flat rows.
+  - Dropdown (I13) (~9e115bfd4, ~8679d3db8): `RecentWorkflowEntry.parentLineage` (set only
+    when the parent's index points back), nesting and the bubbled state in
+    `src/utils/RecentWorkflowTree.ts`, disclosure in `WorkflowList.tsx`. The list stays flat on
+    the wire and the client nests it (see Decisions).
+  - "Started by" (cleanup 5) (~bd5949376): `RunSummary.parentRunName`, resolved per summary
+    from the exact parent descriptor + manifest by `resolveParentRunName` (stamp-cached).
+  - Direct continue (cleanup 4, I7) (~3103fca26): `restoreDirectChildExecution` and
+    `claimChildRunForContinuation` (taken before the run changes, for D6 reattach too) in
+    `executeContinuationAtRun`, used by the dashboard's `continueAtRun` and CLI `continue`;
+    `launchContext.executionCheckoutRoot` added (optional, falls back to `executionRoot`).
+  - Review fix (pass 10, ~0900d9470): `resolveParentRunName` passed its stamp paths in swapped
+    order (harmless, both are required).
+  - Found in review, queued for round 10: a refused continue of a **paused** child leaks the
+    runner lock (`releaseUnstartedContinuationReservations` returns early for any active state,
+    and a loaded paused run is `PAUSED`); the continuation claim does not refuse a trashed
+    lineage (the start reservation does); the resident `resume()` path (dashboard Continue on
+    a loaded stopped/failed child, `RESUME`/`RESUME_RUN`) still applies the top-level rule with
+    no claim; append-and-continue appends before the claim; a failed child move mid-tree
+    leaves the parent trashed and the child orphaned at top level (moves are no longer a
+    single rename).
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 9 — Phase 2 history, part 2 (queued).**
-   1. Cascade trash/restore of hidden child lineages and child-run retention protection.
-   2. `WorkflowRunSelector` name rules and CLI `history` grouping.
-   3. Dropdown nesting and the bubbled-up state badge (I13).
-   4. "Started by" through the exact `parentRun` (cleanup 5).
-   5. Direct continue of a child run (cleanup 4, I7), dashboard and `ctrlyoke run --run`.
-2. **Round 10 — Phase 2 leftovers, then Phase 3 design.** Seeded Re-run of a child run
-   (see Decisions); `global_status` labelling is deferred to I4 (no test-run lineages yet);
-   finalize the Phase 3 projection design against the code (lazy creation, one authoritative
-   commit, undo) as its own step before implementation.
-3. **Rounds 11–13 — Phase 3 dashboard editing.** Source switch and summary card; backend
+1. **Round 10 — Phase 2 hardening, cleanup 6, Phase 3 design (queued).**
+   1. Direct-continue hardening: paused-refusal lock leak, trashed-lineage claim, resident
+      `resume()` of a child, append-and-continue ordering.
+   2. Trash tree failure handling and the small lifecycle gaps (restore refresh of child views,
+      kept-lineage unload, `IDLE`-with-start-position parent protection).
+   3. Seeded Re-run of a child run (see Decisions) and startup auto-load skipping child
+      lineages.
+   4. Typed workflow-path validation in the step editor (cleanup 6).
+   5. Phase 3 projection design written to `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`
+      (no code), for pass 11 to review and fold into this plan.
+   `global_status` labelling stays deferred to I4 (no test-run lineages yet).
+2. **Rounds 11–13 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
    (I11) and its `global_status` labelling; nested Dry Run modal; typed-path validation (6).
@@ -1385,3 +1419,35 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   `.ctrlyoke/.runs` could point it at a trusted file. That is the same exposure the
   descriptor's `originalFile` already had, so nothing regressed, but manifests have no
   definition anchor. Should `launchContext` be anchored like definitions are? Not blocking.
+- **Accepted from round 9 (pass 10).**
+  - `recentWorkflows` stays a flat list; a child row carries `parentLineage` and the client
+    nests it. Single-row pushes (`RECENT_WORKFLOW_UPDATED`) and every lookup of the displayed
+    lineage keep working, and the "waiting on a terminal" signal only exists client-side. The
+    bubbled badge sits on the disclosure header under the parent row.
+  - `ctrlyoke history --json` stays a flat array plus an optional `parentLineage` per row
+    (additive); text output indents.
+  - I7's CLI form is `ctrlyoke continue --workflow <key> --run <ref>`; `run` has no `--run`.
+    The plan's "`ctrlyoke run --run`" wording means that command.
+  - A D6 reattach now also takes the runner lock before it changes the run, which closes the
+    direct-continue race.
+  - Trash holds the parent descriptor lock only while collecting and checking liveness, not
+    during the moves; launch-side failures close the race. An interrupted tree trash recovers
+    as separate workflows (wording only, no data loss).
+  - Retention protection covers pruning only; an explicit delete of a child run is allowed and
+    leaves D12a's unavailable state. A parent that stays stopped pins its child run past
+    `runs.maxRuns`.
+  - A directly continued child with its **own** worktree reuses that worktree; if it is gone it
+    is recreated from the workspace checkout, not the parent's recorded checkout. Accepted:
+    the child's own worktree `base` decides its content, not the source checkout.
+- **Seeded Re-run of a child run (pass 10, settles pass 9's proposal).** Adopted as proposed:
+  the seeded run records a `launchContext` copied from the source run's source base and trust
+  identity only (no `parentRun`, no `parentScope`), so it runs as a top-level run of the same
+  definition; an imported source run refuses. Queued in round 10.
+- **Root-lineage promote-before-lock ordering is out of scope (pass 10).** Round 8 deferred
+  `RunBundleExporter` provenance and the dashboard fresh-start Re-run, which promote a draft
+  before taking the runner lock. Only a child lineage has a second launcher (a newer parent)
+  racing for its draft, and that path was reordered. Not part of this plan.
+- **The Phase 3 design step writes a separate document (pass 10).** Only the orchestrating
+  pass edits this plan, so round 10's design step writes
+  `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md` and pass 11 reviews it and folds the
+  decisions in. It changes no code, so it has no test gate.
