@@ -350,7 +350,10 @@ interface EditorState {
   // Sub-workflow (Workflow mode) step content
   /** The file-form `workflow` reference; "" for a new or inline step. */
   subWorkflowPath: string;
-  subWorkflowPathValidationRequest: { requestId: string; filePath: string } | null;
+  subWorkflowPathValidationRequest: {
+    requestId: string;
+    filePath: string;
+  } | null;
   subWorkflowOnFail: string;
   /**
    * The inline definition (D13) being edited, or null for the File form: the
@@ -599,8 +602,14 @@ interface EditorActions {
   setScriptExecutionMode: (value: ExecutionMode | undefined) => void;
   setScriptShell: (value: string | undefined) => void;
   setSubWorkflowPath: (value: string) => void;
-  setSubWorkflowPathValidationRequest: (request: { requestId: string; filePath: string } | null) => void;
-  applySubWorkflowPathValidation: (requestId: string, filePath: string, error?: string) => void;
+  setSubWorkflowPathValidationRequest: (
+    request: { requestId: string; filePath: string } | null
+  ) => void;
+  applySubWorkflowPathValidation: (
+    requestId: string,
+    filePath: string,
+    error?: string
+  ) => void;
   setSubWorkflowOnFail: (value: string) => void;
   /**
    * Switch Workflow mode between a file reference and an inline definition.
@@ -1527,7 +1536,8 @@ export const useEditorStore = create<
         state.subWorkflowPath !== filePath ||
         state.subWorkflowPathValidationRequest?.requestId !== requestId ||
         state.subWorkflowPathValidationRequest.filePath !== filePath
-      ) return state;
+      )
+        return state;
       const { subWorkflowPath: _cleared, ...validationErrors } =
         state.validationErrors;
       return {

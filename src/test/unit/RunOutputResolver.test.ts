@@ -228,7 +228,11 @@ suite("RunOutputResolver", () => {
       1,
       snapshot
     );
-    const appendOutput = (manifest: string, timestampMs: number, text: string) =>
+    const appendOutput = (
+      manifest: string,
+      timestampMs: number,
+      text: string
+    ) =>
       recorder.appendEvents(manifest, [
         {
           eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,

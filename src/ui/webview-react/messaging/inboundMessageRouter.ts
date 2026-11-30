@@ -2024,12 +2024,15 @@ export function createMessageHandlers(
     if (
       typeof message.requestId !== "string" ||
       typeof message.filePath !== "string"
-    ) return;
-    useEditorStore.getState().applySubWorkflowPathValidation(
-      message.requestId,
-      message.filePath,
-      typeof message.error === "string" ? message.error : undefined
-    );
+    )
+      return;
+    useEditorStore
+      .getState()
+      .applySubWorkflowPathValidation(
+        message.requestId,
+        message.filePath,
+        typeof message.error === "string" ? message.error : undefined
+      );
   };
 
   // --------------------------------------------------------------------------

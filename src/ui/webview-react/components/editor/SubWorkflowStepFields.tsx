@@ -162,29 +162,34 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const worktreeDefaults = useSettingsStore((s) => s.globalSettings.worktree);
   const pathError = useEditorStore((s) => s.validationErrors.subWorkflowPath);
   const setSubWorkflowPath = useEditorStore((s) => s.setSubWorkflowPath);
-  const setValidationRequest = useEditorStore((s) => s.setSubWorkflowPathValidationRequest);
+  const setValidationRequest = useEditorStore(
+    (s) => s.setSubWorkflowPathValidationRequest
+  );
   const setSubWorkflowOnFail = useEditorStore((s) => s.setSubWorkflowOnFail);
   const stepColorMode = useSettingsStore((s) => s.globalSettings.stepColorMode);
   const validationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const validationRequestSequence = useRef(0);
-  const validateTypedPath = useCallback((filePath: string) => {
-    if (validationTimer.current) clearTimeout(validationTimer.current);
-    validationTimer.current = null;
-    if (!filePath.trim()) {
-      setValidationRequest(null);
-      useEditorStore.getState().clearValidationError("subWorkflowPath");
-      return;
-    }
-    const requestId = `sub-workflow-path-${++validationRequestSequence.current}`;
-    setValidationRequest({ requestId, filePath });
-    const message: NormalizeSubWorkflowStepFileMessage = {
-      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
-      filePath,
-      validationOnly: true,
-      requestId,
-    };
-    vscode.postMessage(message);
-  }, [setValidationRequest, vscode]);
+  const validateTypedPath = useCallback(
+    (filePath: string) => {
+      if (validationTimer.current) clearTimeout(validationTimer.current);
+      validationTimer.current = null;
+      if (!filePath.trim()) {
+        setValidationRequest(null);
+        useEditorStore.getState().clearValidationError("subWorkflowPath");
+        return;
+      }
+      const requestId = `sub-workflow-path-${++validationRequestSequence.current}`;
+      setValidationRequest({ requestId, filePath });
+      const message: NormalizeSubWorkflowStepFileMessage = {
+        type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+        filePath,
+        validationOnly: true,
+        requestId,
+      };
+      vscode.postMessage(message);
+    },
+    [setValidationRequest, vscode]
+  );
 
   useEffect(() => {
     if (subWorkflowInline !== null || disabled) {
@@ -205,7 +210,13 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
       if (validationTimer.current) clearTimeout(validationTimer.current);
       validationTimer.current = null;
     };
-  }, [disabled, setValidationRequest, subWorkflowInline, subWorkflowPath, validateTypedPath]);
+  }, [
+    disabled,
+    setValidationRequest,
+    subWorkflowInline,
+    subWorkflowPath,
+    validateTypedPath,
+  ]);
 
   // Both pickers answer through the backend, which builds the reference the
   // step stores exactly as the queue entries build theirs (workspace-relative,

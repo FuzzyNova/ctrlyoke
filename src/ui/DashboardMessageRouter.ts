@@ -1310,24 +1310,29 @@ export class DashboardMessageRouter {
             typeof message.requestId !== "string" ||
             !message.requestId ||
             typeof message.filePath !== "string"
-          ) return;
+          )
+            return;
           const filePath = message.filePath.trim();
           let error: string | undefined;
           try {
             if (!filePath) throw new Error("No workflow file was named");
             const orchestrator = this.getOrchestrator();
             if (!orchestrator) {
-              throw new Error("ctrlyoke is still starting up — try again in a moment");
+              throw new Error(
+                "ctrlyoke is still starting up — try again in a moment"
+              );
             }
-            const reference = await orchestrator.buildSubWorkflowStepReferenceForClient(
-              this.resolveClientWorkflowFilePath(filePath),
-              ctx.clientId
-            );
+            const reference =
+              await orchestrator.buildSubWorkflowStepReferenceForClient(
+                this.resolveClientWorkflowFilePath(filePath),
+                ctx.clientId
+              );
             if (!reference.ok) error = reference.message;
           } catch (validationError) {
-            error = validationError instanceof Error
-              ? validationError.message
-              : String(validationError);
+            error =
+              validationError instanceof Error
+                ? validationError.message
+                : String(validationError);
           }
           const reply: SubWorkflowStepFileValidatedMessage = {
             type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,

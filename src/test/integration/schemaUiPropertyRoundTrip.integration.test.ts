@@ -324,7 +324,8 @@ const subWorkflowStepProperties = () =>
  * derived from its schema branches so new authored fields join the matrix.
  */
 function inlineSubWorkflowProperties(kind: "promptStep" | "scriptStep") {
-  const branches = definition("inlineWorkflowDefinition").anyOf as SchemaObject[];
+  const branches = definition("inlineWorkflowDefinition")
+    .anyOf as SchemaObject[];
   const stepRef =
     kind === "promptStep"
       ? "#/$defs/authoredPromptStep"

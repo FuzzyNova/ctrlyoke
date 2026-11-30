@@ -504,18 +504,24 @@ suite("DashboardMessageRouter — sub-workflow step file picker", () => {
       postMessage: (message: unknown) => emitted.push(message),
     };
 
-    await router.route({
-      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
-      filePath: "flows/valid.yaml",
-      validationOnly: true,
-      requestId: "validation-1",
-    }, context);
-    await router.route({
-      type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
-      filePath: "flows/missing.yaml",
-      validationOnly: true,
-      requestId: "validation-2",
-    }, context);
+    await router.route(
+      {
+        type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+        filePath: "flows/valid.yaml",
+        validationOnly: true,
+        requestId: "validation-1",
+      },
+      context
+    );
+    await router.route(
+      {
+        type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+        filePath: "flows/missing.yaml",
+        validationOnly: true,
+        requestId: "validation-2",
+      },
+      context
+    );
 
     assert.deepStrictEqual(emitted, [
       {
@@ -531,8 +537,10 @@ suite("DashboardMessageRouter — sub-workflow step file picker", () => {
       },
     ]);
     assert.deepStrictEqual(
-      emitted.some((message) =>
-        (message as { type?: string }).type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      emitted.some(
+        (message) =>
+          (message as { type?: string }).type ===
+          MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
       ),
       false
     );
