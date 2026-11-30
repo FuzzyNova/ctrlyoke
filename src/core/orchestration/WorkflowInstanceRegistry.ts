@@ -180,11 +180,10 @@ export class WorkflowInstanceRegistry
   constructor(private readonly host: WorkflowInstanceRegistryHost) {
     this.viewerRegistry.set(this.host.panelClientId, null);
     this.subWorkflowLauncher = new SubWorkflowLauncher(
-      ({ ancestorPaths, delegationChain }) => {
+      ({ ancestorPaths }) => {
         const instance = this.createExternalWorkflowInstance({
           subWorkflowHost: this.subWorkflowLauncher,
           ancestorPaths,
-          delegationChain,
         });
         this.launcherOwnedInstanceIds.add(instance.id);
         return instance;

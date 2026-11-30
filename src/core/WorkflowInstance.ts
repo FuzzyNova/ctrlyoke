@@ -361,7 +361,6 @@ export interface WorkflowInstanceExecutionOptions {
   prepareParsedWorkflow?: (workflow: PromptFile) => void;
   subWorkflowHost?: SubWorkflowHost;
   ancestorPaths?: readonly string[];
-  delegationChain?: readonly string[];
 }
 
 export class WorkflowInstance
@@ -434,6 +433,11 @@ export class WorkflowInstance
     executionRoot: string;
     executionCheckoutRoot: string;
   };
+  /**
+   * The owner tokens of every blocked ancestor, root first. The launch
+   * request is its only source (via the load options or the continuation
+   * options); the lease, the worktree ensure and the executor context read it.
+   */
   private loadedDelegationChain: readonly string[] = [];
   /** The parent definition an inline child was authored in, if this is one. */
   private inheritedParentDefinition?: InlineParentDefinition;
@@ -2552,7 +2556,9 @@ export class WorkflowInstance
           instance.sourceDefinitionPath ?? instance.currentPromptFile?.filePath;
         return rootPath ? [path.resolve(rootPath)] : [];
       },
-      delegationChain: this.executionOptions.delegationChain,
+      get delegationChain() {
+        return instance.loadedDelegationChain;
+      },
       getExecutionLeaseOwnerToken: () => this.executionLease?.ownerToken,
       abortSignal: this.disposedExecutionAbort.signal,
       statusReporter: this.statusMessageReporter,

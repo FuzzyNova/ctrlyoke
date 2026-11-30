@@ -12,6 +12,7 @@ import {
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import type {
   SubWorkflowInstance,
+  SubWorkflowInstanceOptions,
   SubWorkflowLaunchRequest,
 } from "../../types/SubWorkflowTypes";
 import {
@@ -269,16 +270,8 @@ class FakeChild implements SubWorkflowInstance {
 
 class FakeFactory {
   readonly child = new FakeChild();
-  options?: {
-    concurrent: boolean;
-    ancestorPaths: readonly string[];
-    delegationChain: readonly string[];
-  };
-  create = (options: {
-    concurrent: boolean;
-    ancestorPaths: readonly string[];
-    delegationChain: readonly string[];
-  }): SubWorkflowInstance => {
+  options?: SubWorkflowInstanceOptions;
+  create = (options: SubWorkflowInstanceOptions): SubWorkflowInstance => {
     this.options = options;
     return this.child;
   };
@@ -322,6 +315,43 @@ suite("SubWorkflowLauncher", () => {
       "/tmp/child.ctrlyoke.yaml"
     );
     assert.strictEqual(factory.child.fileLoadArgs?.[1], parsed);
+  });
+
+  test("hands the request's delegation chain to the child only through its load and continuation options", async () => {
+    const chain = ["root-token", "child-token"];
+    const fileFactory = new FakeFactory();
+    await (
+      await new SubWorkflowLauncher(fileFactory.create).launch({
+        ...request(),
+        delegationChain: chain,
+      })
+    ).done;
+    assert.deepStrictEqual(
+      fileFactory.child.fileLoadArgs?.[2]?.delegationChain,
+      chain
+    );
+    assert.ok(
+      !("delegationChain" in (fileFactory.options ?? {})),
+      "the instance factory must not carry the chain"
+    );
+
+    const inlineFactory = new FakeFactory();
+    await (
+      await new SubWorkflowLauncher(inlineFactory.create).launch({
+        ...request(),
+        source: {
+          kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          definition: { steps: [{ prompt: "child" }] },
+          displayName: "inline child",
+          parentDefinition: {},
+        },
+        delegationChain: chain,
+      })
+    ).done;
+    assert.deepStrictEqual(
+      inlineFactory.child.memoryLoadOptions?.delegationChain,
+      chain
+    );
   });
 
   test("parses the file itself when no preflight parse is supplied", async () => {
@@ -946,6 +976,10 @@ suite("SubWorkflowLauncher", () => {
       assert.deepStrictEqual(
         resumeFactory.child.continuationOptions?.parentDefinition,
         parentDefinition
+      );
+      assert.deepStrictEqual(
+        resumeFactory.child.continuationOptions?.delegationChain,
+        launchRequest.delegationChain
       );
     } finally {
       await fs.rm(path.dirname(WorkflowPaths.runsRoot(stateRoot)), {

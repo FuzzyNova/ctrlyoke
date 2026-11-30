@@ -139,7 +139,6 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     const instance = this.createInstance({
       concurrent: request.concurrent,
       ancestorPaths: request.ancestorPaths ?? [],
-      delegationChain: request.delegationChain,
     });
     const watch = new LaunchedChildWatch(instance);
     let handedOver = false;

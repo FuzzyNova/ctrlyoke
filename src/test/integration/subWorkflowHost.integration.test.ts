@@ -8,6 +8,7 @@ import {
   WorkflowInstance,
 } from "../../core/WorkflowInstance";
 import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
+import type { SubWorkflowInstanceOptions } from "../../types/SubWorkflowTypes";
 import { buildSubWorkflowReferenceStep } from "../../core/SubWorkflowReferenceStep";
 import {
   STOPPED_WAITING_FOR_SETTLEMENT_MESSAGE,
@@ -254,10 +255,7 @@ suite("Sub-workflow host end to end", () => {
     integrationFactory: MockIntegrationFactory,
     detector: MockHarnessIntegration,
     launcher: SubWorkflowLauncher,
-    childOptions?: {
-      ancestorPaths: readonly string[];
-      delegationChain: readonly string[];
-    },
+    childOptions?: Pick<SubWorkflowInstanceOptions, "ancestorPaths">,
     userFeedbackSink?: UserFeedbackSink
   ): StartupHookedWorkflowInstance {
     return new StartupHookedWorkflowInstance(
@@ -341,10 +339,9 @@ suite("Sub-workflow host end to end", () => {
     /** Child instances in launch order, keyed by depth (1 = child, 2 = grandchild). */
     const childrenAtDepth = new Map<number, WorkflowInstance[]>();
     let launcher: SubWorkflowLauncher;
-    const createInstance = (childOptions?: {
-      ancestorPaths: readonly string[];
-      delegationChain: readonly string[];
-    }) =>
+    const createInstance = (
+      childOptions?: Pick<SubWorkflowInstanceOptions, "ancestorPaths">
+    ) =>
       buildInstance(
         workspace,
         platform,
@@ -354,35 +351,34 @@ suite("Sub-workflow host end to end", () => {
         childOptions,
         userFeedbackSink
       );
-    launcher = new SubWorkflowLauncher(
-      ({ ancestorPaths, delegationChain, concurrent }) => {
-        concurrentLaunches.push(concurrent);
-        launchChains.push(delegationChain);
-        const child = createInstance({ ancestorPaths, delegationChain });
-        trackPausedRunWaits(child);
-        instances.push(child);
-        if (beforeChildLoad) {
-          const load = child.loadPromptFile.bind(child);
-          child.loadPromptFile = async (...args) => {
-            await beforeChildLoad();
-            return load(...args);
-          };
-          const loadInline = child.loadFromMemoryOrThrow.bind(child);
-          child.loadFromMemoryOrThrow = async (...args) => {
-            await beforeChildLoad();
-            return loadInline(...args);
-          };
-        }
-        onChildCreated?.(child);
-        // ancestorPaths lists the root and every workflow above the child.
-        const depth = ancestorPaths.length - 1;
-        childrenAtDepth.set(depth, [
-          ...(childrenAtDepth.get(depth) ?? []),
-          child,
-        ]);
-        return child;
-      }
-    );
+    launcher = new SubWorkflowLauncher(({ ancestorPaths, concurrent }) => {
+      concurrentLaunches.push(concurrent);
+      const child = createInstance({ ancestorPaths });
+      trackPausedRunWaits(child);
+      instances.push(child);
+      // The chain a child receives is the launch request's, through the
+      // load options its instance adopts.
+      const load = child.loadPromptFile.bind(child);
+      child.loadPromptFile = async (...args) => {
+        launchChains.push(args[2]?.delegationChain ?? []);
+        await beforeChildLoad?.();
+        return load(...args);
+      };
+      const loadInline = child.loadFromMemoryOrThrow.bind(child);
+      child.loadFromMemoryOrThrow = async (...args) => {
+        launchChains.push(args[2]?.delegationChain ?? []);
+        await beforeChildLoad?.();
+        return loadInline(...args);
+      };
+      onChildCreated?.(child);
+      // ancestorPaths lists the root and every workflow above the child.
+      const depth = ancestorPaths.length - 1;
+      childrenAtDepth.set(depth, [
+        ...(childrenAtDepth.get(depth) ?? []),
+        child,
+      ]);
+      return child;
+    });
     const childAt = (depth: number, launch = 0): WorkflowInstance => {
       const child = childrenAtDepth.get(depth)?.[launch];
       assert.ok(child, `no child launched at depth ${depth}`);
@@ -2359,10 +2355,9 @@ suite("Sub-workflow host end to end", () => {
       const integrationFactory = new MockIntegrationFactory(platform);
       const detector = new MockHarnessIntegration(undefined, false);
       let launcher: SubWorkflowLauncher;
-      const createInstance = (childOptions?: {
-        ancestorPaths: readonly string[];
-        delegationChain: readonly string[];
-      }) =>
+      const createInstance = (
+        childOptions?: Pick<SubWorkflowInstanceOptions, "ancestorPaths">
+      ) =>
         buildInstance(
           workspace,
           platform,
@@ -2371,13 +2366,11 @@ suite("Sub-workflow host end to end", () => {
           launcher,
           childOptions
         );
-      launcher = new SubWorkflowLauncher(
-        ({ ancestorPaths, delegationChain }) => {
-          const instance = createInstance({ ancestorPaths, delegationChain });
-          instances.push(instance);
-          return instance;
-        }
-      );
+      launcher = new SubWorkflowLauncher(({ ancestorPaths }) => {
+        const instance = createInstance({ ancestorPaths });
+        instances.push(instance);
+        return instance;
+      });
       const childPath = path.join(workspace, "child.ctrlyoke.json");
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
       await fs.writeFile(
@@ -2558,10 +2551,9 @@ suite("Sub-workflow host end to end", () => {
       const integrationFactory = new MockIntegrationFactory(platform);
       const detector = new MockHarnessIntegration(undefined, false);
       let launcher: SubWorkflowLauncher;
-      const createInstance = (childOptions?: {
-        ancestorPaths: readonly string[];
-        delegationChain: readonly string[];
-      }) =>
+      const createInstance = (
+        childOptions?: Pick<SubWorkflowInstanceOptions, "ancestorPaths">
+      ) =>
         buildInstance(
           workspace,
           platform,
@@ -2570,16 +2562,11 @@ suite("Sub-workflow host end to end", () => {
           launcher,
           childOptions
         );
-      launcher = new SubWorkflowLauncher(
-        ({ ancestorPaths, delegationChain }) => {
-          const child: WorkflowInstance = createInstance({
-            ancestorPaths,
-            delegationChain,
-          });
-          instances.push(child);
-          return child;
-        }
-      );
+      launcher = new SubWorkflowLauncher(({ ancestorPaths }) => {
+        const child: WorkflowInstance = createInstance({ ancestorPaths });
+        instances.push(child);
+        return child;
+      });
 
       const root = path.join(workspace, "root.ctrlyoke.json");
       const child = path.join(workspace, "child.ctrlyoke.json");

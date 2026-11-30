@@ -312,7 +312,6 @@ export interface SubWorkflowInstance {
 export interface SubWorkflowInstanceOptions {
   concurrent: boolean;
   ancestorPaths: readonly string[];
-  delegationChain: readonly string[];
 }
 
 export type SubWorkflowInstanceFactory = (
