@@ -1098,42 +1098,60 @@ the next round.
     `buildAuthoredWorkflow` strips inline `_runtime`.
   - Review fix: the `launchedChild` test helper in `subWorkflowHost.integration.test.ts`
     matched concurrent lanes by run ref alone and flaked (~eaf297a13).
+- **Round 3 — Phase 1 runtime, partly landed (reviewed pass 4, 2026-11-29; `npm test` green, 9059 + 5070).** Two of six
+  steps landed; the other four made no changes (see Decisions → "Round 3 stall").
+  - Schema follow-ups (~cac48220e): inline `{placeholder}` harness admitted by the schema and
+    hard-rejected by `inlineForbiddenKeyIssues` unless the outermost file has `_templateMeta`
+    (`outerTemplate` threads through the parser, loader, CLI validate, child preflight and the
+    MCP lane paths); `TemplateManager` substitutes nested placeholders. Root arms are now the
+    authored arms plus file-only keys, `legacyInlineScript` is gone, and a scratch Ajv battery
+    of 55 released roots showed zero accept/reject differences.
+  - Save/export, MCP and completions (~0713a3c23): `copyAuthoredInlineDefinition` in
+    `WorkflowStepSanitizer.ts` reduces nested definitions through the top-level allow-lists;
+    `WorkflowBundleAnalyzer` walks inline prompts at any depth; `inlineLaneParts` in
+    `McpWorktreePresetResolver.ts` makes only a single-step prompt root with a managed
+    worktree and no `vars`/`maxSteps`/`conditions`/`worktreePresets` a lane
+    (`MCP_EDIT_STEP_LANE_GUIDANCE`); `getWorkflowStepDisplayText` in
+    `src/utils/InlineWorkflowSummary.ts` summarizes a multi-step definition for rows and MCP;
+    `StepReferenceShifts` documents and tests the inline boundary; completions offer local step
+    numbers inside an inline queue (counted from the authored `steps`, parallel members
+    individually).
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 
-1. **Round 3 — Phase 1 runtime (queued).** Six sequential steps:
-   1. Schema follow-ups: the inline template-harness exception (see Decisions), single-source
-      the duplicated root/authored arms and harness-rule block, drop `legacyInlineScript` if
-      redundant.
-   2. Normalization + recursive "validate as a workflow" replacing `inlineRunBoundaryErrors`
-      (shared by load, text diagnostics/CLI validate, MCP and preflight), accepting the
-      shorthand `type: workflow` inline root.
+1. **Round 4 — Phase 1 runtime, the rest of round 3 (queued).** Five sequential steps, each
+   verifying the previous one's commit before it starts:
+   1. Normalization: one shared authored-inline → flat `PromptFile` function reusing the
+      parser's own parallel-group and single-step-root normalization; accept the shorthand
+      `type: workflow` inline root in `describeInvalidInlineSubWorkflowDefinition`.
+   2. Recursive "validate as a workflow" replacing `inlineRunBoundaryErrors` (load, text
+      diagnostics/CLI validate, MCP lane paths, preflight). Today a multi-step definition gets
+      no boundary validation at all.
    3. Materializer with the inheritance layers and I1's var order (`prepareParsedWorkflow` in
       `loadFromMemoryOrThrow`), `maxSteps`, run-scoped keys, names, definition-relative path
       base at any depth.
    4. Launch: `hasExecutableSteps` in `SubWorkflowLauncher`, worktree omission vs explicit
       placement through preflight and `PromptFileLoader`, parallel-member preflight,
       `RunContinuationService`; remove the interim guard; end-to-end nested execution test.
-   5. Preview and CLI Dry Run (I3), nested and recursive; dashboard `DryRunModal` rendering.
-   6. Save/export traversal (`buildAuthoredWorkflow`, `WorkflowBundleAnalyzer`), MCP lane
-      detection and refusal text, shared display summary, reference-shift boundary rules for
-      local inline references, local step numbers in inline completions.
-2. **Round 4 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
+   5. Preview and CLI Dry Run (I3), nested and recursive; dashboard `DryRunModal` rendering;
+      `getWorkflowStepText` consumers (RunOutputResolver, CLI history) that still show the
+      `name ?? "Inline workflow"` placeholder for a multi-step definition.
+2. **Round 5 — Phase 1 `$parent:` (I9).** Grammar and chips/lint/completions; `{ parent }`
    `PriorContext` arm and guard; launch-authorized parent resolver; parent scope recorded at
    launch; dispatch errors for parentless runs; MCP author-only enforcement; the step-1
    `$previous` error suggests `$parent:previous`; reference-shift warnings for `$parent:step:N`.
-3. **Rounds 5–6 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
+3. **Rounds 6–7 — Phase 2 history.** I10 step identity (carried and positional IDs); manifest
    `launchContext`; `childLineages`/`parentLineage` with the start reservation; cascade
    trash/restore and retention protection; selector rules; dropdown nesting and badge (I13);
    "Started by" via exact `parentRun` (5); direct continue (4, I7); `global_status` and CLI
    history grouping.
-4. **Rounds 7–9 — Phase 3 dashboard editing.** Source switch and summary card; backend
+4. **Rounds 8–10 — Phase 3 dashboard editing.** Source switch and summary card; backend
    projection with lazy creation and one authoritative commit; inherited-values panel;
    undo/redo; breadcrumb and nesting; hosted routing; Test run (I4) with isolated checkout
    (I11); nested Dry Run modal; typed-path validation (6).
-5. **Round 10 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+5. **Round 11 — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
 6. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
@@ -1162,4 +1180,18 @@ A forecast in dependency order, re-planned every pass. Each round ends with `npm
   parser's hard check), because the plan does not rely on closure.
 - **Prompt diagnostics treat an inline definition as its own run** (round 2): a `$previous` in
   its first step is flagged, matching the child-run semantics.
+- **Round 3 stall (pass 4).** The combined normalize + validate step ended on Codex
+  (`gpt-6.1-terra`) without changing anything or saying why, and the three steps that built
+  on it each found their prerequisite missing and correctly stopped. Two consequences: steps
+  in a dependent chain are now sized smaller (normalization and validation are separate), and
+  every prompt says to land a coherent, tested subset and report the rest rather than end
+  with nothing. The `committed` end condition only checks a clean tree, so it cannot catch a
+  no-op step; the reviewing pass checks each step's `gitOutcome`.
+- **Accepted from round 3's last step (pass 4).** `edit_step` refuses a multi-step inline step
+  with the lane guidance instead of the interim "unsupported" error; `laneOrPromptStep` returns
+  prompt fields only for a real lane (managed worktree, no catalogs); the bundle analyzer now
+  also bundles top-level parallel-member prompts, which it previously missed.
+- **Single-step inline roots don't take `conditions`/`worktreePresets`.** The schema admits the
+  catalogs only on the multi-step arm (as "Workflow-only keys" says), and
+  `copyAuthoredInlineDefinition`'s single-step allow-list matches it.
 - Open questions for Nathan: none yet.
