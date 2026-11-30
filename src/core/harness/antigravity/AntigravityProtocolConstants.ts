@@ -45,13 +45,24 @@ export const ANTIGRAVITY_ENTRY_TYPES = {
   ERROR_MESSAGE: "ERROR_MESSAGE",
 } as const;
 
-/** Planner tool-call `name` values (lower snake_case), as invoked by the model. */
+/**
+ * Planner tool-call `name` values (lower snake_case), as invoked by the model.
+ * agy 1.5.x renamed the file tools: `read_file` (`Path`, `StartLine`,
+ * `EndLine`), `edit_file` (`Path`, `Target`, `Replacement`; replaces every
+ * occurrence) and `write_file` (`Path`, `Content`, `Overwrite`, `Append`)
+ * replace `view_file`, `replace_file_content`/`multi_replace_file_content`
+ * and `write_to_file`. Both sets stay recognized so older transcripts still
+ * render as file operations.
+ */
 export const ANTIGRAVITY_TOOL_NAMES = {
   RUN_COMMAND: "run_command",
   VIEW_FILE: "view_file",
+  READ_FILE: "read_file",
   WRITE_TO_FILE: "write_to_file",
+  WRITE_FILE: "write_file",
   REPLACE_FILE_CONTENT: "replace_file_content",
   MULTI_REPLACE_FILE_CONTENT: "multi_replace_file_content",
+  EDIT_FILE: "edit_file",
   CALL_MCP_TOOL: "call_mcp_tool",
   LIST_RESOURCES: "list_resources",
   READ_RESOURCE: "read_resource",
@@ -61,6 +72,26 @@ export const ANTIGRAVITY_TOOL_NAMES = {
   ASK_QUESTION: "ask_question",
   INVOKE_SUBAGENT: "invoke_subagent",
 } as const;
+
+/** Tool names whose result is a file read (current and pre-1.5 names). */
+export const ANTIGRAVITY_FILE_READ_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ANTIGRAVITY_TOOL_NAMES.VIEW_FILE,
+  ANTIGRAVITY_TOOL_NAMES.READ_FILE,
+]);
+
+/** Tools that create a whole file (current and pre-1.5 names). */
+export const ANTIGRAVITY_FILE_CREATE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ANTIGRAVITY_TOOL_NAMES.WRITE_TO_FILE,
+  ANTIGRAVITY_TOOL_NAMES.WRITE_FILE,
+]);
+
+/** Tools whose result is a file write or edit (`CODE_ACTION` before agy 1.1.12). */
+export const ANTIGRAVITY_FILE_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...ANTIGRAVITY_FILE_CREATE_TOOL_NAMES,
+  ANTIGRAVITY_TOOL_NAMES.REPLACE_FILE_CONTENT,
+  ANTIGRAVITY_TOOL_NAMES.MULTI_REPLACE_FILE_CONTENT,
+  ANTIGRAVITY_TOOL_NAMES.EDIT_FILE,
+]);
 
 /** Parent SYSTEM_MESSAGE report envelope carrying the completed child id. */
 export const ANTIGRAVITY_SUBAGENT_REPORT_PATTERN =

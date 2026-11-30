@@ -42,6 +42,8 @@ import {
   ANTIGRAVITY_TOOL_NAMES,
   ANTIGRAVITY_WIRE_VALUES,
   ANTIGRAVITY_SUBAGENT_REPORT_PATTERN,
+  ANTIGRAVITY_FILE_READ_TOOL_NAMES,
+  ANTIGRAVITY_FILE_WRITE_TOOL_NAMES,
 } from "./AntigravityProtocolConstants";
 import { BackgroundFollowUpState } from "../shared/BackgroundFollowUpState";
 import {
@@ -956,15 +958,9 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
       case ANTIGRAVITY_ENTRY_TYPES.RUN_COMMAND:
         return name === ANTIGRAVITY_TOOL_NAMES.RUN_COMMAND;
       case ANTIGRAVITY_ENTRY_TYPES.VIEW_FILE:
-        return name === ANTIGRAVITY_TOOL_NAMES.VIEW_FILE;
-      case ANTIGRAVITY_ENTRY_TYPES.CODE_ACTION: {
-        const codeActionToolNames: string[] = [
-          ANTIGRAVITY_TOOL_NAMES.WRITE_TO_FILE,
-          ANTIGRAVITY_TOOL_NAMES.REPLACE_FILE_CONTENT,
-          ANTIGRAVITY_TOOL_NAMES.MULTI_REPLACE_FILE_CONTENT,
-        ];
-        return codeActionToolNames.includes(name);
-      }
+        return ANTIGRAVITY_FILE_READ_TOOL_NAMES.has(name);
+      case ANTIGRAVITY_ENTRY_TYPES.CODE_ACTION:
+        return ANTIGRAVITY_FILE_WRITE_TOOL_NAMES.has(name);
       case ANTIGRAVITY_ENTRY_TYPES.MCP_TOOL:
         return name === ANTIGRAVITY_TOOL_NAMES.CALL_MCP_TOOL;
       case ANTIGRAVITY_ENTRY_TYPES.LIST_RESOURCES:

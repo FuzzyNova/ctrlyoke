@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Antigravity file reads, edits and writes show as file operations again, with the clickable path, line range and diff, instead of raw calls such as `read_file(Path: …, StartLine: …)`. agy 1.5 renamed its file tools to `read_file`, `edit_file` and `write_file`. The older tool names from earlier agy versions are still recognized.
 - A Copilot compaction now shows in the output pane and puts the compaction mark on the step's context-window bar. Copilot's newer CLI reports it as `session.compaction_complete`, which ctrlyoke did not read, so a step that compacted looked as if it had not.
 - Appending a step to a finished Copilot run and continuing it no longer leaves the step running forever when the prompt is sent to the Copilot terminal kept open from the earlier run. Copilot reads its hook files each time a hook fires, and the finished run had deleted them, so ctrlyoke never saw the turn end. The hook files are now written back before the prompt is typed into the reused terminal.
 - Choosing a Managed or Named worktree in Workflow Properties, or toggling one of its checkboxes, no longer writes an empty `base` or `setup` into the workflow file. An empty `base` is refused by the schema, so the workflow then failed `ctrlyoke validate`. A blank Base, Setup or Directory field is now left out of the file.

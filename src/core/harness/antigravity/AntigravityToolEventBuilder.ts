@@ -27,6 +27,9 @@ import {
   ANTIGRAVITY_ENTRY_TYPES,
   ANTIGRAVITY_TOOL_NAMES,
   ANTIGRAVITY_WIRE_VALUES,
+  ANTIGRAVITY_FILE_CREATE_TOOL_NAMES,
+  ANTIGRAVITY_FILE_READ_TOOL_NAMES,
+  ANTIGRAVITY_FILE_WRITE_TOOL_NAMES,
 } from "./AntigravityProtocolConstants";
 
 export interface AntigravityToolMapping {
@@ -135,7 +138,7 @@ export class AntigravityToolEventBuilder {
 
     if (
       result.type === ANTIGRAVITY_ENTRY_TYPES.VIEW_FILE ||
-      normalizedName === ANTIGRAVITY_TOOL_NAMES.VIEW_FILE
+      ANTIGRAVITY_FILE_READ_TOOL_NAMES.has(normalizedName)
     ) {
       return [
         {
@@ -144,7 +147,7 @@ export class AntigravityToolEventBuilder {
           data: {
             path:
               this.pathArg(args) ?? this.pathFromText(resultText) ?? "unknown",
-            content: resultText || undefined,
+            content: this.stripTimingHeaders(resultText) || undefined,
             ...this.viewFileLineRange(resultText),
             success,
             error,
@@ -156,14 +159,9 @@ export class AntigravityToolEventBuilder {
       ];
     }
 
-    const codeActionToolNames: string[] = [
-      ANTIGRAVITY_TOOL_NAMES.WRITE_TO_FILE,
-      ANTIGRAVITY_TOOL_NAMES.REPLACE_FILE_CONTENT,
-      ANTIGRAVITY_TOOL_NAMES.MULTI_REPLACE_FILE_CONTENT,
-    ];
     if (
       result.type === ANTIGRAVITY_ENTRY_TYPES.CODE_ACTION ||
-      codeActionToolNames.includes(normalizedName)
+      ANTIGRAVITY_FILE_WRITE_TOOL_NAMES.has(normalizedName)
     ) {
       return this.buildCodeAction(call, result, timestamp, success, error);
     }
@@ -477,8 +475,39 @@ export class AntigravityToolEventBuilder {
     const resultText = this.stringContent(result);
     const path =
       this.pathArg(args) ?? this.pathFromText(resultText) ?? "unknown";
+    const content =
+      this.stringArg(args, [
+        "CodeContent",
+        "Content",
+        "content",
+        "file_text",
+      ]) ?? "";
+    const status = success
+      ? OPERATION_STATUS.COMPLETED
+      : OPERATION_STATUS.FAILED;
+
+    // agy 1.5 `write_file` with `Append: true` adds `Content` to the end of
+    // the file, yet still reports "Created file.": show the added text as an
+    // edit rather than as a write that replaced the file.
+    if (args.Append === true) {
+      return [
+        {
+          type: CLI_EVENT_TYPES.FILE_EDIT,
+          timestamp,
+          data: {
+            path,
+            oldContent: "",
+            newContent: content,
+            status,
+            success,
+            error,
+          } as FileEditData,
+        },
+      ];
+    }
+
     const isCreate =
-      toolName === ANTIGRAVITY_TOOL_NAMES.WRITE_TO_FILE ||
+      ANTIGRAVITY_FILE_CREATE_TOOL_NAMES.has(toolName) ||
       /created file/i.test(resultText);
 
     if (isCreate) {
@@ -488,12 +517,8 @@ export class AntigravityToolEventBuilder {
           timestamp,
           data: {
             path,
-            content:
-              this.stringArg(args, ["CodeContent", "content", "file_text"]) ??
-              "",
-            status: success
-              ? OPERATION_STATUS.COMPLETED
-              : OPERATION_STATUS.FAILED,
+            content,
+            status,
             success,
             error,
           } as FileWriteData,
@@ -501,6 +526,9 @@ export class AntigravityToolEventBuilder {
       ];
     }
 
+    // agy 1.5 `edit_file` reports only "Made N replacement(s) in <path>
+    // starting at line L (+a/-b lines)." with no diff block, so the
+    // Target/Replacement arguments are the only diff source.
     const diff = this.diffBlock(resultText) ?? resultText;
     const structuredPatch = CliParseUtils.parseUnifiedDiff(diff);
     return [
@@ -510,14 +538,18 @@ export class AntigravityToolEventBuilder {
         data: {
           path,
           structuredPatch,
-          oldContent: this.stringArg(args, ["TargetContent", "oldContent"]),
-          newContent: this.stringArg(args, [
-            "ReplacementContent",
-            "newContent",
+          oldContent: this.stringArg(args, [
+            "TargetContent",
+            "Target",
+            "oldContent",
           ]),
-          status: success
-            ? OPERATION_STATUS.COMPLETED
-            : OPERATION_STATUS.FAILED,
+          // An empty Replacement deletes the target, so keep "" here.
+          newContent: this.stringArg(
+            args,
+            ["ReplacementContent", "Replacement", "newContent"],
+            { allowEmpty: true }
+          ),
+          status,
           success,
           error,
         } as FileEditData,
@@ -618,21 +650,31 @@ export class AntigravityToolEventBuilder {
 
   private static stringArg(
     args: Record<string, unknown>,
-    keys: string[]
+    keys: string[],
+    options: { allowEmpty?: boolean } = {}
   ): string | undefined {
     for (const key of keys) {
       const value = args[key];
-      if (typeof value === "string" && value.trim()) {
+      if (typeof value === "string" && (options.allowEmpty || value.trim())) {
         return value;
       }
     }
     return undefined;
   }
 
+  /**
+   * agy prefixes every tool result with "Created At:" / "Completed At:" lines
+   * (often twice); they are timing metadata, not the tool's output.
+   */
+  private static stripTimingHeaders(text: string): string {
+    return text.replace(/^(?:(?:Created|Completed) At:[^\n]*\r?\n)+/, "");
+  }
+
   private static pathArg(args: Record<string, unknown>): string | undefined {
     const value = this.stringArg(args, [
       "AbsolutePath",
       "TargetFile",
+      "Path",
       "FilePath",
       "file_path",
       "path",
@@ -666,24 +708,27 @@ export class AntigravityToolEventBuilder {
   }
 
   /**
-   * agy's view_file result never echoes the requested StartLine/EndLine
+   * agy's read result never echoes the requested StartLine/EndLine
    * directly — the only record of what was actually returned is the rendered
-   * summary line ("Showing lines X to Y" / "Total Lines: N"). A whole-file
-   * read reports the same range as [1, totalLines], which should not surface
-   * as a segment read.
+   * summary line: "Showing lines X-Y of N" from `read_file` (agy 1.5), or
+   * "Showing lines X to Y" plus a separate "Total Lines: N" from the older
+   * `view_file`. A whole-file read reports the same range as [1, totalLines],
+   * which should not surface as a segment read.
    */
   private static viewFileLineRange(text: string): {
     lineStart?: number;
     lineEnd?: number;
   } {
-    const showing = text.match(/Showing lines\s+(\d+)\s+to\s+(\d+)/i);
+    const showing = text.match(
+      /Showing lines\s+(\d+)\s*(?:to|-)\s*(\d+)(?:\s+of\s+(\d+))?/i
+    );
     if (!showing) {
       return {};
     }
     const lineStart = Number(showing[1]);
     const lineEnd = Number(showing[2]);
-    const total = text.match(/Total Lines:\s*(\d+)/i);
-    const totalLines = total ? Number(total[1]) : undefined;
+    const total = showing[3] ?? text.match(/Total Lines:\s*(\d+)/i)?.[1];
+    const totalLines = total ? Number(total) : undefined;
     const isSegmentRead =
       lineStart > 1 || (totalLines !== undefined && lineEnd < totalLines);
     return isSegmentRead ? { lineStart, lineEnd } : {};
@@ -787,8 +832,7 @@ export class AntigravityToolEventBuilder {
    * search's timing).
    */
   private static webSummary(text: string): string | undefined {
-    const summary = text
-      .replace(/^(?:(?:Created|Completed) At:[^\n]*\r?\n)+/, "")
+    const summary = this.stripTimingHeaders(text)
       .split(/\r?\n\s*Sources\s*:/i)[0]
       ?.trim();
     return summary || undefined;

@@ -17,7 +17,12 @@ import {
   OPERATION_STATUS,
   TOKEN_TOTAL_CONFIDENCE,
 } from "../../types/DashboardConstants";
-import type { AskUserQuestionData } from "../../types/CliOutputTypes";
+import type {
+  AskUserQuestionData,
+  FileEditData,
+  FileReadData,
+  FileWriteData,
+} from "../../types/CliOutputTypes";
 import type { BaseCliEvent } from "../../core/harness/shared/interfaces/ILogParser";
 
 async function withTemporaryHome<T>(
@@ -1426,6 +1431,194 @@ suite("AntigravityLogParser", () => {
             (read?.data as { lineEnd?: number }).lineEnd,
             undefined
           );
+        }
+      );
+    });
+
+    test("maps agy 1.5 read_file/edit_file/write_file calls to file operations", async () => {
+      // Shapes captured from agy 1.5.20 (identical in print and interactive
+      // mode); only the paths are anonymized.
+      const timing =
+        "Created At: 2026-11-30T10:42:10-06:00\n" +
+        "Completed At: 2026-11-30T10:42:10-06:00\n" +
+        "Created At: 2026-11-30T10:42:10-06:00\n" +
+        "Completed At: 2026-11-30T10:42:10-06:00\n";
+      const failureTiming =
+        "Created At: 2026-11-30T10:42:21-06:00\n" +
+        "Completed At: 2026-11-30T10:42:21-06:00\n";
+      const file = "/workspace/sample.txt";
+      const created = "/workspace/created.txt";
+      const call = (name: string, args: Record<string, unknown>) => ({
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T16:42:08Z",
+        tool_calls: [{ name, args }],
+      });
+      const done = (content: string) => ({
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T16:42:10Z",
+        content: timing + content,
+      });
+      const failed = (error: string) => ({
+        source: "MODEL",
+        type: "GENERIC",
+        status: "ERROR",
+        error,
+        created_at: "2026-11-30T16:42:21Z",
+        content: `${failureTiming}Encountered error in step execution: ${error}`,
+      });
+
+      await withAntigravityTranscriptSession(
+        [],
+        async ({ parser, logPath, appendTranscript }) => {
+          appendTranscript(
+            call("read_file", { Path: file }),
+            done("Showing lines 1-40 of 40\n1: line 1\n2: line 2"),
+            call("read_file", { EndLine: 15, Path: file, StartLine: 10 }),
+            done("Showing lines 10-15 of 40\n10: line 10\n15: line 15"),
+            call("edit_file", {
+              Path: file,
+              Replacement: "line twelve",
+              Target: "line 12",
+            }),
+            done(
+              `Made 1 replacement in ${file} starting at line 12 (+1/-1 lines).`
+            ),
+            call("edit_file", {
+              Path: file,
+              Replacement: "x",
+              Target: "this text does not exist",
+            }),
+            failed(
+              "target content not found in the file; the Target must exactly match existing file text, including whitespace"
+            ),
+            call("edit_file", { Path: file, Replacement: "", Target: "x" }),
+            done(
+              `Made 2 replacements in ${file} starting at line 2 (+0/-2 lines).`
+            ),
+            call("read_file", { Path: "/workspace/missing-file.txt" }),
+            failed("file does not exist"),
+            call("write_file", { Content: "hello\nworld", Path: created }),
+            done("Created file."),
+            call("write_file", {
+              Content: "replaced",
+              Overwrite: true,
+              Path: created,
+            }),
+            done("Created file."),
+            call("write_file", {
+              Append: true,
+              Content: "second",
+              Path: created,
+            }),
+            done("Created file.")
+          );
+
+          const events = await parser.readNewLines(logPath);
+          const output = parser.extractResponse(events);
+          const fileEvents = output.events.filter(
+            (event) =>
+              event.type === CLI_EVENT_TYPES.FILE_READ ||
+              event.type === CLI_EVENT_TYPES.FILE_EDIT ||
+              event.type === CLI_EVENT_TYPES.FILE_WRITE
+          );
+          assert.strictEqual(
+            output.events.filter(
+              (event) => event.type === CLI_EVENT_TYPES.TOOL_CALL
+            ).length,
+            0,
+            "no file tool may fall back to a generic tool call"
+          );
+          assert.deepStrictEqual(
+            fileEvents.map((event) => event.type),
+            [
+              CLI_EVENT_TYPES.FILE_READ,
+              CLI_EVENT_TYPES.FILE_READ,
+              CLI_EVENT_TYPES.FILE_EDIT,
+              CLI_EVENT_TYPES.FILE_EDIT,
+              CLI_EVENT_TYPES.FILE_EDIT,
+              CLI_EVENT_TYPES.FILE_READ,
+              CLI_EVENT_TYPES.FILE_WRITE,
+              CLI_EVENT_TYPES.FILE_WRITE,
+              CLI_EVENT_TYPES.FILE_EDIT,
+            ]
+          );
+          const [
+            wholeRead,
+            rangeRead,
+            edit,
+            failedEdit,
+            deletion,
+            failedRead,
+            create,
+            overwrite,
+            append,
+          ] = fileEvents.map((event) => event.data as unknown);
+
+          assert.deepStrictEqual(
+            {
+              ...(wholeRead as FileReadData),
+              content: undefined,
+            },
+            {
+              path: file,
+              content: undefined,
+              success: true,
+              error: undefined,
+              status: OPERATION_STATUS.COMPLETED,
+            }
+          );
+          assert.strictEqual(
+            (wholeRead as FileReadData).content,
+            "Showing lines 1-40 of 40\n1: line 1\n2: line 2",
+            "timing headers are stripped from read content"
+          );
+          assert.strictEqual((rangeRead as FileReadData).lineStart, 10);
+          assert.strictEqual((rangeRead as FileReadData).lineEnd, 15);
+
+          assert.strictEqual((edit as FileEditData).path, file);
+          assert.strictEqual((edit as FileEditData).oldContent, "line 12");
+          assert.strictEqual((edit as FileEditData).newContent, "line twelve");
+          assert.strictEqual(
+            (edit as FileEditData).status,
+            OPERATION_STATUS.COMPLETED
+          );
+
+          assert.strictEqual(
+            (failedEdit as FileEditData).status,
+            OPERATION_STATUS.FAILED
+          );
+          assert.match(
+            (failedEdit as FileEditData).error ?? "",
+            /^target content not found/
+          );
+
+          assert.strictEqual((deletion as FileEditData).oldContent, "x");
+          assert.strictEqual((deletion as FileEditData).newContent, "");
+
+          assert.strictEqual(
+            (failedRead as FileReadData).path,
+            "/workspace/missing-file.txt"
+          );
+          assert.strictEqual(
+            (failedRead as FileReadData).status,
+            OPERATION_STATUS.FAILED
+          );
+          assert.strictEqual(
+            (failedRead as FileReadData).error,
+            "file does not exist"
+          );
+
+          assert.strictEqual((create as FileWriteData).path, created);
+          assert.strictEqual((create as FileWriteData).content, "hello\nworld");
+          assert.strictEqual((overwrite as FileWriteData).content, "replaced");
+
+          assert.strictEqual((append as FileEditData).path, created);
+          assert.strictEqual((append as FileEditData).oldContent, "");
+          assert.strictEqual((append as FileEditData).newContent, "second");
         }
       );
     });
