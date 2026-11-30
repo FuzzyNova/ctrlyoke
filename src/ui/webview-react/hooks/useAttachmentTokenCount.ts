@@ -11,6 +11,7 @@
  */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { MESSAGE_TYPES } from "../types/messages";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 import { countTokens } from "../utils/tokenizer";
 import { sendMessage } from "@messaging/sendMessage";
 import { useUiStore } from "@store/uiStore";
@@ -139,9 +140,14 @@ function ensureGlobalListener(): void {
  * `stepCount` (steps preceding the edited prompt) is folded into prior-context
  * refs so `$previous` at different positions counts different prior output.
  */
-function extractRawReferences(promptText: string, stepCount: number): string[] {
+function extractRawReferences(
+  promptText: string,
+  stepCount: number,
+  includeParentPriorContext: boolean
+): string[] {
   const refs: string[] = [];
-  const priorContexts: PriorContextSelection[] = [];
+  const localPriorContexts: PriorContextSelection[] = [];
+  const parentPriorContexts: PriorContextSelection[] = [];
 
   for (const ref of parseAtReferences(promptText)) {
     if (ref.startOffset !== undefined && ref.endOffset !== undefined) {
@@ -168,16 +174,21 @@ function extractRawReferences(promptText: string, stepCount: number): string[] {
   }
 
   for (const match of parseInlinePriorContextRefs(promptText)) {
-    // The parent's output exists only in the parent run, so it has no
-    // countable size here.
     if (isLocalPriorContextRef(match.ref)) {
-      priorContexts.push(inlinePriorContextRefToSelection(match.ref));
+      localPriorContexts.push(inlinePriorContextRefToSelection(match.ref));
+    } else if (includeParentPriorContext) {
+      parentPriorContexts.push(inlinePriorContextRefToSelection(match.ref));
     }
   }
-  if (
-    priorContexts.length > 0 &&
-    mergePriorContextReferences(priorContexts, stepCount).contexts.length > 0
-  ) {
+  const hasLocalPriorContext =
+    localPriorContexts.length > 0 &&
+    mergePriorContextReferences(localPriorContexts, stepCount).contexts.length >
+      0;
+  const priorContexts = [
+    ...(hasLocalPriorContext ? localPriorContexts : []),
+    ...parentPriorContexts,
+  ];
+  if (priorContexts.length > 0) {
     refs.push(
       encodePriorContextTokenRef(
         formatMergedPriorContextBody(priorContexts),
@@ -220,6 +231,11 @@ export function useAttachmentTokenCount(
   const viewKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
     : "draft";
+  // Parent prior-context refs can only resolve when viewing an executed run of
+  // the workflow itself (never on drafts or standalone file previews).
+  const includeParentPriorContext =
+    sourceDefinitionPath === undefined &&
+    displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN;
 
   const [priorContextCounts, setPriorContextCounts] = useState<{
     viewKey: string;
@@ -236,11 +252,15 @@ export function useAttachmentTokenCount(
   // cached-total sum below so the regex passes don't run twice per render.
   const references = useMemo(
     () =>
-      extractRawReferences(promptText, stepCount).map((ref) => ({
+      extractRawReferences(
+        promptText,
+        stepCount,
+        includeParentPriorContext
+      ).map((ref) => ({
         ref,
         key: attachmentCacheKey(ref, sourceDefinitionPath),
       })),
-    [promptText, stepCount, sourceDefinitionPath]
+    [promptText, stepCount, sourceDefinitionPath, includeParentPriorContext]
   );
 
   // Keep callback ref up-to-date

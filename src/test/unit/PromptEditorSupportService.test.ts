@@ -3,17 +3,37 @@ import * as fs from "fs/promises";
 import * as nodeFs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { PromptEditorSupportService } from "../../ui/PromptEditorSupportService";
+import {
+  PromptEditorSupportService,
+  type PromptEditorOrchestratorPort,
+  type PromptEditorOutputHistoryPort,
+} from "../../ui/PromptEditorSupportService";
 import { createDashboardClientContext } from "../../ui/DashboardClientContext";
 import { HarnessAdapterUtils } from "../../core/harness/shared/HarnessAdapterUtils";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
 import {
   ATOMIC_REFERENCE_KINDS,
+  EXECUTION_STATES,
+  FINAL_STEP_PHASES,
   HARNESS_IDS,
   MESSAGE_TYPES,
+  PANEL_CLIENT_ID,
+  PARENT_OUTPUT_PREVIEW_NOTE,
   WORKFLOW_VIEW_ADDRESS_KIND,
   MAX_CONTENT_SIZE,
 } from "../../types/DashboardConstants";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowViewAddress,
+} from "../../types/CtrlYokeTypes";
+import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { encodePriorContextTokenRef } from "../../utils/FileReferenceParser";
+import { formatMergedPriorContextBody } from "../../utils/PriorContextMerge";
+import { encode } from "gpt-tokenizer";
 import { pathsEqual } from "../../utils/PathCasing";
 import { CompletionCore } from "../../completions/CompletionCore";
 import { InMemoryWorkspaceFileQueries } from "../helpers/InMemoryWorkspaceFileQueries";
@@ -32,6 +52,10 @@ suite("PromptEditorSupportService", () => {
   });
 
   teardown(async () => {
+    await fs.rm(WorkflowPaths.runsRoot(workspaceRoot), {
+      recursive: true,
+      force: true,
+    });
     await fs.rm(workspaceRoot, { recursive: true, force: true });
   });
 
@@ -852,5 +876,316 @@ suite("PromptEditorSupportService", () => {
     assert.strictEqual(response.type, MESSAGE_TYPES.BRANCH_LIST_RESPONSE);
     assert.deepStrictEqual(response.items, []);
     assert.strictEqual(response.seq, 103);
+  });
+
+  suite("parent prior-context preview and token counts", () => {
+    const parentKey = "parent-2026-07-22T00-00-00" as WorkflowKey;
+    const childKey = "child-2026-07-22T00-05-00" as WorkflowKey;
+    const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
+    const scopedChildRunRef = "run-2026-07-22T00-05-00-000Z" as RunRef;
+    const unscopedChildRunRef = "run-2026-07-22T00-06-00-000Z" as RunRef;
+    const brokenChildRunRef = "run-2026-07-22T00-07-00-000Z" as RunRef;
+    const missingParentRunRef = "run-2026-07-22T00-99-00-000Z" as RunRef;
+
+    class FakeOutputHistory implements PromptEditorOutputHistoryPort {
+      constructor(
+        private readonly root: string,
+        private readonly resolver: RunOutputResolver
+      ) {}
+      getRunOutputResolver(): RunOutputResolver {
+        return this.resolver;
+      }
+      getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string {
+        return WorkflowPaths.manifestPath(this.root, workflowKey, runRef);
+      }
+    }
+
+    class FakeOrchestrator implements PromptEditorOrchestratorPort {
+      viewAddress: WorkflowViewAddress | null = null;
+      queueWorkingFilePath?: string;
+      constructor(
+        private readonly root: string,
+        private readonly history: PromptEditorOutputHistoryPort
+      ) {}
+      getViewAddress(_clientId: string): WorkflowViewAddress | null {
+        return this.viewAddress;
+      }
+      getViewFilePath(_clientId: string): string | null {
+        if (!this.viewAddress) return null;
+        return this.viewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+          ? WorkflowPaths.draftFilePath(this.root, this.viewAddress.workflowKey)
+          : WorkflowPaths.runFilePath(
+              this.root,
+              this.viewAddress.workflowKey,
+              this.viewAddress.runRef
+            );
+      }
+      async getViewSourceDefinitionPath(): Promise<string | null> {
+        return null;
+      }
+      async updateWorkflowTrustedExternalRootsForClient(): Promise<void> {}
+      getQueueState(): { workingFilePath?: string } | undefined {
+        return { workingFilePath: this.queueWorkingFilePath };
+      }
+      getOutputHistoryManager(): PromptEditorOutputHistoryPort {
+        return this.history;
+      }
+      getPriorContextProjectionOptions() {
+        return { workspaceRoot: this.root };
+      }
+    }
+
+    test("resolves $parent: preview and token counts for a viewed scoped child run and falls back to the note and zero tokens otherwise", async () => {
+      const recorder = new TimelineRecorder();
+      const resolver = new RunOutputResolver(recorder);
+      const orchestrator = new FakeOrchestrator(
+        workspaceRoot,
+        new FakeOutputHistory(workspaceRoot, resolver)
+      );
+      const service = new PromptEditorSupportService(
+        () => workspaceRoot,
+        () => orchestrator,
+        () => undefined
+      );
+
+      // Seed parent run with step 1 output.
+      const parentDir = WorkflowPaths.runDir(
+        workspaceRoot,
+        parentKey,
+        parentRunRef
+      );
+      await fs.mkdir(parentDir, { recursive: true });
+      await fs.writeFile(
+        WorkflowPaths.runFilePath(workspaceRoot, parentKey, parentRunRef),
+        JSON.stringify({ steps: [{ prompt: "plan change" }] }),
+        "utf8"
+      );
+      const parentManifest = await recorder.initializeRunAt(
+        parentDir,
+        parentKey,
+        1,
+        1,
+        EXECUTION_STATES.RUNNING,
+        1,
+        { workflowName: "Parent", steps: [{ prompt: "plan change" }] }
+      );
+      await recorder.appendEvents(parentManifest, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: 10,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          payload: {
+            kind: "ai",
+            startReason: "initial",
+            prompt: "plan change",
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: 11,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [
+                  {
+                    type: "text",
+                    data: { text: "parent architectural plan" },
+                  },
+                ],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ]);
+      const cutoff =
+        (await resolver.getManifest(parentManifest)).nextSequence - 1;
+
+      // Seed draft, scoped child run, unscoped child run, and child run with missing parent.
+      const childDraftFile = WorkflowPaths.draftFilePath(
+        workspaceRoot,
+        childKey
+      );
+      await fs.mkdir(path.dirname(childDraftFile), { recursive: true });
+      await fs.writeFile(
+        childDraftFile,
+        JSON.stringify({ steps: [{ prompt: "implement $parent:previous" }] }),
+        "utf8"
+      );
+
+      for (const [runRef, runId, parentLink, launchContext] of [
+        [
+          scopedChildRunRef,
+          1,
+          {
+            workflowKey: parentKey,
+            runRef: parentRunRef,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: "s2",
+          },
+          {
+            ancestorPaths: [],
+            parentScope: {
+              queueBoundary: 1,
+              finalStepPassesVisible: 0,
+              timelineCutoff: cutoff,
+              definitionRevision: 1,
+            },
+          },
+        ],
+        [
+          unscopedChildRunRef,
+          2,
+          {
+            workflowKey: parentKey,
+            runRef: parentRunRef,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: "s2",
+          },
+          undefined,
+        ],
+        [
+          brokenChildRunRef,
+          3,
+          {
+            workflowKey: parentKey,
+            runRef: missingParentRunRef,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: "s2",
+          },
+          {
+            ancestorPaths: [],
+            parentScope: {
+              queueBoundary: 1,
+              finalStepPassesVisible: 0,
+              timelineCutoff: cutoff,
+              definitionRevision: 1,
+            },
+          },
+        ],
+      ] as const) {
+        const runDir = WorkflowPaths.runDir(workspaceRoot, childKey, runRef);
+        await fs.mkdir(runDir, { recursive: true });
+        await fs.writeFile(
+          WorkflowPaths.runFilePath(workspaceRoot, childKey, runRef),
+          JSON.stringify({ steps: [{ prompt: "implement $parent:previous" }] }),
+          "utf8"
+        );
+        await recorder.initializeRunAt(
+          runDir,
+          childKey,
+          runId,
+          20 + runId,
+          EXECUTION_STATES.RUNNING,
+          1,
+          {
+            workflowName: "Child",
+            steps: [{ prompt: "implement $parent:previous" }],
+          },
+          parentLink,
+          launchContext
+        );
+      }
+
+      const tokenRef = encodePriorContextTokenRef(
+        formatMergedPriorContextBody([
+          { context: { parent: "previous" }, detail: "full" },
+        ]),
+        0
+      );
+      const countFor = async (
+        clientId: string = PANEL_CLIENT_ID
+      ): Promise<number> => {
+        const emitted: Array<{ counts: Record<string, number> }> = [];
+        await service.handleAttachmentTokenCountRequest(
+          createDashboardClientContext(clientId, (msg) =>
+            emitted.push(msg as { counts: Record<string, number> })
+          ),
+          [tokenRef]
+        );
+        return emitted[0].counts[tokenRef];
+      };
+      const previewFor = (clientId: string = PANEL_CLIENT_ID) =>
+        service.buildPriorContextContent(
+          createDashboardClientContext(clientId, () => {}),
+          "parent:previous",
+          0
+        );
+      const expectedNote = `<!-- $parent:previous: ${PARENT_OUTPUT_PREVIEW_NOTE} -->`;
+
+      // Point queueWorkingFilePath at the root run to prove the viewed address wins.
+      orchestrator.queueWorkingFilePath = WorkflowPaths.runFilePath(
+        workspaceRoot,
+        parentKey,
+        parentRunRef
+      );
+
+      // 1. Scoped child run resolves against the parent run's launch scope.
+      orchestrator.viewAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: childKey,
+        runRef: scopedChildRunRef,
+      };
+      const resolvedXml = await previewFor();
+      assert.match(resolvedXml, /<step index="1" parent="true">/);
+      assert.match(resolvedXml, /parent architectural plan/);
+      assert.strictEqual(await countFor(), encode(resolvedXml).length);
+      assert.ok((await countFor()) > 0);
+
+      // 2. Draft view keeps the note and counts zero.
+      orchestrator.viewAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        workflowKey: childKey,
+      };
+      assert.strictEqual(await previewFor(), expectedNote);
+      assert.strictEqual(await countFor(), 0);
+
+      // 3. Root run keeps the note and counts zero.
+      orchestrator.viewAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: parentKey,
+        runRef: parentRunRef,
+      };
+      assert.strictEqual(await previewFor(), expectedNote);
+      assert.strictEqual(await countFor(), 0);
+
+      // 4. Unscoped child run keeps the note and counts zero.
+      orchestrator.viewAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: childKey,
+        runRef: unscopedChildRunRef,
+      };
+      assert.strictEqual(await previewFor(), expectedNote);
+      assert.strictEqual(await countFor(), 0);
+
+      // 5. Resolver error (missing parent run) keeps the note and counts zero.
+      orchestrator.viewAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: childKey,
+        runRef: brokenChildRunRef,
+      };
+      assert.strictEqual(await previewFor(), expectedNote);
+      assert.strictEqual(await countFor(), 0);
+
+      // 6. Unbound browser client never borrows the panel's scoped child queue.
+      orchestrator.viewAddress = null;
+      orchestrator.queueWorkingFilePath = WorkflowPaths.runFilePath(
+        workspaceRoot,
+        childKey,
+        scopedChildRunRef
+      );
+      assert.strictEqual(await previewFor("browser:1"), expectedNote);
+      assert.strictEqual(await countFor("browser:1"), 0);
+    });
   });
 });

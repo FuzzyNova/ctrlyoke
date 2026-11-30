@@ -145,7 +145,7 @@ export class AddressedPriorContextResolver {
     // before any of its other context is read.
     const parentItems =
       parent.length > 0 ? await this.resolveParent(parent) : [];
-    const items = await resolveSameRun(local);
+    const items = local.length > 0 ? await resolveSameRun(local) : [];
     items.push(...parentItems);
     for (const { source, detail } of addressed) {
       const address = await this.resolveSource(source);

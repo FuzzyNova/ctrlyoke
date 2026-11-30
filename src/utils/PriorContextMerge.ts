@@ -1,6 +1,7 @@
 import {
   type ParentPriorContextSelector,
   type PriorContext,
+  isParentPriorContext,
   isPreviousStepsPriorContext,
 } from "../types/CtrlYokeTypes";
 import {
@@ -255,6 +256,9 @@ function isPriorContextSelectionShape(value: unknown): boolean {
 }
 
 function isPriorContextShape(value: unknown): boolean {
+  if (isParentPriorContext(value)) {
+    return true;
+  }
   if (typeof value === "string") {
     return Object.values(PRIOR_CONTEXT_KEYWORDS).includes(
       value as (typeof PRIOR_CONTEXT_KEYWORDS)[keyof typeof PRIOR_CONTEXT_KEYWORDS]

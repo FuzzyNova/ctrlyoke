@@ -12,6 +12,7 @@ import {
   HARNESS_IDS,
   type HarnessId,
   PANEL_CLIENT_ID,
+  PARENT_OUTPUT_PREVIEW_NOTE,
   MAX_PASTED_IMAGE_BYTES,
   mimeTypeToImageExtension,
   imageExtensionToMimeType,
@@ -90,17 +91,47 @@ import { getBranchCompletions } from "../completions/BranchCompletionHelpers";
 import { getWorktreeDirectoryCompletions } from "../completions/WorktreeDirectoryCompletionHelpers";
 import { getStashList, gitRefExists } from "../utils/GitUtils";
 import { ContextExpander } from "../utils/ContextExpander";
-import { decodePriorContextTokenRef } from "../utils/FileReferenceParser";
+import {
+  decodePriorContextTokenRef,
+  isParentPriorContextRef,
+  parseInlinePriorContextBody,
+} from "../utils/FileReferenceParser";
 import { SkillDiscovery } from "../utils/SkillDiscovery";
 import { encode } from "gpt-tokenizer";
 import { PriorContextPreviewBuilder } from "../utils/PriorContextPreviewBuilder";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
-import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
+import type {
+  RunOutputProjectionOptions,
+  RunOutputResolver,
+} from "../core/orchestration/RunOutputResolver";
 import { PromptFileParser } from "../core/PromptFileParser";
 import type { WorkflowFileKind } from "../types/DashboardConstants";
-import type { WorkflowStep } from "../types/CtrlYokeTypes";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowStep,
+  WorkflowViewAddress,
+} from "../types/CtrlYokeTypes";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { SecretRegistryService } from "./SecretRegistryService";
+
+export interface PromptEditorOutputHistoryPort {
+  getRunOutputResolver(): RunOutputResolver;
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+}
+
+export interface PromptEditorOrchestratorPort {
+  getViewAddress(clientId: string): WorkflowViewAddress | null;
+  getViewFilePath(clientId: string): string | null;
+  getViewSourceDefinitionPath(clientId: string): Promise<string | null>;
+  updateWorkflowTrustedExternalRootsForClient(
+    clientId: string,
+    roots: readonly string[]
+  ): Promise<void>;
+  getQueueState(clientId: string): { workingFilePath?: string } | undefined;
+  getOutputHistoryManager(): PromptEditorOutputHistoryPort;
+  getPriorContextProjectionOptions(): RunOutputProjectionOptions;
+}
 
 interface CursorArgumentToken {
   prefix: string;
@@ -230,7 +261,8 @@ export class PromptEditorSupportService {
   private readonly workflowTextValidator = new PromptFileParser();
   constructor(
     private readonly getWorkspaceRoot: () => string,
-    private readonly getOrchestrator: () => WorkflowOrchestrator | undefined,
+    private readonly getOrchestrator: () =>
+      PromptEditorOrchestratorPort | undefined,
     /**
      * Resolve an absolute, workspace-contained image path to a URI the webview
      * can load in an `<img src>` (VS Code panel: `webview.asWebviewUri`).
@@ -1516,6 +1548,30 @@ export class PromptEditorSupportService {
     await this.openWorkspaceTarget({ path: skill.path });
   }
 
+  private resolveViewedWorkingFilePath(
+    orchestrator: PromptEditorOrchestratorPort | undefined,
+    clientId: string
+  ): string | undefined {
+    if (!orchestrator) return undefined;
+    const viewFilePath = orchestrator.getViewFilePath(clientId);
+    if (viewFilePath && fs.existsSync(viewFilePath)) {
+      return viewFilePath;
+    }
+    // Only fall back to the bound instance's queue path for the panel or a
+    // client with an addressed view (for example, right after a draft is
+    // promoted); an unbound browser client must not borrow the panel's queue.
+    if (
+      clientId !== PANEL_CLIENT_ID &&
+      orchestrator.getViewAddress(clientId) === null
+    ) {
+      return undefined;
+    }
+    const queueFilePath = orchestrator.getQueueState(clientId)?.workingFilePath;
+    return queueFilePath && fs.existsSync(queueFilePath)
+      ? queueFilePath
+      : undefined;
+  }
+
   /** Build the prior-context XML preview without opening it in an editor. */
   async buildPriorContextContent(
     ctx: DashboardClientContext,
@@ -1523,11 +1579,15 @@ export class PromptEditorSupportService {
     stepCount: number
   ): Promise<string> {
     if (!ref) return "";
+    const parsed = parseInlinePriorContextBody(ref);
+    const isParentRef = Boolean(parsed && isParentPriorContextRef(parsed.ref));
+    const parentNote = `<!-- $${ref}: ${PARENT_OUTPUT_PREVIEW_NOTE} -->`;
     const orchestrator = this.getOrchestrator();
-    const workingFilePath = orchestrator?.getQueueState(
+    const workingFilePath = this.resolveViewedWorkingFilePath(
+      orchestrator,
       ctx.clientId
-    )?.workingFilePath;
-    if (workingFilePath && fs.existsSync(workingFilePath)) {
+    );
+    if (workingFilePath && orchestrator) {
       try {
         const raw = fs.readFileSync(workingFilePath, "utf-8");
         const workingFile = JSON.parse(raw) as { steps?: unknown[] };
@@ -1535,7 +1595,9 @@ export class PromptEditorSupportService {
         const address =
           WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
         if (!address?.runRef) {
-          return `<!-- $${ref}: no executed run output is available for this draft -->`;
+          return isParentRef
+            ? parentNote
+            : `<!-- $${ref}: no executed run output is available for this draft -->`;
         }
         const outputHistoryManager = orchestrator.getOutputHistoryManager();
         return await PriorContextPreviewBuilder.buildPreview(
@@ -1550,10 +1612,14 @@ export class PromptEditorSupportService {
           orchestrator.getPriorContextProjectionOptions()
         );
       } catch {
-        return `<!-- Could not read workflow state for $${ref} -->`;
+        return isParentRef
+          ? parentNote
+          : `<!-- Could not read workflow state for $${ref} -->`;
       }
     }
-    return `<!-- No active workflow — $${ref} will be resolved at execution time -->`;
+    return isParentRef
+      ? parentNote
+      : `<!-- No active workflow — $${ref} will be resolved at execution time -->`;
   }
 
   /**
@@ -1654,6 +1720,10 @@ export class PromptEditorSupportService {
             // placeholder; treat that as zero tokens.
             const priorRef = decodePriorContextTokenRef(rawRef);
             if (priorRef) {
+              if (sourceDefinitionPath !== undefined) {
+                counts[rawRef] = 0;
+                return;
+              }
               const content = await this.buildPriorContextContent(
                 ctx,
                 priorRef.body,

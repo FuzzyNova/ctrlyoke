@@ -2,7 +2,9 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   deduplicatePriorContextItems,
+  formatMergedPriorContextBody,
   mergePriorContextReferences,
+  parseMergedPriorContextBody,
 } from "../../utils/PriorContextMerge";
 
 suite("PriorContextMerge", () => {
@@ -55,5 +57,20 @@ suite("PriorContextMerge", () => {
       items[0],
       items[2],
     ]);
+  });
+
+  test("round-trips parent and local selections through merged bodies", () => {
+    const selections = [
+      { context: "previous" as const, detail: "full" as const },
+      { context: { parent: [1, 2] }, detail: "summary" as const },
+      { context: { parent: { previous: 2 } }, detail: "full" as const },
+    ];
+    const encoded = formatMergedPriorContextBody(selections);
+    assert.deepStrictEqual(parseMergedPriorContextBody(encoded), selections);
+
+    const malformed = `merged:${encodeURIComponent(
+      JSON.stringify([{ context: { parent: 0 }, detail: "full" }])
+    )}`;
+    assert.strictEqual(parseMergedPriorContextBody(malformed), null);
   });
 });

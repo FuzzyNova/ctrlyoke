@@ -200,6 +200,7 @@ import {
 } from "../ui/DashboardBroadcastHub";
 import { promptBatchApprovalForPendingWorkspaceSecretGrants } from "../ui/SecretGrantsTrustPrompt";
 import { promptBatchApprovalForPendingWorkflowExternalRoots } from "../ui/ExternalRootsApproval";
+import type { PromptEditorOrchestratorPort } from "../ui/PromptEditorSupportService";
 import {
   NullUserInteractionPort,
   type UserInteractionPort,
@@ -328,7 +329,9 @@ const snapshotContentRequests = new Map<
   >
 >();
 
-export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
+export class WorkflowOrchestrator
+  implements SubWorkflowQueueTarget, PromptEditorOrchestratorPort
+{
   // ─────────────────────────────────────────────────────────────────────────
   // Instance registry
   // ─────────────────────────────────────────────────────────────────────────
