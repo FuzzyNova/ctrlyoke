@@ -1,4 +1,5 @@
 import { isRecord } from "../utils/JsonTypeGuards";
+import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
 import {
   STEP_TYPES,
   BULK_EDITABLE_PROMPT_STEP_KEYS,
@@ -102,6 +103,21 @@ export function normalizeAgentSelection(agent: string | null): string | null {
 }
 
 /**
+ * A step with run metadata removed from inside its inline workflow definition.
+ * The wrapper's own `_runtime` is the run's linkage and is the caller's to keep
+ * or drop; an authored inline definition never holds any.
+ */
+function withoutInlineRuntime<T extends object>(step: T): T {
+  const inline = (step as Record<string, unknown>)[
+    PROMPT_PROPERTIES.WORKFLOW_REF
+  ];
+  const stripped = stripInlineDefinitionRuntime(inline);
+  return stripped === inline
+    ? step
+    : { ...step, [PROMPT_PROPERTIES.WORKFLOW_REF]: stripped };
+}
+
+/**
  * Removes per-step `_runtime` (session/response/attempt metadata) from every step.
  * Used wherever a definition must be recorded or seeded independent of what has
  * already executed: timeline snapshots, and seeding a new run from an existing one.
@@ -111,7 +127,7 @@ export function stripStepRuntime(steps: WorkflowStep[]): WorkflowStep[] {
     const { _runtime: _omitted, ...rest } = step as WorkflowStep & {
       _runtime?: unknown;
     };
-    return rest as WorkflowStep;
+    return withoutInlineRuntime(rest) as WorkflowStep;
   });
 }
 
@@ -187,6 +203,17 @@ const AUTHORED_STEP_FIELDS = [
   ...EXECUTION_PROPERTY_KEYS,
 ] as const;
 
+/** A step's authored fields, with its inline definition free of run metadata. */
+function copyAuthoredStepFields(
+  step: Record<string, unknown>
+): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const field of AUTHORED_STEP_FIELDS) {
+    if (field in step) clean[field] = step[field];
+  }
+  return withoutInlineRuntime(clean);
+}
+
 /**
  * Strip a working file down to a durable, authored workflow: only
  * `AUTHORED_WORKFLOW_FIELDS`/`AUTHORED_STEP_FIELDS` survive, and parallel
@@ -220,26 +247,12 @@ export function buildAuthoredWorkflow(
   }
 
   if (workingFile.finalStep && typeof workingFile.finalStep === "object") {
-    const cleanFinalStep: Record<string, unknown> = {};
-    for (const field of AUTHORED_STEP_FIELDS) {
-      if (field in workingFile.finalStep) {
-        cleanFinalStep[field] = workingFile.finalStep[field];
-      }
-    }
-    clean.finalStep = cleanFinalStep;
+    clean.finalStep = copyAuthoredStepFields(workingFile.finalStep);
   }
 
   if (Array.isArray(workingFile.steps)) {
-    const cleanSteps = workingFile.steps.map(
-      (step: Record<string, unknown>) => {
-        const cleanStep: Record<string, unknown> = {};
-        for (const field of AUTHORED_STEP_FIELDS) {
-          if (field in step) {
-            cleanStep[field] = step[field];
-          }
-        }
-        return cleanStep;
-      }
+    const cleanSteps = workingFile.steps.map((step: Record<string, unknown>) =>
+      copyAuthoredStepFields(step)
     );
     const topology = normalizeParallelGroupTopology({
       steps: workingFile.steps,

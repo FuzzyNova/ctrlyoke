@@ -4877,6 +4877,7 @@ export const PROMPT_PROPERTIES = {
   NAME: "name",
   ENABLED: "enabled",
   COLOR: "color",
+  RUNTIME: "_runtime",
 
   // Workflow-level properties (multi-step format)
   STEPS: "steps",
@@ -6731,6 +6732,18 @@ export const VSCODE_CONTEXT_KEYS = {
   // Getting Started walkthrough's "verify a harness" step.
   HARNESS_DETECTED: "ctrlyoke.harnessDetected",
 } as const;
+/**
+ * Rejection messages for keys an inline workflow definition may not carry; each
+ * is followed by the key. Run metadata is forbidden at every definition and
+ * step boundary, the other keys (trust, file and run bookkeeping) only at a
+ * definition's root.
+ */
+export const INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES = {
+  RUNTIME: "Inline workflow definitions cannot contain run metadata",
+  FILE_LEVEL:
+    "Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys",
+} as const;
+
 // Interim (inline workflow plan, round 3 removes)
 export const MULTI_STEP_INLINE_WORKFLOW_UNSUPPORTED =
   "Multi-step inline workflows are not supported yet";

@@ -116,6 +116,36 @@ suite("ctrlyoke validate compatibility command", () => {
     assert.match(roots.stdout, /No pending workflow external file roots/u);
   });
 
+  test("rejects forbidden keys inside an inline workflow definition", async function () {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-validate-inline-")
+    );
+    temporaryRoots.push(root);
+    const workflow = path.join(root, "inline.ctrlyoke.yaml");
+    await fs.writeFile(
+      workflow,
+      [
+        "steps:",
+        "  - type: workflow",
+        "    workflow:",
+        "      steps:",
+        "        - prompt: child",
+        "      finalStep:",
+        "        prompt: wrap up",
+        "        _runtime: {}",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const human = await runCli(["validate", workflow], root);
+    assert.notStrictEqual(human.code, 0);
+    assert.match(
+      human.stderr,
+      /\/steps\/0\/workflow\/finalStep\/_runtime: Step 1: Inline workflow definitions cannot contain run metadata: '_runtime'/u
+    );
+  });
+
   test("refuses newer workflow formats with exit 2 and a distinct JSON code", async function () {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-validate-newer-")

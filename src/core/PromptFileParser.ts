@@ -1,6 +1,13 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { loadCompiledWorkflowSchema } from "../utils/WorkflowSchemaValidation";
+import {
+  getWorkflowSchemaNode,
+  loadCompiledWorkflowSchema,
+} from "../utils/WorkflowSchemaValidation";
+import {
+  INLINE_BOUNDARY_KINDS,
+  visitInlineDefinitionBoundaries,
+} from "../utils/InlineWorkflowDefinitionWalker";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
   ExecutionProperties,
@@ -49,6 +56,7 @@ import {
 import {
   STEP_TYPES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
   PROMPT_PROPERTIES,
   WORKFLOW_PROPERTY_KEYS,
   WORKFLOW_VALIDATION_WARNING_CODES,
@@ -170,6 +178,91 @@ export function inlineRunBoundaryErrors(
     );
   }
   return errors;
+}
+
+/** Where the schema lists the root keys an inline definition rejects. */
+const INLINE_FORBIDDEN_KEYS_SCHEMA_POINTER =
+  "/$defs/inlineWorkflowDefinition/not/anyOf";
+let forbiddenInlineRootKeys: readonly string[] | undefined;
+
+/**
+ * Root keys an inline definition rejects (file metadata, trust roots and the
+ * run bookkeeping of a working file), read from the schema's
+ * `inlineWorkflowDefinition` so the parser keeps no second list.
+ */
+function getForbiddenInlineRootKeys(): readonly string[] {
+  if (forbiddenInlineRootKeys) return forbiddenInlineRootKeys;
+  const arms = getWorkflowSchemaNode(INLINE_FORBIDDEN_KEYS_SCHEMA_POINTER);
+  const keys = (Array.isArray(arms) ? arms : []).flatMap((arm) =>
+    isObject(arm) && Array.isArray(arm.required)
+      ? arm.required.filter((key): key is string => typeof key === "string")
+      : []
+  );
+  // Without the list every forbidden key would silently be accepted.
+  if (keys.length === 0) {
+    throw new Error(
+      `The workflow schema lists no forbidden inline keys at ${INLINE_FORBIDDEN_KEYS_SCHEMA_POINTER}`
+    );
+  }
+  forbiddenInlineRootKeys = keys;
+  return keys;
+}
+
+export interface InlineForbiddenKeyIssue {
+  readonly pointer: string;
+  readonly message: string;
+}
+
+/**
+ * Forbidden keys inside a step's inline definition, at any depth: the trust,
+ * file and run-bookkeeping keys at each definition root, and `_runtime` at
+ * every definition and step boundary, including `finalStep`, parallel members
+ * and nested inline workflows. Only workflow structure is searched, so a
+ * variable named `_runtime` or `schemaVersion` is fine. `_runtime` on the
+ * wrapper step itself is the run's own linkage and is allowed.
+ *
+ * @param stepPointer JSON pointer of the wrapper step; each issue points at
+ *   the offending key beneath it.
+ */
+export function inlineForbiddenKeyIssues(
+  step: SubWorkflowStep,
+  stepPointer = ""
+): InlineForbiddenKeyIssue[] {
+  const issues: InlineForbiddenKeyIssue[] = [];
+  if (typeof step.workflow === "string") return issues;
+  const rootKeys = getForbiddenInlineRootKeys();
+  visitInlineDefinitionBoundaries(
+    step.workflow,
+    `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+    ({ node, kind, pointer }) => {
+      const keys =
+        kind === INLINE_BOUNDARY_KINDS.DEFINITION
+          ? rootKeys
+          : [PROMPT_PROPERTIES.RUNTIME];
+      for (const key of keys) {
+        if (!hasOwn(node, key)) continue;
+        const prefix =
+          key === PROMPT_PROPERTIES.RUNTIME
+            ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
+            : INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.FILE_LEVEL;
+        issues.push({
+          pointer: `${pointer}/${key}`,
+          message: `${prefix}: '${key}'`,
+        });
+      }
+    }
+  );
+  return issues;
+}
+
+/** `inlineForbiddenKeyIssues` as labelled messages, for callers without pointers. */
+export function inlineForbiddenKeyErrors(
+  step: SubWorkflowStep,
+  label: string
+): string[] {
+  return inlineForbiddenKeyIssues(step).map(
+    ({ pointer, message }) => `${label}: ${message} (at ${pointer})`
+  );
 }
 
 /** A step's `name` is capped at this length by the workflow schema. */
@@ -599,6 +692,7 @@ export class PromptFileParser {
     if (isObject(parsed)) {
       const inlineCandidates: Array<{
         step: Record<string, unknown>;
+        stepPointer: string;
         pointer: string;
         label: string;
       }> = [];
@@ -610,15 +704,16 @@ export class PromptFileParser {
             isObject(step) && Array.isArray(step.parallel)
               ? step.parallel.map((member, memberIndex) => ({
                   member,
-                  pointer: `/steps/${index}/parallel/${memberIndex}/workflow`,
+                  stepPointer: `/steps/${index}/parallel/${memberIndex}`,
                 }))
-              : [{ member: step, pointer: `/steps/${index}/workflow` }];
-          for (const { member, pointer } of members) {
+              : [{ member: step, stepPointer: `/steps/${index}` }];
+          for (const { member, stepPointer } of members) {
             stepNumber += 1;
             if (isObject(member) && member.type === STEP_TYPES.WORKFLOW) {
               inlineCandidates.push({
                 step: member,
-                pointer,
+                stepPointer,
+                pointer: `${stepPointer}/workflow`,
                 label: `Step ${stepNumber}`,
               });
             }
@@ -631,6 +726,7 @@ export class PromptFileParser {
       ) {
         inlineCandidates.push({
           step: parsed.finalStep,
+          stepPointer: "/finalStep",
           pointer: "/finalStep/workflow",
           label: "Final step",
         });
@@ -638,6 +734,7 @@ export class PromptFileParser {
       if (parsed.type === STEP_TYPES.WORKFLOW) {
         inlineCandidates.push({
           step: parsed,
+          stepPointer: "",
           pointer: "/workflow",
           label: "Root workflow step",
         });
@@ -655,6 +752,17 @@ export class PromptFileParser {
           (shapeInvalid ? shapeIssues : issues).push({
             instancePath: candidate.pointer,
             message,
+            severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR,
+          });
+        }
+        // Closure only warns about unknown keys, so these are errors of their own.
+        for (const { pointer, message } of inlineForbiddenKeyIssues(
+          step,
+          candidate.stepPointer
+        )) {
+          shapeIssues.push({
+            instancePath: pointer,
+            message: `${candidate.label}: ${message}`,
             severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR,
           });
         }
@@ -1757,7 +1865,10 @@ export class PromptFileParser {
       );
 
       if (isSubWorkflowStep(item) && typeof item.workflow !== "string") {
-        errors.push(...inlineRunBoundaryErrors(item, `Step ${index + 1}`));
+        errors.push(
+          ...inlineRunBoundaryErrors(item, `Step ${index + 1}`),
+          ...inlineForbiddenKeyErrors(item, `Step ${index + 1}`)
+        );
         return;
       }
 
@@ -1803,7 +1914,8 @@ export class PromptFileParser {
         typeof options.finalStep.workflow !== "string"
       ) {
         errors.push(
-          ...inlineRunBoundaryErrors(options.finalStep, "Final step")
+          ...inlineRunBoundaryErrors(options.finalStep, "Final step"),
+          ...inlineForbiddenKeyErrors(options.finalStep, "Final step")
         );
       }
     }

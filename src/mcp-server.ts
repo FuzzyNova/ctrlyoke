@@ -287,6 +287,7 @@ import {
 } from "./utils/CoordinationAttribution";
 import { CTRLYOKE_VERSION } from "./utils/BuildConfig";
 import {
+  inlineForbiddenKeyErrors,
   inlineRunBoundaryErrors,
   PromptFileParser,
 } from "./core/PromptFileParser";
@@ -618,12 +619,19 @@ function laneEditChange(
   const nextStep = preset
     ? wrapPromptStepAsLane(promptStep, preset)
     : promptStep;
-  if (isSubWorkflowStep(nextStep)) {
-    const boundaryErrors = inlineRunBoundaryErrors(nextStep, "worktree");
-    if (boundaryErrors.length > 0) {
-      throw new Error(boundaryErrors.join("; "));
-    }
-  }
+  // The existing lane is checked for forbidden keys too: taking it apart and
+  // wrapping it again would otherwise carry its run metadata onto the wrapper.
+  const forbiddenKeyErrors = isSubWorkflowStep(existingStep)
+    ? inlineForbiddenKeyErrors(existingStep, "worktree")
+    : [];
+  const boundaryErrors = isSubWorkflowStep(nextStep)
+    ? [
+        ...inlineRunBoundaryErrors(nextStep, "worktree"),
+        ...inlineForbiddenKeyErrors(nextStep, "worktree"),
+      ]
+    : [];
+  const rejected = [...new Set([...forbiddenKeyErrors, ...boundaryErrors])];
+  if (rejected.length > 0) throw new Error(rejected.join("; "));
   // A kind change replaces the step outright; a same-kind replace merges.
   const removed =
     getStepType(existingStep) === getStepType(nextStep)
@@ -656,7 +664,10 @@ function materializeAppendStep(
     promptStep,
     materializeMcpWorktreePreset(workingFile, worktree)
   );
-  const boundaryErrors = inlineRunBoundaryErrors(lane, "worktree");
+  const boundaryErrors = [
+    ...inlineRunBoundaryErrors(lane, "worktree"),
+    ...inlineForbiddenKeyErrors(lane, "worktree"),
+  ];
   if (boundaryErrors.length > 0) {
     throw new Error(boundaryErrors.join("; "));
   }

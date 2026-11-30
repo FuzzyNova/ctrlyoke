@@ -3,6 +3,7 @@ import { executionStepText } from "./helpers/stepAssertions";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
+import * as yaml from "js-yaml";
 import { PromptFileParser } from "../core/PromptFileParser";
 import { buildAuthoredWorkflow } from "../core/WorkflowStepSanitizer";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../types/CtrlYokeTypes";
 import {
   CTRLYOKE_FILE_KINDS,
+  EXECUTION_STATES,
   FINAL_STEP_PHASES,
   PRIOR_CONTEXT_KEYWORDS,
   WORKFLOW_VALIDATION_WARNING_CODES,
@@ -554,6 +556,411 @@ suite("PromptFileParser Tests", () => {
           /^Step 2: (A workflow step needs a workflow file path|Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text)/
         );
       }
+    });
+
+    suite("forbidden inline definition keys", () => {
+      // One value of a valid type per key the inline definition rejects.
+      const forbiddenRootKeys: Record<string, unknown> = {
+        $schema: "https://example.test/workflow-schema.json",
+        schemaVersion: 1,
+        _templateMeta: { name: "t" },
+        trustedExternalRoots: [],
+        parallelGroups: [],
+        definitionRevision: 1,
+        startedAt: 1,
+        _runtime: {},
+      };
+      const inlineQueue = (extra: Record<string, unknown> = {}) => ({
+        steps: [{ prompt: "child" }],
+        ...extra,
+      });
+      const workflowStep = (workflow: unknown) => ({
+        type: "workflow",
+        workflow,
+      });
+
+      function errorPaths(
+        document: unknown,
+        kind: (typeof CTRLYOKE_FILE_KINDS)[keyof typeof CTRLYOKE_FILE_KINDS] = CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+      ): string[] {
+        const text =
+          kind === CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+            ? JSON.stringify(document)
+            : yaml.dump(document);
+        return parser
+          .validateWorkflowText(text, kind)
+          .issues.filter((issue) => issue.severity === "error")
+          .map((issue) => issue.instancePath);
+      }
+
+      const placements: Array<{
+        name: string;
+        keys: string[];
+        build: (key: string) => unknown;
+        pointer: (key: string) => string;
+      }> = [
+        {
+          name: "inline root",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            steps: [
+              workflowStep(inlineQueue({ [key]: forbiddenRootKeys[key] })),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/${key}`,
+        },
+        {
+          name: "inline single-step root",
+          keys: Object.keys(forbiddenRootKeys).filter(
+            (key) => key !== "_runtime"
+          ),
+          build: (key) => ({
+            steps: [
+              workflowStep({ prompt: "child", [key]: forbiddenRootKeys[key] }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/${key}`,
+        },
+        {
+          name: "inline queue step",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [{ prompt: "a" }, { prompt: "b", _runtime: {} }],
+              }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/steps/1/${key}`,
+        },
+        {
+          name: "inline parallel member",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  {
+                    parallel: [{ prompt: "a" }, { prompt: "b", _runtime: {} }],
+                  },
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/steps/0/parallel/1/${key}`,
+        },
+        {
+          name: "inline finalStep",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({ finalStep: { prompt: "wrap up", _runtime: {} } }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/finalStep/${key}`,
+        },
+        {
+          name: "inline definition two levels deep",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  {
+                    parallel: [
+                      { prompt: "a" },
+                      workflowStep(
+                        inlineQueue({ [key]: forbiddenRootKeys[key] })
+                      ),
+                    ],
+                  },
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) =>
+            `/steps/0/workflow/steps/0/parallel/1/workflow/${key}`,
+        },
+        {
+          name: "nested wrapper step",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  {
+                    ...workflowStep({ steps: [{ prompt: "x" }] }),
+                    _runtime: {},
+                  },
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/steps/0/${key}`,
+        },
+        {
+          name: "nested finalStep two levels deep",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  workflowStep({
+                    steps: [{ prompt: "x" }],
+                    finalStep: { prompt: "y", _runtime: {} },
+                  }),
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) =>
+            `/steps/0/workflow/steps/0/workflow/finalStep/${key}`,
+        },
+        {
+          name: "top-level finalStep inline definition",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            steps: [{ prompt: "a" }],
+            finalStep: workflowStep(
+              inlineQueue({ [key]: forbiddenRootKeys[key] })
+            ),
+          }),
+          pointer: (key) => `/finalStep/workflow/${key}`,
+        },
+        {
+          name: "root workflow step",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            ...workflowStep(inlineQueue({ [key]: forbiddenRootKeys[key] })),
+          }),
+          pointer: (key) => `/workflow/${key}`,
+        },
+      ];
+
+      for (const placement of placements) {
+        test(`rejects ${placement.keys.join(", ")} in an ${placement.name}`, async () => {
+          for (const key of placement.keys) {
+            const document = placement.build(key);
+            const expected = placement.pointer(key);
+            // Strict: the document is otherwise valid.
+            const strictPaths = errorPaths(document);
+            assert.ok(
+              strictPaths.includes(expected),
+              `${key}: expected ${expected} in ${JSON.stringify(strictPaths)}`
+            );
+            // Relaxed: an unknown sibling key forces the relaxed validator,
+            // which only warns about closures, yet the key is still an error.
+            const withUnknownKey = {
+              ...(document as Record<string, unknown>),
+              bogusKey: true,
+            };
+            const relaxed = parser
+              .validateWorkflowText(
+                JSON.stringify(withUnknownKey),
+                CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+              )
+              .issues.filter((issue) => issue.instancePath !== "/bogusKey");
+            assert.ok(
+              relaxed.some(
+                (issue) =>
+                  issue.instancePath === expected &&
+                  issue.severity === "error" &&
+                  issue.message.includes(`'${key}'`)
+              ),
+              `${key} (relaxed): ${JSON.stringify(relaxed)}`
+            );
+            assert.ok(
+              errorPaths(document, CTRLYOKE_FILE_KINDS.WORKFLOW_YAML).includes(
+                expected
+              ),
+              `${key} (yaml)`
+            );
+          }
+        });
+      }
+
+      test("fails a normal load of a file with a forbidden inline key", async () => {
+        const tempDir = await fs.mkdtemp(
+          path.join(os.tmpdir(), "ctrlyoke-inline-forbidden-")
+        );
+        try {
+          for (const [name, document] of [
+            [
+              "root",
+              { steps: [workflowStep(inlineQueue({ schemaVersion: 1 }))] },
+            ],
+            [
+              "nested-runtime",
+              {
+                steps: [
+                  workflowStep({
+                    steps: [{ prompt: "a", _runtime: {} }],
+                  }),
+                ],
+              },
+            ],
+            [
+              "with-unknown-key",
+              {
+                bogusKey: true,
+                steps: [
+                  workflowStep({ finalStep: { prompt: "a", _runtime: {} } }),
+                ],
+              },
+            ],
+          ] as const) {
+            const filePath = path.join(tempDir, `${name}.ctrlyoke.json`);
+            await fs.writeFile(filePath, JSON.stringify(document), "utf8");
+            const parsed = await parser.parsePromptFile(filePath);
+            assert.strictEqual(parsed, null, name);
+            assert.match(
+              parser.lastParseError?.message ?? "",
+              /Inline workflow definitions cannot/,
+              name
+            );
+          }
+        } finally {
+          await fs.rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test("validateWorkflowSteps rejects forbidden keys with the source pointer", () => {
+        const step = workflowStep({
+          steps: [{ parallel: [{ prompt: "a", _runtime: {} }] }],
+          trustedExternalRoots: [],
+        }) as WorkflowStep;
+        const validation = parser.validateWorkflowSteps([step], {
+          finalStep: workflowStep({
+            finalStep: { prompt: "z", _runtime: {} },
+          }) as WorkflowStep,
+        });
+        assert.strictEqual(validation.valid, false);
+        for (const expected of [
+          "Step 1: Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys: 'trustedExternalRoots' (at /workflow/trustedExternalRoots)",
+          "Step 1: Inline workflow definitions cannot contain run metadata: '_runtime' (at /workflow/steps/0/parallel/0/_runtime)",
+          "Final step: Inline workflow definitions cannot contain run metadata: '_runtime' (at /workflow/finalStep/_runtime)",
+        ]) {
+          assert.ok(
+            validation.errors.includes(expected),
+            `${expected} in ${JSON.stringify(validation.errors)}`
+          );
+        }
+      });
+
+      test("accepts variables and env named like reserved keys", () => {
+        const document = {
+          steps: [
+            workflowStep({
+              vars: { schemaVersion: "1", trustedExternalRoots: "x" },
+              steps: [
+                { prompt: "a", env: { _runtime: "x", schemaVersion: "2" } },
+                workflowStep({
+                  vars: { definitionRevision: "3" },
+                  steps: [{ prompt: "b" }],
+                }),
+              ],
+            }),
+          ],
+        };
+        const result = parser.validateWorkflowText(
+          JSON.stringify(document),
+          CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+        );
+        assert.deepStrictEqual(
+          result.issues.filter((issue) => issue.severity === "error"),
+          []
+        );
+      });
+
+      test("still loads a run working file whose sub-workflow step carries _runtime", async () => {
+        const tempDir = await fs.mkdtemp(
+          path.join(os.tmpdir(), "ctrlyoke-inline-working-file-")
+        );
+        try {
+          const filePath = path.join(tempDir, "workflow.ctrlyoke.json");
+          const inline = inlineQueue({ vars: { _runtime: "kept" } });
+          await fs.writeFile(
+            filePath,
+            JSON.stringify({
+              definitionRevision: 1,
+              startedAt: 1,
+              _runtime: {
+                currentIndex: 0,
+                executionState: EXECUTION_STATES.RUNNING,
+              },
+              steps: [
+                {
+                  ...workflowStep(inline),
+                  _runtime: {
+                    childWorkflowKey: "child",
+                    childRunRef: "run-1",
+                    stepId: "step-1",
+                  },
+                },
+              ],
+            }),
+            "utf8"
+          );
+          const parsed = await parser.parsePromptFile(filePath);
+          assert.ok(parsed, parser.lastParseError?.message ?? "Parse failed");
+          const step = parsed.steps?.[0];
+          assert.ok(step && isSubWorkflowStep(step));
+          assert.strictEqual(step._runtime?.childRunRef, "run-1");
+          assert.deepStrictEqual(step.workflow, inline);
+        } finally {
+          await fs.rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test("converting a working file to authored content strips inline run metadata", () => {
+        const authored = buildAuthoredWorkflow({
+          _runtime: {},
+          steps: [
+            {
+              ...workflowStep({
+                steps: [{ prompt: "a", _runtime: { stepId: "x" } }],
+                finalStep: workflowStep({
+                  steps: [{ prompt: "b" }],
+                  _runtime: {},
+                }),
+                vars: { _runtime: "kept" },
+              }),
+              _runtime: { childRunRef: "run-1" },
+            },
+          ],
+          finalStep: workflowStep({ prompt: "c", _runtime: {} }),
+        });
+        assert.deepStrictEqual(authored.steps, [
+          workflowStep({
+            steps: [{ prompt: "a" }],
+            finalStep: workflowStep({ steps: [{ prompt: "b" }] }),
+            vars: { _runtime: "kept" },
+          }),
+        ]);
+        assert.deepStrictEqual(
+          authored.finalStep,
+          workflowStep({ prompt: "c" })
+        );
+      });
+
+      test("lists the same forbidden root keys as the working-file arm adds", async () => {
+        const schema = JSON.parse(
+          await fs.readFile(
+            path.join(__dirname, "..", "..", "schemas", "workflow-schema.json"),
+            "utf8"
+          )
+        );
+        const workingFileOnly = Object.keys(
+          schema.oneOf[1].allOf[2].properties
+        );
+        assert.ok(workingFileOnly.includes("definitionRevision"));
+        for (const key of workingFileOnly) {
+          assert.ok(
+            key in forbiddenRootKeys,
+            `${key} is working-file-only but not rejected inline`
+          );
+        }
+      });
     });
 
     test("reports a missing sub-workflow file", async () => {

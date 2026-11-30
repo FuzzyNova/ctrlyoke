@@ -3940,6 +3940,58 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("append_step and edit_step reject forbidden keys in a lane's inline definition", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("lane-forbidden-keys");
+    try {
+      await addLanePresets(run);
+      // Agents cannot supply these keys: the tool input is closed.
+      for (const key of ["schemaVersion", "_runtime", "trustedExternalRoots"]) {
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ prompt: "x", worktree: { use: "lane" }, [key]: 1 }],
+          }),
+          /append_step\.steps\[0\]/
+        );
+      }
+      // A lane already carrying them is refused rather than laundered.
+      const tampered = [
+        { schemaVersion: 1 },
+        { trustedExternalRoots: [] },
+        { startedAt: 1 },
+        { _runtime: { stepId: "inline" } },
+      ];
+      for (const extra of tampered) {
+        const workingFile = JSON.parse(
+          await fs.readFile(run.runFilePath, "utf8")
+        ) as WorkingFile;
+        workingFile.steps![2] = {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            prompt: "lane",
+            worktree: { mode: "managed", merge: true },
+            ...extra,
+          },
+        } as WorkflowStep;
+        await writeTrustedRunFile(run.runFilePath, workingFile);
+        const before = await fs.readFile(run.runFilePath, "utf8");
+        for (const args of [
+          { updates: { prompt: "rewritten" } },
+          { updates: {}, clearProperties: ["worktree"] },
+        ]) {
+          await assert.rejects(
+            server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index: 2, ...args }),
+            /Inline workflow definitions cannot .*: '(schemaVersion|trustedExternalRoots|startedAt|_runtime)' \(at \/workflow\//
+          );
+        }
+        assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      }
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("append_step warns about ungated flat and parallel lanes, and not when they are gated", async () => {
     const server = await setup();
     await createLaneRun("ungated-lanes");
