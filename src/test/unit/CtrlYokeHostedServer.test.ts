@@ -51,6 +51,7 @@ import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapte
 import { NoopFileWatcherFactory } from "../helpers/NoopFileWatcherFactory";
 import { InMemoryLanguageServerBackend } from "../helpers/InMemoryLanguageServerBackend";
 import { LanguageIntelligenceHost } from "../../server/lsp/LanguageIntelligenceHost";
+import { RunHistoryCache } from "../../core/orchestration/RunHistoryCache";
 import { WorkspaceTreeExpiredError } from "../../server/WorkspaceTreeErrors";
 
 function hostedServerOptions(
@@ -2324,6 +2325,85 @@ suite("CtrlYokeHostedServer feedback transport", () => {
       );
     } finally {
       configService.setCliOverlay({});
+    }
+  });
+
+  test("splices cached histories and falls back when marks are absent or stale", async () => {
+    const cache = new RunHistoryCache();
+    const raw = { output: "late-secret" };
+    const result = await cache.getOrBuild(
+      {
+        manifestPath: "test",
+        nextSequence: 1,
+        lastUpdatedAt: 1,
+        importedFromKey: "",
+      },
+      async () => raw as never
+    );
+    assert.ok(result);
+    const socket: FakeHostedSocket = {
+      readyState: 1,
+      pingCalls: 0,
+      sent: [],
+      terminated: false,
+      ping() {},
+      send(message) {
+        this.sent.push(message);
+      },
+      terminate() {},
+    };
+    const server = Object.create(
+      CtrlYokeHostedServer.prototype
+    ) as HostedServerFeedbackInternals & {
+      getOrchestrator: () => unknown;
+      sendToSockets: (message: unknown, accepts: () => boolean) => void;
+    };
+    server.connections = new Set([socket]);
+    let lookups = 0;
+    server.getOrchestrator = () => ({
+      getSerializedRunHistory: (history: object) => {
+        lookups++;
+        return cache.getSerializedHistory(history);
+      },
+    });
+    const redactor = new RunSecretRedactor();
+    redactor.addResolvedValues({ TOKEN: "envelope-secret" });
+    const release = secretRedactionService.register(redactor);
+    try {
+      // Registering changes the generation, so rebuild before testing the splice.
+      const current = await cache.getOrBuild(
+        {
+          manifestPath: "test",
+          nextSequence: 1,
+          lastUpdatedAt: 1,
+          importedFromKey: "",
+        },
+        async () => raw as never
+      );
+      assert.ok(current);
+      const message = {
+        type: MESSAGE_TYPES.RUN_VIEW_LOADED,
+        history: current.history,
+        extra: "envelope-secret",
+      };
+      server.sendToSockets(message, () => true);
+      assert.deepStrictEqual(
+        JSON.parse(socket.sent[0]),
+        JSON.parse(JSON.stringify(secretRedactionService.redactValue(message)))
+      );
+      assert.strictEqual(JSON.parse(socket.sent[0]).extra, REDACTION_MARKER);
+      assert.strictEqual(lookups, 1);
+      server.sendToSockets({ ...message, history: raw }, () => true);
+      assert.strictEqual(lookups, 1);
+      redactor.addResolvedValues({ LATE: "late-secret" });
+      server.sendToSockets(message, () => true);
+      assert.strictEqual(lookups, 1);
+      assert.strictEqual(
+        JSON.parse(socket.sent[2]).history.output,
+        REDACTION_MARKER
+      );
+    } finally {
+      release();
     }
   });
 

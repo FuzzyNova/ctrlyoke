@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { suite, test } from "mocha";
 import { CtrlYokeWebviewProvider } from "../../ui/CtrlYokeWebviewProvider";
 import type { DashboardApplication } from "../../ui/DashboardApplication";
+import { secretRedactionService } from "../../utils/SecretRedactionService";
 import { MESSAGE_TYPES } from "../../types/DashboardConstants";
 
 // The panel's module-mount watchdog cannot reload its own page (a VS Code
@@ -107,6 +108,28 @@ function resolvePanel(): {
 const PANEL_RELOAD_REQUEST = { type: MESSAGE_TYPES.PANEL_RELOAD_REQUEST };
 
 suite("CtrlYokeWebviewProvider panel rebuild", () => {
+  test("preserves marked histories and walks unmarked histories", () => {
+    const { provider, view } = resolvePanel();
+    const messages: Array<{ history: object }> = [];
+    view.webview.postMessage = async (message: unknown) => {
+      messages.push(message as { history: object });
+      return true;
+    };
+    const marked = secretRedactionService.markRedacted({ output: "safe" });
+    const unmarked = { output: "safe" };
+    provider.postMessage({
+      type: MESSAGE_TYPES.RUN_VIEW_LOADED,
+      history: marked,
+    });
+    provider.postMessage({
+      type: MESSAGE_TYPES.RUN_VIEW_LOADED,
+      history: unmarked,
+    });
+    assert.strictEqual(messages[0].history, marked);
+    assert.notStrictEqual(messages[1].history, unmarked);
+    assert.deepStrictEqual(messages[1].history, unmarked);
+  });
+
   test("reassigns webview.html with a fresh document when the panel asks", () => {
     const { view } = resolvePanel();
     assert.strictEqual(view.webview.htmlAssignments.length, 1);

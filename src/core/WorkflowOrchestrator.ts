@@ -3881,6 +3881,10 @@ export class WorkflowOrchestrator
     }
   }
 
+  getSerializedRunHistory(history: object): string | undefined {
+    return this.runViewPublisher.getSerializedHistory(history);
+  }
+
   /**
    * Current address and revisions of a client's editing target, read from disk.
    *

@@ -2970,7 +2970,7 @@ export class CtrlYokeHostedServer
       );
       const send = (reply: unknown): void => {
         if (ws.readyState === WebSocket.OPEN) {
-          const json = JSON.stringify(redactHostedTransportMessage(reply));
+          const json = this.serializeTransportMessage(reply);
           ws.send(json);
           this.noteLargeSend(reply, json, ws, clientTag);
         }
@@ -3252,11 +3252,33 @@ export class CtrlYokeHostedServer
     );
   }
 
+  private serializeTransportMessage(message: unknown): string {
+    if (message && typeof message === "object" && !Array.isArray(message)) {
+      const envelope = message as Record<string, unknown>;
+      const history = envelope.history;
+      if (
+        envelope.type === MESSAGE_TYPES.RUN_VIEW_LOADED &&
+        history &&
+        typeof history === "object" &&
+        secretRedactionService.isRedactedAtCurrentGeneration(history)
+      ) {
+        const serialized =
+          this.getOrchestrator().getSerializedRunHistory(history);
+        if (serialized !== undefined) {
+          const { history: _history, ...rest } = envelope;
+          const json = JSON.stringify(redactHostedTransportMessage(rest));
+          return `${json.slice(0, -1)},"history":${serialized}}`;
+        }
+      }
+    }
+    return JSON.stringify(redactHostedTransportMessage(message));
+  }
+
   private sendToSockets(
     message: unknown,
     accepts: (ws: WebSocket) => boolean
   ): void {
-    const json = JSON.stringify(redactHostedTransportMessage(message));
+    const json = this.serializeTransportMessage(message);
     for (const ws of this.connections) {
       if (ws.readyState === WebSocket.OPEN && accepts(ws)) {
         ws.send(json);
