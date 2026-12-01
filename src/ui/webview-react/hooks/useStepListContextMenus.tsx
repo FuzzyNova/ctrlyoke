@@ -18,6 +18,7 @@ import { useActiveWorkflowExternalOwner } from "./useActiveWorkflowExternalOwner
 import { useFinalStepContextMenu } from "./useFinalStepContextMenu";
 import { useFinalStepLatestOutput } from "./useLatestStepOutput";
 import { useIsSystemGeneratedWorkflow } from "./useIsSystemGeneratedWorkflow";
+import { useIsInlineProjectionReadOnly } from "./useIsViewingInlineProjection";
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
 import {
   usePasteToEndContextMenu,
@@ -47,8 +48,12 @@ export function useStepListContextMenus() {
   // edited here — either way, nothing here has anywhere meaningful to write to.
   const isViewingDeletedWorkflow = useIsViewingDeletedWorkflow();
   const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
+  // So is an inline workflow whose wrapper step has started in its parent run.
+  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
   const isLineageReadOnly =
-    isViewingDeletedWorkflow || isSystemGeneratedWorkflow;
+    isViewingDeletedWorkflow ||
+    isSystemGeneratedWorkflow ||
+    isInlineProjectionReadOnly;
 
   const isRunning = isWorkflowRunning(executionState);
   const isPaused = executionState === EXECUTION_STATES.PAUSED;

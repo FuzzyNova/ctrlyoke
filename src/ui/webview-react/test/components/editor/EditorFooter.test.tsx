@@ -1,9 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditorFooter } from "@components/editor/EditorFooter";
 import { useEditorStore } from "@store/editorStore";
-import { STEP_TYPES } from "@root/types/DashboardConstants";
+import {
+  INLINE_PROJECTION_UI_TEXT,
+  STEP_TYPES,
+} from "@root/types/DashboardConstants";
+import { useUiStore } from "@store/uiStore";
 import type {
   RunDispatchTarget,
   SteerDispatchTarget,
@@ -311,5 +315,40 @@ describe("EditorFooter run menu", () => {
     ).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
     expect(defaultProps.onRunInNewWorkflow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("EditorFooter inside an inline workflow", () => {
+  afterEach(() => {
+    useUiStore.setState({ inlineFrames: [] });
+  });
+
+  it("hides Run and its menu, which the host refuses, and explains Queue", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 2",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    renderFooter();
+
+    expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+    const queue = screen.getByRole("button", { name: "Queue" });
+    expect(queue).toBeDisabled();
+    expect(queue).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.ADD_STEP_UNAVAILABLE_TOOLTIP
+    );
+  });
+
+  it("keeps Run outside a projection", () => {
+    renderFooter();
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
   });
 });

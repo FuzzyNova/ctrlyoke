@@ -12,9 +12,11 @@ import type {
   WorktreeConfig,
 } from "@root/types/CtrlYokeTypes";
 import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
+import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   TRUST_DECISIONS,
+  WORKFLOW_PROPERTY_KEYS,
 } from "@root/types/DashboardConstants";
 import {
   useSettingsStore,
@@ -28,6 +30,12 @@ import { useElementNarrow } from "../../hooks/useElementNarrow";
 import { useScrollFocusedFieldIntoView } from "../../hooks/useScrollFocusedFieldIntoView";
 import { useIsViewingDeletedWorkflow } from "../../hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "../../hooks/useIsSystemGeneratedWorkflow";
+import {
+  useIsInlineProjectionReadOnly,
+  useIsViewingInlineProjection,
+} from "../../hooks/useIsViewingInlineProjection";
+import { InlineInheritedSourceNote } from "../shared/InlineInheritedSourceNote";
+import { InlineTrustedRootsReadOnly } from "../shared/InlineTrustedRootsReadOnly";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { permissionModeAllowsAllowedTools } from "../shared/permissionUtils";
@@ -123,6 +131,7 @@ import {
   EXECUTION_MODE_OPTIONS_META,
   PERMISSION_MODE_OPTIONS_META,
   HEADLESS_APPROVAL_POLICY_OPTIONS_META,
+  INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
   TRUSTED_ROOTS_SELECTION_OPTIONS_META,
   WORKFLOW_AGENT_SELECTION_OPTIONS_META,
   WORKTREE_SELECTION_OPTIONS_META,
@@ -189,6 +198,16 @@ function isExecutionPropertyKey(
   );
 }
 
+const WORKFLOW_WORKTREE_OPTIONS = toSelectOptions(
+  WORKTREE_SELECTION_OPTIONS_META,
+  "worktree"
+);
+/** An inline workflow also offers "Parent's checkout" (no `worktree` key). */
+const INLINE_WORKTREE_OPTIONS = toSelectOptions(
+  INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
+  "worktree"
+);
+
 const BUTTON_STATE = {
   IDLE: "idle",
   SUCCESS: "success",
@@ -203,8 +222,9 @@ const SetAsDefaultButton: React.FC<{
   property: string;
   show: boolean;
   onSetDefault: () => void;
-}> = ({ show, onSetDefault }) => {
+}> = ({ property, show, onSetDefault }) => {
   const [state, setState] = useState<ButtonState>(BUTTON_STATE.IDLE);
+  const isInlineProjection = useIsViewingInlineProjection();
 
   const handleClick = useCallback(() => {
     onSetDefault();
@@ -212,6 +232,12 @@ const SetAsDefaultButton: React.FC<{
     setTimeout(() => setState(BUTTON_STATE.FADING), 2000);
     setTimeout(() => setState(BUTTON_STATE.IDLE), 2300);
   }, [onSetDefault]);
+
+  // Defaults are for new workflows, and the host refuses SET_AS_DEFAULT while
+  // an inline workflow is open. Say where the value comes from instead.
+  if (isInlineProjection) {
+    return <InlineInheritedSourceNote property={property} overrides={show} />;
+  }
 
   if (!show && state === BUTTON_STATE.IDLE) return null;
 
@@ -286,6 +312,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
   // generation) — every property here is overridden by its owning feature on
   // the next run regardless of what's edited, so editing is pure UI theater.
   const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
+  // Inside an inline workflow: values layer under the parent's, and the
+  // wrapper step having started makes every control read-only.
+  const isInlineProjection = useIsViewingInlineProjection();
+  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
+  const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,
     availableSkills,
@@ -305,7 +336,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
     getEffectiveHooks,
     getEffectivePriorContext,
     getEffectiveAdditionalArgs,
+    getEffectiveTrustedExternalRoots,
   } = useSettingsStore();
+  // The top-level workflow's set; undefined when it sets none (the live roots).
+  const inheritedTrustedRoots = getEffectiveTrustedExternalRoots();
   const workflowVars = workflowProperties.vars ?? {};
 
   // New workflows do not have a working-file override until their first edit.
@@ -550,6 +584,19 @@ const WorkflowPropertiesPanelInner: React.FC<{
       // A `{{name}}` in a typed field resolves per run and the settings
       // schema rejects it, so it is never offered as a default.
       if (holdsValueFieldPlaceholder(property, workflowValue)) return false;
+      // Inside an inline workflow the baseline is what the key inherits, not
+      // the settings default. A key no ancestor supplies falls through to
+      // settings below; an omitted worktree means the parent's checkout, which
+      // any explicit worktree differs from.
+      if (inheritedLayer) {
+        if (property === PROMPT_PROPERTIES.WORKTREE) return true;
+        const inherited = inheritedLayer[property as InlineInheritableKey];
+        if (inherited) {
+          return (
+            JSON.stringify(workflowValue) !== JSON.stringify(inherited.value)
+          );
+        }
+      }
       if (property === PROMPT_PROPERTIES.WORKTREE) {
         const normalize = (value: WorktreeConfig | undefined) => {
           const config = toWorktreeObjectConfig(value);
@@ -695,7 +742,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
       return workflowValue !== globalValue;
     },
-    [workflowProperties, globalSettings, effectiveHarness]
+    [workflowProperties, globalSettings, effectiveHarness, inheritedLayer]
   );
 
   const postWorkflowPropertiesUpdate = useCallback(
@@ -810,8 +857,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
   const handleWorktreeChange = useCallback(
     (next: WorktreeConfig | undefined, change: WorktreeConfigChange) => {
-      // The workflow-level selector has no inherit option, so `next` is
-      // always a value here.
+      // Only an inline workflow's selector has an inherit option. Choosing it
+      // clears the key (the parent's checkout) rather than writing a value.
+      if (next === undefined && isInlineProjection) {
+        postWorkflowPropertiesUpdate({ worktree: undefined });
+        return;
+      }
       const value = next ?? false;
       if (change === WORKTREE_CONFIG_CHANGES.MODE) {
         postWorkflowPropertiesUpdate({ worktree: value });
@@ -827,7 +878,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
         value,
       });
     },
-    [postWorkflowPropertiesUpdate, syncWorkflowPropertiesForUndo, vscode]
+    [
+      isInlineProjection,
+      postWorkflowPropertiesUpdate,
+      syncWorkflowPropertiesForUndo,
+      vscode,
+    ]
   );
 
   const handleTrustedRootsModeChange = useCallback(
@@ -1297,6 +1353,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
   );
 
   const handleResetAllToDefault = useCallback(() => {
+    if (isInlineProjection) {
+      // An inline workflow resets to inheriting everything: clear every key
+      // it sets. Writing the settings values would pin them over the parent's.
+      setSessionIdInput("");
+      postWorkflowPropertiesUpdate(
+        Object.fromEntries(
+          WORKFLOW_PROPERTY_KEYS.map((key) => [key, undefined])
+        ) as Partial<WorkflowProperties>
+      );
+      return;
+    }
     const globalHarness = globalSettings.harness as string;
     // `satisfies` keeps this an inventory of every WorkflowProperties key, so
     // a new workflow property cannot be left out of the reset.
@@ -1341,7 +1408,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         globalSettings.defaultPreCondition !== undefined
     );
     postWorkflowPropertiesUpdate(updates);
-  }, [globalSettings, postWorkflowPropertiesUpdate]);
+  }, [globalSettings, isInlineProjection, postWorkflowPropertiesUpdate]);
 
   // Permissions page derived values
   const toolPerms = workflowProperties.toolPermissions;
@@ -1526,7 +1593,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
       {/* Body - Scrollable (pointer-events disabled in CLI watch mode) */}
       <div
         ref={scrollBodyRef}
-        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${isExternallyManaged || isViewingDeletedWorkflow || isSystemGeneratedWorkflow ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${isExternallyManaged || isViewingDeletedWorkflow || isSystemGeneratedWorkflow || isInlineProjectionReadOnly ? " pointer-events-none opacity-60 select-none" : ""}`}
       >
         <PageTitle
           title={drawerPageTitle(activePage)}
@@ -1873,10 +1940,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       ? undefined
                       : effectiveWorktree
                   }
-                  options={toSelectOptions(
-                    WORKTREE_SELECTION_OPTIONS_META,
-                    "worktree"
-                  )}
+                  options={
+                    isInlineProjection
+                      ? INLINE_WORKTREE_OPTIONS
+                      : WORKFLOW_WORKTREE_OPTIONS
+                  }
                   seedDefaults={globalSettings.worktree}
                   onChange={handleWorktreeChange}
                   narrow={isNarrow}
@@ -2335,33 +2403,44 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     htmlFor="settings-trusted-external-roots-mode"
                     description="Restrict this workflow to selected external directories, inherit the user and workspace roots, or disable external-root access."
                   >
-                    <CustomSelect
-                      id="settings-trusted-external-roots-mode"
-                      schemaPath="trustedExternalRoots"
-                      triggerAriaLabel="Trusted External Roots"
-                      value={trustedRootsMode}
-                      onChange={handleTrustedRootsModeChange}
-                      options={toSelectOptions(
-                        TRUSTED_ROOTS_SELECTION_OPTIONS_META,
-                        "trustedExternalRoots"
-                      ).map((option) =>
-                        option.value === TRUSTED_ROOTS_MODES.INHERIT
-                          ? {
-                              ...option,
-                              label: `Inherit (${liveTrustedExternalRoots.length > 0 ? "Custom" : "None"})`,
-                            }
-                          : option
-                      )}
-                    />
-                    {trustedRootsMode === TRUSTED_ROOTS_MODES.CUSTOM && (
-                      <TrustedRootsListEditor
-                        entries={trustedRootsInput.map((path) => ({ path }))}
-                        showDecisionStatus={false}
-                        onAdd={handleTrustedRootAdd}
-                        onBrowse={handleBrowseTrustedRoot}
-                        onRemove={handleTrustedRootRemove}
+                    {isInlineProjection ? (
+                      <InlineTrustedRootsReadOnly
+                        roots={
+                          inheritedTrustedRoots === undefined
+                            ? liveTrustedExternalRoots
+                            : inheritedTrustedRoots
+                        }
+                      />
+                    ) : (
+                      <CustomSelect
+                        id="settings-trusted-external-roots-mode"
+                        schemaPath="trustedExternalRoots"
+                        triggerAriaLabel="Trusted External Roots"
+                        value={trustedRootsMode}
+                        onChange={handleTrustedRootsModeChange}
+                        options={toSelectOptions(
+                          TRUSTED_ROOTS_SELECTION_OPTIONS_META,
+                          "trustedExternalRoots"
+                        ).map((option) =>
+                          option.value === TRUSTED_ROOTS_MODES.INHERIT
+                            ? {
+                                ...option,
+                                label: `Inherit (${liveTrustedExternalRoots.length > 0 ? "Custom" : "None"})`,
+                              }
+                            : option
+                        )}
                       />
                     )}
+                    {!isInlineProjection &&
+                      trustedRootsMode === TRUSTED_ROOTS_MODES.CUSTOM && (
+                        <TrustedRootsListEditor
+                          entries={trustedRootsInput.map((path) => ({ path }))}
+                          showDecisionStatus={false}
+                          onAdd={handleTrustedRootAdd}
+                          onBrowse={handleBrowseTrustedRoot}
+                          onRemove={handleTrustedRootRemove}
+                        />
+                      )}
                   </FormField>
                 </PropertyGroup>
 

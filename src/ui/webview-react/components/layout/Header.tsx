@@ -8,6 +8,8 @@ import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useIsMobile, useMediaQuery } from "@hooks/useMediaQuery";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
+import { useIsInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
@@ -21,6 +23,7 @@ import {
   usePauseRequestStore,
 } from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
+import { InlineProjectionTestRunButton } from "../workflow/InlineProjectionTestRunButton";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
 import { InlineProjectionBreadcrumb } from "../workflow/InlineProjectionBreadcrumb";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
@@ -156,7 +159,7 @@ export const Header: React.FC<{
   const isDisplayedFavorite = useIsDisplayedWorkflowFavorite();
   const workflowName = useWorkflowStore((s) => s.workflowName);
   // While an inline workflow is open, the breadcrumb takes the switcher's place.
-  const isInlineProjectionOpen = useUiStore((s) => s.inlineFrames.length > 0);
+  const isInlineProjectionOpen = useIsViewingInlineProjection();
   const titleControl = (className: string): React.ReactNode =>
     isInlineProjectionOpen ? (
       <InlineProjectionBreadcrumb className={className} />
@@ -184,8 +187,12 @@ export const Header: React.FC<{
   // re-running it from the dashboard would bypass those overrides entirely,
   // so it gets the same lockdown as a deleted workflow.
   const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
+  // An inline workflow whose wrapper step has started is read-only too.
+  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
   const isLineageReadOnly =
-    isViewingDeletedWorkflow || isSystemGeneratedWorkflow;
+    isViewingDeletedWorkflow ||
+    isSystemGeneratedWorkflow ||
+    isInlineProjectionReadOnly;
 
   const hasFile = fileName !== null;
   const executionRunSummary = executionRunRef
@@ -452,20 +459,23 @@ export const Header: React.FC<{
       role="group"
       aria-label="Workflow action controls"
     >
-      {/* Save button */}
-      <button
-        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-          canSave
-            ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-            : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
-        }`}
-        onClick={handleSave}
-        disabled={!canSave}
-        title={saveTitle}
-        aria-label="Save workflow"
-      >
-        <Icon name="save" className={`${btnSize.icon}`} />
-      </button>
+      {/* Save button — a projection saves nothing of its own: every edit is
+          already written to its parent. */}
+      {!isInlineProjectionOpen && (
+        <button
+          className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+            canSave
+              ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+              : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
+          }`}
+          onClick={handleSave}
+          disabled={!canSave}
+          title={saveTitle}
+          aria-label="Save workflow"
+        >
+          <Icon name="save" className={`${btnSize.icon}`} />
+        </button>
+      )}
 
       {/* Undo / Redo / History — hidden only when the header is too narrow to
           keep the app nav on screen (see HEADER_UNDO_REDO_FIT_CLASSES). */}
@@ -476,7 +486,7 @@ export const Header: React.FC<{
             : HEADER_UNDO_REDO_FIT_CLASSES.vscode
         }
       >
-        <div className="cy-button-group-divider" />
+        {!isInlineProjectionOpen && <div className="cy-button-group-divider" />}
         <UndoRedoControl
           isRunning={isRunning}
           isPaused={isPaused}
@@ -511,7 +521,7 @@ export const Header: React.FC<{
   const dividerClass = (bothVisible: boolean) =>
     `cy-button-group-divider${bothVisible ? "" : ` ${runSlotFit.divider}`}`;
 
-  const runControls = (
+  const executionControls = (
     <div className="header-run-controls flex items-center shrink-0">
       <div
         className={`cy-button-group ${btnSize.groupContainer}`}
@@ -613,13 +623,21 @@ export const Header: React.FC<{
     </div>
   );
 
+  // A projection is neither a draft nor a run, so it offers no Run/Pause/Stop:
+  // the host refuses them. A disabled Test run stands in until it ships.
+  const runControls = isInlineProjectionOpen ? (
+    <InlineProjectionTestRunButton />
+  ) : (
+    executionControls
+  );
+
   return (
     <>
       <header className="header cy-no-select grid grid-cols-[max-content_minmax(max-content,1fr)_max-content] sm:grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,500px)_auto_minmax(0,1fr)_auto] gap-x-1 gap-y-1.5 items-center sm:px-3 py-1.5 border-b-2 border-panel-border bg-sidebar-bg shrink-0 overflow-visible">
         {/* Left Section: Workflow Controls + action controls — always top-left (col 1 / row 1) at
             every tier so the workflow picker anchors the corner. */}
         <div className="header-left col-start-1 row-start-1 justify-self-start min-w-0 flex items-center gap-1 sm:gap-2 pl-1 sm:pl-0">
-          <WorkflowControls compactUntilLg />
+          {!isInlineProjectionOpen && <WorkflowControls compactUntilLg />}
           {actionControls}
         </div>
 

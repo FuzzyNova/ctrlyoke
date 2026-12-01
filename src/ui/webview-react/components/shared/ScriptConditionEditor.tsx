@@ -67,6 +67,7 @@ import { detectPlatform } from "@utils/platform";
 import { shellWarning } from "@utils/dropdownValidation";
 import { KeyValueRowsEditor } from "./KeyValueRowsEditor";
 import { WorkflowVariableValue } from "./WorkflowVariableValue";
+import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import {
   asAuthoredValue,
   isWorkflowVariablePlaceholder,
@@ -236,6 +237,9 @@ export const ScriptConditionEditor: React.FC<ScriptConditionEditorProps> = ({
   const [retryPromptInput, setRetryPromptInput] = useState(v.retryPrompt ?? "");
   const [createScriptModalOpen, setCreateScriptModalOpen] = useState(false);
   const [creatingScript, setCreatingScript] = useState(false);
+  // CREATE_END_CONDITION_SCRIPT writes a file and the host refuses it while an
+  // inline workflow is open, so the control is not offered there.
+  const isInlineProjection = useIsViewingInlineProjection();
   const pendingCreateScriptRequest = useRef<string | null>(null);
   const currentValueRef = useRef(value);
 
@@ -540,7 +544,7 @@ export const ScriptConditionEditor: React.FC<ScriptConditionEditorProps> = ({
         disabled={disabled}
       />
 
-      {variant === PROMPT_PROPERTIES.END_CONDITION && (
+      {variant === PROMPT_PROPERTIES.END_CONDITION && !isInlineProjection && (
         <DrawerRow narrow={narrow}>
           <div className="flex items-end w-full">
             <ActionButton

@@ -3328,6 +3328,45 @@ export const INLINE_PROJECTION_NOTICES = {
     "The steps around an inline workflow you had open were rearranged, so it was closed.",
 } as const;
 
+/** The banner text for each {@link INLINE_PROJECTION_COMMIT_FAILURE_REASONS} value. */
+export const INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES: Record<
+  InlineProjectionCommitFailureReason,
+  string
+> = {
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT]:
+    "The parent workflow changed, so this edit was not saved. Your input is still in the field; apply it again if you still want it.",
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED]:
+    "This step has started in its parent run, so this edit was not saved.",
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_LOST]:
+    "This inline workflow is no longer a step of its parent, so this edit was not saved.",
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED]:
+    "This edit could not be saved to the parent workflow.",
+};
+
+/** Wording of the inline-projection dashboard controls and banners. */
+export const INLINE_PROJECTION_UI_TEXT = {
+  /** The Run control's replacement inside a projection. */
+  TEST_RUN_LABEL: "Test run",
+  /** Why the Test run control is disabled until Test run ships. */
+  TEST_RUN_PLACEHOLDER_TOOLTIP:
+    "Test run is not available yet. It will run this inline workflow on its own, in an isolated checkout.",
+  /** Why adding a step from the editor is unavailable inside a projection. */
+  ADD_STEP_UNAVAILABLE_TOOLTIP:
+    "Adding steps from the editor is not available inside an inline workflow yet",
+  /** Why the sub-workflow file picker is unavailable inside a projection. */
+  BROWSE_UNAVAILABLE_TOOLTIP:
+    "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",
+  READ_ONLY_CHILD_RUN_LINK: "Open the child run",
+  COMMIT_FAILURE_DISMISS: "Dismiss",
+  /** Source labels beside an inherited value. */
+  INHERITED_FROM_PARENT: "from parent",
+  INHERITED_FROM_SETTINGS: "from settings",
+  /** Shown for an omitted worktree: the child runs in its parent's checkout. */
+  PARENT_CHECKOUT: "Parent's checkout",
+  TRUSTED_ROOTS_PARENT_NOTE:
+    "Inherited from the parent workflow and read-only here.",
+} as const;
+
 /**
  * Messages permitted while a client has inline frames. The router also uses
  * this allow-list for inline addresses, except LOAD_RUN_VIEW accepts only a

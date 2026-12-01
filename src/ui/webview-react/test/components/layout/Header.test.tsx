@@ -25,6 +25,8 @@ import {
   type ExecutionState,
 } from "@/types/messages";
 import {
+  INLINE_PROJECTION_READ_ONLY_REASONS,
+  INLINE_PROJECTION_UI_TEXT,
   RERUN_CONFIRMATION_MODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type RerunConfirmationMode,
@@ -1338,5 +1340,101 @@ describe("Header inline projection breadcrumb", () => {
     expect(
       screen.queryByRole("navigation", { name: "Inline workflow breadcrumb" })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Header inside an inline workflow", () => {
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.getState().resetUi();
+    useExecutionPreviewStore.getState().reset();
+    postMessage.mockReset();
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(), setState: vi.fn() },
+    });
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.json",
+      workflowName: "Outer workflow",
+      steps: [{ prompt: "first" }],
+      executionState: EXECUTION_STATES.IDLE,
+    });
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "workflow-a" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+    });
+  });
+
+  afterEach(cleanup);
+
+  function openProjection(): void {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 3",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+  }
+
+  it("hides Save, New and the run controls, and keeps Undo/Redo", () => {
+    render(<Header />);
+    expect(screen.getByRole("button", { name: "Save workflow" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Open workflow menu/i })
+    ).toBeVisible();
+    cleanup();
+
+    openProjection();
+    render(<Header />);
+
+    expect(
+      screen.queryByRole("button", { name: "Save workflow" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Create new workflow")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Open workflow menu/i })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeInTheDocument();
+  });
+
+  it("replaces Run, Pause and Stop with a disabled Test run placeholder", () => {
+    openProjection();
+    render(<Header />);
+
+    const group = screen.getByRole("group", {
+      name: "Workflow execution controls",
+    });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    const testRun = within(group).getByRole("button", {
+      name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
+    });
+    expect(testRun).toBeDisabled();
+    expect(testRun).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEHOLDER_TOOLTIP
+    );
+    postMessage.mockClear();
+    fireEvent.click(testRun);
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it("locks Undo/Redo while the projection is read-only", () => {
+    openProjection();
+    useUiStore.setState({
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message: "started",
+      },
+    });
+    render(<Header />);
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeDisabled();
   });
 });

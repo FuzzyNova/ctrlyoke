@@ -11,7 +11,11 @@ import type { DrawerPage } from "../../types/drawerPages";
 import type { HarnessId } from "../../types/messages";
 import type { TabIconOverride } from "../shared/tabBadgeUtils";
 import { useEditorStore } from "../../store/editorStore";
-import { BULK_EDIT_DISABLED_REASONS } from "@root/types/DashboardConstants";
+import {
+  BULK_EDIT_DISABLED_REASONS,
+  INLINE_PROJECTION_UI_TEXT,
+} from "@root/types/DashboardConstants";
+import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
 import { SplitButton } from "../shared/SplitButton";
@@ -117,6 +121,9 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   drawerHarnessId,
   drawerTabOverrides,
 }) => {
+  // The host refuses EXECUTE_PROMPT while an inline workflow is open, so Run
+  // and its menu are hidden there and Queue says why it cannot add a step.
+  const isInlineProjection = useIsViewingInlineProjection();
   const [footerRef, isMediumWidth] = useElementNarrow(768);
   const [footerRefSmall, isSmallWidth] = useElementNarrow(400);
   // Must be a stable identity: an inline arrow here is a new function every
@@ -343,102 +350,111 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
             <button
               className="btn-editor-queue border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               onClick={onQueue}
-              disabled={isExternallyManaged || isBulkMode || !hasContent}
+              disabled={
+                isExternallyManaged ||
+                isBulkMode ||
+                !hasContent ||
+                isInlineProjection
+              }
               aria-label="Queue"
               title={
-                isExternallyManaged
-                  ? (externalReadOnlyLabel ?? "Read-only — external run")
-                  : queueButtonTooltip
+                isInlineProjection
+                  ? INLINE_PROJECTION_UI_TEXT.ADD_STEP_UNAVAILABLE_TOOLTIP
+                  : isExternallyManaged
+                    ? (externalReadOnlyLabel ?? "Read-only — external run")
+                    : queueButtonTooltip
               }
             >
               <Icon name="add" />
               {!isMediumWidth && <span className="btn-text">Queue</span>}
             </button>
 
-            <SplitButton
-              mainLabel={
-                <>
-                  <Icon name="send" />
-                  {!isMediumWidth && (
-                    <span className="btn-text">{runButtonText}</span>
-                  )}
-                </>
-              }
-              mainAction={onRun}
-              mainAriaLabel="Run"
-              mainTitle={
-                isExternallyManaged
-                  ? (externalReadOnlyLabel ?? "Read-only — external run")
-                  : runButtonTooltip
-              }
-              disabled={isExternallyManaged || isBulkMode || !hasContent}
-              mainClassName="btn-editor-run"
-              dropdownClassName="btn-editor-run-menu"
-              size="compact"
-              menuPlacement="top"
-              portal
-              hideMenuButton={isSmallWidth}
-              options={[
-                ...steerTargets.map((steerTarget) => ({
-                  label: steerTarget.label,
-                  value: steerTarget.sessionId
-                    ? `sendSteerMessage:${steerTarget.sessionId}`
-                    : "sendSteerMessage",
-                  onClick: () => {
-                    if (steerTarget.sessionId) {
-                      onSendSteerMessage(steerTarget.sessionId);
-                    }
+            {!isInlineProjection && (
+              <SplitButton
+                mainLabel={
+                  <>
+                    <Icon name="send" />
+                    {!isMediumWidth && (
+                      <span className="btn-text">{runButtonText}</span>
+                    )}
+                  </>
+                }
+                mainAction={onRun}
+                mainAriaLabel="Run"
+                mainTitle={
+                  isExternallyManaged
+                    ? (externalReadOnlyLabel ?? "Read-only — external run")
+                    : runButtonTooltip
+                }
+                disabled={isExternallyManaged || isBulkMode || !hasContent}
+                mainClassName="btn-editor-run"
+                dropdownClassName="btn-editor-run-menu"
+                size="compact"
+                menuPlacement="top"
+                portal
+                hideMenuButton={isSmallWidth}
+                options={[
+                  ...steerTargets.map((steerTarget) => ({
+                    label: steerTarget.label,
+                    value: steerTarget.sessionId
+                      ? `sendSteerMessage:${steerTarget.sessionId}`
+                      : "sendSteerMessage",
+                    onClick: () => {
+                      if (steerTarget.sessionId) {
+                        onSendSteerMessage(steerTarget.sessionId);
+                      }
+                    },
+                    disabled:
+                      isExternallyManaged ||
+                      !hasContent ||
+                      !steerTarget.enabled ||
+                      !steerTarget.sessionId,
+                    title: isExternallyManaged
+                      ? (externalReadOnlyLabel ?? "Read-only — external run")
+                      : !hasContent
+                        ? "Enter a prompt first"
+                        : steerTarget.title,
+                    icon: <Icon name="arrow-up" />,
+                  })),
+                  {
+                    label: "Run in Parallel",
+                    value: "runInParallel",
+                    onClick: onRunInParallel,
+                    disabled:
+                      isExternallyManaged ||
+                      !hasContent ||
+                      !runInParallelTarget.enabled,
+                    title: isExternallyManaged
+                      ? (externalReadOnlyLabel ?? "Read-only — external run")
+                      : !hasContent
+                        ? "Enter a prompt first"
+                        : runInParallelTarget.title,
+                    icon: <ParallelStepsIcon />,
                   },
-                  disabled:
-                    isExternallyManaged ||
-                    !hasContent ||
-                    !steerTarget.enabled ||
-                    !steerTarget.sessionId,
-                  title: isExternallyManaged
-                    ? (externalReadOnlyLabel ?? "Read-only — external run")
-                    : !hasContent
-                      ? "Enter a prompt first"
-                      : steerTarget.title,
-                  icon: <Icon name="arrow-up" />,
-                })),
-                {
-                  label: "Run in Parallel",
-                  value: "runInParallel",
-                  onClick: onRunInParallel,
-                  disabled:
-                    isExternallyManaged ||
-                    !hasContent ||
-                    !runInParallelTarget.enabled,
-                  title: isExternallyManaged
-                    ? (externalReadOnlyLabel ?? "Read-only — external run")
-                    : !hasContent
-                      ? "Enter a prompt first"
-                      : runInParallelTarget.title,
-                  icon: <ParallelStepsIcon />,
-                },
-                {
-                  label: "",
-                  value: "runMenuDivider",
-                  onClick: () => undefined,
-                  divider: true,
-                },
-                {
-                  label: "Run in New Workflow",
-                  value: "runInNewWorkflow",
-                  onClick: onRunInNewWorkflow,
-                  disabled:
-                    isExternallyManaged ||
-                    !hasContent ||
-                    !newWorkflowTarget.enabled,
-                  title: isExternallyManaged
-                    ? (externalReadOnlyLabel ?? "Read-only — external run")
-                    : !hasContent
-                      ? "Enter a prompt first"
-                      : newWorkflowTarget.title,
-                  icon: <Icon name="empty-window" />,
-                },
-              ]}
-            />
+                  {
+                    label: "",
+                    value: "runMenuDivider",
+                    onClick: () => undefined,
+                    divider: true,
+                  },
+                  {
+                    label: "Run in New Workflow",
+                    value: "runInNewWorkflow",
+                    onClick: onRunInNewWorkflow,
+                    disabled:
+                      isExternallyManaged ||
+                      !hasContent ||
+                      !newWorkflowTarget.enabled,
+                    title: isExternallyManaged
+                      ? (externalReadOnlyLabel ?? "Read-only — external run")
+                      : !hasContent
+                        ? "Enter a prompt first"
+                        : newWorkflowTarget.title,
+                    icon: <Icon name="empty-window" />,
+                  },
+                ]}
+              />
+            )}
           </>
         )}
       </div>

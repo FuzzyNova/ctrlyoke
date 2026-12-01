@@ -1,3 +1,4 @@
+import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import React, { useCallback, useEffect, useRef } from "react";
 import { editorTargetKey, useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
@@ -7,6 +8,7 @@ import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
   CONDITION_ACTIONS,
+  INLINE_PROJECTION_UI_TEXT,
   STEP_COLOR_MODES,
   STEP_EDITOR_MODE_LABELS,
   STEP_TYPES,
@@ -153,6 +155,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   disabled,
 }) => {
   const vscode = useVsCodeApi();
+  // The host refuses the file picker and the typed-path check while an inline
+  // workflow is open; the typed path itself still saves.
+  const isInlineProjection = useIsViewingInlineProjection();
   const subWorkflowPath = useEditorStore((s) => s.subWorkflowPath);
   const subWorkflowOnFail = useEditorStore((s) => s.subWorkflowOnFail);
   const subWorkflowInline = useEditorStore((s) => s.subWorkflowInline);
@@ -192,7 +197,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   );
 
   useEffect(() => {
-    if (subWorkflowInline !== null || disabled) {
+    if (subWorkflowInline !== null || disabled || isInlineProjection) {
       setValidationRequest(null);
       return;
     }
@@ -212,6 +217,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     };
   }, [
     disabled,
+    isInlineProjection,
     setValidationRequest,
     subWorkflowInline,
     subWorkflowPath,
@@ -283,7 +289,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           onChange={(event) =>
             setSubWorkflowPath(toForwardSlashPath(event.target.value))
           }
-          onBlur={() => validateTypedPath(subWorkflowPath)}
+          onBlur={() => {
+            if (!isInlineProjection) validateTypedPath(subWorkflowPath);
+          }}
           placeholder={SUB_WORKFLOW_EDITOR_LABELS.filePlaceholder}
           disabled={disabled}
           spellCheck={false}
@@ -302,8 +310,12 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
               )
             )
           }
-          disabled={disabled}
-          title={SUB_WORKFLOW_EDITOR_LABELS.browseTitle}
+          disabled={disabled || isInlineProjection}
+          title={
+            isInlineProjection
+              ? INLINE_PROJECTION_UI_TEXT.BROWSE_UNAVAILABLE_TOOLTIP
+              : SUB_WORKFLOW_EDITOR_LABELS.browseTitle
+          }
         >
           {SUB_WORKFLOW_EDITOR_LABELS.browse}
         </Button>

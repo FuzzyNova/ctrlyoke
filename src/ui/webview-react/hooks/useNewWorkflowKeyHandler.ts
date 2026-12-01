@@ -3,6 +3,7 @@ import { MESSAGE_TYPES } from "../types/messages";
 import { getVsCodeApi } from "./useVsCodeApi";
 import { WebviewLog } from "@utils/logger";
 import { startNewBlankWorkflow } from "@utils/newWorkflow";
+import { useUiStore } from "@store/uiStore";
 
 /**
  * Global "new workflow" shortcuts, scoped to the webview only (no VS Code
@@ -21,6 +22,10 @@ export function useNewWorkflowKeyHandler() {
       const isNewWorkflowKey =
         (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n";
       if (!isNewWorkflowKey) return;
+
+      // The host refuses creating a workflow while an inline workflow is open,
+      // so leave the key to the browser rather than swallow it for nothing.
+      if (useUiStore.getState().inlineFrames.length > 0) return;
 
       // Don't intercept while a text input or CodeMirror editor is focused —
       // browsers/editors have their own expectations for Ctrl/Cmd+N there.
