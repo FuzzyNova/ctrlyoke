@@ -4,7 +4,14 @@ import { spawnSync } from "child_process";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, suite, suiteSetup, suiteTeardown, test } from "mocha";
+import {
+  afterEach,
+  beforeEach,
+  suite,
+  suiteSetup,
+  suiteTeardown,
+  test,
+} from "mocha";
 import {
   applyMcpSettingsFallbacks,
   CtrlYokeMCPServer,
@@ -15,6 +22,11 @@ import {
 import { getGlobalMaxSteps } from "../../utils/QueueLimitUtils";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import { providerSnapshotsPath } from "../../utils/UsagePaths";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 import { STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS } from "../../utils/TextUtils";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import { removeTempDir } from "../helpers/tempWorkspace";
@@ -5412,6 +5424,191 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       server.invokeTool("list_harnesses", {}),
       /capabilities.json not found/
     );
+  });
+
+  suite("list_harnesses usage and model families", () => {
+    let priorHome: string | undefined;
+    let stateHome: string;
+
+    async function writeCapabilities(): Promise<void> {
+      const dir = path.join(workspaceRoot, ".ctrlyoke");
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "capabilities.json"),
+        JSON.stringify({
+          generatedAt: 1,
+          harnesses: [
+            {
+              id: "claude-cli",
+              displayName: "Claude CLI",
+              available: true,
+              models: [{ value: "opus" }, { value: "custom-model" }],
+            },
+            {
+              id: "codex-cli",
+              displayName: "Codex CLI",
+              available: true,
+              models: [{ value: "custom-only" }],
+            },
+          ],
+        }),
+        "utf8"
+      );
+    }
+
+    async function writeSnapshot(
+      fetchedAt: number,
+      staleAfterMs: number
+    ): Promise<void> {
+      const file = providerSnapshotsPath();
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          schemaVersion:
+            CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.PROVIDER_USAGE],
+          snapshots: {
+            "claude-cli": {
+              harnessId: "claude-cli",
+              source: "provider-live",
+              fetchedAt,
+              staleAfterMs,
+              windows: [
+                {
+                  id: "five_hour",
+                  kind: "rolling",
+                  label: "5 hour",
+                  unit: "percent",
+                  confidence: "exact",
+                  percentUsed: 42,
+                  resetAt: Date.now() + 3_600_000,
+                  windowMinutes: 300,
+                },
+              ],
+            },
+          },
+        }),
+        "utf8"
+      );
+    }
+
+    async function listHarnesses(): Promise<{
+      harnesses: Array<Record<string, any>>;
+    }> {
+      const server = await setup();
+      const run = await createRun("list-usage", "2026-01-01T00-00-00-000Z");
+      process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+      await writeCapabilities();
+      return responseJson(await server.invokeTool("list_harnesses", {})) as {
+        harnesses: Array<Record<string, any>>;
+      };
+    }
+
+    beforeEach(async () => {
+      priorHome = process.env.CTRLYOKE_HOME;
+      stateHome = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-mcp-home-")
+      );
+      process.env.CTRLYOKE_HOME = stateHome;
+    });
+
+    afterEach(async () => {
+      if (priorHome === undefined) {
+        delete process.env.CTRLYOKE_HOME;
+      } else {
+        process.env.CTRLYOKE_HOME = priorHome;
+      }
+      await fs.rm(stateHome, { recursive: true, force: true });
+    });
+
+    test("includes usage from the stored snapshot", async () => {
+      await writeSnapshot(Date.now(), 3_600_000);
+      const { harnesses } = await listHarnesses();
+      const claude = harnesses.find((h) => h.id === "claude-cli")!;
+      assert.strictEqual(claude.usage.stale, false);
+      assert.strictEqual(claude.usage.windows[0].percentUsed, 42);
+      assert.strictEqual(claude.usage.windows[0].windowMinutes, 300);
+      assert.ok(!Number.isNaN(Date.parse(claude.usage.windows[0].resetsAt)));
+      assert.deepStrictEqual(claude.models, ["opus", "custom-model"]);
+      const codex = harnesses.find((h) => h.id === "codex-cli")!;
+      assert.strictEqual("usage" in codex, false);
+    });
+
+    test("marks usage stale when the snapshot has aged out", async () => {
+      await writeSnapshot(Date.now() - 10_000, 1_000);
+      const { harnesses } = await listHarnesses();
+      const claude = harnesses.find((h) => h.id === "claude-cli")!;
+      assert.strictEqual(claude.usage.stale, true);
+    });
+
+    test("leaves usage out when no snapshot file exists", async () => {
+      const { harnesses } = await listHarnesses();
+      for (const harness of harnesses) {
+        assert.strictEqual("usage" in harness, false);
+      }
+    });
+
+    test("leaves usage out when usageTracking is disabled", async () => {
+      // The bundled server has its own settings singleton, so run it as the
+      // one-shot CLI against a temp HOME whose user settings disable tracking.
+      await writeSnapshot(Date.now(), 3_600_000);
+      await setup();
+      // The spawned server checks this state home's project metadata.
+      await new ProjectStateRegistry().initialize(workspaceRoot);
+      const run = await createRun("list-usage-off", "2026-01-01T00-00-00-000Z");
+      await writeCapabilities();
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-mcp-hm-"));
+      try {
+        await fs.mkdir(path.join(home, ".ctrlyoke"), { recursive: true });
+        await fs.writeFile(
+          path.join(home, ".ctrlyoke", "settings.json"),
+          JSON.stringify({ usageTracking: { enabled: false } }),
+          "utf8"
+        );
+        const result = spawnSync(
+          "node",
+          [
+            path.resolve(__dirname, "../../mcp-server.js"),
+            "--tool",
+            "list_harnesses",
+            "--args",
+            "{}",
+            "--workspace",
+            workspaceRoot,
+            "--working-file",
+            run.runFilePath,
+          ],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              HOME: home,
+              USERPROFILE: home,
+              CTRLYOKE_HOME: stateHome,
+            },
+          }
+        );
+        assert.strictEqual(result.status, 0, result.stderr);
+        const { harnesses } = JSON.parse(result.stdout) as {
+          harnesses: Array<Record<string, unknown>>;
+        };
+        assert.strictEqual(harnesses.length, 2);
+        for (const harness of harnesses) {
+          assert.strictEqual("usage" in harness, false);
+        }
+        assert.ok("modelFamilies" in harnesses[0]);
+      } finally {
+        await fs.rm(home, { recursive: true, force: true });
+      }
+    });
+
+    test("maps models to families and omits the map when empty", async () => {
+      const { harnesses } = await listHarnesses();
+      const claude = harnesses.find((h) => h.id === "claude-cli")!;
+      assert.deepStrictEqual(claude.modelFamilies, { opus: "claude-opus" });
+      const codex = harnesses.find((h) => h.id === "codex-cli")!;
+      assert.strictEqual("modelFamilies" in codex, false);
+    });
   });
 
   test("reports flattened mixed topology and relocation in the append response", async () => {

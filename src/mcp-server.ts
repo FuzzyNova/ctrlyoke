@@ -129,6 +129,10 @@ import type { SubWorkflowParentLink } from "./types/SubWorkflowTypes";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
+import { readStoredHarnessQuotaSnapshots } from "./core/harness/shared/usage/HarnessUsageService";
+import { summarizeHarnessQuota } from "./core/harness/shared/usage/HarnessUsageSummary";
+import { getModelFamily } from "./utils/ModelConstants";
+import type { HarnessId } from "./types/DashboardConstants";
 import {
   createUserConfigBackend,
   createWorkspaceConfigBackend,
@@ -2411,15 +2415,36 @@ export class CtrlYokeMCPServer {
       );
     }
 
+    // Quota windows come from the stored snapshot file only; this process
+    // never refreshes providers.
+    const storedQuotas: Awaited<
+      ReturnType<typeof readStoredHarnessQuotaSnapshots>
+    > = ConfigurationUtils.shouldTrackHarnessUsage()
+      ? await readStoredHarnessQuotaSnapshots().catch(() => ({}))
+      : {};
+    const now = Date.now();
+
     // Filter to available harnesses only
     const availableHarnesses = capabilities.harnesses
       .filter((h) => h.available)
-      .map((h) => ({
-        id: h.id,
-        displayName: h.displayName,
-        available: true,
-        models: h.models.map((m) => m.value),
-      }));
+      .map((h) => {
+        const models = h.models.map((m) => m.value);
+        const quota = storedQuotas[h.id as HarnessId];
+        const usage = quota ? summarizeHarnessQuota(quota, now) : undefined;
+        const modelFamilies: Record<string, string> = {};
+        for (const model of models) {
+          const family = getModelFamily(h.id, model);
+          if (family) modelFamilies[model] = family;
+        }
+        return {
+          id: h.id,
+          displayName: h.displayName,
+          available: true,
+          models,
+          ...(Object.keys(modelFamilies).length > 0 && { modelFamilies }),
+          ...(usage && { usage }),
+        };
+      });
 
     const response = {
       generatedAt: capabilities.generatedAt,

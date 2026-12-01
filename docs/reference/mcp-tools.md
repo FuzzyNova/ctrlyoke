@@ -19,7 +19,7 @@ ctrlyoke's built-in MCP server gives a harness tools to inspect and adjust the r
 | `edit_step`             | Change a pending step's prompt or configuration            | `index` (required), `updates` (required), `clearProperties` |
 | `remove_step`           | Remove a pending step                                      | `index` (required)                                          |
 | `reorder_steps`         | Reorder the pending steps                                  | `indices` (required)                                        |
-| `list_harnesses`        | Installed harnesses and the models each supports           | none                                                        |
+| `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                        |
 | `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`                        |
 | `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                     |
 | `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                     |
@@ -127,6 +127,43 @@ Each returns `success`, `operation`, `changed`, the arguments it was given, `new
 ## `list_harnesses`
 
 Returns `generatedAt` and `harnesses[]` with `id`, `displayName`, `available`, and `models` (model values). Only installed harnesses are listed. The data comes from `.ctrlyoke/capabilities.json`, which ctrlyoke writes during harness detection; if it does not exist yet the tool returns an error.
+
+Each harness may also carry two optional fields:
+
+- `usage`: the harness's quota windows from the last stored reading. Each entry in `windows` has `label`, `unit`, `stale`, and, when known, `percentUsed`, `used`, `remaining`, `limit`, `resetsAt` (ISO time) and `windowMinutes`. `fetchedAt` says when the reading was taken, `stale` is `true` once it is older than the harness's refresh interval, and `source` says where it came from. A window is also stale once its `resetsAt` has passed. Use it to avoid starting a step on a harness that is nearly used up before its window resets. `usage` is left out when `usageTracking.enabled` is off or no reading is stored. The tool only reads the stored reading and never refreshes it.
+- `modelFamilies`: maps a listed model to its family, such as `claude-opus` for both Claude Code's `opus` and Copilot's `claude-opus-5.5`, so you can tell that two harnesses offer the same model. Models with no known family are left out, and the map is left out when it would be empty.
+
+<!-- no-validate -->
+
+```json
+{
+  "generatedAt": 1764600000000,
+  "harnesses": [
+    {
+      "id": "claude-cli",
+      "displayName": "Claude CLI",
+      "available": true,
+      "models": ["opus", "sonnet"],
+      "modelFamilies": { "opus": "claude-opus", "sonnet": "claude-sonnet" },
+      "usage": {
+        "windows": [
+          {
+            "label": "5 hour",
+            "percentUsed": 92,
+            "unit": "percent",
+            "resetsAt": "2026-12-01T20:00:00.000Z",
+            "windowMinutes": 300,
+            "stale": false
+          }
+        ],
+        "fetchedAt": "2026-12-01T17:30:00.000Z",
+        "stale": false,
+        "source": "provider-live"
+      }
+    }
+  ]
+}
+```
 
 ## `read_output`
 

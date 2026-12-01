@@ -647,7 +647,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_LIST_HARNESSES_TOOL_NAME,
     description:
-      "List the harnesses installed on this machine and the models each one supports. Call this before setting a harness or model on a step so you pick values that exist.",
+      "List the harnesses installed on this machine and the models each one supports. Call this before setting a harness or model on a step so you pick values that exist. A harness may include usage: its quota windows with percentUsed, resetsAt and stale (last reading is out of date), so you can avoid one that is nearly used up before its window resets. modelFamilies maps a model to its family, so you can tell that models on different harnesses are the same model.",
     inputSchema: { type: "object", properties: {} },
   },
   {
