@@ -1509,29 +1509,67 @@ the next round.
        inline workflow), so Queue is disabled until the type is switched back.
     5. Minor: the breadcrumb names a wrapper "Step 2" where the step list says "Inline
        workflow", and the numbering changes after reload.
+- **Round 15 — editing fixes (reviewed pass 16, 2026-11-30; `npm test` green, 9429 + 5201).**
+  All five steps landed; steps 4 and 5 left test gaps.
+  - Message classification (~83b2939d0): `INLINE_PROJECTION_MESSAGE_POLICY`
+    (`DashboardConstants.ts`) classifies every handled client message as `served`,
+    `workspaceGlobal`, `conditional` or `refused`; the router's dispatch table is keyed by
+    `ClientMessageType`, so an unclassified handler fails typecheck, and an unknown type is
+    refused at runtime. `isInlineProjectionAllowedRequest` remains the one predicate.
+    Refusals are logged with their type and shown as a toast
+    (`INLINE_PROJECTION_UI_TEXT.ACTION_REFUSED`). `InlineProjectionService.applyEdit`
+    refuses an edit that adds steps past the effective `maxSteps`. The `CHANGE_HARNESS`
+    family is allowed: it writes global settings only (checked in review).
+  - Undo, editor, labels (~10d55747e): a same-frame re-publish that changes content records
+    one undo entry (`recordInlineRepublishEdit`, shared `undoableStatesEqual`); a new level
+    resets the step editor; crumb labels use the step's name or `getWorkflowStepDisplayText`.
+  - Reload restore (~874f773ac): the hosted shim's `READY` now carries `inline=` as an
+    INLINE address. New `InlineProjectionRouterMultiClient.test.ts` (restore at depth 2,
+    stale path, commit failure isolation, disconnect, outside delete/reorder) and a
+    duplicate-socket test in `CtrlYokeHostedServer.test.ts`.
+  - Dry Run (~b39d877fc): `InlineChildPreview.segment`; the modal's **Edit inline workflow →**
+    for an unstarted wrapper one level below the current view (deeper entries omit it).
+    Not done: host assertions for inherited harness/model/vars and no worktree at depth 1/2,
+    and a preview from a projection under an unaddressed new workflow (the preview path
+    requires a workflow address before it asks the projection service).
+  - Convert a saved step (~a082312e9): `placement: { replaceSegment }` through the existing
+    revision-checked `commitInlineWrapper` (level 1, keeps the step's ID) or
+    `replaceStepById` (deeper). Tests cover a draft at depth 1 and 2 only; a pending run
+    step, a started step and a stale revision are untested.
+  - **Playwright pass (pass 16, onboarding dev host):** A (fresh editor, Queue, Undo/Redo),
+    D (settings load, zero refusals in ordinary use), E (Dry Run Edit) and F (convert) pass.
+    Found:
+    - Reload with a token-only URL still landed on the parent: `routeForHistory`
+      (`browserNavigation.ts`) stripped the implicit recent workflow, `inline` included.
+      Fixed in review (~bdd9038a6, Vitest).
+    - The parent's step-list row for a wrapper shows a stale summary ("Inline workflow: 2
+      steps" when the definition, the crumb and Dry Run all show 3), even after a reload. A
+      single-step nested wrapper row shows "Inline workflow" where its crumb says "Inline
+      workflow: 1 step". Queued for round 16.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`) run
-two to four rounds later than numbered there: its round 12 is plan rounds 13–16, its round 13 is plan rounds 17–18.
+later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
+16–17.
 
-1. **Round 15 — editing fixes (queued).**
-   1. Refusal handling: classify every webview-sent message type for projections, stop the
-      ordinary-use refusals, allow global settings, surface `INLINE_PROJECTION_ACTION_REFUSED`.
-   2. Undo after Queue in a projection, fresh step editor per level, breadcrumb labels.
-   3. `READY` restore after reload, and the deferred router-level multi-client tests.
-   4. Dry Run modal **Edit inline workflow →**, nested-entry segment, preview assertions.
-   5. Convert a saved queue step to an inline workflow (pending placement that replaces).
-2. **Round 16 — verify editing.** Review round 15, repeat the Playwright pass (including
-   read-only after start, with a cheap script-only inline workflow), fix leftovers.
-3. **Rounds 17/18 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
-   launcher and materialization, isolated checkout (I11, `testIsolation`), reference parent
-   scope, Test run UI and `global_status` labelling.
-4. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
+1. **Round 16 — editing leftovers and Test run host start (queued).**
+   1. Stale wrapper summary in the step list; single-step crumb vs row label.
+   2. Round 15 test gaps (conversion on a run, started, stale; preview inheritance) and
+      preview from a projection under an unaddressed new workflow.
+   3. Design round 13 item 1: test lineages (`testRunOf`/`testRunLineages`), filters,
+      cascade trash, `global_status` field.
+   4. Design round 13 item 2: `InlineTestRunLauncher` (committed-version check, chain
+      materialization, reservation), host-only.
+2. **Round 17 — Test run, rest.** Isolated checkout (I11, `testIsolation`), reference parent
+   scope, Test run UI (`RUN_INLINE_TEST`, run panel, frame for a test run), docs. Repeat the
+   Playwright pass, including read-only after start with a script-only inline workflow
+   (skipped in pass 16).
+3. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
    selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
    (I12); Refresh from source; existing-workflow picker in queue entry points (3).
-5. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
+4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
    a requirement-by-requirement sweep of [Acceptance checks](#acceptance-checks).
 
 ### Decisions
@@ -1779,3 +1817,23 @@ two to four rounds later than numbered there: its round 12 is plan rounds 13–1
   workspace-global messages never touch the bound executor or the parent's definition, so
   they are allow-listed rather than hidden. Workflow-scoped settings already go through the
   projection's property messages.
+- **Accepted from round 15 (pass 16).**
+  - The design §4 allow-list is now a four-way policy over every handled client message
+    (`INLINE_PROJECTION_MESSAGE_POLICY`). The design's message table and lazy-creation section
+    still list only the insert and final-step placements; `replaceSegment` (pass 15
+    decision) is the third. This plan wins where they differ.
+  - A host re-publish of the open level that changes its content (a queue, or another
+    client's commit) records one undo entry on the receiving client, by the same content-diff
+    rule `STEPS_EXTENDED` uses. Undoing it can therefore revert another client's edit, as it
+    can for a top-level workflow today.
+  - Crumb labels follow the step's name, else its row summary, so a label can change as the
+    level is edited.
+  - Dry Run's **Edit inline workflow →** appears only on entries one level below the current
+    view, and not for a wrapper flattened through a single-step shorthand. Open the
+    intermediate level first.
+  - A refused projection message shows a toast; no pending UI state is released, because the
+    known hang (global settings) came from a refusal that no longer happens.
+- **Test run starts host-first (pass 16).** Round 16 builds test lineages and the launcher
+  without any UI or `RUN_INLINE_TEST` message; round 17 adds isolation, the reference
+  parent scope and the UI. A launcher with no caller is acceptable for one round because
+  its tests drive it directly.
