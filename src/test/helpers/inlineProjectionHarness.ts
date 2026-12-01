@@ -6,6 +6,7 @@ import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
 import type {
+  RunRef,
   WorkflowKey,
   WorkflowStep,
   WorkflowViewAddress,
@@ -15,6 +16,7 @@ import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
   RUNNER_IDS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import type {
   InlineProjectionViewMessage,
@@ -167,4 +169,59 @@ export async function bindDraftInstance(
   }
   (orchestrator as any).getInstanceForClient = () => instance;
   return queue;
+}
+
+/**
+ * A draft lineage holding `steps`, promoted to a run (the RUN base most
+ * projection suites open frames on). `wrapperId` is the carried `stepId` of
+ * the step at `wrapperIndex`.
+ */
+export async function createRunParent(
+  workspace: string,
+  steps: WorkflowStep[],
+  wrapperIndex: number
+): Promise<{
+  workflowKey: WorkflowKey;
+  wrapperId: string;
+  runAddress: Extract<WorkflowViewAddress, { kind: "run" }>;
+  runPath: string;
+  runRef: RunRef;
+}> {
+  const manager = (getSteps: () => WorkflowStep[], revision = 1) =>
+    new WorkingFileManager({
+      getWorkingFilePath: () => undefined,
+      getSteps,
+      getCurrentIndex: () => 0,
+      getStatus: () => EXECUTION_STATES.IDLE,
+      getDefinitionRevision: () => revision,
+      setDefinitionRevision: () => undefined,
+      getWorkflowName: () => "Parent",
+      mergeDiskSteps: () => [],
+      emitStateChange: () => undefined,
+      getFinalStepRuntime: () => undefined,
+      updateWorkflowProperty: () => undefined,
+    });
+  const created = await manager(() => steps).createWorkingFile(
+    "parent",
+    structuredClone(steps),
+    workspace,
+    "Parent"
+  );
+  const draft = await readWorkingFile(created.workingFilePath);
+  const wrapperId = draft.steps![wrapperIndex]._runtime!.stepId!;
+  const promoted = await manager(
+    () => draft.steps ?? [],
+    draft.definitionRevision ?? 1
+  ).promoteToNewRun(workspace, created.workflowKey, Date.now());
+  return {
+    workflowKey: created.workflowKey,
+    wrapperId,
+    runAddress: {
+      workflowKey: created.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: promoted.runRef,
+    },
+    runPath: promoted.workingFilePath,
+    runRef: promoted.runRef,
+  };
 }

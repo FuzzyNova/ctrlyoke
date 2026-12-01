@@ -1399,6 +1399,66 @@ suite("CtrlYokeHostedServer WebSocket security", () => {
       }
     );
   });
+
+  test("a reloaded tab's stale socket closing does not disconnect the client that took over its id", async () => {
+    // An open inline projection lives in the orchestrator's per-client state,
+    // and `disconnectClient` is what drops it. A reload reuses the tab's stable
+    // client id, so the stale socket's late close must not reach it.
+    const token = "0123456789abcdef0123456789abcdef";
+    const workspaceRoot = makeTempDir("ctrlyoke-hosted-dup-socket-");
+    const disconnected: string[] = [];
+    const server = createHostedServer({
+      endpoint: {
+        requestThemeCapture: () => undefined,
+        disconnectClient: (clientId: string) => disconnected.push(clientId),
+        routeClientMessage: async () => undefined,
+      } as never,
+      workspaceRoot,
+      token,
+    });
+    const open = (clientId: string, port: number) =>
+      new Promise<WebSocket>((resolve, reject) => {
+        const ws = new WebSocket(
+          `ws://127.0.0.1:${port}/ws?token=${token}&clientId=${clientId}`
+        );
+        ws.once("open", () => resolve(ws));
+        ws.once("error", reject);
+      });
+    const closed = (ws: WebSocket) =>
+      new Promise<void>((resolve) => ws.once("close", () => resolve()));
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+    try {
+      const serverUrl = await server.listen();
+      if (!serverUrl) throw new Error("Hosted server did not start");
+      const port = Number(new URL(serverUrl).port);
+      const stale = await open("tab-1", port);
+      const staleClosed = closed(stale);
+      const other = await open("tab-2", port);
+      const reloaded = await open("tab-1", port);
+
+      // The reconnect takeover terminates the stale socket; its close is late.
+      await staleClosed;
+      await settle();
+      assert.deepStrictEqual(disconnected, []);
+
+      // Another client leaving drops only that client.
+      const otherClosed = closed(other);
+      other.close();
+      await otherClosed;
+      await settle();
+      assert.deepStrictEqual(disconnected, ["browser:tab-2"]);
+
+      // The last socket for the id closing is a real disconnect.
+      const reloadedClosed = closed(reloaded);
+      reloaded.close();
+      await reloadedClosed;
+      await settle();
+      assert.deepStrictEqual(disconnected, ["browser:tab-2", "browser:tab-1"]);
+    } finally {
+      server.dispose();
+      removeTempDir(workspaceRoot);
+    }
+  });
 });
 
 suite("hosted server URL logging", () => {

@@ -3,7 +3,6 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
-import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import type {
@@ -14,7 +13,6 @@ import type {
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
-  EXECUTION_STATES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_NOTICES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
@@ -28,6 +26,7 @@ import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
   createInlineTestOrchestrator,
+  createRunParent,
   inlineMutation,
   inlineViews,
   readWorkingFile,
@@ -76,39 +75,11 @@ suite("Inline projection re-resolution", () => {
   setup(async () => {
     workspace = await makeTempDir("ctrlyoke-inline-reresolve-");
     orchestrator = createInlineTestOrchestrator(workspace, "inline-reresolve");
-    const manager = (steps: () => WorkflowStep[], revision = 1) =>
-      new WorkingFileManager({
-        getWorkingFilePath: () => undefined,
-        getSteps: steps,
-        getCurrentIndex: () => 0,
-        getStatus: () => EXECUTION_STATES.IDLE,
-        getDefinitionRevision: () => revision,
-        setDefinitionRevision: () => undefined,
-        getWorkflowName: () => "Parent",
-        mergeDiskSteps: () => [],
-        emitStateChange: () => undefined,
-        getFinalStepRuntime: () => undefined,
-        updateWorkflowProperty: () => undefined,
-      });
-    const created = await manager(() => PARENT_STEPS).createWorkingFile(
-      "parent",
-      structuredClone(PARENT_STEPS),
+    ({ workflowKey, wrapperId, runAddress, runPath } = await createRunParent(
       workspace,
-      "Parent"
-    );
-    workflowKey = created.workflowKey;
-    const draft = await readWorkingFile(created.workingFilePath);
-    wrapperId = draft.steps![1]._runtime!.stepId!;
-    const promoted = await manager(
-      () => draft.steps ?? [],
-      draft.definitionRevision ?? 1
-    ).promoteToNewRun(workspace, workflowKey, Date.now());
-    runAddress = {
-      workflowKey,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-      runRef: promoted.runRef,
-    };
-    runPath = promoted.workingFilePath;
+      PARENT_STEPS,
+      1
+    ));
   });
 
   teardown(async () => {

@@ -336,6 +336,47 @@ suite("standalone-shim connection liveness", () => {
     });
   });
 
+  test("a reload inside an inline projection sends its chain, not just the base", () => {
+    // The shim builds READY's preferredViewAddress from the URL itself, so the
+    // `inline=` chain must survive it or the host reopens only the parent.
+    const { location } = loadShim();
+    location.search =
+      "?token=test-token&workflowKey=workflow-1&runRef=run-2026-07-21&inline=step-a/p2";
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+
+    const ready = socket.sent.find(
+      (message) => message.type === MESSAGE_TYPES.READY
+    );
+    const base = {
+      workflowKey: "workflow-1",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-2026-07-21",
+    };
+    assert.deepStrictEqual(ready?.preferredViewAddress, {
+      workflowKey: "workflow-1",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base,
+      inlinePath: ["step-a", "p2"],
+    });
+  });
+
+  test("an unreadable inline key falls back to the base address", () => {
+    const { location } = loadShim();
+    location.search =
+      "?token=test-token&workflowKey=workflow-1&inline=step-a//p2";
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+
+    const ready = socket.sent.find(
+      (message) => message.type === MESSAGE_TYPES.READY
+    );
+    assert.deepStrictEqual(ready?.preferredViewAddress, {
+      workflowKey: "workflow-1",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    });
+  });
+
   test("a replacement socket receives READY even when the preferred view is unchanged", () => {
     const { clock } = loadShim();
     const firstSocket = FakeWebSocket.instances[0];
