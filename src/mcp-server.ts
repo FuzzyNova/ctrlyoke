@@ -195,7 +195,8 @@ import {
   type AttemptUsageProjection,
 } from "./core/orchestration/AttemptUsageProjection";
 import {
-  resolveSelfStepAddress,
+  collectRunningPromptTargets,
+  resolveCallingStepAddress,
   selectSelfUsage,
   type SelfUsage,
 } from "./core/orchestration/SelfUsageResolver";
@@ -1544,7 +1545,8 @@ export class CtrlYokeMCPServer {
   private async resolveSelfUsage(
     selected: { workflowKey: WorkflowKey; runRef: RunRef },
     steps: readonly WorkflowStep[],
-    finalPassCount: number
+    finalPassCount: number,
+    runningTargets: ReadonlySet<string>
   ): Promise<SelfUsage | undefined> {
     const attached = this.requireRunAddress(MCP_WORKFLOW_STATUS_TOOL_NAME);
     if (
@@ -1553,10 +1555,11 @@ export class CtrlYokeMCPServer {
     ) {
       return undefined;
     }
-    const address = resolveSelfStepAddress(
+    const address = resolveCallingStepAddress(
       process.env[CTRLYOKE_ENV_VARS.STEP_TARGET],
       steps,
-      finalPassCount
+      finalPassCount,
+      runningTargets
     );
     if (!address) {
       return undefined;
@@ -1739,7 +1742,13 @@ export class CtrlYokeMCPServer {
     const self = await this.resolveSelfUsage(
       selected,
       allSteps,
-      getFinalStepPassCount(runtime.finalStep)
+      getFinalStepPassCount(runtime.finalStep),
+      collectRunningPromptTargets(
+        allSteps,
+        stepStatuses,
+        runtime.finalStep,
+        runtime.executionState
+      )
     );
     // One row per step, so a long-running orchestrator's status stays small no
     // matter how many steps it has appended. Full prompts and scripts are a

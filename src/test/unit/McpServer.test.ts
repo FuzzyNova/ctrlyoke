@@ -2330,17 +2330,47 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       assert.strictEqual(status.self.contextWindow.percentUsed, 40);
     });
 
-    test("self is absent without the env, for unknown targets and for another run", async () => {
+    test("a stale env target from a reused terminal resolves to the one running step", async () => {
+      const { server, writeLive } = await prepare("self-reused");
+      // step-id-a finished; the terminal it opened now serves step-id-b.
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-a";
+      await writeLive("step-id-b", 0, 800);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.step, 2);
+      assert.strictEqual(status.self.contextWindow.usedTokens, 800);
+    });
+
+    test("a stale env target with several running targets omits self", async () => {
+      const { server, writeLive } = await prepare("self-ambiguous", {
+        finalStep: true,
+      });
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-a";
+      await writeLive("step-id-b", 0, 800);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.ok(!("self" in status));
+    });
+
+    test("self is absent without the env and for another run", async () => {
       const { server, run, writeLive } = await prepare("self-absent");
       await writeLive("step-id-b", 0, 800);
 
       let status = responseJson(await server.invokeTool("workflow_status", {}));
       assert.ok(!("self" in status), "no env");
 
+      // A target that names nothing in this run yields to the one running
+      // step (a reused terminal keeps its first step's target).
       for (const target of ["no-such-step", "final:1", "final:0"]) {
         process.env.CTRLYOKE_STEP_TARGET = target;
         status = responseJson(await server.invokeTool("workflow_status", {}));
-        assert.ok(!("self" in status), target);
+        assert.strictEqual(status.self.step, 2, target);
       }
 
       // The caller belongs to the attached run, never to a descendant.

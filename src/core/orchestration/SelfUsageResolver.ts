@@ -1,8 +1,23 @@
-import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
+import {
+  FINAL_STEP_PHASES,
+  IN_FLIGHT_EXECUTION_STATES,
+  STEP_STATUS,
+  type ExecutionState,
+  type StepStatus,
+} from "../../types/DashboardConstants";
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
-import type { WorkflowStep } from "../../types/CtrlYokeTypes";
+import {
+  getFinalStepPassCount,
+  isPromptStep,
+  type FinalStepRuntimeState,
+  type WorkflowStep,
+} from "../../types/CtrlYokeTypes";
 import type { TokenStats } from "../../types/WebviewMessageTypes";
-import type { LiveUsageEntry } from "../../utils/LiveUsageFile";
+import {
+  finalPassLiveUsageKey,
+  queueLiveUsageKey,
+  type LiveUsageEntry,
+} from "../../utils/LiveUsageFile";
 import {
   projectContextWindow,
   projectResolvedAttemptUsage,
@@ -68,6 +83,67 @@ export function resolveSelfStepAddress(
         target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: index },
         liveKey: target,
       };
+}
+
+/**
+ * The live keys (queue `stepId`, or `final:<pass>`) of the prompt targets that
+ * are running now. `stepStatuses` is the status list `workflow_status` already
+ * derives for `steps`; a final pass runs only while the run is in flight.
+ */
+export function collectRunningPromptTargets(
+  steps: readonly WorkflowStep[],
+  stepStatuses: readonly StepStatus[],
+  finalStep: FinalStepRuntimeState | undefined,
+  executionState: ExecutionState | undefined
+): ReadonlySet<string> {
+  const running = new Set<string>();
+  steps.forEach((step, index) => {
+    const stepId = step._runtime?.stepId;
+    if (
+      stepId &&
+      isPromptStep(step) &&
+      stepStatuses[index] === STEP_STATUS.RUNNING
+    ) {
+      running.add(queueLiveUsageKey(stepId));
+    }
+  });
+  if (
+    executionState !== undefined &&
+    IN_FLIGHT_EXECUTION_STATES.has(executionState) &&
+    finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP
+  ) {
+    running.add(finalPassLiveUsageKey(getFinalStepPassCount(finalStep)));
+  }
+  return running;
+}
+
+/**
+ * Identifies the calling step. A step continued in a reused terminal keeps the
+ * `CTRLYOKE_STEP_TARGET` of the step that opened it, so the env target is
+ * believed only while it is running. Otherwise the caller is the one running
+ * prompt target, which is unambiguous because a reused terminal is never a
+ * parallel member. With zero or several running targets the caller is unknown,
+ * and `undefined` beats reporting a finished step as the caller. An unset env
+ * means the caller is not a ctrlyoke step, so it stays `undefined`.
+ */
+export function resolveCallingStepAddress(
+  stepTarget: string | undefined,
+  steps: readonly WorkflowStep[],
+  finalPassCount: number,
+  runningTargets: ReadonlySet<string>
+): SelfStepAddress | undefined {
+  if (!stepTarget?.trim()) {
+    return undefined;
+  }
+  const fromEnv = resolveSelfStepAddress(stepTarget, steps, finalPassCount);
+  if (fromEnv && runningTargets.has(fromEnv.liveKey)) {
+    return fromEnv;
+  }
+  if (runningTargets.size !== 1) {
+    return undefined;
+  }
+  const [only] = runningTargets;
+  return resolveSelfStepAddress(only, steps, finalPassCount);
 }
 
 /**
