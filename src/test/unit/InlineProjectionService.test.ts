@@ -1,5 +1,6 @@
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
+import * as fs from "fs/promises";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -1233,6 +1234,43 @@ suite("InlineProjectionService", () => {
       kind: "workflow",
     });
     assert.strictEqual(second.preview.steps.length, 1);
+  });
+
+  test("Dry Run inherits root settings at both projection depths without creating a checkout", async () => {
+    const draft = await readJson(draftPath);
+    draft.harness = "claude-cli";
+    draft.model = "parent-model";
+    draft.vars = { target: "inherited-value" };
+    const outerDefinition = (draft.steps![1] as any).workflow;
+    outerDefinition.steps[0].prompt = "outer {{target}}";
+    outerDefinition.steps[1].workflow.steps[0].prompt = "inner {{target}}";
+    await writeTrustedRunFile(draftPath, draft);
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await fs.readdir(workspace);
+    const outer = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    for (const depth of [1, 2]) {
+      if (depth === 2)
+        await orchestrator.openInlineProjection(CLIENT_A, outer, "p2");
+      const { preview } = await orchestrator.buildExecutionPreviewForClient(
+        CLIENT_A,
+        { kind: "workflow" }
+      );
+      const step = preview.steps[0];
+      assert.strictEqual(step.resolvedProperties.harnessId, "claude-cli");
+      assert.strictEqual(step.resolvedProperties.model, "parent-model");
+      assert.ok(
+        step.variables.some(
+          (item) => item.name === "target" && item.value === "inherited-value"
+        )
+      );
+      assert.strictEqual(preview.worktree, undefined);
+    }
+    assert.deepStrictEqual(await fs.readdir(workspace), before);
   });
 
   test("an INLINE address whose frames are gone has no definition and no parent fallback", async () => {

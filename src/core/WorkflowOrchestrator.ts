@@ -4190,7 +4190,9 @@ export class WorkflowOrchestrator
       let replacement: SubWorkflowStep;
       try {
         replacement =
-          newWrapper ??
+          (newWrapper
+            ? { ...newWrapper, _runtime: existing._runtime }
+            : undefined) ??
           replaceInlineWrapper(
             existing as SubWorkflowStep,
             deeper,

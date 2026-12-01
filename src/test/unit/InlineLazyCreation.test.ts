@@ -2,6 +2,8 @@ import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
@@ -18,6 +20,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   MESSAGE_TYPES,
   RUN_DEFINITION_INTEGRITY,
   STEP_KEY_FORMAT,
@@ -31,6 +34,7 @@ import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
   bindDraftInstance,
   createDraftParent,
+  createRunParent,
   createInlineTestOrchestrator,
   inlineMutation,
   readWorkingFile,
@@ -593,6 +597,76 @@ suite("Inline projection lazy creation", () => {
   });
 
   suite("under a run base", () => {
+    for (const scenario of [
+      "pending",
+      "started",
+      "revision conflict",
+    ] as const) {
+      test(`replacement of a ${scenario} run step`, async () => {
+        const { workflowKey, wrapperId, runAddress, runPath } =
+          await createRunParent(workspace, PARENT_STEPS, 0);
+        const internal = orchestrator as any;
+        internal.instances = new Map();
+        internal.retiredInstances = new Map();
+        let before = await readJson(runPath);
+        if (scenario === "started") {
+          before.steps![0]._runtime!.startedAt = 1;
+          await writeTrustedRunFile(runPath, before);
+        }
+        viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+        const revision = before.definitionRevision ?? 1;
+        const address = (await orchestrator.openPendingInlineProjection(
+          CLIENT_A,
+          runAddress,
+          {
+            wrapperFields: WRAPPER_FIELDS,
+            placement: { replaceSegment: wrapperId },
+          }
+        )) as InlineAddress;
+        if (scenario === "revision conflict") {
+          await WorkingFileManager.updateStepAtRun(
+            workspace,
+            workflowKey,
+            runAddress.runRef,
+            1,
+            { updates: { name: "changed elsewhere" } as WorkflowStep },
+            revision,
+            new WorkflowLineageRepository()
+          );
+          before = await readJson(runPath);
+        }
+        const edit = () =>
+          orchestrator.insertWorkflowStepAfterIndex(
+            mutationFor(address, revision),
+            -1,
+            { prompt: "new" } as WorkflowStep,
+            CLIENT_A
+          );
+        if (scenario === "pending") {
+          await edit();
+          const after = await readJson(runPath);
+          assert.strictEqual(after.steps![0]._runtime!.stepId, wrapperId);
+          assert.deepStrictEqual(
+            (after.steps![0] as SubWorkflowStep).workflow,
+            {
+              steps: [{ prompt: "new" }],
+            }
+          );
+        } else {
+          await assert.rejects(edit(), (error: unknown) => {
+            assert.ok(error instanceof InlineProjectionCommitError);
+            assert.strictEqual(
+              error.reason,
+              scenario === "started"
+                ? INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED
+                : INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+            );
+            return true;
+          });
+          assert.deepStrictEqual(await readJson(runPath), before);
+        }
+      });
+    }
     test("the first edit commits through the run route and keeps the run trusted", async () => {
       const { workflowKey } = await createParentDraft(workspace);
       const draftPath = WorkflowPaths.draftFilePath(workspace, workflowKey);
