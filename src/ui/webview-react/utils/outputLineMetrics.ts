@@ -282,9 +282,14 @@ export const FILE_EDIT_ACTION_LABEL = "Edited";
 
 /** `Wrote (1.5 KB)` — the completed file-write header label, shared with its estimator. */
 export function fileWriteActionLabel(content?: string): string {
-  return content
-    ? `Wrote (${formatBytes(new TextEncoder().encode(content).length)})`
-    : "Wrote";
+  return fileWriteActionLabelForBytes(
+    content ? new TextEncoder().encode(content).length : 0
+  );
+}
+
+/** {@link fileWriteActionLabel} from a byte count, for a stub that no longer has the content. */
+export function fileWriteActionLabelForBytes(bytes: number): string {
+  return bytes > 0 ? `Wrote (${formatBytes(bytes)})` : "Wrote";
 }
 
 /**

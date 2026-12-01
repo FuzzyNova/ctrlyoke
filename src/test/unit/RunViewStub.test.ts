@@ -361,6 +361,24 @@ suite("RunViewStub", () => {
       addedLines: 2,
       removedLines: 2,
       patchLines: 7,
+      hunks: [
+        {
+          oldStart: 1,
+          oldLines: 3,
+          newStart: 1,
+          newLines: 4,
+          prefixes: " -++ ",
+          lengths: [4, 3, 3, 5, 4],
+        },
+        {
+          oldStart: 20,
+          oldLines: 2,
+          newStart: 21,
+          newLines: 2,
+          prefixes: "- ",
+          lengths: [4, 3],
+        },
+      ],
     });
 
     const contentEdit = stubPagedEvent(
@@ -390,6 +408,89 @@ suite("RunViewStub", () => {
       4003,
       "pattern and glob take a line each; blob adds its 4001 lines"
     );
+  });
+
+  test("a bash shape counts the layout text, not the raw bytes", () => {
+    const stub = stubPagedEvent(
+      {
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        data: {
+          command: "x",
+          output: "\u001b[32mok\u001b[0m\r\n\tindented\r\n",
+          error: "ok\n    indented",
+        },
+      },
+      REF
+    );
+    // "ok", then "    indented" (a tab is four columns), then the trailing break.
+    assert.deepStrictEqual(stub.stubEstimate?.outputShape, {
+      chars: 2 + 1 + 12 + 1,
+      lines: 3,
+      headLineLengths: [2, 12, 0],
+    });
+    // Sanitizing and normalizing make the two equal, as the row's duplicate check does.
+    assert.strictEqual(stub.stubEstimate?.outputMatchesError, true);
+  });
+
+  test("whitespace-only output is flagged blank", () => {
+    const shape = stubPagedEvent(
+      {
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        data: { command: "x", output: "  \n\n" },
+      },
+      REF
+    ).stubEstimate?.outputShape;
+    assert.strictEqual(shape?.blank, true);
+    assert.strictEqual(shape?.chars, 4);
+  });
+
+  test("a patch keeps its layout skeleton but not its text", () => {
+    const stub = stubPagedEvent(
+      {
+        type: CLI_EVENT_TYPES.FILE_EDIT,
+        data: {
+          path: "a.ts",
+          structuredPatch: [
+            {
+              oldStart: 1,
+              oldLines: 2,
+              newStart: 1,
+              newLines: 1,
+              lines: ["-\tsecret", "+", "", "\\ No newline at end of file"],
+            },
+          ],
+        },
+      },
+      REF
+    );
+    assert.deepStrictEqual(stub.stubEstimate?.diff?.hunks, [
+      {
+        oldStart: 1,
+        oldLines: 2,
+        newStart: 1,
+        newLines: 1,
+        prefixes: "-+?\\",
+        lengths: [10, 0, 0, 26],
+      },
+    ]);
+    assert.ok(!JSON.stringify(stub).includes("secret"));
+  });
+
+  test("an event with no body carries no estimate inputs", () => {
+    const stub = stubPagedEvent(
+      {
+        type: CLI_EVENT_TYPES.TOOL_CALL,
+        data: {
+          id: "c",
+          name: "Read",
+          parameters: { file_path: "a.ts" },
+          result: { success: false, error: "ENOENT" },
+        },
+      },
+      REF
+    );
+    assert.strictEqual(stub.body, undefined);
+    assert.strictEqual(stub.stubEstimate, undefined);
   });
 
   test("text shapes handle empty, single-line and head-capped text", () => {

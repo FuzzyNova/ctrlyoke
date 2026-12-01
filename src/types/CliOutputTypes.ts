@@ -63,6 +63,8 @@ export interface RunViewTextShape {
   chars: number;
   lines: number;
   headLineLengths: number[];
+  /** Only whitespace: layout skips such text, so a stand-in must too. */
+  blank?: boolean;
 }
 
 /** Hunk and changed-line counts of a file-edit diff, without its text. */
@@ -77,6 +79,23 @@ export interface RunViewDiffShape {
   /** Line counts of the old and new content; set when `source` is "content". */
   oldLineCount?: number;
   newLineCount?: number;
+  /**
+   * The patch without its text, when `source` is "patch": enough to rebuild the
+   * hunk and row geometry (line kinds, wrapped lengths, hunk gaps) exactly.
+   */
+  hunks?: RunViewDiffHunkShape[];
+}
+
+/** One structured-patch hunk reduced to line prefixes and layout lengths. */
+export interface RunViewDiffHunkShape {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  /** First character of each line, `?` for an empty line. */
+  prefixes: string;
+  /** Layout length of each line's content (after its prefix), tabs as 4 columns. */
+  lengths: number[];
 }
 
 /**

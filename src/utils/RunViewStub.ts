@@ -7,6 +7,7 @@
 import type {
   CliEvent,
   RunViewBodyRef,
+  RunViewDiffHunkShape,
   RunViewDiffShape,
   RunViewStubEstimate,
   RunViewTextShape,
@@ -21,6 +22,10 @@ import {
   type PagedStructuredEventType,
   type RunViewEstimateInputKey,
 } from "./RunViewPaging";
+import {
+  normalizeTextForLayout,
+  sanitizeTerminalOutput,
+} from "./TerminalOutputSanitizer";
 import { formatToolParametersText } from "./ToolParametersText";
 
 /** The removed fields of one event, keyed by their dotted path in `event.data`. */
@@ -125,11 +130,46 @@ function textShape(text: string): RunViewTextShape {
   if (headLineLengths.length < RUN_VIEW_SHAPE_HEAD_LINES) {
     headLineLengths.push(text.length - lineStart);
   }
-  return { chars: text.length, lines, headLineLengths };
+  const shape: RunViewTextShape = {
+    chars: text.length,
+    lines,
+    headLineLengths,
+  };
+  if (text.length > 0 && text.trim().length === 0) shape.blank = true;
+  return shape;
+}
+
+/** The text a bash row's estimate counts: sanitized, then layout-normalized. */
+function bashLayoutText(value: unknown): string {
+  return typeof value === "string"
+    ? normalizeTextForLayout(sanitizeTerminalOutput(value))
+    : "";
 }
 
 function countLines(text: string): number {
   return text.split("\n").length;
+}
+
+function hunkShape(hunk: unknown): RunViewDiffHunkShape {
+  const record = isRecord(hunk) ? hunk : {};
+  const lines: unknown[] = Array.isArray(record.lines) ? record.lines : [];
+  let prefixes = "";
+  const lengths: number[] = [];
+  for (const line of lines) {
+    const text = typeof line === "string" ? line : "";
+    prefixes += text.length === 0 ? "?" : text[0];
+    lengths.push(normalizeTextForLayout(text.slice(1)).length);
+  }
+  const num = (key: string): number =>
+    typeof record[key] === "number" ? (record[key] as number) : 0;
+  return {
+    oldStart: num("oldStart"),
+    oldLines: num("oldLines"),
+    newStart: num("newStart"),
+    newLines: num("newLines"),
+    prefixes,
+    lengths,
+  };
 }
 
 function diffShape(data: DataRecord): RunViewDiffShape {
@@ -154,6 +194,7 @@ function diffShape(data: DataRecord): RunViewDiffShape {
       addedLines,
       removedLines,
       patchLines,
+      hunks: patch.map(hunkShape),
     };
   }
   if (
@@ -201,11 +242,15 @@ const ESTIMATE_COMPUTERS: Record<
       : undefined,
   [RUN_VIEW_ESTIMATE_INPUTS.OUTPUT_SHAPE]: (type, data) => {
     const text = outputText(type, data);
-    return text === undefined ? undefined : textShape(text);
+    if (text === undefined) return undefined;
+    // A bash row counts sanitized, layout-normalized text; the others count it raw.
+    return textShape(
+      type === CLI_EVENT_TYPES.BASH_COMMAND ? bashLayoutText(text) : text
+    );
   },
   [RUN_VIEW_ESTIMATE_INPUTS.OUTPUT_MATCHES_ERROR]: (_type, data) => {
-    const output = typeof data.output === "string" ? data.output.trim() : "";
-    const error = typeof data.error === "string" ? data.error.trim() : "";
+    const output = bashLayoutText(data.output).trim();
+    const error = bashLayoutText(data.error).trim();
     return output.length > 0 && output === error;
   },
   [RUN_VIEW_ESTIMATE_INPUTS.CONTENT_BYTES]: (_type, data) =>
@@ -299,7 +344,6 @@ export function stubPagedEvent(
   const paged = pagedDataOf(event);
   if (!paged) return event;
   const plan = planBody(paged.type, paged.data);
-  const stubEstimate = computeStubEstimate(paged.type, paged.data);
   let data = paged.data;
   if (plan) {
     for (const parts of plan.removed) {
@@ -315,8 +359,13 @@ export function stubPagedEvent(
     ...event,
     data: data as unknown as CliEvent["data"],
   };
-  if (stubEstimate) stub.stubEstimate = stubEstimate;
-  if (plan) stub.body = bodyRef;
+  if (plan) {
+    // Estimate inputs only stand in for a body that left; without one the
+    // event is complete and its rows read it directly.
+    const stubEstimate = computeStubEstimate(paged.type, paged.data);
+    if (stubEstimate) stub.stubEstimate = stubEstimate;
+    stub.body = bodyRef;
+  }
   return stub;
 }
 

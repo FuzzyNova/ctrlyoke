@@ -41,6 +41,7 @@ import {
   toolCallGutterWidth,
 } from "./outputLineMetrics";
 import type { OutputMessageTarget } from "./outputProjection";
+import { getFileWriteContentBytes } from "./runViewStubLayout";
 
 export interface VisibleStructuredEvent {
   event: CliEvent;
@@ -348,8 +349,7 @@ export function computeOutputDiffStats(
   }
 
   if (event.type === CLI_EVENT_TYPES.FILE_WRITE) {
-    const content = (event.data as { content?: string }).content;
-    if (!content) {
+    if (getFileWriteContentBytes(event) === 0) {
       return buildOutputDiffStats(
         { added: 0, removed: 0, runs: [] },
         { viewType, collapsed, outputFontSize, layoutMode: "standalone" }

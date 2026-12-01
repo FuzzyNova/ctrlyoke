@@ -196,3 +196,12 @@ function isIncompleteEscape(suffix: string): boolean {
 
   return false;
 }
+
+/**
+ * The text a height estimate counts: CRLF as one break and tabs as four
+ * columns. Shared by the output pane's estimators and the run-view stub, which
+ * records a body's shape before the body leaves.
+ */
+export function normalizeTextForLayout(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\t/g, "    ");
+}

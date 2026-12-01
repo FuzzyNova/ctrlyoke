@@ -27,6 +27,7 @@ import type {
   UndoRecord,
 } from "@root/types/OutputHistoryTypes";
 import * as Diff from "diff";
+import { getFileWriteContentBytes } from "./runViewStubLayout";
 import { fromPromptChangeType, type DiffFileCardProps } from "@components/diff";
 import {
   FINAL_STEP_PHASES,
@@ -347,6 +348,16 @@ function exceedsMaxContentSize(content: string): boolean {
 }
 
 /**
+ * A stubbed write no longer carries its content, so the recorded byte count
+ * decides whether capture is skipped, exactly as the content would have.
+ */
+function writeExceedsMaxContentSize(event: CliEvent): boolean {
+  return event.body
+    ? getFileWriteContentBytes(event) > MAX_CONTENT_SIZE
+    : exceedsMaxContentSize((event.data as FileWriteData).content);
+}
+
+/**
  * Every rebuild of the output pane asks for the candidates of every step, from
  * the output rows, the minimap and the workflow-level undo, and each answer
  * walks all of the step's events and matches them against its snapshot. A
@@ -485,7 +496,7 @@ function computeUndoCandidatesForOutputs(
         }
       } else if (event.type === CLI_EVENT_TYPES.FILE_WRITE) {
         const writeData = d as FileWriteData;
-        if (exceedsMaxContentSize(writeData.content)) {
+        if (writeExceedsMaxContentSize(event)) {
           newContent = undefined;
           contentCaptureSkipped = true;
         } else {

@@ -46,7 +46,10 @@ import type {
   WorkflowRunMetadata,
 } from "@root/types/OutputHistoryTypes";
 import type { HeadlessApprovalRequestMessage } from "@root/types/WebviewMessageTypes";
-import { sanitizeTerminalOutput } from "@root/utils/TerminalOutputSanitizer";
+import {
+  normalizeTextForLayout,
+  sanitizeTerminalOutput,
+} from "@root/utils/TerminalOutputSanitizer";
 import { resolveTokenTotal } from "@root/utils/TokenFormatting";
 import { getBackgroundTaskLabel } from "@root/utils/BackgroundWorkHoldText";
 import {
@@ -70,6 +73,7 @@ import {
 import { buildUndoRecordKey } from "./undoRecordKey";
 import { getStepAssistantTextForCopy } from "./outputUtils";
 import type { DiffGapExpansionState } from "./outputRenderUtils";
+import { getFileWriteContentBytes, getLayoutEvent } from "./runViewStubLayout";
 import {
   DEFAULT_TOOL_CALL_EXPANSION_STATE,
   buildToolCallRenderPlan,
@@ -99,7 +103,7 @@ import {
   TOOL_CALL_BLOCK_VERTICAL_CHROME,
   DEFAULT_OUTPUT_FONT_SIZE,
   estimateFileOperationHeaderLines,
-  fileWriteActionLabel,
+  fileWriteActionLabelForBytes,
   outputRowActivityChrome,
   outputRowGroupPadding,
   resolveOutputContentWidth,
@@ -760,10 +764,6 @@ const STATUS_ROW_VERTICAL_CHROME = 20;
 const HEADER_VERTICAL_CHROME = 11; // pb-spacing-xs(4) + border-b(1) + mb-spacing-sm(6)
 const STATS_VERTICAL_CHROME = 10;
 const BASH_RESULT_MAX_CHARS = DEFAULT_COLLAPSED_OUTPUT_MAX_CHARS;
-
-function normalizeTextForLayout(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/\t/g, "    ");
-}
 
 function resolveContentWidth(
   outputContentWidth?: number,
@@ -1634,11 +1634,10 @@ function estimateStructuredTextHeight(
     case CLI_EVENT_TYPES.FILE_WRITE: {
       const data = row.event.data as {
         path?: string;
-        content?: string;
         error?: string;
       };
       return estimateFileOperationHeaderHeight(
-        fileWriteActionLabel(data.content),
+        fileWriteActionLabelForBytes(getFileWriteContentBytes(row.event)),
         data.path ?? "file",
         outputContentWidth,
         outputFontSize,
@@ -1740,11 +1739,18 @@ function estimateStructuredTextHeight(
   }
 }
 
+/** The row with a stub's event replaced by its layout stand-in; other rows as they are. */
+function withLayoutEvent(row: StructuredEventRow): StructuredEventRow {
+  const event = getLayoutEvent(row.event);
+  return event === row.event ? row : { ...row, event };
+}
+
 function estimateBaseStructuredEventHeight(
-  row: StructuredEventRow,
+  stubOrFullRow: StructuredEventRow,
   outputContentWidth: number | undefined,
   outputFontSize: number
 ): number {
+  const row = withLayoutEvent(stubOrFullRow);
   if (row.toolCall) {
     return estimateToolCallStructuredEventHeight(
       row,
@@ -3013,12 +3019,14 @@ export function buildOutputRows(
       const diffExpandedGaps = input.diffExpansionState.get(diffKeyBase);
       const isDiffCollapsed =
         input.diffCollapseState.get(diffKeyBase) ?? input.defaultDiffCollapsed;
+      // A stub's layout comes from its recorded shape (runViewStubLayout.ts).
+      const layoutEvent = getLayoutEvent(visibleEvent.event);
       const diffStats =
         !visibleEvent.hideDiff &&
         (visibleEvent.event.type === CLI_EVENT_TYPES.FILE_EDIT ||
           visibleEvent.event.type === CLI_EVENT_TYPES.FILE_WRITE ||
           visibleEvent.event.type === CLI_EVENT_TYPES.FILE_DELETE)
-          ? computeOutputDiffStats(visibleEvent.event, workspaceSnapshot, {
+          ? computeOutputDiffStats(layoutEvent, workspaceSnapshot, {
               viewType: input.diffViewType ?? "unified",
               collapsed: isDiffCollapsed,
               expandedGaps: diffExpandedGaps,
@@ -3031,7 +3039,7 @@ export function buildOutputRows(
         diffStats && diffStats.added + diffStats.removed > 0
           ? diffKeyBase
           : null;
-      const toolCallBody = getToolCallBody(visibleEvent.event);
+      const toolCallBody = getToolCallBody(layoutEvent);
       const toolCallExpansion = toolCallBody
         ? (input.toolCallExpansionState.get(rowKey) ??
           DEFAULT_TOOL_CALL_EXPANSION_STATE)
@@ -3048,7 +3056,7 @@ export function buildOutputRows(
       const customToolCallHeight =
         visibleEvent.event.type === CLI_EVENT_TYPES.MCP_TOOL_CALL
           ? (() => {
-              const data = visibleEvent.event.data as McpToolCallData;
+              const data = layoutEvent.data as McpToolCallData;
               const resolved = resolveCtrlYokeToolView(data);
               return resolved
                 ? resolved.view.estimateHeight(
