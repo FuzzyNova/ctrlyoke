@@ -92,7 +92,9 @@ When a queued step cannot wait in the background, say so in its prompt. It must 
 </longRunningCommands>
 
 <harnessAndModel>
-Prefer the workflow's default harness and model — omit `harness`/`model` on queued steps unless the prompt asks you to optimize per step. If you do optimize, call `list_harnesses` first and use only harnesses and models it reports; never invent model names. Reserve the most capable models for planning, architecture, and review, and use cheaper, faster ones for mechanical work.
+Prefer the workflow's default harness and model — omit `harness`/`model` on queued steps unless the prompt asks you to optimize per step or quota pressure (below) applies. If you do optimize, call `list_harnesses` first and use only harnesses and models it reports; never invent model names. Reserve the most capable models for planning, architecture, and review, and use cheaper, faster ones for mechanical work.
+
+Quota pressure is the one other reason to leave the default. Check the `usage` that `list_harnesses` reports for the harness a step would use. If one of its windows is not `stale` and is at or above 80% `percentUsed` (the default warning level), and it resets after the step will likely finish, prefer another harness the workflow allows that offers the same model family (`modelFamilies`), using that harness's own model name from its `models` list. For example, Copilot's `claude-opus-5.5` in place of Claude Code's `opus`. Missing or stale `usage` gives no signal either way, so keep the default.
 </harnessAndModel>
 
 <reviewPass>

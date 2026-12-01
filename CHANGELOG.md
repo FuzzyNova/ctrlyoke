@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Agents queuing steps move a step off its default harness only when that harness's stored quota window is at or above the warning level (80% by default) and resets after the step will likely finish, preferring a harness that offers the same model family; a stale or missing reading changes nothing.
 - Deleting a parent workflow attempts to roll back its child-history moves if a child cannot be moved. Restoring it refreshes open child views, and retention keeps child runs needed by a repositioned parent.
 
 - A child run’s **Started by** link now finds its exact parent run even when the parent workflow is absent from the recent list, and shows unavailable when that run has been deleted.
