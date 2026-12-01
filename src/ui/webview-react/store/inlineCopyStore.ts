@@ -24,6 +24,7 @@ import {
   currentTargetKey,
   inlineRequestId,
   matchesInlineRequest,
+  matchesInlineAddress,
 } from "./inlineRequestContext";
 import { useEditorStore } from "./editorStore";
 import { useUiStore } from "./uiStore";
@@ -36,6 +37,8 @@ interface PendingInlineCopy {
   targetKey: string;
   queue?: {
     position: QueuePosition;
+    owner?: string;
+    address: WorkflowViewAddress;
     mutation: WorkflowDefinitionMutation | undefined;
   };
   /** What was asked to be copied; recorded as the step's copy source on Confirm. */
@@ -86,7 +89,8 @@ interface InlineCopyState {
     source: InlineCopyRequestSource,
     address: WorkflowViewAddress,
     position: QueuePosition,
-    mutation: WorkflowDefinitionMutation | undefined
+    mutation: WorkflowDefinitionMutation | undefined,
+    owner?: string
   ) => void;
   sourceInfo: InlineCopySourceLoadedMessage["source"];
   sourceRequestId: string | null;
@@ -101,7 +105,7 @@ interface InlineCopyState {
   /** Put the confirmed definition into the step draft. */
   confirm: () => void;
   /** Drop the pending request and any answer (Cancel, Close, editor closed). */
-  dismiss: () => void;
+  dismiss: (target?: "editor" | "queue") => void;
 }
 
 export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
@@ -127,7 +131,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
 
   request: (source, refresh = false) => {
     const address = useUiStore.getState().displayedViewAddress;
-    if (!address) return false;
+    if (!address || get().pending?.queue || get().outcome?.queue) return false;
     const requestId = inlineRequestId("inline-copy");
     set({
       pending: {
@@ -147,7 +151,12 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     return true;
   },
 
-  requestQueue: (source, address, position, mutation) => {
+  requestQueue: (source, address, position, mutation, owner) => {
+    if (
+      (get().pending && !get().pending?.queue) ||
+      (get().outcome && !get().outcome?.queue)
+    )
+      return;
     const requestId = inlineRequestId("inline-copy");
     set({
       pending: {
@@ -156,7 +165,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
         targetKey: "",
         source,
         refresh: false,
-        queue: { position, mutation },
+        queue: { position, mutation, owner, address },
       },
       outcome: null,
     });
@@ -172,11 +181,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     if (!pending || message.requestId !== pending.requestId) return;
     if (
       pending.queue
-        ? !areWorkflowAddressesEqual(pending.address, message.address) ||
-          !areWorkflowAddressesEqual(
-            pending.address,
-            useUiStore.getState().displayedViewAddress
-          )
+        ? !matchesInlineAddress(pending.address, message.address)
         : !matchesInlineRequest(
             pending.address,
             message.address,
@@ -234,5 +239,15 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     set({ outcome: null });
   },
 
-  dismiss: () => set({ pending: null, outcome: null }),
+  dismiss: (target) =>
+    set((state) => ({
+      pending:
+        !target || !!state.pending?.queue === (target === "queue")
+          ? null
+          : state.pending,
+      outcome:
+        !target || !!state.outcome?.queue === (target === "queue")
+          ? null
+          : state.outcome,
+    })),
 }));

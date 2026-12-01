@@ -6397,6 +6397,7 @@ export type SubWorkflowEditorForm =
  * menu, the New split button and the workspace viewer's file menus.
  */
 export const SUB_WORKFLOW_QUEUE_LABELS = {
+  loading: "Loading workflows…",
   queueNext: "Queue Workflow to Run Next…",
   queueNextTitle:
     "Pick a workflow file to run as a child run after this run's queued steps",

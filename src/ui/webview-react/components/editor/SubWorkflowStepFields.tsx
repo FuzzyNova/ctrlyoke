@@ -1,4 +1,4 @@
-import { copyWorkflowOptions } from "@hooks/useCopyWorkflowOptions";
+import { copyWorkflowOptions } from "@hooks/copyWorkflowOptions";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import React, { useCallback, useEffect, useRef } from "react";
 import { editorTargetKey, useEditorStore } from "@store/editorStore";
@@ -231,7 +231,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   // An answer for a closed editor must not reopen its confirmation.
   useEffect(
     () => () => {
-      useInlineCopyStore.getState().dismiss();
+      useInlineCopyStore.getState().dismiss("editor");
       useInlineExtractStore.getState().dismiss();
     },
     []

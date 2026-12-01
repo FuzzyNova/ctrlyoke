@@ -3,19 +3,20 @@ import {
   INLINE_EXTRACT_PHASES,
   MESSAGE_TYPES,
   INLINE_WORKFLOW_CARD_TEXT,
-  INLINE_EXTRACT_REFUSAL_CODES,
   type InlineExtractPhase,
 } from "@root/types/DashboardConstants";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import type {
   InlineDefinitionExtractedMessage,
   InlineWrapperTarget,
+  WorkflowDefinitionMutation,
 } from "@root/types/WebviewMessageTypes";
 import { sendMessage } from "@messaging/sendMessage";
 import { getWorkflowDefinitionMutation } from "@utils/workflowMutation";
 import {
   currentTargetKey,
   inlineRequestId,
+  isCurrentInlineTarget,
   matchesInlineRequest,
   sameInlineTarget,
 } from "./inlineRequestContext";
@@ -30,11 +31,14 @@ interface Context {
 interface Pending extends Context {
   requestId: string;
   phase: InlineExtractPhase;
+  mutation?: WorkflowDefinitionMutation;
 }
 interface State {
   context: Context | null;
   pending: Pending | null;
   outcome: InlineDefinitionExtractedMessage | null;
+  previewMutation: WorkflowDefinitionMutation | undefined;
+  error: string | null;
   open: (target: InlineWrapperTarget) => void;
   request: (path?: string) => void;
   confirm: () => void;
@@ -45,6 +49,8 @@ export const useInlineExtractStore = create<State>((set, get) => ({
   context: null,
   pending: null,
   outcome: null,
+  previewMutation: undefined,
+  error: null,
   open: (target) => {
     const address = useUiStore.getState().displayedViewAddress;
     if (address)
@@ -55,6 +61,7 @@ export const useInlineExtractStore = create<State>((set, get) => ({
           targetKey: currentTargetKey(),
         },
         outcome: null,
+        error: null,
       });
   },
   request: (targetPath) => {
@@ -62,7 +69,12 @@ export const useInlineExtractStore = create<State>((set, get) => ({
     if (!context || get().pending) return;
     const requestId = inlineRequestId("inline-extract");
     set({
-      pending: { ...context, requestId, phase: INLINE_EXTRACT_PHASES.PREVIEW },
+      pending: {
+        ...context,
+        requestId,
+        phase: INLINE_EXTRACT_PHASES.PREVIEW,
+        mutation: getWorkflowDefinitionMutation(),
+      },
       outcome: null,
     });
     sendMessage(MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION, {
@@ -76,21 +88,8 @@ export const useInlineExtractStore = create<State>((set, get) => ({
   confirm: () => {
     const { context, outcome, pending } = get();
     if (!context || !outcome?.ok || pending) return;
-    if (
-      !matchesInlineRequest(context.address, context.address, context.targetKey)
-    ) {
-      set({
-        outcome: {
-          type: MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED,
-          requestId: "",
-          address: context.address,
-          target: context.target,
-          phase: INLINE_EXTRACT_PHASES.COMMIT,
-          ok: false,
-          code: INLINE_EXTRACT_REFUSAL_CODES.COMMIT_REFUSED,
-          message: INLINE_WORKFLOW_CARD_TEXT.EXTRACT_MOVED,
-        },
-      });
+    if (!isCurrentInlineTarget(context.address, context.targetKey)) {
+      set({ error: INLINE_WORKFLOW_CARD_TEXT.EXTRACT_MOVED });
       return;
     }
     const requestId = inlineRequestId("inline-extract");
@@ -103,7 +102,7 @@ export const useInlineExtractStore = create<State>((set, get) => ({
       target: context.target,
       phase: INLINE_EXTRACT_PHASES.COMMIT,
       targetPath: outcome.report.filePath,
-      mutation: getWorkflowDefinitionMutation(),
+      mutation: get().previewMutation,
     });
   },
   resolve: (message) => {
@@ -134,7 +133,19 @@ export const useInlineExtractStore = create<State>((set, get) => ({
         isDirty: false,
       });
       set({ pending: null, context: null, outcome: null });
-    } else set({ pending: null, outcome: message });
+    } else
+      set({
+        pending: null,
+        outcome: message,
+        previewMutation: pending.mutation,
+      });
   },
-  dismiss: () => set({ context: null, pending: null, outcome: null }),
+  dismiss: () =>
+    set({
+      context: null,
+      pending: null,
+      outcome: null,
+      error: null,
+      previewMutation: undefined,
+    }),
 }));

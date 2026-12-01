@@ -659,3 +659,60 @@ describe("queue chooser", () => {
     );
   });
 });
+
+describe("queue ownership", () => {
+  it("keeps a queue request when the editor is dismissed and refuses an editor request", () => {
+    const source = {
+      kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+      workflowKey: "other" as never,
+    };
+    act(() =>
+      useInlineCopyStore
+        .getState()
+        .requestQueue(source, PARENT, "end", undefined)
+    );
+    const pending = useInlineCopyStore.getState().pending;
+    act(() => useInlineCopyStore.getState().dismiss("editor"));
+    expect(useInlineCopyStore.getState().pending).toEqual(pending);
+    expect(useInlineCopyStore.getState().request(source)).toBe(false);
+    expect(useInlineCopyStore.getState().pending).toEqual(pending);
+  });
+  it("does not replace an editor request with a queue request", () => {
+    const source = {
+      kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+      workflowKey: "other" as never,
+    };
+    act(() => {
+      useInlineCopyStore.getState().request(source);
+    });
+    const pending = useInlineCopyStore.getState().pending;
+    act(() =>
+      useInlineCopyStore
+        .getState()
+        .requestQueue(source, PARENT, "end", undefined)
+    );
+    expect(useInlineCopyStore.getState().pending).toEqual(pending);
+  });
+  it("closes the chooser on navigation", () => {
+    render(<QueueChooserFixture />);
+    fireEvent.click(screen.getByText("Open chooser"));
+    act(() => useUiStore.setState({ displayedViewAddress: OTHER }));
+    expect(screen.queryByText("Browse for a file…")).toBeNull();
+  });
+  it("renders one confirmation across chooser instances", () => {
+    render(
+      <>
+        <QueueChooserFixture />
+        <QueueChooserFixture />
+      </>
+    );
+    fireEvent.click(screen.getAllByText("Open chooser")[0]);
+    fireEvent.click(screen.getByText("Other flow"));
+    replyCopied(lastRequest().requestId);
+    expect(
+      screen.getAllByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.COPY_CONFIRM,
+      })
+    ).toHaveLength(1);
+  });
+});

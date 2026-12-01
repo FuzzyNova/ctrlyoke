@@ -15,17 +15,36 @@ export function currentTargetKey(): string {
     useUiStore.getState().appliedViewAddress
   );
 }
-export function matchesInlineRequest(
+export function matchesInlineAddress(
   address: WorkflowViewAddress,
-  replyAddress: WorkflowViewAddress,
+  replyAddress: WorkflowViewAddress
+): boolean {
+  const displayed = useUiStore.getState().displayedViewAddress;
+  return (
+    !!displayed &&
+    workflowViewAddressKey(displayed) === workflowViewAddressKey(address) &&
+    workflowViewAddressKey(replyAddress) === workflowViewAddressKey(address)
+  );
+}
+export function isCurrentInlineTarget(
+  address: WorkflowViewAddress,
   targetKey: string
 ): boolean {
   const displayed = useUiStore.getState().displayedViewAddress;
   return (
     !!displayed &&
     workflowViewAddressKey(displayed) === workflowViewAddressKey(address) &&
-    workflowViewAddressKey(replyAddress) === workflowViewAddressKey(address) &&
     currentTargetKey() === targetKey
+  );
+}
+export function matchesInlineRequest(
+  address: WorkflowViewAddress,
+  replyAddress: WorkflowViewAddress,
+  targetKey: string
+): boolean {
+  return (
+    matchesInlineAddress(address, replyAddress) &&
+    isCurrentInlineTarget(address, targetKey)
   );
 }
 export function sameInlineTarget(

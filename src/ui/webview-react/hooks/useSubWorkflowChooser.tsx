@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Modal } from "@components/shared/Modal";
 import { Button } from "@components/shared/Button";
 import { InlineCopyConfirmModal } from "@components/editor/InlineCopyConfirmModal";
@@ -15,7 +15,7 @@ import {
 } from "@root/types/DashboardConstants";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import type { WorkflowDefinitionMutation } from "@root/types/WebviewMessageTypes";
-import { copyWorkflowOptions } from "./useCopyWorkflowOptions";
+import { copyWorkflowOptions } from "./copyWorkflowOptions";
 import { useSubWorkflowFilePicker } from "./useSubWorkflowFilePicker";
 
 export function useSubWorkflowChooser() {
@@ -26,12 +26,29 @@ export function useSubWorkflowChooser() {
     position: QueuePosition;
     mutation: WorkflowDefinitionMutation | undefined;
   } | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const owner = useId();
+  const outcome = useInlineCopyStore((s) => s.outcome);
+  const pending = useInlineCopyStore((s) => s.pending);
+  const editorBusy =
+    (!!pending && !pending.queue) || (!!outcome && !outcome.queue);
+  const displayed = useUiStore((s) => s.displayedViewAddress);
+  const loaded = useUiStore((s) => s.recentWorkflowsLoaded);
+  useEffect(() => {
+    if (target && !areWorkflowAddressesEqual(target.address, displayed))
+      setTarget(null);
+    const state = useInlineCopyStore.getState();
+    const address = state.pending?.queue
+      ? state.pending.address
+      : state.outcome?.queue
+        ? state.outcome.queue.address
+        : null;
+    if (address && !areWorkflowAddressesEqual(address, displayed))
+      state.dismiss("queue");
+  }, [displayed, target]);
   const workflows = useUiStore((s) => s.recentWorkflows);
   const requestSubWorkflow = (position: QueuePosition) => {
     const state = useUiStore.getState();
     if (!state.displayedViewAddress) return;
-    setConfirming(false);
     setTarget({
       address: state.displayedViewAddress,
       position,
@@ -50,11 +67,13 @@ export function useSubWorkflowChooser() {
           size="sm"
         >
           <div className="flex flex-col gap-2">
+            {!loaded && <p>{SUB_WORKFLOW_QUEUE_LABELS.loading}</p>}
             {copyWorkflowOptions(workflows, target.address.workflowKey).map(
               (option) => (
                 <Button
                   key={option.value}
                   variant="secondary"
+                  disabled={editorBusy}
                   onClick={() => {
                     if (
                       areWorkflowAddressesEqual(
@@ -69,9 +88,9 @@ export function useSubWorkflowChooser() {
                         },
                         target.address,
                         target.position,
-                        target.mutation
+                        target.mutation,
+                        owner
                       );
-                      setConfirming(true);
                     }
                     setTarget(null);
                   }}
@@ -93,7 +112,7 @@ export function useSubWorkflowChooser() {
         </Modal>
       )}
       {subWorkflowPickerModal}
-      {confirming && <InlineCopyConfirmModal queue />}
+      {outcome?.queue?.owner === owner && <InlineCopyConfirmModal queue />}
     </>
   );
   return { requestSubWorkflow, chooserModal };

@@ -116,6 +116,21 @@ describe("Extract inline workflow", () => {
       isDirty: false,
     });
   });
+  it("commits the revision captured for the preview", () => {
+    useUiStore.setState({
+      displayedDefinitionRevision: 2,
+      displayedDescriptorRevision: 3,
+    });
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+    reply({ ...request(), ok: true, report, content: "" });
+    act(() => useUiStore.setState({ displayedDefinitionRevision: 4 }));
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT_CONFIRM }));
+    expect(request().mutation).toMatchObject({
+      expectedDefinitionRevision: 2,
+      expectedDescriptorRevision: 3,
+    });
+  });
   it("previews an edited target and reports omitted values", () => {
     render(<SubWorkflowStepFields disabled={false} />);
     fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));

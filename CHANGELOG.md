@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Keep inline workflow copy confirmations scoped to their originating view and use the previewed revision when extracting.
+
 - Inline workflow Test run badges now appear on final-step wrappers, and leaving a pending return for another workflow cancels the frame reopening.
 
 - Inline workflow Test run failures now clear the launch button and show the error; late results no longer open a run or confirmation after navigation.

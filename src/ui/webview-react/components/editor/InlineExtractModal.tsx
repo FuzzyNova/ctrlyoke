@@ -10,6 +10,7 @@ import { Button } from "../shared/Button";
 export const InlineExtractModal: React.FC = () => {
   const context = useInlineExtractStore((s) => s.context);
   const pending = useInlineExtractStore((s) => s.pending);
+  const error = useInlineExtractStore((s) => s.error);
   const outcome = useInlineExtractStore((s) => s.outcome);
   const [path, setPath] = useState("");
   useEffect(() => {
@@ -75,6 +76,7 @@ export const InlineExtractModal: React.FC = () => {
           />
         </label>
       }
+      {error && <div role="alert">{error}</div>}
       {outcome && !outcome.ok && (
         <div role="alert" className="mt-3">
           {outcome.message}
