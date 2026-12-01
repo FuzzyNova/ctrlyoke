@@ -1563,7 +1563,7 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
    4. Design round 13 item 2: `InlineTestRunLauncher` (committed-version check, chain
       materialization, reservation), host-only.
 2. **Round 17 — Test run, rest.** Isolated checkout (I11, `testIsolation`), reference parent
-   scope, Test run UI (`RUN_INLINE_TEST`, run panel, frame for a test run), docs.
+   scope, Test run UI (`RUN_INLINE_TEST`, `codicon-debug-alt` Run button, run panel, frame for a test run, wrapper-row test badge; see "Test run UI (pass 16)"), docs.
    `launchContext` anchoring (see "Answers from Nathan (pass 16)"), which must land with or
    before `testIsolation`, since a forged context could otherwise turn isolation off. Repeat the
    Playwright pass, including read-only after start with a script-only inline workflow
@@ -1875,3 +1875,39 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
     checkout needs explicit confirmation.
   No indicator on the parent's wrapper row is planned; add one to round 17's UI step if
   wanted.
+- **No on-disk projection lineage, confirmed by Nathan (pass 16).** The parent's file is the
+  single source of truth for inline definitions; amendment A is final.
+- **Descendants of a Test run (pass 16, from Nathan's question).** If you test `child` in
+  Parent › child › grandchild, its grandchild step launches grandchild as an ordinary,
+  fully executed child run whose immediate parent is the test run. It is not a separate
+  test. It still belongs to the test tree: its child lineage hangs under the test lineage
+  (hidden, trashed and pruned with it), it inherits `launchContext.testIsolation` (no
+  workspace checkout, no reused named worktree, no merge outside the test tree), and its
+  `$parent:` reads the test run. Nothing in the real parent's history changes.
+- **Test run is kept (pass 16, recommendation; Nathan to confirm).** Nathan asked whether
+  it is worth the code. Why keep it:
+  - Without it, the only way to execute an inline child is to run the whole parent,
+    paying for every AI step before it.
+  - Phase 4's Extract to file would be the workaround, at the cost of losing the
+    inline-ness.
+  - Lineages and filters landed in round 16 (~80e1fed6e) and the launcher is in
+    progress, so about one round remains: isolation, reference parent scope, UI, and
+    `launchContext` anchoring.
+  - `referenceParent` stays: testing a child that consumes `$parent:` output is the
+    common case.
+  If Nathan says scrap or hide it, round 17 instead leaves Run hidden in projections and
+  drops the launcher's caller.
+- **Test run UI (pass 16, Nathan).** Required for round 17's UI step:
+  - **Run button.** Inside a projection it uses the `codicon-debug-alt` icon (present in
+    `@vscode/codicons`), is labelled **Test run**, and has a tooltip saying it runs this
+    inline workflow on its own, isolated from the parent run, without changing it.
+  - **Labels.** Test runs read **Test run** in the run panel and `… › Test run #N` in the
+    breadcrumb; `global_status` already labels them (round 16).
+  - **Wrapper-row badge.** In `WorkflowStepItem`'s workflow branch, a wrapper row shows a
+    **Test run** badge with the same icon while a test of its path, or of any path beneath
+    it, is live or paused. A grandchild test bubbles up to the level-1 wrapper row. The
+    badge is clickable and opens that test run as a frame, next to the existing
+    `childExecutionState` badge and **Open run** link.
+  - **Badge data.** The host derives it from the base descriptor's `testRunLineages` and
+    each test lineage's latest run state, and pushes it with the run view so other clients
+    viewing the parent see it.
