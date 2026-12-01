@@ -266,6 +266,86 @@ describe("DryRunModal", () => {
     vi.restoreAllMocks();
   });
 
+  it("opens an editable inline wrapper from its preview and hides the action when frozen", async () => {
+    const user = userEvent.setup();
+    const address = {
+      workflowKey: "workflow-a" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    };
+    const wrapper = {
+      type: "workflow",
+      workflow: { steps: [{ prompt: "hello" }] },
+      _runtime: { stepId: "wrapper" },
+    } as any;
+    const nested = {
+      summary: "Inline workflow: 1 step",
+      segment: "wrapper",
+      queueStepCount: 1,
+      finalStepOnly: false,
+      steps: [],
+      parallelGroups: [],
+      parallelGroupPreflights: [],
+    };
+    const entry = {
+      ...preview.steps[0],
+      subWorkflow: {
+        source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        childName: "Child",
+        nested,
+      },
+    } as WorkflowExecutionPreview["steps"][number];
+    useUiStore.setState({
+      displayedViewAddress: address,
+      inlineProjectionReadOnly: null,
+    });
+    useWorkflowStore.setState({ steps: [wrapper] });
+    openPreview({ kind: "workflow" }, { ...preview, steps: [entry] });
+    const { rerender } = render(<DryRunModal scope={{ kind: "workflow" }} />);
+    await user.click(screen.getByText("Runs Inline workflow: 1 step"));
+    const edit = screen.getByRole("button", { name: /Edit inline workflow/ });
+    act(() =>
+      useWorkflowStore.setState({
+        steps: [
+          { ...wrapper, _runtime: { ...wrapper._runtime, startedAt: 1 } },
+        ],
+      })
+    );
+    expect(
+      screen.queryByRole("button", { name: /Edit inline workflow/ })
+    ).not.toBeInTheDocument();
+    act(() => useWorkflowStore.setState({ steps: [wrapper] }));
+    act(() =>
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step",
+            summary: "Inline",
+          },
+        ],
+        inlineProjectionReadOnly: { reason: "started" } as any,
+      })
+    );
+    expect(
+      screen.queryByRole("button", { name: /Edit inline workflow/ })
+    ).not.toBeInTheDocument();
+    act(() =>
+      useUiStore.setState({ inlineFrames: [], inlineProjectionReadOnly: null })
+    );
+    rerender(<DryRunModal scope={{ kind: "workflow" }} />);
+    await user.click(
+      screen.getByRole("button", { name: /Edit inline workflow/ })
+    );
+    expect(sendMessage).toHaveBeenCalledWith("openInlineProjection", {
+      from: address,
+      segment: "wrapper",
+    });
+    expect(useExecutionPreviewStore.getState().status).not.toBe("ready");
+    void edit;
+  });
+
   it("hides Run workflow and the host-side export inside an inline projection", () => {
     openPreview({ kind: "workflow" }, preview);
     const { rerender } = render(<DryRunModal scope={{ kind: "workflow" }} />);

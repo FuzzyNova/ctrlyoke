@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dry Run offers editing for unstarted inline workflow previews.
+
 - Dry Run inside an inline workflow previews its inherited execution settings and steps.
 
 - Deleting a parent workflow attempts to roll back its child-history moves if a child cannot be moved. Restoring it refreshes open child views, and retention keeps child runs needed by a repositioned parent.

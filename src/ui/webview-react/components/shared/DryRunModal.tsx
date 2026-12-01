@@ -24,6 +24,8 @@ import {
   formatSubWorkflowRunsLabel,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
+  INLINE_WORKFLOW_CARD_TEXT,
+  STEP_KEY_FORMAT,
 } from "@root/types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "@root/types/SubWorkflowTypes";
 import type {
@@ -53,7 +55,13 @@ import {
 } from "@root/types/CommandDisplayFormatter";
 import { sendMessage } from "@messaging/sendMessage";
 import { isStandalone } from "@hooks/useVsCodeApi";
-import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
+import {
+  useIsViewingInlineProjection,
+  useIsInlineProjectionReadOnly,
+} from "@hooks/useIsViewingInlineProjection";
+import { useWorkflowStore } from "@store/workflowStore";
+import { openInlineWorkflowStep } from "@utils/inlineWrapperEditor";
+import { hasStarted } from "@root/utils/StepStatusDerivation";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { useCompatibilityDiagnostics } from "@hooks/useCompatibilityDiagnostics";
 import {
@@ -1634,6 +1642,8 @@ function StepDetail({
   );
 }
 
+const NestedPreviewDepth = React.createContext(0);
+
 function NestedWorkflowPreview({
   nested,
   worktree,
@@ -1641,17 +1651,56 @@ function NestedWorkflowPreview({
   nested: InlineChildPreview;
   worktree: WorktreeExecutionPreview | undefined;
 }): React.ReactElement {
+  const depth = React.useContext(NestedPreviewDepth);
+  const readOnly = useIsInlineProjectionReadOnly();
+  const steps = useWorkflowStore((state) => state.steps);
+  const finalStep = useWorkflowStore((state) => state.finalStep);
+  const close = useExecutionPreviewStore((state) => state.close);
+  const wrapper =
+    nested.segment === STEP_KEY_FORMAT.FINAL_STEP
+      ? finalStep
+      : steps.find((step) => step._runtime?.stepId === nested.segment);
   return (
     <details className="rounded-sm border border-panel-border p-3">
       <summary className="cursor-pointer text-xs font-semibold text-foreground">
         {SUB_WORKFLOW_DASHBOARD_LABELS.previewRuns} {nested.summary}
       </summary>
       <div className="mt-3 flex flex-col gap-3">
-        {[...nested.steps, ...(nested.finalStep ? [nested.finalStep] : [])].map(
-          (step, index) => (
+        {depth === 0 &&
+          !readOnly &&
+          wrapper &&
+          !hasStarted(wrapper) &&
+          nested.segment && (
+            <button
+              type="button"
+              onClick={() => {
+                openInlineWorkflowStep(
+                  {
+                    postMessage: (message) => {
+                      const { type, ...payload } = message as {
+                        type: string;
+                        [key: string]: unknown;
+                      };
+                      sendMessage(type, payload);
+                    },
+                  },
+                  nested.segment!
+                );
+                close();
+              }}
+            >
+              {INLINE_WORKFLOW_CARD_TEXT.EDIT}{" "}
+              {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
+            </button>
+          )}
+        <NestedPreviewDepth.Provider value={depth + 1}>
+          {[
+            ...nested.steps,
+            ...(nested.finalStep ? [nested.finalStep] : []),
+          ].map((step, index) => (
             <NestedStepDetail key={index} step={step} worktree={worktree} />
-          )
-        )}
+          ))}
+        </NestedPreviewDepth.Provider>
       </div>
     </details>
   );

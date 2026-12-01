@@ -1225,6 +1225,9 @@ suite("InlineProjectionService", () => {
       kind: "workflow",
     });
     assert.strictEqual(first.preview.steps.length, 2);
+    const nested = first.preview.steps[1].subWorkflow;
+    assert.ok(nested && nested.source === "inline");
+    assert.strictEqual(nested.nested?.segment, "p2");
     await orchestrator.openInlineProjection(CLIENT_A, outer, "p2");
     const second = await orchestrator.buildExecutionPreviewForClient(CLIENT_A, {
       kind: "workflow",

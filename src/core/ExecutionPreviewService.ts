@@ -21,6 +21,7 @@ import {
   PREVIEW_SCOPES,
   PREVIEW_STEP_TYPES,
   STEP_TYPES,
+  STEP_KEY_FORMAT,
   CAPABILITY_FIDELITIES,
   CAPABILITY_MECHANISMS,
   CAPABILITY_VERIFICATION_STATUSES,
@@ -38,6 +39,7 @@ import {
   SUB_WORKFLOW_DASHBOARD_LABELS,
 } from "../types/DashboardConstants";
 import * as path from "path";
+import { positionalStepIds } from "./StepIdentity";
 import type { PriorContextRequest } from "../utils/PriorContextMerge";
 import type {
   EndCondition,
@@ -1122,7 +1124,14 @@ export class ExecutionPreviewService {
       const nested = this.toInlineChildPreview(
         inlineDefinition,
         definition,
-        childPreview
+        childPreview,
+        target.isFinalStep
+          ? STEP_KEY_FORMAT.FINAL_STEP
+          : (target.step._runtime?.stepId ??
+              positionalStepIds(
+                workflow.steps?.length ?? 0,
+                workflow.parallelGroups
+              )[target.stepIndex])
       );
       return {
         ...this.buildWorkflowStepEntry(
@@ -1186,7 +1195,7 @@ export class ExecutionPreviewService {
         // A shorthand `type: workflow` child wraps an inline grandchild.
         ...(child.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE &&
         child.subWorkflow.nested
-          ? { nested: child.subWorkflow.nested }
+          ? { nested: { ...child.subWorkflow.nested, segment: undefined } }
           : {}),
       },
     };
@@ -1201,7 +1210,8 @@ export class ExecutionPreviewService {
   private toInlineChildPreview(
     authored: MultiStepInlineDefinition,
     materialized: PromptFile,
-    childPreview: WorkflowExecutionPreview
+    childPreview: WorkflowExecutionPreview,
+    segment: string | undefined
   ): InlineChildPreview {
     const finalStepIndex = materialized.steps?.length ?? 0;
     const finalStep = materialized.finalStep
@@ -1209,6 +1219,7 @@ export class ExecutionPreviewService {
       : undefined;
     const queueStepCount = countInlineQueueSteps(authored);
     return {
+      ...(segment ? { segment } : {}),
       summary: summarizeInlineWorkflowDefinition(authored),
       queueStepCount,
       finalStepOnly: queueStepCount === 0 && finalStep !== undefined,

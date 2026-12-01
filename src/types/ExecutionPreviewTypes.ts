@@ -187,6 +187,8 @@ export type SubWorkflowStepPreview =
  * preview, as at the top level.
  */
 export interface InlineChildPreview {
+  /** Segment identifying the wrapper in its parent view. */
+  segment?: string;
   /** The row summary, e.g. "Inline workflow: 3 steps + final step". */
   summary: string;
   /** Queue members the definition runs; parallel members count individually. */

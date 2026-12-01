@@ -12,6 +12,8 @@ The preview uses the workflow as it is in the dashboard, including edits you
 haven't saved. If you change the workflow while the Dry Run is open, a banner
 reads **Definition changed** with a **Refresh** button.
 
+For an unstarted inline workflow, expand its preview and choose **Edit inline workflow →** to edit it.
+
 ## Opening a Dry Run
 
 | From                                                                           | Previews                                                                                                           |
