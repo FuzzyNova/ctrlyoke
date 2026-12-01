@@ -559,11 +559,11 @@ Accepted forms:
 
 - **Type:** `"continue" | "stopWorkflow"` or `string`
 
-What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+What to do when the script fails or its `returns` check does not match. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
 
 Accepted forms:
 
-- `"continue" | "stopWorkflow"` — What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
+- `"continue" | "stopWorkflow"` — What to do when the step fails. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
 
 ### `_runtime` {#script-step-runtime}
@@ -657,7 +657,7 @@ What to do when the child run fails or cannot start. 'stopWorkflow' fails this s
 
 Accepted forms:
 
-- `"continue" | "stopWorkflow"` — What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
+- `"continue" | "stopWorkflow"` — What to do when the step fails. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
 
 ### `_runtime` {#sub-workflow-step-runtime}

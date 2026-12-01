@@ -1141,9 +1141,9 @@ $defs:
       onFail:
         $ref: '#/$defs/stepOnFail'
         description: >-
-          What to do when the script fails or returns is not matched. 'continue': log a warning and
-          advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}}
-          placeholder is coerced and validated before dispatch.
+          What to do when the script fails or its `returns` check does not match. 'continue': log a
+          warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value
+          {{name}} placeholder is coerced and validated before dispatch.
         title: On Fail
       _runtime:
         $ref: '#/$defs/promptRuntimeMetadata'
@@ -2726,13 +2726,13 @@ $defs:
           - stopWorkflow
         default: stopWorkflow
         description: >-
-          What to do when the script fails or returns is not matched. 'continue': log a warning and
-          advance the queue. 'stopWorkflow': halt execution (default).
+          What to do when the step fails. 'continue': log a warning and advance the queue.
+          'stopWorkflow': halt execution (default).
       - $ref: '#/$defs/varPlaceholder'
     description: >-
-      What to do when the script fails or returns is not matched. 'continue': log a warning and
-      advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}}
-      placeholder is coerced and validated before dispatch.
+      What to do when the step fails. 'continue': log a warning and advance the queue.
+      'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and
+      validated before dispatch.
   managedWorktreeConfig:
     type: object
     description: >-

@@ -7,13 +7,10 @@ import {
 import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
 import { Button } from "../shared/Button";
 
-interface InlineWorkflowSummaryCardProps {
+type InlineWorkflowSummaryCardProps = {
   definition: AuthoredInlineWorkflowDefinition;
   /** Opens the inline workflow's projection. */
   onEdit: () => void;
-  /** Disables Edit; `disabledReason` says why, in its tooltip. */
-  disabled?: boolean;
-  disabledReason?: string;
   /**
    * Replaces Edit once the step has started: a link to its child run, or the
    * note that it ended before one existed.
@@ -25,7 +22,10 @@ interface InlineWorkflowSummaryCardProps {
   };
   /** Room for further actions beside Edit (Extract, Copy, Refresh). */
   children?: React.ReactNode;
-}
+} & (
+  | { disabled: true; disabledReason: string }
+  | { disabled?: false; disabledReason?: never }
+);
 
 /** Control ids, kept as literals in webview source (see `SUB_WORKFLOW_EDITOR_CONTROL_IDS`). */
 export const INLINE_WORKFLOW_CARD_CONTROL_IDS = {

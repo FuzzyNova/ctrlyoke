@@ -6307,6 +6307,8 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   NEW_HINT:
     "Open an empty inline workflow. Nothing is added to this workflow until you change it.",
   EDIT: "Edit inline workflow",
+  EDIT_SAVE_FIRST: "Save this step before editing its inline workflow.",
+  EDIT_MANAGED: "This workflow is externally managed and cannot be edited.",
   EDIT_ARROW: "→",
   TITLE: "Inline workflow",
   STEPS_LABEL: "Steps",

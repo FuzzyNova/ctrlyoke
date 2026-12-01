@@ -315,6 +315,20 @@ describe("SubWorkflowStepFields", () => {
       });
     });
 
+    it("explains why a copied inline workflow on an unsaved step cannot be edited", () => {
+      useEditorStore.getState().setSubWorkflowInlineDefinition({
+        steps: [{ prompt: "copied" }],
+      } as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      const edit = screen.getByRole("button", { name: /Edit inline workflow/ });
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAttribute(
+        "title",
+        INLINE_WORKFLOW_CARD_TEXT.EDIT_SAVE_FIRST
+      );
+    });
+
     it("opens a defined final-step wrapper as finalStep", () => {
       const step = wrapper("final-id");
       useWorkflowStore.getState().setFinalStep(step as never);

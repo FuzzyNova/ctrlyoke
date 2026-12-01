@@ -330,7 +330,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "stopWorkflow"
         ],
         "default": "stopWorkflow",
-        "description": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch."
+        "description": "What to do when the script fails or its `returns` check does not match. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch."
       },
       "operator": {
         "valueKind": "string",
@@ -662,7 +662,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "stopWorkflow"
         ],
         "default": "stopWorkflow",
-        "description": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch."
+        "description": "What to do when the script fails or its `returns` check does not match. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch."
       },
       "operator": {
         "valueKind": "string",
@@ -1051,7 +1051,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "stopWorkflow"
         ],
         "default": "stopWorkflow",
-        "description": "What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch."
+        "description": "What to do when the script fails or its `returns` check does not match. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and validated before dispatch."
       },
       "operator": {
         "valueKind": "string",

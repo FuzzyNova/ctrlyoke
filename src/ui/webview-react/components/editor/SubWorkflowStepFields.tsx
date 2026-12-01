@@ -456,6 +456,13 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     JSON.stringify(savedInline) !==
       JSON.stringify(subWorkflowInline?.definition);
   const segment = editedWrapperSegment();
+  const editDisabledReason =
+    projectionReadOnly?.message ??
+    (disabled
+      ? INLINE_WORKFLOW_CARD_TEXT.EDIT_MANAGED
+      : segment === undefined
+        ? INLINE_WORKFLOW_CARD_TEXT.EDIT_SAVE_FIRST
+        : undefined);
   const newDisabledReason = projectionReadOnly
     ? projectionReadOnly.message
     : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
@@ -517,10 +524,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         onEdit={() => {
           if (segment !== undefined) openInlineWorkflowStep(vscode, segment);
         }}
-        disabled={
-          disabled || projectionReadOnly !== null || segment === undefined
-        }
-        disabledReason={projectionReadOnly?.message}
+        {...(editDisabledReason
+          ? { disabled: true as const, disabledReason: editDisabledReason }
+          : { disabled: false as const })}
         started={
           startedChild
             ? {
