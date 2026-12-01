@@ -239,7 +239,7 @@ suite("Inline projection re-resolution", () => {
     });
     assert.deepStrictEqual(
       bView.frames.map((frame) => frame.label),
-      ["Outer", "Step 2"]
+      ["Outer", "Inline workflow: 1 step"]
     );
 
     // The inline dispatch arm refuses edits, and nothing is written.
@@ -673,7 +673,7 @@ suite("Inline projection re-resolution", () => {
     assert.strictEqual(frameCount(CLIENT_A), 2);
   });
 
-  test("a final-step wrapper is labelled as the final step", async () => {
+  test("a final-step wrapper is labelled as the step list shows it", async () => {
     const run = await readWorkingFile(runPath);
     run.finalStep = {
       type: "workflow",
@@ -688,7 +688,7 @@ suite("Inline projection re-resolution", () => {
     );
     assert.deepStrictEqual(
       lastView(messages, CLIENT_A).frames.map((frame) => frame.label),
-      ["Final Step"]
+      ["wrap up"]
     );
   });
 });

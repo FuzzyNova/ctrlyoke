@@ -34,6 +34,7 @@ import {
   type WorkflowProperties,
 } from "@store/settingsStore";
 import { inlineFrameEpochKey, useUiStore } from "@store/uiStore";
+import { useEditorStore } from "@store/editorStore";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import { WebviewLog } from "@utils/logger";
 import { showWebviewToast } from "@utils/notifyUser";
@@ -41,8 +42,10 @@ import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import {
   advanceInlineStash,
   appendInlineAncestorEntries,
+  currentPresent,
   dropInlineUndoStash,
   parkInlineBaseReturn,
+  recordInlineRepublishEdit,
   restoreInlineStashEntry,
   takeInlineBaseReturn,
 } from "@utils/inlineUndoStash";
@@ -270,6 +273,10 @@ function applyInlineProjectionView(
   if (!sameEpoch) {
     ui.setInlineCommitFailure(null);
     applyWorkflowChange({ preserveViewAddress: true });
+    // Each level has its own step editor: the level left was parked above, and
+    // a level entered for the first time starts from a default prompt editor
+    // (a level returned to gets its parked draft back below).
+    useEditorStore.getState().resetEditor();
   } else {
     reconcileCommitFailure(message.definitionRevision);
   }
@@ -281,6 +288,13 @@ function applyInlineProjectionView(
     epochKey,
   });
 
+  // The frame on screen is being re-published: what it held before is the
+  // undo entry if this re-publish changed its content.
+  // The host's reload after a refused commit rolls the level back and is not an edit.
+  const beforeRepublish =
+    sameEpoch && ui.inlineCommitFailure?.reloadedAtRevision !== null
+      ? currentPresent()
+      : null;
   const definition = message.definition ?? { steps: [] };
   const name = definition.name?.trim() || top.label;
   useWorkflowStore.getState().loadWorkflow({
@@ -300,6 +314,7 @@ function applyInlineProjectionView(
   // host could not read the base and sent no layer.
   settings.setInheritedWorkflowProperties(message.inheritedLayer ?? {});
   useWorkflowStore.getState().syncIncomingWorkflowProperties(properties);
+  if (beforeRepublish) recordInlineRepublishEdit(beforeRepublish);
   // Going back: the level's own history replaces the fresh epoch's empty one.
   if (returnedLevel) restoreInlineStashEntry(returnedLevel);
   // A commit landed: every ancestor's parked history takes one more entry.

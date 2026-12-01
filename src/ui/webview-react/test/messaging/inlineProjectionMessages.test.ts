@@ -167,8 +167,10 @@ describe("INLINE_PROJECTION_VIEW", () => {
       definitionRevision: 5,
     });
 
+    // The entry survives, and the re-publish changed the level's content, so it
+    // is one more edit (`inlineProjectionUndo.test.ts` covers undo and redo).
     expect(prompts()).toEqual(["inner edited"]);
-    expect(pastStates()).toHaveLength(1);
+    expect(pastStates()).toHaveLength(2);
   });
 
   it("starts a new epoch for a different frame", () => {

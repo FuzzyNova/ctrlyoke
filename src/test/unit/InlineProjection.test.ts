@@ -9,6 +9,12 @@ import {
   replaceInlineWrapper,
 } from "../../core/InlineProjection";
 import {
+  pendingWrapperLabel,
+  wrapperLabel,
+} from "../../core/orchestration/InlineProjectionResolution";
+import { STEP_KEY_FORMAT } from "../../types/DashboardConstants";
+import { getWorkflowStepDisplayText } from "../../utils/InlineWorkflowSummary";
+import {
   layerInlineRoot,
   materializeInlineSubWorkflow,
 } from "../../utils/InlineSubWorkflowMaterializer";
@@ -130,6 +136,44 @@ suite("InlineProjection", () => {
     assert.deepStrictEqual(
       layered.trustedExternalRoots,
       materialized.trustedExternalRoots
+    );
+  });
+
+  test("breadcrumb labels are the step list's label for the step, not its position", () => {
+    const named = {
+      type: "workflow",
+      name: "Build",
+      _runtime: { stepId: "a" },
+      workflow: { steps: [{ prompt: "x" }] },
+    } as unknown as SubWorkflowStep;
+    const unnamed = {
+      type: "workflow",
+      _runtime: { stepId: "b" },
+      workflow: { steps: [{ prompt: "x" }, { prompt: "y" }] },
+    } as unknown as SubWorkflowStep;
+    const parent = { steps: [{ prompt: "p" }, unnamed, named] } as PromptFile;
+    assert.strictEqual(wrapperLabel(parent, "a"), "Build");
+    assert.strictEqual(
+      wrapperLabel(parent, "b"),
+      getWorkflowStepDisplayText(unnamed)
+    );
+    // Moving the step does not rename it.
+    const moved = { steps: [unnamed, { prompt: "p" }, named] } as PromptFile;
+    assert.strictEqual(wrapperLabel(moved, "b"), wrapperLabel(parent, "b"));
+    const withFinal = {
+      steps: [],
+      finalStep: unnamed,
+    } as unknown as PromptFile;
+    assert.strictEqual(
+      wrapperLabel(withFinal, STEP_KEY_FORMAT.FINAL_STEP),
+      getWorkflowStepDisplayText(unnamed)
+    );
+    assert.strictEqual(
+      pendingWrapperLabel({
+        wrapperFields: {},
+        placement: { afterIndex: 4 },
+      }),
+      "Inline workflow: no steps"
     );
   });
 });

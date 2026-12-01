@@ -36,6 +36,7 @@ import {
   inlineUndoStashForTests,
   registerInlineEditorDraftHandlers,
 } from "@utils/inlineUndoStash";
+import { postUndoRedoSync } from "@utils/undoRedoSync";
 
 type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
@@ -503,5 +504,164 @@ describe("the host's notice", () => {
     expect(
       useUiStore.getState().toastQueue.map((toast) => toast.message)
     ).toContain("Base removed.");
+  });
+});
+
+/** What the host publishes after a step was queued inside the frame on screen. */
+function publishQueued(
+  address: InlineAddress,
+  frames: InlineProjectionViewFrame[],
+  steps: Array<{ prompt: string }>
+): void {
+  publishView({
+    frames,
+    base: BASE,
+    address,
+    definition: { steps },
+    definitionRevision: 4,
+    descriptorRevision: 2,
+  });
+}
+
+describe("undo after queueing a step inside a projection", () => {
+  const levels = [
+    { depth: 1, address: LEVEL_1 },
+    { depth: 2, address: LEVEL_2 },
+  ];
+
+  it.each(levels)(
+    "records the queue as one undo entry at depth $depth, and Undo/Redo commit to the projection",
+    ({ depth, address }) => {
+      startOnBase();
+      const frames = [frame(1, LEVEL_1)];
+      publishQueued(LEVEL_1, frames, [{ prompt: "one" }]);
+      if (depth === 2) {
+        frames.push(frame(2, LEVEL_2));
+        publishQueued(LEVEL_2, frames, [{ prompt: "two" }]);
+      }
+      expect(past()).toHaveLength(0);
+      const before = prompts();
+
+      // Queue: the editor sends EXECUTE_PROMPT, the host answers with the view.
+      publishQueued(address, frames, [
+        ...before.map((prompt: string) => ({ prompt })),
+        { prompt: "queued" },
+      ]);
+      expect(prompts()).toEqual([...before, "queued"]);
+      expect(past()).toHaveLength(1);
+      expect(useWorkflowStore.temporal.getState().futureStates).toHaveLength(0);
+
+      // The host re-publishes the same content again: still one entry.
+      publishQueued(address, frames, [
+        ...before.map((prompt: string) => ({ prompt })),
+        { prompt: "queued" },
+      ]);
+      expect(past()).toHaveLength(1);
+
+      const sent: Array<Record<string, unknown>> = [];
+      const target = { postMessage: (m: unknown) => sent.push(m as never) };
+      undo();
+      postUndoRedoSync(target);
+      expect(prompts()).toEqual(before);
+      expect(sent[sent.length - 1]).toMatchObject({
+        type: MESSAGE_TYPES.UNDO_REDO_SYNC,
+        mutation: { address },
+      });
+      // The host's echo of the undo adds nothing.
+      publishQueued(
+        address,
+        frames,
+        before.map((prompt: string) => ({ prompt }))
+      );
+      expect(past()).toHaveLength(0);
+      expect(useWorkflowStore.temporal.getState().futureStates).toHaveLength(1);
+
+      act(() => useWorkflowStore.temporal.getState().redo());
+      postUndoRedoSync(target);
+      expect(prompts()).toEqual([...before, "queued"]);
+      expect(sent[sent.length - 1]).toMatchObject({ mutation: { address } });
+      publishQueued(address, frames, [
+        ...before.map((prompt: string) => ({ prompt })),
+        { prompt: "queued" },
+      ]);
+      expect(past()).toHaveLength(1);
+      expect(useWorkflowStore.temporal.getState().futureStates).toHaveLength(0);
+    }
+  );
+
+  it("does not record a re-publish that changed nothing", () => {
+    startOnBase();
+    const frames = [frame(1, LEVEL_1)];
+    publishQueued(LEVEL_1, frames, [{ prompt: "one" }]);
+    publishQueued(LEVEL_1, frames, [{ prompt: "one" }]);
+    expect(past()).toHaveLength(0);
+  });
+});
+
+describe("the step editor at each projection level", () => {
+  const typeIn = (promptText: string) =>
+    act(() => useEditorStore.setState({ promptText }));
+
+  beforeEach(() => {
+    // The real handlers: what StepEditor registers.
+    registerInlineEditorDraftHandlers({
+      capture: () => ({ promptText: useEditorStore.getState().promptText }),
+      restore: (draft) =>
+        useEditorStore.setState({
+          promptText: (draft as { promptText: string }).promptText,
+        }),
+    });
+    startOnBase();
+  });
+
+  it("opens each level with a default prompt editor, and gives a returned level its own draft back", () => {
+    useEditorStore.setState({ stepType: "workflow" as never });
+    typeIn("parent draft");
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    expect(useEditorStore.getState().promptText).toBe("");
+    expect(useEditorStore.getState().stepType).toBe("prompt");
+
+    typeIn("level one draft");
+    publishQueued(
+      LEVEL_2,
+      [frame(1, LEVEL_1), frame(2, LEVEL_2)],
+      [{ prompt: "two" }]
+    );
+    expect(useEditorStore.getState().promptText).toBe("");
+
+    // Back one level: that level's own draft, not the parent's.
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    expect(useEditorStore.getState().promptText).toBe("level one draft");
+  });
+
+  it("a breadcrumb jump back to a level restores that level's draft", () => {
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    typeIn("level one draft");
+    publishQueued(
+      LEVEL_2,
+      [frame(1, LEVEL_1), frame(2, LEVEL_2)],
+      [{ prompt: "two" }]
+    );
+    typeIn("level two draft");
+    // Jump to level 1 (frames shrink by one), then re-enter level 2 fresh.
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    expect(useEditorStore.getState().promptText).toBe("level one draft");
+    publishQueued(
+      LEVEL_2,
+      [frame(1, LEVEL_1), frame(2, LEVEL_2)],
+      [{ prompt: "two" }]
+    );
+    expect(useEditorStore.getState().promptText).toBe("");
+  });
+
+  it("keeps the editor when the frame on screen is re-published", () => {
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    typeIn("typing");
+    publishQueued(
+      LEVEL_1,
+      [frame(1, LEVEL_1)],
+      [{ prompt: "one" }, { prompt: "queued" }]
+    );
+    expect(useEditorStore.getState().promptText).toBe("typing");
   });
 });

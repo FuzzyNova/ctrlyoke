@@ -24,6 +24,7 @@ import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import { STEP_STATUS } from "@root/types/DashboardConstants";
 import { areWorkflowAddressesEqual } from "@utils/viewAddress";
 import {
+  undoableStatesEqual,
   useWorkflowStore,
   type UndoableWorkflowState,
   type WorkflowStep,
@@ -73,7 +74,7 @@ export function registerInlineEditorDraftHandlers(
   editorDraftHandlers = handlers;
 }
 
-function currentPresent(): UndoableWorkflowState {
+export function currentPresent(): UndoableWorkflowState {
   const state = useWorkflowStore.getState();
   return {
     steps: state.steps,
@@ -83,6 +84,33 @@ function currentPresent(): UndoableWorkflowState {
     undoWorkflowProperties: state.undoWorkflowProperties,
     runtimeUndoGeneration: state.runtimeUndoGeneration,
   };
+}
+
+/**
+ * A host re-publish of the frame on screen replaced its definition. When that
+ * changed the content (a step queued from the editor, a commit the client did
+ * not make itself), it is one edit at this level and gets one undo entry:
+ * `before` goes to the past and the future is cleared, as a local edit does.
+ * The re-publish after an undo or redo, or a property edit the client already
+ * recorded, carries the content the store already holds and adds nothing. The
+ * level's name is a label derived from its content (the breadcrumb), so it
+ * does not count as a change.
+ */
+export function recordInlineRepublishEdit(
+  before: UndoableWorkflowState
+): boolean {
+  const after = currentPresent();
+  if (
+    undoableStatesEqual(before, { ...after, workflowName: before.workflowName })
+  ) {
+    return false;
+  }
+  const temporal = useWorkflowStore.temporal.getState();
+  useWorkflowStore.temporal.setState({
+    pastStates: [...temporal.pastStates, before].slice(-STASH_HISTORY_LIMIT),
+    futureStates: [],
+  });
+  return true;
 }
 
 /** The epoch on screen: its zundo history, definition and step-editor draft. */

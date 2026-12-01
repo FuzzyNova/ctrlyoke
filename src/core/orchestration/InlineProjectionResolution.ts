@@ -17,10 +17,9 @@ import {
 } from "../../types/DashboardConstants";
 import type { InlineProjectionReadOnlyState } from "../../types/WebviewMessageTypes";
 import {
-  FINAL_STEP_LABEL,
-  formatStepTargetLabel,
-} from "../../utils/FinalStepLabels";
-import { summarizeInlineWorkflowDefinition } from "../../utils/InlineWorkflowSummary";
+  getWorkflowStepDisplayText,
+  summarizeInlineWorkflowDefinition,
+} from "../../utils/InlineWorkflowSummary";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 
 /**
@@ -120,31 +119,32 @@ export function summarizeAuthoredInline(
 }
 
 /**
- * The breadcrumb label of the wrapper `segment` names in `parent`: its own
- * name, otherwise its position ("Step 3", or "Final Step").
+ * The breadcrumb label of the wrapper `segment` names in `parent`: what the
+ * step list shows for that step. That is its own name, otherwise
+ * {@link getWorkflowStepDisplayText} (the inline summary for a full
+ * definition). Neither depends on the step's position, so the label survives
+ * a reload and a reorder.
  */
 export function wrapperLabel(
   parent: PromptFile,
   segment: InlinePathSegment
 ): string {
   const step = stepAtSegment(parent, segment);
-  if (typeof step?.name === "string" && step.name.trim().length > 0) {
-    return step.name;
-  }
-  if (segment === STEP_KEY_FORMAT.FINAL_STEP) return FINAL_STEP_LABEL;
-  const index = (parent.steps ?? []).findIndex(
-    (candidate) => candidate._runtime?.stepId === segment
-  );
-  return index < 0 ? segment : formatStepTargetLabel(false, index);
+  if (!step) return segment;
+  return stepListLabel(step) || segment;
+}
+
+function stepListLabel(step: WorkflowStep): string {
+  return typeof step.name === "string" && step.name.trim().length > 0
+    ? step.name
+    : getWorkflowStepDisplayText(step);
 }
 
 /** The breadcrumb label of an uncommitted frame, from its step-editor draft. */
 export function pendingWrapperLabel(pending: InlinePendingWrapper): string {
   const name = pending.wrapperFields.name;
   if (typeof name === "string" && name.trim().length > 0) return name;
-  return "finalStep" in pending.placement
-    ? FINAL_STEP_LABEL
-    : formatStepTargetLabel(false, pending.placement.afterIndex + 1);
+  return summarizeInlineWorkflowDefinition({ steps: [] });
 }
 
 /** The run a sub-workflow step launched, as its `_runtime` records it. */
