@@ -686,6 +686,79 @@ suite("WorkflowLineageRepository", () => {
       });
     });
 
+    test("older-shaped descriptor writers keep every optional field the inline work added", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-allfields-");
+      const child = await repository.resolveChildLineage(
+        ws,
+        parentKey,
+        "s",
+        opts
+      );
+      const fileSource = {
+        kind: "file",
+        path: "flows/a.ctrlyoke.yaml",
+      } as const;
+      await repository.setInlineCopySource(ws, parentKey, "s", fileSource);
+      // Seed the test-lineage fields straight into the descriptor: they are
+      // written by resolveTestLineage, covered in TestRunLineageLifecycle.
+      const testKey = "test-lineage" as WorkflowKey;
+      await repository.updateDescriptor(ws, parentKey, (d) => ({
+        ...d,
+        testRunLineages: { "s/p1": testKey },
+      }));
+      const expected = await repository.readDescriptor(ws, parentKey);
+      assert.deepStrictEqual(expected.childLineages, { s: child.workflowKey });
+      assert.deepStrictEqual(expected.inlineCopySources, { s: fileSource });
+      assert.deepStrictEqual(expected.testRunLineages, { "s/p1": testKey });
+
+      // An older writer only knows the fields it declares: it spreads the
+      // descriptor it read and changes one of them.
+      const olderWriter = (
+        d: Parameters<typeof repository.updateDescriptor>[2] extends (
+          x: infer D
+        ) => unknown
+          ? D
+          : never
+      ) => ({ ...d, isFavorite: true });
+      await repository.updateDescriptor(ws, parentKey, olderWriter);
+      await repository.updateDescriptorMetadata(ws, parentKey, olderWriter);
+
+      const reread = await repository.readDescriptor(ws, parentKey);
+      assert.deepStrictEqual(reread.childLineages, expected.childLineages);
+      assert.deepStrictEqual(
+        reread.inlineCopySources,
+        expected.inlineCopySources
+      );
+      assert.deepStrictEqual(reread.testRunLineages, expected.testRunLineages);
+      assert.strictEqual(reread.isFavorite, true);
+    });
+
+    test("a descriptor written by a newer version refuses the child-lineage and copy-source writers", async () => {
+      const { ws, parentKey } = await makeParent("ctrlyoke-child-newer-");
+      const descriptorPath = WorkflowPaths.descriptorPath(ws, parentKey);
+      const descriptor = await repository.readDescriptor(ws, parentKey);
+      const newer = JSON.stringify({
+        ...descriptor,
+        schemaVersion:
+          CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.LINEAGE_DESCRIPTOR] + 1,
+      });
+      await fs.writeFile(descriptorPath, newer);
+
+      await assert.rejects(
+        repository.resolveChildLineage(ws, parentKey, "s", opts),
+        NewerSchemaError
+      );
+      await assert.rejects(
+        repository.setInlineCopySource(ws, parentKey, "s", {
+          kind: "file",
+          path: "flows/a.ctrlyoke.yaml",
+        }),
+        NewerSchemaError
+      );
+      assert.strictEqual(await fs.readFile(descriptorPath, "utf8"), newer);
+      assert.deepStrictEqual(await repository.listLineageKeys(ws), [parentKey]);
+    });
+
     test("lineages without the fields read as ordinary lineages", async () => {
       const { ws, parentKey } = await makeParent("ctrlyoke-child-plain-");
       const d = await repository.readDescriptor(ws, parentKey);
