@@ -1559,11 +1559,13 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
    2. Round 15 test gaps (conversion on a run, started, stale; preview inheritance) and
       preview from a projection under an unaddressed new workflow.
    3. Design round 13 item 1: test lineages (`testRunOf`/`testRunLineages`), filters,
-      cascade trash, `global_status` field.
+      cascade trash, `global_status` field, `ctrlyoke history --include-tests`.
    4. Design round 13 item 2: `InlineTestRunLauncher` (committed-version check, chain
       materialization, reservation), host-only.
 2. **Round 17 — Test run, rest.** Isolated checkout (I11, `testIsolation`), reference parent
-   scope, Test run UI (`RUN_INLINE_TEST`, run panel, frame for a test run), docs. Repeat the
+   scope, Test run UI (`RUN_INLINE_TEST`, run panel, frame for a test run), docs.
+   `launchContext` anchoring (see "Answers from Nathan (pass 16)"), which must land with or
+   before `testIsolation`, since a forged context could otherwise turn isolation off. Repeat the
    Playwright pass, including read-only after start with a script-only inline workflow
    (skipped in pass 16).
 3. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
@@ -1837,3 +1839,39 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   without any UI or `RUN_INLINE_TEST` message; round 17 adds isolation, the reference
   parent scope and the UI. A launcher with no caller is acceptable for one round because
   its tests drive it directly.
+- **Answers from Nathan (pass 16).** These close the open questions from passes 8, 9 and 11.
+  - **Prior-context preview follows the viewed run** (pass 8): confirmed.
+  - **Anchor `launchContext`** (pass 9): yes. It lives in each child run's `manifest.json`,
+    written once on the child's first manifest write, and holds `sourceDefinitionPath`,
+    `trustIdentityPath`, `sourceCheckoutRoot`, `executionRoot`, `executionCheckoutRoot`,
+    `ancestorPaths` and `parentScope`. Round 17 adds `testIsolation` and `referenceParent`.
+    Proposed shape: record its stable hash beside the run's definition anchor
+    (`src/utils/RunDefinitionAnchor.ts`, under the user state home) when it is first
+    written. `readChildLaunchContext`/`readRunLaunchContext` compare it, and a mismatched
+    or unanchored context (after the baseline) is treated as absent for `RESOLVE`, with a
+    log line: the descriptor fallback, no parent scope and no isolation exemption. A
+    missing context already degrades that way. Runs recorded before the anchor carry no
+    hash, so they are trusted only as the baseline rule already trusts their definitions.
+    Queued for round 17.
+  - **On-disk projection lineage** (pass 11): Nathan asked what it meant; explained in
+    the pass 16 summary. The design first proposed mirroring each open inline workflow as a
+    hidden lineage with its own draft file on disk. Amendment A replaced that with per-client
+    in-memory sessions that commit straight into the parent's file. That is what shipped, so
+    the parent's file stays the only copy. Treated as settled unless Nathan objects.
+  - **`ctrlyoke history --include-tests`** (pass 11): test lineages are hidden by default.
+    Add the additive flag, plus an optional `testRunOf` on `--json` rows. Added to round 16
+    step 3.
+- **A Test run never locks its parent (pass 16, from Nathan's question).** It runs a snapshot
+  of the committed wrapper chain in its own test lineage with its own runner lock, and has no
+  `parentRun`. While it runs, any client, including the one that started it, can still view,
+  edit, run, continue or dry-run the parent and edit the projection. Later edits don't
+  affect the running test, and the parent's history dropdown does not list it; it appears
+  in that projection path's run panel and in `global_status` as "Test run of …". What it
+  does constrain:
+  - a second Test run of the same path is refused while one is live or paused;
+  - trashing the root lineage, Clear all or the last-run delete is refused while a test run
+    in its tree is live, the same as for a live child lineage;
+  - isolation (I11) keeps it out of the parent's checkout, and running in the workspace
+    checkout needs explicit confirmation.
+  No indicator on the parent's wrapper row is planned; add one to round 17's UI step if
+  wanted.
