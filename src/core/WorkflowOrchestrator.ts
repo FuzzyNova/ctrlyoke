@@ -4885,9 +4885,10 @@ export class WorkflowOrchestrator
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!workspaceRoot) return;
     // Marked before the read so further updates of the same run wait for it.
+    // The read runs inside the chain: activity observation must never throw.
     this.activeNonTestLineages.add(key);
-    void this.lineageRepository
-      .tryReadDescriptor(workspaceRoot, key)
+    void Promise.resolve()
+      .then(() => this.lineageRepository.tryReadDescriptor(workspaceRoot, key))
       .then((descriptor) => {
         const rootKey = descriptor?.testRunOf?.workflowKey;
         if (!rootKey) return;
