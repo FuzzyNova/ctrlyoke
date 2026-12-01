@@ -4,6 +4,7 @@ import * as path from "path";
 import { execFileSync } from "child_process";
 import { suite, test, setup, teardown } from "mocha";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
 import {
@@ -986,6 +987,32 @@ suite("InlineTestRunLauncher (I4)", () => {
       );
       const root = await lineages.readDescriptor(workspace, parent.workflowKey);
       assert.strictEqual(root.childLineages, undefined, "no child entry");
+    });
+
+    test("a seeded re-run of a test run reads the same parent run and scope", async () => {
+      const parent = await seedRunParent([script, readsParent]);
+      const handle = await launcher.launch({
+        address: inlineAddress(parent.runAddress, [parent.wrapperId]),
+        expectedDefinitionRevision: 1,
+      });
+      await handle.done;
+      const original = JSON.stringify(await readParentAs(handle));
+
+      const seeded = await WorkingFileManager.seedNewRun(
+        workspace,
+        handle.workflowKey,
+        handle.runRef
+      );
+      const rerun = { workflowKey: handle.workflowKey, runRef: seeded.runRef };
+      const manifest = await new TimelineRecorder().readManifest(
+        testManifestPath(rerun)
+      );
+      assert.strictEqual(manifest.parentRun, undefined);
+      assert.strictEqual(manifest.launchContext?.testIsolation, true);
+      const items = await readParentAs(rerun);
+      assert.ok(items.length > 0);
+      assert.strictEqual(JSON.stringify(items), original);
+      assert.doesNotMatch(JSON.stringify(items), /after output/);
     });
 
     test("a draft base and a level-2 frame have no scope: a $parent: read fails parentless, after a warning", async () => {

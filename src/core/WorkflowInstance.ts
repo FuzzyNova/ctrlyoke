@@ -7139,7 +7139,12 @@ export class WorkflowInstance
       );
       const launchContext = launch.launchContext;
       this.restoredLaunchContext = launch.parentRun ? launchContext : undefined;
-      this.restoredTestIsolation = isRestoredTestIsolation(launch, descriptor);
+      this.restoredTestIsolation = await isRestoredTestIsolation(
+        launch,
+        this.lineageRepository,
+        workspaceRoot,
+        address.workflowKey
+      );
       this.restoredParentRun = launch.parentRun;
       if (launchContext) {
         return {

@@ -1272,13 +1272,22 @@ export class WorkingFileManager {
     }
     // A child run's context, or a seeded re-run's (which kept only these two
     // paths), carries over so a re-run of a re-run keeps the same definition.
-    const seededContext = sourceContext
+    // A Test run's re-run is still a test (its lineage is the test lineage), so
+    // it also keeps the reference parent its `$parent:` reads are served from
+    // and its isolation marker; both come from the verified context.
+    const seededContext: ChildRunLaunchContext | undefined = sourceContext
       ? {
           ...(sourceContext.sourceDefinitionPath !== undefined
             ? { sourceDefinitionPath: sourceContext.sourceDefinitionPath }
             : {}),
           ...(sourceContext.trustIdentityPath !== undefined
             ? { trustIdentityPath: sourceContext.trustIdentityPath }
+            : {}),
+          ...(sourceDescriptor.testRunOf && sourceContext.referenceParent
+            ? { referenceParent: sourceContext.referenceParent }
+            : {}),
+          ...(sourceDescriptor.testRunOf && sourceContext.testIsolation
+            ? { testIsolation: true as const }
             : {}),
         }
       : undefined;

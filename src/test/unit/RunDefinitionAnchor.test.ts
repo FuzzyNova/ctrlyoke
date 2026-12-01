@@ -152,12 +152,23 @@ suite("RunDefinitionAnchor", () => {
     );
   });
 
-  test("a baseline anchor's context is trusted and stays so when the anchor is rewritten", async () => {
+  test("an anchor with no recorded hash trusts the manifest's context, with or without a retired baseline flag", async () => {
     await writeOutside(
       runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
     );
-    await anchorRunDefinitionOnDisk(workingFilePath, { baselineHistory: true });
+    await anchorRunDefinitionOnDisk(workingFilePath);
     const claimed = { sourceDefinitionPath: "flow.yaml" };
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed),
+      { trusted: true }
+    );
+    // An anchor an earlier build of this feature wrote carries the old flag.
+    const anchorPath = definitionAnchorPath(workingFilePath)!;
+    const anchor = JSON.parse(await fs.readFile(anchorPath, "utf8"));
+    await fs.writeFile(
+      anchorPath,
+      JSON.stringify({ ...anchor, launchContextBaseline: true })
+    );
     assert.deepStrictEqual(
       await verifyLaunchContextAnchor(workingFilePath, claimed),
       { trusted: true }
@@ -165,12 +176,27 @@ suite("RunDefinitionAnchor", () => {
     await writeAsCtrlyoke(
       runFile([{ type: "prompt", prompt: "second" } as WorkflowStep])
     );
-    const anchor = await readRunDefinitionAnchor(workingFilePath);
-    assert.strictEqual(anchor?.launchContextBaseline, true);
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      undefined
+    );
     assert.deepStrictEqual(
       await verifyLaunchContextAnchor(workingFilePath, claimed),
       { trusted: true }
     );
+  });
+
+  test("an anchor with a hash still rejects a context that does not match it", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: launchContextHashOf({ sourceDefinitionPath: "a" }),
+    });
+    const verdict = await verifyLaunchContextAnchor(workingFilePath, {
+      sourceDefinitionPath: "b",
+    });
+    assert.strictEqual(verdict.trusted, false);
   });
 
   test("keeps a workspace-mode anchor under the user state home", () => {

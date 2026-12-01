@@ -9,6 +9,7 @@ import { Log } from "../../utils/Log";
 import { verifyLaunchContextAnchor } from "../../utils/RunDefinitionAnchor";
 import { manifestPath, WORKING_FILE_NAME } from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
+import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
 /** What a reader will do with a run's launch context. */
 export const LAUNCH_CONTEXT_PURPOSES = {
@@ -112,21 +113,57 @@ function warnRejectedOnce(runFilePath: string, reason: string): void {
   );
 }
 
+/** Longest `parentLineage` chain followed before assuming the worst. */
+const MAX_LINEAGE_CHAIN_DEPTH = 64;
+
 /**
- * Whether a restored run is inside a Test run's tree (I11). Isolation only
- * ever restricts, so every doubt keeps it: the verified context says so, the
- * recorded context was rejected (edited, removed or never recorded), or the
- * lineage itself is a Test run's. A tampered manifest can therefore never
- * release a Test run or its descendants.
+ * Whether a lineage is inside a Test run's tree: its descriptor has
+ * `testRunOf`, or its `parentLineage` chain reaches one that does. The
+ * descriptors are ctrlyoke's own (not the agent-writable run directory), so an
+ * edited manifest cannot change the answer.
+ *
+ * Isolation only ever restricts, so doubt keeps it: a chain that cannot be
+ * read past a descriptor that names a parent, loops, or is implausibly deep
+ * counts as inside the tree. A lineage whose own descriptor cannot be read
+ * has no chain to follow and is not.
  */
-export function isRestoredTestIsolation(
-  launch: { launchContext?: ChildRunLaunchContext; rejected: boolean },
-  descriptor: { testRunOf?: unknown } | undefined
-): boolean {
+export async function isTestLineage(
+  lineages: Pick<WorkflowLineageRepository, "tryReadDescriptor">,
+  stateRoot: string,
+  workflowKey: WorkflowKey
+): Promise<boolean> {
+  const visited = new Set<WorkflowKey>();
+  let current = await lineages.tryReadDescriptor(stateRoot, workflowKey);
+  while (current) {
+    if (current.testRunOf) return true;
+    const parent = current.parentLineage?.workflowKey;
+    if (!parent) return false;
+    if (visited.has(parent) || visited.size >= MAX_LINEAGE_CHAIN_DEPTH) {
+      return true;
+    }
+    visited.add(parent);
+    current = await lineages.tryReadDescriptor(stateRoot, parent);
+  }
+  // Only reachable past the first descriptor: an ancestor could not be read.
+  return visited.size > 0;
+}
+
+/**
+ * Whether a restored run is inside a Test run's tree (I11): its verified
+ * launch context says so, or its lineage chain does ({@link isTestLineage}).
+ * A rejected context says nothing either way: an ordinary child run whose
+ * manifest or anchor was rewritten is not a test, and a descendant of a test
+ * lineage is isolated by the chain whatever its manifest holds.
+ */
+export async function isRestoredTestIsolation(
+  launch: { launchContext?: ChildRunLaunchContext },
+  lineages: Pick<WorkflowLineageRepository, "tryReadDescriptor">,
+  stateRoot: string,
+  workflowKey: WorkflowKey
+): Promise<boolean> {
   return (
     launch.launchContext?.testIsolation === true ||
-    launch.rejected ||
-    Boolean(descriptor?.testRunOf)
+    (await isTestLineage(lineages, stateRoot, workflowKey))
   );
 }
 
