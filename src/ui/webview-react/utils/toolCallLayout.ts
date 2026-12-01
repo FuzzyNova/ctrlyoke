@@ -1,3 +1,4 @@
+import { formatToolParametersText } from "../../../utils/ToolParametersText";
 import type { ToolResult } from "../types/cliEvents";
 import {
   DEFAULT_COLLAPSED_OUTPUT_MAX_CHARS,
@@ -180,16 +181,7 @@ export function getGenericToolCallOutput(result?: ToolResult): {
 export function getGenericToolCallParamsText(
   parameters?: Record<string, unknown>
 ): string {
-  if (parameters == null || Object.keys(parameters).length === 0) {
-    return "";
-  }
-
-  return Object.entries(parameters)
-    .map(
-      ([key, value]) =>
-        `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`
-    )
-    .join("\n");
+  return formatToolParametersText(parameters);
 }
 
 function countLines(text: string): number {

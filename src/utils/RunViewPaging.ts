@@ -1,8 +1,20 @@
 /**
  * Shared paging policy for the "Stubs and bodies" section of
  * dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md (Design: paged run view, item 3, 1A).
- * This describes the future stub; it does not produce one.
+ * The table below declares the stub; `RunViewStub.ts` produces it.
  */
+import type {
+  BashCommandData,
+  FileDeleteData,
+  FileEditData,
+  FileReadData,
+  FileWriteData,
+  McpToolCallData,
+  RunViewStubEstimate,
+  ToolCall,
+  ToolResult,
+  ToolResultData,
+} from "../types/CliOutputTypes";
 import {
   CLI_EVENT_TYPES,
   type CliEventType,
@@ -18,33 +30,87 @@ export type PagedStructuredEventType =
   | typeof CLI_EVENT_TYPES.FILE_DELETE
   | typeof CLI_EVENT_TYPES.MCP_TOOL_CALL;
 
+/** Longest preview kept in a stub in place of a large string or parameter value. */
+export const RUN_VIEW_PREVIEW_MAX_CHARS = 160;
+
+/** Lines whose lengths a text shape records; the collapsed preview shows fewer. */
+export const RUN_VIEW_SHAPE_HEAD_LINES = 40;
+
+/** The estimate-input keys a stub can carry (`RunViewStubEstimate`). */
+export const RUN_VIEW_ESTIMATE_INPUTS = {
+  PARAMS_SHAPE: "paramsShape",
+  OUTPUT_SHAPE: "outputShape",
+  OUTPUT_MATCHES_ERROR: "outputMatchesError",
+  CONTENT_BYTES: "contentBytes",
+  DIFF: "diff",
+} as const satisfies Record<string, keyof RunViewStubEstimate>;
+
+export type RunViewEstimateInputKey =
+  (typeof RUN_VIEW_ESTIMATE_INPUTS)[keyof typeof RUN_VIEW_ESTIMATE_INPUTS];
+
+const E = RUN_VIEW_ESTIMATE_INPUTS;
+
+/** A dotted path into an event's `data`, one level into a `ToolResult` at most. */
+type StubPath<D> = {
+  [K in keyof D & string]: NonNullable<D[K]> extends ToolResult
+    ? K | `${K}.${keyof ToolResult & string}`
+    : K;
+}[keyof D & string];
+
+interface StubFieldSpec<D> {
+  /** Moved whole into the body; absent from the stub. */
+  remove: readonly StubPath<D>[];
+  /** Stay in the stub as they are. */
+  keep: readonly StubPath<D>[];
+  /** Replaced in the stub by a value bounded by RUN_VIEW_PREVIEW_MAX_CHARS; the full value goes in the body. */
+  preview: readonly StubPath<D>[];
+  /** Body-derived values recorded on `stubEstimate` before the body leaves. */
+  estimate: readonly RunViewEstimateInputKey[];
+}
+
 /**
- * Paths are relative to event.data. Preview fields replace the full value with
- * a bounded preview; derived inputs must be recorded before the body is removed.
- * Error text is retained for headers and estimates (it can itself be large).
+ * Paths are relative to event.data and are checked against the data types at
+ * compile time. Error text is retained for headers and estimates (it can
+ * itself be large).
+ *
+ * Where each estimate input is read (webview-react/utils unless noted):
+ * - paramsShape: `buildToolCallRenderPlan` (toolCallLayout.ts) for the hidden
+ *   parameters section, from `getGenericToolCallParamsText`.
+ * - outputShape: `buildResultSectionRenderPlan` (toolCallLayout.ts, wrapped
+ *   visual lines of the collapsed result), `estimateBashOutputHeight`
+ *   (outputRows.ts, collapsed output preview) and the TOOL_RESULT case of
+ *   `estimateStructuredTextHeight` (first 200 characters).
+ * - outputMatchesError: `estimateBashOutputHeight`'s duplicate detection.
+ * - contentBytes: `fileWriteActionLabel` (outputLineMetrics.ts) for the
+ *   `Wrote (1.5 KB)` header, and `computeOutputDiffStats` (outputRenderUtils.ts),
+ *   which only asks whether the content is non-empty.
+ * - diff: `computeOutputDiffStats` for a file edit (hunk and changed-line
+ *   counts, which drive `buildDiffRenderPlanFromStats`).
+ *
+ * Not recorded, deliberately: custom ctrlyoke tool views
+ * (`resolveCtrlYokeToolView`) read full parameters and results to estimate
+ * their height, so an MCP stub for one of them has no faithful estimate until
+ * its body arrives.
  */
 export const RUN_VIEW_STUB_FIELDS = {
   [CLI_EVENT_TYPES.TOOL_CALL]: {
     remove: ["result.output"],
     keep: ["id", "name", "result.success", "result.error", "subagentSpawn"],
     preview: ["parameters"],
-    derive: ["collapsed tool input and output line counts"],
-  },
+    estimate: [E.PARAMS_SHAPE, E.OUTPUT_SHAPE],
+  } satisfies StubFieldSpec<ToolCall>,
   [CLI_EVENT_TYPES.TOOL_RESULT]: {
-    remove: ["result.output"],
+    remove: [],
     keep: ["toolCallId", "result.success", "result.error"],
     preview: ["result.output"],
-    derive: ["tool result height estimate inputs"],
-  },
+    estimate: [E.OUTPUT_SHAPE],
+  } satisfies StubFieldSpec<ToolResultData>,
   [CLI_EVENT_TYPES.BASH_COMMAND]: {
     remove: ["output"],
     keep: ["workingDir", "exitCode", "error", "status", "toolCallId"],
     preview: ["command"],
-    derive: [
-      "collapsed command and output line counts",
-      "output/error duplicate state",
-    ],
-  },
+    estimate: [E.OUTPUT_SHAPE, E.OUTPUT_MATCHES_ERROR],
+  } satisfies StubFieldSpec<BashCommandData>,
   [CLI_EVENT_TYPES.FILE_EDIT]: {
     remove: ["oldContent", "newContent", "structuredPatch"],
     keep: [
@@ -57,17 +123,14 @@ export const RUN_VIEW_STUB_FIELDS = {
       "toolCallId",
     ],
     preview: [],
-    derive: ["diff hunk and changed-line counts and view type"],
-  },
+    estimate: [E.DIFF],
+  } satisfies StubFieldSpec<FileEditData>,
   [CLI_EVENT_TYPES.FILE_WRITE]: {
     remove: ["content"],
     keep: ["path", "status", "success", "error", "toolCallId"],
     preview: [],
-    derive: [
-      "content byte length for header",
-      "diff hunk and changed-line counts and view type",
-    ],
-  },
+    estimate: [E.CONTENT_BYTES],
+  } satisfies StubFieldSpec<FileWriteData>,
   [CLI_EVENT_TYPES.FILE_READ]: {
     remove: ["content"],
     keep: [
@@ -80,14 +143,14 @@ export const RUN_VIEW_STUB_FIELDS = {
       "error",
     ],
     preview: [],
-    derive: [],
-  },
+    estimate: [],
+  } satisfies StubFieldSpec<FileReadData>,
   [CLI_EVENT_TYPES.FILE_DELETE]: {
     remove: [],
     keep: ["path", "success", "error", "toolCallId"],
     preview: [],
-    derive: ["diff hunk and changed-line counts and view type"],
-  },
+    estimate: [],
+  } satisfies StubFieldSpec<FileDeleteData>,
   [CLI_EVENT_TYPES.MCP_TOOL_CALL]: {
     remove: ["result.output"],
     keep: [
@@ -99,20 +162,9 @@ export const RUN_VIEW_STUB_FIELDS = {
       "result.error",
     ],
     preview: ["parameters"],
-    derive: [
-      "collapsed tool input and output line counts",
-      "custom view height estimate inputs",
-    ],
-  },
-} as const satisfies Record<
-  PagedStructuredEventType,
-  {
-    remove: readonly string[];
-    keep: readonly string[];
-    preview: readonly string[];
-    derive: readonly string[];
-  }
->;
+    estimate: [E.PARAMS_SHAPE, E.OUTPUT_SHAPE],
+  } satisfies StubFieldSpec<McpToolCallData>,
+} as const satisfies Record<PagedStructuredEventType, unknown>;
 
 export function isPagedStructuredEventType(
   type: CliEventType

@@ -37,6 +37,64 @@ export interface CliEvent {
   subagent?: SubagentAttribution;
   /** Excluded from prior-context transcripts while retained in dashboard output. */
   priorContextExcluded?: boolean;
+  /**
+   * Run-view paging: present only on a stub. Locates the body whose fields
+   * were removed from `data` (see `src/utils/RunViewStub.ts`).
+   */
+  body?: RunViewBodyRef;
+  /** Run-view paging: body-derived values a stub's height estimate needs. */
+  stubEstimate?: RunViewStubEstimate;
+}
+
+/** Where the removed fields of a stubbed event live. */
+export interface RunViewBodyRef {
+  pageId: string;
+  bodyId: string;
+  /** Serialized size of the body, so a client can budget without parsing. */
+  bytes: number;
+}
+
+/**
+ * Shape of a text body without the text: enough to estimate its wrapped
+ * height at any pane width. `headLineLengths` holds the character length of the
+ * first lines only (the collapsed preview never shows more).
+ */
+export interface RunViewTextShape {
+  chars: number;
+  lines: number;
+  headLineLengths: number[];
+}
+
+/** Hunk and changed-line counts of a file-edit diff, without its text. */
+export interface RunViewDiffShape {
+  /** Which fields the diff is built from: a structured patch, old/new content, or neither. */
+  source: "patch" | "content" | "none";
+  hunkCount: number;
+  addedLines: number;
+  removedLines: number;
+  /** Total lines across all hunks (context included); 0 unless `source` is "patch". */
+  patchLines: number;
+  /** Line counts of the old and new content; set when `source` is "content". */
+  oldLineCount?: number;
+  newLineCount?: number;
+}
+
+/**
+ * Values the height estimators and collapsed headers read from a body that a
+ * stub no longer carries. Which keys a type carries is
+ * `RUN_VIEW_STUB_FIELDS[type].estimate`.
+ */
+export interface RunViewStubEstimate {
+  /** The `key: value` parameters text of a tool or MCP call. */
+  paramsShape?: RunViewTextShape;
+  /** The result output of a tool, MCP call or tool result, or a bash command's stdout. */
+  outputShape?: RunViewTextShape;
+  /** Bash: output and error are identical after trimming, so only the error renders. */
+  outputMatchesError?: boolean;
+  /** File write: UTF-8 byte length of the written content (the header prints it). */
+  contentBytes?: number;
+  /** File edit: the diff's hunk and changed-line counts. */
+  diff?: RunViewDiffShape;
 }
 
 /**
