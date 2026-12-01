@@ -1861,6 +1861,48 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
         workflow.
     Unrelated, filed as
     `dev/bugs/backlog/workflow-files-api-fails-in-ignored-dir-of-parent-repo.md`.
+- **Round 23 — review and Playwright fixes (reviewed pass 24, 2026-12-01).** All three
+  steps landed; review found no correctness bugs, only a constant cleanup (below).
+  - Host (~e2bb4c425, ~f14c2a025): every working file and new run records
+    `_runtime.cliVarNames` (`[]` without `--var`); only a missing key takes Extract's
+    original-file fallback. `applyWorkflowPropertyWrites` unmarks the `vars` names a write
+    changes (the dashboard posts the whole map, so unchanged names stay marked); the
+    working-file flush records only CLI names whose value that flush changed, so it cannot
+    undo a dashboard unmark. Copy's head fallback and Extract share
+    `recordedCliVarNames`/`withoutCliVars` (`InlineWorkflowCopy.ts`) and report
+    `excludedCliVars` (names only), shown in both modals. `APPEND_INLINE_SUB_WORKFLOW`
+    refuses a non-object definition and validates with `outerTemplate` from the addressed
+    parent (`isTemplateWorkflow` in `PromptFileParser.ts`, also used by `mcp-server.ts`).
+    `recordNewStep` re-reads the lineage's `latestRunRef` when Run promoted the draft
+    (tested at the resolution step, no end-to-end promotion test). Item 8 was reachable
+    (Queue Next inside a projection): projection inserts are keyed by content position
+    (`QueueSnapshot`, `insertedStepIndex`); lineage queues keep the `stepId` diff.
+  - Dashboard stores (~b598d6435, ~ba2e32b70): the queue confirmation modal renders only in
+    the chooser instance that owns it (`useId` owner on the pending request); editor and
+    queue copy requests refuse each other instead of overwriting, and dismissal is
+    target-scoped; the chooser closes and drops a queue copy when the displayed view
+    changes; Extract commits with the mutation captured at preview time;
+    `matchesInlineAddress`/`isCurrentInlineTarget` split out of `inlineRequestContext`;
+    `useCopyWorkflowOptions.ts` renamed `copyWorkflowOptions.ts`; loading text in the
+    chooser. **Deferred:** most of the item-7 Vitest gaps (queue Confirm disabled on
+    blocking references, queue refusal shown, editor/queue modal isolation, hosted chooser
+    → `APPEND_INLINE_SUB_WORKFLOW`, Extract differing-draft disable, Update after commit
+    sends the file reference, Refresh/Extract mutual pending disable, host-proposed path
+    filling the input).
+  - Card and editor (~75071edc3): Extract's commit reply is accepted when the host's
+    snapshot cancelled the edit first, and the editor re-enters the step on the File form
+    in either order (`reselectCommittedStep`); the card treats any non-pending live status
+    as started (`hasStartedLive`), and `SUB_WORKFLOW_SETTLED` merges the child key, run ref
+    and times into a queue step; "This step is running…" while no child link exists yet;
+    breadcrumb root (inline and Test run) uses the workflow's name (`inlineRootLabel`);
+    Extract and Refresh on a started step carry the read-only title; Copy from existing
+    with no other workflow has a title. **Deferred:** the Copy flow may have Extract's
+    snapshot-cancels-edit exposure; a final step's `SUB_WORKFLOW_SETTLED` is not merged
+    live; the child key is not pushed at launch, so a running step has no child link
+    until it settles.
+  - **Fixed in review** (pass 24 commit): `inlineCopyStore.dismiss` took bare
+    `"editor"`/`"queue"` literals and compared with `FINAL_STEP_PHASES.QUEUE`; it now uses
+    `INLINE_COPY_TARGETS`.
 
 ### Next
 
@@ -1869,19 +1911,25 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 23 — review and Playwright fixes (queued).**
-   1. Host: `cliVarNames` always recorded and unmarked on explicit writes, reported by
-      Extract, excluded by Copy's fallback (1–3, Decisions "`cliVarNames` is always
-      recorded"); `APPEND_INLINE_SUB_WORKFLOW` payload and template checks (4); Run on an
-      idle draft (5); projection insert keying (8) (claude sonnet).
-   2. Dashboard: copy/queue store and chooser fixes and Extract preview revision (6), Vitest
-      gaps (7) (codex terra).
-   3. Dashboard: Playwright findings 9–13 (claude sonnet).
-2. **Round 24 — final round.** The deferred unaddressed-workflow preview if cheap; public
-   docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
-   workflows are unreleased, so fixes to them are not changes users notice), shared
-   "single prompt or script step" wording, and a requirement-by-requirement sweep of
-   [Acceptance checks](#acceptance-checks).
+1. **Round 24 — leftovers and release wording (queued).**
+   1. Dashboard: round 23's deferred Vitest gaps; check the Copy flow for Extract's
+      snapshot-cancels-edit exposure and fix it with a test if real (codex terra).
+   2. Live child identity: push a sub-workflow step's child key when the child starts
+      (queue and final step) and merge a final step's `SUB_WORKFLOW_SETTLED` live, so the
+      card links the child without a reload (claude sonnet).
+   3. Dry Run preview of a pending chain under an unaddressed new workflow, if cheap;
+      otherwise a documented refusal (claude sonnet).
+   4. Wording and docs: shared "single prompt or script step" messages; public docs
+      (`docs/workflows/sub-workflow-steps.md`, `yaml-format.md`, `mcp-tools.md`); the lane
+      wording in `src/templates/agents/workflow-orchestrator.agent.md`,
+      `skills/ctrlyoke-syntax/SKILL.md`, `agents/ctrlyoke-tech-support.agent.md`;
+      `CHANGELOG.md` `[Unreleased]` — fold the per-fix inline bullets under **Changed** into
+      the inline entries (inline workflows are unreleased, so their fixes are not changes
+      users notice) (claude sonnet).
+   5. Acceptance-check audit: map every [Acceptance checks](#acceptance-checks) item to the
+      tests that prove it, add the cheap missing ones, report the rest (codex terra).
+2. **Round 25 — closing review.** Fix what the audit reported, a final Playwright pass over
+   rounds 23–24, then mark the plan complete.
 
 ### Decisions
 
@@ -1939,7 +1987,7 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   because the parent scope is its first consumer. Phase 2 adds the readers for replay,
   preview and direct continue of source/trust fields.
 - **Inline-definition error wording still says "single prompt or script step"** in shared
-  messages (a test pins it). Fold into the final round's docs/wording sweep.
+  messages (a test pins it). Queued as round 24 step 4.
 - **Accepted from round 6 (pass 7).** An ad-hoc promoted group's adopted anchor computes its
   parent scope while still sequential, so its `timelineCutoff` can be slightly earlier than
   its siblings' (same `queueBoundary`); harmless, since nothing in the group is visible to
