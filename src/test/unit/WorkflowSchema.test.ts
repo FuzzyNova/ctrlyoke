@@ -363,6 +363,39 @@ suite("Workflow template schema", () => {
     }
   });
 
+  test("validates and preserves usage guard fallback harnesses", async () => {
+    const usageGuard = {
+      pauseAtPercentUsed: 90,
+      fallbackHarnesses: ["copilot-cli", "codex-cli"],
+    };
+    const document = { steps: [{ prompt: "x" }], usageGuard };
+    assert.strictEqual(
+      validate(document),
+      true,
+      JSON.stringify(validate.errors)
+    );
+    const parsed = await new PromptFileParser().validateAndNormalize(
+      document,
+      process.cwd()
+    );
+    assert.deepStrictEqual(parsed.usageGuard, usageGuard);
+    for (const fallbackHarnesses of [
+      [],
+      ["copilot-cli", "copilot-cli"],
+      ["not-a-harness"],
+      "copilot-cli",
+    ]) {
+      assert.strictEqual(
+        validate({
+          ...document,
+          usageGuard: { pauseAtPercentUsed: 90, fallbackHarnesses },
+        }),
+        false,
+        JSON.stringify(fallbackHarnesses)
+      );
+    }
+  });
+
   test("stamps every bundled workflow template with schemaVersion 1", () => {
     const workflowsDirectory = path.resolve(
       __dirname,

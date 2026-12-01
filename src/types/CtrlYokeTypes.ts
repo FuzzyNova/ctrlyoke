@@ -508,6 +508,8 @@ export const EXECUTION_PROPERTY_KEYS = [
 export interface WorkflowUsageGuard {
   pauseAtPercentUsed: number;
   resumeAtReset?: boolean;
+  /** Harnesses tried in order, for that dispatch only, instead of pausing. */
+  fallbackHarnesses?: HarnessId[];
 }
 
 export interface PromptFile extends ExecutionProperties {

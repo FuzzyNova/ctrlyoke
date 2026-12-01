@@ -124,9 +124,9 @@ Named condition presets that MCP agents may attach to steps by name. Authors def
 
 ### `usageGuard` {#workflow-file-usageguard}
 
-- **Type:** `{ pauseAtPercentUsed, resumeAtReset? }`
+- **Type:** `{ pauseAtPercentUsed, resumeAtReset?, fallbackHarnesses? }`
 
-Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.
+Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.
 
 ### `usageGuard.pauseAtPercentUsed` {#workflow-file-usageguard-pauseatpercentused}
 
@@ -142,6 +142,13 @@ Pause when a fresh quota window is at or above this percentage used.
 - **Default:** `true`
 
 The host that owns the run resumes it about a minute after the window resets.
+
+### `usageGuard.fallbackHarnesses` {#workflow-file-usageguard-fallbackharnesses}
+
+- **Type:** array of [Harness IDs](#harness-ids)
+- **Constraints:** at least 1 item(s)
+
+Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.
 
 ### `worktreePresets` {#workflow-file-worktreepresets}
 

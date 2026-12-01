@@ -71,6 +71,7 @@ import {
   STEP_STATUS,
   STEP_TYPES,
   TOKEN_TOTAL_CONFIDENCE,
+  USAGE_GUARD_ACTIONS,
   WORKFLOW_EXECUTION_OUTCOMES,
   type ConditionAction,
   type ExecutionMode,
@@ -137,6 +138,7 @@ import {
   resolveSecretEnvironment,
 } from "../utils/SecretResolver";
 import { SessionResolver } from "../utils/SessionResolver";
+import { getHarnessModelIdsSync } from "../utils/ModelRegistry";
 import {
   SettingsPropertyResolver,
   type ResolvedProperties,
@@ -169,10 +171,11 @@ import {
 } from "./harness/shared/CliOutputFormatter";
 import { HARNESS_REPORTED_ERROR } from "./harness/shared/interfaces/INotificationMonitor";
 import {
-  buildUsageGuardPauseReason,
-  findQuotaWindowAtThreshold,
-  isProviderQuotaFresh,
-} from "./harness/shared/usage/UsageSelectionAssist";
+  decideUsageGuardAction,
+  type UsageGuardLookups,
+  type UsageGuardStepInput,
+} from "./harness/shared/usage/UsageGuardDecision";
+import { buildUsageGuardPauseReason } from "./harness/shared/usage/UsageSelectionAssist";
 import { HarnessIntegration } from "./HarnessIntegration";
 import type { DashboardHostActions } from "./HostPorts";
 import {
@@ -730,6 +733,15 @@ export class WorkflowExecutor {
   private pauseConfirmed = false;
   /** Usage-guard notices already logged this execution, so each logs once. */
   private readonly usageGuardNotices = new Set<string>();
+  /**
+   * The usage guard's fallback harness and model per step, keyed by
+   * `usageGuardFallbackKey`. Set by the pre-dispatch check, applied to that
+   * step's dispatch and retries, and decided afresh at its next check.
+   */
+  private readonly usageGuardFallbacks = new Map<
+    string,
+    { harness: HarnessId; model: string }
+  >();
 
   constructor(
     private readonly promptQueue: PromptQueue,
@@ -873,6 +885,7 @@ export class WorkflowExecutor {
     this.pruneStaleJoinMarks();
     this.pauseConfirmed = false;
     this.usageGuardNotices.clear();
+    this.usageGuardFallbacks.clear();
 
     const runtime = this.promptQueue.getRuntimeStateMachine();
     if (runtime.startExecution()) {
@@ -1293,6 +1306,13 @@ export class WorkflowExecutor {
             ).properties
           : properties,
       checkHarnessReady: context.ensureHarnessReady,
+      dispatchOverride: (stepIndex) =>
+        this.usageGuardFallbacks.get(
+          this.usageGuardFallbackKeyForTarget({
+            kind: FINAL_STEP_PHASES.QUEUE,
+            stepIndex,
+          })
+        ),
       ensureIsolatedIntegration: (member) =>
         context.getIntegrationForPrompt(
           member.step as PromptStep,
@@ -2687,12 +2707,16 @@ export class WorkflowExecutor {
    */
   private resolveDispatchProperties(
     prompt: PromptStep,
+    target: WorkflowAttemptTarget,
     context: WorkflowExecutionContext,
-    vars: Readonly<Record<string, string>> = this.getRunStartView(context).vars
+    vars: Readonly<Record<string, string>>
   ): ResolvedProperties {
+    const fallback = this.usageGuardFallbacks.get(
+      this.usageGuardFallbackKeyForTarget(target)
+    );
     return VarSubstitutor.applyToResolvedProperties(
       SettingsPropertyResolver.resolve(
-        prompt,
+        fallback ? { ...prompt, ...fallback } : prompt,
         this.getRunStartWorkflow(context),
         { hostCanProvidePty: context.hostCanProvidePty }
       ),
@@ -2829,7 +2853,7 @@ export class WorkflowExecutor {
         );
         preResolvedProperties =
           preflightMember?.resolvedProperties ??
-          this.resolveDispatchProperties(prompt, context, preVars);
+          this.resolveDispatchProperties(prompt, target, context, preVars);
       } catch (error) {
         const shouldContinue = await failSubstitution(error);
         if (shouldContinue === undefined) continue;
@@ -2989,7 +3013,7 @@ export class WorkflowExecutor {
       try {
         resolvedProperties =
           preflightMember?.resolvedProperties ??
-          this.resolveDispatchProperties(prompt, context, vars);
+          this.resolveDispatchProperties(prompt, target, context, vars);
       } catch (error) {
         // The live definition changed while the pre-condition ran.
         const shouldContinue = await failSubstitution(error);
@@ -4260,9 +4284,78 @@ export class WorkflowExecutor {
     ).harness;
   }
 
+  /**
+   * What the usage guard needs to know about a prompt step: its harness and
+   * model, resolved through the run-start view the way dispatch resolves
+   * them, and whether it would resume a session. Throws for an invalid
+   * harness value, which dispatch reports on its own.
+   */
+  private resolveUsageGuardStepInput(
+    step: PromptStep,
+    viewIndex: number,
+    context: WorkflowExecutionContext
+  ): UsageGuardStepInput {
+    const runStartView = this.getRunStartView(context);
+    const workflow = this.getRunStartWorkflow(context);
+    const resolvedStep = runStartView.resolveStep(step, viewIndex);
+    let resolved = SettingsPropertyResolver.resolve(resolvedStep, workflow, {
+      hostCanProvidePty: context.hostCanProvidePty,
+    });
+    try {
+      resolved = VarSubstitutor.applyToResolvedProperties(
+        resolved,
+        runStartView.vars
+      );
+    } catch {
+      // Dispatch reports the substitution failure; the guard keeps the
+      // unsubstituted values, whose model then matches no fallback family.
+    }
+    const steps = this.promptQueue.getState().steps;
+    const resumesSession =
+      resolved.resumeSession &&
+      SessionResolver.resolveWithProperties(
+        resolvedStep,
+        viewIndex < 0 ? steps.length : viewIndex,
+        steps,
+        resolved,
+        getExecutionRuntime(workflow.finalStep)?.sessionId as
+          string | undefined,
+        undefined,
+        false
+      ) !== undefined;
+    return {
+      harnessId: resolved.harness,
+      model: resolved.model,
+      resumesSession,
+    };
+  }
+
+  /** The `usageGuardFallbacks` key of a step: its stepId, or `final` for the final step. */
+  private usageGuardFallbackKey(step: WorkflowStep, viewIndex: number): string {
+    if (viewIndex < 0) return FINAL_STEP_PHASES.FINAL_STEP;
+    return step._runtime?.stepId ?? `index:${viewIndex}`;
+  }
+
+  private usageGuardFallbackKeyForTarget(
+    target: WorkflowAttemptTarget
+  ): string {
+    if (target.kind !== FINAL_STEP_PHASES.QUEUE) {
+      return FINAL_STEP_PHASES.FINAL_STEP;
+    }
+    const step = this.promptQueue.getState().steps[target.stepIndex];
+    return step
+      ? this.usageGuardFallbackKey(step, target.stepIndex)
+      : `index:${target.stepIndex}`;
+  }
+
   /** The clock the usage guard compares quota freshness and resets against. */
   protected usageGuardNow(): number {
     return Date.now();
+  }
+
+  /** The models a fallback harness offers, which the guard maps a step's model onto. */
+  protected usageGuardModelIds(harnessId: HarnessId): readonly string[] {
+    return getHarnessModelIdsSync(harnessId);
   }
 
   /** Log a usage-guard notice once per execution. */
@@ -4273,11 +4366,53 @@ export class WorkflowExecutor {
   }
 
   /**
+   * The guard's quota, readiness and model lookups for one check. Each
+   * harness's quota and readiness are read at most once per check.
+   */
+  private createUsageGuardLookups(
+    context: WorkflowExecutionContext,
+    readHarnessQuota: NonNullable<WorkflowExecutionContext["readHarnessQuota"]>,
+    now: number
+  ): UsageGuardLookups {
+    const quotas = new Map<
+      HarnessId,
+      Promise<HarnessQuotaSnapshot | undefined>
+    >();
+    const readiness = new Map<HarnessId, Promise<string | undefined>>();
+    return {
+      readQuota: (harnessId) => {
+        let quota = quotas.get(harnessId);
+        if (!quota) {
+          quota = Promise.resolve().then(() => readHarnessQuota(harnessId));
+          quotas.set(harnessId, quota);
+        }
+        return quota;
+      },
+      checkReady: (harnessId) => {
+        let ready = readiness.get(harnessId);
+        if (!ready) {
+          ready = Promise.resolve()
+            .then(() => context.ensureHarnessReady?.(harnessId))
+            .catch((error: unknown) => getErrorMessage(error));
+          readiness.set(harnessId, ready);
+        }
+        return ready;
+      },
+      modelIds: (harnessId) => this.usageGuardModelIds(harnessId),
+      isOverridden: (harnessId) =>
+        context.isUsageGuardOverridden?.(harnessId, now) ?? false,
+    };
+  }
+
+  /**
    * The usage guard's pre-dispatch check. When the run's workflow has a
-   * `usageGuard` and any enabled prompt step in `candidates` would dispatch to
-   * a harness whose quota window is at or over the threshold, pauses the run
-   * at this boundary with a usage-guard reason and returns true; the steps
-   * stay unstarted, so resuming dispatches them. Script and workflow steps
+   * `usageGuard` and an enabled prompt step in `candidates` would dispatch to
+   * a harness whose quota window is at or over the threshold, the step moves
+   * to the first qualifying `fallbackHarnesses` entry for this dispatch, or,
+   * when none qualifies, the run pauses at this boundary with a usage-guard
+   * reason and this returns true; the steps stay unstarted, so resuming
+   * dispatches them. A parallel group's members fall back on their own, and
+   * any member that can't pauses the whole group. Script and workflow steps
    * use no quota and are never checked. Missing, stale or unreadable quota,
    * and usage tracking turned off, never pause (fail open).
    */
@@ -4285,6 +4420,11 @@ export class WorkflowExecutor {
     candidates: ReadonlyArray<{ step: WorkflowStep; viewIndex: number }>,
     context: WorkflowExecutionContext
   ): Promise<boolean> {
+    for (const { step, viewIndex } of candidates) {
+      this.usageGuardFallbacks.delete(
+        this.usageGuardFallbackKey(step, viewIndex)
+      );
+    }
     const guard = this.getRunStartWorkflow(context).usageGuard;
     if (!guard) return false;
     const prompts = candidates.flatMap(({ step, viewIndex }) =>
@@ -4308,71 +4448,73 @@ export class WorkflowExecutor {
     }
 
     const now = this.usageGuardNow();
-    const checked = new Set<HarnessId>();
+    const lookups = this.createUsageGuardLookups(
+      context,
+      readHarnessQuota,
+      now
+    );
+    const fallbacks: Array<{
+      key: string;
+      fallback: { harness: HarnessId; model: string };
+      message: string;
+    }> = [];
     for (const { step, viewIndex } of prompts) {
-      let harnessId: HarnessId;
+      let input: UsageGuardStepInput;
       try {
-        harnessId = this.resolveRunStartHarness(step, viewIndex, context);
+        input = this.resolveUsageGuardStepInput(step, viewIndex, context);
       } catch (error) {
         Log.warn(
           `[WorkflowExecutor] Usage guard skipped a step whose harness did not resolve: ${getErrorMessage(error)}`
         );
         continue;
       }
-      if (checked.has(harnessId)) continue;
-      checked.add(harnessId);
-      if (context.isUsageGuardOverridden?.(harnessId, now)) {
-        this.logUsageGuardNoticeOnce(
-          `override:${harnessId}`,
-          `[WorkflowExecutor] Usage guard skipped for ${harnessId}: the run was resumed past its full quota window`
-        );
-        continue;
-      }
-
-      let quota: HarnessQuotaSnapshot | undefined;
-      try {
-        quota = await readHarnessQuota(harnessId);
-      } catch (error) {
-        this.logUsageGuardNoticeOnce(
-          `unreadable:${harnessId}`,
-          `[WorkflowExecutor] Usage guard could not read ${harnessId} quota, so it does not pause for it: ${getErrorMessage(error)}`
-        );
-        continue;
-      }
-      if (!quota) {
-        this.logUsageGuardNoticeOnce(
-          `missing:${harnessId}`,
-          `[WorkflowExecutor] Usage guard has no ${harnessId} quota data, so it does not pause for it`
-        );
-        continue;
-      }
-      const window = findQuotaWindowAtThreshold(
-        quota,
-        guard.pauseAtPercentUsed,
-        now
-      );
-      if (!window) {
-        if (!isProviderQuotaFresh(quota, now)) {
-          this.logUsageGuardNoticeOnce(
-            `stale:${harnessId}`,
-            `[WorkflowExecutor] Usage guard's ${harnessId} quota data is stale or unavailable, so it does not pause for it`
+      const decision = await decideUsageGuardAction(input, guard, now, lookups);
+      const skipped =
+        decision.action !== USAGE_GUARD_ACTIONS.PROCEED &&
+        decision.skippedFallbacks.length > 0
+          ? ` (fallbacks skipped: ${decision.skippedFallbacks.join("; ")})`
+          : "";
+      switch (decision.action) {
+        case USAGE_GUARD_ACTIONS.PROCEED:
+          if (decision.notice) {
+            this.logUsageGuardNoticeOnce(
+              decision.notice.key,
+              `[WorkflowExecutor] ${decision.notice.message}`
+            );
+          }
+          continue;
+        case USAGE_GUARD_ACTIONS.FALL_BACK:
+          fallbacks.push({
+            key: this.usageGuardFallbackKey(step, viewIndex),
+            fallback: { harness: decision.harnessId, model: decision.model },
+            message: `[WorkflowExecutor] Usage guard moved ${viewIndex < 0 ? "the final step" : `step ${viewIndex + 1}`} from ${input.harnessId}${input.model ? ` (${input.model})` : ""} to ${decision.harnessId} (${decision.model}) for this dispatch: ${input.harnessId} ${decision.window.label} at ${decision.window.percentUsed ?? 100}% >= ${guard.pauseAtPercentUsed}%${skipped}`,
+          });
+          continue;
+        case USAGE_GUARD_ACTIONS.PAUSE: {
+          const reason = buildUsageGuardPauseReason(
+            input.harnessId,
+            decision.window,
+            guard
+          );
+          Log.info(
+            `[WorkflowExecutor] Usage guard pausing before dispatch: ${input.harnessId} ${decision.window.label} at ${reason.percentUsed}% >= ${guard.pauseAtPercentUsed}%${
+              reason.resumeAt !== undefined
+                ? `, resumeAt ${new Date(reason.resumeAt).toISOString()}`
+                : ""
+            }${skipped}`
+          );
+          return this.pauseWithReasonAndStop(
+            reason,
+            `[WorkflowExecutor] ${reason.message}`
           );
         }
-        continue;
+        default:
+          return assertNever(decision);
       }
-
-      const reason = buildUsageGuardPauseReason(harnessId, window, guard);
-      Log.info(
-        `[WorkflowExecutor] Usage guard pausing before dispatch: ${harnessId} ${window.label} at ${reason.percentUsed}% >= ${guard.pauseAtPercentUsed}%${
-          reason.resumeAt !== undefined
-            ? `, resumeAt ${new Date(reason.resumeAt).toISOString()}`
-            : ""
-        }`
-      );
-      return this.pauseWithReasonAndStop(
-        reason,
-        `[WorkflowExecutor] ${reason.message}`
-      );
+    }
+    for (const { key, fallback, message } of fallbacks) {
+      this.usageGuardFallbacks.set(key, fallback);
+      Log.info(message);
     }
     return false;
   }
@@ -5837,6 +5979,7 @@ export class WorkflowExecutor {
       const retryVars = this.getRunStartView(context).vars;
       let resolvedProperties = this.resolveDispatchProperties(
         retryPromptStep,
+        target,
         context,
         retryVars
       );

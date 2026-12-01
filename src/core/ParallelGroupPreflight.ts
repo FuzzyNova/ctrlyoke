@@ -153,6 +153,14 @@ export interface ParallelGroupPreflightOptions {
   readonly checkHarnessReady?: (
     harnessId: HarnessId
   ) => Promise<string | undefined> | string | undefined;
+  /**
+   * A harness and model that replace a member's own for this dispatch only:
+   * the usage guard's fallback. Omitted, or undefined for a member, keeps the
+   * member's resolved harness and model.
+   */
+  readonly dispatchOverride?: (
+    stepIndex: number
+  ) => { harness: HarnessId; model: string } | undefined;
   readonly ensureIsolatedIntegration?: (
     member: ParallelGroupPreflightMember
   ) => Promise<unknown> | unknown;
@@ -445,9 +453,12 @@ export async function preflightParallelGroupMember(
     options.step,
     options.stepIndex
   );
+  const dispatchOverride = options.dispatchOverride?.(options.stepIndex);
   const resolveTarget = (from: WorkflowStep) =>
     resolveExecutionProperties(
-      promptProjection(from),
+      dispatchOverride && isPromptStep(from)
+        ? { ...from, ...dispatchOverride }
+        : promptProjection(from),
       runStartView.applyToWorkflow(workflow),
       { defaults: options.defaults, hostCanProvidePty }
     );

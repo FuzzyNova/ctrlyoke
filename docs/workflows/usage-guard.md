@@ -20,10 +20,11 @@ steps:
 [sub-workflow](/workflows/sub-workflow-steps) uses only its own `usageGuard`;
 it doesn't inherit its parent's.
 
-| Field                | What it does                                                                                              |
-| -------------------- | --------------------------------------------------------------------------------------------------------- |
-| `pauseAtPercentUsed` | Required. Pause when a quota window of the step's harness is at or above this percentage used (1–100).    |
-| `resumeAtReset`      | Defaults to `true`. Resumes the run about a minute after the window resets. Works in VS Code and the CLI. |
+| Field                | What it does                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pauseAtPercentUsed` | Required. Pause when a quota window of the step's harness is at or above this percentage used (1–100).         |
+| `resumeAtReset`      | Defaults to `true`. Resumes the run about a minute after the window resets. Works in VS Code and the CLI.      |
+| `fallbackHarnesses`  | Harnesses to move a step to instead of pausing, tried in order. See [Fallback harnesses](#fallback-harnesses). |
 
 ## When it pauses
 
@@ -77,12 +78,49 @@ With [usage tracking](/reference/settings#usagetracking) turned off
 (`usageTracking.enabled: false`), ctrlyoke collects no quota, so the guard does
 nothing and logs that once per run.
 
-## Coming next
+## Fallback harnesses
 
-These are planned and not yet available:
+With `fallbackHarnesses`, a step whose harness is full moves to another
+harness instead of pausing the run. Copilot CLI offers Claude models too, so a
+workflow on Claude Code can keep going on Copilot when Claude Code's 5-hour
+window fills up:
 
-- **Fallback harnesses**, to move a step to another harness that has room
-  instead of pausing.
+```yaml
+usageGuard:
+  pauseAtPercentUsed: 90
+  fallbackHarnesses: [copilot-cli]
+
+harness: claude-cli
+model: opus
+steps:
+  - prompt: Implement the next task in the plan.
+  - prompt: Review the change and fix what you find.
+```
+
+When Claude Code is at 90% or more, the next step runs on Copilot CLI with
+`claude-opus-5.5`, Copilot's newest Opus model. ctrlyoke tries each fallback in
+the order listed and uses the first one that:
+
+- isn't the step's own harness
+- is installed and ready
+- has room: no quota window at or above `pauseAtPercentUsed`. Missing or stale
+  quota counts as room, as it does for the step's own harness.
+- offers a model of the same family as the step's model. ctrlyoke uses the
+  first model of that family in the fallback harness's model list. Claude
+  models match by family whatever the version (`opus`, `claude-opus-5.5`),
+  and GPT and Gemini models match by their full name.
+
+A step never switches model family, so a step with no model set, or with a
+model ctrlyoke doesn't recognize, doesn't fall back. Neither does a step that
+would resume a session, because a session can't move to another harness.
+When no fallback qualifies, the run pauses as described above.
+
+The move applies to that one step, including its retries; the workflow file
+isn't changed, and the next step is checked again on its own. The step's run
+record shows the harness and model it actually ran on, and
+the log names the move. In a [parallel group](/workflows/parallel-steps), each
+full member falls back on its own, and if any full member can't, the whole
+group pauses before any member starts.
 
 ## Related
 

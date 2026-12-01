@@ -171,7 +171,11 @@ const SAMPLES: Record<string, unknown> = {
   },
   additionalArgs: "--effort high",
   maxSteps: 30,
-  usageGuard: { pauseAtPercentUsed: 90, resumeAtReset: false },
+  usageGuard: {
+    pauseAtPercentUsed: 90,
+    resumeAtReset: false,
+    fallbackHarnesses: ["copilot-cli"],
+  },
   agent: "seeded-agent",
   compareSource: "stdout",
   operator: "contains",

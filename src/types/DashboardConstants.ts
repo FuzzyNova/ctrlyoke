@@ -66,6 +66,16 @@ export const PAUSE_REASON_CODES = {
 export type PauseReasonCode =
   (typeof PAUSE_REASON_CODES)[keyof typeof PAUSE_REASON_CODES];
 
+/** What the usage guard does with a prompt step before it dispatches. */
+export const USAGE_GUARD_ACTIONS = {
+  PROCEED: "proceed",
+  PAUSE: "pause",
+  FALL_BACK: "fall-back",
+} as const;
+
+export type UsageGuardAction =
+  (typeof USAGE_GUARD_ACTIONS)[keyof typeof USAGE_GUARD_ACTIONS];
+
 /** Host capability describing where interactive harness terminals are shown. */
 export const INTERACTIVE_TERMINAL_MODES = {
   EMBEDDED_PTY: "embedded-pty",

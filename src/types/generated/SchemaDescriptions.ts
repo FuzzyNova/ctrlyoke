@@ -713,7 +713,8 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "finalStep.workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "finalStep.workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "finalStep.workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "finalStep.workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "finalStep.workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "finalStep.workflow.usageGuard.fallbackHarnesses": "Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.",
   "finalStep.workflow.usageGuard.pauseAtPercentUsed": "Pause when a fresh quota window is at or above this percentage used.",
   "finalStep.workflow.usageGuard.resumeAtReset": "The host that owns the run resumes it about a minute after the window resets.",
   "finalStep.workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
@@ -1428,7 +1429,8 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].parallel[].workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "steps[].parallel[].workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "steps[].parallel[].workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "steps[].parallel[].workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "steps[].parallel[].workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "steps[].parallel[].workflow.usageGuard.fallbackHarnesses": "Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.",
   "steps[].parallel[].workflow.usageGuard.pauseAtPercentUsed": "Pause when a fresh quota window is at or above this percentage used.",
   "steps[].parallel[].workflow.usageGuard.resumeAtReset": "The host that owns the run resumes it about a minute after the window resets.",
   "steps[].parallel[].workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
@@ -1694,7 +1696,8 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "steps[].workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "steps[].workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "steps[].workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "steps[].workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "steps[].workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "steps[].workflow.usageGuard.fallbackHarnesses": "Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.",
   "steps[].workflow.usageGuard.pauseAtPercentUsed": "Pause when a fresh quota window is at or above this percentage used.",
   "steps[].workflow.usageGuard.resumeAtReset": "The host that owns the run resumes it about a minute after the window resets.",
   "steps[].workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
@@ -1772,7 +1775,8 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "ui.stepColorMode": "Choose how workflow step identity colors are rendered: none uses status colors only, harness uses harness colors, and unique assigns a distinct color to each step.",
   "ui.useAbsolutePathReferences": "Send absolute file paths to the harness/model instead of relative paths. Stored workflow text stays relative regardless of this setting. Forced on in multi-root workspaces and for OpenCode, Antigravity and Qwen, whose models often fail to resolve relative paths.",
   "ui.wordWrap": "Wrap long lines in code views: the workspace file editor, script and condition editors, and diffs. When off, long lines extend past the view and scroll horizontally. The prompt editor always wraps.",
-  "usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "usageGuard.fallbackHarnesses": "Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.",
   "usageGuard.pauseAtPercentUsed": "Pause when a fresh quota window is at or above this percentage used.",
   "usageGuard.resumeAtReset": "The host that owns the run resumes it about a minute after the window resets.",
   "usageTracking": "Controls provider quota and observed-usage collection.",
@@ -2552,7 +2556,8 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "workflow.toolPermissions.headlessApprovals": "How a headless step handles a tool approval request. `deny` answers immediately; `ask` publishes a request to connected dashboards and denies if no dashboard can answer. Applies to Claude Code `custom` requests and `auto` judge escalations, Qwen Code approval requests, Codex CLI 0.146.0+ command, file-change and permission requests, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server. OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject headless approval requests; an explicit `--server` also disables the per-process control channel. Copilot `auto` stays on its assisted-approval path and does not use this ACP channel. No allow-always option is offered.",
   "workflow.toolPermissions.mode": "Permission mode. 'dangerouslyAllowAll' bypasses all restrictions. 'allowAll' auto-grants all but respects the deny list. 'auto' lets the harness's own safety judge approve or block each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. 'custom' uses allowedTools + deniedTools. 'none' passes no permission flags at all — it does not deny tools; the harness applies whatever permissions are configured in its own local settings (e.g. ~/.claude/settings.json, Copilot CLI config). Not substituted: This structural field or identity value stays as authored.",
   "workflow.type": "Optional step type discriminator. When omitted, the step is treated as an AI prompt (backwards compatible). Not substituted: This structural field or identity value stays as authored.",
-  "workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "workflow.usageGuard": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+  "workflow.usageGuard.fallbackHarnesses": "Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.",
   "workflow.usageGuard.pauseAtPercentUsed": "Pause when a fresh quota window is at or above this percentage used.",
   "workflow.usageGuard.resumeAtReset": "The host that owns the run resumes it about a minute after the window resets.",
   "workflow.vars": "Default values for `{{varName}}` substitutions. Not substituted: Variables are not recursively expanded.",
@@ -3787,6 +3792,14 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "script",
     "workflow"
   ],
+  "finalStep.workflow.usageGuard.fallbackHarnesses[]": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "finalStep.workflow.worktree": [
     false,
     true
@@ -4972,6 +4985,14 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "script",
     "workflow"
   ],
+  "steps[].parallel[].workflow.usageGuard.fallbackHarnesses[]": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "steps[].parallel[].workflow.worktree": [
     false,
     true
@@ -5391,6 +5412,14 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "script",
     "workflow"
   ],
+  "steps[].workflow.usageGuard.fallbackHarnesses[]": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
+  ],
   "steps[].workflow.worktree": [
     false,
     true
@@ -5452,6 +5481,14 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "none",
     "harness",
     "unique"
+  ],
+  "usageGuard.fallbackHarnesses[]": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
   ],
   "usageTracking.percentDirection": [
     "used",
@@ -6715,6 +6752,14 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "workflow.type": [
     "prompt",
     "script"
+  ],
+  "workflow.usageGuard.fallbackHarnesses[]": [
+    "copilot-cli",
+    "claude-cli",
+    "codex-cli",
+    "opencode-cli",
+    "qwen-cli",
+    "antigravity-cli"
   ],
   "workflow.worktree": [
     false,

@@ -275,7 +275,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "usageGuard": {
         "valueKind": "object",
-        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard."
+        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard."
       },
       "worktreePresets": {
         "valueKind": "object",
@@ -979,7 +979,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "usageGuard": {
         "valueKind": "object",
-        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard."
+        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard."
       },
       "conditions": {
         "valueKind": "object",

@@ -117,6 +117,27 @@ describe("WorkflowPropertiesPanel permissions", () => {
     );
   });
 
+  it("edits the usage guard's fallback harnesses in the order checked", () => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Copilot CLI" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
+    expect(useSettingsStore.getState().workflowProperties.usageGuard).toEqual({
+      pauseAtPercentUsed: 90,
+      fallbackHarnesses: ["copilot-cli", "codex-cli"],
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Copilot CLI" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
+    expect(useSettingsStore.getState().workflowProperties.usageGuard).toEqual({
+      pauseAtPercentUsed: 90,
+    });
+  });
+
   it("supports inherited, unlimited, and custom workflow step caps", () => {
     useSettingsStore.getState().updateGlobalSetting("maxSteps", 100);
     useSettingsStore.getState().updateWorkflowProperty("maxSteps", 7);
