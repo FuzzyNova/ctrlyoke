@@ -668,31 +668,54 @@ updates this section and queues the next round.
   - **Found in review, queued as round 5 step 1:** a page request that misses
     the cache is answered with a full reload. An entry over the 256 MB budget
     is never stored, and the LRU holds 3 entries, so a run over budget, or four
-    clients on four paged runs, would answer *every* page request with another
+    clients on four paged runs, would answer _every_ page request with another
     full `RUN_VIEW_LOADED` (and the client would ask again for the same pages):
     a reload loop of exactly the kind this work exists to end.
 
+- **Round 5 (reviewed 2026-12-01, `npm test` green: extension 9826, UI 5372):**
+  - Page-miss fix (`53b0d87bc`): `loadRunViewPagesForClient` rebuilds an
+    evicted entry through `readCachedRunHistory` (coalesced) and serves the
+    pages when the watermark matches; `RunHistoryCache` keeps the newest entry
+    even over the byte budget. Review fix: restored the handler's doc comment.
+    A secret registered after the client's load now gets rebuilt, redacted
+    pages; the client's already-received stubs keep whatever they had until
+    the next full load (accepted, see Decisions).
+  - Client receive path and body store (`4bba69492`):
+    `src/ui/webview-react/store/runViewPagesStore.ts` (page table, `pages`,
+    `residentBytes`, `pendingRequests`, `markRequested` / `settleRequest` /
+    `evictPages`); `RUN_VIEW_LOADED` expands aggregate refs before anything
+    reads the history and seeds the store, keeping same-id pages on a reload of
+    the same address; `RUN_VIEW_PAGES_LOADED` is one store update.
+  - Stub-row rendering (`d09b7ec6e`): unloaded stub rows render
+    `OutputScrollSeekPlaceholder` with reason `loading` at their estimate,
+    unmeasured, on both paths; `RunViewBodyRowSwapper`
+    (`src/ui/webview-react/utils/runViewBodyRows.ts`) swaps filled rows in by
+    key through `deriveStructuredEventLayout`, the single derivation
+    `buildOutputRows` also uses. A layout-input change (expansion toggles,
+    width) refills every resident stub, which is bounded by the 12 MB budget.
+  - **Not landed:** step 4 (page fetching, prefetch, eviction) ended without
+    changes on Codex. Requeued as round 6, split in two and moved to Claude.
+    Without it nothing requests pages, so the production threshold stays
+    `Infinity`; lowering it now would leave stub rows on "Loading" forever.
+
 ### Next
 
-- **Round 5 (queued 2026-12-01):** client side of landing order step 3, plus
-  the page-miss fix. Threshold stays `Infinity` in production; tests force it.
-  1. Extension: on a cache miss, rebuild through the coalesced cache path and
-     serve the pages if the rebuilt entry's `nextSequence` equals the
-     request's; only a moved watermark gets the requestless reload. Keep the
-     most recently built entry even when it alone exceeds the byte budget.
-  2. Webview receive path and body store: `expandPagedAggregateEvents` on
-     receive, page table / watermark / body store in the store,
-     `RUN_VIEW_PAGES_LOADED` handling, replacement keeps matching pages.
-  3. Webview rendering: stub-row placeholders (virtualized and not) and the
-     per-page row swap by key.
-  4. Webview fetching: request, prefetch, seek suppression, jump priority,
-     resident budget eviction, request timeout, `[RunViewPaging]` client logs.
-- **Round 5 review (orchestrator):** lower the threshold to 5 MB if round 5
-  holds up, and do the first dev-host check with the 128-step run.
-- **Round 6:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
+- **Round 6 (queued 2026-12-01):** the rest of landing order step 3, client
+  side. Threshold stays `Infinity` in production; tests force it.
+  1. `useRunViewPageFetcher`: viewport-first requests, direction-aware
+     prefetch within 2 viewport heights, idle edge prefetch, seek suppression,
+     one request in flight, jump priority, request timeout with one retry,
+     reconnect safety, `[RunViewPaging]` request logs.
+  2. Resident-budget eviction (12 MB, protected pages) and the "stub rows still
+     in the viewport at rest" log.
+- **Round 6 review (orchestrator):** lower the production threshold to 5 MB if
+  round 6 holds up, and do the first dev-host check with the 128-step run
+  (copied read-only into the worktree's dev-host state).
+- **Round 7:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
   to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
-  and diff-card body fetch, live-run invalidation.
-- **Round 7:** on-device verification with the 128-step run (including the
+  and diff-card body fetch, live-run invalidation (live events for paged-out
+  attempts update stubs only; history rewrites re-send the paged load).
+- **Round 8:** on-device verification with the 128-step run (including the
   item 1 page-kill classification), stub compaction ("Shrinking the light
   layer" 3) only if the first message is still too big, tuning, item 4 (1B)
   only if still worth it, item 5 investigation, then a requirement-by-requirement
@@ -737,9 +760,16 @@ updates this section and queues the next round.
   only merge two different long commands that the normalizer would otherwise
   consider adjacent updates. Accepted (round 4 review; 12,000 330-char
   commands hash in ~18 ms).
-- `expandPagedAggregateEvents` indices refer to the activity events *as
-  received*. The client must expand before any live event is merged into
+- `expandPagedAggregateEvents` indices refer to the activity events _as
+  received_. The client must expand before any live event is merged into
   `activityEntries`, and must not expand again after (round 4 review).
+- A page request rebuilt after a secret was registered serves redacted bodies,
+  but the stubs the client already holds are not re-sent; they were redacted at
+  write time and by the transport pass of their own load, so only a secret
+  registered after that load can survive in them, until the next full load
+  (round 5 review).
+- Large client-side steps go to Claude rather than Codex: two of the last
+  three Codex attempts at a large step ended without changes (round 5 review).
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures

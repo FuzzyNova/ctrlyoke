@@ -551,7 +551,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     };
   }
 
-  /** Serve cached pages, rebuilding an evicted history through the shared cache. */
+  /**
+   * Serves `LOAD_RUN_VIEW_PAGES` by slicing the cached paged form. An evicted
+   * entry is rebuilt through the cache's coalesced path; page ids are
+   * deterministic for a given `nextSequence`, so a rebuild at the request's
+   * watermark serves the pages. Only a moved watermark (or a history that is
+   * no longer paged) is answered with a fresh, requestless paged
+   * `RUN_VIEW_LOADED`. A request for an address the client no longer views is
+   * dropped, so a late answer cannot yank the client back.
+   */
   async loadRunViewPagesForClient(
     request: {
       address: WorkflowViewAddress;
