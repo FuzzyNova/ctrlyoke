@@ -11,6 +11,10 @@ import {
   normalizeClaudeModelList,
   selectClaudeInitializeModels,
 } from "../../core/harness/claude/ClaudeModelCatalogClient";
+import {
+  ClaudeContextWindowClient,
+  selectClaudeContextUsageWindow,
+} from "../../core/harness/claude/ClaudeContextWindowClient";
 import type { StdioProbeProcess } from "../../core/harness/shared/StdioProbe";
 import type { resolveCliCommand } from "../../core/harness/shared/CliLauncherResolver";
 
@@ -334,6 +338,136 @@ suite("Harness model discovery", () => {
       });
       await assert.rejects(client.listModels(), /timed out/);
       assert.strictEqual(attempts, 1);
+    });
+  });
+  suite("Claude get_context_usage", () => {
+    const contextUsageReply = (
+      response: Record<string, unknown>
+    ): ((message: Record<string, unknown>) => unknown[]) => {
+      return (message) => {
+        const request = message.request as { subtype?: string } | undefined;
+        if (request?.subtype !== "get_context_usage") return [];
+        return [
+          { type: "system", subtype: "status" },
+          {
+            type: "control_response",
+            response: {
+              subtype: "success",
+              request_id: message.request_id,
+              response,
+            },
+          },
+        ];
+      };
+    };
+
+    test("reads the model's window from rawMaxTokens, ignoring other replies", () => {
+      assert.strictEqual(
+        selectClaudeContextUsageWindow({ type: "system" }),
+        undefined
+      );
+      assert.strictEqual(
+        selectClaudeContextUsageWindow({
+          type: "control_response",
+          response: { request_id: "someone-else", response: {} },
+        }),
+        undefined
+      );
+      const reply = (response: unknown) => ({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: "ctrlyoke-context-window",
+          response,
+        },
+      });
+      assert.strictEqual(
+        selectClaudeContextUsageWindow(
+          reply({ rawMaxTokens: 1_000_000, maxTokens: 200_000 })
+        ),
+        1_000_000
+      );
+      assert.strictEqual(
+        selectClaudeContextUsageWindow(reply({ maxTokens: 200_000 })),
+        200_000
+      );
+    });
+
+    test("throws when Claude rejects the request or reports no window", () => {
+      assert.throws(
+        () =>
+          selectClaudeContextUsageWindow({
+            type: "control_response",
+            response: {
+              subtype: "error",
+              request_id: "ctrlyoke-context-window",
+            },
+          }),
+        /rejected/
+      );
+      assert.throws(
+        () =>
+          selectClaudeContextUsageWindow({
+            type: "control_response",
+            response: {
+              subtype: "success",
+              request_id: "ctrlyoke-context-window",
+              response: { rawMaxTokens: 0 },
+            },
+          }),
+        /no context window/
+      );
+    });
+
+    test("starts the session on the asked model and sends no prompt", async () => {
+      let spawnedArgs: readonly string[] = [];
+      let process: FakeStdioProcess | undefined;
+      const client = new ClaudeContextWindowClient({
+        resolveCommand: directResolve,
+        spawnProcess: (_command, args) => {
+          spawnedArgs = args;
+          process = new FakeStdioProcess(
+            contextUsageReply({ rawMaxTokens: 1_000_000, maxTokens: 1_000_000 })
+          );
+          return process;
+        },
+      });
+
+      assert.strictEqual(await client.getContextWindow("haiku"), 1_000_000);
+
+      assert.strictEqual(
+        spawnedArgs[spawnedArgs.indexOf("--model") + 1],
+        "haiku"
+      );
+      assert.ok(spawnedArgs.includes("--safe-mode"));
+      assert.ok(spawnedArgs.includes("--no-session-persistence"));
+      assert.deepStrictEqual(
+        process!.received.map((message) => message.type),
+        ["control_request"]
+      );
+      assert.strictEqual(process!.killCount, 1);
+    });
+
+    test("asks again without --safe-mode when an older Claude rejects it", async () => {
+      const attempts: (readonly string[])[] = [];
+      const client = new ClaudeContextWindowClient({
+        resolveCommand: directResolve,
+        spawnProcess: (_command, args) => {
+          attempts.push(args);
+          return new FakeStdioProcess(
+            contextUsageReply({ rawMaxTokens: 200_000 }),
+            args.includes("--safe-mode")
+          );
+        },
+      });
+
+      assert.strictEqual(
+        await client.getContextWindow("claude-haiku-4-5-20251001"),
+        200_000
+      );
+      assert.strictEqual(attempts.length, 2);
+      assert.strictEqual(attempts[1].includes("--safe-mode"), false);
+      assert.ok(attempts[1].includes("claude-haiku-4-5-20251001"));
     });
   });
 });

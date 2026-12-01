@@ -240,8 +240,24 @@ suite("ModelConstants", () => {
       assert.strictEqual(getClaudeContextWindowSize("opus"), 1_000_000);
     });
 
-    test("returns 200k for haiku", () => {
-      assert.strictEqual(getClaudeContextWindowSize("haiku"), 200_000);
+    test("returns 1M for bare haiku and Haiku 5+ (Haiku 5.5 has a 1M window)", () => {
+      assert.strictEqual(getClaudeContextWindowSize("haiku"), 1_000_000);
+      assert.strictEqual(
+        getClaudeContextWindowSize("claude-haiku-5-5"),
+        1_000_000
+      );
+    });
+
+    test("returns 200k for haiku-4.x and earlier Haiku/Sonnet IDs", () => {
+      for (const id of [
+        "claude-haiku-4-5-20251001",
+        "claude-haiku-4.5",
+        "claude-3-5-haiku-20241022",
+        "claude-3-7-sonnet-20250219",
+        "claude-sonnet-4-6",
+      ]) {
+        assert.strictEqual(getClaudeContextWindowSize(id), 200_000, id);
+      }
     });
   });
 

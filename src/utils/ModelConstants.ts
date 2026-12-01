@@ -266,12 +266,25 @@ export function getQwenModelName(model: string): string | undefined {
 }
 
 /**
- * Get the context window size for a Claude CLI model.
+ * Sonnet and Haiku before version 5 keep the 200k window: the dashed or dotted
+ * pinned forms (`claude-sonnet-4-6`, `claude-haiku-4.5`, `claude-haiku-4-5-2025…`)
+ * and the older `claude-3-5-haiku` naming. Bare aliases and version 5+ do not match.
+ */
+const LEGACY_CLAUDE_200K_PATTERN =
+  /(?:sonnet|haiku)[-_]?[1-4]\b|\bclaude-[1-4][-.]\d[-.](?:sonnet|haiku)/;
+
+/**
+ * Offline estimate of a Claude CLI model's context window, from its name.
  *
- * Fable, Opus, the "[1m]" extended-context variant, and bare "sonnet" (which
- * now resolves to Sonnet 5) get a 1M token window. Haiku and the older
- * sonnet-4.x line (sonnet-4, sonnet-4.5, sonnet-4.6) remain on the 200k
- * window.
+ * This is the fallback only. At runtime `claudeContextWindows`
+ * (`ClaudeContextWindowRegistry`) asks Claude Code for the real figure, so a
+ * model whose window changes (Haiku went from 200k to 1M with Haiku 5.5) is
+ * right without a ctrlyoke release; this estimate covers the moments before
+ * that answer arrives and installs where `claude` cannot be run. Do not extend
+ * it per model: fix what Claude reports, or the family rule below.
+ *
+ * Fable, Opus, the "[1m]" extended-context variant, and the Sonnet and Haiku
+ * aliases and 5+ IDs get 1M; Sonnet and Haiku 4.x and earlier get 200k.
  *
  * @param modelId The model alias or full model ID (e.g. "sonnet", "claude-opus-4-6")
  * @returns Context window size in tokens
@@ -285,7 +298,10 @@ export function getClaudeContextWindowSize(modelId: string): number {
   ) {
     return 1_000_000;
   }
-  if (modelId.includes("sonnet") && !/sonnet[-_]?4\b/.test(modelId)) {
+  if (
+    (modelId.includes("sonnet") || modelId.includes("haiku")) &&
+    !LEGACY_CLAUDE_200K_PATTERN.test(modelId)
+  ) {
     return 1_000_000;
   }
   return 200_000;

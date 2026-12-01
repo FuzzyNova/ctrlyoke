@@ -2,12 +2,9 @@ import { isRecord } from "../../../utils/JsonTypeGuards";
 import type { CapabilitiesModel } from "../../../types/CapabilitiesTypes";
 import { isPinnedClaudeModelId } from "../../../utils/ModelConstants";
 import { resolveCliCommand } from "../shared/CliLauncherResolver";
-import {
-  defaultStdioProbeSpawn,
-  runStdioProbe,
-  StdioProbeTimeoutError,
-  type StdioProbeSpawn,
-} from "../shared/StdioProbe";
+import type { StdioProbeSpawn } from "../shared/StdioProbe";
+import { runClaudeControlProbe } from "./ClaudeControlProbe";
+import { CLAUDE_CONTROL } from "./ClaudeProtocolConstants";
 
 const CLAUDE_MODEL_CATALOG_TIMEOUT_MS = 10_000;
 
@@ -15,37 +12,6 @@ const CLAUDE_MODEL_CATALOG_TIMEOUT_MS = 10_000;
 const CLAUDE_DEFAULT_MODEL_VALUE = "default";
 
 const CLAUDE_INITIALIZE_REQUEST_ID = "ctrlyoke-models";
-
-/** Stream-json control protocol vocabulary used by the initialize exchange. */
-const CLAUDE_CONTROL = {
-  REQUEST_TYPE: "control_request",
-  RESPONSE_TYPE: "control_response",
-  INITIALIZE_SUBTYPE: "initialize",
-  ERROR_SUBTYPE: "error",
-} as const;
-/**
- * Claude Code has no `models` command, but the stream-json control protocol
- * the Agent SDK speaks answers an `initialize` request with the same model
- * list the `/model` picker shows for the signed-in account. Sending no user
- * message means no turn, no tokens, and nothing to persist.
- */
-const CLAUDE_STREAM_JSON_ARGS = [
-  "-p",
-  "--input-format",
-  "stream-json",
-  "--output-format",
-  "stream-json",
-  "--verbose",
-  "--no-session-persistence",
-  "--strict-mcp-config",
-];
-
-/**
- * Skips the user's hooks, plugins and MCP servers while keeping auth and
- * model settings. Newer than ctrlyoke's minimum Claude Code, so an older CLI
- * that rejects it is asked again without it.
- */
-const CLAUDE_SAFE_MODE_ARG = "--safe-mode";
 
 export interface ClaudeModelCatalogClientOptions {
   spawnProcess?: StdioProbeSpawn;
@@ -113,13 +79,13 @@ export function selectClaudeInitializeModels(
  * details, commands, agents) is discarded.
  */
 export class ClaudeModelCatalogClient {
-  private readonly spawnProcess: StdioProbeSpawn;
-  private readonly resolveCommand: typeof resolveCliCommand;
+  private readonly spawnProcess: StdioProbeSpawn | undefined;
+  private readonly resolveCommand: typeof resolveCliCommand | undefined;
   private readonly timeoutMs: number;
 
   constructor(options: ClaudeModelCatalogClientOptions = {}) {
-    this.spawnProcess = options.spawnProcess ?? defaultStdioProbeSpawn;
-    this.resolveCommand = options.resolveCommand ?? resolveCliCommand;
+    this.spawnProcess = options.spawnProcess;
+    this.resolveCommand = options.resolveCommand;
     this.timeoutMs = options.timeoutMs ?? CLAUDE_MODEL_CATALOG_TIMEOUT_MS;
   }
 
@@ -128,47 +94,26 @@ export class ClaudeModelCatalogClient {
    * model list; callers fall back to a static list.
    */
   async listModels(signal?: AbortSignal): Promise<CapabilitiesModel[]> {
-    try {
-      return await this.query(
-        [...CLAUDE_STREAM_JSON_ARGS, CLAUDE_SAFE_MODE_ARG],
-        signal
-      );
-    } catch (error) {
-      if (signal?.aborted || error instanceof StdioProbeTimeoutError) {
-        throw error;
-      }
-      // Most likely a Claude Code too old to know --safe-mode.
-      return this.query(CLAUDE_STREAM_JSON_ARGS, signal);
-    }
-  }
-
-  private async query(
-    args: string[],
-    signal: AbortSignal | undefined
-  ): Promise<CapabilitiesModel[]> {
-    const models = await runStdioProbe(
+    return runClaudeControlProbe(
       {
-        label: "Claude Code",
-        commandName: "claude",
-        args,
-        timeoutMs: this.timeoutMs,
         spawnProcess: this.spawnProcess,
         resolveCommand: this.resolveCommand,
+        timeoutMs: this.timeoutMs,
         signal,
       },
-      (session) => {
+      async (session) => {
         const reply = session.awaitMessage(selectClaudeInitializeModels);
         session.send({
           type: CLAUDE_CONTROL.REQUEST_TYPE,
           request_id: CLAUDE_INITIALIZE_REQUEST_ID,
           request: { subtype: CLAUDE_CONTROL.INITIALIZE_SUBTYPE },
         });
-        return reply;
+        const models = await reply;
+        if (models.length === 0) {
+          throw new Error("Claude Code returned no models");
+        }
+        return models;
       }
     );
-    if (models.length === 0) {
-      throw new Error("Claude Code returned no models");
-    }
-    return models;
   }
 }

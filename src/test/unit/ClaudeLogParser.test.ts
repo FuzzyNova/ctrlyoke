@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { CLI_EVENT_TYPES } from "../../types/DashboardConstants";
 import { ClaudeLogParser } from "../../core/harness/claude/ClaudeLogParser";
+import { claudeContextWindows } from "../../core/harness/claude/ClaudeContextWindowRegistry";
 import { BaseCliEvent } from "../../core/harness/shared/interfaces/ILogParser";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
@@ -12,6 +13,7 @@ suite("ClaudeLogParser", () => {
   let testHome: string | undefined;
 
   teardown(() => {
+    claudeContextWindows.clear();
     if (originalHome === undefined) delete process.env.HOME;
     else process.env.HOME = originalHome;
     if (originalUserProfile === undefined) delete process.env.USERPROFILE;
@@ -128,6 +130,46 @@ suite("ClaudeLogParser", () => {
     );
 
     assert.strictEqual(result, null);
+  });
+
+  test("takes the context window from Claude's result instead of guessing from the model name", () => {
+    // "haiku-4" reads as a 200k model by name; Claude says this one is 1M.
+    const model = "claude-haiku-4-5-window-test";
+    const parser = new ClaudeLogParser();
+    const events: BaseCliEvent[] = [
+      {
+        type: "assistant",
+        message: {
+          model,
+          usage: {
+            input_tokens: 10,
+            cache_read_input_tokens: 5000,
+            cache_creation_input_tokens: 0,
+            output_tokens: 20,
+          },
+          content: [{ type: "text", text: "Hi." }],
+        },
+      },
+      {
+        type: "result",
+        subtype: "success",
+        modelUsage: {
+          [model]: {
+            inputTokens: 10,
+            outputTokens: 20,
+            contextWindow: 1_000_000,
+          },
+        },
+      },
+    ];
+
+    const result = parser.extractResponse(events);
+
+    assert.strictEqual(result.metadata.usage?.contextWindowSize, 1_000_000);
+    assert.deepStrictEqual(parser.extractLiveContextWindow(events[0], model), {
+      used: 5010,
+      size: 1_000_000,
+    });
   });
 
   test("discovers sessions from the default managed-worktree path", async () => {

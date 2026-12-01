@@ -8,7 +8,7 @@ import {
 } from "../shared/interfaces/ILogParser";
 import { Log } from "../../../utils/Log";
 import { getClaudeConfigDir } from "../../../utils/HarnessHome";
-import { getClaudeContextWindowSize } from "../../../utils/ModelConstants";
+import { claudeContextWindows } from "./ClaudeContextWindowRegistry";
 import { retryWithBackoff } from "../../../utils/RetryUtils";
 import {
   UniversalCliOutput,
@@ -497,6 +497,13 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
           harnessReportedCostUsd = event.total_cost_usd;
         }
         if (event.modelUsage) {
+          // Claude states each model's window on its own result: keep it
+          // instead of estimating it from the model's name.
+          for (const [modelId, usage] of Object.entries(event.modelUsage)) {
+            if (usage.contextWindow !== undefined) {
+              claudeContextWindows.record(modelId, usage.contextWindow);
+            }
+          }
           modelUsage = Object.fromEntries(
             Object.entries(event.modelUsage).map(([modelId, usage]) => [
               modelId,
@@ -778,7 +785,7 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
                     : undefined,
                 modelUsage,
                 contextWindowUsedTokens,
-                contextWindowSize: getClaudeContextWindowSize(
+                contextWindowSize: claudeContextWindows.resolve(
                   model ?? this.resolvedModel
                 ),
               }
@@ -875,7 +882,7 @@ export class ClaudeLogParser extends BaseLogParser implements ILogParser {
         (usage.cache_creation_input_tokens ?? 0) +
         (usage.cache_read_input_tokens ?? 0);
       const eventModel = assistantEvent.message?.model as string | undefined;
-      const size = getClaudeContextWindowSize(eventModel ?? modelId);
+      const size = claudeContextWindows.resolve(eventModel ?? modelId);
       return used > 0 && size ? { used, size } : null;
     }
     return null;

@@ -24,6 +24,7 @@ import { startEventLoopStallWatchdog } from "./eventLoopStallWatchdog";
 import { filterTestFiles, readTestSelection } from "./testSelection";
 import { vscodeGetterGuardHooks } from "./vscodeGetterGuard";
 import { setOpenCodeVersionProbe } from "../../core/harness/opencode/OpenCodeVersion";
+import { claudeContextWindows } from "../../core/harness/claude/ClaudeContextWindowRegistry";
 
 async function activateExtensionForTests(): Promise<void> {
   const extension = vscode.extensions.all.find(
@@ -72,6 +73,11 @@ export function run(): Promise<void> {
   // would follow whichever OpenCode the developer has installed; tests that
   // cover OpenCode 2 opt in with setOpenCodeVersionProbe.
   setOpenCodeVersionProbe(async () => undefined);
+  // Claude's window size is learned by spawning `claude`. Tests must see the
+  // offline estimate, not whatever Claude the developer has installed.
+  claudeContextWindows.setProbe(async () => {
+    throw new Error("Claude context window probe disabled in tests");
+  });
   const selection = readTestSelection(process.env);
   const narrowed = selection.grep !== undefined || selection.files.length > 0;
   // Create the mocha test
