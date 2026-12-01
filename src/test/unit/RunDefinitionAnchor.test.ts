@@ -11,9 +11,11 @@ import {
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import {
+  anchorRunDefinitionOnDisk,
   assertTrustedRewindBase,
   describeRunDefinitionChanges,
   isRunDefinitionChangedError,
+  launchContextHashOf,
   readRunDefinitionAnchor,
   restoreTrustedRunDefinition,
   runDefinitionHashOf,
@@ -89,6 +91,45 @@ suite("RunDefinitionAnchor", () => {
   async function statusOnDisk(): Promise<string | undefined> {
     return (await verifyRunDefinitionFile(workingFilePath))?.verdict.status;
   }
+
+  test("hashes launch contexts independently of object key order", () => {
+    const first = { sourceDefinitionPath: "flow.yaml", ancestorPaths: ["a"] };
+    const reordered = {
+      ancestorPaths: ["a"],
+      sourceDefinitionPath: "flow.yaml",
+    };
+    assert.strictEqual(
+      launchContextHashOf(first),
+      launchContextHashOf(reordered)
+    );
+    assert.notStrictEqual(
+      launchContextHashOf(first),
+      launchContextHashOf({ ...first, sourceDefinitionPath: "other.yaml" })
+    );
+  });
+
+  test("preserves a launch context hash when a definition is rewritten or accepted", async () => {
+    const original = runFile([
+      { type: "prompt", prompt: "first" } as WorkflowStep,
+    ]);
+    await writeAsCtrlyoke(original);
+    const anchorPath = definitionAnchorPath(workingFilePath)!;
+    const anchor = JSON.parse(await fs.readFile(anchorPath, "utf8"));
+    anchor.launchContextHash = "recorded-hash";
+    await fs.writeFile(anchorPath, JSON.stringify(anchor));
+    await writeAsCtrlyoke(
+      runFile([{ type: "prompt", prompt: "second" } as WorkflowStep])
+    );
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "recorded-hash"
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath);
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "recorded-hash"
+    );
+  });
 
   test("keeps a workspace-mode anchor under the user state home", () => {
     const anchorPath = definitionAnchorPath(workingFilePath);

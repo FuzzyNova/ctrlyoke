@@ -8,6 +8,7 @@ import type {
   WorkingFile,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
+import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
 import {
   RUN_DEFINITION_CHANGE_SCOPES,
   RUN_DEFINITION_INTEGRITY,
@@ -75,6 +76,8 @@ export interface RunDefinitionAnchor {
   /** `definitionRevision` of the anchored definition, for diagnostics. */
   definitionRevision: number;
   definitionHash: string;
+  /** Hash of the launch context recorded when the run was created. */
+  launchContextHash?: string;
   /**
    * The definition this anchor replaced, accepted only while the write that
    * replaces it is in flight: the anchor is recorded before the file is
@@ -256,6 +259,14 @@ function hashRunDefinition(definition: RunDefinition): string {
   return crypto
     .createHash("sha256")
     .update(stableStringify(authoredDefinition(definition)))
+    .digest("hex");
+}
+
+/** Hash the JSON representation of a launch context independently of key order. */
+export function launchContextHashOf(context: ChildRunLaunchContext): string {
+  return crypto
+    .createHash("sha256")
+    .update(stableStringify(context))
     .digest("hex");
 }
 
@@ -746,6 +757,9 @@ export async function writeAnchoredRunDefinition(
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_DEFINITION_ANCHOR],
     definitionRevision: workingFile.definitionRevision ?? 1,
     definitionHash,
+    ...(existing?.launchContextHash !== undefined
+      ? { launchContextHash: existing.launchContextHash }
+      : {}),
     ...(existing && existing.definitionHash !== definitionHash
       ? { previousDefinitionHash: existing.definitionHash }
       : {}),
@@ -799,6 +813,9 @@ export async function anchorRunDefinitionOnDisk(
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_DEFINITION_ANCHOR],
     definitionRevision: (current as WorkingFile).definitionRevision ?? 1,
     definitionHash: hashRunDefinition(definition),
+    ...(existing?.launchContextHash !== undefined
+      ? { launchContextHash: existing.launchContextHash }
+      : {}),
     ...(existing?.rewindBaseHash !== undefined
       ? { rewindBaseHash: existing.rewindBaseHash }
       : {}),
