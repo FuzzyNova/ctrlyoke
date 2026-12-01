@@ -6283,6 +6283,12 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   EXTRACT_VARS: "Inherited variable names added:",
   EXTRACT_REFERENCES: "Unresolvable references:",
   EXTRACT_TRUST: "External-root trust scope:",
+  /** Display text for each `INLINE_EXTRACT_TRUST_SCOPES` value. */
+  EXTRACT_TRUST_SCOPE_LABELS: {
+    inherit: "inherited from your approved user and workspace roots",
+    none: "no external roots",
+    restricted: "only these roots:",
+  } satisfies Record<InlineExtractTrustScope, string>,
   EXTRACT_PENDING_ROOTS: "External roots requiring approval:",
   EXTRACT_SECRETS: "Secret grants requiring approval:",
   EXTRACT_APPROVALS: "Approvals do not transfer to the new file.",

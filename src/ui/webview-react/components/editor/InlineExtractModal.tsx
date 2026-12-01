@@ -1,5 +1,8 @@
 import React, { useState } from "react";
-import { INLINE_WORKFLOW_CARD_TEXT as TEXT } from "@root/types/DashboardConstants";
+import {
+  INLINE_EXTRACT_TRUST_SCOPES,
+  INLINE_WORKFLOW_CARD_TEXT as TEXT,
+} from "@root/types/DashboardConstants";
 import { useInlineExtractStore } from "@store/inlineExtractStore";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
@@ -100,9 +103,11 @@ export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
             )
           )}
           <p className="mt-3">
-            {TEXT.EXTRACT_TRUST} {outcome.report.trust.scope}
+            {TEXT.EXTRACT_TRUST}{" "}
+            {TEXT.EXTRACT_TRUST_SCOPE_LABELS[outcome.report.trust.scope]}
           </p>
-          {outcome.report.trust.scope === "restricted" &&
+          {outcome.report.trust.scope ===
+            INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED &&
             list(TEXT.EXTRACT_TRUST, outcome.report.trust.roots)}
           <p>{TEXT.EXTRACT_APPROVALS}</p>
           {list(
