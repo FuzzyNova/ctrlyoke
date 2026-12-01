@@ -480,6 +480,28 @@ aggregate-only bodies, then snapshots. Snapshot patches are referenced by
 - Live events arrive in full through the existing live messages and are never
   stubbed; they belong to the tail, which is loaded. A live event for an attempt
   whose bodies are paged out updates its stub (status, size, estimate) only.
+- **Page requests on a live run (found in the round 6 review).** Page ids carry
+  the cache key's `nextSequence`, and `loadRunViewPagesForClient` answers any
+  request whose watermark is not the current entry's with a full requestless
+  `RUN_VIEW_LOADED`. On the executing run every append moves `nextSequence`,
+  so as written _every_ page request on a large live run would reload the whole
+  run, reset the fetcher, and ask again: the reload loop this work exists to
+  end. Fix: **pin the paged build each client was given.** When
+  `deliverRunView` sends a paged `RUN_VIEW_LOADED`, `RunHistoryCache` pins that
+  entry for that client (one pin per client; a new delivery to the client moves
+  its pin, and a view-address change or client disconnect drops it). Pinned
+  entries are never evicted by the LRU or the byte budget, and page requests
+  look up the entry at the request's own watermark, pinned or current, before
+  falling back to a rebuild. Only a watermark that is neither pinned nor
+  current (the extension restarted, say) gets the requestless reload. The
+  memory cost is at most one extra entry per client on a live run.
+- **Live events merged into a stub.** A tool call that started before the
+  load and finishes live, or a bash command whose streamed updates continue,
+  produces a full live event that the client's normalizer merges with an event
+  the initial load stubbed. The merged row must take the live content without
+  losing the stub's identity: keep its key, and treat it as filled once the
+  live event carries a body, so it does not wait on a page that holds only the
+  older half.
 - Rewind, undo of a run, definition rollback or anything else that rewrites
   history re-sends the paged `RUN_VIEW_LOADED`. The client keeps loaded pages
   whose IDs still match and drops the rest.
@@ -698,24 +720,52 @@ updates this section and queues the next round.
     Without it nothing requests pages, so the production threshold stays
     `Infinity`; lowering it now would leave stub rows on "Loading" forever.
 
+- **Round 6 (reviewed 2026-12-01, `npm test` green: extension 9826, UI 5410):**
+  - Page fetcher (`ff9aeb8a8`): pure planner `planPageRequest`
+    (`src/ui/webview-react/utils/runViewPageScheduler.ts`), request state
+    `RunViewPageFetcher` (`utils/runViewPageFetcher.ts`) and the thin hook
+    `useRunViewPageFetcher`, mounted in `OutputSection.tsx`. Order: jump
+    target, viewport, then prefetch in the scroll direction within 2 viewport
+    heights, or one page past each edge after 250 ms without a scroll. Nothing
+    is sent while seeking. One request is in flight, capped at 2× the page
+    budget (a larger single page goes alone). A request times out after 15 s,
+    is retried once, then given up until the page table changes. A jump
+    retires an in-flight prefetch that does not cover its target. New
+    constants are in `RunViewPaging.ts`.
+  - Eviction (`a981c0182`): pure `planPageEviction`
+    (`utils/runViewPageEviction.ts`) and `useRunViewPageEviction`. It evicts
+    farthest-first by row distance and protects pages in the virtualizer's
+    rendered range plus one page either side in table order, pages with a
+    user-expanded row, and every page of an executing step (per step, not per
+    attempt). It logs evictions and stub rows still on screen 15 s after the
+    last arrival. Measured heights survive stub → filled (row-key cache, test
+    added).
+  - Review: both steps matched the brief; no code fixes needed. Not covered:
+    no test mounts `OutputSection` with a paged run, and the app was not run.
+    **Found in review:** page requests on a live run would reload the run on
+    every append (see "Live runs and invalidation"), so the production
+    threshold stays `Infinity` until that is fixed.
+
 ### Next
 
-- **Round 6 (queued 2026-12-01):** the rest of landing order step 3, client
-  side. Threshold stays `Infinity` in production; tests force it.
-  1. `useRunViewPageFetcher`: viewport-first requests, direction-aware
-     prefetch within 2 viewport heights, idle edge prefetch, seek suppression,
-     one request in flight, jump priority, request timeout with one retry,
-     reconnect safety, `[RunViewPaging]` request logs.
-  2. Resident-budget eviction (12 MB, protected pages) and the "stub rows still
-     in the viewport at rest" log.
-- **Round 6 review (orchestrator):** lower the production threshold to 5 MB if
-  round 6 holds up, and do the first dev-host check with the 128-step run
-  (copied read-only into the worktree's dev-host state).
-- **Round 7:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
-  to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
-  and diff-card body fetch, live-run invalidation (live events for paged-out
-  attempts update stubs only; history rewrites re-send the paged load).
-- **Round 8:** on-device verification with the 128-step run (including the
+- **Round 7 (queued 2026-12-01):** what must hold before any run pages in
+  production.
+  1. Pin each client's paged build so page requests on a live run are served
+     (extension; "Live runs and invalidation").
+  2. Live events merged into stubs, and history rewrites on a paged view
+     (client; "Live runs and invalidation").
+  3. An on-demand page loader (`ensureRunViewPages(pageIds) → Promise`) on the
+     fetcher, then copy all / copy hovered, undo and diff-card body fetch on
+     paged runs ("Consumers that assume the whole run is loaded").
+  4. `FIND_IN_RUN_VIEW` with the matcher moved to `src/utils/`; stepping onto a
+     match in an unloaded body loads its page.
+  5. Markdown export over pages.
+- **Round 8:** lower the production threshold to 5 MB, then a dev-host check
+  with the 128-step run copied read-only into the worktree's dev-host state
+  (hosted dashboard via Playwright: first-message size, fast scroll, stub rows
+  clearing at rest, find, export). Add an `OutputSection`-level mount test with
+  a paged run. Fix what it finds.
+- **Round 9:** on-device verification with the 128-step run (including the
   item 1 page-kill classification), stub compaction ("Shrinking the light
   layer" 3) only if the first message is still too big, tuning, item 4 (1B)
   only if still worth it, item 5 investigation, then a requirement-by-requirement
@@ -770,11 +820,20 @@ updates this section and queues the next round.
   (round 5 review).
 - Large client-side steps go to Claude rather than Codex: two of the last
   three Codex attempts at a large step ended without changes (round 5 review).
+- The production threshold stays `Infinity` through round 7, not lowered after
+  round 6 as planned. Live-run page requests would loop, and find, export and
+  copy on a paged run would silently miss bodies (round 6 review).
+- Live-run page requests are served from a per-client pinned build, not by
+  making page ids watermark-independent. Normalization can merge a later
+  streamed update into an earlier body, so a body range is not stable across
+  appends (round 6 review).
+- Live-step eviction protection is per executing step rather than per attempt
+  (more conservative, simpler); accepted (round 6 review).
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures
   11.29 MB light plus up to 2 MB of initial bodies. Is ~10–12 MB acceptable if the iPhone
   stops reloading on it? The plan assumes yes and measures on the device in
-  round 7 before building stub compaction or the second tier (windowing the
+  round 9 before building stub compaction or the second tier (windowing the
   light layer by attempt). Say so here if you want the ≤ 5 MB target held
   regardless.
