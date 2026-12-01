@@ -1,3 +1,4 @@
+import { FINAL_STEP_PHASES } from "@root/types/DashboardConstants";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import type { InlineWrapperTarget } from "@root/types/WebviewMessageTypes";
 import { workflowViewAddressKey } from "@utils/viewAddress";
@@ -33,6 +34,7 @@ export function sameInlineTarget(
 ): boolean {
   return (
     a.phase === b.phase &&
-    (a.phase !== "queue" || (b.phase === "queue" && a.index === b.index))
+    (a.phase !== FINAL_STEP_PHASES.QUEUE ||
+      (b.phase === FINAL_STEP_PHASES.QUEUE && a.index === b.index))
   );
 }
