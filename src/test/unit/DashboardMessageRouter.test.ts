@@ -45,7 +45,7 @@ import {
   ACTION_TYPES,
   INLINE_PROJECTION_MESSAGE_POLICY,
   INLINE_PROJECTION_POLICY,
-  leavesInlineProjectionFirst,
+  INLINE_PROJECTION_UI_TEXT,
   isInlineProjectionAllowedRequest,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
@@ -4123,6 +4123,53 @@ suite("DashboardMessageRouter — license actions", () => {
 });
 
 suite("DashboardMessageRouter — inline action gate", () => {
+  test("inside an inline workflow, deleting another workflow goes through but deleting its own parent is refused", async () => {
+    const removed: string[] = [];
+    const replies: any[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {
+        handleRemoveWorkflowHistory: async (address: {
+          workflowKey: string;
+        }) => {
+          removed.push(address.workflowKey);
+          return false;
+        },
+      } as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          inlineProjectionBaseWorkflowKey: () => "parent",
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const ctx = {
+      clientTag: "browser:delete",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    const draft = (workflowKey: string) => ({
+      type: MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY,
+      address: { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+    });
+
+    await router.route(draft("other"), ctx);
+    assert.deepStrictEqual(removed, ["other"]);
+
+    await router.route(draft("parent"), ctx);
+    assert.deepStrictEqual(removed, ["other"]);
+    assert.deepStrictEqual(
+      replies.map((reply) => [reply.type, reply.message]),
+      [
+        [
+          MESSAGE_TYPES.USER_FEEDBACK,
+          INLINE_PROJECTION_UI_TEXT.DELETE_OWN_WORKFLOW_REFUSED,
+        ],
+      ]
+    );
+  });
+
   test("refuses unaddressed Run and Save until the client closes its projection", async () => {
     let open = true;
     let runs = 0;
@@ -4151,9 +4198,8 @@ suite("DashboardMessageRouter — inline action gate", () => {
       postMessage: (message: unknown) => replies.push(message),
     };
     await router.route({ type: MESSAGE_TYPES.RUN, requestId: "run" }, ctx);
-    // A message the dashboard sends only after leaving is still refused here.
     await router.route(
-      { type: MESSAGE_TYPES.LOAD_WORKFLOW, requestId: "load" },
+      { type: MESSAGE_TYPES.EXECUTE_DRAFT, requestId: "draft" },
       ctx
     );
     assert.deepStrictEqual(
@@ -4166,8 +4212,8 @@ suite("DashboardMessageRouter — inline action gate", () => {
         ],
         [
           MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
-          MESSAGE_TYPES.LOAD_WORKFLOW,
-          "load",
+          MESSAGE_TYPES.EXECUTE_DRAFT,
+          "draft",
         ],
       ]
     );
@@ -4358,7 +4404,7 @@ suite("DashboardMessageRouter — inline read-only editor support", () => {
     }
     for (const type of [
       MESSAGE_TYPES.RUN,
-      MESSAGE_TYPES.CLEAR_WORKFLOW,
+      MESSAGE_TYPES.EXECUTE_DRAFT,
       MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE,
       MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
       MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
@@ -4427,42 +4473,49 @@ suite("DashboardMessageRouter — inline message classification", () => {
     assert.strictEqual(isInlineProjectionAllowedRequest({}), false);
   });
 
-  test("Save, addressed pause/stop are served; workflow-switching actions leave the projection first", () => {
-    for (const type of [
-      MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
-      MESSAGE_TYPES.CHECK_SAVE_PATH,
-      MESSAGE_TYPES.SAVE_WORKFLOW,
-      MESSAGE_TYPES.BROWSE_SAVE_LOCATION,
-      MESSAGE_TYPES.PAUSE_RUN,
-      MESSAGE_TYPES.CANCEL_PAUSE_RUN,
-      MESSAGE_TYPES.STOP_RUN,
-    ]) {
+  test("workflow switches, pickers and addressed actions pass the gate; the bound parent's own run stays refused", () => {
+    const expected: Array<[string, string]> = [
+      [MESSAGE_TYPES.CLEAR_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.CREATE_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.SELECT_FILE, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.LOAD_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.SWITCH_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.NEW_WORKFLOW, INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL],
+      [
+        MESSAGE_TYPES.TEMPLATE_SELECTED,
+        INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL,
+      ],
+      [MESSAGE_TYPES.SAVE_WORKFLOW, INLINE_PROJECTION_POLICY.ADDRESSED],
+      [MESSAGE_TYPES.STOP_RUN, INLINE_PROJECTION_POLICY.ADDRESSED],
+      [
+        MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE,
+        INLINE_PROJECTION_POLICY.ADDRESSED,
+      ],
+      [
+        MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY,
+        INLINE_PROJECTION_POLICY.ADDRESSED,
+      ],
+    ];
+    for (const [type, policy] of expected) {
+      assert.strictEqual(
+        INLINE_PROJECTION_MESSAGE_POLICY[
+          type as keyof typeof INLINE_PROJECTION_MESSAGE_POLICY
+        ],
+        policy,
+        type
+      );
       assert.strictEqual(
         isInlineProjectionAllowedRequest({ type }),
         true,
         type
       );
-      assert.strictEqual(leavesInlineProjectionFirst({ type }), false, type);
     }
-    for (const type of [
-      MESSAGE_TYPES.CLEAR_WORKFLOW,
-      MESSAGE_TYPES.NEW_WORKFLOW,
-      MESSAGE_TYPES.LOAD_WORKFLOW,
-      MESSAGE_TYPES.SELECT_FILE,
-      MESSAGE_TYPES.SWITCH_WORKFLOW,
-      MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE,
-      MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY,
-    ]) {
-      // The host refuses them inside a projection; the dashboard leaves first.
+    for (const type of [MESSAGE_TYPES.RUN, MESSAGE_TYPES.CONTINUE_RUN]) {
       assert.strictEqual(
         isInlineProjectionAllowedRequest({ type }),
         false,
         type
       );
-      assert.strictEqual(leavesInlineProjectionFirst({ type }), true, type);
-    }
-    for (const type of [MESSAGE_TYPES.RUN, MESSAGE_TYPES.RESUME_RUN]) {
-      assert.strictEqual(leavesInlineProjectionFirst({ type }), false, type);
     }
   });
 
@@ -4511,9 +4564,6 @@ suite("DashboardMessageRouter — inline message classification", () => {
     for (const type of [
       MESSAGE_TYPES.RUN,
       MESSAGE_TYPES.CONTINUE_RUN,
-      MESSAGE_TYPES.RESUME_RUN,
-      MESSAGE_TYPES.SET_SCHEDULE,
-      MESSAGE_TYPES.DELETE_RUN_HISTORY,
       MESSAGE_TYPES.HISTORY_TRASH_PURGE,
       MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
     ]) {

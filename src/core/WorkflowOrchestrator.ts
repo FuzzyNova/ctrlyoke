@@ -3049,6 +3049,7 @@ export class WorkflowOrchestrator
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<void> {
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
   }
@@ -3065,6 +3066,7 @@ export class WorkflowOrchestrator
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<WorkflowInstance> {
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadFromTemplate(promptFile, displayName);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
@@ -3087,6 +3089,7 @@ export class WorkflowOrchestrator
     clientId: string,
     interactionPort?: UserInteractionPort
   ): Promise<WorkflowInstance> {
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadPromptFile(filePath);
     const pendingRoots =
@@ -5590,6 +5593,23 @@ export class WorkflowOrchestrator
 
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
+  }
+
+  /**
+   * The client is switching to another workflow: leave any inline projection
+   * it has open, without reloading the projection's parent first. Run views
+   * do the same in {@link loadRunViewForClient}.
+   */
+  leaveInlineProjectionForSwitch(
+    clientId: string,
+    send: (message: unknown) => void
+  ): void {
+    this.inlineProjectionService.leaveForSwitch(clientId, send);
+  }
+
+  /** The lineage the client's open inline projection belongs to, if any. */
+  inlineProjectionBaseWorkflowKey(clientId: string): WorkflowKey | null {
+    return this.inlineProjectionService.baseWorkflowKey(clientId);
   }
 
   /**

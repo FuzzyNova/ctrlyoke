@@ -1442,7 +1442,7 @@ describe("Header inside an inline workflow", () => {
     ).toBeDisabled();
   });
 
-  it("replaces Run, Pause and Stop with Test run, disabled until the frame is committed", () => {
+  it("keeps the standard Run / Pause / Stop group, Run starting a Test run, with no dropdown", () => {
     openProjection();
     render(<Header />);
 
@@ -1450,19 +1450,28 @@ describe("Header inside an inline workflow", () => {
       name: "Workflow execution controls",
     });
     const buttons = within(group).getAllByRole("button");
-    // Test run, and the list of this path's Test runs beside it.
-    expect(buttons).toHaveLength(2);
-    const testRun = within(group).getByRole("button", {
-      name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-    });
-    expect(testRun).toBeDisabled();
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
+      "Pause",
+      "Stop",
+    ]);
+    expect(
+      within(group).queryByRole("button", { expanded: false })
+    ).not.toBeInTheDocument();
+    const testRun = buttons[0];
+    expect(testRun.querySelector(".codicon-debug-alt")).not.toBeNull();
+    // No visible label: an icon button like Run.
+    expect(testRun).toHaveTextContent("");
+    expect(testRun).toHaveAttribute("aria-disabled", "true");
     expect(testRun).toHaveAttribute(
       "title",
       INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_UNCOMMITTED
     );
     postMessage.mockClear();
     fireEvent.click(testRun);
-    expect(postMessage).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.RUN_INLINE_TEST })
+    );
   });
 
   it("locks Undo/Redo while the projection is read-only", () => {

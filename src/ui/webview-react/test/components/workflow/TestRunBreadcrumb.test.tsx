@@ -12,7 +12,6 @@ import { useUiStore } from "@store/uiStore";
 import { useInlineTestRunStore } from "@store/inlineTestRunStore";
 import { resetInlineTestRunNavigationForTests } from "@utils/inlineTestRunNavigation";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { HEADER_BUTTON_SIZES } from "../../../constants";
 import { MESSAGE_TYPES } from "@/types/messages";
 import {
   INLINE_PROJECTION_UI_TEXT,
@@ -273,7 +272,7 @@ describe("InlineTestRunsMenu (the projection's run panel)", () => {
         },
       ],
     });
-    return render(<InlineTestRunsMenu btnSize={HEADER_BUTTON_SIZES.default} />);
+    return render(<InlineTestRunsMenu />);
   }
 
   it("asks for the path's Test runs when opened and shows each as Test run #N", () => {

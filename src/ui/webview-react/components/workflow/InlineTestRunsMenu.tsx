@@ -5,7 +5,6 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
-import type { HEADER_BUTTON_SIZES } from "../../constants";
 import { useUiStore } from "@store/uiStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import {
@@ -15,18 +14,13 @@ import {
 import { openTestRunAsFrame } from "@utils/inlineTestRunNavigation";
 import { Icon } from "../shared/Icon";
 
-interface InlineTestRunsMenuProps {
-  btnSize: (typeof HEADER_BUTTON_SIZES)[keyof typeof HEADER_BUTTON_SIZES];
-}
-
 /**
- * The projection's run panel: the Test runs of the open inline workflow's
- * path, newest first, each labelled **Test run**. They live here and not in the
- * parent's history dropdown. Choosing one opens it as a frame.
+ * The projection's run panel, in the breadcrumb bar: the Test runs of the
+ * open inline workflow's path, newest first, each labelled **Test run**. They
+ * live here and not in the parent's history dropdown. Choosing one opens it
+ * as a frame. (The header's Run / Pause / Stop act on the active one.)
  */
-export const InlineTestRunsMenu: React.FC<InlineTestRunsMenuProps> = ({
-  btnSize,
-}) => {
+export const InlineTestRunsMenu: React.FC = () => {
   const [open, setOpen] = React.useState(false);
   const address = useUiStore((s) => {
     const viewed = s.displayedViewAddress;
@@ -61,17 +55,19 @@ export const InlineTestRunsMenu: React.FC<InlineTestRunsMenuProps> = ({
   };
 
   return (
-    <div className="relative flex h-full self-stretch">
+    <div className="relative flex shrink-0">
       <button
         type="button"
-        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover`}
+        className="flex items-center gap-1 border-0 bg-transparent p-0 text-sm text-link-fg hover:underline cursor-pointer"
         onClick={toggle}
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={INLINE_PROJECTION_UI_TEXT.TEST_RUNS_MENU_LABEL}
         title={INLINE_PROJECTION_UI_TEXT.TEST_RUNS_MENU_LABEL}
       >
-        <Icon name="chevron-down" className={btnSize.icon} />
+        <Icon name={INLINE_TEST_RUN_ICON} />
+        <span>{INLINE_PROJECTION_UI_TEXT.TEST_RUNS_BUTTON}</span>
+        <Icon name="chevron-down" />
       </button>
       {open && (
         <ul

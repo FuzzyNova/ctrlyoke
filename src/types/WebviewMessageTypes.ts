@@ -2974,6 +2974,11 @@ export interface InlineProjectionViewMessage {
   readOnly?: InlineProjectionReadOnlyState;
   /** Set when re-resolution closed frames; says why. */
   notice?: string;
+  /**
+   * The client is switching to another workflow, whose state follows: drop
+   * the frames without returning to `base`. Always with no frames.
+   */
+  leftForSwitch?: boolean;
   inheritedLayer?: InlineProjectionInheritedLayer;
   /**
    * Set only on the view that follows a successful commit (an edit, or an

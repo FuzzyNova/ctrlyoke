@@ -168,6 +168,24 @@ function leaveInlineProjection(
 }
 
 /**
+ * The host is switching this client to another workflow (New, Load from File,
+ * a template, another loaded workflow), whose state follows on the same
+ * channel. Drop the frames and the inline view's address without returning to
+ * the base, so that state applies as it would from any other view.
+ */
+function leaveInlineProjectionForSwitch(): void {
+  if (useUiStore.getState().inlineFrames.length === 0) return;
+  leaveInlineProjection(null);
+  useUiStore.setState({
+    displayedViewAddress: null,
+    appliedViewAddress: null,
+    displayedDefinitionRevision: null,
+    appliedDefinitionRevision: null,
+    displayedDescriptorRevision: null,
+  });
+}
+
+/**
  * The base's run view was just loaded after the client left its projection:
  * put the history the base had before the first frame opened back. Only the
  * view the client was sent to gets it; any other drops it.
@@ -248,6 +266,10 @@ function applyInlineProjectionView(
   applyWorkflowChange: (options?: { preserveViewAddress?: boolean }) => void
 ): void {
   const top = message.frames[message.frames.length - 1];
+  if (!top && message.leftForSwitch) {
+    leaveInlineProjectionForSwitch();
+    return;
+  }
   if (!top) {
     leaveInlineProjection({
       base: message.base,

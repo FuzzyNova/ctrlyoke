@@ -604,16 +604,18 @@ workflow.
   definition. An omitted worktree shows as **Parent's checkout**. Trusted
   external roots are read-only here and show the parent's set.
 - **The rest of the header still works.** The workflow switcher lists your
-  workflows: choosing one opens it directly. **New**, **New From Template**,
-  **Load from File** and **Import Run**, and the switcher's actions on a
-  workflow (favorite, schedule, duplicate, export, delete), first return to the
-  workflow the inline workflow belongs to and then act. Right-clicking the
-  workflow name acts on that workflow too.
-- **Not available inside.** Run, Pause and Stop are not offered for the inline
-  workflow; the header shows **Test run** instead (see [Test run](#test-run)).
-  **Queue from File**, **Queue as Sub-workflow** and **Duplicate Workflow** in
-  the **New** menu are off. Browsing for a workflow file is unavailable too, but
-  a typed path is kept.
+  workflows, and choosing one opens it. **New**, **New From Template**, **Load
+  from File** and **Import Run** leave the inline workflow only when the new
+  workflow opens: cancel a picker and you stay where you were. Favorite,
+  schedule, export and duplicate act on the workflow you name without leaving.
+  Right-clicking the workflow name acts on the workflow the inline workflow
+  belongs to. Deleting that workflow is refused while you are inside it; go back
+  to it first.
+- **Run, Pause and Stop act on its Test run.** Run is **Test run** (the bug
+  icon), and Pause, Resume and Stop control the inline workflow's active Test
+  run (see [Test run](#test-run)). **Queue from File**, **Queue as
+  Sub-workflow** and **Duplicate Workflow** in the **New** menu are off.
+  Browsing for a workflow file is unavailable too, but a typed path is kept.
 
 ### Test run {#test-run}
 
@@ -624,8 +626,10 @@ it needs no Save. Hover the button for the reminder.
 
 It is turned off, with a tooltip saying why, when the inline workflow has not
 been added to its parent yet (make a change first), when its step has already
-started (open its child run instead), or while a rejected edit is being reloaded
-or a Test run is starting.
+started (open its child run instead), while a rejected edit is being reloaded or
+a Test run is starting, or while one of its Test runs is active. **Pause**,
+**Resume** and **Stop** beside it control that active Test run without leaving
+the inline workflow.
 
 - **What runs.** The inline workflow with the settings it would inherit from
   each level above it, as a launch from the parent would give them. A Test run is
@@ -662,13 +666,14 @@ or a Test run is starting.
   reading `$parent:` output fails with "this workflow was not started by a parent
   workflow". Before such a test starts, a confirmation lists each step that reads
   the parent and what it reads, and you can still run it.
-- **Where Test runs appear.** Each shows as **Test run** in the list beside the
-  button (the chevron), newest first, and not in the parent's history dropdown.
+- **Where Test runs appear.** Each shows as **Test run** in the **Test runs**
+  list at the right of the breadcrumb bar, newest first, and not in the parent's
+  history dropdown.
   Opening one shows it as a level in the breadcrumb, such as
   `Release › Verify › Test run #2`; **Back** returns to the inline workflow it
-  tested. A Test run opens as soon as it starts, and its header has the usual
-  **Pause**, **Resume** and **Stop**; to reach a running or paused one later,
-  pick it from the list beside **Test run**. While a Test run of an inline workflow, or of one nested inside it, is
+  tested. A Test run opens as soon as it starts, with the usual **Pause**,
+  **Resume** and **Stop**. While a Test run of an inline workflow, or of one
+  nested inside it, is
   live or paused, that step shows a **Test run** badge next to its run state. It
   is visible to every dashboard viewing the parent, and clicking it opens the run.
   `ctrlyoke history list --include-tests` lists them from the CLI, and

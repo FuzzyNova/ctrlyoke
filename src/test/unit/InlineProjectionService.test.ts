@@ -1050,6 +1050,55 @@ suite("InlineProjectionService", () => {
     assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
   });
 
+  test("New leaves the projection at the switch, telling the client not to return to the parent", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+    assert.strictEqual(
+      orchestrator.inlineProjectionBaseWorkflowKey(CLIENT_A),
+      draftAddress.workflowKey
+    );
+    const sent: any[] = [];
+
+    await orchestrator.createWorkflowForClient(
+      (message) => sent.push(message),
+      CLIENT_A
+    );
+
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
+    assert.strictEqual(
+      orchestrator.inlineProjectionBaseWorkflowKey(CLIENT_A),
+      null
+    );
+    // The leave comes first on the client's channel, then the new workflow.
+    assert.deepStrictEqual(sent[0], {
+      type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+      frames: [],
+      base: draftAddress,
+      address: null,
+      leftForSwitch: true,
+    });
+    assert.ok(sent.length > 1, "the new workflow's state follows");
+    assert.ok(
+      !sent
+        .slice(1)
+        .some(
+          (message) => message.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+        ),
+      "the parent is never re-published in between"
+    );
+  });
+
+  test("a switch from a client with no projection sends no leave", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const sent: any[] = [];
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+      sent.push(message)
+    );
+    assert.deepStrictEqual(sent, []);
+  });
+
   test("a client whose view moves elsewhere loses its frames", async () => {
     await bindDraftInstance(orchestrator, draftPath);
     viewAs(orchestrator, [[CLIENT_A, draftAddress]]);

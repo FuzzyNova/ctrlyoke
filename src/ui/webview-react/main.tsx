@@ -10,15 +10,12 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { usePromptHistoryStore } from "@store/promptHistoryStore";
 import { installPerformanceProfiler } from "@utils/performanceProfiler";
-import { installInlineProjectionExitGuard } from "@utils/inlineProjectionExit";
 import "./styles/globals.css";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 
 const root = document.getElementById("root");
 window.__ctrlyokeReactMounted = true;
 installPerformanceProfiler();
-// Actions the host accepts only outside an inline workflow leave it first.
-installInlineProjectionExitGuard();
 // Diagnostic: logs writes to these frequently-over-subscribed stores and
 // escalates to WARN on a burst (see storeWriteWatch.ts). Caught a real
 // production incident — an unthrottled external-run broadcast spamming

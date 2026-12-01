@@ -586,6 +586,29 @@ export class InlineProjectionService {
   }
 
   /**
+   * The client is switching to another workflow: drop its frames and tell it
+   * to leave them without returning to the base (`leftForSwitch`). Sent on the
+   * client's own channel just before the new workflow's state, so that state
+   * applies normally and the base is never reloaded in between.
+   */
+  leaveForSwitch(clientId: string, send: (message: unknown) => void): void {
+    if (!this.registry.top(clientId)) return;
+    const base = this.registry.frames(clientId)[0]?.base ?? null;
+    this.registry.clear(clientId);
+    const left: InlineProjectionViewMessage = {
+      ...emptyView(base),
+      address: null,
+      leftForSwitch: true,
+    };
+    send(left);
+  }
+
+  /** The lineage the client's open projection belongs to, if any. */
+  baseWorkflowKey(clientId: string): WorkflowKey | null {
+    return this.registry.frames(clientId)[0]?.base?.workflowKey ?? null;
+  }
+
+  /**
    * Stage `edit` on the client's innermost projection and commit it to the
    * parent as one wrapper replacement (design §2, "The commit, step by step").
    * An edit that throws is undone and its error returned; a commit the parent

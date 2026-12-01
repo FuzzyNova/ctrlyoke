@@ -23,7 +23,7 @@ import {
   usePauseRequestStore,
 } from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
-import { InlineProjectionTestRunButton } from "../workflow/InlineProjectionTestRunButton";
+import { useInlineTestRunControls } from "@hooks/useInlineTestRunControls";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
 import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
@@ -163,6 +163,7 @@ export const Header: React.FC<{
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
+  const testRunControls = useInlineTestRunControls();
   const titleControl = (className: string): React.ReactNode => (
     <WorkflowSwitcher className={className} />
   );
@@ -513,15 +514,35 @@ export const Header: React.FC<{
   // be disabled at wider widths, so narrow never offers fewer actions than wide.
   // If no slot is actionable, retain the disabled Run slot so the primary
   // affordance never disappears completely.
+  //
+  // Inside an inline workflow the same three slots drive its Test run: Run
+  // starts one (debug-alt), Pause/Resume and Stop act on the active one. The
+  // parent's external owner, lock and root approval do not apply to it.
+  const parentGated = !isInlineProjectionOpen;
+  const blockedByExternal = parentGated && isExternallyManaged;
+  const blockedByLock = parentGated && isLineageReadOnly;
+  const slots = isInlineProjectionOpen
+    ? testRunControls
+    : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const slot1Enabled =
-    slot1.enabled &&
-    !isExternallyManaged &&
-    !isLineageReadOnly &&
-    !workflowExternalRootsApprovalRequired;
+    slots.slot1.enabled &&
+    !blockedByExternal &&
+    !blockedByLock &&
+    !(parentGated && workflowExternalRootsApprovalRequired);
   const slot2Enabled =
-    slot2.enabled && !isExternallyManaged && !isLineageReadOnly;
+    slots.slot2.enabled && !blockedByExternal && !blockedByLock;
   const slot3Enabled =
-    (slot3.enabled || isExternallyManaged) && !isLineageReadOnly;
+    (slots.slot3.enabled || blockedByExternal) && !blockedByLock;
+  const parentTitle = (slotTitle: string): string =>
+    !parentGated
+      ? slotTitle
+      : externalManagementLabel
+        ? `Workflow is running via ${externalManagementLabel}`
+        : isViewingDeletedWorkflow
+          ? "This workflow has been deleted"
+          : isSystemGeneratedWorkflow
+            ? "Managed automatically by commit message generation"
+            : slotTitle;
   const slot1NarrowVisible = slot1Enabled || (!slot2Enabled && !slot3Enabled);
   const runSlotFit = isStandalone
     ? HEADER_RUN_SLOT_FIT_CLASSES.standalone
@@ -539,7 +560,7 @@ export const Header: React.FC<{
       >
         <button
           className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slot1.emphasized ? "font-bold" : ""
+            slots.slot1.emphasized ? "font-bold" : ""
           } ${
             slot1Enabled
               ? "flex bg-btn-bg text-btn-fg hover:bg-btn-hover"
@@ -547,51 +568,37 @@ export const Header: React.FC<{
           }`}
           onClick={() => {
             if (!slot1Enabled) return;
-            handleSlotAction(slot1.action);
+            slots.onAction(slots.slot1.action);
           }}
           aria-disabled={!slot1Enabled}
-          title={
-            externalManagementLabel
-              ? `Workflow is running via ${externalManagementLabel}`
-              : isViewingDeletedWorkflow
-                ? "This workflow has been deleted"
-                : isSystemGeneratedWorkflow
-                  ? "Managed automatically by commit message generation"
-                  : workflowExternalRootsApprovalRequired
-                    ? "Approve requested external file roots before running"
-                    : slot1.title
-          }
-          aria-label={slot1.label}
+          title={parentTitle(
+            parentGated && workflowExternalRootsApprovalRequired
+              ? "Approve requested external file roots before running"
+              : slots.slot1.title
+          )}
+          aria-label={slots.slot1.label}
         >
-          <Icon name={slot1.icon} className={btnSize.icon} />
+          <Icon name={slots.slot1.icon} className={btnSize.icon} />
         </button>
 
         <div className={dividerClass(slot1NarrowVisible && slot2Enabled)} />
 
         <button
           className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slot2.emphasized ? "font-bold" : ""
+            slots.slot2.emphasized ? "font-bold" : ""
           } ${
             slot2Enabled
               ? "flex bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
               : `${HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
           }`}
-          onClick={() => handleSlotAction(slot2.action)}
-          disabled={!slot2.enabled || isExternallyManaged || isLineageReadOnly}
-          title={
-            externalManagementLabel
-              ? `Workflow is running via ${externalManagementLabel}`
-              : isViewingDeletedWorkflow
-                ? "This workflow has been deleted"
-                : isSystemGeneratedWorkflow
-                  ? "Managed automatically by commit message generation"
-                  : slot2.title
-          }
-          aria-label={slot2.label}
+          onClick={() => slots.onAction(slots.slot2.action)}
+          disabled={!slot2Enabled}
+          title={parentTitle(slots.slot2.title)}
+          aria-label={slots.slot2.label}
         >
           <Icon
-            name={slot2.icon}
-            className={`${isPausing ? "animate-pulse-cancelling" : ""} ${btnSize.icon}`}
+            name={slots.slot2.icon}
+            className={`${slots.isPausing ? "animate-pulse-cancelling" : ""} ${btnSize.icon}`}
           />
         </button>
 
@@ -604,40 +611,26 @@ export const Header: React.FC<{
               : `${HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
           }`}
           onClick={() => {
-            if (isExternallyManaged) {
+            if (blockedByExternal) {
               handleStopExternallyManagedRun();
             } else {
-              handleSlotAction(slot3.action);
+              slots.onAction(slots.slot3.action);
             }
           }}
-          disabled={
-            (!slot3.enabled && !isExternallyManaged) || isLineageReadOnly
-          }
+          disabled={!slot3Enabled}
           title={
-            isExternallyManaged
+            blockedByExternal
               ? externalOwner?.runner === RUNNER_IDS.CLI
                 ? "Stop CLI run"
                 : "Stop run in another ctrlyoke window"
-              : isViewingDeletedWorkflow
-                ? "This workflow has been deleted"
-                : isSystemGeneratedWorkflow
-                  ? "Managed automatically by commit message generation"
-                  : slot3.title
+              : parentTitle(slots.slot3.title)
           }
-          aria-label={slot3.label}
+          aria-label={slots.slot3.label}
         >
-          <Icon name={slot3.icon} className={btnSize.icon} />
+          <Icon name={slots.slot3.icon} className={btnSize.icon} />
         </button>
       </div>
     </div>
-  );
-
-  // A projection is neither a draft nor a run, so it offers no Run/Pause/Stop:
-  // the host refuses them. Test run stands in.
-  const runControls = isInlineProjectionOpen ? (
-    <InlineProjectionTestRunButton />
-  ) : (
-    executionControls
   );
 
   return (
@@ -763,7 +756,7 @@ export const Header: React.FC<{
           <NavHistoryControls className="hidden md:flex shrink-0" />
           {isMediumLayout &&
             titleControl("flex-1 min-w-[200px] max-w-[500px] mr-1")}
-          {isMediumLayout && runControls}
+          {isMediumLayout && executionControls}
         </div>
 
         <div className="hidden lg:flex lg:col-start-3 lg:row-start-1 items-center justify-end min-w-0 mr-1">
@@ -775,12 +768,12 @@ export const Header: React.FC<{
         </div>
 
         <div className="hidden lg:flex lg:col-start-5 lg:row-start-1 items-center justify-start min-w-0 ml-1">
-          {isWideLayout && runControls}
+          {isWideLayout && executionControls}
         </div>
 
         {/* Mobile run controls: centered in row 1's middle track, so equal gaps on either side. */}
         <div className="col-start-2 row-start-1 justify-self-center flex items-center sm:hidden">
-          {isMobile && runControls}
+          {isMobile && executionControls}
         </div>
 
         {/* Right Section: App navigation — Search / Workspace Explorer / Settings. Top-right at

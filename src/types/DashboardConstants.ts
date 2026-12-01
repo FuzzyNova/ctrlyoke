@@ -1665,6 +1665,8 @@ export const WORKFLOW_EXECUTION_CONTROL_ACTIONS = {
   CANCEL_PAUSE: "cancel-pause",
   RESUME: "resume",
   STOP: "stop",
+  /** Inside an inline workflow: start a Test run of it (the Run slot's stand-in). */
+  TEST_RUN: "test-run",
   NONE: "none",
 } as const;
 
@@ -3426,7 +3428,14 @@ export const INLINE_PROJECTION_UI_TEXT = {
   TEST_RUN_DISABLED_IN_FLIGHT:
     "Waiting for the parent to finish saving the latest edit. Test run runs what the parent has saved.",
   TEST_RUN_DISABLED_STARTING: "Starting the Test run…",
-  /** The Test run list beside the button. */
+  TEST_RUN_DISABLED_LIVE:
+    "A Test run of this inline workflow is already active. Pause or stop it here, or open it from Test runs.",
+  /** Pause and Stop with no Test run of this inline workflow active. */
+  TEST_RUN_NONE_ACTIVE: "No Test run of this inline workflow is active",
+  /** What Pause, Resume and Stop act on inside an inline workflow. */
+  TEST_RUN_TARGET: "the Test run",
+  /** The Test run list in the breadcrumb bar. */
+  TEST_RUNS_BUTTON: "Test runs",
   TEST_RUNS_MENU_LABEL: "Test runs of this inline workflow",
   TEST_RUNS_LOADING: "Loading Test runs…",
   TEST_RUNS_EMPTY: "No Test runs yet.",
@@ -3474,6 +3483,9 @@ export const INLINE_PROJECTION_UI_TEXT = {
   HEADER_ACTION_UNAVAILABLE:
     "Not available inside an inline workflow. Go back to the workflow first.",
   BREADCRUMB_BAR_LABEL: "Inline workflow location",
+  /** Deleting the workflow an open inline workflow belongs to. */
+  DELETE_OWN_WORKFLOW_REFUSED:
+    "This inline workflow belongs to that workflow. Go back to it before deleting it.",
 } as const;
 
 /**
@@ -3494,14 +3506,19 @@ export const INLINE_PROJECTION_POLICY = {
   /** Allowed only when the payload passes `isInlineProjectionConditionMet`. */
   CONDITIONAL: "conditional",
   /**
-   * Refused while frames are open, like `REFUSED`, but valid from the root
-   * workflow: the dashboard returns there first (closing every frame and
-   * waiting for the root view to load) and only then sends it. Used for
-   * user-initiated actions that leave the current workflow anyway (New, Load,
-   * Import, switching) or act on a lineage by address (favorite, schedule,
-   * delete).
+   * Moves the client to another workflow (New, a template, Load from File,
+   * another loaded workflow, an imported or prepared run). The host leaves the
+   * projection at the moment it switches (`InlineProjectionService.leaveForSwitch`,
+   * or `loadRunViewForClient`), never before: a picker cancelled on the way
+   * leaves the projection open, and the parent is never reloaded in between.
    */
-  LEAVES: "leaves",
+  SWITCHES: "switches",
+  /**
+   * Acts on a lineage or run named in the payload (save, pause/stop, favorite,
+   * schedule, export, duplicate, delete) and never on the bound executor. A
+   * delete of the projection's own base lineage is refused by its handler.
+   */
+  ADDRESSED: "addressed",
   /** Runs, switches or mutates the bound parent (or its history). */
   REFUSED: "refused",
 } as const;
@@ -3708,46 +3725,46 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.TERMINAL_CLOSE_AI_CLI]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.TERMINAL_CLAIM_CONTROL]: IP.WORKSPACE_GLOBAL,
 
-  // ── Save: the projection's root workflow, by its lineage address ─────────
-  // The handlers read the addressed lineage's working file (every inline
-  // edit is already committed there) and write only the chosen export file
-  // or template, so they never touch the bound executor.
-  [MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST]: IP.SERVED,
-  [MESSAGE_TYPES.CHECK_SAVE_PATH]: IP.SERVED,
-  [MESSAGE_TYPES.SAVE_WORKFLOW]: IP.SERVED,
-  [MESSAGE_TYPES.SAVE_WORKFLOW_AS_TEMPLATE]: IP.SERVED,
+  // ── Switching to another workflow (leaves the projection at the switch) ──
+  [MESSAGE_TYPES.CLEAR_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.CREATE_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.SELECT_FILE]: IP.SWITCHES, // the dialog first; it switches only on a pick
+  [MESSAGE_TYPES.LOAD_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.SWITCH_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.IMPORT_RUN]: IP.SWITCHES,
+  [MESSAGE_TYPES.IMPORT_RUN_AND_CONTINUE]: IP.SWITCHES,
+  [MESSAGE_TYPES.OPEN_IMPORTED_RUN]: IP.SWITCHES,
+  [MESSAGE_TYPES.PREPARE_NEW_RUN]: IP.SWITCHES,
+  // Pickers and previews on the way to a switch: they change nothing.
+  [MESSAGE_TYPES.NEW_WORKFLOW]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TEMPLATE_SELECTED]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SELECT_RUN_BUNDLE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_RUN_IMPORT_PREVIEW]: IP.WORKSPACE_GLOBAL,
+
+  // ── Acting on a workflow named in the payload ────────────────────────────
+  // Save reads the addressed lineage's working file (every inline edit is
+  // already committed there) and writes only the chosen file or template.
+  [MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST]: IP.ADDRESSED,
+  [MESSAGE_TYPES.CHECK_SAVE_PATH]: IP.ADDRESSED,
+  [MESSAGE_TYPES.SAVE_WORKFLOW]: IP.ADDRESSED,
+  [MESSAGE_TYPES.SAVE_WORKFLOW_AS_TEMPLATE]: IP.ADDRESSED,
   [MESSAGE_TYPES.BROWSE_SAVE_LOCATION]: IP.WORKSPACE_GLOBAL,
-
-  // ── Halting a run by its address (the workflow switcher's rows) ──────────
-  // Each names an explicit lineage run and only pauses or stops it; none
-  // starts anything or reads the client's bound executor.
-  [MESSAGE_TYPES.PAUSE_RUN]: IP.SERVED,
-  [MESSAGE_TYPES.CANCEL_PAUSE_RUN]: IP.SERVED,
-  [MESSAGE_TYPES.STOP_RUN]: IP.SERVED,
-
-  // ── Leaves the projection first (sent from the root workflow) ────────────
-  [MESSAGE_TYPES.SELECT_FILE]: IP.LEAVES,
-  [MESSAGE_TYPES.SELECT_RUN_BUNDLE]: IP.LEAVES,
-  [MESSAGE_TYPES.REQUEST_RUN_IMPORT_PREVIEW]: IP.LEAVES,
-  [MESSAGE_TYPES.IMPORT_RUN]: IP.LEAVES,
-  [MESSAGE_TYPES.IMPORT_RUN_AND_CONTINUE]: IP.LEAVES,
-  [MESSAGE_TYPES.OPEN_IMPORTED_RUN]: IP.LEAVES,
-  [MESSAGE_TYPES.CLEAR_WORKFLOW]: IP.LEAVES,
-  [MESSAGE_TYPES.DELETE_RUN_HISTORY]: IP.LEAVES,
-  [MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE]: IP.LEAVES,
-  [MESSAGE_TYPES.NEW_WORKFLOW]: IP.LEAVES,
-  [MESSAGE_TYPES.TEMPLATE_SELECTED]: IP.LEAVES,
-  [MESSAGE_TYPES.CREATE_WORKFLOW]: IP.LEAVES,
-  [MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE]: IP.LEAVES,
-  [MESSAGE_TYPES.SET_SCHEDULE]: IP.LEAVES,
-  [MESSAGE_TYPES.CLEAR_SCHEDULE]: IP.LEAVES,
-  [MESSAGE_TYPES.LOAD_WORKFLOW]: IP.LEAVES,
-  [MESSAGE_TYPES.SWITCH_WORKFLOW]: IP.LEAVES,
-  [MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY]: IP.LEAVES,
-  [MESSAGE_TYPES.EXPORT_RUN]: IP.LEAVES,
-  [MESSAGE_TYPES.REQUEST_RUN_EXPORT_INFO]: IP.LEAVES,
-  [MESSAGE_TYPES.CREATE_WORKFLOW_VARIANT]: IP.LEAVES,
-  [MESSAGE_TYPES.PREPARE_NEW_RUN]: IP.LEAVES,
+  // Pausing, resuming or stopping a named run (a Test run, or a switcher row);
+  // never the client's bound executor.
+  [MESSAGE_TYPES.PAUSE_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.RESUME_RUN]: IP.ADDRESSED, // the header's Resume for a paused Test run
+  [MESSAGE_TYPES.CANCEL_PAUSE_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.STOP_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.SET_SCHEDULE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.CLEAR_SCHEDULE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.REQUEST_RUN_EXPORT_INFO]: IP.ADDRESSED,
+  [MESSAGE_TYPES.EXPORT_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.CREATE_WORKFLOW_VARIANT]: IP.ADDRESSED,
+  // Refused by the handler when it names the projection's own base lineage.
+  [MESSAGE_TYPES.DELETE_RUN_HISTORY]: IP.ADDRESSED,
+  [MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY]: IP.ADDRESSED,
 
   // ── Refused: run, continue or rewrite the bound parent ─────────────────────
   [MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE]: IP.REFUSED, // BROWSE_UNAVAILABLE_TOOLTIP
@@ -3788,7 +3805,6 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.START_NEW_RUN_INSTEAD]: IP.REFUSED,
   [MESSAGE_TYPES.CONTINUE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.RESUME_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_CLI_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
@@ -3805,19 +3821,6 @@ export function isClientMessageType(type: unknown): type is ClientMessageType {
   return (
     typeof type === "string" &&
     Object.prototype.hasOwnProperty.call(INLINE_PROJECTION_MESSAGE_POLICY, type)
-  );
-}
-
-/**
- * Whether the dashboard should leave a projection before sending `message`:
- * its type is classified `LEAVES`, so it is valid once the client is back at
- * the root workflow. The host still refuses it while frames are open.
- */
-export function leavesInlineProjectionFirst(message: unknown): boolean {
-  const type = (message as { type?: unknown } | null)?.type;
-  return (
-    isClientMessageType(type) &&
-    INLINE_PROJECTION_MESSAGE_POLICY[type] === INLINE_PROJECTION_POLICY.LEAVES
   );
 }
 
@@ -3854,8 +3857,8 @@ function isInlineProjectionConditionMet(
 }
 
 /**
- * The one gate for a client with inline frames. Served and workspace-global
- * types pass, a conditional type passes when its payload rule does, and
+ * The one gate for a client with inline frames. Served, workspace-global,
+ * switching and addressed types pass, a conditional type passes when its payload rule does, and
  * everything else (refused or unknown) is refused.
  */
 export function isInlineProjectionAllowedRequest(message: unknown): boolean {
@@ -3870,6 +3873,8 @@ export function isInlineProjectionAllowedRequest(message: unknown): boolean {
   switch (INLINE_PROJECTION_MESSAGE_POLICY[request.type]) {
     case INLINE_PROJECTION_POLICY.SERVED:
     case INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL:
+    case INLINE_PROJECTION_POLICY.SWITCHES:
+    case INLINE_PROJECTION_POLICY.ADDRESSED:
       return true;
     case INLINE_PROJECTION_POLICY.CONDITIONAL:
       return isInlineProjectionConditionMet(request.type, request);
