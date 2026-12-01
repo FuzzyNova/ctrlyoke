@@ -410,8 +410,9 @@ export function buildPagedRunHistory(
       counters.hits += hits;
       counters.hitBytes += hitBytes;
       counters.literal += stubbed.length - hits;
+      const literalRefs = new Set(refs);
       for (const stub of aggregateStubs) {
-        if (refs.includes(stub)) onStub(stub);
+        if (literalRefs.has(stub)) onStub(stub);
       }
       return {
         ...entry,
