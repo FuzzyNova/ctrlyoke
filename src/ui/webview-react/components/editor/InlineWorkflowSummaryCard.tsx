@@ -18,7 +18,11 @@ interface InlineWorkflowSummaryCardProps {
    * Replaces Edit once the step has started: a link to its child run, or the
    * note that it ended before one existed.
    */
-  started?: { onOpenChildRun: (() => void) | null };
+  started?: {
+    onOpenChildRun: (() => void) | null;
+    /** The step is still running, so no child link exists yet (not "never launched"). */
+    childRunPending?: boolean;
+  };
   /** Room for further actions beside Edit (Extract, Copy, Refresh). */
   children?: React.ReactNode;
 }
@@ -112,7 +116,9 @@ export const InlineWorkflowSummaryCard: React.FC<
               className="text-xs text-description-fg"
               title={INLINE_WORKFLOW_CARD_TEXT.STARTED_TITLE}
             >
-              {INLINE_WORKFLOW_CARD_TEXT.NO_CHILD_RUN}
+              {started.childRunPending
+                ? INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING
+                : INLINE_WORKFLOW_CARD_TEXT.NO_CHILD_RUN}
             </span>
           )
         ) : (

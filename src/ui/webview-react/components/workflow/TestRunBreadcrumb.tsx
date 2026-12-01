@@ -4,7 +4,7 @@ import { testRunCrumbLabel } from "@root/utils/TestRunLabels";
 import { useUiStore } from "@store/uiStore";
 import { useInlineTestRunStore } from "@store/inlineTestRunStore";
 import { returnFromTestRun } from "@utils/inlineTestRunNavigation";
-import { INLINE_PARENT_LABEL, inlineParentName } from "@utils/inlineUndoStash";
+import { inlineRootLabel } from "@utils/inlineUndoStash";
 import { useOpenedTestRun } from "@hooks/useOpenedTestRun";
 import { BreadcrumbTrail, type BreadcrumbCrumb } from "./BreadcrumbTrail";
 
@@ -48,14 +48,14 @@ export const TestRunBreadcrumb: React.FC<TestRunBreadcrumbProps> = ({
     });
   }
   const testedLabel =
-    opened.frameLabels[opened.frameLabels.length - 1] ?? INLINE_PARENT_LABEL;
+    opened.frameLabels[opened.frameLabels.length - 1] ?? inlineRootLabel();
 
   return (
     <BreadcrumbTrail
       className={className}
       navLabel="Test run breadcrumb"
-      rootLabel={INLINE_PARENT_LABEL}
-      rootTitle={inlineParentName() ?? INLINE_PARENT_LABEL}
+      rootLabel={inlineRootLabel()}
+      rootTitle={inlineRootLabel()}
       onSelectRoot={() => returnFromTestRun(opened, 0)}
       crumbs={[
         ...levels,

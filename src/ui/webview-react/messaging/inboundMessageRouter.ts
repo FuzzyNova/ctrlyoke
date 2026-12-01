@@ -125,6 +125,7 @@ import {
   getExecutionRuntime,
   isPromptStep,
   isScriptStep,
+  isSubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 import { deriveStepStatusesFromRuntime } from "@root/utils/StepStatusDerivation";
 import { autoFocusOutputOnExecution } from "@utils/executionOutputFocus";
@@ -1663,7 +1664,38 @@ export function createMessageHandlers(
       sequence: message.sequence,
       subWorkflowOutput: message.output,
     };
-    useWorkflowStore.getState().appendLiveEntry(entry);
+    const store = useWorkflowStore.getState();
+    store.appendLiveEntry(entry);
+
+    // The step's child identity and end time otherwise reach `_runtime` only
+    // when a run view reloads from the working file; the step editor's card
+    // reads them to offer the child run instead of Edit.
+    const { output } = message;
+    const settled =
+      message.target.kind === FINAL_STEP_PHASES.QUEUE
+        ? store.steps[message.target.stepIndex]
+        : undefined;
+    if (
+      message.target.kind === FINAL_STEP_PHASES.QUEUE &&
+      settled &&
+      isSubWorkflowStep(settled)
+    ) {
+      useWorkflowStore.temporal.getState().pause();
+      store.updatePrompt(message.target.stepIndex, {
+        _runtime: {
+          ...settled._runtime,
+          ...(output.childWorkflowKey !== undefined
+            ? { childWorkflowKey: output.childWorkflowKey }
+            : {}),
+          ...(output.childRunRef !== undefined
+            ? { childRunRef: output.childRunRef }
+            : {}),
+          startedAt: settled._runtime?.startedAt ?? message.timestampMs,
+          completedAt: settled._runtime?.completedAt ?? message.timestampMs,
+        },
+      });
+      useWorkflowStore.temporal.getState().resume();
+    }
   };
 
   // --------------------------------------------------------------------------

@@ -17,6 +17,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { hostedFetch } from "@utils/hostedApi";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
 import { useUiStore } from "@store/uiStore";
+import { useInlineCopyStore } from "@store/inlineCopyStore";
 import {
   EDITOR_TARGET_KINDS,
   FINAL_STEP_PHASES,
@@ -26,6 +27,7 @@ import {
   MESSAGE_TYPES,
   STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
+  STEP_STATUS,
   SUB_WORKFLOW_EDITOR_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
@@ -379,6 +381,114 @@ describe("SubWorkflowStepFields", () => {
             runRef: "run-1",
           },
         })
+      );
+    });
+
+    it("switches from Edit to the started card on the live status alone, then links the child run once it settles", () => {
+      const step = wrapper("step-uuid");
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+      expect(
+        screen.getByRole("button", { name: /Edit inline workflow/ })
+      ).toBeEnabled();
+
+      // A status push carries neither startedAt nor the child's identity.
+      act(() =>
+        createMessageHandlers(false)[MESSAGE_TYPES.STEP_STATUS_CHANGED]({
+          stepIndex: 0,
+          status: { state: STEP_STATUS.RUNNING },
+        } as never)
+      );
+      expect(
+        screen.queryByRole("button", { name: /Edit inline workflow/ })
+      ).toBeNull();
+      expect(
+        screen.getByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)
+      ).toBeVisible();
+
+      act(() =>
+        createMessageHandlers(false)[MESSAGE_TYPES.SUB_WORKFLOW_SETTLED]({
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          timestampMs: 1000,
+          sequence: 1,
+          output: {
+            childWorkflowKey: "child-key",
+            childRunRef: "run-1",
+            outcome: { status: STEP_STATUS.COMPLETED },
+          },
+        } as never)
+      );
+      act(() =>
+        createMessageHandlers(false)[MESSAGE_TYPES.STEP_STATUS_CHANGED]({
+          stepIndex: 0,
+          status: { state: STEP_STATUS.COMPLETED },
+        } as never)
+      );
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
+        })
+      );
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
+          address: {
+            workflowKey: "child-key",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: "run-1",
+          },
+        })
+      );
+    });
+
+    it("disables Extract and Refresh on a started step, saying why", () => {
+      const step = wrapper("step-uuid", { status: STEP_STATUS.COMPLETED });
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+      act(() =>
+        useInlineCopyStore.setState({
+          sourceInfo: {
+            exists: true,
+            label: "Lane",
+            provenance: { kind: "file", path: "lane.ctrlyoke.yaml" },
+          } as never,
+        })
+      );
+      const reason =
+        INLINE_PROJECTION_READ_ONLY_MESSAGES[
+          INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+        ];
+      for (const name of [
+        INLINE_WORKFLOW_CARD_TEXT.EXTRACT,
+        new RegExp(`^${INLINE_WORKFLOW_CARD_TEXT.REFRESH_FROM}`),
+      ]) {
+        const button = screen.getByRole("button", { name });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute("title", reason);
+      }
+    });
+
+    it("says why Copy from existing… is disabled when no other workflow exists", () => {
+      useUiStore.setState({
+        displayedViewAddress: CURRENT,
+        recentWorkflows: [],
+        recentWorkflowsLoaded: true,
+      });
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled={false} />);
+      const trigger = document.getElementById(
+        SUB_WORKFLOW_EDITOR_CONTROL_IDS.copyFromExisting
+      )!;
+      expect(trigger).toBeDisabled();
+      expect(trigger).toHaveAttribute(
+        "title",
+        INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_NONE
       );
     });
 

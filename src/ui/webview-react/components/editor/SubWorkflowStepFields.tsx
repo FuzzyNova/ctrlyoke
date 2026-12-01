@@ -20,12 +20,15 @@ import {
   CONDITION_ACTIONS,
   FINAL_STEP_PHASES,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
+  INLINE_PROJECTION_READ_ONLY_MESSAGES,
+  INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   INLINE_WORKFLOW_CARD_TEXT,
   STEP_COLOR_MODES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  STEP_STATUS,
   type SubWorkflowEditorForm,
 } from "@root/types/DashboardConstants";
 import { isSubWorkflowStep, type WorkflowKey } from "@root/types/CtrlYokeTypes";
@@ -33,7 +36,7 @@ import {
   SCRIPT_STEP_CONDITION_ACTION_OPTIONS_META,
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
-import { hasStarted } from "@root/utils/StepStatusDerivation";
+import { hasStartedLive } from "@root/utils/StepStatusDerivation";
 import { MESSAGE_TYPES } from "../../types/messages";
 import type {
   NormalizeSubWorkflowStepFileMessage,
@@ -411,10 +414,20 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   );
 
   // A started wrapper's definition is frozen; its child run is the thing to open.
+  // The live status counts: a run's status pushes do not carry `startedAt`, so
+  // `_runtime` alone would lag until a run view reloads.
   const startedChild =
-    editedStep && hasStarted(editedStep) && isSubWorkflowStep(editedStep)
-      ? editedStep._runtime
+    editedStep && hasStartedLive(editedStep) && isSubWorkflowStep(editedStep)
+      ? (editedStep._runtime ?? {})
       : undefined;
+  const startedReason = startedChild
+    ? INLINE_PROJECTION_READ_ONLY_MESSAGES[
+        INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+      ]
+    : undefined;
+  // Why Extract and Refresh cannot act on this step: the inline view would be
+  // read-only for it (started step, or a read-only frame).
+  const mutationBlockedReason = startedReason ?? copyBlockedReason;
   const openChildRun =
     startedChild?.childWorkflowKey && startedChild.childRunRef
       ? () =>
@@ -440,6 +453,14 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     ? projectionReadOnly.message
     : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
 
+  // The select's own trigger carries a title that would hide this wrapper's,
+  // so the reason for a disabled list goes to both.
+  const copyFromExistingTitle =
+    copyBlockedReason ??
+    (copyOptions.length === 0
+      ? INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_NONE
+      : INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_TITLE);
+
   const inlineField =
     subWorkflowInline === null ? null : subWorkflowInline.definition ===
       undefined ? (
@@ -454,17 +475,10 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         >
           {INLINE_WORKFLOW_CARD_TEXT.NEW}
         </Button>
-        <div
-          className="min-w-40"
-          title={
-            copyBlockedReason ??
-            (copyOptions.length === 0
-              ? INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_NONE
-              : INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_TITLE)
-          }
-        >
+        <div className="min-w-40" title={copyFromExistingTitle}>
           <CustomSelect
             id={SUB_WORKFLOW_EDITOR_CONTROL_IDS.copyFromExisting}
+            triggerTitle={copyFromExistingTitle}
             value=""
             options={[
               {
@@ -500,7 +514,17 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           disabled || projectionReadOnly !== null || segment === undefined
         }
         disabledReason={projectionReadOnly?.message}
-        started={startedChild ? { onOpenChildRun: openChildRun } : undefined}
+        started={
+          startedChild
+            ? {
+                onOpenChildRun: openChildRun,
+                childRunPending:
+                  editedStep?._runtime?.completedAt === undefined &&
+                  (editedStep?.status === STEP_STATUS.RUNNING ||
+                    editedStep?.status === STEP_STATUS.SENT),
+              }
+            : undefined
+        }
       >
         <Button
           variant="secondary"
@@ -511,13 +535,14 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
             extractPending ||
             copyPending ||
             extractNeedsSave ||
-            copyBlockedReason !== undefined ||
+            mutationBlockedReason !== undefined ||
             segment === undefined
           }
           title={
-            extractNeedsSave
+            startedReason ??
+            (extractNeedsSave
               ? INLINE_WORKFLOW_CARD_TEXT.EXTRACT_SAVE_FIRST
-              : copyBlockedReason
+              : copyBlockedReason)
           }
           onClick={() => {
             if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE)
@@ -546,9 +571,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
               !!startedChild ||
               copyPending ||
               extractPending ||
-              copyBlockedReason !== undefined
+              mutationBlockedReason !== undefined
             }
-            title={copyBlockedReason}
+            title={mutationBlockedReason}
           >
             {INLINE_WORKFLOW_CARD_TEXT.REFRESH_FROM} {copySource.label}
           </Button>

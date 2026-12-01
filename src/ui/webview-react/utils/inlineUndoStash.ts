@@ -265,6 +265,14 @@ export function inlineParentName(): string | null {
   return stash[0]?.displayName ?? null;
 }
 
+/**
+ * The breadcrumb root's text: the base workflow's own name, or the generic
+ * {@link INLINE_PARENT_LABEL} only while no name is known.
+ */
+export function inlineRootLabel(): string {
+  return inlineParentName() ?? INLINE_PARENT_LABEL;
+}
+
 /** Test-only: the parked levels. */
 export function inlineUndoStashForTests(): readonly InlineUndoStashEntry[] {
   return stash;

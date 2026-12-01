@@ -4,6 +4,11 @@ import { InlineProjectionBreadcrumb } from "../../../components/workflow/InlineP
 import { useUiStore } from "@store/uiStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { MESSAGE_TYPES } from "@/types/messages";
+import { useWorkflowStore } from "@store/workflowStore";
+import {
+  advanceInlineStash,
+  dropInlineUndoStash,
+} from "@utils/inlineUndoStash";
 import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
 
 function frame(depth: number, label: string): InlineProjectionViewFrame {
@@ -21,6 +26,8 @@ describe("InlineProjectionBreadcrumb", () => {
 
   beforeEach(() => {
     useUiStore.getState().resetUi();
+    useWorkflowStore.getState().resetWorkflow();
+    dropInlineUndoStash();
     postMessage = vi.spyOn(getVsCodeApi(), "postMessage");
   });
 
@@ -56,6 +63,26 @@ describe("InlineProjectionBreadcrumb", () => {
     expect(
       screen.queryByRole("button", { name: "Review pass" })
     ).not.toBeInTheDocument();
+  });
+
+  it("names the root after the workflow the frames hang from", () => {
+    useWorkflowStore.setState({ workflowName: "Release", fileName: "b" });
+    advanceInlineStash({ prevDepth: 0, nextDepth: 1, sameEpoch: false });
+    useUiStore.setState({ inlineFrames: [frame(1, "Verify")] });
+    render(<InlineProjectionBreadcrumb />);
+
+    const items = screen
+      .getByRole("navigation", { name: "Inline workflow breadcrumb" })
+      .querySelectorAll("li");
+    expect(Array.from(items).map((item) => item.textContent)).toEqual([
+      "Release",
+      "›Verify",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Release" }));
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      toDepth: 0,
+    });
   });
 
   it("Back pops exactly one frame", () => {

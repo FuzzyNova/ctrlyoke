@@ -253,6 +253,21 @@ export function hasStarted(step: StepWithRuntimeStatus | undefined): boolean {
 }
 
 /**
+ * {@link hasStarted}, plus the live `status` the dashboard keeps for a step.
+ * A running dashboard learns a step's progress from status pushes, which do
+ * not carry `startedAt`/`completedAt`; those reach `_runtime` only when a run
+ * view reloads. Any status beyond `pending` means the step has been claimed.
+ */
+export function hasStartedLive(
+  step: (StepWithRuntimeStatus & { status?: StepStatus }) | undefined
+): boolean {
+  return (
+    hasStarted(step) ||
+    (step?.status !== undefined && step.status !== STEP_STATUS.PENDING)
+  );
+}
+
+/**
  * The runtime facts that decide whether a run has executed anything. A plain
  * shape so the extension host can pass a run's working file and the webview
  * its store state.

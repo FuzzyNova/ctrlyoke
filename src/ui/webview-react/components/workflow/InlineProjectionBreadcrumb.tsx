@@ -2,7 +2,7 @@ import React from "react";
 import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
-import { INLINE_PARENT_LABEL, inlineParentName } from "@utils/inlineUndoStash";
+import { inlineRootLabel } from "@utils/inlineUndoStash";
 import { BreadcrumbTrail } from "./BreadcrumbTrail";
 
 interface InlineProjectionBreadcrumbProps {
@@ -10,7 +10,7 @@ interface InlineProjectionBreadcrumbProps {
 }
 
 /**
- * The header's title while an inline workflow is open (design §1): `Parent ›
+ * The header's title while an inline workflow is open (design §1): `<workflow name> ›
  * <frame label> › …` in place of the workflow switcher, with Back on the left.
  * Labels are the host's, verbatim. Back pops one frame; a segment jumps to its
  * level (0 is the parent). The host owns the stack, so these only ask: the
@@ -33,15 +33,15 @@ export const InlineProjectionBreadcrumb: React.FC<
   );
 
   if (depth === 0) return null;
-  const backTarget =
-    depth === 1 ? INLINE_PARENT_LABEL : frames[depth - 2].label;
+  const rootLabel = inlineRootLabel();
+  const backTarget = depth === 1 ? rootLabel : frames[depth - 2].label;
 
   return (
     <BreadcrumbTrail
       className={className}
       navLabel="Inline workflow breadcrumb"
-      rootLabel={INLINE_PARENT_LABEL}
-      rootTitle={inlineParentName() ?? INLINE_PARENT_LABEL}
+      rootLabel={rootLabel}
+      rootTitle={rootLabel}
       onSelectRoot={() => close(0)}
       crumbs={frames.map((frame) => ({
         key: frame.depth,

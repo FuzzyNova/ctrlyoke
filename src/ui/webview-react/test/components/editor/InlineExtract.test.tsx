@@ -7,6 +7,7 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
 import {
+  EDITOR_TARGET_KINDS,
   FINAL_STEP_PHASES,
   INLINE_EXTRACT_PHASES,
   INLINE_WORKFLOW_CARD_TEXT as TEXT,
@@ -116,6 +117,66 @@ describe("Extract inline workflow", () => {
       isDirty: false,
     });
   });
+  describe("the host's snapshot after the commit", () => {
+    const FILE_STEP = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: report.workflowReference,
+    };
+    /** A write is followed by a snapshot that cancels the open edit, then carries the new step. */
+    function snapshotArrives() {
+      act(() => {
+        useEditorStore.getState().cancelEdit();
+        useWorkflowStore.setState({ finalStep: FILE_STEP as never });
+      });
+    }
+    function startCommit() {
+      render(<SubWorkflowStepFields disabled={false} />);
+      fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+      reply({ ...request(), ok: true, report, content: "" });
+      fireEvent.click(
+        screen.getByRole("button", { name: TEXT.EXTRACT_CONFIRM })
+      );
+    }
+    function expectFileForm() {
+      expect(useEditorStore.getState()).toMatchObject({
+        stepType: STEP_TYPES.WORKFLOW,
+        selectionTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP },
+        subWorkflowInline: null,
+        subWorkflowPath: report.workflowReference,
+      });
+      expect(useInlineExtractStore.getState().reselect).toBeNull();
+    }
+
+    it("keeps the File form when the snapshot follows the reply", () => {
+      startCommit();
+      reply({ ...request(), ok: true, report, content: "" });
+      snapshotArrives();
+      expectFileForm();
+    });
+
+    it("lands on the File form when the snapshot arrives before the reply", () => {
+      startCommit();
+      snapshotArrives();
+      // The edit was cancelled, so the editor is on a blank new step.
+      expect(useEditorStore.getState().selectionTarget.kind).toBe(
+        EDITOR_TARGET_KINDS.NEW_PROMPT
+      );
+      reply({ ...request(), ok: true, report, content: "" });
+      expectFileForm();
+    });
+
+    it("does not reselect once the user has moved to another step", () => {
+      startCommit();
+      reply({ ...request(), ok: true, report, content: "" });
+      act(() => useEditorStore.getState().enterEditMode(1, { prompt: "x" }));
+      expect(useInlineExtractStore.getState().reselect).toBeNull();
+      snapshotArrives();
+      expect(useEditorStore.getState().selectionTarget.kind).not.toBe(
+        FINAL_STEP_PHASES.FINAL_STEP
+      );
+    });
+  });
+
   it("commits the revision captured for the preview", () => {
     useUiStore.setState({
       displayedDefinitionRevision: 2,
