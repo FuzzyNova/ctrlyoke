@@ -137,6 +137,8 @@ import type {
   ExitIdleTerminalsMessage,
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
+  LoadInlineTestRunsMessage,
+  RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
@@ -2530,6 +2532,86 @@ export class DashboardMessageRouter {
           await this.mutationCoordinator.reportActionFailure(
             ctx,
             "close inline workflow",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    // Test run (I4). The answer is always one INLINE_TEST_RUN_RESULT: a refusal
+    // or a needed confirmation is a result the webview shows, not an action
+    // failure. The test reads the parent as committed on disk, so it is served
+    // from a projection and never touches the client's bound parent.
+    table.set(
+      MESSAGE_TYPES.RUN_INLINE_TEST,
+      async (message: RunInlineTestMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          if (
+            address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+            !Number.isInteger(message.expectedDefinitionRevision)
+          ) {
+            throw new Error(
+              "A Test run needs the inline workflow's address and the parent revision it last saw"
+            );
+          }
+          ctx.emit(
+            await orchestrator.runInlineTest(
+              ctx.clientId,
+              {
+                type: MESSAGE_TYPES.RUN_INLINE_TEST,
+                requestId: message.requestId,
+                address,
+                expectedDefinitionRevision: message.expectedDefinitionRevision,
+                confirmWorkspaceCheckout:
+                  message.confirmWorkspaceCheckout === true,
+                acknowledgeParentOutputReads:
+                  message.acknowledgeParentOutputReads === true,
+              },
+              ctx.interactionPort
+            )
+          );
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "run inline workflow test",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
+      MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+      async (message: LoadInlineTestRunsMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) return;
+          const address = parseClientViewAddress(message.address);
+          if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+            throw new Error(
+              "Listing Test runs needs an inline workflow address"
+            );
+          }
+          ctx.emit(
+            await orchestrator.loadInlineTestRuns({
+              type: MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+              requestId: message.requestId,
+              address,
+            })
+          );
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "load inline workflow test runs",
             error,
             message.requestId
           );

@@ -42,11 +42,7 @@ import {
   splitMarkdownFrontmatter,
 } from "../utils/MarkdownFrontmatter";
 import { getVariableKeyErrors } from "../utils/KeyValueKeyKinds";
-import {
-  getPromptReferenceTexts,
-  isParentPriorContextRef,
-  parseInlinePriorContextRefs,
-} from "../utils/FileReferenceParser";
+import { stepParentOutputReads } from "../utils/ParentOutputReads";
 import type { PlatformAdapter } from "../platform/PlatformAdapter";
 import {
   emitUserFeedback,
@@ -1890,19 +1886,7 @@ export class PromptFileParser {
         propertyPointer: pointer,
       });
     };
-    const reads = (step: WorkflowStep): string[] => {
-      if (!isPromptStep(step)) return [];
-      return [
-        ...(isParentPriorContext(step.priorContext)
-          ? [`priorContext: ${JSON.stringify(step.priorContext)}`]
-          : []),
-        ...getPromptReferenceTexts(step).flatMap((text) =>
-          parseInlinePriorContextRefs(text)
-            .filter((match) => isParentPriorContextRef(match.ref))
-            .map((match) => match.token)
-        ),
-      ];
-    };
+    const reads = stepParentOutputReads;
     if (isParentPriorContext(workflowPriorContext)) {
       warn("Workflow", "/priorContext", [
         `priorContext: ${JSON.stringify(workflowPriorContext)}`,

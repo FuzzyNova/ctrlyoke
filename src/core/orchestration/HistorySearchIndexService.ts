@@ -669,6 +669,7 @@ export class HistorySearchIndexService {
     let deepScannedRuns = 0;
     const resolveWorkflowName =
       this.createWorkflowNameResolver(workspaceFolderPath);
+    const isTestLineage = this.createTestLineageResolver(workspaceFolderPath);
 
     const newResults: HistorySearchResult[] = [];
     let totalMatchCount = alreadyCollectedCount;
@@ -746,6 +747,11 @@ export class HistorySearchIndexService {
             throw error;
           }
           if (match === undefined || !matchesFilters(document, filters)) {
+            return;
+          }
+          // A Test run (I4) is reached from its inline workflow's run panel,
+          // not by searching history; an exact key still opens it.
+          if (await isTestLineage(document.workflowKey)) {
             return;
           }
           const projected = projectHistorySearchResult(
@@ -909,6 +915,27 @@ export class HistorySearchIndexService {
       );
       cache.set(workflowKey, workflowName);
       return workflowName;
+    };
+  }
+
+  /**
+   * Whether a lineage is a Test run's (`testRunOf`), memoized for one scan for
+   * the same reason as {@link createWorkflowNameResolver}.
+   */
+  private createTestLineageResolver(
+    workspaceFolderPath: string
+  ): (workflowKey: WorkflowKey) => Promise<boolean> {
+    const cache = new Map<WorkflowKey, boolean>();
+    return async (workflowKey) => {
+      const cached = cache.get(workflowKey);
+      if (cached !== undefined) return cached;
+      const descriptor = await this.lineageRepository.tryReadDescriptor(
+        workspaceFolderPath,
+        workflowKey
+      );
+      const isTest = descriptor?.testRunOf !== undefined;
+      cache.set(workflowKey, isTest);
+      return isTest;
     };
   }
 

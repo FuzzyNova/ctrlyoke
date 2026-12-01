@@ -201,6 +201,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       finalStep?: NonNullable<WorkingFile["_runtime"]>["finalStep"];
       maxSteps?: number;
       parentRun?: SubWorkflowParentLink;
+      testRunOf?: WorkflowLineageDescriptor["testRunOf"];
     } = {}
   ): Promise<RunFixture> {
     const workflowKey = `mcp-${suffix}-2026-01-01T00-00-00` as WorkflowKey;
@@ -216,6 +217,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       createdAt: 1,
       lastModifiedAt: 1,
       ...(options.draftOnly ? {} : { latestRunRef: runRef }),
+      ...(options.testRunOf ? { testRunOf: options.testRunOf } : {}),
       nextRunId: options.draftOnly ? 1 : 2,
       revision: 3,
     };
@@ -3267,6 +3269,43 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     } finally {
       await releaseActiveRun(run, ownerToken);
     }
+  });
+
+  test("append_step and edit_step work from a Test run's own step, changing only that run", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "test-run-own-step",
+      "2026-01-01T00-00-00-000Z",
+      {
+        executionState: EXECUTION_STATES.RUNNING,
+        testRunOf: {
+          workflowKey: "mcp-parent-2026-01-01T00-00-00" as WorkflowKey,
+          inlinePath: "step-1",
+        },
+      }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [
+        { prompt: "next up" },
+        { prompt: "appended by the test's own agent" },
+      ],
+    });
+    await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+      index: 2,
+      updates: { prompt: "edited by the test's own agent" },
+    });
+
+    const persisted = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(persisted.steps?.length, 3);
+    assert.strictEqual(
+      asPromptStep(persisted.steps![2]).prompt,
+      "edited by the test's own agent"
+    );
   });
 
   test("append_step stores and reports an executionMode override", async () => {

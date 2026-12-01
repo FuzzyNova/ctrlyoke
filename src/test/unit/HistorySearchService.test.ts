@@ -320,6 +320,52 @@ suite("HistorySearchService", () => {
     assert.ok(legacyResults[0]?.matchSnippet.includes("ERROR: 404"));
   });
 
+  test("hides a Test run's lineage from search, in the index and the disk-scan fallback", async () => {
+    const realKey = "real-2026-06-09T17-00-00" as WorkflowKey;
+    const testKey = "real-test-2026-06-09T17-00-01" as WorkflowKey;
+    for (const key of [realKey, testKey]) {
+      await writeWorkingFile(key, { workflowName: key });
+      await createRun(key, 1, 1000, [
+        createStatusDraft(
+          1100,
+          { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          "shared-test-run-needle"
+        ),
+      ]);
+    }
+    const descriptorPath = WorkflowPaths.descriptorPath(workspaceRoot, testKey);
+    const descriptor = JSON.parse(
+      await fs.readFile(descriptorPath, "utf8")
+    ) as WorkflowLineageDescriptor;
+    descriptor.testRunOf = { workflowKey: realKey, inlinePath: "step-1" };
+    await fs.writeFile(descriptorPath, JSON.stringify(descriptor), "utf8");
+
+    const indexed = await service.search(
+      "shared-test-run-needle",
+      workspaceRoot
+    );
+    assert.deepStrictEqual(
+      indexed.results.map((result) => result.workflowKey),
+      [realKey]
+    );
+    assert.strictEqual(indexed.totalCount, 1);
+
+    const legacy = await (
+      service as unknown as {
+        searchLegacy: (
+          query: string,
+          workspaceFolderPath: string,
+          limit: number,
+          filters: undefined
+        ) => Promise<Array<{ workflowKey: WorkflowKey }>>;
+      }
+    ).searchLegacy("shared-test-run-needle", workspaceRoot, 50, undefined);
+    assert.deepStrictEqual(
+      legacy.map((result) => result.workflowKey),
+      [realKey]
+    );
+  });
+
   test("returns no results for short queries", async () => {
     const response = await service.search("a", workspaceRoot);
     assert.deepStrictEqual(response.results, []);

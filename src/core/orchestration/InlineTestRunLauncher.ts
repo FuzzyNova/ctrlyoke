@@ -9,9 +9,11 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  type InlineTestRunConfirmationKind,
   type InlineTestRunRefusalReason,
 } from "../../types/DashboardConstants";
 import type {
@@ -22,6 +24,7 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import { inlinePathKey } from "../../utils/InlinePath";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { findParentOutputReads } from "../../utils/ParentOutputReads";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import {
   InlineChainSegmentMissingError,
@@ -40,6 +43,22 @@ export class InlineTestRunRefusedError extends Error {
   ) {
     super(message);
     this.name = "InlineTestRunRefusedError";
+  }
+}
+
+/**
+ * A Test run needs the user's yes before it can launch. Nothing was started;
+ * asking again with the matching acknowledgement set proceeds.
+ */
+export class InlineTestRunNeedsConfirmationError extends Error {
+  constructor(
+    readonly confirmation: InlineTestRunConfirmationKind,
+    message: string,
+    /** For `parentOutputReads`: each step and the token it reads. */
+    readonly details?: string[]
+  ) {
+    super(message);
+    this.name = "InlineTestRunNeedsConfirmationError";
   }
 }
 
@@ -76,6 +95,12 @@ export interface InlineTestRunRequest {
   address: Extract<WorkflowViewAddress, { kind: "inline" }>;
   /** The base's definition revision the caller last saw committed. */
   expectedDefinitionRevision: number;
+  /**
+   * The user agreed to run although steps read the parent's output. A Test
+   * run has no parent run, so such a step fails when it reaches its read;
+   * without this the launch stops at `parentOutputReads` first.
+   */
+  acknowledgeParentOutputReads?: boolean;
   /**
    * Asked when the intended placement really is the workspace checkout
    * (`worktree: false`, or a parent with no worktree): `true` runs the test
@@ -159,6 +184,7 @@ export class InlineTestRunLauncher {
         "This inline workflow's step has already started in its parent run, so it is read-only and cannot be test-run from here."
       );
     }
+    this.assertParentReadsAcknowledged(chain.definition, request);
     const definitionToRun = await this.placeTest(
       chain,
       base,
@@ -224,6 +250,25 @@ export class InlineTestRunLauncher {
     }
     // Explicit, so the test never resolves `defaults.worktree` instead.
     return { ...chain.definition, worktree: false };
+  }
+
+  /** Steps that read the parent's output cannot be served; say so before launching. */
+  private assertParentReadsAcknowledged(
+    definition: PromptFile,
+    request: InlineTestRunRequest
+  ): void {
+    const found = findParentOutputReads(definition);
+    if (found.length === 0 || request.acknowledgeParentOutputReads) return;
+    const details = found.flatMap(({ label, reads }) =>
+      reads.map((read) => `${label}: ${read}`)
+    );
+    throw new InlineTestRunNeedsConfirmationError(
+      INLINE_TEST_RUN_CONFIRMATION_KINDS.PARENT_OUTPUT_READS,
+      `${found.length === 1 ? "A step reads" : `${found.length} steps read`} the parent workflow's output. ` +
+        "A Test run runs on its own, with no parent run to read from, so " +
+        `${found.length === 1 ? "that step fails" : "those steps fail"} when ${found.length === 1 ? "it reaches" : "they reach"} the read. Run the test anyway?`,
+      details
+    );
   }
 
   /** Every segment must name a wrapper the parent holds; a pending one is not there yet. */

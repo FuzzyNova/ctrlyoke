@@ -901,6 +901,11 @@ export const MESSAGE_TYPES = {
   INLINE_PROJECTION_FRAMES_COMMITTED: "inlineProjectionFramesCommitted", // Extension -> Webview: { frames, definitionRevision } a first edit wrote the wrappers of every uncommitted frame; each carries its real address
   INLINE_PROJECTION_VIEW: "inlineProjectionView", // Extension -> Webview: { frames, address, definition, revisions, readOnly?, notice? } this client's inline-projection stack after an open, close, commit or re-resolution
   INLINE_PROJECTION_COMMIT_FAILED: "inlineProjectionCommitFailed", // Extension -> Webview: { requestId?, reason, error } an inline-projection edit was not committed to its parent
+  RUN_INLINE_TEST: "runInlineTest", // Webview -> Extension: { address: INLINE, expectedDefinitionRevision, confirmWorkspaceCheckout?, acknowledgeParentOutputReads? } launch the Test run of one inline workflow (I4)
+  INLINE_TEST_RUN_RESULT: "inlineTestRunResult", // Extension -> Webview: { status: launched | refused | needsConfirmation, ... } the answer to RUN_INLINE_TEST
+  LOAD_INLINE_TEST_RUNS: "loadInlineTestRuns", // Webview -> Extension: { requestId, address: INLINE } list the Test runs of that inline path
+  INLINE_TEST_RUNS_LOADED: "inlineTestRunsLoaded", // Extension -> Webview: request-correlated Test run list of one inline path, each labelled "Test run"
+  INLINE_TEST_RUN_BADGES: "inlineTestRunBadges", // Extension -> Webview: { address, badges } wrapper rows of the viewed definition with a live or paused Test run at or below them
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
 
@@ -3304,9 +3309,42 @@ export const INLINE_TEST_RUN_REFUSAL_REASONS = {
   BASE_UNRESOLVABLE: "baseUnresolvable",
   /** The test would run in the workspace checkout and that was not confirmed. */
   CHECKOUT_NOT_CONFIRMED: "checkoutNotConfirmed",
+  /** The message did not name the open inline workflow, or the launch itself failed. */
+  FAILED: "failed",
 } as const;
 export type InlineTestRunRefusalReason =
   (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];
+
+/** The answer to `RUN_INLINE_TEST` (`INLINE_TEST_RUN_RESULT.status`). */
+export const INLINE_TEST_RUN_RESULT_STATUSES = {
+  /** The Test run started. */
+  LAUNCHED: "launched",
+  /** Nothing was launched; `reason` says why (`INLINE_TEST_RUN_REFUSAL_REASONS`). */
+  REFUSED: "refused",
+  /**
+   * Nothing was launched yet: the user must confirm something first. Send
+   * `RUN_INLINE_TEST` again with the matching acknowledgement set.
+   */
+  NEEDS_CONFIRMATION: "needsConfirmation",
+} as const;
+export type InlineTestRunResultStatus =
+  (typeof INLINE_TEST_RUN_RESULT_STATUSES)[keyof typeof INLINE_TEST_RUN_RESULT_STATUSES];
+
+/** What a Test run asks the user to confirm before it launches. */
+export const INLINE_TEST_RUN_CONFIRMATION_KINDS = {
+  /** Steps read the parent's output, which a Test run does not have. */
+  PARENT_OUTPUT_READS: "parentOutputReads",
+  /** The test would run in the workspace checkout (I11). */
+  WORKSPACE_CHECKOUT: "workspaceCheckout",
+} as const;
+export type InlineTestRunConfirmationKind =
+  (typeof INLINE_TEST_RUN_CONFIRMATION_KINDS)[keyof typeof INLINE_TEST_RUN_CONFIRMATION_KINDS];
+
+/** The answers of the prompt that asks to run a Test run in the workspace checkout. */
+export const INLINE_TEST_RUN_CHECKOUT_CHOICES = {
+  RUN: "run",
+  CANCEL: "cancel",
+} as const;
 
 /** Why a client's inline-projection stack is read-only (`INLINE_PROJECTION_VIEW.readOnly`). */
 export const INLINE_PROJECTION_READ_ONLY_REASONS = {
@@ -3455,6 +3493,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   // ── Navigation and the projection itself ─────────────────────────────────
   [MESSAGE_TYPES.OPEN_INLINE_PROJECTION]: IP.SERVED,
   [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
+  [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
+  [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
   [MESSAGE_TYPES.LOAD_RUN_VIEW]: IP.SERVED, // lineage addresses only; clears the frames
   [MESSAGE_TYPES.GET_RECENT_WORKFLOWS]: IP.SERVED,
   [MESSAGE_TYPES.GET_WORKFLOWS_LIST]: IP.WORKSPACE_GLOBAL,

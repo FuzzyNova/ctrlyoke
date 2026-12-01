@@ -8,7 +8,10 @@ import {
   type WorkflowInstanceExecutionOptions,
 } from "../WorkflowInstance";
 import { SubWorkflowLauncher } from "./SubWorkflowLauncher";
-import type { SubWorkflowInstance } from "../../types/SubWorkflowTypes";
+import type {
+  SubWorkflowInstance,
+  SubWorkflowInstanceOptions,
+} from "../../types/SubWorkflowTypes";
 import type { PlatformAdapter } from "../../platform/PlatformAdapter";
 import type {
   QueueState,
@@ -148,6 +151,15 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
     workflowKey: WorkflowKey;
     runRef: RunRef | null;
   }) => void;
+  /**
+   * A client's view address was set or re-delivered (navigation, refresh or an
+   * inline-projection move). Whatever hangs off the viewed definition, such as
+   * the Test run badges of its wrapper rows, follows it here.
+   */
+  readonly viewAddressUpdated?: (
+    clientId: string,
+    address: WorkflowViewAddress
+  ) => void;
   /** A client navigated to a different instance or run address. */
   readonly acknowledgeWorkflowView: (
     workflowId: string | null,
@@ -198,16 +210,26 @@ export class WorkflowInstanceRegistry
   constructor(private readonly host: WorkflowInstanceRegistryHost) {
     this.viewerRegistry.set(this.host.panelClientId, null);
     this.subWorkflowLauncher = new SubWorkflowLauncher(
-      ({ ancestorPaths }) => {
-        const instance = this.createExternalWorkflowInstance({
-          subWorkflowHost: this.subWorkflowLauncher,
-          ancestorPaths,
-        });
-        this.launcherOwnedInstanceIds.add(instance.id);
-        return instance;
-      },
+      (options) => this.createLauncherOwnedInstance(options),
       (instance) => this.releaseLauncherOwnedInstance(instance)
     );
+  }
+
+  /**
+   * An instance for a run that is launched rather than opened by a client (a
+   * sub-workflow child, or an inline workflow's Test run). Its own children
+   * launch through the shared sub-workflow launcher, and the registry leaves
+   * it alone until {@link releaseLauncherOwnedInstance}.
+   */
+  createLauncherOwnedInstance({
+    ancestorPaths,
+  }: SubWorkflowInstanceOptions): WorkflowInstance {
+    const instance = this.createExternalWorkflowInstance({
+      subWorkflowHost: this.subWorkflowLauncher,
+      ancestorPaths,
+    });
+    this.launcherOwnedInstanceIds.add(instance.id);
+    return instance;
   }
 
   /** A sub-workflow launcher still owns this instance; see `launcherOwnedInstanceIds`. */
@@ -223,7 +245,7 @@ export class WorkflowInstanceRegistry
    * one stays for its viewer. Retiring a PAUSED run disposes only the
    * instance: the pause stays on disk and the run stays continuable.
    */
-  private releaseLauncherOwnedInstance(child: SubWorkflowInstance): void {
+  releaseLauncherOwnedInstance(child: SubWorkflowInstance): void {
     if (!this.launcherOwnedInstanceIds.delete(child.id)) return;
     const instance = this.instances.get(child.id);
     if (!instance || instance.isDisposed) return;
@@ -572,6 +594,7 @@ export class WorkflowInstanceRegistry
     if (acknowledgeUnchanged || !sameAddress) {
       this.host.acknowledgeWorkflowView(workflowId, address);
     }
+    if (address) this.host.viewAddressUpdated?.(clientId, address);
   }
 
   isWorkflowViewedByAnyClient(workflowId: string): boolean {

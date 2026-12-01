@@ -40,6 +40,18 @@ import {
   type InlineWrapperCommit,
 } from "./orchestration/InlineProjectionService";
 import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
+import {
+  InlineTestRunLauncher,
+  InlineTestRunNeedsConfirmationError,
+  InlineTestRunRefusedError,
+  type InlineTestRunBase,
+} from "./orchestration/InlineTestRunLauncher";
+import {
+  deriveInlineTestRunBadges,
+  inlineTestRunBadgesSignature,
+  listInlineTestRuns,
+  type InlineTestRunViewsDeps,
+} from "./orchestration/InlineTestRunViews";
 import type {
   ViewDefinition,
   ViewDefinitionSource,
@@ -102,6 +114,10 @@ import {
   APPEND_MODES,
   STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
+  INLINE_TEST_RUN_CHECKOUT_CHOICES,
+  INLINE_TEST_RUN_CONFIRMATION_KINDS,
+  INLINE_TEST_RUN_REFUSAL_REASONS,
+  INLINE_TEST_RUN_RESULT_STATUSES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
@@ -131,6 +147,10 @@ import type {
   WorkflowDefinitionMutation,
   WorkflowViewIdentityMessage,
   ExecutionPreviewScope,
+  InlineTestRunResultMessage,
+  InlineTestRunsLoadedMessage,
+  LoadInlineTestRunsMessage,
+  RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
@@ -145,6 +165,7 @@ import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   isActiveLock,
   isSelfOwnedLock,
+  readWorkflowLockInspection,
   readWorkflowLockOwnershipInspection,
 } from "../utils/WorkflowLockInspector";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
@@ -561,6 +582,16 @@ export class WorkflowOrchestrator
       observeWorkflowActivity: (summary) =>
         this.observeWorkflowActivity(summary),
       refreshInlineProjections: (match) => this.refreshInlineProjections(match),
+      viewAddressUpdated: (clientId) => {
+        // The client's badges describe the address it just left; send them
+        // again for the one it is on now.
+        this.publishInlineTestRunBadges(clientId, true).catch(
+          (error: unknown) =>
+            Log.debug(
+              `[WorkflowOrchestrator] Test run badges for ${clientId} not published: ${getErrorMessage(error)}`
+            )
+        );
+      },
       acknowledgeWorkflowView: (workflowId, address) =>
         this.acknowledgeWorkflowView(workflowId, address),
     });
@@ -3334,7 +3365,15 @@ export class WorkflowOrchestrator
    * semantic base from the draft/run working-copy path in run storage.
    */
   async getViewSourceDefinitionPath(clientId: string): Promise<string | null> {
-    const address = this.getViewBaseAddress(clientId);
+    return this.getLineageSourceDefinitionPath(
+      this.getViewBaseAddress(clientId)
+    );
+  }
+
+  /** {@link getViewSourceDefinitionPath} for an explicit draft or run. */
+  private async getLineageSourceDefinitionPath(
+    address: WorkflowLineageViewAddress | null
+  ): Promise<string | null> {
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!address || !workspaceRoot) {
       return null;
@@ -3357,7 +3396,7 @@ export class WorkflowOrchestrator
         : (descriptor.originalFile ?? null);
     } catch (error) {
       Log.debug(
-        `[WorkflowOrchestrator] Could not read source definition for ${clientId}: ${getErrorMessage(error)}`
+        `[WorkflowOrchestrator] Could not read source definition for ${address.workflowKey}: ${getErrorMessage(error)}`
       );
       return null;
     }
@@ -3382,10 +3421,26 @@ export class WorkflowOrchestrator
     sourceDefinitionPath?: string;
     workflowTrustSourcePath?: string;
   }> {
+    // A projection resolves references and trust as its top-level parent does.
+    return this.getLineageDefinitionSources(
+      this.getViewBaseAddress(clientId),
+      instance,
+      () => this.getViewSourceDefinitionPath(clientId)
+    );
+  }
+
+  /** {@link getViewDefinitionSources} for an explicit draft or run (null: none addressed). */
+  private async getLineageDefinitionSources(
+    address: WorkflowLineageViewAddress | null,
+    instance: WorkflowInstance | null | undefined,
+    readSourceDefinitionPath: () => Promise<string | null> = () =>
+      this.getLineageSourceDefinitionPath(address)
+  ): Promise<{
+    sourceDefinitionPath?: string;
+    workflowTrustSourcePath?: string;
+  }> {
     // The same gate as the dry run's in-memory overlay: an older run of the
     // lineage the instance is executing is read from storage, not from it.
-    // A projection resolves references and trust as its top-level parent does.
-    const address = this.getViewBaseAddress(clientId);
     if (
       instance &&
       (!address ||
@@ -3397,7 +3452,7 @@ export class WorkflowOrchestrator
       };
     }
     const sourceDefinitionPath =
-      (await this.getViewSourceDefinitionPath(clientId)) ?? undefined;
+      (await readSourceDefinitionPath()) ?? undefined;
     const workspaceRoot = this.currentWorkspaceFolderPath;
     const launchContext =
       address && workspaceRoot
@@ -4459,6 +4514,302 @@ export class WorkflowOrchestrator
       pending,
       reply
     );
+  }
+
+  // ── Inline workflow Test run (I4) ─────────────────────────────────────────
+
+  /** Test lineage → the root lineage it tests, for the ones this process has seen. */
+  private readonly knownTestLineages = new Map<WorkflowKey, WorkflowKey>();
+  /** Last execution state seen per known test lineage, so only transitions push badges. */
+  private readonly testLineageStates = new Map<WorkflowKey, ExecutionState>();
+  /** What each client was last sent as badges: its view address and the badges' signature. */
+  private readonly sentTestRunBadges = new Map<string, string>();
+
+  private inlineTestRunViewsDeps(): InlineTestRunViewsDeps {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    return {
+      tryReadDescriptor: (workflowKey) =>
+        this.lineageRepository.tryReadDescriptor(workspaceRoot, workflowKey),
+      getRunSummaries: (workflowKey) =>
+        new OutputHistoryManager(workspaceRoot).getRunSummaries(workflowKey),
+      holdsRunnerLock: async (workflowKey) =>
+        isActiveLock(
+          await readWorkflowLockInspection(workspaceRoot, workflowKey)
+        ),
+    };
+  }
+
+  /**
+   * The launcher with the real host behind it. It reads the committed draft or
+   * run (never a projection session) and builds instances the same way a
+   * sub-workflow launch does, so the test's own children launch through the
+   * shared sub-workflow launcher.
+   */
+  private createInlineTestRunLauncher(): InlineTestRunLauncher {
+    const registry = this.workflowInstanceRegistry;
+    return new InlineTestRunLauncher({
+      workspaceRoot: this.requireWorkspaceRoot(),
+      lineages: this.lineageRepository,
+      readBase: (base) => this.readInlineTestRunBase(base),
+      defaultWorktree: () => ConfigurationUtils.getDefaultWorktree(),
+      createInstance: (options) =>
+        registry.createLauncherOwnedInstance(options),
+      releaseInstance: (instance) =>
+        registry.releaseLauncherOwnedInstance(instance),
+    });
+  }
+
+  /**
+   * The draft or run a Test run is opened on: its definition and revision as
+   * committed on disk, and the top-level parent's reference, trust and checkout
+   * paths. A resident instance of that exact draft or run knows them as it
+   * executes with them; otherwise the descriptor and the run's recorded launch
+   * context do, as for any non-resident view.
+   */
+  private async readInlineTestRunBase(
+    base: WorkflowLineageViewAddress
+  ): Promise<InlineTestRunBase> {
+    const { definition, definitionRevision } =
+      await this.readLineageDefinition(base);
+    const resident = [...this.workflowInstanceRegistry.getInstances().values()]
+      .filter((instance) => !instance.isDisposed)
+      .find((instance) =>
+        sameViewAddress(base, lineageAddressOf(instance.getQueueState()))
+      );
+    const sources = await this.getLineageDefinitionSources(base, resident);
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    const launchContext = workspaceRoot
+      ? await this.readAddressedLaunchContext(
+          workspaceRoot,
+          base,
+          (await this.lineageRepository.tryReadDescriptor(
+            workspaceRoot,
+            base.workflowKey
+          )) ?? {}
+        )
+      : undefined;
+    return {
+      definition,
+      definitionRevision,
+      parentDefinition: {
+        ...(sources.sourceDefinitionPath
+          ? { sourceDefinitionPath: sources.sourceDefinitionPath }
+          : {}),
+        ...(sources.workflowTrustSourcePath
+          ? { trustIdentityPath: sources.workflowTrustSourcePath }
+          : {}),
+        ...(launchContext?.sourceCheckoutRoot
+          ? { sourceCheckoutRoot: launchContext.sourceCheckoutRoot }
+          : {}),
+      },
+    };
+  }
+
+  /**
+   * Launch the Test run of the inline workflow `request.address` names, for the
+   * client that pressed it. Always answers with the message to send back:
+   * launched, refused (a typed reason), or needing the user's confirmation. A
+   * confirmation the client's own prompt can settle (the workspace checkout) is
+   * asked through `port`; otherwise the client re-sends with the flag set.
+   */
+  async runInlineTest(
+    clientId: string,
+    request: RunInlineTestMessage,
+    port: UserInteractionPort = this.userInteractionPort
+  ): Promise<InlineTestRunResultMessage> {
+    const reply = {
+      type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+      ...(request.requestId ? { requestId: request.requestId } : {}),
+      address: request.address,
+    } as const;
+    try {
+      // A stale message after Back, or another client's address, tests nothing.
+      if (!sameViewAddress(this.getViewAddress(clientId), request.address)) {
+        throw new InlineTestRunRefusedError(
+          INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
+          "This inline workflow is no longer the one open here. Open it again, then run the test."
+        );
+      }
+      const handle = await this.createInlineTestRunLauncher().launch({
+        address: request.address,
+        expectedDefinitionRevision: request.expectedDefinitionRevision,
+        acknowledgeParentOutputReads: request.acknowledgeParentOutputReads,
+        confirmWorkspaceCheckout: (checkout) =>
+          this.confirmTestRunWorkspaceCheckout(
+            checkout,
+            request.confirmWorkspaceCheckout === true,
+            port
+          ),
+      });
+      const rootKey = request.address.base.workflowKey;
+      this.knownTestLineages.set(handle.workflowKey, rootKey);
+      void this.publishInlineTestRunBadgesForRoot(rootKey);
+      // Settling is also a transition the badge must follow.
+      const settled = () =>
+        void this.publishInlineTestRunBadgesForRoot(rootKey);
+      handle.done.then(settled, settled);
+      return {
+        ...reply,
+        status: INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED,
+        testRun: { workflowKey: handle.workflowKey, runRef: handle.runRef },
+      };
+    } catch (error) {
+      if (error instanceof InlineTestRunNeedsConfirmationError) {
+        return {
+          ...reply,
+          status: INLINE_TEST_RUN_RESULT_STATUSES.NEEDS_CONFIRMATION,
+          confirmation: error.confirmation,
+          message: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        };
+      }
+      if (!(error instanceof InlineTestRunRefusedError)) {
+        Log.warn(
+          `[WorkflowOrchestrator] Test run failed to launch: ${getErrorMessage(error)}`
+        );
+      }
+      return {
+        ...reply,
+        status: INLINE_TEST_RUN_RESULT_STATUSES.REFUSED,
+        reason:
+          error instanceof InlineTestRunRefusedError
+            ? error.reason
+            : INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
+        error: getErrorMessage(error),
+      };
+    }
+  }
+
+  /**
+   * The workspace-checkout question: already agreed in the request, else asked
+   * through the client's prompt, else handed back for the client to ask.
+   */
+  private async confirmTestRunWorkspaceCheckout(
+    checkout: { checkoutRoot: string; why: string },
+    confirmedInRequest: boolean,
+    port: UserInteractionPort
+  ): Promise<boolean> {
+    if (confirmedInRequest) return true;
+    const detail = `This Test run would run in the workspace checkout (${checkout.checkoutRoot}) because ${checkout.why}. It can change files there.`;
+    if (!port.canPrompt()) {
+      throw new InlineTestRunNeedsConfirmationError(
+        INLINE_TEST_RUN_CONFIRMATION_KINDS.WORKSPACE_CHECKOUT,
+        detail
+      );
+    }
+    const choice = await port.requestChoice({
+      id: "inlineTestRunWorkspaceCheckout",
+      title: "Run the test in the workspace checkout?",
+      detail,
+      choices: [
+        {
+          value: INLINE_TEST_RUN_CHECKOUT_CHOICES.RUN,
+          label: "Run in the workspace checkout",
+        },
+        { value: INLINE_TEST_RUN_CHECKOUT_CHOICES.CANCEL, label: "Cancel" },
+      ],
+    });
+    return choice === INLINE_TEST_RUN_CHECKOUT_CHOICES.RUN;
+  }
+
+  /** The Test runs of one inline path, for the projection's run panel. */
+  async loadInlineTestRuns(
+    request: LoadInlineTestRunsMessage
+  ): Promise<InlineTestRunsLoadedMessage> {
+    const listed = await listInlineTestRuns(
+      this.inlineTestRunViewsDeps(),
+      request.address
+    );
+    if (listed.workflowKey) {
+      this.knownTestLineages.set(
+        listed.workflowKey,
+        request.address.base.workflowKey
+      );
+    }
+    return {
+      type: MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED,
+      requestId: request.requestId,
+      address: request.address,
+      ...(listed.workflowKey
+        ? {
+            workflowKey: listed.workflowKey,
+            descriptorRevision: listed.descriptorRevision,
+            executionRunRef: this.findExecutionRunRef(listed.workflowKey),
+          }
+        : {}),
+      runs: listed.runs,
+    };
+  }
+
+  /**
+   * Send `clientId` the wrapper rows of its viewed definition that have a live
+   * or paused Test run at or below them. `force` re-sends an unchanged list
+   * (the client just navigated and its previous badges no longer apply).
+   */
+  async publishInlineTestRunBadges(
+    clientId: string,
+    force = false
+  ): Promise<void> {
+    const address = this.getViewAddress(clientId);
+    const sink = this.viewMessageSinks.get(clientId);
+    if (!address || !sink || !this.currentWorkspaceFolderPath) return;
+    const badges = await deriveInlineTestRunBadges(
+      this.inlineTestRunViewsDeps(),
+      address
+    );
+    for (const badge of badges) {
+      for (const run of badge.testRuns) {
+        this.knownTestLineages.set(
+          run.workflowKey,
+          (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+            ? address.base
+            : address
+          ).workflowKey
+        );
+      }
+    }
+    const signature = `${JSON.stringify(address)}|${inlineTestRunBadgesSignature(badges)}`;
+    if (!force && this.sentTestRunBadges.get(clientId) === signature) return;
+    this.sentTestRunBadges.set(clientId, signature);
+    sink({
+      type: MESSAGE_TYPES.INLINE_TEST_RUN_BADGES,
+      address,
+      badges,
+    });
+  }
+
+  /** {@link publishInlineTestRunBadges} for every client viewing `rootKey` or an inline workflow of it. */
+  private async publishInlineTestRunBadgesForRoot(
+    rootKey: WorkflowKey
+  ): Promise<void> {
+    const viewers = [...this.viewAddressRegistry.entries()]
+      .filter(
+        ([, address]) =>
+          address !== null &&
+          (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+            ? address.base.workflowKey
+            : address.workflowKey) === rootKey
+      )
+      .map(([clientId]) => clientId);
+    await Promise.all(
+      viewers.map((clientId) =>
+        this.publishInlineTestRunBadges(clientId).catch((error: unknown) =>
+          Log.debug(
+            `[WorkflowOrchestrator] Test run badges for ${clientId} not published: ${getErrorMessage(error)}`
+          )
+        )
+      )
+    );
+  }
+
+  /** A test lineage's execution state changed: its root's viewers see the badge follow. */
+  private observeTestRunState(summary: WorkflowSummary): void {
+    const key = summary.workflowKey;
+    const root = key ? this.knownTestLineages.get(key) : undefined;
+    if (!key || !root) return;
+    if (this.testLineageStates.get(key) === summary.executionState) return;
+    this.testLineageStates.set(key, summary.executionState);
+    void this.publishInlineTestRunBadgesForRoot(root);
   }
 
   /**
@@ -6971,6 +7322,7 @@ export class WorkflowOrchestrator
   }
 
   private observeWorkflowActivity(summary: WorkflowSummary): void {
+    this.observeTestRunState(summary);
     if (this.getWorkflowActivityTracker().observe(summary)) {
       this.updateStatusBar();
     }

@@ -73,6 +73,9 @@ import {
   type HeadlessSteerDelivery,
   type InlineProjectionCommitFailureReason,
   type InlineProjectionReadOnlyReason,
+  type InlineTestRunConfirmationKind,
+  type InlineTestRunRefusalReason,
+  type InlineTestRunResultStatus,
 } from "./DashboardConstants";
 import type { ScriptRuntimeOutput, SubWorkflowOutput } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
@@ -97,6 +100,7 @@ import type {
   ScriptStep,
   QueueState,
   WorkflowViewAddress,
+  InlinePath,
   InlinePathSegment,
   InlinePendingWrapper,
   WorkflowKey,
@@ -2566,6 +2570,140 @@ export interface InlineProjectionFramesCommittedMessage {
     address: Extract<WorkflowViewAddress, { kind: "inline" }>;
   }>;
   definitionRevision: number;
+}
+
+/**
+ * Webview → Extension: launch the Test run (I4) of the inline workflow
+ * `address` names. The host tests the version the parent has committed, never
+ * the session: `expectedDefinitionRevision` is the base revision the client
+ * last saw committed, and a mismatch refuses (a commit failed or is in
+ * flight). Answered with exactly one `INLINE_TEST_RUN_RESULT`.
+ *
+ * Two things need the user's yes before anything launches. The host asks the
+ * first through the client's interaction port when it can prompt; otherwise,
+ * and for the second, it answers `needsConfirmation` and the client re-sends
+ * this message with the matching flag set. Both flags only ever widen what the
+ * user already agreed to for this one launch; neither is remembered.
+ */
+export interface RunInlineTestMessage {
+  type: typeof MESSAGE_TYPES.RUN_INLINE_TEST;
+  requestId?: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  expectedDefinitionRevision: number;
+  /** The user agreed to run in the workspace checkout (`WORKSPACE_CHECKOUT`). */
+  confirmWorkspaceCheckout?: boolean;
+  /** The user agreed to run although steps read the parent's output (`PARENT_OUTPUT_READS`). */
+  acknowledgeParentOutputReads?: boolean;
+}
+
+/** A Test run the dashboard can open: its test lineage and run. */
+export interface InlineTestRunRef {
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+}
+
+/** The answer to `RUN_INLINE_TEST`; `requestId` echoes the request's. */
+export type InlineTestRunResultMessage = {
+  type: typeof MESSAGE_TYPES.INLINE_TEST_RUN_RESULT;
+  requestId?: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+} & (
+  | {
+      status: Extract<InlineTestRunResultStatus, "launched">;
+      /** The started run; open it as `{ workflowKey, kind: "run", runRef }`. */
+      testRun: InlineTestRunRef;
+    }
+  | {
+      status: Extract<InlineTestRunResultStatus, "refused">;
+      reason: InlineTestRunRefusalReason;
+      /** Text for the user. */
+      error: string;
+    }
+  | {
+      status: Extract<InlineTestRunResultStatus, "needsConfirmation">;
+      /** Which acknowledgement flag to set when re-sending. */
+      confirmation: InlineTestRunConfirmationKind;
+      /** The question, naming the checkout or the steps involved. */
+      message: string;
+      /** For `parentOutputReads`: each step and the token it reads. */
+      details?: string[];
+    }
+);
+
+/**
+ * Webview → Extension: list the Test runs of one inline path, for the
+ * projection's run panel. Read-only; registers no view and starts nothing.
+ */
+export interface LoadInlineTestRunsMessage {
+  type: typeof MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS;
+  requestId: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+}
+
+/** One Test run in the projection's run panel. */
+export interface InlineTestRunEntry {
+  summary: RunSummary;
+  /** Always "Test run": what the panel shows in place of a run's own name. */
+  label: string;
+  /** Breadcrumb text when the run is opened as a frame: "Test run #N". */
+  crumbLabel: string;
+}
+
+/**
+ * Extension → Webview: the Test runs of one inline path, newest first.
+ * `workflowKey` is absent when the path has never been test-run. Open a run
+ * with `LOAD_RUN_VIEW` on `{ workflowKey, kind: "run", runRef }`; it is an
+ * ordinary run to view, edit and continue.
+ */
+export interface InlineTestRunsLoadedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED;
+  requestId: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  workflowKey?: WorkflowKey;
+  descriptorRevision?: number;
+  runs: InlineTestRunEntry[];
+  /** The exact run currently bound to execution, if the test lineage is active. */
+  executionRunRef?: RunRef;
+}
+
+/** A live or paused Test run at or below a wrapper row. */
+export interface InlineTestRunBadgeRun extends InlineTestRunRef {
+  /** The path of the inline workflow the run tests, from the root lineage. */
+  inlinePath: InlinePath;
+  /** Its latest run's state: a live or paused one (`ACTIVE_EXECUTION_STATES`). */
+  executionState: ExecutionState;
+  /** Breadcrumb text when opened as a frame: "Test run #N". */
+  crumbLabel: string;
+}
+
+/** One wrapper row of the viewed definition that has a Test run at or below it. */
+export interface InlineTestRunBadge {
+  /**
+   * The row: the `stepId` of a queue wrapper (or `finalStep`) when viewing a
+   * draft or run, a positional key (or `finalStep`) when viewing an inline
+   * definition. The same segment grammar as `InlinePathSegment`.
+   */
+  segment: InlinePathSegment;
+  /**
+   * Shallowest test first: the badge opens `testRuns[0]`, the test of this
+   * very wrapper when one is active, otherwise the nearest one beneath it.
+   * A grandchild's test appears here on the level-1 wrapper's row.
+   */
+  testRuns: InlineTestRunBadgeRun[];
+}
+
+/**
+ * Extension → Webview: which wrapper rows of `address`'s definition have a
+ * live or paused Test run at or below them. Pushed to every client viewing the
+ * parent: when the client's view address changes (so it follows each run view
+ * or projection view) and whenever a Test run of that lineage starts, pauses
+ * or settles. It replaces the client's previous badges for the same `address`;
+ * an empty list clears them. Ignore it when `address` is not the current view.
+ */
+export interface InlineTestRunBadgesMessage {
+  type: typeof MESSAGE_TYPES.INLINE_TEST_RUN_BADGES;
+  address: WorkflowViewAddress;
+  badges: InlineTestRunBadge[];
 }
 
 /** One level of a client's inline-projection stack, as its breadcrumb shows it. */

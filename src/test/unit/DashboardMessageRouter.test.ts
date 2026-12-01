@@ -2635,6 +2635,128 @@ suite(
       assert.strictEqual(failure.requestId, "bad-open");
     });
 
+    test("runs and lists an inline workflow's Test runs for the sending client only", async () => {
+      const calls: unknown[][] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            runInlineTest: async (clientId: string, request: any, p: any) => {
+              calls.push(["run", clientId, request, p]);
+              return {
+                type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+                requestId: request.requestId,
+                address: request.address,
+                status: "refused",
+                reason: "staleRevision",
+                error: "stale",
+              };
+            },
+            loadInlineTestRuns: async (request: any) => {
+              calls.push(["list", request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED,
+                requestId: request.requestId,
+                address: request.address,
+                runs: [],
+              };
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      };
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:3",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "run-1",
+          address,
+          expectedDefinitionRevision: 4,
+          confirmWorkspaceCheckout: true,
+        },
+        ctx
+      );
+      await router.route(
+        {
+          type: MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+          requestId: "list-1",
+          address,
+        },
+        ctx
+      );
+
+      const [run, list] = calls;
+      assert.strictEqual(run[1], "browser:3");
+      assert.deepStrictEqual(run[2], {
+        type: MESSAGE_TYPES.RUN_INLINE_TEST,
+        requestId: "run-1",
+        address,
+        expectedDefinitionRevision: 4,
+        confirmWorkspaceCheckout: true,
+        acknowledgeParentOutputReads: false,
+      });
+      assert.strictEqual(
+        typeof (run[3] as { canPrompt?: unknown }).canPrompt,
+        "function",
+        "confirmation goes through the sending client's own port"
+      );
+      assert.strictEqual((list[1] as any).requestId, "list-1");
+      assert.deepStrictEqual(
+        replies.map((reply) => [reply.type, reply.requestId]),
+        [
+          [MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, "run-1"],
+          [MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED, "list-1"],
+        ]
+      );
+
+      // Not an inline address, or no revision to check: reported, never launched.
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "bad-1",
+          address: base,
+          expectedDefinitionRevision: 4,
+        },
+        ctx
+      );
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "bad-2",
+          address,
+        },
+        ctx
+      );
+      assert.strictEqual(calls.length, 2);
+      assert.deepStrictEqual(
+        replies
+          .filter(
+            (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+          )
+          .map((reply) => reply.requestId),
+        ["bad-1", "bad-2"]
+      );
+    });
+
     test("loads again after reconnect so later output uses the new connection", async () => {
       const loadGates = [deferred<void>(), deferred<void>()];
       let loadCount = 0;
@@ -3976,6 +4098,27 @@ suite("DashboardMessageRouter — inline message classification", () => {
       false
     );
     assert.strictEqual(isInlineProjectionAllowedRequest({}), false);
+  });
+
+  test("Test run messages are served from a projection while ordinary Run stays refused", () => {
+    for (const type of [
+      MESSAGE_TYPES.RUN_INLINE_TEST,
+      MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+    ]) {
+      assert.strictEqual(
+        INLINE_PROJECTION_MESSAGE_POLICY[type],
+        INLINE_PROJECTION_POLICY.SERVED,
+        type
+      );
+      assert.strictEqual(isInlineProjectionAllowedRequest({ type }), true);
+    }
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.EXECUTE_PROMPT,
+        action: ACTION_TYPES.RUN,
+      }),
+      false
+    );
   });
 
   test("global settings and registries are allowed; run, parent-scoped roots and history deletion are not", () => {
