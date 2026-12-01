@@ -107,6 +107,9 @@ export function setupBrowserNavigation(): () => void {
       implicitRecentAddress = route.workflow;
       hasResolvedImplicitRecentWorkflow = true;
     }
+    // An open inline chain needs its base in the URL, or a reload has no
+    // workflow to reopen it under. Leaving the chain strips it again.
+    if (route.inline) return route;
     if (
       route.workflow?.workflowKey === implicitRecentAddress?.workflowKey &&
       route.workflow?.kind === implicitRecentAddress?.kind &&
