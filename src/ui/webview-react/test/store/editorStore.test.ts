@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   useEditorStore,
+  captureInlineEditorDraft,
+  restoreInlineEditorDraft,
   PROPERTY_DEFAULTS,
   END_CONDITION_DEFAULTS,
   getBulkDisplayValue,
@@ -1361,5 +1363,31 @@ describe("Workflow mode", () => {
     store().setStepType(STEP_TYPES.WORKFLOW);
     store().preparePromptEditorForInsert();
     expect(store().stepType).toBe(STEP_TYPES.PROMPT);
+  });
+});
+
+describe("inline projection editor draft", () => {
+  it.each([0, -1])("restores an edited wrapper at target %i", (index) => {
+    store().enterEditMode(index, makePromptStep());
+    store().setPromptName("Unfinished wrapper");
+    const draft = captureInlineEditorDraft();
+    store().resetEditor();
+    restoreInlineEditorDraft(draft);
+    expect(store().selectionTarget).toEqual(
+      index < 0
+        ? { kind: FINAL_STEP_PHASES.FINAL_STEP }
+        : { kind: FINAL_STEP_PHASES.QUEUE, index }
+    );
+    expect(store().promptName).toBe("Unfinished wrapper");
+    expect(store().isDirty).toBe(true);
+  });
+
+  it("restores a new-step draft", () => {
+    store().setPromptName("New wrapper");
+    const draft = captureInlineEditorDraft();
+    store().resetEditor();
+    restoreInlineEditorDraft(draft);
+    expect(store().selectionTarget.kind).toBe("newPrompt");
+    expect(store().promptName).toBe("New wrapper");
   });
 });

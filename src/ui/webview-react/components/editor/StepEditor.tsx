@@ -5,7 +5,13 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { useEditorStore } from "../../store/editorStore";
+import {
+  useEditorStore,
+  captureInlineEditorDraft,
+  restoreInlineEditorDraft,
+  type InlineEditorDraft,
+} from "../../store/editorStore";
+import { registerInlineEditorDraftHandlers } from "@utils/inlineUndoStash";
 import type { PropertyValues } from "../../store/editorStore";
 import {
   useWorkflowStore,
@@ -198,6 +204,16 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   onPromptFileActionChange,
   onPromptFileContentChange,
 }) => {
+  useEffect(() => {
+    registerInlineEditorDraftHandlers({
+      capture: captureInlineEditorDraft,
+      restore: (draft) => {
+        if (draft) restoreInlineEditorDraft(draft as InlineEditorDraft);
+      },
+    });
+    return () => registerInlineEditorDraftHandlers(null);
+  }, []);
+
   const {
     selectionTarget,
     multiSelection,

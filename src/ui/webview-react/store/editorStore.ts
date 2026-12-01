@@ -416,6 +416,37 @@ type NewStepDraftFields = Pick<EditorState, NewStepDraftField>;
 /** Saved new-step state for edit-mode switching and VS Code persistence. */
 export type SavedNewStepState = NewStepDraftFields;
 
+/** Editor state that belongs to a workflow view while an inline projection is open. */
+export type InlineEditorDraft = NewStepDraftFields &
+  Pick<
+    EditorState,
+    | "selectionTarget"
+    | "selectedPromptIndex"
+    | "originalPromptData"
+    | "savedNewPromptState"
+    | "pendingEdits"
+    | "isDirty"
+    | "validationErrors"
+  >;
+
+export function captureInlineEditorDraft(): InlineEditorDraft {
+  const state = useEditorStore.getState();
+  return {
+    ...captureNewStepDraft(state),
+    selectionTarget: state.selectionTarget,
+    selectedPromptIndex: state.selectedPromptIndex,
+    originalPromptData: state.originalPromptData,
+    savedNewPromptState: state.savedNewPromptState,
+    pendingEdits: state.pendingEdits,
+    isDirty: state.isDirty,
+    validationErrors: state.validationErrors,
+  };
+}
+
+export function restoreInlineEditorDraft(draft: InlineEditorDraft): void {
+  useEditorStore.setState({ ...draft, subWorkflowPathValidationRequest: null });
+}
+
 /** @deprecated Use SavedNewStepState */
 export type SavedNewPromptState = SavedNewStepState;
 
