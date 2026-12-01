@@ -285,10 +285,14 @@ the CLI event type in `src/utils/` that both the extension (stubbing) and
   `toolResult`, or a bash command and its streamed updates, become one
   normalized event before stubbing. One stub then maps to one row and one body.
   The reproduction run has 24,114 heavy raw events but 16,937 distinct
-  tool-call ids, so this also removes about 30% of the stubs. **Verify** that
-  normalizing already-normalized events is a no-op (the client projection
-  normalizes again); if it is not, mark normalized slices so the client skips
-  the step. The per-attempt grouping (`normalizeStructuredActivityEvents`,
+  tool-call ids, so this also removes about 30% of the stubs. **Re-normalizing
+  is not a no-op (round 2):** three streamed bash updates sharing one id give two
+  events on the first pass and one on the second, and a stub's 160-character
+  command preview could also make two adjacent bash events key alike
+  (`CliEventNormalizer.getEventKey` keys on the command). So the builder sets
+  `OutputActivityEntry.eventsNormalized` on every structured slice of an
+  attempt it normalized, and `normalizeStructuredActivityEvents` passes such
+  slices through untouched. The per-attempt grouping (`normalizeStructuredActivityEvents`,
   `activityIdentityKey`, `cliEntryIdentityKey`, `getCliEntryIdentity`) lives in
   the webview's `outputProjection.ts` today; it moves to `src/utils/` so both
   sides share it (extension code never imports `webview-react/utils`).
@@ -305,12 +309,24 @@ the CLI event type in `src/utils/` that both the extension (stubbing) and
   `estimateDiffStructuredEventHeight` in `outputRows.ts`): for diffs, the
   hunk and changed-line counts and view type; for tool calls and bash, the
   collapsed-state line counts. The removed fields are declared per event type in
-  one table next to the predicate above.
+  one table next to the predicate above. **As built (round 2):** the stub
+  functions are `stubPagedEvent` / `extractPagedEventBody` /
+  `fillPagedEventBody` in `src/utils/RunViewStub.ts`; the estimate inputs are
+  `RunViewStubEstimate` (`paramsShape`, `outputShape`, `outputMatchesError`,
+  `contentBytes`, `diff` with a text-free hunk skeleton) in `CliOutputTypes.ts`.
+  The webview does not get a second set of estimators: `runViewStubLayout.ts`
+  rebuilds a stub's removed fields as filler of the recorded shape, and the
+  unchanged estimators and render plans run on that stand-in. Known estimate
+  gaps: content-only file edits (approximated as one hunk), tab-indented diffs
+  with word wrap off, and custom ctrlyoke MCP tool views.
 - **Aggregate events are stubbed the same way.** The CLI aggregate's
   `structured.events` (`cliOutputRecorded`, 43.4 MB in the reproduction run)
   carries the same events again and is read by undo, announcements, export and
   copy. Apply the same stub function to it so both copies shrink; removing the
-  duplicate entirely is item 4 (1B).
+  duplicate entirely is item 4 (1B). The activity copy is normalized per attempt
+  and the aggregate copy is not, so the two copies of an event are not always
+  identical: share one body id when the extracted bodies serialize identically,
+  and give the aggregate its own body otherwise.
 - **Naive JSON stubs measured 5.49 MB** for the reproduction run's 24,114 raw
   heavy events (160-character command preview). Normalizing first and capping
   previews should bring the stubs to roughly 2–3 MB. If they are still over
@@ -432,10 +448,13 @@ Far fewer than in the first version, because every row and all text are present.
 - **Copy all / copy hovered (`useOutputContextMenu`):** need the last CLI
   message per target; fetch its page if it holds a stubbed body.
 - **Undo and the workflow change summary (`useOutputUndoActions`,
-  `buildUndoCandidatesForOutputs`):** read only file-change type and path,
-  `workingDirectory`, `isStreaming` and the snapshot/undo records, all kept in
-  the stub. A diff view that needs `structuredPatch` fetches it on demand, as
-  snapshot contents are since Problem 2.
+  `buildUndoCandidatesForOutputs`):** the candidate list (path, change type,
+  instruction, tier) needs only stub fields, and `contentCaptureSkipped` for a
+  stubbed write comes from `stubEstimate.contentBytes` (round 2). But the
+  candidates also carry display bodies (`FILE_WRITE.content`, an edit's
+  `structuredPatch` / `oldContent` / `newContent`), which are empty for a
+  stubbed event. A diff card or undo preview that shows them fetches the page
+  first, as snapshot contents are fetched since Problem 2.
 - **Minimap, navigation, sticky step headers, step metadata:** unchanged; they
   read rows and aggregate metadata, which are complete.
 
@@ -532,34 +551,52 @@ updates this section and queues the next round.
     declarative `RUN_VIEW_STUB_FIELDS` table in `src/utils/RunViewPaging.ts`;
     `shouldRenderScrollSeekPlaceholder` calls the predicate.
 
+- **Round 2 (reviewed 2026-12-01, `npm test` green: extension 9800, UI 5349):**
+  - Shared attempt normalization (`8b345d02a`): `CliEntryIdentity`,
+    `getCliEntryIdentity`, `cliEntryIdentityKey`, `activityIdentityKey` and
+    `normalizeStructuredActivityEvents` moved to `src/utils/OutputAttemptIdentity.ts`.
+    Re-normalizing is **not** a no-op for streamed bash updates, so the
+    `eventsNormalized` slice marker was added (see "Stubs and bodies").
+  - Stub, extract and fill (`ee48737a4`): `src/utils/RunViewStub.ts`, typed
+    estimate inputs in `RUN_VIEW_STUB_FIELDS`, `RunViewBodyRef` /
+    `RunViewStubEstimate` on `CliEvent`, `formatToolParametersText` shared.
+  - Paging budgets (`bb3f86fb0`): constants in `RunViewPaging.ts`, effective
+    threshold `Infinity`. **The rest of that step did not land:** there is no
+    `buildPagedRunHistory`, no `RUN_VIEW_LOADED` contract change, no
+    `[RunViewPaging]` log and no measurement script. Requeued as round 3.
+  - Stub-row estimates (`5c092daab`): layout stand-ins
+    (`runViewStubLayout.ts`) so estimators, diff and tool-call render plans give
+    a stub row the full row's height; undo reads `contentBytes` for stubbed
+    writes; four stub bugs fixed with tests. The Vitest equivalence suite
+    (`runViewStubRows.test.ts`) uses local `stubHistory`/`fillHistory` helpers
+    in place of the missing builder.
+
 ### Next
 
-- **Round 2 (queued 2026-12-01):** landing order step 2, nothing sent to the
-  client changes yet.
-  1. Move the per-attempt identity and normalization grouping from
-     `outputProjection.ts` to `src/utils/`; prove (or make) re-normalizing a
-     normalized attempt a no-op.
-  2. The stub function and its inverse (`stub` / `fillBody`) driven by
-     `RUN_VIEW_STUB_FIELDS`, body-ref and estimate-input types, preview caps.
-  3. The paged-history builder on the extension side: normalize-then-stub per
-     attempt for activity entries, stub the aggregate copies, cut pages, page
-     table, `pagedHistory` flag, `nextSequence` watermark, budgets in one
-     constants module, threshold set so no run pages; plus a measurement
-     script run against the 128-step reproduction run.
-  4. Webview: estimators read stub estimate inputs; row-equivalence Vitest
-     tests (stubbed vs full keys/kinds/order; filled bodies equal full rows;
-     stub-row estimates equal full-row estimates).
-- **Round 3:** landing order step 3: the client body store, stub-row
-  placeholders in `OutputPane` (virtualized and not), `LOAD_RUN_VIEW_PAGES` /
-  `RUN_VIEW_PAGES_LOADED` served from the cache, prefetch, jump priority,
-  eviction. Lower the threshold to 5 MB.
-- **Round 4:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
+- **Round 3 (queued 2026-12-01):** finish landing order step 2 and the
+  extension half of step 3; still nothing paged reaches the client.
+  1. `buildPagedRunHistory` in `src/utils/` (normalize-then-stub with
+     `eventsNormalized`, aggregate copies, step-output `structuredPatch`, page
+     cutting, page table), its Mocha tests, and the measurement script run on
+     the 128-step reproduction run.
+  2. Message contract (`pagedHistory`, `nextSequence`, `pageTable`,
+     `initialPages`), lazily cached paged form on the `RunHistoryCache` entry,
+     initial-body selection, `[RunViewPaging]` log; swap the Vitest helpers for
+     the real builder.
+  3. `LOAD_RUN_VIEW_PAGES` / `RUN_VIEW_PAGES_LOADED` served from the cache
+     through the router queue, stale `nextSequence` answered with a fresh paged
+     `RUN_VIEW_LOADED`; tested with a forced low threshold.
+- **Round 4:** client side of landing order step 3: body store keyed by
+  `bodyId`, per-page row swap by key, stub-row placeholders in `OutputPane`
+  (virtualized and not), page fetch, prefetch, seek suppression, jump priority,
+  eviction. Lower the threshold to 5 MB once that works.
+- **Round 5:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
   to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
-  diff fetch. Live-run invalidation.
-- **Round 5:** on-device verification with the 128-step run (including the
-  item 1 page-kill classification), tuning, item 4 (1B narrower form) only if
-  it is still worth it, item 5 investigation, then a requirement-by-requirement
-  audit.
+  and diff-card body fetch, live-run invalidation.
+- **Round 6:** dev-host and on-device verification with the 128-step run
+  (including the item 1 page-kill classification), tuning, item 4 (1B narrower
+  form) only if still worth it, item 5 investigation, then a
+  requirement-by-requirement audit.
 
 ### Decisions
 
@@ -577,4 +614,10 @@ updates this section and queues the next round.
 - Round 2 measures the light layer with an offline script against a **read-only**
   copy of the reproduction run rather than the dev host; the dev-host and
   iPhone pass waits for round 5, when paging is live.
+- Bodies are shared between the activity and aggregate copies only when they
+  serialize identically, because the activity copy is normalized and the
+  aggregate is not (round 2 review).
+- Stub rows get their height from layout stand-ins built from the recorded
+  shape rather than from stub-aware estimators, so there is one set of
+  estimators (round 2).
 - Open question for Nathan: none yet.
