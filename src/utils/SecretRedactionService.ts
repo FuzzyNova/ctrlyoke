@@ -4,19 +4,30 @@ import { ConfigurationUtils } from "./ConfigurationUtils";
 /** A run-owned collection of values that must never cross an output boundary. */
 export class RunSecretRedactor {
   private readonly exactSecrets = new Set<string>();
+  private version = 0;
 
   addResolvedValues(values: Readonly<Record<string, string>>): void {
     for (const value of Object.values(values)) {
       for (const candidate of deterministicSecretRepresentations(value)) {
         if (candidate.length > 0) {
-          this.exactSecrets.add(candidate);
+          if (!this.exactSecrets.has(candidate)) {
+            this.exactSecrets.add(candidate);
+            this.version += 1;
+          }
         }
       }
     }
   }
 
   clear(): void {
-    this.exactSecrets.clear();
+    if (this.exactSecrets.size > 0) {
+      this.exactSecrets.clear();
+      this.version += 1;
+    }
+  }
+
+  getVersion(): number {
+    return this.version;
   }
 
   getExactSecrets(): readonly string[] {
@@ -31,11 +42,18 @@ export class RunSecretRedactor {
 export class SecretRedactionService {
   private readonly activeRuns = new Set<RunSecretRedactor>();
   private readonly protectedValues = new Set<string>();
+  private revision = 0;
+  private readonly redactedObjects = new WeakMap<object, string>();
 
   register(redactor: RunSecretRedactor): () => void {
-    this.activeRuns.add(redactor);
+    if (!this.activeRuns.has(redactor)) {
+      this.activeRuns.add(redactor);
+      this.revision += 1;
+    }
     return () => {
-      this.activeRuns.delete(redactor);
+      if (this.activeRuns.delete(redactor)) {
+        this.revision += 1;
+      }
       redactor.clear();
     };
   }
@@ -51,9 +69,40 @@ export class SecretRedactionService {
    */
   protectValue(value: string): () => void {
     if (value.length > 0) {
-      this.protectedValues.add(value);
+      if (!this.protectedValues.has(value)) {
+        this.protectedValues.add(value);
+        this.revision += 1;
+      }
     }
-    return () => this.protectedValues.delete(value);
+    return () => {
+      if (this.protectedValues.delete(value)) {
+        this.revision += 1;
+      }
+    };
+  }
+
+  /** Stable key for the effective exact and heuristic redaction configuration. */
+  getRedactionGeneration(): string {
+    return this.getRedactionGenerationWithHeuristic(
+      ConfigurationUtils.isHeuristicSecretRedactionEnabled()
+    );
+  }
+
+  private getRedactionGenerationWithHeuristic(heuristicEnabled: boolean): string {
+    const redactorVersions = [...this.activeRuns]
+      .map((redactor) => redactor.getVersion())
+      .join(",");
+    return `${this.revision}:${redactorVersions}:${heuristicEnabled ? 1 : 0}`;
+  }
+
+  /** Record an object as already redacted at the current configuration. */
+  markRedacted<T extends object>(value: T): T {
+    this.redactedObjects.set(value, this.getRedactionGeneration());
+    return value;
+  }
+
+  isRedactedAtCurrentGeneration(value: object): boolean {
+    return this.redactedObjects.get(value) === this.getRedactionGeneration();
   }
 
   redactText(text: string): string {
@@ -102,11 +151,14 @@ export class SecretRedactionService {
 
   /** Redact a transport/persistence DTO without mutating the caller's object. */
   redactValue<T>(value: T): T {
+    const heuristicEnabled =
+      ConfigurationUtils.isHeuristicSecretRedactionEnabled();
     return this.redactValueInternal(
       value,
       new WeakMap<object, unknown>(),
       this.getActiveExactSecrets(),
-      ConfigurationUtils.isHeuristicSecretRedactionEnabled()
+      heuristicEnabled,
+      this.getRedactionGenerationWithHeuristic(heuristicEnabled)
     ) as T;
   }
 
@@ -114,7 +166,8 @@ export class SecretRedactionService {
     value: unknown,
     seen: WeakMap<object, unknown>,
     exactSecrets: readonly string[],
-    heuristicEnabled: boolean
+    heuristicEnabled: boolean,
+    generation: string
   ): unknown {
     if (typeof value === "string") {
       return this.redactTextWithSettings(value, exactSecrets, heuristicEnabled);
@@ -125,6 +178,9 @@ export class SecretRedactionService {
     if (seen.has(value)) {
       return seen.get(value);
     }
+    if (this.redactedObjects.get(value) === generation) {
+      return value;
+    }
     if (value instanceof Date || value instanceof RegExp) {
       return value;
     }
@@ -133,7 +189,7 @@ export class SecretRedactionService {
       seen.set(value, result);
       for (const item of value) {
         result.push(
-          this.redactValueInternal(item, seen, exactSecrets, heuristicEnabled)
+          this.redactValueInternal(item, seen, exactSecrets, heuristicEnabled, generation)
         );
       }
       return result;
@@ -146,7 +202,8 @@ export class SecretRedactionService {
         item,
         seen,
         exactSecrets,
-        heuristicEnabled
+        heuristicEnabled,
+        generation
       );
     }
     return result;

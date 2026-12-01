@@ -3,6 +3,7 @@ import { suite, test } from "mocha";
 import {
   REDACTION_MARKER,
   RunSecretRedactor,
+  SecretRedactionService,
   secretRedactionService,
   StreamingSecretRedactor,
 } from "../../utils/SecretRedactionService";
@@ -225,5 +226,75 @@ suite("SecretRedactionService", () => {
       secretRedactionService.redactText(`/?token=${token}`),
       `/?token=${token}`
     );
+  });
+
+  test("redaction generation changes only when effective configuration changes", () => {
+    const service = new SecretRedactionService();
+    const stable = service.getRedactionGeneration();
+    assert.strictEqual(service.getRedactionGeneration(), stable);
+
+    const redactor = new RunSecretRedactor();
+    const releaseRun = service.register(redactor);
+    const registered = service.getRedactionGeneration();
+    assert.notStrictEqual(registered, stable);
+    assert.strictEqual(service.getRedactionGeneration(), registered);
+
+    redactor.addResolvedValues({ TOKEN: "generation-secret" });
+    const afterAdd = service.getRedactionGeneration();
+    assert.notStrictEqual(afterAdd, registered);
+    redactor.addResolvedValues({ TOKEN: "generation-secret" });
+    assert.strictEqual(service.getRedactionGeneration(), afterAdd);
+
+    const releaseProtection = service.protectValue("exemption");
+    const protectedGeneration = service.getRedactionGeneration();
+    assert.notStrictEqual(protectedGeneration, afterAdd);
+    releaseProtection();
+    assert.notStrictEqual(service.getRedactionGeneration(), protectedGeneration);
+    const beforeRelease = service.getRedactionGeneration();
+    releaseRun();
+    assert.notStrictEqual(service.getRedactionGeneration(), beforeRelease);
+  });
+
+  test("redaction generation includes heuristic-setting changes", () => {
+    const service = new SecretRedactionService();
+    const original = ConfigurationUtils.isHeuristicSecretRedactionEnabled;
+    let enabled = true;
+    ConfigurationUtils.isHeuristicSecretRedactionEnabled = () => enabled;
+    try {
+      const on = service.getRedactionGeneration();
+      assert.strictEqual(service.getRedactionGeneration(), on);
+      enabled = false;
+      const off = service.getRedactionGeneration();
+      assert.notStrictEqual(off, on);
+      enabled = true;
+      assert.strictEqual(service.getRedactionGeneration(), on);
+    } finally {
+      ConfigurationUtils.isHeuristicSecretRedactionEnabled = original;
+    }
+  });
+
+  test("marked objects pass through by identity, including when nested", () => {
+    const service = new SecretRedactionService();
+    const marked = service.markRedacted({ text: "already safe" });
+    assert.strictEqual(service.isRedactedAtCurrentGeneration(marked), true);
+    assert.strictEqual(service.redactValue(marked), marked);
+    const result = service.redactValue({ envelope: { history: marked } });
+    assert.strictEqual(result.envelope.history, marked);
+  });
+
+  test("walks a marked object again after a secret is registered", () => {
+    const service = new SecretRedactionService();
+    const marked = service.markRedacted({ text: "contains late-secret" });
+    const redactor = new RunSecretRedactor();
+    redactor.addResolvedValues({ TOKEN: "late-secret" });
+    const release = service.register(redactor);
+    try {
+      assert.strictEqual(service.isRedactedAtCurrentGeneration(marked), false);
+      const result = service.redactValue(marked);
+      assert.notStrictEqual(result, marked);
+      assert.deepStrictEqual(result, { text: "contains [REDACTED]" });
+    } finally {
+      release();
+    }
   });
 });
