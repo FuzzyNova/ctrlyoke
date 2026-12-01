@@ -22,7 +22,7 @@ import {
   UndoFileInstruction,
 } from "./WebviewMessageTypes";
 import type { StatusMessage } from "./WebviewMessageTypes";
-import type { UnifiedDiffHunk } from "./CliOutputTypes";
+import type { RunViewBodyRef, UnifiedDiffHunk } from "./CliOutputTypes";
 
 export type OutputExecutionTarget =
   | { kind: typeof FINAL_STEP_PHASES.QUEUE; stepIndex: number }
@@ -259,6 +259,11 @@ export interface SnapshotFileChange {
    * Always stored with LF-normalized line endings for consistent display.
    */
   structuredPatch?: UnifiedDiffHunk[];
+  /**
+   * Paged run view: set instead of `structuredPatch`, whose hunks live in the
+   * referenced body as `{ structuredPatch }` (`src/utils/RunViewPagedHistory.ts`).
+   */
+  structuredPatchBody?: RunViewBodyRef;
   /**
    * Original line ending style of the file before the prompt ran.
    * Only set to 'crlf' when the before-content had CRLF endings.
