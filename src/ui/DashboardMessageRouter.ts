@@ -45,6 +45,8 @@ import {
   DASHBOARD_HOST_ACTIONS,
   PATH_SELECTION_KINDS,
   PATH_SELECTION_TITLES,
+  INLINE_COPY_REFUSAL_CODES,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_TEST_RUN_RESULT_STATUSES,
   INLINE_TEST_RUN_REFUSAL_REASONS,
 } from "../types/DashboardConstants";
@@ -140,6 +142,7 @@ import type {
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
+  CopyInlineDefinitionMessage,
   RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
@@ -362,6 +365,25 @@ function getHistorySearchListingKey(message: {
     deep: message.deep === true,
     regex,
   });
+}
+
+/** A `COPY_INLINE_DEFINITION` source the webview sent, checked field by field. */
+function isInlineCopySource(
+  source: unknown
+): source is CopyInlineDefinitionMessage["source"] {
+  if (typeof source !== "object" || source === null) return false;
+  const candidate = source as Record<string, unknown>;
+  if (candidate.kind === INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE) {
+    return (
+      typeof candidate.workflowKey === "string" &&
+      candidate.workflowKey.length > 0
+    );
+  }
+  return (
+    candidate.kind === INLINE_COPY_REQUEST_SOURCE_KINDS.FILE &&
+    typeof candidate.path === "string" &&
+    candidate.path.trim().length > 0
+  );
 }
 
 function logSlowRoute(
@@ -2616,6 +2638,47 @@ export class DashboardMessageRouter {
             error,
             message.requestId
           );
+        }
+      }
+    );
+
+    // Copy from existing / Inline a copy. Always one INLINE_DEFINITION_COPIED:
+    // a refusal is an answer the webview shows, not an action failure. Writes
+    // nothing; the webview puts the definition in its step editor draft.
+    table.set(
+      MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+      async (message: CopyInlineDefinitionMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          if (!address || !isInlineCopySource(message.source)) {
+            throw new Error(
+              "Copying a workflow needs the open workflow's address and a source"
+            );
+          }
+          ctx.emit(
+            await orchestrator.copyInlineDefinition(ctx.clientId, {
+              type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+              requestId: message.requestId,
+              address,
+              source: message.source,
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline copy] Copy failed", error);
+          ctx.emit({
+            type: MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+            requestId: message.requestId,
+            address: message.address,
+            ok: false,
+            code: INLINE_COPY_REFUSAL_CODES.REQUEST_REFUSED,
+            message: getErrorMessage(error),
+          });
         }
       }
     );

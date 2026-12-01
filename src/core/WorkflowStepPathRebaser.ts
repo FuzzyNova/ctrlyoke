@@ -2,6 +2,7 @@ import * as path from "path";
 import type {
   AuthoredInlineWorkflowDefinition,
   EndCondition,
+  UnresolvableReference,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
 import {
@@ -29,14 +30,7 @@ import {
   quoteReferencePath,
 } from "../utils/ContextReferenceBuilder";
 
-/** A reference a rebase had to leave as written, with where it sits. */
-export interface UnresolvableReference {
-  /** JSON pointer of the field holding it, from the rebased value's root. */
-  readonly pointer: string;
-  /** The reference token (or prompt/workflow path) exactly as written. */
-  readonly reference: string;
-  readonly reason: UnresolvableReferenceReason;
-}
+export type { UnresolvableReference };
 
 interface PathRebaseOptions {
   namedRoots?: readonly ResolverWorkspaceFolder[];

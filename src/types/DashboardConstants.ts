@@ -906,6 +906,8 @@ export const MESSAGE_TYPES = {
   LOAD_INLINE_TEST_RUNS: "loadInlineTestRuns", // Webview -> Extension: { requestId, address: INLINE } list the Test runs of that inline path
   INLINE_TEST_RUNS_LOADED: "inlineTestRunsLoaded", // Extension -> Webview: request-correlated Test run list of one inline path, each labelled "Test run"
   INLINE_TEST_RUN_BADGES: "inlineTestRunBadges", // Extension -> Webview: { address, badges } wrapper rows of the viewed definition with a live or paused Test run at or below them
+  COPY_INLINE_DEFINITION: "copyInlineDefinition", // Webview -> Extension: { requestId, address, source: { kind: lineage, workflowKey } | { kind: file, path } } build an inline copy of a workflow (writes nothing)
+  INLINE_DEFINITION_COPIED: "inlineDefinitionCopied", // Extension -> Webview: { requestId, address, ok: true, definition, report } | { ok: false, code, message } the answer to COPY_INLINE_DEFINITION
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
 
@@ -3538,6 +3540,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
   [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
+  [MESSAGE_TYPES.COPY_INLINE_DEFINITION]: IP.SERVED, // read-only: builds a copy for the editor draft and never touches the bound parent
   [MESSAGE_TYPES.LOAD_RUN_VIEW]: IP.SERVED, // lineage addresses only; clears the frames
   [MESSAGE_TYPES.GET_RECENT_WORKFLOWS]: IP.SERVED,
   [MESSAGE_TYPES.GET_WORKFLOWS_LIST]: IP.WORKSPACE_GLOBAL,
@@ -7527,7 +7530,23 @@ export const INLINE_COPY_REFUSAL_CODES = {
   DEFINITION_NOT_FOUND: "definitionNotFound",
   /** The head working file was changed outside ctrlyoke and is not trusted. */
   DEFINITION_UNTRUSTED: "definitionUntrusted",
+  /** A file source does not exist, is not a file, or lies outside every trusted root. */
+  FILE_NOT_FOUND: "fileNotFound",
+  /** A file source exists but is not a workflow definition that parses. */
+  FILE_UNPARSEABLE: "fileUnparseable",
+  /** The request was not for the definition the client is viewing, or the host could not build it. */
+  REQUEST_REFUSED: "requestRefused",
 } as const;
 
 export type InlineCopyRefusalCode =
   (typeof INLINE_COPY_REFUSAL_CODES)[keyof typeof INLINE_COPY_REFUSAL_CODES];
+
+/** What a `COPY_INLINE_DEFINITION` request copies from (`source.kind`). */
+export const INLINE_COPY_REQUEST_SOURCE_KINDS = {
+  /** An existing workflow's lineage (Copy from existing…). */
+  LINEAGE: "lineage",
+  /** The workflow file the step names (Inline a copy). */
+  FILE: "file",
+} as const;
+export type InlineCopyRequestSourceKind =
+  (typeof INLINE_COPY_REQUEST_SOURCE_KINDS)[keyof typeof INLINE_COPY_REQUEST_SOURCE_KINDS];

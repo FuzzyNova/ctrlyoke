@@ -5,6 +5,7 @@ import { setup, suite, teardown, test } from "mocha";
 import {
   INLINE_COPY_DROPPED_FILE_KEYS,
   buildInlineCopy,
+  buildInlineCopyFromFile,
   withoutSettingsDefaults,
   type InlineCopyEnvironment,
   type InlineCopyResult,
@@ -502,6 +503,140 @@ suite("InlineWorkflowCopy", () => {
           reason: UNRESOLVABLE_REFERENCE_REASONS.OUTSIDE_WORKSPACE,
         },
       ]);
+    });
+  });
+
+  suite("file source", () => {
+    const YAML_SOURCE = [
+      "$schema: https://ctrlyoke.dev/schema/workflow.json",
+      "schemaVersion: 1",
+      "name: File Flow",
+      "trustedExternalRoots: [../shared]",
+      "steps:",
+      "  - prompt: Read @./notes.md",
+      "  - prompt: ./prompt.md",
+      "",
+    ].join("\n");
+
+    test("copies a YAML workflow file, reporting the file source and its dropped keys", async () => {
+      const file = path.join(ws, "flows", "file.ctrlyoke.yaml");
+      await fs.writeFile(file, YAML_SOURCE);
+
+      const { definition, report } = expectCopy(
+        await buildInlineCopyFromFile(file, path.join(ws, "flows"), environment)
+      );
+
+      assert.deepStrictEqual(report.source, {
+        kind: INLINE_COPY_SOURCE_KINDS.FILE,
+        path: file,
+      });
+      assert.deepStrictEqual(report.droppedFileKeys, [
+        "$schema",
+        "schemaVersion",
+        "trustedExternalRoots",
+      ]);
+      assert.deepStrictEqual(report.droppedTrustedExternalRoots, ["../shared"]);
+      assert.deepStrictEqual(report.droppedDefaultedKeys, []);
+      assert.strictEqual(report.defaultedKeysInferred, false);
+      assert.deepStrictEqual(definition, {
+        name: "File Flow",
+        steps: [{ prompt: "Read @./notes.md" }, { prompt: "./prompt.md" }],
+      });
+      assertValidInline(definition);
+    });
+
+    test("re-spells ./ references for a parent file in another directory", async () => {
+      const file = path.join(ws, "flows", "file.ctrlyoke.yaml");
+      await fs.writeFile(file, YAML_SOURCE);
+
+      const { definition } = expectCopy(
+        await buildInlineCopyFromFile(
+          file,
+          path.join(ws, "flows", "deep"),
+          environment
+        )
+      );
+
+      assert.deepStrictEqual((definition as { steps: unknown[] }).steps, [
+        { prompt: "Read @../notes.md" },
+        { prompt: "../prompt.md" },
+      ]);
+    });
+
+    test("accepts a workspace-relative path and a dashboard-only target", async () => {
+      await fs.writeFile(
+        path.join(ws, "flows", "file.ctrlyoke.yaml"),
+        YAML_SOURCE
+      );
+
+      const { definition, report } = expectCopy(
+        await buildInlineCopyFromFile(
+          "flows/file.ctrlyoke.yaml",
+          null,
+          environment
+        )
+      );
+
+      assert.deepStrictEqual((definition as { steps: unknown[] }).steps, [
+        { prompt: "Read @flows/notes.md" },
+        { prompt: "./flows/prompt.md" },
+      ]);
+      assert.strictEqual(report.source.kind, INLINE_COPY_SOURCE_KINDS.FILE);
+    });
+
+    test("copies a .prompt.md file", async () => {
+      const file = path.join(ws, "flows", "single.prompt.md");
+      await fs.writeFile(
+        file,
+        "---\nname: Prompt Flow\nharness: codex-cli\n---\nRead @./notes.md\n"
+      );
+
+      const { definition, report } = expectCopy(
+        await buildInlineCopyFromFile(
+          file,
+          path.join(ws, "flows", "deep"),
+          environment
+        )
+      );
+
+      assert.strictEqual(report.source.kind, INLINE_COPY_SOURCE_KINDS.FILE);
+      assert.deepStrictEqual(report.droppedFileKeys, []);
+      assert.strictEqual((definition as { name?: string }).name, "Prompt Flow");
+      assert.deepStrictEqual((definition as { steps: unknown[] }).steps, [
+        { prompt: "Read @../notes.md" },
+      ]);
+      assertValidInline(definition);
+    });
+
+    test("refuses a file that does not exist, or is a directory", async () => {
+      for (const missing of [
+        path.join(ws, "flows", "nope.ctrlyoke.yaml"),
+        path.join(ws, "flows"),
+      ]) {
+        const result = await buildInlineCopyFromFile(
+          missing,
+          null,
+          environment
+        );
+        assert.ok(!result.ok);
+        assert.strictEqual(
+          result.code,
+          INLINE_COPY_REFUSAL_CODES.FILE_NOT_FOUND
+        );
+      }
+    });
+
+    test("refuses a file that does not parse as a workflow", async () => {
+      const file = path.join(ws, "flows", "broken.ctrlyoke.yaml");
+      await fs.writeFile(file, "steps: [unclosed\n  - : :\n");
+
+      const result = await buildInlineCopyFromFile(file, null, environment);
+
+      assert.ok(!result.ok);
+      assert.strictEqual(
+        result.code,
+        INLINE_COPY_REFUSAL_CODES.FILE_UNPARSEABLE
+      );
     });
   });
 

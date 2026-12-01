@@ -3,6 +3,8 @@ import * as path from "path";
 import { isDeepStrictEqual } from "util";
 import type {
   AuthoredInlineWorkflowDefinition,
+  InlineCopyReport,
+  InlineCopySourceUsed,
   PromptFile,
   RunRef,
   WorkflowKey,
@@ -29,10 +31,7 @@ import {
   buildAuthoredWorkflow,
   copyAuthoredInlineDefinition,
 } from "./WorkflowStepSanitizer";
-import {
-  rebaseInlineDefinitionPaths,
-  type UnresolvableReference,
-} from "./WorkflowStepPathRebaser";
+import { rebaseInlineDefinitionPaths } from "./WorkflowStepPathRebaser";
 import { WORKFLOW_YAML_SCHEMA, loadYamlDocument } from "./WorkflowYamlSchema";
 
 /**
@@ -46,6 +45,8 @@ export const INLINE_COPY_DROPPED_FILE_KEYS = [
   PROMPT_PROPERTIES.TEMPLATE_META,
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
 ] as const;
+
+export type { InlineCopyReport, InlineCopySourceUsed };
 
 /** The lineage to copy: its key and the state root its run storage lives under. */
 export interface InlineCopySource {
@@ -71,41 +72,6 @@ export interface InlineCopyEnvironment {
     WorkflowLineageRepository,
     "readDescriptor"
   >;
-}
-
-/** Which definition the copy was taken from. */
-export type InlineCopySourceUsed =
-  | {
-      readonly kind: typeof INLINE_COPY_SOURCE_KINDS.FILE;
-      readonly path: string;
-    }
-  | {
-      readonly kind: typeof INLINE_COPY_SOURCE_KINDS.HEAD;
-      readonly workingFilePath: string;
-      /** Absent when the head is the draft. */
-      readonly runRef?: RunRef;
-    };
-
-/** What a confirmation must tell the user about a copy. */
-export interface InlineCopyReport {
-  readonly source: InlineCopySourceUsed;
-  /** {@link INLINE_COPY_DROPPED_FILE_KEYS} the source root held. */
-  readonly droppedFileKeys: readonly string[];
-  /**
-   * The source's own `trustedExternalRoots` (`null`: an explicit "none"),
-   * present only when it declared some. The copy inherits the parent's trust,
-   * so its external references now need the parent's approval.
-   */
-  readonly droppedTrustedExternalRoots?: readonly string[] | null;
-  /** Root keys left out because settings, not the author, supplied them. */
-  readonly droppedDefaultedKeys: readonly string[];
-  /**
-   * True when the head had no `_runtime.settingsDefaultedKeys`, so
-   * {@link droppedDefaultedKeys} are the keys equal to today's settings.
-   */
-  readonly defaultedKeysInferred: boolean;
-  /** Paths left as written because they have no valid spelling in the target. */
-  readonly unresolvableReferences: readonly UnresolvableReference[];
 }
 
 export type InlineCopyResult =
@@ -162,11 +128,53 @@ export async function buildInlineCopy(
     );
   }
 
+  const fromOriginal = descriptor.originalFile
+    ? await selectSourceFile(
+        path.resolve(environment.workspaceRoot, descriptor.originalFile),
+        descriptor.workflowName,
+        environment
+      )
+    : undefined;
   const selected =
-    (await selectOriginalFile(descriptor, environment)) ??
-    (await selectHead(source, descriptor, environment));
+    fromOriginal && typeof fromOriginal !== "string"
+      ? fromOriginal
+      : await selectHead(source, descriptor, environment);
   if ("code" in selected) return selected;
+  return finishCopy(selected, targetBaseDir, environment);
+}
 
+/**
+ * Copy a workflow *file* into an authored inline definition (**Inline a
+ * copy**), through the same conversion, rebasing and report as
+ * {@link buildInlineCopy}. `filePath` is absolute, or relative to the
+ * workspace root; the caller resolves the step's `workflow` reference first.
+ * A file that is missing or does not parse is a typed refusal (it is the
+ * user's current reference, so there is no head to fall back to).
+ */
+export async function buildInlineCopyFromFile(
+  filePath: string,
+  targetBaseDir: string | null,
+  environment: InlineCopyEnvironment
+): Promise<InlineCopyResult> {
+  const absolutePath = path.resolve(environment.workspaceRoot, filePath);
+  const selected = await selectSourceFile(absolutePath, undefined, environment);
+  if (typeof selected === "string") {
+    return refuse(
+      selected,
+      selected === INLINE_COPY_REFUSAL_CODES.FILE_NOT_FOUND
+        ? `Workflow file "${filePath}" was not found.`
+        : `Workflow file "${filePath}" could not be read as a workflow.`
+    );
+  }
+  return finishCopy(selected, targetBaseDir, environment);
+}
+
+/** Convert a selected source to the inline shape, rebase its paths and report. */
+async function finishCopy(
+  selected: SelectedSource,
+  targetBaseDir: string | null,
+  environment: InlineCopyEnvironment
+): Promise<InlineCopyResult> {
   const trustRoots = selected.root[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
   const authored = copyAuthoredInlineDefinition(
     buildAuthoredWorkflow(selected.root, selected.name)
@@ -208,26 +216,35 @@ function presentFileKeys(root: Record<string, unknown>): string[] {
   return INLINE_COPY_DROPPED_FILE_KEYS.filter((key) => key in root);
 }
 
-/** The lineage's source file, when it still exists and parses. */
-async function selectOriginalFile(
-  descriptor: WorkflowLineageDescriptor,
+/**
+ * An authored workflow file as a copy source: the selected source, or the
+ * refusal code (`FILE_NOT_FOUND`, `FILE_UNPARSEABLE`) saying why it is not
+ * one. A lineage falls back to its head on either.
+ */
+async function selectSourceFile(
+  filePath: string,
+  fallbackName: string | undefined,
   environment: InlineCopyEnvironment
-): Promise<SelectedSource | undefined> {
-  if (!descriptor.originalFile) return undefined;
-  const filePath = path.resolve(
-    environment.workspaceRoot,
-    descriptor.originalFile
-  );
+): Promise<SelectedSource | InlineCopyRefusalCode> {
   // A working file is never authored content.
-  if (WorkflowPaths.parseWorkingFileAddressFromPath(filePath)) return undefined;
+  if (WorkflowPaths.parseWorkingFileAddressFromPath(filePath)) {
+    return INLINE_COPY_REFUSAL_CODES.FILE_UNPARSEABLE;
+  }
   try {
-    if (!(await fs.promises.stat(filePath)).isFile()) return undefined;
+    if (!(await fs.promises.stat(filePath)).isFile()) {
+      return INLINE_COPY_REFUSAL_CODES.FILE_NOT_FOUND;
+    }
   } catch {
-    return undefined;
+    return INLINE_COPY_REFUSAL_CODES.FILE_NOT_FOUND;
   }
   const parser = environment.parser ?? new PromptFileParser();
-  const parsed = await parser.parsePromptFile(filePath);
-  if (!parsed) return undefined;
+  let parsed: Awaited<ReturnType<PromptFileParser["parsePromptFile"]>>;
+  try {
+    parsed = await parser.parsePromptFile(filePath);
+  } catch {
+    return INLINE_COPY_REFUSAL_CODES.FILE_UNPARSEABLE;
+  }
+  if (!parsed) return INLINE_COPY_REFUSAL_CODES.FILE_UNPARSEABLE;
   const rawKeys = await readRawRootKeys(filePath);
   const droppedFileKeys = presentFileKeys(
     rawKeys ?? {
@@ -241,7 +258,7 @@ async function selectOriginalFile(
   return {
     used: { kind: INLINE_COPY_SOURCE_KINDS.FILE, path: filePath },
     root: parsed as unknown as Record<string, unknown>,
-    name: parsed.name ?? descriptor.workflowName,
+    name: parsed.name ?? fallbackName,
     droppedFileKeys,
     droppedDefaultedKeys: [],
     defaultedKeysInferred: false,

@@ -2759,6 +2759,92 @@ suite(
       );
     });
 
+    test("answers an inline copy request for the sending client with its requestId", async () => {
+      const calls: unknown[][] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        {} as any,
+        {} as any,
+        () =>
+          ({
+            copyInlineDefinition: async (clientId: string, request: any) => {
+              calls.push([clientId, request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+                requestId: request.requestId,
+                address: request.address,
+                ok: false,
+                code: "fileNotFound",
+                message: "gone",
+              };
+            },
+          }) as any,
+        {} as any,
+        {} as any
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const source = { kind: "file", path: "flows/a.yaml" };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:3",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+          requestId: "copy-1",
+          address,
+          source,
+        },
+        ctx
+      );
+      // A malformed source never reaches the host, and is still answered.
+      await router.route(
+        {
+          type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+          requestId: "copy-bad",
+          address,
+          source: { kind: "lineage" },
+        },
+        ctx
+      );
+
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0][0], "browser:3");
+      assert.deepStrictEqual(calls[0][1], {
+        type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+        requestId: "copy-1",
+        address,
+        source,
+      });
+      assert.deepStrictEqual(
+        replies.map((reply) => [
+          reply.type,
+          reply.requestId,
+          reply.ok,
+          reply.code,
+        ]),
+        [
+          [
+            MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+            "copy-1",
+            false,
+            "fileNotFound",
+          ],
+          [
+            MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+            "copy-bad",
+            false,
+            "requestRefused",
+          ],
+        ]
+      );
+    });
+
     test("replies to a failed Test run launch", async () => {
       const router = new DashboardMessageRouter(
         () => {},
@@ -4151,6 +4237,7 @@ suite("DashboardMessageRouter — inline message classification", () => {
     for (const type of [
       MESSAGE_TYPES.RUN_INLINE_TEST,
       MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+      MESSAGE_TYPES.COPY_INLINE_DEFINITION,
     ]) {
       assert.strictEqual(
         INLINE_PROJECTION_MESSAGE_POLICY[type],

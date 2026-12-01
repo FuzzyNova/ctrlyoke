@@ -76,6 +76,8 @@ import {
   type InlineTestRunConfirmationKind,
   type InlineTestRunRefusalReason,
   type InlineTestRunResultStatus,
+  type InlineCopyRefusalCode,
+  type InlineCopyRequestSourceKind,
 } from "./DashboardConstants";
 import type { ScriptRuntimeOutput, SubWorkflowOutput } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
@@ -104,6 +106,8 @@ import type {
   InlinePathSegment,
   InlinePendingWrapper,
   WorkflowKey,
+  AuthoredInlineWorkflowDefinition,
+  InlineCopyReport,
   RunRef,
   PromptFile,
   WorkflowLineageViewAddress,
@@ -2705,6 +2709,57 @@ export interface InlineTestRunBadgesMessage {
   address: WorkflowViewAddress;
   badges: InlineTestRunBadge[];
 }
+
+/** What a `COPY_INLINE_DEFINITION` copies from. */
+export type InlineCopyRequestSource =
+  | {
+      kind: Extract<InlineCopyRequestSourceKind, "lineage">;
+      workflowKey: WorkflowKey;
+    }
+  | {
+      kind: Extract<InlineCopyRequestSourceKind, "file">;
+      /** The step's `workflow` path as written (workspace-relative, `/` separators). */
+      path: string;
+    };
+
+/**
+ * Webview → Extension: build an inline copy of an existing workflow (**Copy
+ * from existing…**, `source.kind` lineage) or of the workflow file the step
+ * names (**Inline a copy**, `source.kind` file) for the parent `address`
+ * names. `address` must be the view the client has open (a draft, a run, or an
+ * inline workflow's address); the copy's `./`/`../` references are re-spelled
+ * for that parent's top-level source file. Writes nothing: the webview puts
+ * the answer's `definition` into the step editor draft so Save and undo go
+ * through the normal commit path. Answered with exactly one
+ * `INLINE_DEFINITION_COPIED`.
+ */
+export interface CopyInlineDefinitionMessage {
+  type: typeof MESSAGE_TYPES.COPY_INLINE_DEFINITION;
+  requestId: string;
+  address: WorkflowViewAddress;
+  source: InlineCopyRequestSource;
+}
+
+/** The answer to `COPY_INLINE_DEFINITION`; `requestId` and `address` echo the request's. */
+export type InlineDefinitionCopiedMessage = {
+  type: typeof MESSAGE_TYPES.INLINE_DEFINITION_COPIED;
+  requestId: string;
+  address: WorkflowViewAddress;
+} & (
+  | {
+      ok: true;
+      /** The authored inline definition, ready to store as the step's `workflow`. */
+      definition: AuthoredInlineWorkflowDefinition;
+      /** What the confirmation must tell the user (see `InlineCopyReport`). */
+      report: InlineCopyReport;
+    }
+  | {
+      ok: false;
+      code: InlineCopyRefusalCode;
+      /** Text for the user. */
+      message: string;
+    }
+);
 
 /** One level of a client's inline-projection stack, as its breadcrumb shows it. */
 export interface InlineProjectionViewFrame {

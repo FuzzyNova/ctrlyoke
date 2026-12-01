@@ -48,6 +48,8 @@ import {
   type HeadlessApprovalPolicy,
   type SandboxMode,
   type SandboxRequest,
+  type InlineCopySourceKind,
+  type UnresolvableReferenceReason,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
 import type { SubWorkflowResult } from "./SubWorkflowTypes";
@@ -720,6 +722,50 @@ export interface WorkflowSchedule {
    * its own process zone. Absent on schedules saved before ctrlyoke 0.7.2.
    */
   timeZone?: string;
+}
+
+/** A reference a rebase had to leave as written, with where it sits. */
+export interface UnresolvableReference {
+  /** JSON pointer of the field holding it, from the rebased value's root. */
+  readonly pointer: string;
+  /** The reference token (or prompt/workflow path) exactly as written. */
+  readonly reference: string;
+  readonly reason: UnresolvableReferenceReason;
+}
+
+/** Which definition an inline copy was taken from. */
+export type InlineCopySourceUsed =
+  | {
+      readonly kind: Extract<InlineCopySourceKind, "file">;
+      readonly path: string;
+    }
+  | {
+      readonly kind: Extract<InlineCopySourceKind, "head">;
+      readonly workingFilePath: string;
+      /** Absent when the head is the draft. */
+      readonly runRef?: RunRef;
+    };
+
+/** What a confirmation must tell the user about an inline copy. */
+export interface InlineCopyReport {
+  readonly source: InlineCopySourceUsed;
+  /** The file-level keys inline rejects that the source root held. */
+  readonly droppedFileKeys: readonly string[];
+  /**
+   * The source's own `trustedExternalRoots` (`null`: an explicit "none"),
+   * present only when it declared some. The copy inherits the parent's trust,
+   * so its external references now need the parent's approval.
+   */
+  readonly droppedTrustedExternalRoots?: readonly string[] | null;
+  /** Root keys left out because settings, not the author, supplied them. */
+  readonly droppedDefaultedKeys: readonly string[];
+  /**
+   * True when the head had no `_runtime.settingsDefaultedKeys`, so
+   * `droppedDefaultedKeys` are the keys equal to today's settings.
+   */
+  readonly defaultedKeysInferred: boolean;
+  /** Paths left as written because they have no valid spelling in the target. */
+  readonly unresolvableReferences: readonly UnresolvableReference[];
 }
 
 /**

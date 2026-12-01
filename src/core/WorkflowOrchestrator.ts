@@ -150,6 +150,8 @@ import type {
   WorkflowViewIdentityMessage,
   ExecutionPreviewScope,
   InlineTestRunResultMessage,
+  CopyInlineDefinitionMessage,
+  InlineDefinitionCopiedMessage,
   InlineTestRunsLoadedMessage,
   LoadInlineTestRunsMessage,
   RunInlineTestMessage,
@@ -243,6 +245,7 @@ import {
   type WorktreeSyncResult,
 } from "./orchestration/WorktreeManager";
 import { PromptFileParser, inlineForbiddenKeyIssues } from "./PromptFileParser";
+import { InlineCopyService } from "./orchestration/InlineCopyService";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import {
   createNoWorktreeExecutionWorkspace,
@@ -4735,6 +4738,26 @@ export class WorkflowOrchestrator
       INLINE_TEST_RUN_CONFIRMATION_KINDS.WORKSPACE_CHECKOUT,
       `This Test run would run in the workspace checkout (${checkout.checkoutRoot}) because ${checkout.why}. It can change files there.`
     );
+  }
+
+  /**
+   * The copy of a workflow (or of the step's workflow file) as an inline
+   * definition, for the parent `request.address` names (the client's open
+   * view). Reads only: the webview stores the answer in its step editor draft.
+   */
+  async copyInlineDefinition(
+    clientId: string,
+    request: CopyInlineDefinitionMessage
+  ): Promise<InlineDefinitionCopiedMessage> {
+    return new InlineCopyService({
+      workspaceRoot: () => this.currentWorkspaceFolderPath,
+      getViewAddress: (id) => this.getViewAddress(id),
+      getViewSourceDefinitionPath: (id) => this.getViewSourceDefinitionPath(id),
+      namedRoots: () => this.platform.getNamedWorkspaceRoots(),
+      trustedRoots: () => this.platform.getWorkspaceRoots(),
+      // No feedback sink: a broken `originalFile` falls back without a toast.
+      createParser: () => new PromptFileParser(this.platform),
+    }).copy(clientId, request);
   }
 
   /** The Test runs of one inline path, for the projection's run panel. */
