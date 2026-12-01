@@ -23,6 +23,12 @@ export interface MaterializedInlineChain {
   displayName: string;
   /** The wrapper step in `base` that the first path segment names. */
   levelOneWrapper: SubWorkflowStep;
+  /**
+   * The definitions the chain was layered over, outermost first: the
+   * top-level parent's authored root, then each materialized level above the
+   * innermost one. `ancestors[ancestors.length - 1]` is the immediate parent.
+   */
+  ancestors: PromptFile[];
 }
 
 /** A path segment that no longer names an inline workflow step. */
@@ -52,10 +58,12 @@ export function materializeInlineChain(
   let name = parentName;
   let materialized: { definition: PromptFile; displayName: string } | undefined;
   let levelOneWrapper: SubWorkflowStep | undefined;
+  const ancestors: PromptFile[] = [];
   for (const segment of path) {
     const wrapper = resolveInlineWrapper(level, segment);
     if (!wrapper) throw new InlineChainSegmentMissingError(segment);
     levelOneWrapper ??= wrapper;
+    ancestors.push(parent);
     const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
     const stepIndex = isFinalStep
       ? -1
@@ -82,5 +90,5 @@ export function materializeInlineChain(
   if (!materialized || !levelOneWrapper) {
     throw new Error("An inline path names at least one wrapper");
   }
-  return { ...materialized, levelOneWrapper };
+  return { ...materialized, levelOneWrapper, ancestors };
 }

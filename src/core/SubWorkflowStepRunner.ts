@@ -49,6 +49,7 @@ import { Log } from "../utils/Log";
 import { pathsEqual } from "../utils/PathCasing";
 import { RunStartView } from "../utils/RunStartView";
 import { VAR_SUBSTITUTION_PHASES } from "../utils/VarSubstitutionPolicy";
+import { isolateDescendantWorktree } from "../utils/TestRunPlacement";
 import { VarSubstitutor } from "../utils/VarSubstitutor";
 import {
   classifySubWorkflowWorktree,
@@ -576,6 +577,8 @@ export class SubWorkflowStepRunner {
         filePath,
         prepared.worktreePlan
       ),
+      // A Test run's descendants stay isolated (I11).
+      ...(context.testIsolation ? { testIsolation: true as const } : {}),
       ...(await this.resolveParentScope(context, target, stepIndex)),
     };
   }
@@ -717,14 +720,18 @@ export class SubWorkflowStepRunner {
             target.kind === FINAL_STEP_PHASES.FINAL_STEP ? -1 : stepIndex
           )
         );
-        const { plan: worktreePlan } = classifyInlineChildWorktree(
-          materialized.definition
-        );
+        // Inside a Test run's tree the child never gets a real checkout
+        // (I11); the plan, and so the preflight, sees the isolated one.
+        const definition = context.testIsolation
+          ? isolateDescendantWorktree(materialized.definition)
+          : materialized.definition;
+        const { plan: worktreePlan } = classifyInlineChildWorktree(definition);
         return {
           ok: true,
           source: {
             kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
             ...materialized,
+            definition,
             // The inline step was authored in, and validated against, the
             // parent's file: the child resolves references and trust from it.
             parentDefinition: {
@@ -790,7 +797,8 @@ export class SubWorkflowStepRunner {
    * one. Never throws: a failure is the step's start failure.
    */
   private async parseSubWorkflowChild(
-    launch: PreparedSubWorkflowLaunch
+    launch: PreparedSubWorkflowLaunch,
+    testIsolation: boolean
   ): Promise<SubWorkflowPreparation> {
     if (!launch.ok || launch.source.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE) {
       return { launch };
@@ -834,11 +842,17 @@ export class SubWorkflowStepRunner {
         outerTemplate: parsed.outerTemplate,
       });
       if (!validation.valid) return invalid(validation.errors.join("; "));
+      // Inside a Test run's tree the child never gets a real checkout (I11).
+      const placed = testIsolation ? isolateDescendantWorktree(parsed) : parsed;
       return withFile({
         ok: true,
-        source: { kind: SUB_WORKFLOW_SOURCE_KINDS.FILE, resolvedPath, parsed },
+        source: {
+          kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+          resolvedPath,
+          parsed: placed,
+        },
         resolvedPath,
-        worktreePlan: classifySubWorkflowWorktree(parsed.worktree),
+        worktreePlan: classifySubWorkflowWorktree(placed.worktree),
       });
     } catch (error) {
       return withFile({
@@ -900,7 +914,8 @@ export class SubWorkflowStepRunner {
         stepIndex,
         { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
         context
-      )
+      ),
+      context.testIsolation === true
     );
     if (stepId) {
       this.preparedSubWorkflowMembers.set(stepId, {

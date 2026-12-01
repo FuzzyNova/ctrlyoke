@@ -3304,8 +3304,10 @@ export const INLINE_TEST_RUN_REFUSAL_REASONS = {
   BASE_UNAVAILABLE: "baseUnavailable",
   /** A live or paused Test run of the same path still owns its lineage. */
   ALREADY_RUNNING: "alreadyRunning",
-  /** The child would run in the workspace checkout, reuse a named worktree, or merge. */
-  UNSUPPORTED_PLACEMENT: "unsupportedPlacement",
+  /** The branch or ref the test's worktree would start from does not resolve. */
+  BASE_UNRESOLVABLE: "baseUnresolvable",
+  /** The test would run in the workspace checkout and that was not confirmed. */
+  CHECKOUT_NOT_CONFIRMED: "checkoutNotConfirmed",
 } as const;
 export type InlineTestRunRefusalReason =
   (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];

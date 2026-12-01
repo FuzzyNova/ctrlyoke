@@ -3,13 +3,15 @@ import type {
   PromptFile,
   RunRef,
   WorkflowKey,
+  WorkingFile,
+  WorktreeConfig,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_TEST_RUN_REFUSAL_REASONS,
   STEP_KEY_FORMAT,
-  SUB_WORKFLOW_WORKTREE_PLACEMENTS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
   type InlineTestRunRefusalReason,
 } from "../../types/DashboardConstants";
 import type {
@@ -19,7 +21,6 @@ import type {
   SubWorkflowInstanceFactory,
 } from "../../types/SubWorkflowTypes";
 import { inlinePathKey } from "../../utils/InlinePath";
-import { classifyInlineChildWorktree } from "../../utils/InlineSubWorkflowMaterializer";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import {
@@ -27,6 +28,7 @@ import {
   materializeInlineChain,
 } from "../InlineChainMaterializer";
 import { ChildLineageBusyError } from "./ChildLineageReservation";
+import { resolveTestRunPlacement } from "./InlineTestRunPlacement";
 import { waitForRunIdentity } from "./SubWorkflowLauncher";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
@@ -62,6 +64,8 @@ export interface InlineTestRunLauncherDeps {
    * resident instance now. Never a projection session.
    */
   readBase(base: WorkflowLineageViewAddress): Promise<InlineTestRunBase>;
+  /** `defaults.worktree`, which a top-level parent without a `worktree` key resolves. */
+  defaultWorktree?(): WorktreeConfig | undefined;
   /** Builds the instance the test executes in; it is not a child of anything. */
   createInstance: SubWorkflowInstanceFactory;
   /** Called once the test run's execution has settled, or its launch failed. */
@@ -72,6 +76,20 @@ export interface InlineTestRunRequest {
   address: Extract<WorkflowViewAddress, { kind: "inline" }>;
   /** The base's definition revision the caller last saw committed. */
   expectedDefinitionRevision: number;
+  /**
+   * Asked when the intended placement really is the workspace checkout
+   * (`worktree: false`, or a parent with no worktree): `true` runs the test
+   * there, `false` cancels it. It is a per-request callback rather than a
+   * launcher dependency because the confirmation belongs to the client that
+   * pressed Test run (`ctx.interactionPort`). Absent means not confirmed, so
+   * the test is refused: the launcher never runs in a real checkout unasked.
+   */
+  confirmWorkspaceCheckout?(request: {
+    /** The checkout the test would run in. */
+    checkoutRoot: string;
+    /** Why, finishing "This Test run would run in the workspace checkout because …". */
+    why: string;
+  }): Promise<boolean>;
 }
 
 /** A launched Test run. */
@@ -141,15 +159,71 @@ export class InlineTestRunLauncher {
         "This inline workflow's step has already started in its parent run, so it is read-only and cannot be test-run from here."
       );
     }
-    assertPlacementSupported(chain.definition);
+    const definitionToRun = await this.placeTest(
+      chain,
+      base,
+      definition,
+      parentDefinition,
+      request
+    );
 
     return this.start({
       rootWorkflowKey: base.workflowKey,
       inlinePathKey: key,
-      definition: chain.definition,
+      definition: definitionToRun,
       displayName: chain.displayName,
       parentDefinition,
     });
+  }
+
+  /**
+   * Decide where the test's root runs (I11) and write it onto a copy of the
+   * materialized definition, so the test creates its worktree under its own
+   * run identity and the parent's checkout is never involved.
+   */
+  private async placeTest(
+    chain: { definition: PromptFile; ancestors: readonly PromptFile[] },
+    base: WorkflowLineageViewAddress,
+    baseDefinition: PromptFile,
+    parentDefinition: InlineParentDefinition,
+    request: InlineTestRunRequest
+  ): Promise<PromptFile> {
+    const checkoutRoot =
+      parentDefinition.sourceCheckoutRoot ?? this.deps.workspaceRoot;
+    const placement = await resolveTestRunPlacement({
+      definition: chain.definition,
+      ancestors: chain.ancestors,
+      ...(base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      (baseDefinition as WorkingFile)._runtime?.worktree
+        ? {
+            parentRunWorktree: (baseDefinition as WorkingFile)._runtime
+              ?.worktree,
+          }
+        : {}),
+      defaultWorktree: this.deps.defaultWorktree?.(),
+      checkoutRoot,
+    });
+    if (placement.kind === "isolated") {
+      return { ...chain.definition, worktree: placement.worktree };
+    }
+    if (placement.kind === "unresolvable") {
+      throw refusal(
+        INLINE_TEST_RUN_REFUSAL_REASONS.BASE_UNRESOLVABLE,
+        `This inline workflow cannot be test-run: its worktree would start from "${placement.base}", which does not resolve in ${checkoutRoot} (${placement.detail}).`
+      );
+    }
+    const confirmed = await request.confirmWorkspaceCheckout?.({
+      checkoutRoot: this.deps.workspaceRoot,
+      why: placement.why,
+    });
+    if (!confirmed) {
+      throw refusal(
+        INLINE_TEST_RUN_REFUSAL_REASONS.CHECKOUT_NOT_CONFIRMED,
+        `This Test run would run in the workspace checkout (${this.deps.workspaceRoot}) because ${placement.why}, and that was not confirmed.`
+      );
+    }
+    // Explicit, so the test never resolves `defaults.worktree` instead.
+    return { ...chain.definition, worktree: false };
   }
 
   /** Every segment must name a wrapper the parent holds; a pending one is not there yet. */
@@ -196,8 +270,9 @@ export class InlineTestRunLauncher {
       ...(parentDefinition.sourceCheckoutRoot
         ? { sourceCheckoutRoot: parentDefinition.sourceCheckoutRoot }
         : {}),
-      // SEAM (round 17): `executionRoot`/`executionCheckoutRoot` (the I11
-      // placement), `testIsolation` and `referenceParent` belong here.
+      // Every launch in the test tree stays isolated (I11).
+      testIsolation: true,
+      // SEAM (round 17): `referenceParent` belongs here.
       ...(parentDefinition.sourceDefinitionPath
         ? { ancestorPaths: [parentDefinition.sourceDefinitionPath] }
         : {}),
@@ -264,38 +339,4 @@ function refusal(
   message: string
 ): InlineTestRunRefusedError {
   return new InlineTestRunRefusedError(reason, message);
-}
-
-/**
- * Until round 17's isolated placement (I11, `testIsolation`) lands, a Test run
- * uses the materialized placement, so the one placement that cannot touch a
- * real checkout is accepted: the child's own managed worktree that does not
- * merge. Everything else is refused here:
- *
- * - no `worktree` key (inherits the parent's checkout) and `worktree: false`
- *   would run in the workspace checkout;
- * - a named worktree would reuse a worktree the user owns;
- * - `merge: true` would land the test's changes in the parent's checkout.
- */
-function assertPlacementSupported(definition: PromptFile): void {
-  const { ownsCheckout, plan } = classifyInlineChildWorktree(definition);
-  if (
-    ownsCheckout &&
-    plan.placement === SUB_WORKFLOW_WORKTREE_PLACEMENTS.MANAGED &&
-    !plan.mergesIntoParent
-  ) {
-    return;
-  }
-  const detail = !ownsCheckout
-    ? "it has no worktree of its own, so it would run in its parent's checkout"
-    : plan.placement === SUB_WORKFLOW_WORKTREE_PLACEMENTS.MAIN_CHECKOUT
-      ? "it runs in the workspace checkout (worktree: false)"
-      : plan.placement === SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED
-        ? "it uses a named worktree, which a Test run never reuses"
-        : "it merges into its parent's checkout";
-  throw refusal(
-    INLINE_TEST_RUN_REFUSAL_REASONS.UNSUPPORTED_PLACEMENT,
-    `This inline workflow cannot be test-run yet: ${detail}. ` +
-      'Give it its own managed worktree with merge off ({ mode: "managed" }) to test it in isolation.'
-  );
 }

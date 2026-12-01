@@ -268,6 +268,8 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
   prepareSubWorkflowWorktreeChild?: () => Promise<void>;
   /** Resolved active workflow chain, root first. */
   ancestorPaths?: readonly string[];
+  /** This run is inside a Test run's tree (I11): its child launches stay isolated. */
+  testIsolation?: boolean;
   delegationChain?: readonly string[];
   getExecutionLeaseOwnerToken?(): string | undefined;
   statusReporter: StatusMessageReporter;

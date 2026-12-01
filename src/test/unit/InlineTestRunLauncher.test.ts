@@ -17,6 +17,9 @@ import { inlinePathKey } from "../../utils/InlinePath";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type {
   PromptFile,
+  RunRef,
+  SubWorkflowRuntimeMetadata,
+  WorkingFileWorktreeRuntime,
   WorkflowKey,
   WorkflowLineageViewAddress,
   WorkflowStep,
@@ -40,6 +43,7 @@ import {
   MockPlatform,
 } from "../helpers/mockHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   createDraftParent,
   createInlineTestOrchestrator,
@@ -396,34 +400,343 @@ suite("InlineTestRunLauncher (I4)", () => {
     assert.strictEqual(root.testRunLineages, undefined);
   });
 
-  test("a placement that would touch a real checkout or merge is refused", async () => {
-    const wrap = (worktree: unknown) =>
+  /** A test run's recorded worktree and the `worktree` its run file carries. */
+  async function testRunWorktree(handle: {
+    workflowKey: WorkflowKey;
+    runRef: string;
+  }): Promise<{ runtime?: WorkingFileWorktreeRuntime; authored: unknown }> {
+    const run = await readWorkingFile(
+      WorkflowPaths.runFilePath(
+        workspace,
+        handle.workflowKey,
+        handle.runRef as RunRef
+      )
+    );
+    return {
+      runtime: (run as WorkingFile)._runtime?.worktree,
+      authored: (run as unknown as { worktree?: unknown }).worktree,
+    };
+  }
+
+  const wrapWorktree = (worktree: unknown, script = "node -e 0") =>
+    ({
+      type: "workflow",
+      workflow: {
+        ...(worktree === undefined ? {} : { worktree }),
+        steps: [{ type: "script", script }],
+      },
+    }) as WorkflowStep;
+
+  /** A branch `name` one commit ahead of HEAD; returns its tip. */
+  function branchAhead(name: string): string {
+    execFileSync("git", ["-C", workspace, "branch", name]);
+    execFileSync("git", ["-C", workspace, "checkout", "-q", name]);
+    execFileSync("git", [
+      "-C",
+      workspace,
+      "commit",
+      "--allow-empty",
+      "-q",
+      "-m",
+      `${name} work`,
+    ]);
+    const tip = git("rev-parse", name);
+    execFileSync("git", ["-C", workspace, "checkout", "-q", "-"]);
+    return tip;
+  }
+
+  function git(...args: string[]): string {
+    return execFileSync("git", ["-C", workspace, ...args], {
+      encoding: "utf8",
+    }).trim();
+  }
+
+  test("an own managed worktree becomes a fresh, kept, non-merging one with its base and setup", async () => {
+    const featureTip = branchAhead("feature");
+    const head = git("rev-parse", "HEAD");
+    const parent = await draftParent([
+      wrapWorktree({
+        mode: "managed",
+        merge: true,
+        base: "feature",
+        setup: "node -e 0",
+      }),
+    ]);
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0]]),
+      expectedDefinitionRevision: 1,
+    });
+    await handle.done;
+
+    const { runtime, authored } = await testRunWorktree(handle);
+    assert.deepStrictEqual(authored, {
+      mode: "managed",
+      base: "feature",
+      setup: "node -e 0",
+      merge: false,
+      keep: true,
+    });
+    assert.strictEqual(runtime?.mode, "managed");
+    assert.strictEqual(runtime?.baseCommit, featureTip);
+    // Nothing landed in the checkout the test was started from.
+    assert.strictEqual(git("rev-parse", "HEAD"), head);
+  });
+
+  test("an own named worktree is never reused: the test gets a managed one with its base", async () => {
+    const featureTip = branchAhead("feature");
+    execFileSync("git", ["-C", workspace, "branch", "keep-me"]);
+    const keepTip = git("rev-parse", "keep-me");
+    const parent = await draftParent([
+      wrapWorktree({ mode: "named", branch: "keep-me", base: "feature" }),
+    ]);
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0]]),
+      expectedDefinitionRevision: 1,
+    });
+    await handle.done;
+
+    const { runtime, authored } = await testRunWorktree(handle);
+    assert.strictEqual(
+      (authored as { mode: string }).mode,
+      "managed",
+      "the authored named worktree is replaced"
+    );
+    assert.strictEqual(runtime?.mode, "managed");
+    assert.notStrictEqual(runtime?.branchName, "keep-me");
+    assert.strictEqual(runtime?.baseCommit, featureTip);
+    assert.ok(!git("worktree", "list", "--porcelain").includes("keep-me"));
+    assert.strictEqual(git("rev-parse", "keep-me"), keepTip);
+  });
+
+  test("a child inheriting the parent's checkout branches from the parent's configured base", async () => {
+    const featureTip = branchAhead("feature");
+    const parent = await draftParent([wrapWorktree(undefined)], {
+      worktree: { mode: "managed", base: "feature", setup: "node -e 0" },
+    });
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0]]),
+      expectedDefinitionRevision: 1,
+    });
+    await handle.done;
+
+    const { runtime, authored } = await testRunWorktree(handle);
+    assert.deepStrictEqual(authored, {
+      mode: "managed",
+      base: "feature",
+      setup: "node -e 0",
+      merge: false,
+      keep: true,
+    });
+    assert.strictEqual(runtime?.baseCommit, featureTip);
+  });
+
+  test("a parent run's worktree branch that still exists is the base; a missing one falls back to base", async () => {
+    const featureTip = branchAhead("feature");
+    const runTip = branchAhead("parent-run-branch");
+    const parentRoot = {
+      worktree: { mode: "managed", base: "feature" },
+    };
+    const seed = async (branchName: string) => {
+      const parent = await createRunParent(
+        workspace,
+        [wrapWorktree(undefined)],
+        0
+      );
+      const run = await readWorkingFile(parent.runPath);
+      await writeTrustedRunFile(parent.runPath, {
+        ...run,
+        ...parentRoot,
+        _runtime: {
+          ...(run as WorkingFile)._runtime,
+          worktree: { mode: "managed", branchName },
+        },
+      });
+      return parent;
+    };
+
+    const live = await seed("parent-run-branch");
+    const first = await launcher.launch({
+      address: inlineAddress(live.runAddress, [live.wrapperId]),
+      expectedDefinitionRevision: 1,
+    });
+    await first.done;
+    assert.strictEqual(
+      (await testRunWorktree(first)).runtime?.baseCommit,
+      runTip
+    );
+
+    const gone = await seed("deleted-branch");
+    const second = await launcher.launch({
+      address: inlineAddress(gone.runAddress, [gone.wrapperId]),
+      expectedDefinitionRevision: 1,
+    });
+    await second.done;
+    assert.strictEqual(
+      (await testRunWorktree(second)).runtime?.baseCommit,
+      featureTip
+    );
+  });
+
+  test("an unresolvable base is refused by name and nothing is allocated", async () => {
+    const parent = await draftParent([
+      wrapWorktree({ mode: "managed", base: "no-such-ref" }),
+    ]);
+    const error = await assertRefused(
+      () =>
+        launcher.launch({
+          address: inlineAddress(parent.base, [parent.stepIds[0]]),
+          expectedDefinitionRevision: 1,
+        }),
+      INLINE_TEST_RUN_REFUSAL_REASONS.BASE_UNRESOLVABLE
+    );
+    assert.ok(error.message.includes("no-such-ref"), error.message);
+    const root = await lineages.readDescriptor(workspace, parent.workflowKey);
+    assert.strictEqual(root.testRunLineages, undefined);
+  });
+
+  test("a workspace-checkout placement runs only when confirmed, naming the checkout", async () => {
+    // `worktree: false`, and a child inheriting a parent with no worktree.
+    const parent = await draftParent([
+      wrapWorktree(false),
+      wrapWorktree(undefined),
+    ]);
+    for (const [index, why] of [
+      [0, "its worktree is false"],
+      [1, "its parent runs in the workspace checkout"],
+    ] as const) {
+      const address = inlineAddress(parent.base, [parent.stepIds[index]]);
+      const asked: { checkoutRoot: string; why: string }[] = [];
+
+      // Declined, or with nobody to ask, cancels before allocating anything.
+      for (const confirm of [async () => false, undefined]) {
+        await assertRefused(
+          () =>
+            launcher.launch({
+              address,
+              expectedDefinitionRevision: 1,
+              ...(confirm
+                ? {
+                    confirmWorkspaceCheckout: async (request) => {
+                      asked.push(request);
+                      return confirm();
+                    },
+                  }
+                : {}),
+            }),
+          INLINE_TEST_RUN_REFUSAL_REASONS.CHECKOUT_NOT_CONFIRMED
+        );
+      }
+      assert.deepStrictEqual(asked, [{ checkoutRoot: workspace, why }]);
+      const root = await lineages.readDescriptor(workspace, parent.workflowKey);
+      assert.strictEqual(
+        root.testRunLineages?.[inlinePathKey([parent.stepIds[index]])],
+        undefined
+      );
+
+      const handle = await launcher.launch({
+        address,
+        expectedDefinitionRevision: 1,
+        confirmWorkspaceCheckout: async () => true,
+      });
+      await handle.done;
+      const { runtime, authored } = await testRunWorktree(handle);
+      assert.strictEqual(runtime, undefined, "no worktree was created");
+      assert.strictEqual(authored, false, "explicit, never defaults.worktree");
+    }
+  });
+
+  test("a test run's descendants stay in the test tree: no workspace, no named reuse, no merge", async () => {
+    execFileSync("git", ["-C", workspace, "branch", "keep-me"]);
+    const keepTip = git("rev-parse", "keep-me");
+    const cwdOf = (name: string) => path.join(workspace, `${name}.cwd`);
+    const writeCwd = (name: string) =>
+      `node -e "require('fs').writeFileSync('${cwdOf(name).replace(/\\/g, "\\\\")}',process.cwd())"`;
+    const grandFile = path.join(workspace, "grand.ctrlyoke.json");
+    await fs.writeFile(
+      grandFile,
+      JSON.stringify({
+        worktree: false,
+        steps: [{ type: "script", script: writeCwd("file") }],
+      })
+    );
+    // A worktree sees committed files only, as a real checkout does.
+    git("add", "grand.ctrlyoke.json");
+    git("commit", "-q", "-m", "add grand");
+    const inline = (name: string, worktree: unknown) =>
       ({
         type: "workflow",
+        name,
         workflow: {
           ...(worktree === undefined ? {} : { worktree }),
-          steps: [{ type: "script", script: "node -e 0" }],
+          steps: [{ type: "script", script: writeCwd(name) }],
         },
       }) as WorkflowStep;
     const parent = await draftParent([
-      wrap(undefined),
-      wrap(false),
-      wrap({ mode: "named", branch: "keep-me" }),
-      wrap({ mode: "managed", merge: true }),
+      {
+        type: "workflow",
+        name: "Outer",
+        workflow: {
+          worktree: { mode: "managed" },
+          steps: [
+            inline("main", false),
+            inline("named", { mode: "named", branch: "keep-me" }),
+            inline("merging", { mode: "managed", merge: true }),
+            {
+              type: "workflow",
+              name: "File",
+              workflow: "./grand.ctrlyoke.json",
+            },
+          ],
+        },
+      } as WorkflowStep,
     ]);
-    for (const stepId of parent.stepIds) {
-      const error = await assertRefused(
-        () =>
-          launcher.launch({
-            address: inlineAddress(parent.base, [stepId]),
-            expectedDefinitionRevision: 1,
-          }),
-        INLINE_TEST_RUN_REFUSAL_REASONS.UNSUPPORTED_PLACEMENT
-      );
-      assert.ok(error.message.includes("cannot be test-run yet"));
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0]]),
+      expectedDefinitionRevision: 1,
+    });
+    await handle.done;
+
+    const root = await readWorkingFile(
+      WorkflowPaths.runFilePath(workspace, handle.workflowKey, handle.runRef)
+    );
+    const testRoot = (root as WorkingFile)._runtime?.worktree;
+    assert.ok(testRoot, "the test root ran in a worktree");
+    const rootDir = await fs.realpath(testRoot.executionRoot);
+    const workspaceDir = await fs.realpath(workspace);
+    assert.notStrictEqual(rootDir, workspaceDir);
+
+    // `worktree: false` descendants (inline and file) ran in the test's checkout.
+    for (const name of ["main", "file"]) {
+      const cwd = await fs.realpath(await fs.readFile(cwdOf(name), "utf8"));
+      assert.strictEqual(cwd, rootDir, `${name} ran in the test checkout`);
     }
-    const root = await lineages.readDescriptor(workspace, parent.workflowKey);
-    assert.strictEqual(root.testRunLineages, undefined);
+    // Every descendant recorded that it is in the test tree.
+    const steps = root.steps ?? [];
+    assert.strictEqual(steps.length, 4);
+    const grandchildren: WorkingFile[] = [];
+    for (const step of steps) {
+      const { childWorkflowKey, childRunRef } = (step._runtime ??
+        {}) as SubWorkflowRuntimeMetadata;
+      assert.ok(childWorkflowKey && childRunRef, "each step launched a child");
+      const manifest = await new TimelineRecorder().readManifest(
+        WorkflowPaths.manifestPath(workspace, childWorkflowKey, childRunRef)
+      );
+      assert.strictEqual(manifest.launchContext?.testIsolation, true);
+      grandchildren.push(
+        await readWorkingFile(
+          WorkflowPaths.runFilePath(workspace, childWorkflowKey, childRunRef)
+        )
+      );
+    }
+    // A named worktree became a fresh managed one; a merge never happens.
+    const named = grandchildren[1]._runtime?.worktree;
+    assert.strictEqual(named?.mode, "managed");
+    assert.notStrictEqual(named?.branchName, "keep-me");
+    assert.strictEqual(git("rev-parse", "keep-me"), keepTip);
+    const merging = grandchildren[2] as unknown as {
+      worktree: { merge?: boolean };
+    };
+    assert.strictEqual(merging.worktree.merge, false);
   });
 
   test("a second launch while the first is live is refused and names the run", async () => {

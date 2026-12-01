@@ -63,6 +63,7 @@ import {
   WorkflowRuntimeTransition,
   WorkflowSummary,
   type WorktreeRunProjection,
+  type WorktreeConfig,
   type WorktreeCompletionResult,
   DynamicQueueConfig,
   deriveWorkflowFinalStepSummary,
@@ -166,6 +167,7 @@ import {
   type WorkspaceWorktreeResolution,
 } from "../utils/WorktreeResolution";
 import { isCli } from "../utils/RuntimeMode";
+import { isolateDescendantWorktree } from "../utils/TestRunPlacement";
 import {
   createNoWorktreeExecutionWorkspace,
   PlatformAdapter,
@@ -454,6 +456,8 @@ export class WorkflowInstance
    * never from what its parent hands it now.
    */
   private restoredLaunchContext?: ChildRunLaunchContext;
+  /** `testIsolation` of the launch context a continued run recorded (I11), even with no parent link. */
+  private restoredTestIsolation = false;
   /** The parent step that launched the restored run, beside its context. */
   private restoredParentRun?: SubWorkflowParentLink;
   /** Counts execution starts, so a continuation can tell whether one began. */
@@ -1829,6 +1833,33 @@ export class WorkflowInstance
     return this.currentPromptFile?.filePath;
   }
 
+  /**
+   * Whether this run is inside a Test run's tree (I11): its launch context
+   * said so, or the one it recorded did. Its child launches inherit it.
+   */
+  private isTestIsolated(): boolean {
+    return (
+      this.loadedLaunchContext?.testIsolation === true ||
+      this.restoredTestIsolation
+    );
+  }
+
+  /**
+   * A child launched inside a Test run's tree never gets a real checkout
+   * (I11): see `isolateDescendantWorktree`. The test root itself has no
+   * parent execution and is placed by its launcher, so it is left alone.
+   */
+  private isolateTestDescendant<T extends { worktree?: WorktreeConfig }>(
+    definition: T,
+    options: SubWorkflowLoadOptions | undefined
+  ): T {
+    return options?.launchContext?.testIsolation &&
+      options.parentRun &&
+      options.parentExecution
+      ? isolateDescendantWorktree(definition)
+      : definition;
+  }
+
   /** Record what a launching parent handed this child instance. */
   private adoptSubWorkflowLoadOptions(
     options: SubWorkflowLoadOptions | undefined
@@ -1836,6 +1867,7 @@ export class WorkflowInstance
     this.loadedParentRun = options?.parentRun;
     this.loadedLaunchContext = options?.launchContext;
     this.restoredLaunchContext = undefined;
+    this.restoredTestIsolation = false;
     this.restoredParentRun = undefined;
     this.inheritedParentExecution = options?.parentExecution;
     this.loadedDelegationChain = options?.delegationChain ?? [];
@@ -2005,7 +2037,10 @@ export class WorkflowInstance
     }
     if (prepare && parsedPromptFile) prepare(parsedPromptFile);
     if (options?.parentRun && parsedPromptFile) {
-      parsedPromptFile = withPositionalStepIds(parsedPromptFile);
+      parsedPromptFile = this.isolateTestDescendant(
+        withPositionalStepIds(parsedPromptFile),
+        options
+      );
     }
 
     const workingFilePath = await this.withLaunchReservation(() =>
@@ -2166,7 +2201,10 @@ export class WorkflowInstance
     this.executionOptions.prepareParsedWorkflow?.(promptFile);
     // A Test run's steps carry the positional IDs a real child launch gives.
     if (options?.parentRun || options?.testRun) {
-      promptFile = withPositionalStepIds(promptFile);
+      promptFile = this.isolateTestDescendant(
+        withPositionalStepIds(promptFile),
+        options
+      );
     }
     const workingFilePath = await this.withLaunchReservation(() =>
       this.promptFileLoader.loadFromMemoryOrThrow(
@@ -2717,6 +2755,9 @@ export class WorkflowInstance
           managedLabel:
             ownerLabel || worktree?.workflowName || worktree?.branchName,
         });
+      },
+      get testIsolation() {
+        return instance.isTestIsolated();
       },
       get ancestorPaths() {
         if (instance.executionOptions.ancestorPaths) {
@@ -7108,6 +7149,7 @@ export class WorkflowInstance
           }
         ));
       this.restoredLaunchContext = childLaunch?.launchContext;
+      this.restoredTestIsolation = launchContext?.testIsolation === true;
       this.restoredParentRun = childLaunch?.parentRun;
       if (launchContext) {
         return {

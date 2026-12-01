@@ -206,6 +206,12 @@ export interface ChildRunLaunchContext {
   readonly ancestorPaths?: readonly string[];
   /** What the launching step could see (I9); absent when it could not be established. */
   readonly parentScope?: ParentLaunchScope;
+  /**
+   * Set on a Test run (I11) and inherited by every descendant launch: no
+   * launch in the tree may switch to the workspace checkout, reuse a named
+   * worktree or merge outside the tree (`src/utils/TestRunPlacement.ts`).
+   */
+  readonly testIsolation?: true;
 }
 
 /** Load-time inputs a parent hands to the child instance it launches. */
