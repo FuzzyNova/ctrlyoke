@@ -6,12 +6,17 @@
 import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
 import type {
   InlineCopySourceLoadedMessage,
+  InlineDefinitionExtractedMessage,
   InlineDefinitionCopiedMessage,
 } from "@root/types/WebviewMessageTypes";
 import { useInlineCopyStore } from "@store/inlineCopyStore";
+import { useInlineExtractStore } from "@store/inlineExtractStore";
 import type { MessageHandlerMap } from "./inboundMessageRouter";
 
 export function registerInlineCopyHandlers(handlers: MessageHandlerMap): void {
+  handlers[MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED] = (
+    message: InlineDefinitionExtractedMessage
+  ) => useInlineExtractStore.getState().resolve(message);
   handlers[MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED] = (
     message: InlineCopySourceLoadedMessage
   ) => useInlineCopyStore.getState().resolveSource(message);

@@ -6274,6 +6274,21 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
  * New button and the defined form's summary card.
  */
 export const INLINE_WORKFLOW_CARD_TEXT = {
+  EXTRACT: "Extract to file…",
+  EXTRACT_TITLE: "Extract inline workflow to a file",
+  EXTRACT_PATH: "New workspace-relative workflow file path",
+  EXTRACT_PREVIEW: "Preview",
+  EXTRACT_CONFIRM: "Extract",
+  EXTRACT_KEYS: "Inherited keys added:",
+  EXTRACT_VARS: "Inherited variable names added:",
+  EXTRACT_REFERENCES: "Unresolvable references:",
+  EXTRACT_TRUST: "External-root trust scope:",
+  EXTRACT_PENDING_ROOTS: "External roots requiring approval:",
+  EXTRACT_SECRETS: "Secret grants requiring approval:",
+  EXTRACT_APPROVALS: "Approvals do not transfer to the new file.",
+  EXTRACT_DEFAULTS:
+    "The parent did not record settings defaults; added keys may include settings values.",
+  EXTRACT_KEPT: "The created file was kept:",
   NEW: "New inline workflow",
   NEW_HINT:
     "Open an empty inline workflow. Nothing is added to this workflow until you change it.",

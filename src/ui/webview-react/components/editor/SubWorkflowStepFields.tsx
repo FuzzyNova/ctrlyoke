@@ -46,6 +46,8 @@ import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { toForwardSlashPath } from "../shared/fileBrowserShared";
 import { StepColorField } from "./StepColorField";
 import { Icon } from "../shared/Icon";
+import { useInlineExtractStore } from "@store/inlineExtractStore";
+import { InlineExtractModal } from "./InlineExtractModal";
 import { InlineCopyConfirmModal } from "./InlineCopyConfirmModal";
 
 /**
@@ -150,6 +152,8 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const recentWorkflows = useUiStore((s) => s.recentWorkflows);
   const recentWorkflowsLoaded = useUiStore((s) => s.recentWorkflowsLoaded);
   const copySource = useInlineCopyStore((s) => s.sourceInfo);
+  const extractPending = useInlineExtractStore((s) => s.pending !== null);
+  const extractOpen = useInlineExtractStore((s) => s.context !== null);
   const copyPending = useInlineCopyStore((s) => s.pending !== null);
   const pathError = useEditorStore((s) => s.validationErrors.subWorkflowPath);
   const setSubWorkflowPath = useEditorStore((s) => s.setSubWorkflowPath);
@@ -237,7 +241,13 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     }
   }, [recentWorkflowsLoaded, subWorkflowInline, vscode, wantsCopyList]);
   // An answer for a closed editor must not reopen its confirmation.
-  useEffect(() => () => useInlineCopyStore.getState().dismiss(), []);
+  useEffect(
+    () => () => {
+      useInlineCopyStore.getState().dismiss();
+      useInlineExtractStore.getState().dismiss();
+    },
+    []
+  );
 
   const targetKind = selectionTarget.kind;
   const targetIndex =
@@ -493,6 +503,31 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         disabledReason={projectionReadOnly?.message}
         started={startedChild ? { onOpenChildRun: openChildRun } : undefined}
       >
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={
+            disabled ||
+            !!startedChild ||
+            extractPending ||
+            copyBlockedReason !== undefined ||
+            segment === undefined
+          }
+          title={copyBlockedReason}
+          onClick={() => {
+            if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE)
+              useInlineExtractStore.getState().open({
+                phase: FINAL_STEP_PHASES.QUEUE,
+                index: selectionTarget.index,
+              });
+            else if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP)
+              useInlineExtractStore
+                .getState()
+                .open({ phase: FINAL_STEP_PHASES.FINAL_STEP });
+          }}
+        >
+          {INLINE_WORKFLOW_CARD_TEXT.EXTRACT}
+        </Button>
         {copySource?.exists && (
           <Button
             variant="secondary"
@@ -548,6 +583,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
       {colorField}
       {subWorkflowInline === null && workflowFilePickerModal}
       <InlineCopyConfirmModal />
+      {extractOpen && (
+        <InlineExtractModal name={subWorkflowInline?.definition?.name} />
+      )}
     </div>
   );
 };

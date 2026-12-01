@@ -875,3 +875,11 @@ step runs in a managed worktree:
 ```sh
 ctrlyoke history show --workflow <childWorkflowKey> --run <childRunRef> -d <main checkout>
 ```
+
+## Extracting an inline workflow to a file
+
+Use **Extract to file…** on an inline workflow's summary card, enter a workspace-relative workflow file path, and review the preview before confirming. Extract creates a new file and never overwrites an existing one. The wrapper then points to that file.
+
+An inline child inherits its parent's authored execution defaults and variables, while a file child does not. Extract writes missing inherited execution keys and variables into the file to preserve that behavior; the preview lists their names without their values. Paths are rebased, and unresolved references are reported. Settings defaults are not intentionally baked in, and behavior can still differ across settings or checkouts.
+
+The parent's external-root restriction is carried into the file, but approvals do not transfer to its new identity. External roots and secret grants may need approval again. If the same trust scope cannot be preserved, extraction is refused. Undo restores the inline definition in the parent but leaves the created file.

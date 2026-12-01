@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Extract an inline workflow to a new file from its summary card, with a preview of inherited keys, variables and trust.
 - Copied inline workflows offer **Refresh from <source>** while the source exists, with confirmation before replacing local edits.
 
 - `ctrlyoke history list --include-tests` lists the test runs of inline workflows, indented beneath the workflow they test. They are hidden by default, as are their dropdown rows and startup auto-load; select one by its exact workflow key. Their `--json` rows carry an optional `testRunOf` (the tested workflow key and inline path), and an executing test run's `global_status` / `ctrlyoke status` row carries `testRunOf` with a "Test run of …" label. Moving a workflow to Recently deleted, or clearing history, takes its test runs with it and is refused while one is live.
