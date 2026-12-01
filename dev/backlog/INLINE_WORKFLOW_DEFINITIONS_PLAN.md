@@ -609,8 +609,9 @@ Option C details and risks:
   - The child inherits the parent's worktree, and the Test run was opened from a parent run
     whose worktree branch still exists: branch from that branch's tip, with the parent
     worktree's `setup`.
-  - Otherwise: branch from the parent's configured `base` (the default branch if it has
-    none), with the parent worktree's `setup`.
+  - Otherwise: branch from the parent's configured `base` (with none, the source
+    checkout's `HEAD`, as any managed worktree without `base` does), with the parent
+    worktree's `setup`.
 
   If that base can't be resolved, the Test run refuses with a message naming the missing
   base. It never checkpoints or borrows the parent's live checkout or lease. Require explicit confirmation
@@ -1582,6 +1583,53 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     `finalStep` wrapper materializes as pass 1. The test lineage is allocated before the
     reservation can refuse (harmless: a retry reuses it). **Not covered:**
     `testIsolation` on descendants; no caller yet.
+- **Round 17 — Test run, rest (reviewed pass 18, 2026-11-30; `npm test` green, 9494 +
+  5236).** Steps 2, 4 and 5 landed in full; steps 1 and 3 (both Codex `gpt-6.1-terra`)
+  landed only small subsets, so anchoring and the reference parent scope carry over.
+  - Anchoring groundwork only (~df23a3231): `launchContextHashOf` (canonical JSON) and an
+    optional `launchContextHash` on the definition anchor, preserved when the anchor is
+    rewritten. **Nothing writes or verifies it**; `readChildLaunchContext` still trusts the
+    manifest, and `AddressedPriorContextResolver` reads `parentScope` directly.
+  - Isolated checkout (~4daecd2bd): `resolveTestRunPlacement`
+    (`InlineTestRunPlacement.ts`, pure rules in `src/utils/TestRunPlacement.ts`) replaces
+    `assertPlacementSupported`; fresh managed worktree forced `merge: false, keep: true`;
+    named worktrees never reused; a RUN base branches from the parent's live worktree tip,
+    else `base`, else `HEAD` (spec wording fixed this pass); workspace placement needs a
+    per-request `confirmWorkspaceCheckout` callback, else `CHECKOUT_NOT_CONFIRMED`.
+    `testIsolation` is passed to every descendant by `SubWorkflowStepRunner` and
+    re-read on continue. Descendants keep their authored `keep`; `worktree: false`
+    descendants of a confirmed workspace test share that workspace. Review found no path
+    that merges or touches the parent checkout. **Not covered:** Dry Run of an INLINE
+    address shows no I11 placement.
+  - Edit refusal removed (~e5744f365, Nathan's pass 17 answer); exact-key test lineage
+    refused as `priorContext: { workflow, run }` (~a61fc10dc). **Not done:**
+    `referenceParent`, its resolver path and their tests.
+  - Host wiring (~640d4a1fc): `RUN_INLINE_TEST` (two-phase: a `needsConfirmation` result
+    carrying the `$parent:` warning or workspace question, then a re-send with the
+    acknowledgement), `LOAD_INLINE_TEST_RUNS`/`INLINE_TEST_RUNS_LOADED`,
+    `INLINE_TEST_RUN_BADGES` pushed per viewed address (deeper tests bubble to the
+    level-1 row), `findParentOutputReads` (`ParentOutputReads.ts`) shared with the parser
+    warning, `createLauncherOwnedInstance`, history search hides test lineages, and tests
+    that a viewed test run is editable via dashboard and MCP. Badge state for a test lineage
+    this process never launched or listed reaches other clients only on their next
+    navigation (accepted: test runs start from a dashboard host).
+  - Dashboard UI and docs (~c708390db): enabled **Test run** button, confirmation modal,
+    test-run list menu, `… › Test run #N` crumb (a client-side trail; Back reopens frames
+    via `OPEN_INLINE_PROJECTION`), wrapper-row badge, `docs/workflows/sub-workflow-steps.md`
+    Test run section, CHANGELOG. **Gaps:** a `finalStep` wrapper (drawn by
+    `FinalStepFooter`) gets no badge; docs say `$parent:` always fails in a Test run
+    (true until `referenceParent` lands).
+  - Review findings for round 18 (subagent read, not yet reproduced): (1) concurrent
+    `publishInlineTestRunBadges` calls can deliver an older result last, leaving a stale
+    live badge; (2) the store's `launching` is cleared only by `INLINE_TEST_RUN_RESULT`, so a
+    router failure (`WORKFLOW_ACTION_FAILED`) leaves the button stuck, and a late result after
+    navigating away still opens the test run or pops the modal (no `requestId`/address check);
+    (3) a half-finished Back (`pendingReopen` in `inlineTestRunNavigation.ts`) fires later
+    when the user reopens that parent; (4) `confirmTestRunWorkspaceCheckout` awaits a native
+    prompt inside the serialized `routeQueue`, freezing every client; (5) `TestRunPlacement`
+    kinds are compared as bare literals; (6) `sentTestRunBadges`, `knownTestLineages` and
+    `testLineageStates` are never pruned; (7) the test-run list cache is keyed by inline
+    path only, not by base.
 
 ### Next
 
@@ -1590,24 +1638,18 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 17 — Test run, rest (queued).**
-   1. `launchContext` anchoring (codex): hash beside the run definition anchor; mismatched
-      or unanchored-after-baseline contexts read as absent.
-   2. Isolated checkout (I11) and `testIsolation` inheritance (claude): replaces
-      `assertPlacementSupported`; workspace-checkout confirmation; unresolvable-base refusal.
-   3. Reference parent scope (codex): `launchContext.referenceParent`, resolver path,
-      pre-test warning; refuse a test lineage as a `priorContext: { workflow, run }` source.
-   4. Host wiring (claude): orchestrator method with the real `readBase`, `RUN_INLINE_TEST`
-      and its policy entry, run-panel test history, wrapper-row badge data pushed with the
-      run view, history search hiding test lineages.
-   5. Test run UI and docs (claude): `codicon-debug-alt` **Test run** button, run panel
-      labels, frame for a test run (`… › Test run #N`), wrapper-row badge, confirmation and
-      warning dialogs; docs and CHANGELOG.
-2. **Round 18 — Test run review and Phase 4 start.** Playwright pass of Test run (including
+1. **Round 18 — Test run completion (queued).**
+   1. `launchContext` anchoring, write and verify (claude): all readers through one
+      verified read, including `AddressedPriorContextResolver`'s `parentScope`.
+   2. Reference parent scope (claude): `launchContext.referenceParent`, resolver path,
+      tests; docs `$parent:` wording.
+   3. Test run robustness fixes (codex): review findings 1–7 above.
+   4. Dry Run INLINE placement preview and `finalStep` wrapper badge (codex).
+2. **Round 19 — Test run review and Phase 4 start.** Playwright pass of Test run (including
    read-only after start with a script-only inline workflow, skipped in pass 16), fixes from
-   round 17, the deferred unaddressed-workflow preview if cheap; then `buildInlineCopy` with
+   round 18, the deferred unaddressed-workflow preview if cheap; then `buildInlineCopy` with
    path rebasing and source selection (`settingsDefaultedKeys`).
-3. **Round 19 — Phase 4 copy and extract.** Copy from existing; Inline a copy; Extract to
+3. **Round 20 — Phase 4 copy and extract.** Copy from existing; Inline a copy; Extract to
    file (I12); Refresh from source; existing-workflow picker in queue entry points (3).
 4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
    the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
@@ -1969,3 +2011,15 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   - The launcher reads the committed chain through its own `materializeInlineChain`, not
     `InlineProjectionService.materializedPreviewDefinition`, because the latter folds the
     live session.
+- **Accepted from round 17 (pass 18).**
+  - A Test run with no `base` anywhere branches from the source checkout's `HEAD`, like any
+    managed worktree without `base`; the spec's "default branch" wording was changed to say so.
+  - Descendants of a Test run keep their authored `keep`; only the test root is forced
+    `keep: true` (the spec only forces `merge: false` on descendants).
+  - The `… › Test run #N` frame is a client-side trail, because the host clears a client's
+    frames on `LOAD_RUN_VIEW`.
+  - The webview has no "commit in flight" signal; the button approximates it and the
+    host's revision check is the real guard.
+- **Codex on broad steps (pass 18).** Both Codex `gpt-6.1-terra` steps in round 17
+  (anchoring and parent scope) again landed only small subsets, after long full-suite waits.
+  Round 18 gives both carry-overs to Claude and keeps Codex for the bounded fix lists.
