@@ -103,11 +103,43 @@ function launchFromStore(): void {
 }
 
 describe("INLINE_TEST_RUN_RESULT", () => {
+  it("ignores a superseded request without settling the current launch", () => {
+    launchFromStore();
+    dispatch(MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, {
+      requestId: "stale",
+      address: ADDRESS,
+      status: INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED,
+      testRun: TEST_RUN,
+    });
+    expect(useInlineTestRunStore.getState().launching).toBe(true);
+    expect(useInlineTestRunStore.getState().opened).toBeNull();
+  });
+
+  it.each([
+    INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED,
+    INLINE_TEST_RUN_RESULT_STATUSES.NEEDS_CONFIRMATION,
+  ])("settles but ignores %s after navigation", (status) => {
+    launchFromStore();
+    useUiStore.setState({ displayedViewAddress: BASE });
+    dispatch(MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, {
+      requestId: useInlineTestRunStore.getState().pendingRequestId,
+      address: ADDRESS,
+      status,
+      testRun: TEST_RUN,
+      confirmation: INLINE_TEST_RUN_CONFIRMATION_KINDS.PARENT_OUTPUT_READS,
+      message: "Confirm",
+    });
+    expect(useInlineTestRunStore.getState().launching).toBe(false);
+    expect(useInlineTestRunStore.getState().opened).toBeNull();
+    expect(useInlineTestRunStore.getState().confirmation).toBeNull();
+  });
+
   it("launched: opens the run as a frame under the labels the test started from", () => {
     launchFromStore();
     postMessage.mockClear();
 
     dispatch(MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, {
+      requestId: useInlineTestRunStore.getState().pendingRequestId,
       address: ADDRESS,
       status: INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED,
       testRun: TEST_RUN,
@@ -143,6 +175,7 @@ describe("INLINE_TEST_RUN_RESULT", () => {
   it("refused: shows the host's reason and opens nothing", () => {
     launchFromStore();
     dispatch(MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, {
+      requestId: useInlineTestRunStore.getState().pendingRequestId,
       address: ADDRESS,
       status: INLINE_TEST_RUN_RESULT_STATUSES.REFUSED,
       reason: "stale",
@@ -162,6 +195,7 @@ describe("INLINE_TEST_RUN_RESULT", () => {
   it("needsConfirmation: keeps the question and the request it will re-send", () => {
     launchFromStore();
     dispatch(MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, {
+      requestId: useInlineTestRunStore.getState().pendingRequestId,
       address: ADDRESS,
       status: INLINE_TEST_RUN_RESULT_STATUSES.NEEDS_CONFIRMATION,
       confirmation: INLINE_TEST_RUN_CONFIRMATION_KINDS.PARENT_OUTPUT_READS,

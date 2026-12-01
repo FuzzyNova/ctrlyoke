@@ -2750,11 +2750,58 @@ suite(
       assert.deepStrictEqual(
         replies
           .filter(
-            (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+            (reply) =>
+              reply.type === MESSAGE_TYPES.INLINE_TEST_RUN_RESULT &&
+              reply.reason === "failed"
           )
           .map((reply) => reply.requestId),
         ["bad-1", "bad-2"]
       );
+    });
+
+    test("replies to a failed Test run launch", async () => {
+      const router = new DashboardMessageRouter(
+        () => {},
+        {} as any,
+        {} as any,
+        () =>
+          ({
+            runInlineTest: async () => {
+              throw new Error("launch broke");
+            },
+          }) as any,
+        {} as any,
+        {} as any
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: {
+          workflowKey: "workflow-a",
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        },
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "failed-launch",
+          address,
+          expectedDefinitionRevision: 4,
+        },
+        { clientTag: "browser:3", postMessage: (m: unknown) => replies.push(m) }
+      );
+      assert.deepStrictEqual(replies, [
+        {
+          type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+          requestId: "failed-launch",
+          address,
+          status: "refused",
+          reason: "failed",
+          error: "launch broke",
+        },
+      ]);
     });
 
     test("loads again after reconnect so later output uses the new connection", async () => {

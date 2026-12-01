@@ -87,6 +87,7 @@ interface InlineTestRunState {
   runLists: Record<string, InlineTestRunList>;
   /** A launch is waiting for the host's answer. */
   launching: boolean;
+  pendingRequestId: string | null;
   /** The frame labels of the launch in flight, for opening the run afterwards. */
   launchFrameLabels: string[];
   /** The request last sent, so a `needsConfirmation` answer can re-send it. */
@@ -120,6 +121,7 @@ const INITIAL: Pick<
   | "badges"
   | "runLists"
   | "launching"
+  | "pendingRequestId"
   | "launchFrameLabels"
   | "lastRequest"
   | "confirmation"
@@ -129,6 +131,7 @@ const INITIAL: Pick<
   badges: [],
   runLists: {},
   launching: false,
+  pendingRequestId: null,
   launchFrameLabels: [],
   lastRequest: null,
   confirmation: null,
@@ -176,19 +179,21 @@ export const useInlineTestRunStore = create<InlineTestRunState>((set, get) => ({
   },
 
   launch: (request, frameLabels) => {
+    const requestId = nextRequestId("inline-test-run");
     set({
       launching: true,
+      pendingRequestId: requestId,
       launchFrameLabels: frameLabels,
       lastRequest: request,
       confirmation: null,
     });
     sendMessage(MESSAGE_TYPES.RUN_INLINE_TEST, {
-      requestId: nextRequestId("inline-test-run"),
+      requestId,
       ...request,
     });
   },
 
-  settleLaunch: () => set({ launching: false }),
+  settleLaunch: () => set({ launching: false, pendingRequestId: null }),
 
   setConfirmation: (confirmation) => set({ confirmation }),
 

@@ -45,6 +45,8 @@ import {
   DASHBOARD_HOST_ACTIONS,
   PATH_SELECTION_KINDS,
   PATH_SELECTION_TITLES,
+  INLINE_TEST_RUN_RESULT_STATUSES,
+  INLINE_TEST_RUN_REFUSAL_REASONS,
 } from "../types/DashboardConstants";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import {
@@ -2575,12 +2577,15 @@ export class DashboardMessageRouter {
             })
           );
         } catch (error) {
-          await this.mutationCoordinator.reportActionFailure(
-            ctx,
-            "run inline workflow test",
-            error,
-            message.requestId
-          );
+          Log.error("[Inline Test run] Launch failed", error);
+          ctx.emit({
+            type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+            requestId: message.requestId,
+            address: message.address,
+            status: INLINE_TEST_RUN_RESULT_STATUSES.REFUSED,
+            reason: INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
+            error: getErrorMessage(error),
+          });
         }
       }
     );

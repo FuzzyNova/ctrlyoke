@@ -18,13 +18,24 @@ import { useInlineTestRunStore } from "@store/inlineTestRunStore";
 import { useUiStore } from "@store/uiStore";
 import { showWebviewToast } from "@utils/notifyUser";
 import { openTestRunAsFrame } from "@utils/inlineTestRunNavigation";
+import { workflowViewAddressKey } from "@utils/viewAddress";
 import type { MessageHandlerMap } from "./inboundMessageRouter";
 
 function applyResult(message: InlineTestRunResultMessage): void {
   const store = useInlineTestRunStore.getState();
+  if (!store.pendingRequestId || message.requestId !== store.pendingRequestId)
+    return;
   const frameLabels = store.launchFrameLabels;
   const lastRequest = store.lastRequest;
   store.settleLaunch();
+  const displayedAddress = useUiStore.getState().displayedViewAddress;
+  if (
+    message.status !== INLINE_TEST_RUN_RESULT_STATUSES.REFUSED &&
+    (!displayedAddress ||
+      workflowViewAddressKey(displayedAddress) !==
+        workflowViewAddressKey(message.address))
+  )
+    return;
   switch (message.status) {
     case INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED:
       openTestRunAsFrame({
