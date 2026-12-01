@@ -5,6 +5,8 @@ import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { PromptFileLoader } from "../../core/orchestration/PromptFileLoader";
+import { configService } from "../../config/CtrlYokeConfigService";
 import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
   PromptFileParser,
@@ -268,6 +270,113 @@ suite("Inline projection lazy creation", () => {
       assert.strictEqual(orchestrator.hasInlineProjectionFrames(PANEL), true);
       assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
       assert.deepStrictEqual(await listRunsRoot(workspace), []);
+    });
+
+    test("an unaddressed Dry Run resolves defaults exactly like an inline frame opened on a loaded draft", async () => {
+      configService.setCliOverlay({
+        defaults: {
+          toolPermissions: {
+            mode: "dangerouslyAllowAll",
+            allowedTools: [],
+            deniedTools: [],
+          },
+        } as never,
+      });
+      try {
+        viewAs(orchestrator, [[PANEL, null]]);
+        const instance = (orchestrator as any).getInstanceForClient(PANEL);
+        await orchestrator.openPendingInlineProjection(
+          PANEL,
+          null,
+          pendingAt(-1)
+        );
+        const step = { prompt: "typed but not saved" } as WorkflowStep;
+        const unaddressed = await orchestrator.buildExecutionPreviewForClient(
+          PANEL,
+          { kind: "workflow" },
+          { step, stepIndex: 0 }
+        );
+
+        // The addressed equivalent: an inline frame opened on a saved wrapper
+        // of a loaded draft, whose root holds the settings defaults a new
+        // workflow's working file is seeded with (and records as backfilled).
+        const { workflowKey, workingFilePath } = await createDraftParent(
+          workspace,
+          [
+            {
+              type: "workflow",
+              name: "Review",
+              workflow: { steps: [{ prompt: "x" }] },
+            } as WorkflowStep,
+          ]
+        );
+        const seeded = await readJson(workingFilePath);
+        const defaults = PromptFileLoader.populateSettingsDefaults({});
+        await writeTrustedRunFile(workingFilePath, {
+          ...seeded,
+          ...defaults,
+          _runtime: {
+            ...(seeded as any)._runtime,
+            settingsDefaultedKeys: Object.keys(defaults).sort(),
+          },
+        } as any);
+        const loaded = await readJson(workingFilePath);
+        const base: WorkflowViewAddress = {
+          workflowKey,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        };
+        await bindDraftInstance(orchestrator, workingFilePath);
+        viewAs(orchestrator, [[CLIENT_A, base]]);
+        await orchestrator.openInlineProjection(
+          CLIENT_A,
+          base,
+          loaded.steps![0]._runtime!.stepId!
+        );
+        const addressed = await orchestrator.buildExecutionPreviewForClient(
+          CLIENT_A,
+          { kind: "workflow" },
+          { step, stepIndex: 0 }
+        );
+
+        const [unaddressedStep, addressedStep] = [
+          unaddressed.preview.steps[0],
+          addressed.preview.steps[0],
+        ] as any[];
+        // The loaded draft's own root holds the seeded mode, which is what a
+        // top-level preview of it shows. An inline child does not inherit
+        // settings-backfilled root keys (`authoredWorkingRoot`), so both
+        // inline previews, addressed or not, agree and carry no such mode.
+        assert.strictEqual(
+          (loaded as any).toolPermissions?.mode,
+          "dangerouslyAllowAll",
+          "the fixture must seed the default into the draft root"
+        );
+        assert.strictEqual(
+          unaddressedStep.permissionApplication.effectiveMode,
+          addressedStep.permissionApplication.effectiveMode
+        );
+        assert.deepStrictEqual(unaddressedStep.sandbox, addressedStep.sandbox);
+        for (const key of [
+          "harnessId",
+          "model",
+          "executionMode",
+          "permissions",
+        ]) {
+          assert.deepStrictEqual(
+            unaddressedStep.resolvedProperties[key],
+            addressedStep.resolvedProperties[key],
+            key
+          );
+        }
+        assert.deepStrictEqual(
+          unaddressedStep.resolvedProperties.propertySources,
+          addressedStep.resolvedProperties.propertySources
+        );
+        assert.strictEqual(unaddressed.address, null);
+        assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+      } finally {
+        configService.setCliOverlay({});
+      }
     });
 
     test("a Dry Run with no projection and no workflow is still refused", async () => {
