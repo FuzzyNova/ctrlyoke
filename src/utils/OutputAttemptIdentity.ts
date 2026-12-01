@@ -68,10 +68,6 @@ export function normalizeStructuredActivityEvents(
   const slicesByIdentity = new Map<string, OutputActivityEntry[]>();
   for (const activity of activities) {
     if (activity.kind !== OUTPUT_ACTIVITY_KINDS.STRUCTURED) continue;
-    if (activity.eventsNormalized) {
-      if (activity.events?.length) eventsBySlice.set(activity, activity.events);
-      continue;
-    }
     const key = activityIdentityKey(activity);
     const slices = slicesByIdentity.get(key);
     if (slices) {
@@ -82,6 +78,17 @@ export function normalizeStructuredActivityEvents(
   }
 
   for (const slices of slicesByIdentity.values()) {
+    // Slices a paged load already normalized pass through untouched (the
+    // normalizer is not idempotent for streamed bash updates), unless a live
+    // slice joined the attempt afterwards: its events may complete an
+    // operation an earlier slice opened (a toolResult for a stubbed toolCall),
+    // so the attempt is normalized as a whole.
+    if (slices.every((slice) => slice.eventsNormalized)) {
+      for (const slice of slices) {
+        if (slice.events?.length) eventsBySlice.set(slice, slice.events);
+      }
+      continue;
+    }
     const attemptEvents: CliEvent[] = [];
     const sliceByEventIndex: OutputActivityEntry[] = [];
     for (const slice of slices) {

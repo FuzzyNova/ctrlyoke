@@ -18,6 +18,7 @@ import {
   SUBAGENT_SPAWN_STATES,
 } from "../types/DashboardConstants";
 import { hashBashCommand } from "./BashCommandHash";
+import { dropStubBody } from "./RunViewStub";
 import { McpSkillEventRewriter } from "./McpSkillCommandRecognizer";
 import { sameSubagentGroup } from "./SubagentAttribution";
 
@@ -1102,6 +1103,9 @@ export class CliEventNormalizer {
     changedSlots: Set<number>
   ): void {
     const previous = this.output[index];
+    // Only a live event reaches a slot a paged load stubbed; the merged slot
+    // is no longer a stub (`dropStubBody`).
+    if (previous.body !== undefined) event = dropStubBody(event);
     if (!eventsEqual(previous, event)) {
       this.output[index] = event;
       changedSlots.add(index);

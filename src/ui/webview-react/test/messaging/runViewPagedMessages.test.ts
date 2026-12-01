@@ -257,6 +257,49 @@ describe("paged RUN_VIEW_LOADED", () => {
     expect(getPendingRunViewPageIds()).toEqual([p2.id]);
   });
 
+  it("clears pending requests for pages a rewrite removed and ignores their late arrival", () => {
+    const first = makePaged(7);
+    renderHook(() => useInboundMessageRouter());
+    dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, runViewMessage(first));
+    const [, p1, p2] = first.pageTable;
+    pagesStore().markRequested([p1.id], "r-dropped");
+    pagesStore().markRequested([p1.id, p2.id], "r-mixed");
+    expect(getPendingRunViewPageIds().sort()).toEqual([p1.id, p2.id].sort());
+
+    // A rewind re-sends the run at a new watermark. Page ids carry the
+    // watermark, so none of the old ids exist any more.
+    const rewritten = makePaged(9);
+    dispatch(
+      MESSAGE_TYPES.RUN_VIEW_LOADED,
+      runViewMessage(rewritten, { initialPages: {}, nextSequence: 9 })
+    );
+    expect(pagesStore().pendingRequests).toEqual({});
+    expect(getPendingRunViewPageIds()).toEqual([]);
+    expect(pagesStore().pages).toEqual({});
+    expect(pagesStore().residentBytes).toBe(0);
+    expect(pagesStore().nextSequence).toBe(9);
+
+    // The reply to the pre-rewrite watermark is for a view that no longer exists.
+    dispatch(MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED, {
+      requestId: "r-mixed",
+      address: ADDRESS_A,
+      nextSequence: 7,
+      pages: { [p2.id]: first.pages[p2.id] },
+    });
+    expect(pagesStore().pages[p2.id]).toBeUndefined();
+  });
+
+  it("hands the fetcher a new page-table identity on every paged replacement", () => {
+    const first = makePaged(7);
+    renderHook(() => useInboundMessageRouter());
+    dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, runViewMessage(first));
+    const before = pagesStore().pageTable;
+    // Same ids, same watermark: still a replacement the fetcher must reset on.
+    const again = makePaged(7);
+    dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, runViewMessage(again));
+    expect(pagesStore().pageTable).not.toBe(before);
+  });
+
   it("clears the store for another address and for an unpaged replacement", () => {
     const paged = makePaged();
     renderHook(() => useInboundMessageRouter());

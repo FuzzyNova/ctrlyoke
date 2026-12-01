@@ -393,3 +393,20 @@ export function fillPagedEventBody(
   } = stub;
   return { ...rest, data: data as unknown as CliEvent["data"] };
 }
+
+/**
+ * The event as a live merge leaves it: a stub that a live event was merged
+ * into stops being a stub. The live event carries the content the stub's body
+ * held (a toolResult its output, a bash update its command and output), so the
+ * row renders from it at once and never waits for a page that holds only the
+ * older half. `stubCommandHash` stays, so a later streamed update of the same
+ * command still keys alike. Fields of the stub the live event did not restate
+ * (a long parameters preview) stay as the stub had them.
+ */
+export function dropStubBody(event: CliEvent): CliEvent {
+  if (event.body === undefined && event.stubEstimate === undefined) {
+    return event;
+  }
+  const { body: _ref, stubEstimate: _estimate, ...rest } = event;
+  return rest;
+}
