@@ -29,7 +29,17 @@ export const TestRunBreadcrumb: React.FC<TestRunBreadcrumbProps> = ({
       : undefined
   );
   const hostCrumb = useInlineTestRunStore((s) => s.opened?.crumbLabel);
+  // The tested workflow's own name; the inline stash that names a projection's
+  // root is gone once the Test run's view has loaded.
+  const parentName = useUiStore((s) =>
+    opened
+      ? s.recentWorkflows.find(
+          (workflow) => workflow.address.workflowKey === opened.base.workflowKey
+        )?.workflowName
+      : undefined
+  );
   if (!opened) return null;
+  const rootLabel = parentName ?? inlineRootLabel();
 
   const testRunLabel =
     runId !== undefined
@@ -48,14 +58,14 @@ export const TestRunBreadcrumb: React.FC<TestRunBreadcrumbProps> = ({
     });
   }
   const testedLabel =
-    opened.frameLabels[opened.frameLabels.length - 1] ?? inlineRootLabel();
+    opened.frameLabels[opened.frameLabels.length - 1] ?? rootLabel;
 
   return (
     <BreadcrumbTrail
       className={className}
       navLabel="Test run breadcrumb"
-      rootLabel={inlineRootLabel()}
-      rootTitle={inlineRootLabel()}
+      rootLabel={rootLabel}
+      rootTitle={rootLabel}
       onSelectRoot={() => returnFromTestRun(opened, 0)}
       crumbs={[
         ...levels,

@@ -133,6 +133,7 @@ import { getReadyPreferredViewAddress } from "@/navigation/readyRoute";
 import {
   areWorkflowAddressesEqual,
   workflowViewAddressKey,
+  saveTargetAddress,
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
@@ -3179,7 +3180,8 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.SAVE_WORKFLOW_DIALOG_DATA] = (message) => {
     const uiStore = useUiStore.getState();
-    const displayed = uiStore.displayedViewAddress;
+    // Inside an inline workflow Save targets the workflow it belongs to.
+    const displayed = saveTargetAddress(uiStore.displayedViewAddress);
     if (
       !displayed ||
       displayed.workflowKey !== message.address.workflowKey ||

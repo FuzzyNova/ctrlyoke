@@ -42,6 +42,51 @@ export const panelPageLoadId: string =
 
 let vscodeApi: VsCodeApi | undefined;
 
+/**
+ * Decides, before a message leaves the dashboard, whether something else
+ * sends it instead (it returns true and takes over, calling `send` itself
+ * later). Installed once at startup by the inline-projection exit
+ * (`utils/inlineProjectionExit.ts`), which holds back actions the host only
+ * accepts outside an inline workflow until the client has left it.
+ */
+export type OutboundMessageGuard = (
+  message: unknown,
+  send: (message: unknown) => void
+) => boolean;
+
+let outboundGuard: OutboundMessageGuard | null = null;
+
+export function setOutboundMessageGuard(
+  guard: OutboundMessageGuard | null
+): void {
+  outboundGuard = guard;
+}
+
+/**
+ * One stable guarded view per underlying API, so hook consumers keep identity
+ * once the guard is installed (at startup, before anything renders).
+ */
+const guardedApis = new WeakMap<VsCodeApi, VsCodeApi>();
+
+function guarded(api: VsCodeApi): VsCodeApi {
+  // Without a guard (tests, which never run main.tsx) callers get the API itself.
+  if (!outboundGuard) return api;
+  let wrapped = guardedApis.get(api);
+  if (!wrapped) {
+    const send = (message: unknown) => api.postMessage(message);
+    wrapped = {
+      postMessage: (message: unknown) => {
+        if (outboundGuard?.(message, send)) return;
+        send(message);
+      },
+      getState: () => api.getState(),
+      setState: (state: unknown) => api.setState(state),
+    };
+    guardedApis.set(api, wrapped);
+  }
+  return wrapped;
+}
+
 function flushBootstrapLogs(): void {
   if (typeof window === "undefined") {
     return;
@@ -98,7 +143,7 @@ export function useVsCodeApi(): VsCodeApi {
     throw new Error("VS Code API not available");
   }
 
-  return api;
+  return guarded(api);
 }
 
 export function getVsCodeApi(): VsCodeApi {
@@ -108,5 +153,5 @@ export function getVsCodeApi(): VsCodeApi {
       "VS Code API not available - window.vscodeApi is undefined"
     );
   }
-  return resolvedApi;
+  return guarded(resolvedApi);
 }

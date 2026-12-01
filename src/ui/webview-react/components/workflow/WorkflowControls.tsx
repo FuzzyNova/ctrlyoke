@@ -3,6 +3,7 @@ import { isStandalone, useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useIsMobile, useIsNarrowMobile } from "@hooks/useMediaQuery";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { MESSAGE_TYPES } from "@/types/messages";
@@ -17,6 +18,7 @@ import { useSubWorkflowChooser } from "@hooks/useSubWorkflowChooser";
 import { startNewBlankWorkflow } from "../../utils/newWorkflow";
 import {
   BUTTON_VARIANTS,
+  INLINE_PROJECTION_UI_TEXT,
   QUEUE_POSITION,
   SUB_WORKFLOW_QUEUE_LABELS,
   WORKFLOW_CONTROLS_MENU_VALUES,
@@ -91,6 +93,14 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   // generation wipes the draft anyway. Duplicating it into an independent,
   // freely-editable lineage stays available as an escape hatch.
   const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
+  // Inside an inline workflow, New / Template / Load / Import return to the
+  // root workflow before they act (`utils/inlineProjectionExit.ts`). Queueing
+  // a file and duplicating act on the open workflow itself, which an inline
+  // workflow does not offer, so they stay off with a reason.
+  const isInlineProjectionOpen = useIsViewingInlineProjection();
+  const inlineUnavailableTitle = isInlineProjectionOpen
+    ? INLINE_PROJECTION_UI_TEXT.HEADER_ACTION_UNAVAILABLE
+    : undefined;
 
   // Handle new workflow (clear current)
   const handleNewWorkflow = useCallback(() => {
@@ -186,7 +196,10 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   );
 
   const queueDisabled =
-    !hasQueue || isViewingDeletedWorkflow || isSystemGeneratedWorkflow;
+    !hasQueue ||
+    isViewingDeletedWorkflow ||
+    isSystemGeneratedWorkflow ||
+    isInlineProjectionOpen;
 
   // Build dropdown options
   const dropdownOptions: SplitButtonOption[] = [
@@ -214,6 +227,7 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
         : "Queue from File...",
       value: WORKFLOW_CONTROLS_MENU_VALUES.QUEUE_FILE,
       icon: <LucideIcon icon={ListEnd} />,
+      title: inlineUnavailableTitle,
       onClick: handleQueueFile,
       disabled: queueDisabled,
     },
@@ -224,7 +238,9 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
         : SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflow,
       value: WORKFLOW_CONTROLS_MENU_VALUES.QUEUE_SUB_WORKFLOW,
       icon: <Icon name="list-ordered" />,
-      title: SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflowTitle,
+      title:
+        inlineUnavailableTitle ??
+        SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflowTitle,
       onClick: handleQueueSubWorkflow,
       disabled: queueDisabled,
     },
@@ -234,8 +250,12 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
         : "Duplicate Workflow…",
       value: WORKFLOW_CONTROLS_MENU_VALUES.DUPLICATE_WORKFLOW,
       icon: <Icon name="copy" />,
+      title: inlineUnavailableTitle,
       onClick: handleDuplicateWorkflow,
-      disabled: !displayedViewAddress || isViewingDeletedWorkflow,
+      disabled:
+        !displayedViewAddress ||
+        isViewingDeletedWorkflow ||
+        isInlineProjectionOpen,
     },
   ];
 

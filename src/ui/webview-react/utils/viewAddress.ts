@@ -22,6 +22,19 @@ export function areWorkflowAddressesEqual(
   return sameViewAddress(left, right);
 }
 
+/**
+ * What Save writes for the view on screen: the view itself, or, inside an
+ * inline workflow, the workflow it belongs to (every inline edit is already
+ * committed there; an inline workflow has no file of its own).
+ */
+export function saveTargetAddress(
+  displayed: WorkflowViewAddress | null
+): WorkflowViewAddress | null {
+  return displayed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    ? displayed.base
+    : displayed;
+}
+
 export type RunViewAddress = Extract<WorkflowViewAddress, { kind: "run" }>;
 
 /**

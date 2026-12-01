@@ -25,10 +25,7 @@ import {
 import { WorkflowControls } from "../workflow/WorkflowControls";
 import { InlineProjectionTestRunButton } from "../workflow/InlineProjectionTestRunButton";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
-import { InlineProjectionBreadcrumb } from "../workflow/InlineProjectionBreadcrumb";
-import { TestRunBreadcrumb } from "../workflow/TestRunBreadcrumb";
 import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
-import { useOpenedTestRun } from "@hooks/useOpenedTestRun";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
 import { SaveWorkflowDialog } from "../workflow/SaveWorkflowDialog";
 import { ExportRunDialog } from "../workflow/ExportRunDialog";
@@ -52,8 +49,10 @@ import {
 } from "@utils/status";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import { isLineageViewAddress } from "@root/utils/WorkflowViewAddress";
+import { saveTargetAddress } from "@utils/viewAddress";
 import {
   WORKFLOW_EXECUTION_CONTROL_ACTIONS,
+  INLINE_PROJECTION_UI_TEXT,
   WORKFLOW_VIEW_ADDRESS_KIND,
   shouldConfirmRerun,
 } from "@root/types/DashboardConstants";
@@ -161,18 +160,12 @@ export const Header: React.FC<{
   );
   const isDisplayedFavorite = useIsDisplayedWorkflowFavorite();
   const workflowName = useWorkflowStore((s) => s.workflowName);
-  // While an inline workflow is open, the breadcrumb takes the switcher's place.
+  // An open inline workflow or Test run shows its trail in the breadcrumb bar
+  // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
-  // So does a Test run opened from one: its trail leads back to the tested workflow.
-  const isTestRunOpen = useOpenedTestRun() !== null;
-  const titleControl = (className: string): React.ReactNode =>
-    isInlineProjectionOpen ? (
-      <InlineProjectionBreadcrumb className={className} />
-    ) : isTestRunOpen ? (
-      <TestRunBreadcrumb className={className} />
-    ) : (
-      <WorkflowSwitcher className={className} />
-    );
+  const titleControl = (className: string): React.ReactNode => (
+    <WorkflowSwitcher className={className} />
+  );
   const [rerunConfirmOpen, setRerunConfirmOpen] = React.useState(false);
 
   const activeWorkflow = loadedWorkflows.find(
@@ -286,23 +279,34 @@ export const Header: React.FC<{
     );
   }, [activeWorkflowId, externalOwner]);
 
-  const canSave = hasFile && !isLineageReadOnly;
+  // Inside an inline workflow, Save saves the workflow it belongs to (every
+  // inline edit is already committed there); an unaddressed root has nothing
+  // saved to read yet. A started wrapper only locks the projection's editing.
+  const saveAddress = saveTargetAddress(displayedViewAddress);
+  const canSave = isInlineProjectionOpen
+    ? saveAddress !== null &&
+      isLineageViewAddress(saveAddress) &&
+      !isViewingDeletedWorkflow &&
+      !isSystemGeneratedWorkflow
+    : hasFile && !isLineageReadOnly;
   const saveTitle = isViewingDeletedWorkflow
     ? "This workflow has been deleted"
     : isSystemGeneratedWorkflow
       ? "Managed automatically by commit message generation"
-      : hasFile
-        ? "Save workflow to file"
-        : "Load a workflow to save";
+      : isInlineProjectionOpen
+        ? INLINE_PROJECTION_UI_TEXT.SAVE_ROOT_TOOLTIP
+        : hasFile
+          ? "Save workflow to file"
+          : "Load a workflow to save";
 
   const handleSave = useCallback(() => {
-    if (!canSave || !displayedViewAddress) return;
+    if (!canSave || !saveAddress) return;
     vscode.postMessage({
       type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
       requestId: nextSaveRequestId(),
-      address: displayedViewAddress,
+      address: saveAddress,
     });
-  }, [vscode, canSave, displayedViewAddress]);
+  }, [vscode, canSave, saveAddress]);
 
   // Handlers
   const postViewedRunAction = useCallback(
@@ -466,23 +470,21 @@ export const Header: React.FC<{
       role="group"
       aria-label="Workflow action controls"
     >
-      {/* Save button — a projection saves nothing of its own: every edit is
-          already written to its parent. */}
-      {!isInlineProjectionOpen && (
-        <button
-          className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            canSave
-              ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
-          }`}
-          onClick={handleSave}
-          disabled={!canSave}
-          title={saveTitle}
-          aria-label="Save workflow"
-        >
-          <Icon name="save" className={`${btnSize.icon}`} />
-        </button>
-      )}
+      {/* Save button — inside an inline workflow it saves the workflow the
+          projection belongs to. */}
+      <button
+        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+          canSave
+            ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+            : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
+        }`}
+        onClick={handleSave}
+        disabled={!canSave}
+        title={saveTitle}
+        aria-label="Save workflow"
+      >
+        <Icon name="save" className={`${btnSize.icon}`} />
+      </button>
 
       {/* Undo / Redo / History — hidden only when the header is too narrow to
           keep the app nav on screen (see HEADER_UNDO_REDO_FIT_CLASSES). */}
@@ -493,7 +495,7 @@ export const Header: React.FC<{
             : HEADER_UNDO_REDO_FIT_CLASSES.vscode
         }
       >
-        {!isInlineProjectionOpen && <div className="cy-button-group-divider" />}
+        <div className="cy-button-group-divider" />
         <UndoRedoControl
           isRunning={isRunning}
           isPaused={isPaused}
@@ -644,7 +646,7 @@ export const Header: React.FC<{
         {/* Left Section: Workflow Controls + action controls — always top-left (col 1 / row 1) at
             every tier so the workflow picker anchors the corner. */}
         <div className="header-left col-start-1 row-start-1 justify-self-start min-w-0 flex items-center gap-1 sm:gap-2 pl-1 sm:pl-0">
-          {!isInlineProjectionOpen && <WorkflowControls compactUntilLg />}
+          <WorkflowControls compactUntilLg />
           {actionControls}
         </div>
 

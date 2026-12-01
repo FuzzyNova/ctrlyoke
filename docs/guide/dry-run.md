@@ -114,8 +114,9 @@ runs in this workflow's checkout.
 
 While an inline workflow is open for [editing](/workflows/sub-workflow-steps#editing-an-inline-workflow),
 **Dry Run Step** previews a step inside it, with the settings and variables that
-step inherits from the workflow above. The header then shows the breadcrumb in
-place of the workflow name, so the whole-workflow Dry Run is not offered there.
+step inherits from the workflow above. The whole-workflow Dry Run is not
+offered there: right-clicking the workflow name acts on the workflow the inline
+workflow belongs to.
 The preview has no **Run workflow** button, and in the VS Code panel it has no
 **Export** button. Its Summary also has a **Test run checkout** section saying
 where a [Test run](/workflows/sub-workflow-steps#editing-an-inline-workflow) of

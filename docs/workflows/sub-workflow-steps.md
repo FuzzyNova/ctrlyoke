@@ -575,21 +575,25 @@ to the step draft; save or update to keep it.
 
 Choose **Inline** in the step editor, then **New inline workflow**, or
 **Edit inline workflow →** on a defined step's summary card. The inline workflow
-opens in place of the workflow name. The header shows a breadcrumb that starts
-with the parent workflow's name and adds the inline workflow's label, such as
+opens in place of its parent. A breadcrumb bar under the header starts with the
+parent workflow's name and adds the inline workflow's label, such as
 `Release › Verify`. The label is the step's name, or the summary the step list
-shows for an unnamed step, such as `Inline workflow: 2 steps`. **Back**, on the left of the breadcrumb, returns one level,
-and clicking a crumb jumps to that level. Each level keeps its own step editor:
+shows for an unnamed step, such as `Inline workflow: 2 steps`. **Back**, on the
+left of the breadcrumb, returns one level, and clicking a crumb jumps to that
+level. The bar sits above any status banner, so a paused or read-only inline
+workflow shows both. Each level keeps its own step editor:
 a draft you were writing in the level above is still there when you come back.
 
 Editing works as it does in the workflow itself: the steps panel, the step
 editor, **Queue** and the workflow properties panel all act on the inline
 workflow.
 
-- **No Save.** Opening an inline workflow writes nothing, and leaving it without
-  a change discards it silently. Your first change adds the step to the parent
-  workflow, and each later change is written to the parent as soon as you make
-  it. The parent's history records these changes.
+- **Changes are written as you make them.** Opening an inline workflow writes
+  nothing, and leaving it without a change discards it silently. Your first
+  change adds the step to the parent workflow, and each later change is written
+  to the parent as soon as you make it. The parent's history records these
+  changes. **Save** in the header saves the whole workflow the inline workflow
+  belongs to, including it, to a file.
 - **Undo** works within the level you are editing. Each change there is one undo
   step, and it is also one step in each level above, so undoing in a parent level
   reverts the nested change.
@@ -599,9 +603,17 @@ workflow.
   this workflow's override; the inherited value is not written into the
   definition. An omitted worktree shows as **Parent's checkout**. Trusted
   external roots are read-only here and show the parent's set.
-- **Not available inside.** Run, Pause and Stop are not offered, and neither is
-  Save. The header shows **Test run** instead (see [Test run](#test-run)).
-  Browsing for a workflow file is unavailable too, but a typed path is kept.
+- **The rest of the header still works.** The workflow switcher lists your
+  workflows: choosing one opens it directly. **New**, **New From Template**,
+  **Load from File** and **Import Run**, and the switcher's actions on a
+  workflow (favorite, schedule, duplicate, export, delete), first return to the
+  workflow the inline workflow belongs to and then act. Right-clicking the
+  workflow name acts on that workflow too.
+- **Not available inside.** Run, Pause and Stop are not offered for the inline
+  workflow; the header shows **Test run** instead (see [Test run](#test-run)).
+  **Queue from File**, **Queue as Sub-workflow** and **Duplicate Workflow** in
+  the **New** menu are off. Browsing for a workflow file is unavailable too, but
+  a typed path is kept.
 
 ### Test run {#test-run}
 
@@ -654,7 +666,9 @@ or a Test run is starting.
   button (the chevron), newest first, and not in the parent's history dropdown.
   Opening one shows it as a level in the breadcrumb, such as
   `Release › Verify › Test run #2`; **Back** returns to the inline workflow it
-  tested. While a Test run of an inline workflow, or of one nested inside it, is
+  tested. A Test run opens as soon as it starts, and its header has the usual
+  **Pause**, **Resume** and **Stop**; to reach a running or paused one later,
+  pick it from the list beside **Test run**. While a Test run of an inline workflow, or of one nested inside it, is
   live or paused, that step shows a **Test run** badge next to its run state. It
   is visible to every dashboard viewing the parent, and clicking it opens the run.
   `ctrlyoke history list --include-tests` lists them from the CLI, and
@@ -678,8 +692,8 @@ or a Test run is starting.
 
 **Dry Run Step** on a step inside an inline workflow previews that step as its
 child run will start it, with the settings and variables it inherits. The
-whole-workflow Dry Run is not in the header there, because the breadcrumb takes
-its place. The preview has no **Run workflow** button, and in the VS Code panel
+whole-workflow Dry Run is not offered there: right-clicking the workflow name
+acts on the workflow the inline workflow belongs to. The preview has no **Run workflow** button, and in the VS Code panel
 it has no **Export** either.
 
 ## Outcomes, Stop, and Pause

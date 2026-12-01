@@ -3467,6 +3467,13 @@ export const INLINE_PROJECTION_UI_TEXT = {
   PARENT_CHECKOUT: "Parent's checkout",
   TRUSTED_ROOTS_PARENT_NOTE:
     "Inherited from the parent workflow and read-only here.",
+  /** Save inside an inline workflow saves the workflow it belongs to. */
+  SAVE_ROOT_TOOLTIP:
+    "Save the whole workflow, including this inline workflow, to a file",
+  /** Header actions that act on the open workflow's own queue or lineage. */
+  HEADER_ACTION_UNAVAILABLE:
+    "Not available inside an inline workflow. Go back to the workflow first.",
+  BREADCRUMB_BAR_LABEL: "Inline workflow location",
 } as const;
 
 /**
@@ -3486,6 +3493,15 @@ export const INLINE_PROJECTION_POLICY = {
   WORKSPACE_GLOBAL: "workspaceGlobal",
   /** Allowed only when the payload passes `isInlineProjectionConditionMet`. */
   CONDITIONAL: "conditional",
+  /**
+   * Refused while frames are open, like `REFUSED`, but valid from the root
+   * workflow: the dashboard returns there first (closing every frame and
+   * waiting for the root view to load) and only then sends it. Used for
+   * user-initiated actions that leave the current workflow anyway (New, Load,
+   * Import, switching) or act on a lineage by address (favorite, schedule,
+   * delete).
+   */
+  LEAVES: "leaves",
   /** Runs, switches or mutates the bound parent (or its history). */
   REFUSED: "refused",
 } as const;
@@ -3692,18 +3708,52 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.TERMINAL_CLOSE_AI_CLI]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.TERMINAL_CLAIM_CONTROL]: IP.WORKSPACE_GLOBAL,
 
-  // ── Refused: run, continue, switch, save or delete the bound parent ──────
-  [MESSAGE_TYPES.SELECT_FILE]: IP.REFUSED,
+  // ── Save: the projection's root workflow, by its lineage address ─────────
+  // The handlers read the addressed lineage's working file (every inline
+  // edit is already committed there) and write only the chosen export file
+  // or template, so they never touch the bound executor.
+  [MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST]: IP.SERVED,
+  [MESSAGE_TYPES.CHECK_SAVE_PATH]: IP.SERVED,
+  [MESSAGE_TYPES.SAVE_WORKFLOW]: IP.SERVED,
+  [MESSAGE_TYPES.SAVE_WORKFLOW_AS_TEMPLATE]: IP.SERVED,
+  [MESSAGE_TYPES.BROWSE_SAVE_LOCATION]: IP.WORKSPACE_GLOBAL,
+
+  // ── Halting a run by its address (the workflow switcher's rows) ──────────
+  // Each names an explicit lineage run and only pauses or stops it; none
+  // starts anything or reads the client's bound executor.
+  [MESSAGE_TYPES.PAUSE_RUN]: IP.SERVED,
+  [MESSAGE_TYPES.CANCEL_PAUSE_RUN]: IP.SERVED,
+  [MESSAGE_TYPES.STOP_RUN]: IP.SERVED,
+
+  // ── Leaves the projection first (sent from the root workflow) ────────────
+  [MESSAGE_TYPES.SELECT_FILE]: IP.LEAVES,
+  [MESSAGE_TYPES.SELECT_RUN_BUNDLE]: IP.LEAVES,
+  [MESSAGE_TYPES.REQUEST_RUN_IMPORT_PREVIEW]: IP.LEAVES,
+  [MESSAGE_TYPES.IMPORT_RUN]: IP.LEAVES,
+  [MESSAGE_TYPES.IMPORT_RUN_AND_CONTINUE]: IP.LEAVES,
+  [MESSAGE_TYPES.OPEN_IMPORTED_RUN]: IP.LEAVES,
+  [MESSAGE_TYPES.CLEAR_WORKFLOW]: IP.LEAVES,
+  [MESSAGE_TYPES.DELETE_RUN_HISTORY]: IP.LEAVES,
+  [MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE]: IP.LEAVES,
+  [MESSAGE_TYPES.NEW_WORKFLOW]: IP.LEAVES,
+  [MESSAGE_TYPES.TEMPLATE_SELECTED]: IP.LEAVES,
+  [MESSAGE_TYPES.CREATE_WORKFLOW]: IP.LEAVES,
+  [MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE]: IP.LEAVES,
+  [MESSAGE_TYPES.SET_SCHEDULE]: IP.LEAVES,
+  [MESSAGE_TYPES.CLEAR_SCHEDULE]: IP.LEAVES,
+  [MESSAGE_TYPES.LOAD_WORKFLOW]: IP.LEAVES,
+  [MESSAGE_TYPES.SWITCH_WORKFLOW]: IP.LEAVES,
+  [MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY]: IP.LEAVES,
+  [MESSAGE_TYPES.EXPORT_RUN]: IP.LEAVES,
+  [MESSAGE_TYPES.REQUEST_RUN_EXPORT_INFO]: IP.LEAVES,
+  [MESSAGE_TYPES.CREATE_WORKFLOW_VARIANT]: IP.LEAVES,
+  [MESSAGE_TYPES.PREPARE_NEW_RUN]: IP.LEAVES,
+
+  // ── Refused: run, continue or rewrite the bound parent ─────────────────────
   [MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE]: IP.REFUSED, // BROWSE_UNAVAILABLE_TOOLTIP
-  [MESSAGE_TYPES.SELECT_RUN_BUNDLE]: IP.REFUSED,
-  [MESSAGE_TYPES.REQUEST_RUN_IMPORT_PREVIEW]: IP.REFUSED,
-  [MESSAGE_TYPES.IMPORT_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.IMPORT_RUN_AND_CONTINUE]: IP.REFUSED,
-  [MESSAGE_TYPES.OPEN_IMPORTED_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.APPEND_FILE]: IP.REFUSED,
   [MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.EDIT_FILE]: IP.REFUSED,
-  [MESSAGE_TYPES.CLEAR_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.RUN]: IP.REFUSED,
   [MESSAGE_TYPES.PAUSE]: IP.REFUSED,
   [MESSAGE_TYPES.RESUME]: IP.REFUSED,
@@ -3724,46 +3774,23 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE]: IP.REFUSED,
   [MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT]: IP.REFUSED,
   [MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT]: IP.REFUSED,
-  [MESSAGE_TYPES.DELETE_RUN_HISTORY]: IP.REFUSED,
-  [MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE]: IP.REFUSED,
-  [MESSAGE_TYPES.CREATE_WORKFLOW_VARIANT]: IP.REFUSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_CREATED]: IP.REFUSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_FAILED]: IP.REFUSED,
-  [MESSAGE_TYPES.NEW_WORKFLOW]: IP.REFUSED,
-  [MESSAGE_TYPES.TEMPLATE_SELECTED]: IP.REFUSED,
-  [MESSAGE_TYPES.CREATE_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.CREATE_CUSTOM_TEMPLATE]: IP.REFUSED,
   [MESSAGE_TYPES.BROWSE_TEMPLATE_FILE]: IP.REFUSED,
-  [MESSAGE_TYPES.BROWSE_SAVE_LOCATION]: IP.REFUSED,
-  [MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE]: IP.REFUSED,
-  [MESSAGE_TYPES.SET_SCHEDULE]: IP.REFUSED,
-  [MESSAGE_TYPES.CLEAR_SCHEDULE]: IP.REFUSED,
-  [MESSAGE_TYPES.LOAD_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.CLEAR_WORKFLOW_HISTORY]: IP.REFUSED,
   [MESSAGE_TYPES.HISTORY_CLEAR_PREVIEW_REQUEST]: IP.REFUSED,
   [MESSAGE_TYPES.HISTORY_TRASH_RESTORE]: IP.REFUSED,
   [MESSAGE_TYPES.HISTORY_TRASH_PURGE]: IP.REFUSED,
   [MESSAGE_TYPES.HISTORY_TRASH_EMPTY]: IP.REFUSED,
-  [MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST]: IP.REFUSED,
-  [MESSAGE_TYPES.CHECK_SAVE_PATH]: IP.REFUSED,
-  [MESSAGE_TYPES.SAVE_WORKFLOW]: IP.REFUSED,
-  [MESSAGE_TYPES.SAVE_WORKFLOW_AS_TEMPLATE]: IP.REFUSED,
-  [MESSAGE_TYPES.REQUEST_RUN_EXPORT_INFO]: IP.REFUSED,
-  [MESSAGE_TYPES.EXPORT_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.SWITCH_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.EXECUTE_DRAFT]: IP.REFUSED,
   [MESSAGE_TYPES.SEED_NEW_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.PREPARE_NEW_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.START_NEW_RUN_INSTEAD]: IP.REFUSED,
   [MESSAGE_TYPES.CONTINUE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.PAUSE_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.CANCEL_PAUSE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.RESUME_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.STOP_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_CLI_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
-  [MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.REDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES]: IP.REFUSED,
@@ -3778,6 +3805,19 @@ export function isClientMessageType(type: unknown): type is ClientMessageType {
   return (
     typeof type === "string" &&
     Object.prototype.hasOwnProperty.call(INLINE_PROJECTION_MESSAGE_POLICY, type)
+  );
+}
+
+/**
+ * Whether the dashboard should leave a projection before sending `message`:
+ * its type is classified `LEAVES`, so it is valid once the client is back at
+ * the root workflow. The host still refuses it while frames are open.
+ */
+export function leavesInlineProjectionFirst(message: unknown): boolean {
+  const type = (message as { type?: unknown } | null)?.type;
+  return (
+    isClientMessageType(type) &&
+    INLINE_PROJECTION_MESSAGE_POLICY[type] === INLINE_PROJECTION_POLICY.LEAVES
   );
 }
 

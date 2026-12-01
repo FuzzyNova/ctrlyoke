@@ -56,6 +56,7 @@ import {
   viewedRunLabel,
 } from "../../utils/runNavigation";
 import { postWorkflowDefinitionMutation } from "../../utils/workflowMutation";
+import { inlineRootLabel } from "@utils/inlineUndoStash";
 import { startNewBlankWorkflow } from "../../utils/newWorkflow";
 import type {
   WorkflowKey,
@@ -1413,16 +1414,23 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const openDisplayedWorkflowContextMenu = useCallback(
     (x: number, y: number, opener: HTMLElement | null = null) => {
       if (!displayedViewAddress) return;
+      // Inside an inline workflow the menu acts on the workflow it belongs to
+      // (an inline workflow has no lineage of its own to favorite, schedule,
+      // duplicate or delete); those actions leave the inline workflow first.
+      const isInline =
+        displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+      const menuAddress = isInline
+        ? displayedViewAddress.base
+        : displayedViewAddress;
       const displayedLineage = recentWorkflows.find(
-        (workflow) =>
-          workflow.address.workflowKey === displayedViewAddress.workflowKey
+        (workflow) => workflow.address.workflowKey === menuAddress.workflowKey
       );
       openWorkflowContextMenu(
         x,
         y,
         {
-          address: displayedViewAddress,
-          workflowName: displayName,
+          address: menuAddress,
+          workflowName: isInline ? inlineRootLabel() : displayName,
           scope: WORKFLOW_DELETE_SCOPES.LINEAGE,
           isFavorite: displayedLineage?.isFavorite,
           schedule: displayedLineage?.schedule,

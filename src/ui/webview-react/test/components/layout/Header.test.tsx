@@ -1383,25 +1383,63 @@ describe("Header inside an inline workflow", () => {
     });
   }
 
-  it("hides Save, New and the run controls, and keeps Undo/Redo", () => {
-    render(<Header />);
-    expect(screen.getByRole("button", { name: "Save workflow" })).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: /Open workflow menu/i })
-    ).toBeVisible();
-    cleanup();
-
+  it("keeps New, Save, the workflow switcher and Undo/Redo, with the trail in its own bar", () => {
     openProjection();
     render(<Header />);
 
+    expect(screen.getByTitle("Create new workflow")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Save workflow" })
-    ).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Create new workflow")).not.toBeInTheDocument();
+      screen.getByRole("button", { name: /Open workflow menu/i })
+    ).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: /Open workflow menu/i })
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: /Show workflows/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Undo/ })).toBeInTheDocument();
+    // The trail sits in its own bar below the header, beside the switcher.
+    const bar = screen.getByRole("region", {
+      name: INLINE_PROJECTION_UI_TEXT.BREADCRUMB_BAR_LABEL,
+    });
+    expect(within(bar).getByText("Step 3")).toBeInTheDocument();
+  });
+
+  it("saves the workflow the inline workflow belongs to", () => {
+    const base = {
+      workflowKey: "workflow-a" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    } as const;
+    openProjection();
+    useUiStore.setState({
+      displayedViewAddress: {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: [],
+      } as never,
+    });
+    render(<Header />);
+
+    const save = screen.getByRole("button", { name: "Save workflow" });
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.SAVE_ROOT_TOOLTIP
+    );
+    postMessage.mockClear();
+    fireEvent.click(save);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
+        address: base,
+      })
+    );
+  });
+
+  it("disables Save inside an inline workflow of a never-saved workflow", () => {
+    openProjection();
+    useUiStore.setState({ displayedViewAddress: null });
+    render(<Header />);
+    expect(
+      screen.getByRole("button", { name: "Save workflow" })
+    ).toBeDisabled();
   });
 
   it("replaces Run, Pause and Stop with Test run, disabled until the frame is committed", () => {

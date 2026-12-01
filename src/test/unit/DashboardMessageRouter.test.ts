@@ -45,6 +45,7 @@ import {
   ACTION_TYPES,
   INLINE_PROJECTION_MESSAGE_POLICY,
   INLINE_PROJECTION_POLICY,
+  leavesInlineProjectionFirst,
   isInlineProjectionAllowedRequest,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
@@ -4150,8 +4151,9 @@ suite("DashboardMessageRouter — inline action gate", () => {
       postMessage: (message: unknown) => replies.push(message),
     };
     await router.route({ type: MESSAGE_TYPES.RUN, requestId: "run" }, ctx);
+    // A message the dashboard sends only after leaving is still refused here.
     await router.route(
-      { type: MESSAGE_TYPES.SAVE_WORKFLOW, requestId: "save" },
+      { type: MESSAGE_TYPES.LOAD_WORKFLOW, requestId: "load" },
       ctx
     );
     assert.deepStrictEqual(
@@ -4164,8 +4166,8 @@ suite("DashboardMessageRouter — inline action gate", () => {
         ],
         [
           MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
-          MESSAGE_TYPES.SAVE_WORKFLOW,
-          "save",
+          MESSAGE_TYPES.LOAD_WORKFLOW,
+          "load",
         ],
       ]
     );
@@ -4356,7 +4358,7 @@ suite("DashboardMessageRouter — inline read-only editor support", () => {
     }
     for (const type of [
       MESSAGE_TYPES.RUN,
-      MESSAGE_TYPES.SAVE_WORKFLOW,
+      MESSAGE_TYPES.CLEAR_WORKFLOW,
       MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE,
       MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
       MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
@@ -4425,6 +4427,45 @@ suite("DashboardMessageRouter — inline message classification", () => {
     assert.strictEqual(isInlineProjectionAllowedRequest({}), false);
   });
 
+  test("Save, addressed pause/stop are served; workflow-switching actions leave the projection first", () => {
+    for (const type of [
+      MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
+      MESSAGE_TYPES.CHECK_SAVE_PATH,
+      MESSAGE_TYPES.SAVE_WORKFLOW,
+      MESSAGE_TYPES.BROWSE_SAVE_LOCATION,
+      MESSAGE_TYPES.PAUSE_RUN,
+      MESSAGE_TYPES.CANCEL_PAUSE_RUN,
+      MESSAGE_TYPES.STOP_RUN,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+      assert.strictEqual(leavesInlineProjectionFirst({ type }), false, type);
+    }
+    for (const type of [
+      MESSAGE_TYPES.CLEAR_WORKFLOW,
+      MESSAGE_TYPES.NEW_WORKFLOW,
+      MESSAGE_TYPES.LOAD_WORKFLOW,
+      MESSAGE_TYPES.SELECT_FILE,
+      MESSAGE_TYPES.SWITCH_WORKFLOW,
+      MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE,
+      MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY,
+    ]) {
+      // The host refuses them inside a projection; the dashboard leaves first.
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
+      assert.strictEqual(leavesInlineProjectionFirst({ type }), true, type);
+    }
+    for (const type of [MESSAGE_TYPES.RUN, MESSAGE_TYPES.RESUME_RUN]) {
+      assert.strictEqual(leavesInlineProjectionFirst({ type }), false, type);
+    }
+  });
+
   test("Test run messages are served from a projection while ordinary Run stays refused", () => {
     for (const type of [
       MESSAGE_TYPES.RUN_INLINE_TEST,
@@ -4470,7 +4511,7 @@ suite("DashboardMessageRouter — inline message classification", () => {
     for (const type of [
       MESSAGE_TYPES.RUN,
       MESSAGE_TYPES.CONTINUE_RUN,
-      MESSAGE_TYPES.STOP_RUN,
+      MESSAGE_TYPES.RESUME_RUN,
       MESSAGE_TYPES.SET_SCHEDULE,
       MESSAGE_TYPES.DELETE_RUN_HISTORY,
       MESSAGE_TYPES.HISTORY_TRASH_PURGE,

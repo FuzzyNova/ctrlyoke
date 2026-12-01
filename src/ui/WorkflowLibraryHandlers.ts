@@ -173,10 +173,17 @@ export class WorkflowLibraryHandlers {
     expectedAddress?: WorkflowViewAddress
   ): string | undefined {
     const manager = this.getManager();
-    const viewedAddress =
+    const registeredAddress =
       typeof manager?.getViewAddress === "function"
         ? manager.getViewAddress(clientId)
         : null;
+    // Inside an inline projection the caller addresses the workflow the
+    // projection belongs to (Save); every inline edit is already committed to
+    // that lineage's working file. The projection itself has no file.
+    const viewedAddress =
+      registeredAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? registeredAddress.base
+        : registeredAddress;
     if (
       expectedAddress &&
       (!viewedAddress ||
@@ -184,7 +191,8 @@ export class WorkflowLibraryHandlers {
     ) {
       return undefined;
     }
-    const address = expectedAddress ?? viewedAddress;
+    // Unaddressed callers mean the view itself, which a projection never is.
+    const address = expectedAddress ?? registeredAddress;
     const workspaceRoot = this.workspaceRoot;
     // An inline projection has no file of its own and must never read as its base.
     if (address && !isLineageViewAddress(address)) return undefined;
