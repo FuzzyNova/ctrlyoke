@@ -102,6 +102,59 @@ usageGuard:
   in Large Spec Loop and the bug hunt loop. A user-level setting default could
   follow.
 
+### Part 2 design (finalized in pass 2, 2026-12-01)
+
+- **Schema.** Workflow-level only (`$defs.workflowOnlyProperties`), additive, no
+  bump: `usageGuard: { pauseAtPercentUsed: integer 1–100 (required),
+resumeAtReset: boolean (default true) }`, `additionalProperties: false`.
+  `fallbackHarnesses` is added in round 3, with its behavior, so the field never
+  exists without doing something. A child workflow uses only its own
+  `usageGuard`; it isn't inherited from the parent.
+- **One threshold predicate.** `buildUsageSelectionWarning`
+  (`UsageSelectionAssist.ts`) already picks "fresh quota, non-stale window with
+  `percentUsed >= threshold`, highest first". Extract that into a helper over a
+  single `HarnessQuotaSnapshot` (`findQuotaWindowAtThreshold(quota, threshold,
+now)`), used by both the launch warning and the guard. A non-stale window
+  already resets in the future (a passed `resetAt` makes it stale).
+- **No usage tracking means no guard.** With `usageTracking.enabled` off the
+  guard does nothing and logs once per run: fail open, as with stale data.
+- **The quota reader.** A new optional
+  `readHarnessQuota(harnessId): Promise<HarnessQuotaSnapshot | undefined>` on
+  `WorkflowExecutionContext`, filled in `WorkflowInstance`'s startup context
+  port. The extension host backs it with the live service's cached snapshots
+  (the existing `getHarnessUsageSnapshots` constructor port, never refreshing);
+  the CLI backs it with `readStoredHarnessQuotaSnapshots()` through a new
+  `CliWorkflowInstanceDependencies` field. Sub-workflow children get the same
+  reader.
+- **Where it checks.** Prompt steps only (script and workflow steps use no
+  quota), against the step's effective harness from `SettingsPropertyResolver`:
+  before `claimStepById` for a sequential step, before a final pass is marked
+  running, and in the parallel-group preflight (any member over the threshold
+  pauses before the group starts). Retries and end-condition reruns inside a
+  step are not checked: the guard works at step boundaries.
+- **Pausing and its reason.** The guard calls the runtime's pause and
+  `confirmPauseAndStop`, the same path as a user Pause at a boundary. A new
+  optional `pauseReason` on `WorkflowRuntimeState`
+  (`{ code: "usage-guard", harnessId, windowLabel, percentUsed, threshold,
+resetAt?, resumeAt?, message }`, epoch ms) is set with the pause and cleared
+  by resume. It rides along on the existing
+  `WORKFLOW_RUNTIME_TRANSITION_RECORDED` timeline event (that is the timeline
+  record the spec asks for), is persisted in `_runtime` next to `stopReason`
+  (additive schema field), and is shown by MCP `workflow_status`, the CLI's
+  end-of-run summary, `ctrlyoke status`, and the dashboard run banner.
+- **A window with no `resetAt`** still pauses (the harness is near its limit),
+  but sets no `resumeAt`; the message says it won't resume on its own.
+- **Resume at reset.** `resumeAt = resetAt + 60 s`.
+  - Extension host: `WorkflowInstance` keeps one timer per paused run. It fires
+    `resume()` if the run is still paused with the same reason. A manual
+    resume, a stop or dispose clears it, and rehydrating a paused run with a
+    future `resumeAt` re-arms it (a past one resumes at once). Before resuming
+    it asks the usage service to refresh that harness if refresh is enabled;
+    the guard re-checks on dispatch anyway, and stale data fails open.
+  - CLI: the process owns the run, so with `resumeAtReset` it prints the reason
+    and waits in-process until `resumeAt`, then resumes. Ctrl+C leaves the run
+    paused. Without `resumeAtReset` it exits paused, printing the reason.
+
 ## Part 3: a step's own context window
 
 Your question was whether `workflow_status` already shows context usage per step.
@@ -148,27 +201,37 @@ It doesn't, and a step can't look up its own.
 
 ### Done
 
-Nothing yet. Pass 1 (2026-12-01) read the code and planned round 1.
+- **Round 1: Part 1 (quota windows for agents and the CLI)**, reviewed in pass 2.
+  - ~cdfe86706: `readStoredHarnessQuotaSnapshots` (read-only, a newer-schema file
+    reads as empty), `summarizeHarnessQuota` in
+    `src/core/harness/shared/usage/HarnessUsageSummary.ts`, and
+    `getModelFamily` in `src/utils/ModelConstants.ts`.
+  - ~4390f91ae: MCP `list_harnesses` gains `usage` and `modelFamilies`, with docs
+    in `docs/reference/mcp-tools.md`.
+  - ~9807b9405: `ctrlyoke usage [--harness] [-d/--cwd] [--json]`, documented in
+    `docs/cli/ctrlyoke.md`.
+  - ~ff77577e5: orchestrator `<harnessAndModel>` quota guidance.
+  - ~f84147c53 (review fixes): `list_harnesses` now returns
+    `usageWarningPercentUsed` (the user's `usageTracking.warningPercentUsed`)
+    and the guidance compares against it instead of a hardcoded 80%. Also
+    tidied the CHANGELOG and CLI docs, and hardened two tests that flaked
+    under a loaded `npm test` (`CliPromptPreparer`'s process-wide `readFile`
+    stub, `ScriptProcessRunner`'s 300 ms timeout).
 
 ### Next
 
-- **Round 1: Part 1 (quota windows for agents and the CLI).**
-  1. Shared read-only quota summary and model family helper (no user-visible
-     change).
-  2. MCP `list_harnesses` gains `usage` and `modelFamilies`, plus the MCP tools
-     docs.
-  3. CLI `ctrlyoke usage [--harness] [--json]`, plus `docs/cli/ctrlyoke.md`.
-  4. Orchestrator `<harnessAndModel>` guidance and CHANGELOG pass.
-- **Round 2: design and start Part 2 (quota guard).** The first step finalizes
-  the guard design in this spec: where the executor reads the snapshot in the
-  extension host (live `HarnessUsageService`) versus the CLI runner (the
-  persisted file), how the pause timeline event and its `ctrlyoke status` text
-  look, and who owns the resume timer. Then the schema field
-  (`usageGuard`, additive) and the pre-dispatch check with fail-open on stale
-  data.
-- **Round 3: finish Part 2.** Resume at reset, `fallbackHarnesses` with family
-  mapping and the `resumeSession` exclusion, template options in Large Spec Loop
-  and the bug hunt loop, and the quota guard docs page.
+- **Round 2: Part 2 core (pause before dispatch).** Follows "Part 2 design".
+  1. `usageGuard` schema field and the shared threshold helper extracted from
+     `UsageSelectionAssist`.
+  2. `pauseReason` on the runtime state: set, cleared, persisted, and shown in
+     MCP `workflow_status` and the CLI end-of-run summary.
+  3. The executor check: the quota reader seam (extension and CLI), the three
+     dispatch points, fail-open, CHANGELOG and a docs page.
+- **Round 3: finish Part 2.** Resume at reset (extension timer with re-arm on
+  rehydrate; CLI in-process wait), `pauseReason` in `ctrlyoke status` and the
+  dashboard banner, `fallbackHarnesses` (schema, family mapping via
+  `getModelFamily`, the `resumeSession` exclusion), and template options in
+  Large Spec Loop and the bug hunt loop.
 - **Round 4: Part 3 (a step's own context window).** First answer the design
   question: do mid-turn token records reach `events.jsonl` while a step runs?
   (A start: `FOLLOW_UP_RESPONSE_APPENDED` carries `contextWindow`, and
@@ -191,10 +254,18 @@ Nothing yet. Pass 1 (2026-12-01) read the code and planned round 1.
 - **A newer-version snapshot file reads as absent** for these read-only
   consumers, the same as a missing one (the persisted-schema rule: never write
   it, and don't fail on it).
-- **The model family helper is built here.** The policy plan hasn't started, so
-  there's no `ModelConstants` family matcher to reuse. Round 1 adds one, and the
-  policy plan should reuse it.
-- **`list_harnesses` keeps `models` as a string array.** Changing it to objects
-  would break the MCP contract. Families go in a new parallel map,
-  `modelFamilies: { "<model>": "<family>" }`, which leaves out models with no
-  known family.
+- **The model family helper is built here** (`getModelFamily`), and the policy
+  plan should reuse it. Claude families drop the version (`claude-opus` covers
+  `opus`, `claude-opus-5.5` and `opencode/claude-opus-5-5`), because Claude
+  Code's floating aliases don't name a version. GPT and Gemini families keep
+  the full catalog name (minus Antigravity's effort suffix), and unknown models
+  get no family.
+- **`list_harnesses` keeps `models` as a string array.** Families go in a
+  parallel map, `modelFamilies: { "<model>": "<family>" }`, which leaves out
+  models with no known family.
+- **The agent reads the warning level from `list_harnesses`**
+  (`usageWarningPercentUsed`), present only when usage tracking is on.
+- **"Harnesses the workflow allows"** in the guidance means every installed
+  harness until `WORKFLOW_HARNESS_POLICY_PLAN.md` lands.
+- **The orchestrator now writes the Part 2 design itself** (above) instead of
+  queueing a design step, because only the orchestrator edits this spec.
