@@ -1711,6 +1711,33 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     to workspace/named-root spellings or reports them. `rebaseWorkflowStepPaths` also
     gained nested-definition walking and keeps a directory reference's trailing slash.
     No caller yet. See Decisions "Copy report and refusal (pass 20)".
+- **Round 20 — Copy into inline (reviewed pass 21, 2026-12-01; targeted suites green, full
+  `npm test` green apart from one load-related timeout in
+  `subWorkflowHost.integration.test.ts` that passes on rerun).** All three steps landed.
+  - Pass 20's own follow-up (~05cb61b6b): Test run lineage adoption during activity
+    observation can no longer throw synchronously.
+  - Host (~29ff21173): `buildInlineCopyFromFile` on the shared pipeline (refusals
+    `fileNotFound`, `fileUnparseable`; a working file is unparseable);
+    `COPY_INLINE_DEFINITION` → `INLINE_DEFINITION_COPIED` (always one reply carrying the
+    `requestId`; refusal `requestRefused` for a stale address, a self-copy or a malformed
+    request) through `InlineCopyService`, served inside projections. `targetBaseDir` is the
+    directory of `getViewSourceDefinitionPath` (top-level parent's source), `null` for a
+    dashboard-only parent; a file source resolves through `PromptFileResolver` against the
+    same path. Writes nothing. The report types moved to `CtrlYokeTypes.ts` so the webview
+    type graph stays free of core modules.
+  - Dashboard (~4b1344945, ~b3b4e53a3): **Copy from existing…** (a `CustomSelect` over
+    `uiStore.recentWorkflows`, allowlisted in the schema-path parity check) and **Inline a
+    copy**; `inlineCopyStore` drops replies for another request, view address or editor
+    target; `InlineCopyConfirmModal`; Confirm calls the new
+    `editorStore.setSubWorkflowInlineDefinition` (dirty draft, so Save writes it). Docs
+    section `#copying-into-inline` and a CHANGELOG bullet under Added.
+  - Test gaps from round 19 (~9e7db847a): pending Back across same-base INLINE addresses,
+    single listener after reset, no badge on a non-workflow `finalStep`.
+  - **Fixed in review** (~4d10fd4ed): the confirmation showed the source file as an absolute
+    host path (now workspace-relative inside the workspace), and the copy list included
+    child lineages (now left out; see Decisions).
+  - Known limit (accepted): a client viewing a projection under a never-saved new workflow
+    has no view address, so both copy controls are disabled until the first save.
 
 ### Next
 
@@ -1719,19 +1746,20 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 20 — Copy into inline (queued).**
-   1. Host: copy request/reply over `buildInlineCopy` (lineage or file source), target base
-      directory from the edited parent, the copyable-workflow list (claude sonnet).
-   2. Webview: **Copy from existing…** and **Inline a copy** with the confirmation, docs
-      and CHANGELOG (claude sonnet).
-   3. Round 19 Vitest gaps: pending Back and `finalStep` badge negatives (codex).
-2. **Round 21 — Phase 4 rest.** Refresh from source with descriptor provenance (I6); Extract
-   to file (I12, reverse rebasing and baked-in inherited keys); existing-workflow picker in
-   queue entry points (3). The orchestrator's review of round 21 includes the Playwright
-   pass over Test run and Copy (queued steps have no Playwright server; the reviewer does
-   it on the dev host), including read-only after start with a script-only inline workflow.
-3. **Round 22 — leftovers.** Fixes from that Playwright pass; the deferred
-   unaddressed-workflow preview if cheap.
+1. **Round 21 — Refresh from source and Extract to file (queued).**
+   1. Refresh host: descriptor provenance `inlineCopySources` keyed by `inlinePathKey`,
+      recorded when a copied definition is saved, served to the webview (claude sonnet).
+   2. Refresh UI: **Refresh from <source>** on the summary card, through the copy request and
+      confirmation (codex terra).
+   3. Extract host: I12 reverse rebasing, baked-in inherited keys, trust, new-file write and
+      revision-checked replacement (claude sonnet).
+   4. Extract UI: **Extract to file…** with its confirmation, docs, CHANGELOG (codex terra).
+   The orchestrator's review of round 21 includes the Playwright pass over Test run, Copy,
+   Refresh and Extract on the dev host (queued steps have no Playwright server), including
+   read-only after start with a script-only inline workflow.
+2. **Round 22 — queue entry points and leftovers.** Existing-workflow picker in the queue
+   entry points (cleanup 3) over `buildInlineCopy`; fixes from the Playwright pass; the
+   deferred unaddressed-workflow preview if cheap.
 4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
    the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
    workflows are unreleased, so fixes to them are not changes users notice), shared
@@ -2135,3 +2163,20 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
 - **Playwright is the reviewer's job (pass 20).** Queued steps get only the workflow's MCP
   servers, and Playwright is not registered with ctrlyoke, so UI passes in the dev host are
   done by the orchestrator during review.
+- **Copy sources (pass 21).** **Copy from existing…** lists `recentWorkflows` minus the
+  lineage being edited and minus child lineages (`parentLineage` set): a child's head is a
+  run its parent launched, carrying inherited values, not a workflow anyone authored.
+  Test lineages are already hidden by the catalog. The host also refuses a self-copy. A
+  file source is shown workspace-relative when inside the workspace.
+- **Refresh provenance (pass 21; spec "Refresh from source").** The parent lineage's
+  descriptor gains an optional, additive `inlineCopySources` map keyed by the wrapper's
+  `inlinePathKey` (I10; the same key `testRunLineages` uses), holding
+  `{ kind: lineage, workflowKey }` or `{ kind: file, path }` (workspace-relative or as the
+  step wrote it). The webview's step save carries the copy source of a confirmed copy; the
+  host records it only after the save commits, and removes the entry when that wrapper is
+  saved as a File step or with a definition that did not come from a copy or refresh.
+  Edits inside the projection keep it (they are the "local edits" Refresh confirms
+  replacing). Refresh reuses `COPY_INLINE_DEFINITION` and the same confirmation, adding a
+  "replaces the inline workflow, including edits since it was copied" line, and applies
+  through the draft like Copy, so undo and the revision check are the normal ones. No
+  descriptor schema bump: the field is optional and older readers ignore it.
