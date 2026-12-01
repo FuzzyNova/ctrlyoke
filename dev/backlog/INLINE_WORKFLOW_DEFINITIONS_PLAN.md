@@ -1424,32 +1424,63 @@ the next round.
     still decides working-file leniency from the path alone; the `if (draftPath)` guard in
     `InlineLazyCreation.test.ts` was removed but the resolver refusals of ~b67b9678f have no
     tests.
+- **Round 13 — dashboard editing, first half (reviewed pass 14, 2026-11-30; `npm test`
+  green, 9394 + 5172).** Steps 2, 3 and 5 landed in full; steps 1 and 4 landed subsets.
+  - Host leftovers, partial (~fd21fdb24): `DashboardSettingsSync` skips the ephemeral seed
+    when the client `viewsInlineProjection`; every frame drop goes through
+    `InlineProjectionRegistry.removeStack`, which moves an INLINE view address back to the
+    stack's base. Not done: parse-level strictness (`PromptFileParser` still decides
+    empty-inline leniency from the path alone) and tests for the INLINE refusals of
+    `WorkflowVariantService.resolveSourceFilePath`/`RecentWorkflowCatalog.entryFilePath`.
+  - Projection view and inherited layer (~1effa30ae): `src/core/InlineInheritedLayer.ts`
+    fills `inheritedLayer` (value + supplying level; `vars` gets one `fromDepth` for the
+    map). New `_runtime.settingsDefaultedKeys` (see Decisions). Webview
+    `messaging/inlineProjectionMessageHandlers.ts`: `uiStore.inlineFrames`, projection epoch
+    in `workflowStore` (undo kept across re-publishes of the same frame), frames committed,
+    commit-failure state, and `deliversWhileInlineProjectionOpen`, the one gate for parent
+    pushes. `settingsStore` resolvers read the inherited layer (stored there, not in
+    `uiStore`); omitted worktree resolves to `WORKTREE_MODE_SELECTIONS.INHERIT`.
+  - Navigation (~7391f265f): `InlineProjectionBreadcrumb` + Back in the header; `Route.inline`
+    round-trips; `viewedRunLabel`/tab title use the breadcrumb; `READY` restores a committed
+    chain through `InlineProjectionService.restoreChain`; undo stash in
+    `utils/inlineUndoStash.ts`, fed by `INLINE_PROJECTION_VIEW.ancestors` (each ancestor
+    level's whole flat definition, sent after a commit).
+  - Step editor, partial (~382abb05f): only the editor-draft stash/restore hooks in
+    `editorStore`. The Source switch, `InlineWorkflowSummaryCard`, New/Edit inline workflow,
+    and removal of the multi-step read-only branch and wrapped prompt/script/worktree
+    controls are **not done**.
+  - Restricted controls (~85476d0cb): `useIsViewingInlineProjection`; Save/New/Run hidden and
+    a disabled Test run placeholder; inherited source notes, "Parent's checkout",
+    read-only trusted roots; `InlineProjectionBanners` (read-only with child-run link,
+    dismissible commit failure); read-only frames lock the panels and undo/redo.
+  - Found in review, queued for round 14: **a projection cannot queue a new step.** The
+    editor footer's Queue sends `EXECUTE_PROMPT`, which is not in
+    `INLINE_PROJECTION_ALLOWED_MESSAGES` and whose host method
+    (`WorkflowOrchestrator.executeEphemeralPrompt`) calls `assertNotInlineMutation`; step 5
+    disabled the button. The design's dispatch list ("the append paths") meant to cover it.
+    Also unaudited: other dashboard surfaces (output pane run actions etc.) that may still
+    send a refused message from a projection.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`) run
-one or two rounds later than numbered there: its round 12 is plan rounds 13–14.
+two to four rounds later than numbered there: its round 12 is plan rounds 13–15, its round 13 is plan rounds 16–17.
 
-1. **Round 13 — dashboard editing, first half (queued).** Design round 12 steps 1–4:
-   1. Host leftovers from round 12: settings write guard for an unaddressed pending chain,
-      one frames-dropped → base-address invariant, parse-level strictness, resolver tests.
-   2. Projection view and inherited layer: host fills `inheritedLayer`; webview handles
-      `INLINE_PROJECTION_VIEW`, `INLINE_PROJECTION_COMMIT_FAILED` and
-      `INLINE_PROJECTION_FRAMES_COMMITTED`, loads the snapshot as its own `workflowStore`
-      epoch, and ignores parent broadcasts while frames are open.
-   3. Navigation, breadcrumb, Back, undo stash, `route.ts` INLINE fix, `viewedRunLabel`, and
-      the `READY` `preferredViewAddress` restore.
-   4. Step editor: Source switch, `InlineWorkflowSummaryCard`, New/Edit inline workflow;
-      remove the multi-step read-only branch.
-   5. Properties panel and restricted controls (`getEffective*` middle layer, hidden
-      Run/Save/Schedule, read-only and commit-failure banners).
-2. **Round 14 — dashboard editing, second half.** Design round 12 step 5: hosted multi-client
-   integration tests, the INLINE branch of `getExecutionPreview` (nested Dry Run from a
-   projection) and the modal's **Edit inline workflow →**; editing docs
-   (`docs/workflows/sub-workflow-steps.md`, `docs/guide/dry-run.md`) and `CHANGELOG.md`.
-   Also any fixes from round 13's review, and a Playwright pass on the hosted dashboard.
-3. **Rounds 15/16 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
+1. **Round 14 — dashboard editing, second half (queued).**
+   1. Round 13 host leftovers: parse-level strictness, resolver refusal tests.
+   2. Queue a step inside a projection (`EXECUTE_PROMPT` queue action through an inline
+      dispatch arm; Run stays refused) and an audit of remaining refused-message surfaces.
+   3. Step editor (design round 12 step 3, re-queued): Source switch,
+      `InlineWorkflowSummaryCard`, New/Edit inline workflow, removals.
+   4. Nested Dry Run from a projection (INLINE branch of `getExecutionPreview`) and the
+      modal's **Edit inline workflow →**.
+   5. Hosted multi-client integration tests (design §5).
+   6. Editing docs and `CHANGELOG.md`.
+2. **Round 15 — editing review pass.** Fixes from round 14's review, plus an end-to-end
+   Playwright pass on the hosted dashboard (create an inline workflow from the step editor,
+   nest a second level, undo, Back, reload restore, read-only after start).
+3. **Rounds 16/17 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
    launcher and materialization, isolated checkout (I11, `testIsolation`), reference parent
    scope, Test run UI and `global_status` labelling.
 4. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
@@ -1660,3 +1691,25 @@ one or two rounds later than numbered there: its round 12 is plan rounds 13–14
     nested preview; non-projection surfaces keep their legacy fallbacks.
   - Runs written by another process do not trigger re-resolution (the next trigger or commit
     catches up); runtime-only writes with no queue event show the read-only link late.
+- **Accepted from round 13 (pass 14).**
+  - `_runtime.settingsDefaultedKeys` is new: the design assumed it existed. The settings
+    backfill writers mark the keys they fill, any explicit write unmarks a key, and promotion
+    and seeded re-runs carry the list. It is an additive optional runtime field (no schema
+    bump). Files written before it have no list, so their root keys show as "from parent".
+  - The inherited layer lives in `settingsStore` (its resolvers read it), not `uiStore`.
+  - Leaving the last frame is driven by the webview: on an empty `frames` list it requests
+    the base view itself (or restores the unaddressed workflow's snapshot); a
+    `RUN_VIEW_LOADED`/`INIT` while frames are open clears them locally.
+  - The commit-failure state survives the host's immediate re-publish and clears on a later
+    view with a higher base revision (or on dismiss).
+  - The post-commit view carries every ancestor level's whole flat definition
+    (`ancestors`), not just the new wrapper: a lazily created wrapper has no step in the
+    parked copy to replace.
+  - Browser-history Back to a deeper chain than the one open lands on the base; only `READY`
+    reopens chains. The breadcrumb's root reads "Parent" (the parent's name is in its tooltip
+    and the tab title).
+  - "Reset all to defaults" inside a projection clears every key instead of writing settings
+    values. The commit-failure banner has Dismiss only, no Retry.
+- **Harness choice after round 13 (pass 14).** Codex `gpt-6.1-terra` again landed only a
+  sliver of the broad UI step (the step editor) while the Claude steps landed in full. Broad
+  cross-layer or UI steps go to Claude; Codex gets narrow, well-specified steps.
