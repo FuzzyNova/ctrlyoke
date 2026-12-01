@@ -6300,6 +6300,7 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   EXTRACT_MOVED: "The workflow or step changed. Close and open Extract again.",
   EXTRACT_DROPPED_KEYS: "Settings defaults omitted:",
   EXTRACT_DROPPED_VARS: "Unattributed variables omitted:",
+  EXTRACT_CLI_VARS: "Variables supplied by --var omitted:",
   EXTRACT_SECRETS_UNCHECKED: "Secret grants could not be checked.",
   EXTRACT_KEPT: "The created file was kept:",
   NEW: "New inline workflow",
@@ -6354,6 +6355,8 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
     "The source trusted no external roots. The copy's references to files outside the workspace now need this workflow's trust.",
   COPY_DROPPED_DEFAULTED_KEYS:
     "Settings defaults left out, so the copy follows this workflow's settings:",
+  COPY_EXCLUDED_CLI_VARS:
+    "Variables supplied by --var left out, so the copy holds only the author's values:",
   COPY_DEFAULTED_KEYS_INFERRED:
     "These were guessed: the source did not record which values came from settings, so keys equal to today's settings were left out.",
   COPY_UNRESOLVABLE_BLOCKING:

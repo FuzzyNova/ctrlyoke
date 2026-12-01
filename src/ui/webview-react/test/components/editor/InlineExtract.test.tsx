@@ -29,6 +29,7 @@ const report = {
   droppedDefaultedKeys: [],
   defaultedKeysInferred: false,
   droppedVars: [],
+  excludedCliVars: [],
   trust: { scope: "restricted", roots: ["/external"] },
   pendingExternalRoots: ["/external"],
   unapprovedSecretGrants: ["SECRET"],
@@ -125,6 +126,7 @@ describe("Extract inline workflow", () => {
         ...report,
         droppedDefaultedKeys: ["harness"],
         droppedVars: ["OLD"],
+        excludedCliVars: ["FROM_CLI"],
         defaultedKeysInferred: true,
         secretGrantsChecked: false,
       },
@@ -132,6 +134,8 @@ describe("Extract inline workflow", () => {
     });
     expect(screen.getByText("harness")).toBeInTheDocument();
     expect(screen.getByText("OLD")).toBeInTheDocument();
+    expect(screen.getByText(TEXT.EXTRACT_CLI_VARS)).toBeInTheDocument();
+    expect(screen.getByText("FROM_CLI")).toBeInTheDocument();
     expect(
       screen.getByText(TEXT.EXTRACT_SECRETS_UNCHECKED)
     ).toBeInTheDocument();

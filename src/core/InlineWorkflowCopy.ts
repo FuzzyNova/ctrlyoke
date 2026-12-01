@@ -94,6 +94,8 @@ interface SelectedSource {
   readonly droppedFileKeys: string[];
   readonly droppedDefaultedKeys: string[];
   readonly defaultedKeysInferred: boolean;
+  /** Variable names left out because the CLI's `--var` supplied them. */
+  readonly excludedCliVars: string[];
   /** Where the source's `./`/`../` references are relative to. */
   readonly sourceDefinitionPath?: string;
 }
@@ -200,6 +202,7 @@ async function finishCopy(
       }),
       droppedDefaultedKeys: selected.droppedDefaultedKeys,
       defaultedKeysInferred: selected.defaultedKeysInferred,
+      excludedCliVars: selected.excludedCliVars,
       unresolvableReferences: unresolvable,
     },
   };
@@ -262,6 +265,7 @@ async function selectSourceFile(
     droppedFileKeys,
     droppedDefaultedKeys: [],
     defaultedKeysInferred: false,
+    excludedCliVars: [],
     sourceDefinitionPath: filePath,
   };
 }
@@ -319,16 +323,18 @@ async function selectHead(
         `The definition of "${descriptor.workflowName}" was changed outside ctrlyoke. Review it before copying.`
       );
     }
-    const workingRoot = verified.workingFile as unknown as Record<
-      string,
-      unknown
-    >;
-    const { root, droppedDefaultedKeys, defaultedKeysInferred } =
-      withoutSettingsDefaults(
-        workingRoot,
-        environment.settingsDefaults ??
-          PromptFileLoader.populateSettingsDefaults
-      );
+    const workingRoot = verified.workingFile;
+    const defaulted = withoutSettingsDefaults(
+      { ...workingRoot },
+      environment.settingsDefaults ?? PromptFileLoader.populateSettingsDefaults
+    );
+    const { droppedDefaultedKeys, defaultedKeysInferred } = defaulted;
+    // `--var` values are host values too: a head with no original file to
+    // read gives them up by the names its working file recorded.
+    const { root, excludedCliVars } = withoutCliVars(
+      defaulted.root,
+      recordedCliVarNames(workingRoot)
+    );
     return {
       used: {
         kind: INLINE_COPY_SOURCE_KINDS.HEAD,
@@ -337,9 +343,10 @@ async function selectHead(
       },
       root,
       name: descriptor.workflowName,
-      droppedFileKeys: presentFileKeys(workingRoot),
+      droppedFileKeys: presentFileKeys({ ...workingRoot }),
       droppedDefaultedKeys,
       defaultedKeysInferred,
+      excludedCliVars,
       ...(descriptor.originalFile && {
         sourceDefinitionPath: path.resolve(
           environment.workspaceRoot,
@@ -407,5 +414,50 @@ export function withoutSettingsDefaults(
     root,
     droppedDefaultedKeys: dropped.sort(),
     defaultedKeysInferred: true,
+  };
+}
+
+/**
+ * The `vars` names the CLI's `--var` supplied, as a working root records them
+ * (`_runtime.cliVarNames`). Undefined for a file written before the record
+ * existed, which cannot say; an empty list says there were none.
+ */
+export function recordedCliVarNames(workingRoot: {
+  _runtime?: unknown;
+}): readonly string[] | undefined {
+  const runtime = workingRoot._runtime;
+  const names = isRecord(runtime) ? runtime.cliVarNames : undefined;
+  return Array.isArray(names)
+    ? names.filter((name): name is string => typeof name === "string")
+    : undefined;
+}
+
+/**
+ * `vars` without the names the CLI supplied, and the recorded names that were
+ * in it (names only; the host's values are never carried). Shared by Copy's
+ * head fallback and Extract so the two cannot disagree. A `vars` the exclusion
+ * empties is left out of the root.
+ */
+export function withoutCliVars(
+  root: Record<string, unknown>,
+  recorded: readonly string[] | undefined
+): { root: Record<string, unknown>; excludedCliVars: string[] } {
+  const vars = root[PROMPT_PROPERTIES.VARS];
+  if (!recorded || recorded.length === 0 || !isRecord(vars)) {
+    return { root, excludedCliVars: [] };
+  }
+  const excluded = new Set(recorded);
+  const excludedCliVars = Object.keys(vars)
+    .filter((name) => excluded.has(name))
+    .sort();
+  if (excludedCliVars.length === 0) return { root, excludedCliVars };
+  const kept = Object.fromEntries(
+    Object.entries(vars).filter(([name]) => !excluded.has(name))
+  );
+  const { [PROMPT_PROPERTIES.VARS]: _vars, ...rest } = root;
+  void _vars;
+  return {
+    root: Object.keys(kept).length > 0 ? { ...rest, vars: kept } : rest,
+    excludedCliVars,
   };
 }

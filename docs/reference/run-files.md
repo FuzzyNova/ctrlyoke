@@ -376,7 +376,7 @@ Workflow-level properties whose value was filled in from settings rather than wr
 
 - **Type:** `string[]`
 
-Names in vars whose value came from the CLI's --var rather than the workflow's author, sorted. Run bookkeeping: an extracted or copied workflow never carries these values.
+Names in vars whose value came from the CLI's --var rather than the workflow's author, sorted; empty when there were none. Writing one of them explicitly removes it from the list. Run bookkeeping: an extracted or copied workflow never carries these values.
 
 ### `finalStep` {#workflow-runtime-finalstep}
 

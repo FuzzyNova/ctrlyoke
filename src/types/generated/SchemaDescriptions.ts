@@ -8,7 +8,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "_runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "_runtime.childRunRef": "Run reference of the child run, used to locate its output and history.",
   "_runtime.childWorkflowKey": "Lineage key of the child run.",
-  "_runtime.cliVarNames": "Names in vars whose value came from the CLI's --var rather than the workflow's author, sorted. Run bookkeeping: an extracted or copied workflow never carries these values.",
+  "_runtime.cliVarNames": "Names in vars whose value came from the CLI's --var rather than the workflow's author, sorted; empty when there were none. Writing one of them explicitly removes it from the list. Run bookkeeping: an extracted or copied workflow never carries these values.",
   "_runtime.completedAt": "Timestamp when this prompt completed execution (set for all terminal states, not just successful completion)",
   "_runtime.contextWindowSize": "Context window size in tokens, captured from the last completed output",
   "_runtime.contextWindowUsed": "Context window tokens in use, captured from the last completed output",

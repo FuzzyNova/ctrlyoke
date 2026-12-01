@@ -53,23 +53,33 @@ export interface InlineCopyProvenanceHost {
     address: WorkflowViewAddress,
     target: InlineWrapperTarget
   ): Promise<InlineWrapperIdentity | undefined>;
-  /**
-   * The `stepId`s of the queue `address` shows now. Undefined when the queue
-   * cannot be read for this address.
-   */
-  snapshotStepIds(
+  /** The queue `address` shows now. Undefined when it cannot be read for this address. */
+  snapshotQueue(
     clientId: string,
     address: WorkflowViewAddress
-  ): Promise<ReadonlySet<string> | undefined>;
+  ): Promise<QueueSnapshot | undefined>;
   /**
-   * The wrapper that is new since `known` was taken: the one queue step of
-   * `address` whose `stepId` is not in it. Undefined unless exactly one is.
+   * The wrapper that is new since `known` was taken: the one queue step the
+   * write added to the queue `address` shows. Undefined unless exactly one
+   * was added.
    */
   resolveNewWrapper(
     clientId: string,
     address: WorkflowViewAddress,
-    known: ReadonlySet<string>
+    known: QueueSnapshot
   ): Promise<InlineWrapperIdentity | undefined>;
+}
+
+/**
+ * A queue as it stood before a step was added, for finding the added step
+ * afterwards. A lineage queue's steps carry stable `stepId`s; an inline
+ * projection's are re-keyed by position after every commit, so only the
+ * content and order of its steps can tell where one was inserted.
+ */
+export interface QueueSnapshot {
+  readonly stepIds: ReadonlySet<string>;
+  /** Each step's authored content (no `_runtime`), in queue order. */
+  readonly stepContents: readonly string[];
 }
 
 /**
@@ -145,9 +155,9 @@ export class InlineCopyProvenanceService {
     ) {
       return write();
     }
-    let known: ReadonlySet<string> | undefined;
+    let known: QueueSnapshot | undefined;
     try {
-      known = await this.host.snapshotStepIds(clientId, address);
+      known = await this.host.snapshotQueue(clientId, address);
     } catch (error) {
       Log.debug(
         `[InlineCopyProvenance] could not read the queue before an append: ${getErrorMessage(error)}`

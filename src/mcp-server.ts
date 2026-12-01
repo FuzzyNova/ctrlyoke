@@ -290,6 +290,7 @@ import { assertNoAddedParentReads } from "./utils/ParentReferenceGuard";
 import {
   inlineForbiddenKeyErrors,
   inlineWorkflowErrors,
+  isTemplateWorkflow,
   PromptFileParser,
 } from "./core/PromptFileParser";
 import { RunMetadataScanner } from "./core/orchestration/RunMetadataScanner";
@@ -626,14 +627,14 @@ function laneEditChange(
     ? inlineForbiddenKeyErrors(
         existingStep,
         "worktree",
-        Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+        isTemplateWorkflow(workingFile)
       )
     : [];
   const boundaryErrors = isSubWorkflowStep(nextStep)
     ? inlineWorkflowErrors(
         nextStep,
         "worktree",
-        Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+        isTemplateWorkflow(workingFile)
       )
     : [];
   const rejected = [...new Set([...forbiddenKeyErrors, ...boundaryErrors])];
@@ -673,7 +674,7 @@ function materializeAppendStep(
   const boundaryErrors = inlineWorkflowErrors(
     lane,
     "worktree",
-    Object.prototype.hasOwnProperty.call(workingFile, "_templateMeta")
+    isTemplateWorkflow(workingFile)
   );
   if (boundaryErrors.length > 0) {
     throw new Error(boundaryErrors.join("; "));

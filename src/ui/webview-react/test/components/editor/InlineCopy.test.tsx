@@ -66,6 +66,7 @@ function report(overrides: Partial<InlineCopyReport> = {}): InlineCopyReport {
     droppedFileKeys: [],
     droppedDefaultedKeys: [],
     defaultedKeysInferred: false,
+    excludedCliVars: [],
     unresolvableReferences: [],
     ...overrides,
   };
@@ -212,6 +213,7 @@ describe("the confirmation", () => {
         droppedTrustedExternalRoots: ["/shared/prompts"],
         droppedDefaultedKeys: ["harness", "model"],
         defaultedKeysInferred: true,
+        excludedCliVars: ["FROM_CLI"],
         unresolvableReferences: [
           {
             pointer: "/steps/0/prompt",
@@ -230,6 +232,8 @@ describe("the confirmation", () => {
     expect(screen.getByText("harness")).toBeTruthy();
     expect(screen.getByText("model")).toBeTruthy();
     expect(screen.getByText(/These were guessed/)).toBeTruthy();
+    expect(screen.getByText(/Variables supplied by --var/)).toBeTruthy();
+    expect(screen.getByText("FROM_CLI")).toBeTruthy();
     expect(screen.getByText("@missing.md")).toBeTruthy();
     expect(
       document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)

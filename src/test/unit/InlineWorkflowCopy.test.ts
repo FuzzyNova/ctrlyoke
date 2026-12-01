@@ -405,6 +405,59 @@ suite("InlineWorkflowCopy", () => {
     });
   });
 
+  suite("CLI --var values in the head fallback", () => {
+    async function copyHead(runtime: Record<string, unknown>, vars: unknown) {
+      const key = await createLineage();
+      const head = workingFile({ vars });
+      head._runtime = {
+        currentIndex: 0,
+        settingsDefaultedKeys: ["endCondition", "model"],
+        ...runtime,
+      };
+      await writeDraft(key, head);
+      return expectCopy(
+        await buildInlineCopy(
+          { stateRoot: ws, workflowKey: key },
+          null,
+          environment
+        )
+      );
+    }
+
+    test("recorded names are left out of vars and reported by name only", async () => {
+      const { definition, report } = await copyHead(
+        { cliVarNames: ["topic"] },
+        { topic: "from-cli", audience: "devs" }
+      );
+      assert.deepStrictEqual((definition as { vars?: unknown }).vars, {
+        audience: "devs",
+      });
+      assert.deepStrictEqual(report.excludedCliVars, ["topic"]);
+      assert.doesNotMatch(JSON.stringify(report), /from-cli/);
+    });
+
+    test("every var supplied by the CLI leaves no empty vars behind", async () => {
+      const { definition, report } = await copyHead(
+        { cliVarNames: ["topic"] },
+        { topic: "from-cli" }
+      );
+      assert.strictEqual("vars" in definition, false);
+      assert.deepStrictEqual(report.excludedCliVars, ["topic"]);
+    });
+
+    test("an empty record, or none, excludes nothing", async () => {
+      for (const runtime of [{ cliVarNames: [] }, {}]) {
+        const { definition, report } = await copyHead(runtime, {
+          topic: "dashboard",
+        });
+        assert.deepStrictEqual((definition as { vars?: unknown }).vars, {
+          topic: "dashboard",
+        });
+        assert.deepStrictEqual(report.excludedCliVars, []);
+      }
+    });
+  });
+
   suite("settings defaults without a record", () => {
     test("drops each root key equal to today's default, judged under the authored harness", () => {
       const { root, droppedDefaultedKeys, defaultedKeysInferred } =

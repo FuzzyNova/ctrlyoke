@@ -7444,6 +7444,97 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         );
       });
 
+      test("a definition that is not a plain object is refused with nothing written, on every route", async () => {
+        const run = await createRun(workspace);
+        await patchRun(run.workingFilePath, (file) => {
+          file._runtime.executionState = EXECUTION_STATES.COMPLETED;
+        });
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        const appended: unknown[][] = [];
+        internal.viewerRegistry = new Map([[PANEL_CLIENT_ID, "draft"]]);
+        internal.instances = new Map([["draft", draftInstance(appended)]]);
+        let continued = false;
+        internal.buildWorkflowInstance = () => ({
+          executeContinuationAtRun: async () => {
+            continued = true;
+          },
+        });
+        const before = await fs.readFile(run.workingFilePath, "utf8");
+
+        for (const bad of [
+          "child.ctrlyoke.yaml",
+          ["steps"],
+          null,
+          42,
+        ] as unknown as AuthoredInlineWorkflowDefinition[]) {
+          for (const [mutation, position] of [
+            [await runMutation(run), QUEUE_POSITION.END],
+            [await runMutation(run), QUEUE_POSITION.PARALLEL_WITH_CURRENT],
+            [undefined, QUEUE_POSITION.NEXT],
+          ] as const) {
+            await assert.rejects(
+              orchestrator.appendInlineSubWorkflowForClient(
+                mutation,
+                bad,
+                PANEL_CLIENT_ID,
+                position,
+                COPY_SOURCE
+              ),
+              /must be an object; nothing was queued/
+            );
+          }
+        }
+
+        assert.strictEqual(continued, false);
+        assert.deepStrictEqual(appended, []);
+        assert.strictEqual(
+          await fs.readFile(run.workingFilePath, "utf8"),
+          before
+        );
+        assert.strictEqual(await sources(run.workflowKey), undefined);
+      });
+
+      test("a template parent accepts a {placeholder} harness inline; a plain parent refuses it", async () => {
+        const placeholder = {
+          name: "Templated",
+          harness: "{harness}",
+          steps: [{ prompt: "child" }],
+        } as unknown as AuthoredInlineWorkflowDefinition;
+        const append = async (template: boolean) => {
+          const run = await createRun(workspace);
+          await patchRun(run.workingFilePath, (file) => {
+            file._runtime.executionState = EXECUTION_STATES.COMPLETED;
+            if (template) file._templateMeta = { description: "t" };
+          });
+          const { orchestrator, internal } = createHarness(
+            workspace,
+            run.workflowKey,
+            run.runRef
+          );
+          internal.buildWorkflowInstance = () => ({
+            executeContinuationAtRun: async () => undefined,
+          });
+          await orchestrator.appendInlineSubWorkflowForClient(
+            await runMutation(run),
+            placeholder,
+            PANEL_CLIENT_ID
+          );
+          return readRun(run.workingFilePath);
+        };
+
+        const written = await append(true);
+        assert.strictEqual(written.steps.length, 2);
+        assert.strictEqual(written.steps[1].workflow.harness, "{harness}");
+        await assert.rejects(
+          append(false),
+          /Cannot queue the workflow: .*nothing was queued\./
+        );
+      });
+
       test("a stale definition revision is refused with nothing written or recorded", async () => {
         const run = await createRun(workspace);
         await patchRun(run.workingFilePath, (file) => {

@@ -414,6 +414,18 @@ export function inlineWorkflowIssues(
   return inlineValidationParser.validateInlineWorkflow(step, label, options);
 }
 
+/**
+ * Whether a workflow root is a template (it carries `_templateMeta`): its
+ * `{placeholder}` values are filled in when it is instantiated, so inline
+ * definitions inside it are validated as a template's (`outerTemplate`).
+ */
+export function isTemplateWorkflow(root: object): boolean {
+  return Object.prototype.hasOwnProperty.call(
+    root,
+    PROMPT_PROPERTIES.TEMPLATE_META
+  );
+}
+
 /** `inlineWorkflowIssues` as messages that carry their pointer, for callers without one. */
 export function inlineWorkflowErrors(
   step: SubWorkflowStep,

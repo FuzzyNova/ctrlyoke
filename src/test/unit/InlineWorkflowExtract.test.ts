@@ -307,7 +307,34 @@ suite("InlineWorkflowExtract", () => {
       );
       assert.deepStrictEqual(report.addedVars, ["audience"]);
       assert.deepStrictEqual(report.droppedVars, []);
+      assert.deepStrictEqual(report.excludedCliVars, ["topic"]);
       assert.deepStrictEqual(document.vars, { audience: "devs" });
+    });
+
+    test("a recorded empty list means no --var: dashboard-edited vars are extracted unchanged, even with an original file that differs", async () => {
+      await fs.writeFile(
+        parentFile(),
+        ["steps:", "  - prompt: x", "vars:", "  topic: authored", ""].join("\n")
+      );
+      const { document, report } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          inline,
+          parentOf(
+            root({
+              vars: { topic: "edited in the dashboard", added: "dashboard" },
+              _runtime: { settingsDefaultedKeys: [], cliVarNames: [] },
+            })
+          ),
+          target("parents/lane.ctrlyoke.yaml"),
+          environment
+        )
+      );
+      assert.deepStrictEqual(document.vars, {
+        topic: "edited in the dashboard",
+        added: "dashboard",
+      });
+      assert.deepStrictEqual(report.droppedVars, []);
+      assert.deepStrictEqual(report.excludedCliVars, []);
     });
 
     test("with no record, a lineage with an original file takes its values from that file and lists the names it does not declare", async () => {

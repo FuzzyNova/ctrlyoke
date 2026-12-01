@@ -2098,7 +2098,8 @@ $defs:
         uniqueItems: true
         description: >-
           Names in vars whose value came from the CLI's --var rather than the workflow's author,
-          sorted. Run bookkeeping: an extracted or copied workflow never carries these values.
+          sorted; empty when there were none. Writing one of them explicitly removes it from the
+          list. Run bookkeeping: an extracted or copied workflow never carries these values.
         title: CLI Var Names
       finalStep:
         type: object

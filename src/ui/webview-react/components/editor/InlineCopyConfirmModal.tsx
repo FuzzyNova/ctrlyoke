@@ -187,6 +187,12 @@ export const InlineCopyConfirmModal: React.FC<{ queue?: boolean }> = ({
           )}
         </section>
       )}
+      {report.excludedCliVars.length > 0 && (
+        <KeyList
+          intro={TEXT.COPY_EXCLUDED_CLI_VARS}
+          items={report.excludedCliVars}
+        />
+      )}
       {blocking.length > 0 && (
         <ReferenceList
           intro={TEXT.COPY_UNRESOLVABLE_BLOCKING}

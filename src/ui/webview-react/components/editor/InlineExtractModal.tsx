@@ -92,6 +92,7 @@ export const InlineExtractModal: React.FC = () => {
           {list(TEXT.EXTRACT_VARS, outcome.report.addedVars)}
           {list(TEXT.EXTRACT_DROPPED_KEYS, outcome.report.droppedDefaultedKeys)}
           {list(TEXT.EXTRACT_DROPPED_VARS, outcome.report.droppedVars)}
+          {list(TEXT.EXTRACT_CLI_VARS, outcome.report.excludedCliVars)}
           {!outcome.report.secretGrantsChecked && (
             <p>{TEXT.EXTRACT_SECRETS_UNCHECKED}</p>
           )}

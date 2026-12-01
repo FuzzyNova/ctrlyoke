@@ -159,6 +159,7 @@ export class WorkflowVariantService {
       _runtime: {
         currentIndex: 0,
         executionState: EXECUTION_STATES.IDLE,
+        cliVarNames: [],
       },
     };
   }

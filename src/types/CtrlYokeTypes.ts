@@ -782,6 +782,8 @@ export interface InlineCopyReport {
    * `droppedDefaultedKeys` are the keys equal to today's settings.
    */
   readonly defaultedKeysInferred: boolean;
+  /** Variable names left out because the CLI's `--var` supplied them (names only, never values). */
+  readonly excludedCliVars: readonly string[];
   /** Paths left as written because they have no valid spelling in the target. */
   readonly unresolvableReferences: readonly UnresolvableReference[];
 }
@@ -826,6 +828,8 @@ export interface InlineExtractReport {
    * them (a working file written before `--var` names were recorded).
    */
   readonly droppedVars: readonly string[];
+  /** Parent variable names left out because the CLI's `--var` supplied them (names only, never values). */
+  readonly excludedCliVars: readonly string[];
   readonly trust: InlineExtractTrust;
   /** Restricted roots with no decision under the new file's identity; it fails closed until approved. */
   readonly pendingExternalRoots: readonly string[];

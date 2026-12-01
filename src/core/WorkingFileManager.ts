@@ -38,6 +38,7 @@ import {
   type RunDefinitionIntegrity,
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
+import { isRecord } from "../utils/JsonTypeGuards";
 import { pathsEqual } from "../utils/PathCasing";
 import type { ExecutionState } from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
@@ -171,26 +172,78 @@ export function applyWorkflowPropertyWrites(
     cliVarNames?: readonly string[];
   } = {}
 ): string[] {
+  const previousVars = target[PROMPT_PROPERTIES.VARS];
   const appliedKeys = applyPropertyValues(target, properties, options);
   recordSettingsDefaultedKeys(
     target,
     appliedKeys,
     options.settingsDefaultedKeys ?? []
   );
-  recordCliVarNames(target, options.cliVarNames ?? []);
+  // As an explicit write unmarks a settings default, it unmarks a `--var` name.
+  if (appliedKeys.includes(PROMPT_PROPERTIES.VARS)) {
+    unmarkWrittenCliVars(target, previousVars);
+  }
+  if (options.cliVarNames) recordCliVarNames(target, options.cliVarNames);
   return appliedKeys;
 }
 
-/** Add `names` to the root `_runtime.cliVarNames` (sorted, no duplicates). A file with no root `_runtime` records nothing. */
+/** What the `cliVarNames` helpers read and write: any working-file shape, typed loosely. */
+export interface CliVarRecordTarget {
+  _runtime?: unknown;
+  vars?: unknown;
+}
+
+function isWorkingFileRuntime(value: unknown): value is WorkingFileRuntime {
+  return isRecord(value);
+}
+
+/** The root `_runtime`, when the target has one. */
+function rootRuntime(
+  target: CliVarRecordTarget
+): WorkingFileRuntime | undefined {
+  return isWorkingFileRuntime(target._runtime) ? target._runtime : undefined;
+}
+
+/**
+ * Add `names` (possibly none) to the root `_runtime.cliVarNames` (sorted, no
+ * duplicates), creating the record when the file has none. A file with no root
+ * `_runtime` records nothing.
+ */
 export function recordCliVarNames(
-  target: Record<string, unknown>,
+  target: CliVarRecordTarget,
   names: readonly string[]
 ): void {
-  const runtime = target._runtime as WorkingFileRuntime | undefined;
-  if (!runtime || names.length === 0) return;
+  const runtime = rootRuntime(target);
+  if (!runtime) return;
   runtime.cliVarNames = [
     ...new Set([...(runtime.cliVarNames ?? []), ...names]),
   ].sort();
+}
+
+/** The names whose value differs between two `vars` maps (added, removed or changed). */
+export function changedVarNames(before: unknown, after: unknown): string[] {
+  const previous = isRecord(before) ? before : {};
+  const next = isRecord(after) ? after : {};
+  return [...new Set([...Object.keys(previous), ...Object.keys(next)])].filter(
+    (name) => !isDeepStrictEqual(previous[name], next[name])
+  );
+}
+
+/**
+ * Remove from the recorded `_runtime.cliVarNames` every name a write of `vars`
+ * changed: it is the author's value now. A file with no record (written before
+ * it existed) stays without one, so a reader still knows it cannot tell.
+ */
+export function unmarkWrittenCliVars(
+  target: CliVarRecordTarget,
+  previousVars: unknown
+): void {
+  const runtime = rootRuntime(target);
+  if (!runtime?.cliVarNames) return;
+  const changed = new Set(changedVarNames(previousVars, target.vars));
+  runtime.cliVarNames = runtime.cliVarNames.filter(
+    (name) => !changed.has(name)
+  );
 }
 
 /**
@@ -233,8 +286,10 @@ function carriedSettingsDefaultedKeys(
 function carriedCliVarNames(
   source: Pick<WorkingFile, "_runtime"> | undefined
 ): Pick<WorkingFileRuntime, "cliVarNames"> {
-  const names = source?._runtime?.cliVarNames ?? [];
-  return names.length > 0 ? { cliVarNames: [...names] } : {};
+  const names = source?._runtime?.cliVarNames;
+  // An empty record is a statement ("no --var"), so it is carried too; only a
+  // source with no record at all (written before it existed) carries none.
+  return names ? { cliVarNames: [...names] } : {};
 }
 
 function applyPropertyValues(
@@ -977,6 +1032,9 @@ export class WorkingFileManager {
       _runtime: {
         currentIndex: 0,
         executionState: EXECUTION_STATES.IDLE,
+        // Recorded from the start (as `[]` without `--var`), so a file with no
+        // record can only be one written before the record existed.
+        cliVarNames: [],
       },
     };
 
@@ -3133,12 +3191,19 @@ export class WorkingFileManager {
         .map(stripViewOnlyWorkflowStepFields);
       const workflowVars = this.queueAccess.getWorkflowVars?.();
       if (workflowVars !== undefined) {
+        const previousVars = workingFile.vars;
         workingFile.vars = workflowVars;
+        unmarkWrittenCliVars(workingFile, previousVars);
+        // Only a value this write changed can have come from `--var` (the CLI
+        // merges after load); one the disk already held was written by someone else.
+        const changed = changedVarNames(previousVars, workflowVars);
+        recordCliVarNames(
+          workingFile,
+          (this.queueAccess.getCliVarNames?.() ?? []).filter((name) =>
+            changed.includes(name)
+          )
+        );
       }
-      recordCliVarNames(
-        workingFile as unknown as Record<string, unknown>,
-        this.queueAccess.getCliVarNames?.() ?? []
-      );
       workingFile.parallelGroups = normalizeParallelGroupTopology({
         steps: this.queueAccess.getSteps(),
         parallelGroups: this.queueAccess.getParallelGroups?.() ?? [],

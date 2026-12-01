@@ -469,6 +469,105 @@ suite("PromptFileLoader Tests", () => {
     });
   });
 
+  suite("CLI --var names", () => {
+    async function load(promptFile: PromptFile) {
+      const workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-cli-vars-")
+      );
+      tempDirs.push(workspaceRoot);
+      const queue = new PromptQueue();
+      const loader = new PromptFileLoader(new PromptFileParser(), queue);
+      const workingFilePath = await loader.loadFromMemory(
+        promptFile,
+        "cli-vars",
+        workspaceRoot
+      );
+      if (!workingFilePath) throw new Error("working file should be created");
+      return { queue, workspaceRoot, workingFilePath };
+    }
+
+    test("a file loaded without --var records an empty list, and a new run carries it", async () => {
+      const { queue, workspaceRoot, workingFilePath } = await load({
+        steps: [{ prompt: "p" }],
+        vars: { topic: "authored" },
+      });
+      const draft = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(draft._runtime?.cliVarNames, []);
+
+      const run = await queue.promoteToNewRun(workspaceRoot, Date.now());
+      if (!run) throw new Error("the draft should be promoted");
+      const promoted = await queue.readWorkingFile(run.workingFilePath);
+      assert.deepStrictEqual(promoted._runtime?.cliVarNames, []);
+    });
+
+    test("names merged from --var are recorded and carried to a new run", async () => {
+      const { queue, workspaceRoot, workingFilePath } = await load({
+        steps: [{ prompt: "p" }],
+        vars: { topic: "from-cli", audience: "devs" },
+        _runtime: { cliVarNames: ["topic"] },
+      } as PromptFile);
+      const draft = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(draft._runtime?.cliVarNames, ["topic"]);
+
+      const run = await queue.promoteToNewRun(workspaceRoot, Date.now());
+      if (!run) throw new Error("the draft should be promoted");
+      const promoted = await queue.readWorkingFile(run.workingFilePath);
+      assert.deepStrictEqual(promoted._runtime?.cliVarNames, ["topic"]);
+    });
+
+    test("an explicit write of vars unmarks the names it changes, and only those", async () => {
+      const { queue, workingFilePath } = await load({
+        steps: [{ prompt: "p" }],
+        vars: { topic: "from-cli", region: "from-cli", audience: "devs" },
+        _runtime: { cliVarNames: ["region", "topic"] },
+      } as PromptFile);
+
+      // The dashboard saves the whole map: `topic` is re-authored, `region` is
+      // posted back unchanged, and `extra` is new.
+      await queue.updateWorkingFileProperties({
+        vars: {
+          topic: "mine",
+          region: "from-cli",
+          audience: "devs",
+          extra: "x",
+        },
+      });
+      const written = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(written._runtime?.cliVarNames, ["region"]);
+
+      // Removing the map re-authors everything.
+      await queue.updateWorkingFileProperties(
+        { vars: undefined },
+        { allowDeletes: true }
+      );
+      const cleared = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(cleared._runtime?.cliVarNames, []);
+    });
+
+    test("a file with no record stays without one when vars are written", () => {
+      const target: Record<string, unknown> = {
+        vars: { a: "1" },
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.IDLE },
+      };
+      applyWorkflowPropertyWrites(target, { vars: { a: "2" } });
+      assert.strictEqual((target._runtime as any).cliVarNames, undefined);
+    });
+
+    test("a write that does not touch vars leaves the record alone", () => {
+      const target: Record<string, unknown> = {
+        vars: { a: "1" },
+        harness: "claude-cli",
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.IDLE,
+          cliVarNames: ["a"],
+        },
+      };
+      applyWorkflowPropertyWrites(target, { harness: "codex-cli" });
+      assert.deepStrictEqual((target._runtime as any).cliVarNames, ["a"]);
+    });
+  });
+
   suite("authored workflow name", () => {
     async function loadWorkflowFile(
       fileName: string,

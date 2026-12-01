@@ -29,6 +29,7 @@ import {
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
 import { replaceInlineWrapper } from "./InlineProjection";
+import { isRecord } from "../utils/JsonTypeGuards";
 import { assertStepMutable, positionalStepIds } from "./StepIdentity";
 import {
   InlineProjectionCommitError,
@@ -121,6 +122,7 @@ import {
   ACTIVE_EXECUTION_STATES,
   APPEND_MODES,
   DEFAULT_WORKFLOW_NAME,
+  NODE_ERROR_CODES,
   STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
@@ -170,7 +172,7 @@ import type {
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
-import { getErrorMessage } from "../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
 import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
@@ -268,6 +270,7 @@ import {
   PromptFileParser,
   inlineForbiddenKeyIssues,
   inlineWorkflowErrors,
+  isTemplateWorkflow,
 } from "./PromptFileParser";
 import { InlineCopyService } from "./orchestration/InlineCopyService";
 import {
@@ -277,6 +280,7 @@ import {
 import {
   InlineCopyProvenanceService,
   type InlineWrapperIdentity,
+  type QueueSnapshot,
 } from "./orchestration/InlineCopyProvenanceService";
 import { inlinePathKey } from "../utils/InlinePath";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
@@ -472,14 +476,42 @@ interface InlineWrapperScope {
   workflowKey: WorkflowKey;
   /** The step key (I10) of each queue step, by index; undefined without an identity. */
   stepKeys: readonly (string | undefined)[];
+  /** Whether the queue is an inline projection's, whose step ids are re-keyed by position after each commit. */
+  isProjection: boolean;
 }
 
-function queueStepIds(definition: PromptFile): ReadonlySet<string> {
-  return new Set(
-    (definition.steps ?? []).flatMap((step) =>
-      step._runtime?.stepId ? [step._runtime.stepId] : []
-    )
-  );
+function queueSnapshot(scope: InlineWrapperScope): QueueSnapshot {
+  const steps = scope.definition.steps ?? [];
+  return {
+    stepIds: new Set(
+      steps.flatMap((step) =>
+        step._runtime?.stepId ? [step._runtime.stepId] : []
+      )
+    ),
+    stepContents: steps.map((step) => {
+      const { _runtime: _stepRuntime, ...authored } = step;
+      void _stepRuntime;
+      return JSON.stringify(authored);
+    }),
+  };
+}
+
+/**
+ * Where one step was inserted: the index at which `after` is `before` with one
+ * extra entry. Undefined unless it is exactly that. Of several equal
+ * neighbours the first is named, and the steps are then indistinguishable.
+ */
+export function insertedStepIndex(
+  before: readonly string[],
+  after: readonly string[]
+): number | undefined {
+  if (after.length !== before.length + 1) return undefined;
+  let index = 0;
+  while (index < before.length && before[index] === after[index]) index += 1;
+  for (let rest = index; rest < before.length; rest += 1) {
+    if (before[rest] !== after[rest + 1]) return undefined;
+  }
+  return index;
 }
 
 export class WorkflowOrchestrator
@@ -2530,7 +2562,17 @@ export class WorkflowOrchestrator
     position: QueuePosition = QUEUE_POSITION.END,
     inlineCopy?: InlineCopyProvenanceChange
   ): Promise<void> {
-    const source = this.inlineSubWorkflowSource(definition);
+    // A message from a client is not typed: a string would pass validation as
+    // a file reference and be queued unparsed.
+    if (!isRecord(definition)) {
+      throw new Error(
+        "Cannot queue the workflow: the definition must be an object; nothing was queued."
+      );
+    }
+    const source = this.inlineSubWorkflowSource(
+      definition,
+      await this.isTemplateParent(clientId, mutation?.address)
+    );
     await this.recordInlineCopySourceOfNewStep(
       clientId,
       mutation?.address,
@@ -2538,6 +2580,28 @@ export class WorkflowOrchestrator
       () =>
         this.appendSubWorkflowForClient(mutation, clientId, position, source)
     );
+  }
+
+  /**
+   * Whether the definition the step lands in is a template, so `{placeholder}`
+   * values in an inline definition are valid there (as for MCP `append_step`).
+   * A draft with nothing on disk yet is not.
+   */
+  private async isTemplateParent(
+    clientId: string,
+    address: WorkflowViewAddress | null | undefined
+  ): Promise<boolean> {
+    const viewed = address ?? this.getViewAddress(clientId);
+    if (!viewed || viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      return false;
+    }
+    try {
+      return isTemplateWorkflow(
+        (await this.readLineageDefinition(viewed)).definition
+      );
+    } catch {
+      return false;
+    }
   }
 
   /** A workflow file queued as a sub-workflow step: parsed (and checked) before it is referenced. */
@@ -2557,14 +2621,19 @@ export class WorkflowOrchestrator
    * once, exactly as a saved inline step is, before any route can write.
    */
   private inlineSubWorkflowSource(
-    definition: AuthoredInlineWorkflowDefinition
+    definition: AuthoredInlineWorkflowDefinition,
+    outerTemplate: boolean
   ): SubWorkflowAppendSource {
     const step: SubWorkflowStep = {
       type: STEP_TYPES.WORKFLOW,
       workflow: definition,
       ...(definition.name ? { name: definition.name } : {}),
     };
-    const errors = inlineWorkflowErrors(step, INLINE_QUEUE_STEP_LABEL);
+    const errors = inlineWorkflowErrors(
+      step,
+      INLINE_QUEUE_STEP_LABEL,
+      outerTemplate
+    );
     if (errors.length > 0) {
       throw new Error(
         `Cannot queue the workflow: ${errors.join("; ")}; nothing was queued.`
@@ -5062,8 +5131,8 @@ export class WorkflowOrchestrator
           trustedRoots: () => this.platform.getWorkspaceRoots(),
           resolveWrapper: (clientId, address, target) =>
             this.resolveInlineWrapper(clientId, address, target),
-          snapshotStepIds: (clientId, address) =>
-            this.snapshotInlineStepIds(clientId, address),
+          snapshotQueue: (clientId, address) =>
+            this.snapshotInlineQueue(clientId, address),
           resolveNewWrapper: (clientId, address, known) =>
             this.resolveNewInlineWrapper(clientId, address, known),
         },
@@ -5149,6 +5218,7 @@ export class WorkflowOrchestrator
           steps.length,
           projected.definition.parallelGroups
         ),
+        isProjection: true,
       };
     }
     const { definition } = await this.readLineageDefinition(address);
@@ -5157,6 +5227,7 @@ export class WorkflowOrchestrator
       parentPath: [],
       workflowKey: address.workflowKey,
       stepKeys: (definition.steps ?? []).map((step) => step._runtime?.stepId),
+      isProjection: false,
     };
   }
 
@@ -5198,36 +5269,80 @@ export class WorkflowOrchestrator
     );
   }
 
-  /** The `stepId`s the queue of `address` holds now, to tell a step appended after this apart. */
-  private async snapshotInlineStepIds(
+  /** The queue of `address` as it stands now, to tell a step added after this apart. */
+  private async snapshotInlineQueue(
     clientId: string,
     address: WorkflowViewAddress
-  ): Promise<ReadonlySet<string> | undefined> {
+  ): Promise<QueueSnapshot | undefined> {
     const scope = await this.readInlineWrapperScope(clientId, address);
-    return scope && queueStepIds(scope.definition);
+    return scope && queueSnapshot(scope);
   }
 
   /**
-   * The one queue step of `address` whose `stepId` is not in `known`: the step
-   * an append or insert just added. Undefined unless exactly one is new, which
-   * is also how a refused append (nothing added) records nothing.
+   * The queue the new step landed in: `address`'s. A Run on an idle draft
+   * promotes it, so the draft file is gone and the step is in the lineage's
+   * new latest run (same `workflowKey`, same step ids).
+   */
+  private async readNewStepScope(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): Promise<InlineWrapperScope | undefined> {
+    try {
+      return await this.readInlineWrapperScope(clientId, address);
+    } catch (error) {
+      if (
+        address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
+        !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)
+      ) {
+        throw error;
+      }
+    }
+    const descriptor = await this.lineageRepository.readDescriptor(
+      this.requireWorkspaceRoot(),
+      address.workflowKey
+    );
+    if (!descriptor.latestRunRef) return undefined;
+    return this.readInlineWrapperScope(clientId, {
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      workflowKey: address.workflowKey,
+      runRef: descriptor.latestRunRef,
+    });
+  }
+
+  /**
+   * The one queue step of `address` that the write added. A lineage queue's
+   * steps are told apart by `stepId`. An inline projection re-keys its ids by
+   * position after every commit, so a step inserted mid-queue (Queue Next)
+   * is found by where its content sits in the queue instead. Undefined
+   * unless exactly one step is new, which is also how a refused append
+   * (nothing added) records nothing.
    */
   private async resolveNewInlineWrapper(
     clientId: string,
     address: WorkflowViewAddress,
-    known: ReadonlySet<string>
+    known: QueueSnapshot
   ): Promise<InlineWrapperIdentity | undefined> {
-    const scope = await this.readInlineWrapperScope(clientId, address);
-    const steps = scope?.definition.steps ?? [];
-    const added = steps.flatMap((step, index) => {
-      const stepId = step._runtime?.stepId;
-      return stepId && !known.has(stepId) ? [index] : [];
-    });
-    if (!scope || added.length !== 1) return undefined;
+    const scope = await this.readNewStepScope(clientId, address);
+    if (!scope) return undefined;
+    const steps = scope.definition.steps ?? [];
+    let added: number | undefined;
+    if (scope.isProjection) {
+      added = insertedStepIndex(
+        known.stepContents,
+        queueSnapshot(scope).stepContents
+      );
+    } else {
+      const indexes = steps.flatMap((step, index) => {
+        const stepId = step._runtime?.stepId;
+        return stepId && !known.stepIds.has(stepId) ? [index] : [];
+      });
+      added = indexes.length === 1 ? indexes[0] : undefined;
+    }
+    if (added === undefined) return undefined;
     return this.inlineWrapperIdentity(
       scope,
-      steps[added[0]],
-      scope.stepKeys[added[0]]
+      steps[added],
+      scope.stepKeys[added]
     );
   }
 

@@ -36,6 +36,8 @@ import { slugifyWorktreeName } from "../utils/WorktreeNameUtils";
 import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
 import { computeInlineInheritedLayer } from "./InlineInheritedLayer";
 import {
+  recordedCliVarNames,
+  withoutCliVars,
   withoutSettingsDefaults,
   type SettingsDefaultsProvider,
 } from "./InlineWorkflowCopy";
@@ -176,26 +178,32 @@ function carriedTrust(value: unknown): InlineExtractTrust | undefined {
  */
 async function authoredParentVars(
   root: Record<string, unknown>,
-  cliVarNames: unknown,
+  cliVarNames: readonly string[] | undefined,
   originalFilePath: string | null,
   parser: Pick<PromptFileParser, "parsePromptFile">
-): Promise<{ vars: Record<string, string>; droppedVars: string[] }> {
-  const working = isRecord(root.vars)
-    ? (root.vars as Record<string, string>)
-    : {};
-  if (Array.isArray(cliVarNames)) {
-    const excluded = new Set(cliVarNames);
+): Promise<{
+  vars: Record<string, string>;
+  droppedVars: string[];
+  excludedCliVars: string[];
+}> {
+  const working = stringRecord(root.vars);
+  if (cliVarNames) {
+    const { root: authored, excludedCliVars } = withoutCliVars(
+      root,
+      cliVarNames
+    );
     return {
-      vars: Object.fromEntries(
-        Object.entries(working).filter(([name]) => !excluded.has(name))
-      ),
+      vars: stringRecord(authored.vars),
       droppedVars: [],
+      excludedCliVars,
     };
   }
   const original = originalFilePath
     ? await parseOriginalFile(originalFilePath, parser)
     : undefined;
-  if (!original) return { vars: working, droppedVars: [] };
+  if (!original) {
+    return { vars: working, droppedVars: [], excludedCliVars: [] };
+  }
   const authored = original.vars ?? {};
   const vars: Record<string, string> = {};
   const droppedVars: string[] = [];
@@ -206,7 +214,18 @@ async function authoredParentVars(
       droppedVars.push(name);
     }
   }
-  return { vars, droppedVars: droppedVars.sort() };
+  return { vars, droppedVars: droppedVars.sort(), excludedCliVars: [] };
+}
+
+/** The string-valued entries of a `vars` map. */
+function stringRecord(value: unknown): Record<string, string> {
+  return isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string"
+        )
+      )
+    : {};
 }
 
 async function parseOriginalFile(
@@ -354,12 +373,16 @@ export async function buildExtractedWorkflowFile(
     droppedDefaultedKeys,
     defaultedKeysInferred,
   } = withoutSettingsDefaults(
-    parent.workingRoot as unknown as Record<string, unknown>,
+    { ...parent.workingRoot },
     environment.settingsDefaults ?? PromptFileLoader.populateSettingsDefaults
   );
-  const { vars: parentVars, droppedVars } = await authoredParentVars(
+  const {
+    vars: parentVars,
+    droppedVars,
+    excludedCliVars,
+  } = await authoredParentVars(
     authoredRoot,
-    parent.workingRoot._runtime?.cliVarNames,
+    recordedCliVarNames(parent.workingRoot),
     parent.sourceDefinitionPath,
     environment.parser ?? new PromptFileParser()
   );
@@ -495,6 +518,7 @@ export async function buildExtractedWorkflowFile(
       droppedDefaultedKeys,
       defaultedKeysInferred,
       droppedVars,
+      excludedCliVars,
       trust,
       unresolvableReferences: unresolvable,
     },
