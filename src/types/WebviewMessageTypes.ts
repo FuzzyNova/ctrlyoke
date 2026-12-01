@@ -85,6 +85,7 @@ import type {
   InlineCopyProvenance,
   ScriptRuntimeOutput,
   SubWorkflowOutput,
+  SubWorkflowRuntimeMetadata,
 } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
@@ -1091,6 +1092,15 @@ export interface UpdateFinalStepMessage {
 }
 
 /**
+ * The runtime facts a finalStep status push merges into its `_runtime`: the
+ * child run a workflow step has launched, before that child settles.
+ */
+export type FinalStepStatusDetails = Pick<
+  SubWorkflowRuntimeMetadata,
+  "childWorkflowKey" | "childRunRef"
+>;
+
+/**
  * finalStep runtime status changed message (extension -> webview)
  */
 export interface FinalStepStatusChangedMessage {
@@ -1098,6 +1108,8 @@ export interface FinalStepStatusChangedMessage {
   status: StepStatus | null;
   loopCount: number;
   phase: FinalStepPhase | null;
+  /** Runtime facts to merge into the finalStep's `_runtime` (a workflow step's child run). */
+  details?: FinalStepStatusDetails;
 }
 
 /**

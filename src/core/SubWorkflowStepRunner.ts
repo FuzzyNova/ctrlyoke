@@ -56,6 +56,7 @@ import {
   subWorkflowCreatesWorktree,
 } from "../utils/WorktreeConfigShape";
 import { computeParentLaunchScope } from "./SubWorkflowLaunchContext";
+import { announceSubWorkflowChildLaunch } from "./SubWorkflowChildLaunchNotice";
 import { toOutputExecutionTarget as toWorkflowOutputExecutionTarget } from "./orchestration/StatusMessageReporter";
 import { SubWorkflowControlRelay } from "./orchestration/SubWorkflowControlRelay";
 import {
@@ -455,6 +456,12 @@ export class SubWorkflowStepRunner {
         // earlier file launch of this step recorded (D6 matches on it).
         resolvedWorkflowPath: filePath,
       });
+      announceSubWorkflowChildLaunch(
+        context.dashboardProvider,
+        target,
+        { childWorkflowKey: handle.workflowKey, childRunRef: handle.runRef },
+        this.deps.promptQueue.getFinalStepRuntime()
+      );
       const result = this.asStepOutcome(await handle.done, control);
       const settlementAlreadyRecorded =
         completedChild && context.historyFilePath

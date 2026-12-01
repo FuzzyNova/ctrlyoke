@@ -492,6 +492,138 @@ describe("SubWorkflowStepFields", () => {
       );
     });
 
+    const CHILD = { childWorkflowKey: "child-key", childRunRef: "run-1" };
+    function expectOpensChildRun() {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
+        })
+      );
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
+          address: {
+            workflowKey: "child-key",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: "run-1",
+          },
+        })
+      );
+    }
+
+    it("links a running queue step's child run as soon as the host announces it", () => {
+      const step = wrapper("step-uuid");
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+      const handlers = createMessageHandlers(false);
+
+      act(() =>
+        handlers[MESSAGE_TYPES.STEP_STATUS_CHANGED]({
+          stepIndex: 0,
+          status: { state: STEP_STATUS.RUNNING },
+        } as never)
+      );
+      expect(
+        screen.getByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)
+      ).toBeVisible();
+
+      // The launch announcement repeats RUNNING with the child's identity.
+      act(() =>
+        handlers[MESSAGE_TYPES.STEP_STATUS_CHANGED]({
+          stepIndex: 0,
+          status: { state: STEP_STATUS.RUNNING },
+          details: CHILD,
+        } as never)
+      );
+      expect(
+        screen.queryByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)
+      ).toBeNull();
+      expectOpensChildRun();
+    });
+
+    it("links a running final step's child run as soon as the host announces it", () => {
+      const step = wrapper("final-id");
+      useWorkflowStore.getState().setFinalStep(step as never);
+      useEditorStore.getState().enterEditMode(-1, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+      expect(
+        screen.getByRole("button", { name: /Edit inline workflow/ })
+      ).toBeEnabled();
+      const undoDepth = () =>
+        useWorkflowStore.temporal.getState().pastStates.length;
+      const before = undoDepth();
+
+      act(() =>
+        createMessageHandlers(false)[MESSAGE_TYPES.FINAL_PROMPT_STATUS_CHANGED](
+          {
+            status: STEP_STATUS.RUNNING,
+            loopCount: 0,
+            phase: FINAL_STEP_PHASES.FINAL_STEP,
+            details: CHILD,
+          } as never
+        )
+      );
+
+      expect(
+        screen.queryByRole("button", { name: /Edit inline workflow/ })
+      ).toBeNull();
+      expectOpensChildRun();
+      expect(useWorkflowStore.getState().finalStepStatus).toBe(
+        STEP_STATUS.RUNNING
+      );
+      expect(undoDepth()).toBe(before);
+    });
+
+    it("says the final step is running until its child run is announced", () => {
+      const step = wrapper("final-id", {
+        _runtime: { stepId: "final-id", startedAt: 5 },
+      });
+      useWorkflowStore.getState().setFinalStep(step as never);
+      useWorkflowStore
+        .getState()
+        .setFinalStepStatus(
+          STEP_STATUS.RUNNING,
+          0,
+          FINAL_STEP_PHASES.FINAL_STEP
+        );
+      useEditorStore.getState().enterEditMode(-1, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      expect(
+        screen.getByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)
+      ).toBeVisible();
+    });
+
+    it("merges a settled final step's child identity and end time", () => {
+      const step = wrapper("final-id");
+      useWorkflowStore.getState().setFinalStep(step as never);
+      useEditorStore.getState().enterEditMode(-1, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      act(() =>
+        createMessageHandlers(false)[MESSAGE_TYPES.SUB_WORKFLOW_SETTLED]({
+          target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          timestampMs: 1000,
+          sequence: 1,
+          output: {
+            ...CHILD,
+            outcome: { status: STEP_STATUS.COMPLETED },
+          },
+        } as never)
+      );
+
+      expect(useWorkflowStore.getState().finalStep?._runtime).toMatchObject({
+        stepId: "final-id",
+        ...CHILD,
+        startedAt: 1000,
+        completedAt: 1000,
+      });
+      expectOpensChildRun();
+    });
+
     it("says so, with no link, when a started wrapper never launched a child run", () => {
       const step = wrapper("step-uuid", {
         _runtime: {

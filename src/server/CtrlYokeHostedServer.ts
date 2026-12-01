@@ -32,6 +32,7 @@ import type {
 import type { WorkflowSummary, WorkflowStep } from "../types/CtrlYokeTypes";
 import type {
   CliEvent,
+  FinalStepStatusDetails,
   CliOutput,
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
@@ -1191,9 +1192,16 @@ export class CtrlYokeHostedServer
     status: StepStatus | null,
     loopCount: number,
     phase: FinalStepPhase | null,
-    workflowId?: string
+    workflowId?: string,
+    details?: FinalStepStatusDetails
   ): void {
-    this.sink.updateFinalStepStatus(status, loopCount, phase, workflowId);
+    this.sink.updateFinalStepStatus(
+      status,
+      loopCount,
+      phase,
+      workflowId,
+      details
+    );
   }
   updateFinalStepOutput(
     loopIndex: number,

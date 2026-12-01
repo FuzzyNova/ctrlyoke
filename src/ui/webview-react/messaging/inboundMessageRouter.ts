@@ -125,10 +125,10 @@ import {
   getExecutionRuntime,
   isPromptStep,
   isScriptStep,
-  isSubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 import { deriveStepStatusesFromRuntime } from "@root/utils/StepStatusDerivation";
 import { autoFocusOutputOnExecution } from "@utils/executionOutputFocus";
+import { mergeSubWorkflowRuntime } from "@utils/subWorkflowRuntimeMerge";
 import { getReadyPreferredViewAddress } from "@/navigation/readyRoute";
 import {
   areWorkflowAddressesEqual,
@@ -1528,6 +1528,17 @@ export function createMessageHandlers(
         message.loopCount ?? 0,
         message.phase ?? null
       );
+    // A workflow finalStep announcing its running child run (a queue step's
+    // arrives as STEP_STATUS_CHANGED details).
+    if (message.details) {
+      mergeSubWorkflowRuntime(
+        {
+          kind: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex: message.loopCount ?? 0,
+        },
+        { ...message.details, startedAt: Date.now() }
+      );
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1667,35 +1678,14 @@ export function createMessageHandlers(
     const store = useWorkflowStore.getState();
     store.appendLiveEntry(entry);
 
-    // The step's child identity and end time otherwise reach `_runtime` only
-    // when a run view reloads from the working file; the step editor's card
-    // reads them to offer the child run instead of Edit.
+    // The card offers the child run instead of Edit once it knows the child.
     const { output } = message;
-    const settled =
-      message.target.kind === FINAL_STEP_PHASES.QUEUE
-        ? store.steps[message.target.stepIndex]
-        : undefined;
-    if (
-      message.target.kind === FINAL_STEP_PHASES.QUEUE &&
-      settled &&
-      isSubWorkflowStep(settled)
-    ) {
-      useWorkflowStore.temporal.getState().pause();
-      store.updatePrompt(message.target.stepIndex, {
-        _runtime: {
-          ...settled._runtime,
-          ...(output.childWorkflowKey !== undefined
-            ? { childWorkflowKey: output.childWorkflowKey }
-            : {}),
-          ...(output.childRunRef !== undefined
-            ? { childRunRef: output.childRunRef }
-            : {}),
-          startedAt: settled._runtime?.startedAt ?? message.timestampMs,
-          completedAt: settled._runtime?.completedAt ?? message.timestampMs,
-        },
-      });
-      useWorkflowStore.temporal.getState().resume();
-    }
+    mergeSubWorkflowRuntime(message.target, {
+      childWorkflowKey: output.childWorkflowKey,
+      childRunRef: output.childRunRef,
+      startedAt: message.timestampMs,
+      completedAt: message.timestampMs,
+    });
   };
 
   // --------------------------------------------------------------------------

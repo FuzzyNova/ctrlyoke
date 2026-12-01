@@ -153,6 +153,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         ? s.steps[selectionTarget.index]
         : undefined
   );
+  const finalStepStatus = useWorkflowStore((s) => s.finalStepStatus);
   const projectionReadOnly = useInlineProjectionReadOnly();
   const displayedAddress = useUiStore((s) => s.displayedViewAddress);
   const recentWorkflows = useUiStore((s) => s.recentWorkflows);
@@ -421,6 +422,11 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     editedStep && hasStartedLive(editedStep) && isSubWorkflowStep(editedStep)
       ? (editedStep._runtime ?? {})
       : undefined;
+  // The finalStep's live status is kept beside the step, not on it.
+  const liveStatus =
+    selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
+      ? finalStepStatus
+      : editedStep?.status;
   const startedReason = startedChild
     ? INLINE_PROJECTION_READ_ONLY_MESSAGES[
         INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
@@ -521,8 +527,8 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
                 onOpenChildRun: openChildRun,
                 childRunPending:
                   editedStep?._runtime?.completedAt === undefined &&
-                  (editedStep?.status === STEP_STATUS.RUNNING ||
-                    editedStep?.status === STEP_STATUS.SENT),
+                  (liveStatus === STEP_STATUS.RUNNING ||
+                    liveStatus === STEP_STATUS.SENT),
               }
             : undefined
         }

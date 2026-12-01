@@ -1,5 +1,6 @@
 import type {
   CliEvent,
+  FinalStepStatusDetails,
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
   UndoExecutionTarget,
@@ -226,11 +227,16 @@ export interface IDashboardSink {
     definitionRevision?: number
   ): void;
 
+  /**
+   * `details` merges into the finalStep's `_runtime`, as `updateStepStatus`'s
+   * does for a queue step (a workflow step announces its child run this way).
+   */
   updateFinalStepStatus(
     status: StepStatus | null,
     loopCount: number,
     phase: FinalStepPhase | null,
-    workflowId?: string
+    workflowId?: string,
+    details?: FinalStepStatusDetails
   ): void;
 
   /** `prompt` follows the same rule as `updateCliOutput`'s. */

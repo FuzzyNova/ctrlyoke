@@ -6321,9 +6321,9 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   /** Shown for a started wrapper that ended before a child run was created. */
   NO_CHILD_RUN: "This step ended before its child run started.",
   STARTED_TITLE: "This step has started and can no longer be edited.",
-  /** Shown beside a started wrapper that is still running and has no child run link yet. */
+  /** Shown beside a started wrapper that is still running before its child run has started. */
   CHILD_RUN_PENDING:
-    "This step is running. Its child run link appears once the child run settles.",
+    "This step is running. Its child run link appears once the child run starts.",
   /** The Copy from existing… dropdown's closed label. */
   COPY_FROM_EXISTING: "Copy from existing…",
   COPY_FROM_EXISTING_TITLE:
