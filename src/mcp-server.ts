@@ -2417,9 +2417,10 @@ export class CtrlYokeMCPServer {
 
     // Quota windows come from the stored snapshot file only; this process
     // never refreshes providers.
+    const usageSettings = ConfigurationUtils.getHarnessUsageSettings();
     const storedQuotas: Awaited<
       ReturnType<typeof readStoredHarnessQuotaSnapshots>
-    > = ConfigurationUtils.shouldTrackHarnessUsage()
+    > = usageSettings.enabled
       ? await readStoredHarnessQuotaSnapshots().catch(() => ({}))
       : {};
     const now = Date.now();
@@ -2448,6 +2449,11 @@ export class CtrlYokeMCPServer {
 
     const response = {
       generatedAt: capabilities.generatedAt,
+      // The user's warning level, so agents compare `percentUsed` against it
+      // rather than a hardcoded default.
+      ...(usageSettings.enabled && {
+        usageWarningPercentUsed: usageSettings.warningPercentUsed,
+      }),
       harnesses: availableHarnesses,
     };
 

@@ -5493,6 +5493,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
 
     async function listHarnesses(): Promise<{
+      usageWarningPercentUsed?: number;
       harnesses: Array<Record<string, any>>;
     }> {
       const server = await setup();
@@ -5500,6 +5501,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
       await writeCapabilities();
       return responseJson(await server.invokeTool("list_harnesses", {})) as {
+        usageWarningPercentUsed?: number;
         harnesses: Array<Record<string, any>>;
       };
     }
@@ -5523,7 +5525,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     test("includes usage from the stored snapshot", async () => {
       await writeSnapshot(Date.now(), 3_600_000);
-      const { harnesses } = await listHarnesses();
+      const { harnesses, usageWarningPercentUsed } = await listHarnesses();
+      assert.strictEqual(
+        usageWarningPercentUsed,
+        ConfigurationUtils.getHarnessUsageSettings().warningPercentUsed
+      );
       const claude = harnesses.find((h) => h.id === "claude-cli")!;
       assert.strictEqual(claude.usage.stale, false);
       assert.strictEqual(claude.usage.windows[0].percentUsed, 42);
@@ -5589,9 +5595,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           }
         );
         assert.strictEqual(result.status, 0, result.stderr);
-        const { harnesses } = JSON.parse(result.stdout) as {
+        const parsed = JSON.parse(result.stdout) as {
           harnesses: Array<Record<string, unknown>>;
         };
+        const { harnesses } = parsed;
+        assert.strictEqual("usageWarningPercentUsed" in parsed, false);
         assert.strictEqual(harnesses.length, 2);
         for (const harness of harnesses) {
           assert.strictEqual("usage" in harness, false);

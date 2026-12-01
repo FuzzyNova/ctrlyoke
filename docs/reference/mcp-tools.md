@@ -128,6 +128,8 @@ Each returns `success`, `operation`, `changed`, the arguments it was given, `new
 
 Returns `generatedAt` and `harnesses[]` with `id`, `displayName`, `available`, and `models` (model values). Only installed harnesses are listed. The data comes from `.ctrlyoke/capabilities.json`, which ctrlyoke writes during harness detection; if it does not exist yet the tool returns an error.
 
+When `usageTracking.enabled` is on, the response also has `usageWarningPercentUsed`, the user's `usageTracking.warningPercentUsed` level, to compare each window's `percentUsed` against.
+
 Each harness may also carry two optional fields:
 
 - `usage`: the harness's quota windows from the last stored reading. Each entry in `windows` has `label`, `unit`, `stale`, and, when known, `percentUsed`, `used`, `remaining`, `limit`, `resetsAt` (ISO time) and `windowMinutes`. `fetchedAt` says when the reading was taken, `stale` is `true` once it is older than the harness's refresh interval, and `source` says where it came from. A window is also stale once its `resetsAt` has passed. Use it to avoid starting a step on a harness that is nearly used up before its window resets. `usage` is left out when `usageTracking.enabled` is off or no reading is stored. The tool only reads the stored reading and never refreshes it.
@@ -138,6 +140,7 @@ Each harness may also carry two optional fields:
 ```json
 {
   "generatedAt": 1764600000000,
+  "usageWarningPercentUsed": 80,
   "harnesses": [
     {
       "id": "claude-cli",
