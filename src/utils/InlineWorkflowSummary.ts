@@ -2,10 +2,15 @@ import {
   getWorkflowStepText,
   isMultiStepInlineDefinition,
   isSubWorkflowStep,
+  type AuthoredInlineWorkflowDefinition,
   type MultiStepInlineDefinition,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
-import { PROMPT_PROPERTIES } from "../types/DashboardConstants";
+import {
+  PROMPT_PROPERTIES,
+  type SubWorkflowWorktreePlacement,
+} from "../types/DashboardConstants";
+import { classifySubWorkflowWorktree } from "./WorktreeConfigShape";
 
 /**
  * Number of queue members a full inline definition runs: parallel members
@@ -63,4 +68,41 @@ export function getWorkflowStepDisplayText(step: WorkflowStep): string {
     return summarizeInlineWorkflowDefinition(step.workflow);
   }
   return getWorkflowStepText(step);
+}
+
+/** What the step editor's summary card shows for an inline definition. */
+export interface InlineWorkflowCardSummary {
+  /** Queue members the definition runs; a single-step shorthand counts as one. */
+  stepCount: number;
+  /** The definition's own `harness`, or undefined when it inherits the parent's. */
+  harness: string | undefined;
+  /** Where its `worktree` places the child; `inherited` when it names none. */
+  worktreePlacement: SubWorkflowWorktreePlacement;
+  /** The named branch, when the worktree is a named one. */
+  worktreeBranch: string | undefined;
+  hasFinalStep: boolean;
+}
+
+/**
+ * The facts the summary card shows for any authored inline form: the full
+ * multi-step definition and the single-step and workflow-step shorthands.
+ * Tolerant of malformed input, since the card must render while a draft is
+ * being edited.
+ */
+export function describeInlineWorkflowDefinition(
+  definition: AuthoredInlineWorkflowDefinition
+): InlineWorkflowCardSummary {
+  const multi = isMultiStepInlineDefinition(definition);
+  const plan = classifySubWorkflowWorktree(definition.worktree);
+  const harness = (definition as { harness?: unknown }).harness;
+  return {
+    stepCount: multi ? countInlineQueueSteps(definition) : 1,
+    harness: typeof harness === "string" ? harness : undefined,
+    worktreePlacement: plan.placement,
+    worktreeBranch: plan.namedBranch,
+    hasFinalStep:
+      multi &&
+      typeof definition.finalStep === "object" &&
+      definition.finalStep !== null,
+  };
 }

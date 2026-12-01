@@ -5,23 +5,33 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
+import { useInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
+import {
+  canOpenPendingInlineWorkflow,
+  editedWrapperSegment,
+  openInlineWorkflowStep,
+  openNewInlineWorkflow,
+} from "@utils/inlineWrapperEditor";
+import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { InlineWorkflowSummaryCard } from "./InlineWorkflowSummaryCard";
 import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
   CONDITION_ACTIONS,
+  FINAL_STEP_PHASES,
   INLINE_PROJECTION_UI_TEXT,
+  INLINE_WORKFLOW_CARD_TEXT,
   STEP_COLOR_MODES,
-  STEP_EDITOR_MODE_LABELS,
-  STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
   type SubWorkflowEditorForm,
 } from "@root/types/DashboardConstants";
-import type { InlineSubWorkflowStepKind } from "@root/types/CtrlYokeTypes";
+import { isSubWorkflowStep } from "@root/types/CtrlYokeTypes";
 import {
-  INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
   SCRIPT_STEP_CONDITION_ACTION_OPTIONS_META,
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
+import { hasStarted } from "@root/utils/StepStatusDerivation";
 import { MESSAGE_TYPES } from "../../types/messages";
 import type {
   NormalizeSubWorkflowStepFileMessage,
@@ -31,8 +41,6 @@ import { schemaAriaLabel, schemaTitle } from "@utils/schemaPropertyLabels";
 import { CustomSelect } from "../shared/CustomSelect";
 import { Button } from "../shared/Button";
 import { ModeSwitch, type ModeSwitchOption } from "../shared/ModeSwitch";
-import { WorktreeConfigEditor } from "../shared/WorktreeConfigEditor";
-import { getStepKindIconClass } from "@utils/status";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { toForwardSlashPath } from "../shared/fileBrowserShared";
 import { StepColorField } from "./StepColorField";
@@ -46,13 +54,10 @@ import { Icon } from "../shared/Icon";
 export const SUB_WORKFLOW_EDITOR_CONTROL_IDS = {
   formFile: "sub-workflow-step-form-file",
   formInline: "sub-workflow-step-form-inline",
-  inlinePrompt: "sub-workflow-step-inline-prompt",
-  inlineScript: "sub-workflow-step-inline-script",
+  newInline: "sub-workflow-step-new-inline",
   file: "sub-workflow-step-file",
   browse: "sub-workflow-step-browse",
   onFail: "sub-workflow-step-on-fail",
-  /** Prefixes the shared worktree editor's ids (`…-worktree-mode`, …). */
-  worktree: "sub-workflow-step",
 } as const;
 
 const FORM_OPTIONS: readonly ModeSwitchOption<SubWorkflowEditorForm>[] = [
@@ -72,27 +77,6 @@ const FORM_OPTIONS: readonly ModeSwitchOption<SubWorkflowEditorForm>[] = [
   },
 ];
 
-const INLINE_KIND_OPTIONS: readonly ModeSwitchOption<InlineSubWorkflowStepKind>[] =
-  [
-    {
-      value: STEP_TYPES.PROMPT,
-      id: SUB_WORKFLOW_EDITOR_CONTROL_IDS.inlinePrompt,
-      icon: getStepKindIconClass(STEP_TYPES.PROMPT),
-      ...STEP_EDITOR_MODE_LABELS[STEP_TYPES.PROMPT],
-    },
-    {
-      value: STEP_TYPES.SCRIPT,
-      id: SUB_WORKFLOW_EDITOR_CONTROL_IDS.inlineScript,
-      icon: getStepKindIconClass(STEP_TYPES.SCRIPT),
-      ...STEP_EDITOR_MODE_LABELS[STEP_TYPES.SCRIPT],
-    },
-  ];
-
-const INLINE_WORKTREE_OPTIONS = toSelectOptions(
-  INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
-  "worktree"
-);
-
 const WORKFLOW_PATH_SCHEMA_PATH = "steps[].workflow";
 const ON_FAIL_SCHEMA_PATH = "steps[].onFail";
 const ON_FAIL_OPTIONS = toSelectOptions(
@@ -105,19 +89,15 @@ interface SubWorkflowStepFieldsProps {
 }
 
 /**
- * Workflow mode's form switches: File / Inline, and for an inline
- * definition (D13) the step it wraps, Prompt / Script. The form is read from
- * the step's `workflow` shape; the wrapped step is edited in the prompt or
- * script editor below.
+ * Workflow mode's Source switch: File / Inline (D13). The form is read from the
+ * step's `workflow` shape. An inline definition is edited in its own
+ * projection, so there is nothing else to switch here.
  */
 export const SubWorkflowFormBar: React.FC<SubWorkflowStepFieldsProps> = ({
   disabled,
 }) => {
   const inline = useEditorStore((s) => s.subWorkflowInline);
   const setSubWorkflowForm = useEditorStore((s) => s.setSubWorkflowForm);
-  const setSubWorkflowInlineKind = useEditorStore(
-    (s) => s.setSubWorkflowInlineKind
-  );
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-panel-border bg-editor-bg px-3 py-1.5 cy-no-select">
       <ModeSwitch
@@ -131,15 +111,6 @@ export const SubWorkflowFormBar: React.FC<SubWorkflowStepFieldsProps> = ({
         onChange={setSubWorkflowForm}
         disabled={disabled}
       />
-      {inline !== null && (
-        <ModeSwitch
-          ariaLabel={SUB_WORKFLOW_EDITOR_LABELS.inlineKind}
-          options={INLINE_KIND_OPTIONS}
-          value={inline.kind}
-          onChange={setSubWorkflowInlineKind}
-          disabled={disabled}
-        />
-      )}
     </div>
   );
 };
@@ -147,9 +118,10 @@ export const SubWorkflowFormBar: React.FC<SubWorkflowStepFieldsProps> = ({
 /**
  * The step editor's Workflow-mode fields. The File form takes the
  * `workflow` path (typed, with `/` separators, or picked); the Inline form
- * takes the child's `worktree` through the workflow-level worktree editor.
- * Both take `onFail` and the color. Name and enabled live in the editor
- * header, shared with every step kind.
+ * shows **New inline workflow** while the step has no definition and a
+ * summary card with **Edit inline workflow →** once it has one. Both take
+ * `onFail` and the color. Name and enabled live in the editor header, shared
+ * with every step kind.
  */
 export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   disabled,
@@ -161,10 +133,15 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const subWorkflowPath = useEditorStore((s) => s.subWorkflowPath);
   const subWorkflowOnFail = useEditorStore((s) => s.subWorkflowOnFail);
   const subWorkflowInline = useEditorStore((s) => s.subWorkflowInline);
-  const setSubWorkflowWorktree = useEditorStore(
-    (s) => s.setSubWorkflowWorktree
+  const selectionTarget = useEditorStore((s) => s.selectionTarget);
+  const editedStep = useWorkflowStore((s) =>
+    selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
+      ? s.finalStep
+      : selectionTarget.kind === FINAL_STEP_PHASES.QUEUE
+        ? s.steps[selectionTarget.index]
+        : undefined
   );
-  const worktreeDefaults = useSettingsStore((s) => s.globalSettings.worktree);
+  const projectionReadOnly = useInlineProjectionReadOnly();
   const pathError = useEditorStore((s) => s.validationErrors.subWorkflowPath);
   const setSubWorkflowPath = useEditorStore((s) => s.setSubWorkflowPath);
   const setValidationRequest = useEditorStore(
@@ -338,22 +315,64 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     </div>
   );
 
+  // A started wrapper's definition is frozen; its child run is the thing to open.
+  const startedChild =
+    editedStep && hasStarted(editedStep) && isSubWorkflowStep(editedStep)
+      ? editedStep._runtime
+      : undefined;
+  const openChildRun =
+    startedChild?.childWorkflowKey && startedChild.childRunRef
+      ? () =>
+          navigateToWorkflowAddress(vscode, {
+            workflowKey: startedChild.childWorkflowKey!,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: startedChild.childRunRef!,
+          })
+      : null;
+  const segment = editedWrapperSegment();
+  const newDisabledReason = projectionReadOnly
+    ? projectionReadOnly.message
+    : !canOpenPendingInlineWorkflow()
+      ? INLINE_WORKFLOW_CARD_TEXT.NEW_UNAVAILABLE_SAVED_STEP
+      : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
+
+  const inlineField =
+    subWorkflowInline === null ? null : subWorkflowInline.definition ===
+      undefined ? (
+      <div className="flex flex-col gap-1">
+        <Button
+          id={SUB_WORKFLOW_EDITOR_CONTROL_IDS.newInline}
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          onClick={() => openNewInlineWorkflow(vscode)}
+          disabled={
+            disabled ||
+            projectionReadOnly !== null ||
+            !canOpenPendingInlineWorkflow()
+          }
+          title={newDisabledReason}
+        >
+          {INLINE_WORKFLOW_CARD_TEXT.NEW}
+        </Button>
+      </div>
+    ) : (
+      <InlineWorkflowSummaryCard
+        definition={subWorkflowInline.definition}
+        onEdit={() => {
+          if (segment !== undefined) openInlineWorkflowStep(vscode, segment);
+        }}
+        disabled={
+          disabled || projectionReadOnly !== null || segment === undefined
+        }
+        disabledReason={projectionReadOnly?.message}
+        started={startedChild ? { onOpenChildRun: openChildRun } : undefined}
+      />
+    );
+
   return (
     <div className="flex flex-col gap-3">
-      {subWorkflowInline === null ? (
-        fileField
-      ) : (
-        <WorktreeConfigEditor
-          idPrefix={SUB_WORKFLOW_EDITOR_CONTROL_IDS.worktree}
-          label={SUB_WORKFLOW_EDITOR_LABELS.worktree}
-          description={SUB_WORKFLOW_EDITOR_LABELS.worktreeTitle}
-          value={subWorkflowInline.worktree}
-          options={INLINE_WORKTREE_OPTIONS}
-          seedDefaults={worktreeDefaults}
-          onChange={(next) => setSubWorkflowWorktree(next)}
-          disabled={disabled}
-        />
-      )}
+      {subWorkflowInline === null ? fileField : inlineField}
       <div className="flex flex-col gap-1">
         <label
           htmlFor={SUB_WORKFLOW_EDITOR_CONTROL_IDS.onFail}

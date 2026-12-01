@@ -312,7 +312,7 @@ describe("EditorSection", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows the execution-mode picker for an inline prompt and hides it for a file child", () => {
+  it("hides the execution-mode picker for a file child and for an inline workflow", () => {
     useEditorStore.getState().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,
       workflow: "workflows/verify.ctrlyoke.yaml",
@@ -323,7 +323,7 @@ describe("EditorSection", () => {
     ).not.toBeInTheDocument();
     unmount();
 
-    // The wrapped prompt keeps its own `executionMode`, which the picker edits.
+    // An inline workflow's prompts are edited in its projection.
     useEditorStore.getState().resetEditor();
     useEditorStore.getState().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,
@@ -331,8 +331,8 @@ describe("EditorSection", () => {
     });
     render(<EditorSection />);
     expect(
-      screen.getByRole("button", { name: "Execution mode" })
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Execution mode" })
+    ).not.toBeInTheDocument();
   });
 
   it("labels an existing workflow step and its final-step form", () => {

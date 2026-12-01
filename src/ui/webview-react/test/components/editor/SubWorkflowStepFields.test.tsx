@@ -5,24 +5,29 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SUB_WORKFLOW_EDITOR_CONTROL_IDS,
   SubWorkflowFormBar,
   SubWorkflowStepFields,
 } from "@components/editor/SubWorkflowStepFields";
+import { INLINE_WORKFLOW_CARD_CONTROL_IDS } from "@components/editor/InlineWorkflowSummaryCard";
 import { useEditorStore } from "@store/editorStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { hostedFetch } from "@utils/hostedApi";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
+import { useUiStore } from "@store/uiStore";
 import {
   EDITOR_TARGET_KINDS,
   FINAL_STEP_PHASES,
+  INLINE_PROJECTION_READ_ONLY_MESSAGES,
+  INLINE_PROJECTION_READ_ONLY_REASONS,
+  INLINE_WORKFLOW_CARD_TEXT,
   MESSAGE_TYPES,
   STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 
 const host = vi.hoisted(() => ({ standalone: false }));
@@ -61,19 +66,6 @@ afterEach(() => {
   host.standalone = false;
   vi.useRealTimers();
 });
-
-/** Replace a CodeMirror field's text and commit it with a blur. */
-function setCodeMirrorField(label: string, value: string): void {
-  const field = screen.getByLabelText(label);
-  const view = EditorView.findFromDOM(field);
-  if (!view) throw new Error(`${label} CodeMirror view was not rendered`);
-  act(() => {
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: value },
-    });
-  });
-  fireEvent.blur(field);
-}
 
 /** Answer a pick as the extension does (`SUB_WORKFLOW_STEP_FILE_SELECTED`). */
 function replyWithReference(path: string, targetKey: string | undefined) {
@@ -115,7 +107,7 @@ describe("SubWorkflowStepFields", () => {
     );
   });
 
-  it("renders the form switches and the inline worktree under their registered ids", () => {
+  it("renders the form switches and the New inline workflow button under their registered ids", () => {
     render(
       <>
         <SubWorkflowFormBar disabled={false} />
@@ -139,17 +131,11 @@ describe("SubWorkflowStepFields", () => {
       document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.formInline)
     ).toHaveAttribute("aria-pressed", "true");
     expect(
-      document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.inlinePrompt)
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(
-      document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.inlineScript)
-    ).toBe(screen.getByRole("button", { name: "Script" }));
-    // The shared worktree editor, under this form's prefix.
-    expect(
-      document.getElementById(
-        `${SUB_WORKFLOW_EDITOR_CONTROL_IDS.worktree}-worktree-mode`
-      )
-    ).not.toBeNull();
+      document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.newInline)
+    ).toBe(screen.getByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.NEW }));
+    // The wrapped step's kind and worktree are not edited here any more.
+    expect(screen.queryByRole("button", { name: "Script" })).toBeNull();
+    expect(screen.queryByText("Worktree")).toBeNull();
     expect(
       document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.file)
     ).toBeNull();
@@ -158,62 +144,321 @@ describe("SubWorkflowStepFields", () => {
     ).not.toBeNull();
   });
 
-  it("switches the inline step's kind and keeps its worktree", () => {
+  it("switching to Inline and back keeps the definition the step held", () => {
+    const definition = { steps: [{ prompt: "inner" }] } as never;
+    useEditorStore.getState().enterEditMode(0, {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: definition,
+    });
+    useEditorStore
+      .getState()
+      .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
+    expect(useEditorStore.getState().subWorkflowInline).toBeNull();
     useEditorStore
       .getState()
       .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
-    useEditorStore.getState().setSubWorkflowWorktree({ mode: "managed" });
-    render(<SubWorkflowFormBar disabled={false} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Script" }));
-    expect(useEditorStore.getState().subWorkflowInline).toMatchObject({
-      kind: STEP_TYPES.SCRIPT,
-      worktree: { mode: "managed" },
+    expect(useEditorStore.getState().subWorkflowInline).toEqual({
+      definition,
     });
   });
 
-  it("edits a managed inline worktree through the shared editor", () => {
-    useEditorStore
-      .getState()
-      .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
-    useEditorStore.getState().setSubWorkflowWorktree({ mode: "managed" });
-    render(<SubWorkflowStepFields disabled={false} />);
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "Merge" }));
-    expect(useEditorStore.getState().subWorkflowInline?.worktree).toEqual({
-      mode: "managed",
-      merge: true,
-      keep: false,
+  describe("inline workflow", () => {
+    const wrapper = (id: string, extra: Record<string, unknown> = {}) => ({
+      type: STEP_TYPES.WORKFLOW,
+      workflow: {
+        name: "Lane",
+        harness: "claude-cli",
+        worktree: { mode: "managed" },
+        steps: [{ prompt: "one" }, { prompt: "two" }],
+        finalStep: { prompt: "wrap up" },
+      },
+      _runtime: { stepId: id },
+      ...extra,
     });
-  });
+    const CURRENT = {
+      workflowKey: "wf",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    } as never;
 
-  // A stored `base: ""` fails the schema's `minLength: 1`, so the file no
-  // longer validates; blank optional fields are omitted instead.
-  it("never stores an empty base or setup on an inline managed worktree", () => {
-    useEditorStore
-      .getState()
-      .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
-    render(<SubWorkflowStepFields disabled={false} />);
-    const worktree = () =>
-      useEditorStore.getState().subWorkflowInline?.worktree;
+    beforeEach(() => {
+      useUiStore.getState().resetUi();
+      useUiStore.setState({ displayedViewAddress: CURRENT });
+    });
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: new RegExp(`^${SUB_WORKFLOW_EDITOR_LABELS.worktree}`),
-      })
-    );
-    fireEvent.click(screen.getByRole("button", { name: /^Managed/ }));
-    expect(worktree()).toEqual({ mode: "managed", merge: false, keep: false });
+    function openedMessage() {
+      return postMessage.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .find(
+          (message) => message.type === MESSAGE_TYPES.OPEN_INLINE_PROJECTION
+        );
+    }
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Keep directory" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Merge" }));
-    const toggled = { mode: "managed", merge: true, keep: true };
-    expect(worktree()).toEqual(toggled);
+    it("opens a pending wrapper at the end of the queue with the editor's wrapper fields", () => {
+      useWorkflowStore.getState().setPrompts([
+        { type: STEP_TYPES.SCRIPT, script: "a" },
+        { type: STEP_TYPES.SCRIPT, script: "b" },
+      ] as never);
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      useEditorStore.getState().setPromptName("  Lane  ");
+      useEditorStore.getState().setSubWorkflowOnFail("continue");
+      render(<SubWorkflowStepFields disabled={false} />);
 
-    setCodeMirrorField("Worktree base", "main");
-    expect(worktree()).toEqual({ ...toggled, base: "main" });
-    setCodeMirrorField("Worktree base", "");
-    expect(worktree()).toEqual(toggled);
+      fireEvent.click(
+        screen.getByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.NEW })
+      );
+
+      expect(openedMessage()).toEqual({
+        type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+        from: CURRENT,
+        pending: {
+          wrapperFields: { name: "Lane", onFail: "continue" },
+          placement: { afterIndex: 1 },
+        },
+      });
+      expect(openedMessage()).not.toHaveProperty("segment");
+    });
+
+    it("opens a pending wrapper for an empty queue after index -1, from no address for a new workflow", () => {
+      useUiStore.setState({ displayedViewAddress: null });
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.NEW })
+      );
+
+      expect(openedMessage()).toMatchObject({
+        from: null,
+        pending: { wrapperFields: {}, placement: { afterIndex: -1 } },
+      });
+    });
+
+    it("opens a pending wrapper in place of the final step", () => {
+      useWorkflowStore.getState().setFinalStep({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "workflows/old.ctrlyoke.yaml",
+      } as never);
+      useEditorStore.getState().enterEditMode(-1, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "workflows/old.ctrlyoke.yaml",
+      });
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.NEW })
+      );
+
+      expect(openedMessage()).toMatchObject({
+        pending: { placement: { finalStep: true } },
+      });
+    });
+
+    it("cannot make a saved queue step an inline workflow", () => {
+      const saved = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "workflows/old.ctrlyoke.yaml",
+        _runtime: { stepId: "id-1" },
+      };
+      useWorkflowStore.getState().setPrompts([saved] as never);
+      useEditorStore.getState().enterEditMode(0, saved as never);
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      const button = screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.NEW,
+      });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute(
+        "title",
+        INLINE_WORKFLOW_CARD_TEXT.NEW_UNAVAILABLE_SAVED_STEP
+      );
+    });
+
+    it("summarizes a defined queue wrapper and opens it by its step id", () => {
+      const step = wrapper("step-uuid");
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      const card = screen.getByTestId("inline-workflow-summary-card");
+      expect(card).toHaveTextContent("2");
+      expect(card).toHaveTextContent("claude-cli");
+      expect(card).toHaveTextContent("Managed worktree");
+      expect(card).toHaveTextContent(INLINE_WORKFLOW_CARD_TEXT.FINAL_STEP_YES);
+      // The schema round-trip suite relies on this render for the id.
+      expect(
+        document.getElementById(INLINE_WORKFLOW_CARD_CONTROL_IDS.edit)
+      ).toBe(screen.getByRole("button", { name: /Edit inline workflow/ }));
+      expect(
+        screen.queryByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.NEW })
+      ).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Edit inline workflow/ })
+      );
+
+      expect(openedMessage()).toEqual({
+        type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+        from: CURRENT,
+        segment: "step-uuid",
+      });
+    });
+
+    it("opens a defined final-step wrapper as finalStep", () => {
+      const step = wrapper("final-id");
+      useWorkflowStore.getState().setFinalStep(step as never);
+      useEditorStore.getState().enterEditMode(-1, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Edit inline workflow/ })
+      );
+
+      expect(openedMessage()).toMatchObject({ segment: "finalStep" });
+    });
+
+    it("opens a legacy single-step inline form in its projection too", () => {
+      const step = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt: "do it" },
+        _runtime: { stepId: "p1" },
+      };
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      expect(
+        screen.getByTestId("inline-workflow-summary-card")
+      ).toHaveTextContent("1");
+      fireEvent.click(
+        screen.getByRole("button", { name: /Edit inline workflow/ })
+      );
+
+      expect(openedMessage()).toMatchObject({ segment: "p1" });
+    });
+
+    it("shows the child run's link instead of Edit once the wrapper has started", () => {
+      const step = wrapper("step-uuid", {
+        _runtime: {
+          stepId: "step-uuid",
+          startedAt: "2026-11-30T10:00:00.000Z",
+          childWorkflowKey: "child-key",
+          childRunRef: "run-1",
+        },
+      });
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      expect(
+        screen.queryByRole("button", { name: /Edit inline workflow/ })
+      ).toBeNull();
+      const link = screen.getByRole("button", {
+        name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
+      });
+      expect(
+        document.getElementById(INLINE_WORKFLOW_CARD_CONTROL_IDS.openChildRun)
+      ).toBe(link);
+      fireEvent.click(link);
+
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
+          address: {
+            workflowKey: "child-key",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: "run-1",
+          },
+        })
+      );
+    });
+
+    it("says so, with no link, when a started wrapper never launched a child run", () => {
+      const step = wrapper("step-uuid", {
+        _runtime: {
+          stepId: "step-uuid",
+          completedAt: "2026-11-30T10:00:00.000Z",
+        },
+      });
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      expect(
+        screen.getByText(INLINE_WORKFLOW_CARD_TEXT.NO_CHILD_RUN)
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: /Edit inline workflow/ })
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", {
+          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
+        })
+      ).toBeNull();
+    });
+
+    it("disables New and Edit with the host's reason inside a read-only frame", () => {
+      const message =
+        INLINE_PROJECTION_READ_ONLY_MESSAGES[
+          INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+        ];
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step 1",
+            summary: "",
+          },
+        ],
+        inlineProjectionReadOnly: {
+          reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+          message,
+        },
+      });
+      const step = wrapper("p1");
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      const { unmount } = render(<SubWorkflowStepFields disabled={false} />);
+      const edit = screen.getByRole("button", { name: /Edit inline workflow/ });
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAttribute("title", message);
+      fireEvent.click(edit);
+      expect(openedMessage()).toBeUndefined();
+      unmount();
+
+      useEditorStore.getState().resetEditor();
+      useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled={false} />);
+      const created = screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.NEW,
+      });
+      expect(created).toBeDisabled();
+      expect(created).toHaveAttribute("title", message);
+    });
+
+    it("disables both buttons for an externally managed workflow", () => {
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled />);
+      expect(
+        screen.getByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.NEW })
+      ).toBeDisabled();
+    });
   });
 
   it("sends a hosted modal list pick to the extension and stores the reference it returns", async () => {

@@ -1,55 +1,42 @@
 import { STEP_TYPES } from "@root/types/DashboardConstants";
 import {
   assertNever,
-  type InlineSubWorkflowStepKind,
+  getWorkflowStepText,
   type WorkflowStepType,
 } from "@root/types/CtrlYokeTypes";
-
-/** The editor fields that say which content editor Workflow mode shows. */
-export interface EditorContentKindFields {
-  stepType: WorkflowStepType;
-  /** Workflow mode's inline shell (D13), or null for the File form. */
-  subWorkflowInline: { kind: InlineSubWorkflowStepKind } | null;
-}
+import type { InlineSubWorkflowEditorShell } from "./subWorkflowStepProperties";
 
 /** The editor draft fields that hold each step kind's content. */
-export interface StepDraftContentFields extends EditorContentKindFields {
+export interface StepDraftContentFields {
+  stepType: WorkflowStepType;
   promptText: string;
   scriptCommand: string;
   subWorkflowPath: string;
+  /** Workflow mode's Inline form (D13), or null for the File form. */
+  subWorkflowInline: InlineSubWorkflowEditorShell | null;
 }
 
 /**
- * The kind whose content editor is showing: the step kind itself, except
- * that an inline workflow step (D13) is edited as the prompt or script step
- * it wraps. `WORKFLOW` therefore means the File form.
+ * Return the content field the editor is showing: a prompt's text, a script's
+ * command, a workflow file's path, or the label of the inline definition the
+ * step holds ("" until it has one; its steps are edited in the projection).
  */
-export function getEditorContentKind(
-  draft: EditorContentKindFields
-): WorkflowStepType {
-  switch (draft.stepType) {
-    case STEP_TYPES.PROMPT:
-    case STEP_TYPES.SCRIPT:
-      return draft.stepType;
-    case STEP_TYPES.WORKFLOW:
-      return draft.subWorkflowInline?.kind ?? STEP_TYPES.WORKFLOW;
-    default:
-      return assertNever(draft.stepType);
-  }
-}
-
-/** Return the content field the editor is showing (see getEditorContentKind). */
 export function getStepDraftContent(draft: StepDraftContentFields): string {
-  const kind = getEditorContentKind(draft);
-  switch (kind) {
+  switch (draft.stepType) {
     case STEP_TYPES.PROMPT:
       return draft.promptText;
     case STEP_TYPES.SCRIPT:
       return draft.scriptCommand;
     case STEP_TYPES.WORKFLOW:
-      return draft.subWorkflowPath;
+      if (draft.subWorkflowInline === null) return draft.subWorkflowPath;
+      return draft.subWorkflowInline.definition === undefined
+        ? ""
+        : getWorkflowStepText({
+            type: STEP_TYPES.WORKFLOW,
+            workflow: draft.subWorkflowInline.definition,
+          });
     default:
-      return assertNever(kind);
+      return assertNever(draft.stepType);
   }
 }
 

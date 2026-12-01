@@ -16,10 +16,7 @@ import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProj
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
 import { SplitButton } from "../shared/SplitButton";
-import {
-  getEditorContentKind,
-  isPromptEditorStepType,
-} from "@utils/stepDraftContent";
+import { isPromptEditorStepType } from "@utils/stepDraftContent";
 import type {
   RunDispatchTarget,
   SteerDispatchTarget,
@@ -134,12 +131,8 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
     [footerRef, footerRefSmall]
   );
   const stepType = useEditorStore((s) => s.stepType);
-  const subWorkflowInline = useEditorStore((s) => s.subWorkflowInline);
-  // Properties, quick pickers and the drawer tab bar are prompt-only; an
-  // inline workflow step's wrapped prompt counts as one.
-  const isPromptMode = isPromptEditorStepType(
-    getEditorContentKind({ stepType, subWorkflowInline })
-  );
+  // Properties, quick pickers and the drawer tab bar are prompt-only.
+  const isPromptMode = isPromptEditorStepType(stepType);
   // Model, agent, skills and permissions all draw their options from the
   // effective harness, so they share one gate.
   const harnessScopedPickerDisabled =

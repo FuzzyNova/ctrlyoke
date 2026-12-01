@@ -817,10 +817,12 @@ describe("useStepContextMenu", () => {
 
       expect(useEditorStore.getState()).toMatchObject({
         stepType: STEP_TYPES.WORKFLOW,
-        promptText: "Implement the lane",
+        promptText: "",
         subWorkflowInline: {
-          kind: STEP_TYPES.PROMPT,
-          worktree: { mode: "managed" },
+          definition: {
+            prompt: "Implement the lane",
+            worktree: { mode: "managed" },
+          },
         },
         selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
       });

@@ -1286,16 +1286,15 @@ describe("StepEditor — prompt-file action", () => {
     expect(useEditorStore.getState().promptText).toBe("keep this text");
   });
 
-  it("offers no prompt-file action for an inline workflow step's prompt", async () => {
+  it("offers no prompt-file action for an inline workflow step", () => {
     useEditorStore.getState().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,
       workflow: { prompt: "Implement the lane" },
     });
     const getAction = renderWithAction();
 
-    await waitFor(() =>
-      expect(useEditorStore.getState().promptText).toBe("Implement the lane")
-    );
+    // The wrapped prompt is edited in the projection, not loaded here.
+    expect(useEditorStore.getState().promptText).toBe("");
     expect(getAction()).toBeNull();
   });
 
@@ -1886,17 +1885,22 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
   });
 
-  it("edits an inline script workflow step and saves it as one object", async () => {
+  it("shows an inline workflow step as a summary card and saves its definition back as authored", async () => {
+    const definition = {
+      name: "Lane",
+      worktree: { mode: "managed" as const },
+      steps: [
+        { prompt: "one" },
+        { parallel: [{ prompt: "two" }, { script: "npm test" }] },
+      ],
+      finalStep: { prompt: "wrap up" },
+    };
     useEditorStore.getState().selectPrompt(
       { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
       {
         type: STEP_TYPES.WORKFLOW,
         name: "Checks",
-        workflow: {
-          type: STEP_TYPES.SCRIPT,
-          script: "npm test",
-          worktree: { mode: "managed" },
-        },
+        workflow: definition as never,
       }
     );
     render(<StepEditor />);
@@ -1906,81 +1910,76 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
         name: SUB_WORKFLOW_EDITOR_LABELS.formInline,
       })
     ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("inline-workflow-summary-card")).toBeVisible();
+    // Neither the wrapped steps nor a worktree are edited in the step editor.
+    expect(document.getElementById("script-step-timeout")).toBeNull();
+    expect(screen.queryByText(/read-only here/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Script" })).toBeNull();
     expect(
       screen.queryByRole("textbox", { name: /Workflow file/ })
     ).not.toBeInTheDocument();
-    // The wrapped script is edited in the script step's own editor.
-    expect(document.getElementById("script-step-timeout")).not.toBeNull();
-    act(() => useEditorStore.getState().setScriptTimeoutSec(30));
+    act(() => useEditorStore.getState().setSubWorkflowOnFail("continue"));
 
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Update" }));
 
-    expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).toMatchObject({
-      index: 0,
-      text: "npm test",
-      promptName: "Checks",
-      properties: {
-        type: STEP_TYPES.WORKFLOW,
-        workflow: {
-          type: STEP_TYPES.SCRIPT,
-          script: "npm test",
-          timeoutSec: 30,
-          worktree: { mode: "managed" },
-        },
-      },
-    });
+    const saved = findMessage(MESSAGE_TYPES.UPDATE_PROMPT) as {
+      index: number;
+      properties: { workflow: unknown; onFail: string };
+    };
+    expect(saved).toMatchObject({ index: 0, promptName: "Checks" });
+    expect(saved.properties.onFail).toBe("continue");
+    expect(saved.properties.workflow).toEqual(definition);
   });
 
-  it("refuses to save an inline step whose named worktree has no branch", () => {
-    useEditorStore.getState().selectPrompt(
-      { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
-      {
-        type: STEP_TYPES.WORKFLOW,
-        workflow: { prompt: "Implement the lane" },
-      }
-    );
-    act(() =>
-      useEditorStore
-        .getState()
-        .setSubWorkflowWorktree({ mode: "named", branch: "" })
-    );
-    render(<StepEditor />);
-
-    expect(
-      screen.getByText("Branch is required for named worktree mode.")
-    ).toBeInTheDocument();
-    const update = screen.getByRole("button", { name: "Update" });
-    expect(update).toBeDisabled();
-    fireEvent.click(update);
-    // The handler refuses too, not only the disabled button.
-    if (!footer.onUpdate) throw new Error("EditorFooter was not rendered");
-    act(() => footer.onUpdate?.());
-    expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).toBeUndefined();
-    expect(findMessage(MESSAGE_TYPES.UPDATE_FINAL_PROMPT)).toBeUndefined();
-  });
-
-  it("queues a new inline prompt workflow step", async () => {
-    act(() => {
-      const store = useEditorStore.getState();
-      store.setStepType(STEP_TYPES.WORKFLOW);
-      store.setSubWorkflowForm("inline");
-      store.setPromptText("Implement the lane");
-    });
+  it("saves a legacy single-step inline definition unchanged and offers its projection", async () => {
+    const definition = {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+      worktree: { mode: "managed" as const },
+    };
+    const step = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: definition,
+      _runtime: { stepId: "p1" },
+    };
+    useWorkflowStore.getState().setPrompts([step] as never);
+    useEditorStore
+      .getState()
+      .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index: 0 }, step as never);
     render(<StepEditor />);
 
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /^Queue/ }));
-
-    expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).toMatchObject({
-      text: "Implement the lane",
-      properties: {
-        type: STEP_TYPES.WORKFLOW,
-        workflow: { prompt: "Implement the lane" },
-      },
+      .click(screen.getByRole("button", { name: /Edit inline workflow/ }));
+    expect(findMessage(MESSAGE_TYPES.OPEN_INLINE_PROJECTION)).toMatchObject({
+      segment: "p1",
     });
+    act(() => useEditorStore.getState().setPromptName("Renamed"));
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Update" }));
+
+    expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).toMatchObject({
+      text: "npm test",
+      promptName: "Renamed",
+      properties: { type: STEP_TYPES.WORKFLOW, workflow: definition },
+    });
+  });
+
+  it("cannot queue a new inline step before its inline workflow has a definition", () => {
+    act(() => {
+      const store = useEditorStore.getState();
+      store.setStepType(STEP_TYPES.WORKFLOW);
+      store.setSubWorkflowForm("inline");
+    });
+    render(<StepEditor />);
+
+    expect(screen.getByRole("button", { name: /^Queue/ })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "New inline workflow" })
+    ).toBeEnabled();
   });
 
   it("asks the extension for the native picker from Browse in the panel", async () => {

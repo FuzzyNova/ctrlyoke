@@ -5874,12 +5874,44 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
   formFileTitle: "Run a workflow file as the child run",
   formInline: "Inline",
   formInlineTitle:
-    "Define the child run here as one prompt or script step. It inherits this workflow's settings and vars, as an ordinary step would.",
-  inlineKind: "Inline step",
-  worktree: "Worktree",
-  worktreeTitle:
-    "Where the inline child runs. Parent's checkout runs it where this workflow runs; None runs it in the main checkout; Managed and Named give it its own worktree, branched from this workflow's checkout.",
+    "Define the child run inside this workflow. It inherits this workflow's settings and vars, as an ordinary step would.",
+  inlineRequired: "Create the inline workflow first",
 } as const;
+
+/**
+ * The step editor's inline-workflow controls (design §6): the empty form's
+ * New button and the defined form's summary card.
+ */
+export const INLINE_WORKFLOW_CARD_TEXT = {
+  NEW: "New inline workflow",
+  NEW_HINT:
+    "Open an empty inline workflow. Nothing is added to this workflow until you change it.",
+  NEW_UNAVAILABLE_SAVED_STEP:
+    "A saved step cannot be converted to an inline workflow here. Add a new step instead.",
+  EDIT: "Edit inline workflow",
+  EDIT_ARROW: "→",
+  TITLE: "Inline workflow",
+  STEPS_LABEL: "Steps",
+  HARNESS_LABEL: "Harness",
+  WORKTREE_LABEL: "Worktree",
+  FINAL_STEP_LABEL: "Final step",
+  FINAL_STEP_YES: "Yes",
+  FINAL_STEP_NO: "None",
+  HARNESS_INHERITED: "Inherited",
+  /** Shown beside a started wrapper whose child run exists. */
+  OPEN_CHILD_RUN: "Open the child run",
+  /** Shown for a started wrapper that ended before a child run was created. */
+  NO_CHILD_RUN: "This step ended before its child run started.",
+  STARTED_TITLE: "This step has started and can no longer be edited.",
+} as const;
+
+/** Worktree summary text by where an inline definition's `worktree` places it. */
+export const INLINE_WORKFLOW_CARD_WORKTREE_LABELS = {
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.INHERITED]: "Parent's checkout",
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.MAIN_CHECKOUT]: "Main checkout",
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.MANAGED]: "Managed worktree",
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED]: "Named worktree",
+} as const satisfies Record<SubWorkflowWorktreePlacement, string>;
 
 /**
  * The step editor's Workflow-mode forms: a workflow file reference or an

@@ -128,14 +128,14 @@ describe("getExecutionPreviewEditorSnapshot sub-workflow steps", () => {
     });
   });
 
-  it("previews an edited inline workflow step as the save builds it", () => {
+  it("previews an inline workflow step with its definition as authored", () => {
     selectSavedWorkflowStep({
       type: STEP_TYPES.WORKFLOW,
       name: "Lane",
       workflow: { prompt: "Inline lane", worktree: { mode: "managed" } },
     });
+    // Its steps are edited in the projection; the step editor leaves them be.
     useEditorStore.getState().setPromptText("Edited lane");
-    useEditorStore.getState().setProperty("model", "sonnet");
 
     const snapshot = getExecutionPreviewEditorSnapshot();
     expect(snapshot).toMatchObject({
@@ -143,8 +143,7 @@ describe("getExecutionPreviewEditorSnapshot sub-workflow steps", () => {
       step: { type: STEP_TYPES.WORKFLOW, name: "Lane" },
     });
     expect((snapshot?.step as { workflow?: unknown }).workflow).toEqual({
-      prompt: "Edited lane",
-      model: "sonnet",
+      prompt: "Inline lane",
       worktree: { mode: "managed" },
     });
   });

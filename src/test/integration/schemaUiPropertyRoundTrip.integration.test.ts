@@ -624,7 +624,8 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["trustedExternalRoots", ["settings-trusted-external-roots-mode"]],
   ["vars", ["settings-vars"]],
   // The shared worktree editor, behind the workflow properties panel
-  // (`settings`) and the inline sub-workflow form (`sub-workflow-step`).
+  // (`settings`). An inline workflow's own worktree is edited there too, in
+  // its projection.
   ["worktree", ["${idPrefix}-worktree-mode"]],
 ]);
 
@@ -653,8 +654,9 @@ const CONTENT_CONTROLS: ReadonlyMap<
         "sub-workflow-step-browse",
         "sub-workflow-step-form-file",
         "sub-workflow-step-form-inline",
-        "sub-workflow-step-inline-prompt",
-        "sub-workflow-step-inline-script",
+        "sub-workflow-step-new-inline",
+        "inline-workflow-edit",
+        "inline-workflow-open-child-run",
       ],
       renderSuite: "components/editor/SubWorkflowStepFields.test.tsx",
     },
