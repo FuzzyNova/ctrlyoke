@@ -137,12 +137,14 @@ import {
   coalesceTextEvents,
 } from "@root/utils/ThinkingBlockFormat";
 import {
-  cliEntryIdentityKey,
-  getCliEntryIdentity,
   matchesCliEntryIdentity,
   toOutputMessageTarget,
-  type CliEntryIdentity,
 } from "@utils/outputProjection";
+import {
+  cliEntryIdentityKey,
+  getCliEntryIdentity,
+  type CliEntryIdentity,
+} from "@root/utils/OutputAttemptIdentity";
 import { buildUndoRecordKey } from "@utils/undoRecordKey";
 
 /**

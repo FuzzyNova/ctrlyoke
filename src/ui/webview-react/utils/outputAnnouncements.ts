@@ -46,7 +46,10 @@ import {
   toSpeechText,
 } from "@root/utils/speechText";
 import type { WorkflowStep } from "@store/workflowStore";
-import { cliEntryIdentityKey, getCliEntryIdentity } from "./outputProjection";
+import {
+  cliEntryIdentityKey,
+  getCliEntryIdentity,
+} from "@root/utils/OutputAttemptIdentity";
 import { isScriptOutput } from "./outputRenderUtils";
 
 /** Streaming mode reads new paragraphs at most this often. */

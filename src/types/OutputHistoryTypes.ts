@@ -79,6 +79,10 @@ export interface OutputActivityEntry {
   phase?: ExecutionPhase;
   kind: OutputActivityKind;
   events?: CliEvent[];
+  /** Events were normalized across the complete attempt; do not normalize them again.
+   * Set on every structured slice of that attempt, including slices with no events.
+   */
+  eventsNormalized?: boolean;
   text?: string;
   /**
    * Severity for `OUTPUT_ACTIVITY_KINDS.STATUS` entries, mirroring the
