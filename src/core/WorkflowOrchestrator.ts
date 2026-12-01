@@ -76,7 +76,6 @@ import {
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
   STEP_KEY_FORMAT,
-  TEST_LINEAGE_EDIT_REFUSED_MESSAGE,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
   PROMPT_PROPERTIES,
@@ -3993,7 +3992,6 @@ export class WorkflowOrchestrator
           `viewing: ${WorkflowOrchestrator.describeViewAddress(viewed)})`
       );
     }
-    await this.assertNotTestLineage(mutation.address.workflowKey);
     const reconciled = this.reconcileExpectedRevisions(
       mutation.address,
       clientId,
@@ -4016,21 +4014,6 @@ export class WorkflowOrchestrator
       mutation.expectedDescriptorRevision,
       clientId
     );
-  }
-
-  /**
-   * A test lineage (I4) holds a snapshot of one inline workflow's committed
-   * chain. Its definition is edited only through the parent, so a definition
-   * edit addressed to it, draft or run, is refused.
-   */
-  private async assertNotTestLineage(workflowKey: WorkflowKey): Promise<void> {
-    // An unreadable descriptor is the revision preconditions' error to report.
-    const descriptor = await this.lineageRepository
-      .readDescriptor(this.requireWorkspaceRoot(), workflowKey)
-      .catch(() => undefined);
-    if (descriptor?.testRunOf) {
-      throw new Error(TEST_LINEAGE_EDIT_REFUSED_MESSAGE);
-    }
   }
 
   /**

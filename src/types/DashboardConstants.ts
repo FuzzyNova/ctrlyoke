@@ -3286,10 +3286,6 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
 export type InlineProjectionCommitFailureReason =
   (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
 
-/** Shown when a definition edit is addressed to a test lineage (I4). */
-export const TEST_LINEAGE_EDIT_REFUSED_MESSAGE =
-  "A Test run's definition is a snapshot of the inline workflow it tested and cannot be edited. Edit the inline workflow in its parent instead.";
-
 /** Why an inline workflow's Test run (I4) was refused before anything was launched. */
 export const INLINE_TEST_RUN_REFUSAL_REASONS = {
   /** The frame's wrapper is not in the parent yet (its path holds a pending segment). */

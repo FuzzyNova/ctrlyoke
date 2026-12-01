@@ -29,7 +29,6 @@ import type {
 import {
   INLINE_TEST_RUN_REFUSAL_REASONS,
   STEP_KEY_FORMAT,
-  TEST_LINEAGE_EDIT_REFUSED_MESSAGE,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type InlineTestRunRefusalReason,
 } from "../../types/DashboardConstants";
@@ -46,11 +45,8 @@ import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   createDraftParent,
-  createInlineTestOrchestrator,
   createRunParent,
-  inlineMutation,
   readWorkingFile,
-  viewClientsAs,
 } from "../helpers/inlineProjectionHarness";
 
 type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
@@ -824,31 +820,6 @@ suite("InlineTestRunLauncher (I4)", () => {
     );
     assert.strictEqual(descriptorAfter.nextRunId, descriptorBefore.nextRunId);
     assert.notStrictEqual(handle.workflowKey, parent.workflowKey);
-  });
-
-  test("a definition edit addressed to a test lineage is refused", async () => {
-    const parent = await draftParent([
-      { type: "workflow", workflow: { prompt: "x" } } as WorkflowStep,
-    ]);
-    const test = await lineages.resolveTestLineage(
-      workspace,
-      parent.workflowKey,
-      parent.stepIds[0],
-      { nameHint: "t", workflowName: "T" }
-    );
-    const orchestrator = createInlineTestOrchestrator(workspace, "host-test");
-    const address: WorkflowViewAddress = {
-      workflowKey: test.workflowKey,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-    };
-    viewClientsAs(orchestrator, [["browser:test", address]]);
-    await assert.rejects(
-      orchestrator.prepareDefinitionMutation(
-        inlineMutation(address, 1),
-        "browser:test"
-      ),
-      (error: Error) => error.message === TEST_LINEAGE_EDIT_REFUSED_MESSAGE
-    );
   });
 });
 
