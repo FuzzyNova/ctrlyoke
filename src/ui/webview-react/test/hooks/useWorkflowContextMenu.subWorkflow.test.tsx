@@ -263,6 +263,7 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
     displayRun(EXECUTION_STATES.COMPLETED);
     openMenu();
     fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)!);
+    fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,
       appendMode: APPEND_MODES.SUB_WORKFLOW,
@@ -275,6 +276,7 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
     displayRun(EXECUTION_STATES.RUNNING);
     openMenu();
     fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)!);
+    fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,
       appendMode: APPEND_MODES.SUB_WORKFLOW,
@@ -288,7 +290,7 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
     displayRun(EXECUTION_STATES.RUNNING);
     openMenu();
     fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)!);
-    expect(postMessage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
 
     await waitFor(() =>
       expect(
@@ -322,6 +324,7 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
     displayRun(EXECUTION_STATES.COMPLETED);
     openMenu();
     fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)!);
+    fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
     await waitFor(() =>
       expect(
         screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.pickerTitle)
