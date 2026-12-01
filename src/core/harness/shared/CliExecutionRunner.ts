@@ -866,6 +866,9 @@ export class CliExecutionRunner {
     }
     if (ctx !== undefined) {
       env.CTRLYOKE_PROMPT_INDEX = String(ctx.promptIndex);
+      if (ctx.stepTarget) {
+        env[CTRLYOKE_ENV_VARS.STEP_TARGET] = ctx.stepTarget;
+      }
       const promptName = ctx.allPrompts[ctx.promptIndex]?.name;
       if (promptName) {
         env.CTRLYOKE_PROMPT_NAME = promptName;

@@ -278,6 +278,7 @@ export type WorkflowFileFormat =
 /** Environment variable names shared by ctrlyoke-managed child processes. */
 export const CTRLYOKE_ENV_VARS = {
   WORKING_FILE: "CTRLYOKE_WORKING_FILE",
+  STEP_TARGET: "CTRLYOKE_STEP_TARGET",
   NOTIFY_AWAITING_INPUT: "CTRLYOKE_NOTIFY_AWAITING_INPUT",
   HOOK_CONTEXT_FILE: "CTRLYOKE_HOOK_CONTEXT_FILE",
 } as const;

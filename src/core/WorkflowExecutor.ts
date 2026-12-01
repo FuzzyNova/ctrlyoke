@@ -3170,6 +3170,12 @@ export class WorkflowExecutor {
         attemptIndex,
         {
           promptIndex: sendPromptIndex,
+          stepTarget:
+            target.kind === FINAL_STEP_PHASES.QUEUE
+              ? queueLiveUsageKey(
+                  state.steps[target.stepIndex]._runtime!.stepId!
+                )
+              : finalPassLiveUsageKey(target.loopIndex + 1),
           terminalStepIndex: signedStepIndex,
           allPrompts: state.steps,
           filePath: context.currentPromptFilePath,
@@ -6184,6 +6190,12 @@ export class WorkflowExecutor {
           sendAttemptIndex,
           {
             promptIndex: currentIndex,
+            stepTarget:
+              target.kind === FINAL_STEP_PHASES.QUEUE
+                ? queueLiveUsageKey(
+                    state.steps[target.stepIndex]._runtime!.stepId!
+                  )
+                : finalPassLiveUsageKey(target.loopIndex + 1),
             // A final-step retry's `currentIndex` is `results.length` — positive,
             // like any queue index — so without this the terminal would fall back
             // to it and disagree with the single signed notation

@@ -160,6 +160,8 @@ export interface McpToolSkillRunContext {
  */
 export interface WorkflowContext {
   promptIndex: number;
+  /** Stable live-usage identity for the queue step or final pass. */
+  stepTarget?: string;
   /** Signed step identity for terminal metadata; falls back to promptIndex when absent. */
   terminalStepIndex?: number;
   allPrompts: WorkflowStep[];

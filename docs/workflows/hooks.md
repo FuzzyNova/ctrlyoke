@@ -119,6 +119,7 @@ ctrlyoke terminates its child process tree as well.
 | `CTRLYOKE_WORKFLOW_NAME`     | The workflow's name.                                     |
 | `CTRLYOKE_PROMPT_NAME`       | The step's `name`, when it has one.                      |
 | `CTRLYOKE_PROMPT_INDEX`      | The step's position, counting from 0.                    |
+| `CTRLYOKE_STEP_TARGET`       | The queue step ID or `final:<passNumber>` for a final pass. |
 | `CTRLYOKE_PARALLEL_GROUP_ID` | The parallel group's ID, for a step in a parallel group. |
 | `CTRLYOKE_HARNESS_ID`        | The harness, for example `claude-cli`.                   |
 | `CTRLYOKE_WORKSPACE_ROOT`    | The workspace root.                                      |
