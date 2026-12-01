@@ -2,7 +2,7 @@
 
 ## Status (2026-12-01)
 
-In progress (Parts 1 and 2 done; Part 3 partly done). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
+In progress (Parts 1 and 2 done; Part 3 built, with one delivery gap left). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
 limits which harnesses a workflow may use, and this one lets an agent, and ctrlyoke
 itself, choose within those limits based on how much each one has left.
 
@@ -255,6 +255,19 @@ It doesn't, and a step can't look up its own.
   is omitted when the caller isn't a step of the attached run.
 - **Additive only**: new optional fields on `workflow_status` and on
   `history steps --json` rows, within the current envelope version.
+- **Getting the step identity to the MCP server (added in pass 6).** The MCP
+  server is launched by the harness CLI, not by ctrlyoke, and a vendor CLI may
+  give a stdio server only `PATH`/`HOME` plus the config's `env` (see
+  `<coordinationIdentity>` in `harness-adapters.instructions.md`). Run
+  identity survives that because `CTRLYOKE_WORKING_FILE` is written into the
+  ctrlyoke server's config `env`; `CTRLYOKE_STEP_TARGET` must be too, or
+  `self` silently disappears on a harness that strips the environment. Put it
+  in the ctrlyoke server entry's `env` wherever the config is built for one
+  invocation. Where the config is a file (`getConfigFilePath`, keyed only by
+  run), add the target to the filename so concurrent parallel members never
+  share or overwrite one file, and keep cleanup on the same path. Antigravity's
+  workspace-wide `.agents/mcp_config.json` can't carry a per-step value; it
+  keeps relying on inheritance, and the docs say so.
 
 ## Docs and tests
 
@@ -347,15 +360,33 @@ continue` records the override from the persisted reason, `pauseReason`
     Codex `gpt-6.1-terra` and ended without changing anything (item 3 because
     item 1 was missing). Their findings are recorded under Decisions.
 
+- **Round 5: Part 3**, reviewed in pass 6 (`npm test` green: 9822
+  extension, 5334 UI).
+  - ~16f6b4407: `CTRLYOKE_STEP_TARGET` (`CTRLYOKE_ENV_VARS.STEP_TARGET`) in
+    the harness spawn env, the same string as the live-usage key; listed in
+    `docs/workflows/hooks.md`.
+  - ~2ac919600: `AttemptUsageProjection.ts` (`projectAttemptUsage`,
+    `collectLatestAttemptUsage`), feeding `workflow_status` finished prompt
+    steps and `history steps --json` rows and final-pass rows.
+  - ~e52f42c9e: `SelfUsageResolver.ts` and `workflow_status.self` (live
+    reading until the recorded attempt with the same or a later index wins;
+    omitted for a descendant run or an unknown target), the "below ~80%"
+    guidance in the `workflow_status` tool description, the orchestrator
+    agent's review line, `docs/reference/mcp-tools.md`, CHANGELOG.
+  - ~403e18789 (review fixes): one `liveUsageKeyFor` in the executor
+    (replacing three copies, two with `!` assertions that would throw on a
+    step without a `stepId`), one `projectContextWindow` for recorded and
+    live readings, a hardcoded `"queue"` literal, and Prettier on `hooks.md`.
+  - Gap found in review: `self` depends on the MCP server inheriting
+    `CTRLYOKE_STEP_TARGET`, which a vendor CLI may strip (see "Getting the
+    step identity to the MCP server" in the Part 3 design). Queued as round 6.
+
 ### Next
 
-- **Round 5: finish Part 3** (re-queued items from round 4):
-  1. A final-pass identity for the step environment (`CTRLYOKE_STEP_TARGET`).
-  2. Shared per-step usage projection, `workflow_status` finished-step
-     `tokens`/`cost`/`contextWindow`, and `history steps --json` fields.
-  3. `workflow_status.self`, the guidance line in the orchestrator agent and
-     in the MCP tools docs.
-- **Round 6 (expected to be the closing pass):** whole-spec review against the
+- **Round 6:** deliver `CTRLYOKE_STEP_TARGET` through the ctrlyoke MCP
+  server's config `env` (per-target config filenames where the config is a
+  file; Antigravity stays inheritance-only and documented).
+- **Round 7 (expected to be the closing pass):** whole-spec review against the
   code; then `git mv` to `dev/implemented/`.
 
 ### Decisions
@@ -424,6 +455,10 @@ continue` records the override from the persisted reason, `pauseReason`
     `final:<passNumber>` for a pass, the same strings as the live-usage keys)
     plus the run's `runRef` if the MCP server can't already tell which run
     the caller belongs to.
+- **The `self` guidance line lives in the `workflow_status` tool
+  description** (round 5), which every step with the ctrlyoke MCP server
+  sees, rather than only in the orchestrator agent, whose own line covers
+  reviewing finished steps' cost and context.
 - **Harness choice:** both round 4 steps that stopped ran on Codex
   `gpt-6.1-terra`; the larger Part 3 steps go to Claude Code `sonnet` in
   round 5, with the small env step on Codex.
