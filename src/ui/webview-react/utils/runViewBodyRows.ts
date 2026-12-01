@@ -51,6 +51,17 @@ export function hasUnloadedRunViewBody(
   return pages[ref.pageId]?.[ref.bodyId] === undefined;
 }
 
+/**
+ * The page a stub row's body lives in, or undefined for any row that is not a
+ * stub. A filled row no longer carries its `body` ref, so a defined result
+ * means the row is still waiting for that page.
+ */
+export function getUnloadedRunViewBodyPageId(
+  row: OutputRenderRow
+): string | undefined {
+  return isStubRow(row) ? row.event.body.pageId : undefined;
+}
+
 interface FilledRowCacheEntry {
   body: RunViewEventBody;
   row: StructuredEventRow;

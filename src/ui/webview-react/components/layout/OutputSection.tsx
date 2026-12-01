@@ -25,6 +25,7 @@ import {
 } from "@hooks/useOutputNavigation";
 import { useOutputRowsModel } from "@hooks/useOutputRowsModel";
 import { useOutputScrollSeek } from "@hooks/useOutputScrollSeek";
+import { useRunViewPageFetcher } from "@hooks/useRunViewPageFetcher";
 import { useOutputScrollTarget } from "@hooks/useOutputScrollTarget";
 import { useOutputAutoscrollGlide } from "@hooks/useOutputAutoscrollGlide";
 import { useOutputRowEntrance } from "@hooks/useOutputRowEntrance";
@@ -684,6 +685,15 @@ const OutputSectionInner: React.FC = () => {
     scrollTargetRef,
   });
   flushPendingScrollMeasurementsRef.current = flushPendingScrollMeasurements;
+
+  useRunViewPageFetcher({
+    rows,
+    rowLayout,
+    outputRef,
+    scrollSeekPlaceholderActive,
+    scrollSeekPlaceholderRef,
+    pendingNavigationRef,
+  });
 
   isOutputVirtualizedRef.current = isOutputVirtualized;
   measurementVersionRefForScrollSeek.current = measurementVersion;

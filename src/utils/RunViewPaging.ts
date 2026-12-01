@@ -182,3 +182,14 @@ export const RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES = Infinity;
 export const RUN_VIEW_RESIDENT_BUDGET_BYTES = 12 * 1024 * 1024;
 export const RUN_VIEW_LIGHT_LAYER_WARNING_BYTES = 12 * 1024 * 1024;
 export const RUN_VIEW_PREFETCH_MARGIN_VIEWPORTS = 2;
+
+/** A page request unanswered after this long is retired and retried once. */
+export const RUN_VIEW_PAGE_REQUEST_TIMEOUT_MS = 15_000;
+/** Sends per page set: the first attempt plus one retry, then the pages are given up on. */
+export const RUN_VIEW_PAGE_REQUEST_MAX_ATTEMPTS = 2;
+/** One request names pages totalling at most this many page-table bytes (a single larger page goes alone). */
+export const RUN_VIEW_PAGE_REQUEST_MAX_BYTES = 2 * RUN_VIEW_PAGE_BUDGET_BYTES;
+/** Scrolling is considered over, and the idle edge prefetch allowed, after this long without a scroll event. */
+export const RUN_VIEW_PREFETCH_IDLE_MS = 250;
+/** Scroll events are coalesced to at most one fetch decision per this interval. */
+export const RUN_VIEW_PREFETCH_THROTTLE_MS = 100;
