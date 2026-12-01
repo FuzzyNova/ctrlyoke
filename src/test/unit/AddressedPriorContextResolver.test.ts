@@ -23,6 +23,8 @@ import {
 } from "../../types/DashboardConstants";
 import type { RunReadCutoff } from "../../core/orchestration/RunOutputResolver";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
+import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 
 suite("AddressedPriorContextResolver", () => {
   let workspaceRoot: string;
@@ -92,8 +94,12 @@ suite("AddressedPriorContextResolver", () => {
     return imported[0];
   }
 
+  const originalStateHome = process.env.CTRLYOKE_HOME;
+
   setup(async () => {
     workspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), "cy-context-"));
+    // Anchors live under the user state home; keep them out of the real one.
+    process.env.CTRLYOKE_HOME = path.join(workspaceRoot, "state-home");
     for (const runRef of [olderRunRef, newerRunRef]) {
       await fs.mkdir(WorkflowPaths.runDir(workspaceRoot, workflowKey, runRef), {
         recursive: true,
@@ -103,6 +109,11 @@ suite("AddressedPriorContextResolver", () => {
   });
 
   teardown(async () => {
+    if (originalStateHome === undefined) {
+      delete process.env.CTRLYOKE_HOME;
+    } else {
+      process.env.CTRLYOKE_HOME = originalStateHome;
+    }
     await fs.rm(workspaceRoot, { recursive: true, force: true });
   });
 
@@ -190,7 +201,15 @@ suite("AddressedPriorContextResolver", () => {
         },
       }) as unknown as RunOutputResolver;
 
-    const resolveParent = (
+    /** Records the child's anchor for the context its manifest holds now. */
+    const anchorChild = (launchContext?: ChildRunLaunchContext) =>
+      writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, childRunRef),
+        { steps: [] },
+        launchContext ? { launchContext } : {}
+      );
+
+    const resolveParent = async (
       requests: PriorContextRequest[],
       options: { ownManifestPath?: string } = {
         ownManifestPath: WorkflowPaths.manifestPath(
@@ -199,14 +218,18 @@ suite("AddressedPriorContextResolver", () => {
           childRunRef
         ),
       }
-    ) =>
-      new AddressedPriorContextResolver(
+    ) => {
+      await anchorChild(
+        ownManifest.launchContext as ChildRunLaunchContext | undefined
+      );
+      return new AddressedPriorContextResolver(
         workspaceRoot,
         resolver(),
         { workspaceRoot },
         undefined,
         options.ownManifestPath
       ).resolve(requests, async () => []);
+    };
 
     setup(async () => {
       calls = [];
@@ -287,6 +310,25 @@ suite("AddressedPriorContextResolver", () => {
       await assert.rejects(resolveParent([{ parent: "all" }]), unavailable);
       // No run to read the scope from.
       await assert.rejects(resolveParent([{ parent: "all" }], {}), unavailable);
+      assert.deepStrictEqual(calls, []);
+    });
+
+    test("a scope the manifest gained after launch is not used", async () => {
+      await anchorChild({ ancestorPaths: [] });
+      ownManifest.launchContext = {
+        ancestorPaths: [],
+        parentScope: { ...parentScope, queueBoundary: 99 },
+      };
+      await assert.rejects(
+        new AddressedPriorContextResolver(
+          workspaceRoot,
+          resolver(),
+          { workspaceRoot },
+          undefined,
+          WorkflowPaths.manifestPath(workspaceRoot, workflowKey, childRunRef)
+        ).resolve([{ parent: [50] }], async () => []),
+        new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
+      );
       assert.deepStrictEqual(calls, []);
     });
 

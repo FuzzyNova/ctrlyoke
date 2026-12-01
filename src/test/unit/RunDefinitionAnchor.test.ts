@@ -17,6 +17,7 @@ import {
   isRunDefinitionChangedError,
   launchContextHashOf,
   readRunDefinitionAnchor,
+  verifyLaunchContextAnchor,
   restoreTrustedRunDefinition,
   runDefinitionHashOf,
   verifyRunDefinitionFile,
@@ -128,6 +129,47 @@ suite("RunDefinitionAnchor", () => {
     assert.strictEqual(
       (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
       "recorded-hash"
+    );
+  });
+
+  test("accepting an unrecorded run vouches for its manifest context only when the anchor has none", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: "vouched",
+    });
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "vouched"
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: "later",
+    });
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "vouched"
+    );
+  });
+
+  test("a baseline anchor's context is trusted and stays so when the anchor is rewritten", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, { baselineHistory: true });
+    const claimed = { sourceDefinitionPath: "flow.yaml" };
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed),
+      { trusted: true }
+    );
+    await writeAsCtrlyoke(
+      runFile([{ type: "prompt", prompt: "second" } as WorkflowStep])
+    );
+    const anchor = await readRunDefinitionAnchor(workingFilePath);
+    assert.strictEqual(anchor?.launchContextBaseline, true);
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed),
+      { trusted: true }
     );
   });
 

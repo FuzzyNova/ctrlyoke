@@ -76,8 +76,22 @@ export interface RunDefinitionAnchor {
   /** `definitionRevision` of the anchored definition, for diagnostics. */
   definitionRevision: number;
   definitionHash: string;
-  /** Hash of the launch context recorded when the run was created. */
+  /**
+   * Hash of the launch context the run's first manifest write recorded
+   * ({@link launchContextHashFor}; a run with none records the hash of an
+   * empty one). A run's manifest sits in its workspace-writable run directory,
+   * so this copy, beside the definition, is what a reader checks the manifest's
+   * `launchContext` against (see `RunLaunchContextReader`).
+   */
   launchContextHash?: string;
+  /**
+   * Set on an anchor the baseline sweep (or a user-mode first sight) wrote for
+   * history that predates launch-context hashes. Such a run has no hash to
+   * compare, so its manifest context is trusted as its definition is. An
+   * anchor with neither this nor a hash was written after the baseline, and
+   * its manifest context proves nothing.
+   */
+  launchContextBaseline?: true;
   /**
    * The definition this anchor replaced, accepted only while the write that
    * replaces it is in flight: the anchor is recorded before the file is
@@ -268,6 +282,62 @@ export function launchContextHashOf(context: ChildRunLaunchContext): string {
     .createHash("sha256")
     .update(stableStringify(context))
     .digest("hex");
+}
+
+/** The hash an anchor records for a run: an absent context hashes as an empty one. */
+export function launchContextHashFor(
+  context: ChildRunLaunchContext | undefined
+): string {
+  return launchContextHashOf(context ?? {});
+}
+
+export type LaunchContextAnchorVerdict =
+  { trusted: true } | { trusted: false; reason: string };
+
+/**
+ * Whether the launch context a run's manifest claims (`undefined` for none)
+ * is the one ctrlyoke recorded when it created the run.
+ *
+ * - A run no anchor can address (outside run storage) has nothing to check.
+ * - An anchor with a hash decides: the claim must hash to it, so an edited,
+ *   added or removed context is rejected.
+ * - An anchor without one is trusted only when it is baseline history
+ *   (`launchContextBaseline`): every later writer records a hash.
+ * - No anchor at all is no record, so a claimed context is rejected. A run
+ *   claiming no context has nothing to reject.
+ *
+ * Takes no lock: it only reads, and the hash is written with the anchor
+ * before the run is published.
+ */
+export async function verifyLaunchContextAnchor(
+  workingFilePath: string,
+  claimed: ChildRunLaunchContext | undefined
+): Promise<LaunchContextAnchorVerdict> {
+  const layout = WorkflowPaths.definitionAnchorLayout(workingFilePath);
+  if (!layout) {
+    return { trusted: true };
+  }
+  const anchor = await readAnchorEstablishingBaseline(workingFilePath, layout);
+  if (!anchor) {
+    return claimed
+      ? { trusted: false, reason: "the run has no definition anchor" }
+      : { trusted: true };
+  }
+  if (anchor.launchContextHash !== undefined) {
+    return anchor.launchContextHash === launchContextHashFor(claimed)
+      ? { trusted: true }
+      : {
+          trusted: false,
+          reason: "it differs from the launch context ctrlyoke recorded",
+        };
+  }
+  if (anchor.launchContextBaseline || !claimed) {
+    return { trusted: true };
+  }
+  return {
+    trusted: false,
+    reason: "ctrlyoke recorded no launch context hash for this run",
+  };
 }
 
 function changedFields(trusted: unknown, current: unknown): string[] {
@@ -501,7 +571,9 @@ async function readAnchorEstablishingBaseline(
   await withFileLock(layout.baselinePath, async () => {
     if (fs.existsSync(layout.baselinePath)) {
       if (!fs.existsSync(layout.anchorPath) && fs.existsSync(workingFilePath)) {
-        await anchorRunDefinitionOnDisk(workingFilePath);
+        await anchorRunDefinitionOnDisk(workingFilePath, {
+          baselineHistory: true,
+        });
       }
       return;
     }
@@ -542,7 +614,9 @@ async function anchorUnrecordedHistory(runsRoot: string): Promise<number> {
         continue;
       }
       try {
-        await anchorRunDefinitionOnDisk(workingFilePath);
+        await anchorRunDefinitionOnDisk(workingFilePath, {
+          baselineHistory: true,
+        });
         anchored += 1;
       } catch {
         // Unreadable or written by a newer ctrlyoke: left unanchored, so it
@@ -689,6 +763,12 @@ export interface AnchoredWriteOptions {
   overwriteChangedDefinition?: boolean;
   /** Set (string) or clear (`null`) the pending-rewind base; omitted keeps it. */
   rewindBaseHash?: string | null;
+  /**
+   * The {@link launchContextHashFor} of the context this write's run
+   * manifest records. Only the writer that creates a run's manifest sets it;
+   * omitted keeps the anchor's.
+   */
+  launchContextHash?: string;
 }
 
 /**
@@ -740,9 +820,16 @@ export async function writeAnchoredRunDefinition(
     options.rewindBaseHash === undefined
       ? existing?.rewindBaseHash
       : (options.rewindBaseHash ?? undefined);
+  const launchContextHash =
+    options.launchContextHash ?? existing?.launchContextHash;
+  const launchContextBaseline =
+    launchContextHash === undefined
+      ? existing?.launchContextBaseline
+      : undefined;
   if (
     existing &&
     existing.definitionHash === definitionHash &&
+    existing.launchContextHash === launchContextHash &&
     existing.rewindBaseHash === rewindBaseHash &&
     existing.previousDefinitionHash === undefined &&
     stepIdentityOf(existing.definition) === stepIdentityOf(definition)
@@ -757,9 +844,8 @@ export async function writeAnchoredRunDefinition(
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_DEFINITION_ANCHOR],
     definitionRevision: workingFile.definitionRevision ?? 1,
     definitionHash,
-    ...(existing?.launchContextHash !== undefined
-      ? { launchContextHash: existing.launchContextHash }
-      : {}),
+    ...(launchContextHash !== undefined ? { launchContextHash } : {}),
+    ...(launchContextBaseline ? { launchContextBaseline } : {}),
     ...(existing && existing.definitionHash !== definitionHash
       ? { previousDefinitionHash: existing.definitionHash }
       : {}),
@@ -784,6 +870,36 @@ export async function writeAnchoredRunDefinition(
   }
 }
 
+export interface AnchorOnDiskOptions {
+  /**
+   * The anchor covers history that predates launch-context hashes (the
+   * baseline sweep, a user-mode first sight): its manifest context is trusted.
+   */
+  baselineHistory?: boolean;
+  /**
+   * A user accepting a run ctrlyoke had no record of vouches for its manifest
+   * as it is: the hash of the context it claims. Used only when the anchor has
+   * nothing recorded yet.
+   */
+  launchContextHash?: string;
+}
+
+function launchContextFieldsOnDisk(
+  existing: RunDefinitionAnchor | undefined,
+  options: AnchorOnDiskOptions
+): Pick<RunDefinitionAnchor, "launchContextHash" | "launchContextBaseline"> {
+  if (existing?.launchContextHash !== undefined) {
+    return { launchContextHash: existing.launchContextHash };
+  }
+  if (existing?.launchContextBaseline) {
+    return { launchContextBaseline: true };
+  }
+  if (options.launchContextHash !== undefined) {
+    return { launchContextHash: options.launchContextHash };
+  }
+  return options.baselineHistory ? { launchContextBaseline: true } : {};
+}
+
 /**
  * Anchor the definition currently on disk as trusted without rewriting the
  * file: a user accepting an outside change or an unrecorded run, or the
@@ -791,7 +907,8 @@ export async function writeAnchoredRunDefinition(
  * working-file lock, except that sweep.
  */
 export async function anchorRunDefinitionOnDisk(
-  workingFilePath: string
+  workingFilePath: string,
+  options: AnchorOnDiskOptions = {}
 ): Promise<void> {
   const anchorPath = definitionAnchorPath(workingFilePath);
   if (!anchorPath) {
@@ -813,9 +930,7 @@ export async function anchorRunDefinitionOnDisk(
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_DEFINITION_ANCHOR],
     definitionRevision: (current as WorkingFile).definitionRevision ?? 1,
     definitionHash: hashRunDefinition(definition),
-    ...(existing?.launchContextHash !== undefined
-      ? { launchContextHash: existing.launchContextHash }
-      : {}),
+    ...launchContextFieldsOnDisk(existing, options),
     ...(existing?.rewindBaseHash !== undefined
       ? { rewindBaseHash: existing.rewindBaseHash }
       : {}),

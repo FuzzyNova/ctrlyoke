@@ -30,6 +30,7 @@ import {
   type RunReadCutoff,
 } from "./RunOutputResolver";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import { readVerifiedLaunchContext } from "./RunLaunchContextReader";
 import {
   matchRunSelector,
   matchWorkflowSelector,
@@ -191,10 +192,16 @@ export class AddressedPriorContextResolver {
     } catch {
       throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
     }
-    const { parentRun, launchContext } = ownManifest;
+    const { parentRun } = ownManifest;
     if (!parentRun) {
       throw new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE);
     }
+    // The manifest is writable by the harness, so the scope is read only
+    // through the verified launch context: a forged one is no scope.
+    const { context: launchContext } = await readVerifiedLaunchContext(
+      this.ownManifestPath,
+      ownManifest
+    );
     const scope = launchContext?.parentScope;
     if (!scope) {
       throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);

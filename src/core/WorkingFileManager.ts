@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
+import * as path from "path";
 import type {
   RunRef,
   WorkflowKey,
@@ -47,6 +48,7 @@ import { writeFileAtomic } from "../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../utils/RunStateWrites";
 import {
   anchorRunDefinitionOnDisk,
+  launchContextHashFor,
   assertTrustedRewindBase,
   describeRunDefinitionChanges,
   isRunDefinitionChangedError,
@@ -1160,7 +1162,8 @@ export class WorkingFileManager {
       workflowKey,
       allocation,
       workingFile,
-      this.lineageRepository
+      this.lineageRepository,
+      launchContext
     );
     // This queue wrote the run's definition, so it is the live owner of a
     // trusted copy from the start: an outside edit landing before its first
@@ -1362,7 +1365,8 @@ export class WorkingFileManager {
       workflowKey,
       allocation,
       workingFile,
-      lineageRepository
+      lineageRepository,
+      seededContext
     );
 
     Log.info(
@@ -1386,13 +1390,19 @@ export class WorkingFileManager {
    * to, then publishes it. The staging directory has no address to anchor, and
    * anchoring after the rename would leave a window in which an outside edit
    * of the brand-new file would be anchored as trusted on its first write.
+   *
+   * `launchContext` is what the run's first manifest write recorded (callers
+   * pass the value they gave `TimelineRecorder.initializeRunAt`); its hash goes
+   * into the same anchor, so every writer that creates a run's manifest anchors
+   * the context it wrote (see `RunLaunchContextReader`).
    */
   public static async publishAnchoredRun(
     workspaceFolderPath: string,
     workflowKey: WorkflowKey,
     allocation: import("./orchestration/WorkflowLineageRepository").AllocatedRun,
     workingFile: WorkingFile,
-    lineageRepository: WorkflowLineageRepository
+    lineageRepository: WorkflowLineageRepository,
+    launchContext?: ChildRunLaunchContext
   ): Promise<void> {
     await writeAnchoredRunDefinition(
       allocation.runFilePath,
@@ -1404,7 +1414,10 @@ export class WorkingFileManager {
           allocation,
           lineageRepository
         ),
-      { overwriteChangedDefinition: true }
+      {
+        overwriteChangedDefinition: true,
+        launchContextHash: launchContextHashFor(launchContext),
+      }
     );
   }
 
@@ -1476,7 +1489,19 @@ export class WorkingFileManager {
           workingFile._runtime,
           workingFilePath
         );
-        await anchorRunDefinitionOnDisk(workingFilePath);
+        await anchorRunDefinitionOnDisk(workingFilePath, {
+          // Accepting a run ctrlyoke never recorded vouches for its manifest
+          // as it stands; an anchor that already has a record keeps it.
+          ...(verdict.status === RUN_DEFINITION_INTEGRITY.UNRECORDED
+            ? {
+                launchContextHash: launchContextHashFor(
+                  await WorkingFileManager.readManifestLaunchContext(
+                    workingFilePath
+                  )
+                ),
+              }
+            : {}),
+        });
         Log.warn(`[WorkingFileManager] Accepted ${description}`);
         return true;
       }
@@ -1504,6 +1529,22 @@ export class WorkingFileManager {
       );
       return true;
     });
+  }
+
+  /** The launch context the manifest beside a run file claims, if it has one. */
+  private static async readManifestLaunchContext(
+    workingFilePath: string
+  ): Promise<ChildRunLaunchContext | undefined> {
+    try {
+      const manifest = await new TimelineRecorder().readManifest(
+        TimelineRecorder.getManifestPathForRunDirectory(
+          path.dirname(workingFilePath)
+        )
+      );
+      return manifest.launchContext;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Publishes a staged run only after TimelineRecorder created its two artifacts. */

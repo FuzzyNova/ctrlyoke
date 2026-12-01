@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -1026,6 +1027,17 @@ suite("SubWorkflowLauncher", () => {
           runRef === withContext
             ? { ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"] }
             : undefined
+        );
+        await writeTrustedRunFile(
+          WorkflowPaths.runFilePath(stateRoot, key, runRef),
+          { steps: [] },
+          runRef === withContext
+            ? {
+                launchContext: {
+                  ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"],
+                },
+              }
+            : {}
         );
       }
       const resume = async (runRef: RunRef) => {

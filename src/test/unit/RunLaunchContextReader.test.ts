@@ -1,5 +1,6 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
+import * as path from "path";
 import { suite, suiteTeardown, suiteSetup, test } from "mocha";
 import {
   LAUNCH_CONTEXT_PURPOSES,
@@ -16,6 +17,7 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 
 const parent: SubWorkflowParentLink = {
   workflowKey: "parent-key" as WorkflowKey,
@@ -34,10 +36,18 @@ const context: ChildRunLaunchContext = {
 
 suite("RunLaunchContextReader", () => {
   let stateRoot: string;
+  const originalStateHome = process.env.CTRLYOKE_HOME;
   suiteSetup(() => {
     stateRoot = makeTempDir("ctrlyoke-launch-context-reader-");
+    // Anchors live under the user state home; keep them out of the real one.
+    process.env.CTRLYOKE_HOME = path.join(stateRoot, "state-home");
   });
   suiteTeardown(async () => {
+    if (originalStateHome === undefined) {
+      delete process.env.CTRLYOKE_HOME;
+    } else {
+      process.env.CTRLYOKE_HOME = originalStateHome;
+    }
     await fs.rm(WorkflowPaths.runsRoot(stateRoot), {
       recursive: true,
       force: true,
@@ -105,6 +115,11 @@ suite("RunLaunchContextReader", () => {
       undefined,
       paths
     );
+    await writeTrustedRunFile(
+      WorkflowPaths.runFilePath(stateRoot, key, runRef),
+      { steps: [] },
+      { launchContext: paths }
+    );
     assert.deepStrictEqual(
       await readRunLaunchContext(stateRoot, { workflowKey: key, runRef }),
       paths
@@ -141,6 +156,11 @@ suite("RunLaunchContextReader", () => {
         undefined,
         parent,
         launch
+      );
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(stateRoot, key, runRef),
+        { steps: [] },
+        { launchContext: launch }
       );
     }
     assert.deepStrictEqual(

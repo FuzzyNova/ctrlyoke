@@ -196,7 +196,11 @@ export class RunMaterializer {
         created.workflowKey,
         allocation,
         workingFile,
-        this.lineageRepository
+        this.lineageRepository,
+        // An imported run anchors the context it recorded exactly as it
+        // anchors its definition: the importing ctrlyoke wrote both. The
+        // reader still only displays it (`LAUNCH_CONTEXT_PURPOSES.DISPLAY`).
+        input.launchContext
       );
       await history.refreshSearchIndex();
       return {

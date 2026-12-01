@@ -37,6 +37,10 @@ import {
   isNewerSchemaError,
   PERSISTED_STORES,
 } from "../../utils/PersistedSchemaGuard";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../../types/SubWorkflowTypes";
 
 // ─── Minimal mock for IWorkingFileQueueAccess ────────────────────────────────
 
@@ -113,7 +117,6 @@ function makeWorktreeRuntime(): WorkingFileWorktreeRuntime {
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
-
 suite("WorkingFileManager", () => {
   const tempPaths: string[] = [];
 
@@ -1060,7 +1063,11 @@ suite("WorkingFileManager", () => {
     async function makeSourceRun(
       workspace: string,
       steps: WorkingFile["steps"],
-      status: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES]
+      status: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES],
+      launch?: {
+        parentRun: SubWorkflowParentLink;
+        launchContext: ChildRunLaunchContext;
+      }
     ): Promise<{ workflowKey: string; runRef: string }> {
       const access = makeMockAccess();
       const manager = new WorkingFileManager(access);
@@ -1079,7 +1086,9 @@ suite("WorkingFileManager", () => {
       const { runRef } = await promotingManager.promoteToNewRun(
         workspace,
         workflowKey as any,
-        Date.now()
+        Date.now(),
+        launch?.parentRun,
+        launch?.launchContext
       );
       return { workflowKey, runRef };
     }
@@ -1089,27 +1098,22 @@ suite("WorkingFileManager", () => {
       const { workflowKey, runRef } = await makeSourceRun(
         tmpWorkspace,
         [],
-        EXECUTION_STATES.COMPLETED
+        EXECUTION_STATES.COMPLETED,
+        {
+          parentRun: {
+            workflowKey: "parent" as WorkflowKey,
+            runRef: "run-parent" as RunRef,
+            phase: "queue",
+            stepId: "step",
+          },
+          launchContext: {
+            sourceDefinitionPath: "flows/a.yaml",
+            trustIdentityPath: "flows/trusted.yaml",
+            ancestorPaths: ["parent.yaml"],
+            executionRoot: "checkout",
+          },
+        }
       );
-      const manifestPath = WorkflowPaths.manifestPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey,
-        runRef as RunRef
-      );
-      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-      manifest.parentRun = {
-        workflowKey: "parent",
-        runRef: "run-parent",
-        phase: "queue",
-        stepId: "step",
-      };
-      manifest.launchContext = {
-        sourceDefinitionPath: "flows/a.yaml",
-        trustIdentityPath: "flows/trusted.yaml",
-        ancestorPaths: ["parent.yaml"],
-        executionRoot: "checkout",
-      };
-      await fs.writeFile(manifestPath, JSON.stringify(manifest));
       const seeded = await WorkingFileManager.seedNewRun(
         tmpWorkspace,
         workflowKey as WorkflowKey,

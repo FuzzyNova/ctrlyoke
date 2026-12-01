@@ -905,8 +905,8 @@ suite("WorkflowOrchestrator addressed run launch context", () => {
       runRef: RunRef,
       runId: number,
       launchContext?: ChildRunLaunchContext
-    ) =>
-      recorder.initializeRunAt(
+    ) => {
+      await recorder.initializeRunAt(
         WorkflowPaths.runDir(root, key, runRef),
         key,
         runId,
@@ -917,6 +917,12 @@ suite("WorkflowOrchestrator addressed run launch context", () => {
         launchContext ? parent : undefined,
         launchContext
       );
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(root, key, runRef),
+        { steps: [] },
+        launchContext ? { launchContext } : {}
+      );
+    };
     await record(runA, 1, {
       sourceDefinitionPath: "/ws/a.ctrlyoke.yaml",
       trustIdentityPath: "/ws/a identity",

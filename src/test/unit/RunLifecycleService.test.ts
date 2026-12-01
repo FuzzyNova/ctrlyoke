@@ -877,7 +877,8 @@ suite("RunLifecycleService append-and-continue of a child run", () => {
             steps: [{ type: "script", script: "echo x" }],
             definitionRevision: 1,
             _runtime: { executionState: state },
-          }
+          },
+          { launchContext: { ancestorPaths: [] } }
         );
         await lineages.updateDescriptor(workspace, child, (d) => ({
           ...d,

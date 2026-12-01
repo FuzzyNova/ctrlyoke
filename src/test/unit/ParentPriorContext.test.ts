@@ -24,6 +24,7 @@ import { buildPriorContextXmlFromItems } from "../../core/HarnessIntegration";
 import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { formatMergedPriorContextBody } from "../../utils/PriorContextMerge";
 import { PriorContextPreviewBuilder } from "../../utils/PriorContextPreviewBuilder";
 import {
@@ -292,6 +293,15 @@ suite("{ parent } prior context", () => {
         childRunRef
       );
       await fs.mkdir(childRunDir, { recursive: true });
+      const childLaunchContext = {
+        ancestorPaths: [],
+        parentScope: {
+          queueBoundary: 1,
+          finalStepPassesVisible: 0,
+          timelineCutoff,
+          definitionRevision: 1,
+        },
+      };
       const childManifest = await recorder.initializeRunAt(
         childRunDir,
         childKey,
@@ -309,15 +319,12 @@ suite("{ parent } prior context", () => {
           phase: FINAL_STEP_PHASES.QUEUE,
           stepId: "s2",
         },
-        {
-          ancestorPaths: [],
-          parentScope: {
-            queueBoundary: 1,
-            finalStepPassesVisible: 0,
-            timelineCutoff,
-            definitionRevision: 1,
-          },
-        }
+        childLaunchContext
+      );
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspaceRoot, childKey, childRunRef),
+        { steps: [] },
+        { launchContext: childLaunchContext }
       );
       await recorder.appendEvents(childManifest, [
         {

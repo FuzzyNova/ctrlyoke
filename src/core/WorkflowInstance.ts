@@ -86,8 +86,8 @@ import type {
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
-  readRunChildLaunch,
-  readRunLaunchContext,
+  isRestoredTestIsolation,
+  readRunLaunch,
 } from "./orchestration/RunLaunchContextReader";
 import { resolveReportedScriptProperties } from "../utils/ScriptComparison";
 import { pathsEqual } from "../utils/PathCasing";
@@ -7128,7 +7128,7 @@ export class WorkflowInstance
       address.workflowKey
     );
     if (address.runRef) {
-      const childLaunch = await readRunChildLaunch(
+      const launch = await readRunLaunch(
         workspaceRoot,
         { workflowKey: address.workflowKey, runRef: address.runRef },
         {
@@ -7137,20 +7137,10 @@ export class WorkflowInstance
           ),
         }
       );
-      const launchContext =
-        childLaunch?.launchContext ??
-        (await readRunLaunchContext(
-          workspaceRoot,
-          { workflowKey: address.workflowKey, runRef: address.runRef },
-          {
-            imported: Boolean(
-              descriptor?.importedFrom || workingFile?._runtime?.importedFrom
-            ),
-          }
-        ));
-      this.restoredLaunchContext = childLaunch?.launchContext;
-      this.restoredTestIsolation = launchContext?.testIsolation === true;
-      this.restoredParentRun = childLaunch?.parentRun;
+      const launchContext = launch.launchContext;
+      this.restoredLaunchContext = launch.parentRun ? launchContext : undefined;
+      this.restoredTestIsolation = isRestoredTestIsolation(launch, descriptor);
+      this.restoredParentRun = launch.parentRun;
       if (launchContext) {
         return {
           sourceDefinitionPath: launchContext.sourceDefinitionPath,
