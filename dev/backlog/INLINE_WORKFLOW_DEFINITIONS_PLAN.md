@@ -1848,17 +1848,12 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     workflows).** Inline editing, Test run, Copy from existing + Refresh, Extract (proposed
     path beside the parent; written file has no `_runtime`; Update keeps the reference), the
     queue chooser (Queue as Sub-workflow… and Queue Workflow to Run Next…) and read-only
-    after start all work. Found, queued for round 23:
-    9. Right after Extract, the step editor showed a blank Prompt editor; reselecting the
-       step showed the File form (seen once; reproduce first).
-    10. When a live run completes, a started step's card keeps **Edit inline workflow →**
-        until reload (then **Open the child run →**).
-    11. The breadcrumb root reads "Parent", not the workflow's name (`Parent › p` for
-        workflow `b`); the docs show `Release › Verify`.
-    12. A started step's card still offers **Extract to file…** and **Refresh from X** (a
-        mutation of a started step); hide or disable them as the inline view is.
-    13. **Copy from existing…** is disabled with no title when the project has no other
-        workflow.
+    after start all work. Found, queued for round 23: 9. Right after Extract, the step editor showed a blank Prompt editor; reselecting the
+    step showed the File form (seen once; reproduce first). 10. When a live run completes, a started step's card keeps **Edit inline workflow →**
+    until reload (then **Open the child run →**). 11. The breadcrumb root reads "Parent", not the workflow's name (`Parent › p` for
+    workflow `b`); the docs show `Release › Verify`. 12. A started step's card still offers **Extract to file…** and **Refresh from X** (a
+    mutation of a started step); hide or disable them as the inline view is. 13. **Copy from existing…** is disabled with no title when the project has no other
+    workflow.
     Unrelated, filed as
     `dev/bugs/backlog/workflow-files-api-fails-in-ignored-dir-of-parent-repo.md`.
 - **Round 23 — review and Playwright fixes (reviewed pass 24, 2026-12-01).** All three
@@ -1903,6 +1898,43 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
   - **Fixed in review** (pass 24 commit): `inlineCopyStore.dismiss` took bare
     `"editor"`/`"queue"` literals and compared with `FINAL_STEP_PHASES.QUEUE`; it now uses
     `INLINE_COPY_TARGETS`.
+- **Round 24 — leftovers and release wording (reviewed pass 25, 2026-12-01).** All five
+  steps committed; four delivered, the audit only started.
+  - Dashboard tests (~c50d00b89): round 23's deferred Vitest gaps in `InlineCopy.test.tsx`
+    and `InlineExtract.test.tsx`. Copy and Refresh have no snapshot-cancels-edit exposure:
+    their confirmation only changes the unsaved draft (no host write); queue confirmation
+    writes but fills no editor draft.
+  - Live child identity (~509bfc21d): `SubWorkflowStepRunner` calls
+    `announceSubWorkflowChildLaunch` (`SubWorkflowChildLaunchNotice.ts`) once the child's
+    identity is recorded: a queue step gets a RUNNING `updateStepStatus` with the identity in
+    `details`; a final step repeats its status with new optional `details`
+    (`FinalStepStatusDetails`) on `FINAL_PROMPT_STATUS_CHANGED`, threaded through every
+    sink. `mergeSubWorkflowRuntime` (webview `utils/subWorkflowRuntimeMerge.ts`) serves both
+    that push and `SUB_WORKFLOW_SETTLED`, so a final step's settle merges live too; the
+    pending note reads the final step's live status. Accepted gaps: a dashboard opened
+    mid-run sees no child link until the child settles or the view reloads; a final step's
+    live `startedAt` is the dashboard's clock until reload; on a later final pass the card
+    keeps the previous pass's `startedAt`/`completedAt` until reload (the link itself
+    updates).
+  - Unaddressed Dry Run (~f5f17f7a7): with no view address but a projection, the preview is
+    built from the projection alone (instance state, source path and Test-run placement
+    ignored) and returns `address: null`; the preview store skips revision tracking for it.
+    Round 16's "the preview result contract requires a non-null address" and round 15's
+    "the projection gate omits execution preview" are no longer true. Deferred: Test run
+    of an unaddressed chain was not examined.
+  - Wording and docs (~d84d40114): `describeInvalidInlineDefinitionAt` names what an inline
+    definition may hold, and a bare `parallel` root gets its own message; schema
+    description and completion hover fixed (`schema:update` run);
+    `sub-workflow-steps.md`, `yaml-format.md`, `mcp-tools.md`, the tech-support agent and
+    `ctrlyoke-syntax` skill updated; `workflow-orchestrator.agent.md` was still correct.
+    `CHANGELOG.md` `[Unreleased]` folds 13 per-fix bullets into the inline entries.
+  - Acceptance audit (~507968aad): only a skeleton.
+    `dev/backlog/INLINE_WORKFLOW_ACCEPTANCE_AUDIT.md` lists 59 claims; 9 are cited as
+    proven, 50 are `gap` meaning "not yet checked", and no tests were added. Round 25
+    finishes it.
+  - **Fixed in review** (pass 25 commit): `concepts.md`, `yaml-format.md` and
+    `parallel-steps.md` still said a `parallel` group holds only prompt or script steps;
+    they now include workflow steps and link the lanes section.
 
 ### Next
 
@@ -1911,25 +1943,18 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 24 — leftovers and release wording (queued).**
-   1. Dashboard: round 23's deferred Vitest gaps; check the Copy flow for Extract's
-      snapshot-cancels-edit exposure and fix it with a test if real (codex terra).
-   2. Live child identity: push a sub-workflow step's child key when the child starts
-      (queue and final step) and merge a final step's `SUB_WORKFLOW_SETTLED` live, so the
-      card links the child without a reload (claude sonnet).
-   3. Dry Run preview of a pending chain under an unaddressed new workflow, if cheap;
-      otherwise a documented refusal (claude sonnet).
-   4. Wording and docs: shared "single prompt or script step" messages; public docs
-      (`docs/workflows/sub-workflow-steps.md`, `yaml-format.md`, `mcp-tools.md`); the lane
-      wording in `src/templates/agents/workflow-orchestrator.agent.md`,
-      `skills/ctrlyoke-syntax/SKILL.md`, `agents/ctrlyoke-tech-support.agent.md`;
-      `CHANGELOG.md` `[Unreleased]` — fold the per-fix inline bullets under **Changed** into
-      the inline entries (inline workflows are unreleased, so their fixes are not changes
-      users notice) (claude sonnet).
-   5. Acceptance-check audit: map every [Acceptance checks](#acceptance-checks) item to the
-      tests that prove it, add the cheap missing ones, report the rest (codex terra).
-2. **Round 25 — closing review.** Fix what the audit reported, a final Playwright pass over
-   rounds 23–24, then mark the plan complete.
+1. **Round 25 — finish the acceptance audit (queued).** Sequential, because every step
+   edits the audit file and may add tests near the others'.
+   1. Audit rows for "Authoring through child launch" and "Parent scope" (claude sonnet).
+   2. Audit rows for "Lazy creation" and "Editor and conversion" (claude sonnet).
+   3. Audit rows for "History slice" (codex terra).
+   4. Test run of a pending chain under an unaddressed new workflow: make it work like
+      Dry Run did, or refuse with a clear message, with tests (codex terra).
+      Each audit step proves every row with a cited assertion or a new test, fixes small bugs
+      a new test exposes, and records larger ones as `bug` rows.
+2. **Round 26 — closing review.** Fix the `bug` rows the audit recorded, a final Playwright
+   pass over rounds 23–25 (live child link, unaddressed Dry Run/Test run, copy/extract),
+   then mark the plan complete.
 
 ### Decisions
 
@@ -1986,8 +2011,13 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
 - **The `launchContext` field lands with I9 resolution (pass 6)**, not with Phase 2,
   because the parent scope is its first consumer. Phase 2 adds the readers for replay,
   preview and direct continue of source/trust fields.
-- **Inline-definition error wording still says "single prompt or script step"** in shared
-  messages (a test pins it). Queued as round 24 step 4.
+- **The acceptance audit is split by section (pass 25).** Round 24's single audit step on
+  Codex (`gpt-6.1-terra`) checked 9 of 59 claims and added no tests. Round 25 gives each
+  step one or two acceptance sections, puts the two broadest on Claude, and defines
+  `proven` as a cited test whose assertion checks the claim, so a nearby test name is not
+  enough.
+- **Inline-definition error wording** no longer says "single prompt or script step";
+  fixed in round 24 (~d84d40114).
 - **Accepted from round 6 (pass 7).** An ad-hoc promoted group's adopted anchor computes its
   parent scope while still sequential, so its `timelineCutoff` can be slightly earlier than
   its siblings' (same `queueBoundary`); harmless, since nothing in the group is visible to
@@ -2369,7 +2399,7 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   existing file pickers unchanged. Picking a workflow sends `COPY_INLINE_DEFINITION` for the
   captured view address, shows `InlineCopyConfirmModal` with the same report and refusal
   rules, and Confirm sends `APPEND_INLINE_SUB_WORKFLOW { definition, position, mutation,
-  inlineCopy }`. The host appends one sub-workflow step whose `workflow` is the definition
+inlineCopy }`. The host appends one sub-workflow step whose `workflow` is the definition
   (name from the copy), through the same append path, validation, revision check and
   `parallelWithCurrent` rules as a file sub-workflow append, then records the copy source for
   the new step's key. The workspace viewer's file menus and the VS Code Explorer command

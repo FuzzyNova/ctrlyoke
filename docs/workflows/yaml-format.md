@@ -288,7 +288,7 @@ outcomes, execution directory, and child output references.
 
 ## Parallel steps {#parallel-steps}
 
-A `parallel` queue item runs a flat group of prompt or script steps concurrently
+A `parallel` queue item runs a flat group of prompt, script or workflow steps concurrently
 before the next queue item starts:
 
 ```yaml
