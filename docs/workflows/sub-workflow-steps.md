@@ -560,7 +560,7 @@ or a Test run is starting.
     one's base and setup. The named worktree itself is never reused.
   - An inline workflow that inherits its parent's checkout runs in a fresh
     worktree that starts from the parent run's branch tip when that branch still
-    exists, otherwise from the parent's configured base or the default branch,
+    exists, otherwise from the parent's configured base or the checkout's `HEAD`,
     and uses the parent's setup. It never merges.
   - An inline workflow that works in the workspace checkout needs your
     confirmation first, which names the checkout. Declining cancels the test.
@@ -572,7 +572,7 @@ or a Test run is starting.
   press **Test run**. The run is only read; the test is not its child and never
   changes it. Every other Test run has no parent run to read: one opened from a
   draft, one opened inside another inline workflow (its parent is not a run), and a
-  `finalStep` workflow before any final-step pass has started. A step in those
+  `finalStep` workflow while the run is not in its final-step pass. A step in those
   reading `$parent:` output fails with "this workflow was not started by a parent
   workflow". Before such a test starts, a confirmation lists each step that reads
   the parent and what it reads, and you can still run it.
