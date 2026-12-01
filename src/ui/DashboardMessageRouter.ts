@@ -46,7 +46,6 @@ import {
   PATH_SELECTION_KINDS,
   PATH_SELECTION_TITLES,
   INLINE_COPY_REFUSAL_CODES,
-  INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_TEST_RUN_RESULT_STATUSES,
   INLINE_TEST_RUN_REFUSAL_REASONS,
 } from "../types/DashboardConstants";
@@ -64,6 +63,10 @@ import { RunBundleImporter } from "../core/orchestration/RunBundleImporter";
 import { RunImportPreviewService } from "../core/orchestration/RunImportPreview";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
+import {
+  isInlineCopyProvenance,
+  parseInlineWrapperTarget,
+} from "../utils/InlineCopyProvenanceGuards";
 import { Log } from "../utils/Log";
 import {
   inlineProjectionRefusal,
@@ -143,6 +146,7 @@ import type {
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
   CopyInlineDefinitionMessage,
+  LoadInlineCopySourceMessage,
   RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
@@ -365,25 +369,6 @@ function getHistorySearchListingKey(message: {
     deep: message.deep === true,
     regex,
   });
-}
-
-/** A `COPY_INLINE_DEFINITION` source the webview sent, checked field by field. */
-function isInlineCopySource(
-  source: unknown
-): source is CopyInlineDefinitionMessage["source"] {
-  if (typeof source !== "object" || source === null) return false;
-  const candidate = source as Record<string, unknown>;
-  if (candidate.kind === INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE) {
-    return (
-      typeof candidate.workflowKey === "string" &&
-      candidate.workflowKey.length > 0
-    );
-  }
-  return (
-    candidate.kind === INLINE_COPY_REQUEST_SOURCE_KINDS.FILE &&
-    typeof candidate.path === "string" &&
-    candidate.path.trim().length > 0
-  );
 }
 
 function logSlowRoute(
@@ -2656,7 +2641,7 @@ export class DashboardMessageRouter {
             );
           }
           const address = parseClientViewAddress(message.address);
-          if (!address || !isInlineCopySource(message.source)) {
+          if (!address || !isInlineCopyProvenance(message.source)) {
             throw new Error(
               "Copying a workflow needs the open workflow's address and a source"
             );
@@ -2679,6 +2664,41 @@ export class DashboardMessageRouter {
             code: INLINE_COPY_REFUSAL_CODES.REQUEST_REFUSED,
             message: getErrorMessage(error),
           });
+        }
+      }
+    );
+
+    // Where a wrapper step's inline workflow was copied from (Refresh from
+    // source). Always one INLINE_COPY_SOURCE_LOADED; `source` is absent when
+    // there is nothing to show. Reads only.
+    table.set(
+      MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE,
+      async (message: LoadInlineCopySourceMessage, ctx) => {
+        const address = parseClientViewAddress(message.address);
+        const target = parseInlineWrapperTarget(message.target);
+        const reply = {
+          type: MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED,
+          requestId: message.requestId,
+          address: message.address,
+          target: message.target,
+        } as const;
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator || !address || !target) {
+            ctx.emit(reply);
+            return;
+          }
+          ctx.emit(
+            await orchestrator.loadInlineCopySource(ctx.clientId, {
+              type: MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE,
+              requestId: message.requestId,
+              address,
+              target,
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline copy] Loading the copy source failed", error);
+          ctx.emit(reply);
         }
       }
     );

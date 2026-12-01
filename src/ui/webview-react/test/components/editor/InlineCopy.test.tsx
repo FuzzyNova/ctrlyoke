@@ -10,6 +10,7 @@ import {
   SubWorkflowStepFields,
 } from "@components/editor/SubWorkflowStepFields";
 import { INLINE_COPY_MODAL_CONTROL_IDS } from "@components/editor/InlineCopyConfirmModal";
+import { getSubWorkflowInlineCopyChange } from "@utils/subWorkflowStepProperties";
 import { useEditorStore } from "@store/editorStore";
 import { useInlineCopyStore } from "@store/inlineCopyStore";
 import { useUiStore, type RecentWorkflow } from "@store/uiStore";
@@ -17,6 +18,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
 import {
   FINAL_STEP_PHASES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_COPY_REFUSAL_CODES,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_COPY_SOURCE_KINDS,
@@ -368,5 +370,135 @@ describe("the confirmation", () => {
     unmount();
     replyCopied(requestId);
     expect(useInlineCopyStore.getState().outcome).toBeNull();
+  });
+});
+
+describe("the copy source the draft carries (I6)", () => {
+  const FILE_SOURCE = {
+    kind: INLINE_COPY_REQUEST_SOURCE_KINDS.FILE,
+    path: "flows/other.yaml",
+  };
+  const RECORD_FILE = {
+    action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+    source: FILE_SOURCE,
+  };
+
+  function confirmFileCopy() {
+    useEditorStore.getState().setSubWorkflowPath("flows/other.yaml");
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+      })
+    );
+    replyCopied(lastRequest().requestId);
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)!
+    );
+  }
+
+  it("a confirmed file copy names the file as written, and the save carries it", () => {
+    confirmFileCopy();
+    const state = useEditorStore.getState();
+    expect(state.subWorkflowInlineCopy).toEqual(RECORD_FILE);
+    expect(getSubWorkflowInlineCopyChange(state)).toEqual(RECORD_FILE);
+  });
+
+  it("a confirmed lineage copy names the lineage", () => {
+    act(() => {
+      useInlineCopyStore.getState().request({
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "other" as never,
+      });
+    });
+    replyCopied(lastRequest().requestId);
+    act(() => useInlineCopyStore.getState().confirm());
+    expect(useEditorStore.getState().subWorkflowInlineCopy).toEqual({
+      action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+      source: { kind: "lineage", workflowKey: "other" },
+    });
+  });
+
+  it("a Cancel or a refusal leaves the draft without a copy source", () => {
+    useEditorStore.getState().setSubWorkflowPath("flows/other.yaml");
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+      })
+    );
+    replyCopied(lastRequest().requestId);
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.cancel)!
+    );
+    expect(useEditorStore.getState().subWorkflowInlineCopy).toBeNull();
+  });
+
+  it("is lost when the draft switches to the File form, and the File save clears the record", () => {
+    confirmFileCopy();
+    act(() =>
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE)
+    );
+    const state = useEditorStore.getState();
+    expect(state.subWorkflowInlineCopy).toBeNull();
+    expect(getSubWorkflowInlineCopyChange(state)).toEqual({
+      action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR,
+    });
+  });
+
+  it("switching back restores the set-aside definition without a change, a fresh one clears", () => {
+    useEditorStore.getState().setSubWorkflowInlineDefinition(DEFINITION);
+    expect(useEditorStore.getState().subWorkflowInlineCopy).toBeNull();
+    act(() => {
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+    });
+    // The step's own definition came back: its recorded source stands.
+    expect(useEditorStore.getState().subWorkflowInline).toEqual({
+      definition: DEFINITION,
+    });
+    expect(
+      getSubWorkflowInlineCopyChange(useEditorStore.getState())
+    ).toBeUndefined();
+
+    // A New inline workflow replaces the definition and so forgets the source.
+    useEditorStore.getState().resetEditor();
+    useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
+    act(() =>
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE)
+    );
+    expect(useEditorStore.getState().subWorkflowInlineCopy).toEqual({
+      action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR,
+    });
+  });
+
+  it("stays with the definition it describes across a step-kind toggle, and is gone once the editor resets", () => {
+    confirmFileCopy();
+    act(() => useEditorStore.getState().setStepType(STEP_TYPES.PROMPT));
+    act(() => useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW));
+    expect(useEditorStore.getState().subWorkflowInline).toEqual({
+      definition: DEFINITION,
+    });
+    expect(useEditorStore.getState().subWorkflowInlineCopy).toEqual(
+      RECORD_FILE
+    );
+    act(() => useEditorStore.getState().resetEditor());
+    expect(useEditorStore.getState().subWorkflowInlineCopy).toBeNull();
+  });
+
+  it("editing the step after a copy was saved sends no change (the record is kept)", () => {
+    useEditorStore.getState().setSubWorkflowInlineDefinition(DEFINITION);
+    useEditorStore.getState().setPromptName("renamed");
+    expect(
+      getSubWorkflowInlineCopyChange(useEditorStore.getState())
+    ).toBeUndefined();
   });
 });

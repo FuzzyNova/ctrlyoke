@@ -1,4 +1,9 @@
-import { CONDITION_ACTIONS, STEP_TYPES } from "@root/types/DashboardConstants";
+import {
+  CONDITION_ACTIONS,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  STEP_TYPES,
+} from "@root/types/DashboardConstants";
+import type { InlineCopyProvenanceChange } from "@root/types/WebviewMessageTypes";
 import {
   getWorkflowStepText,
   type AuthoredInlineWorkflowDefinition,
@@ -64,6 +69,8 @@ export interface SubWorkflowEditorContent {
   subWorkflowPath: string;
   subWorkflowInline: InlineSubWorkflowEditorShell | null;
   subWorkflowOnFail: string;
+  /** The draft's copy-source change; see `EditorState.subWorkflowInlineCopy`. */
+  subWorkflowInlineCopy?: InlineCopyProvenanceChange | null;
   promptName: string;
   stepEnabled: StepEnabledValue;
   properties: Pick<PropertyValues, "color">;
@@ -124,6 +131,21 @@ export function getSubWorkflowEditorWorkflow(
   return editor.subWorkflowInline === null
     ? editor.subWorkflowPath
     : (editor.subWorkflowInline.definition ?? "");
+}
+
+/**
+ * What saving the editor's workflow step tells the host about its copy source
+ * (I6), as the `inlineCopy` field of the save message: the draft's own change,
+ * and a clear whenever the step is saved in the File form. Undefined keeps the
+ * recorded source (edits inside the projection).
+ */
+export function getSubWorkflowInlineCopyChange(
+  editor: SubWorkflowEditorContent
+): InlineCopyProvenanceChange | undefined {
+  if (editor.subWorkflowInline === null) {
+    return { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR };
+  }
+  return editor.subWorkflowInlineCopy ?? undefined;
 }
 
 /**

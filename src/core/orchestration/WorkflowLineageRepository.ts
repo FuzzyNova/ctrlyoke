@@ -6,7 +6,9 @@ import type {
   WorkflowKey,
   WorkflowLineageDescriptor,
   WorkflowLineageCreationOptions,
+  InlineCopyProvenance,
 } from "../../types/CtrlYokeTypes";
+import { isDeepStrictEqual } from "util";
 import { isPriorContextRunSource } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { withFileLock } from "../../utils/FileLockUtils";
@@ -125,10 +127,10 @@ interface HiddenLineageIndex {
   deletedMessage(parentKey: WorkflowKey): string;
 }
 
-function readOwnEntry(
-  index: { [key: string]: WorkflowKey } | undefined,
+function readOwnEntry<T>(
+  index: { [key: string]: T } | undefined,
   entryKey: string
-): WorkflowKey | undefined {
+): T | undefined {
   return Object.prototype.hasOwnProperty.call(index ?? {}, entryKey)
     ? index?.[entryKey]
     : undefined;
@@ -1027,6 +1029,56 @@ export class WorkflowLineageRepository {
       entryKey !== undefined &&
       index.read(parent, entryKey) === key
     );
+  }
+
+  /**
+   * Records (or, with `undefined`, removes) where the inline workflow at
+   * `inlinePathKey` was copied from (I6). A metadata write under the
+   * descriptor lock: `revision` is kept so client descriptor snapshots are not
+   * invalidated, and an unchanged record writes nothing. Never recreates a
+   * lineage directory that was moved to Recently deleted.
+   * @returns whether the descriptor changed.
+   */
+  async setInlineCopySource(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    inlinePathKey: string,
+    provenance: InlineCopyProvenance | undefined
+  ): Promise<boolean> {
+    const descriptorPath = WorkflowPaths.descriptorPath(
+      workspaceRoot,
+      workflowKey
+    );
+    return withFileLock(descriptorPath, async () => {
+      const descriptor = await this.readDescriptor(workspaceRoot, workflowKey);
+      assertWritableSchema(
+        PERSISTED_STORES.LINEAGE_DESCRIPTOR,
+        descriptor,
+        descriptorPath
+      );
+      const current = readOwnEntry(descriptor.inlineCopySources, inlinePathKey);
+      if (isDeepStrictEqual(current, provenance)) return false;
+      const { [inlinePathKey]: _removed, ...rest } =
+        descriptor.inlineCopySources ?? {};
+      const inlineCopySources = provenance
+        ? { ...rest, [inlinePathKey]: provenance }
+        : rest;
+      const { inlineCopySources: _previous, ...withoutSources } = descriptor;
+      await this.writeDescriptorDirect(
+        workspaceRoot,
+        workflowKey,
+        {
+          ...withoutSources,
+          ...(Object.keys(inlineCopySources).length > 0
+            ? { inlineCopySources }
+            : {}),
+          lastModifiedAt: Date.now(),
+          revision: descriptor.revision,
+        },
+        false
+      );
+      return true;
+    });
   }
 
   /** Marks `isFavorite` and/or bumps `lastModifiedAt` without allocating anything. */

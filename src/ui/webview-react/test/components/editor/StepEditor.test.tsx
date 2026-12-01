@@ -7,6 +7,7 @@
  * happens to hold (typically the latest), which silently targeted the wrong
  * run when an older run was selected.
  */
+import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
@@ -94,6 +95,8 @@ import {
   TERMINAL_SESSION_STATUS,
   WORKFLOW_VIEW_ADDRESS_KIND,
   WORKFLOW_VALIDATION_WARNING_CODES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
 } from "@root/types/DashboardConstants";
@@ -1931,6 +1934,94 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     expect(saved).toMatchObject({ index: 0, promptName: "Checks" });
     expect(saved.properties.onFail).toBe("continue");
     expect(saved.properties.workflow).toEqual(definition);
+  });
+
+  describe("the copy source a workflow step save carries (I6)", () => {
+    const definition = { steps: [{ prompt: "one" }] };
+    const copied = {
+      action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "source-1" as WorkflowKey,
+      },
+    } as const;
+
+    function selectInline(target: "queue" | "finalStep") {
+      const step = {
+        type: STEP_TYPES.WORKFLOW,
+        name: "Lane",
+        workflow: definition as never,
+      };
+      if (target === "queue") {
+        useEditorStore
+          .getState()
+          .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index: 0 }, step);
+      } else {
+        useEditorStore.getState().selectFinalStep(step);
+      }
+      render(<StepEditor />);
+    }
+
+    async function update() {
+      await userEvent
+        .setup()
+        .click(screen.getByRole("button", { name: "Update" }));
+    }
+
+    it("sends a confirmed copy's source with the queue save", async () => {
+      selectInline("queue");
+      act(() =>
+        useEditorStore
+          .getState()
+          .setSubWorkflowInlineDefinition(
+            { steps: [{ prompt: "copied" }] } as never,
+            copied
+          )
+      );
+      await update();
+      expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).toMatchObject({
+        index: 0,
+        inlineCopy: copied,
+      });
+    });
+
+    it("sends a confirmed copy's source with the final step save", async () => {
+      selectInline("finalStep");
+      act(() =>
+        useEditorStore
+          .getState()
+          .setSubWorkflowInlineDefinition(
+            { steps: [{ prompt: "copied" }] } as never,
+            copied
+          )
+      );
+      await update();
+      expect(findMessage(MESSAGE_TYPES.UPDATE_FINAL_PROMPT)).toMatchObject({
+        inlineCopy: copied,
+      });
+    });
+
+    it("sends nothing for an inline step whose definition was not replaced", async () => {
+      selectInline("queue");
+      act(() => useEditorStore.getState().setSubWorkflowOnFail("continue"));
+      await update();
+      expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).not.toHaveProperty(
+        "inlineCopy"
+      );
+    });
+
+    it("sends a clear when the step is saved as a File step", async () => {
+      selectInline("queue");
+      act(() => {
+        const store = useEditorStore.getState();
+        store.setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
+        store.setSubWorkflowPath("workflows/checks.ctrlyoke.yaml");
+      });
+      await update();
+      expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).toMatchObject({
+        inlineCopy: { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR },
+      });
+    });
   });
 
   it("saves a legacy single-step inline definition unchanged and offers its projection", async () => {

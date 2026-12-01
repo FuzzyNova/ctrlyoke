@@ -104,6 +104,7 @@ import { buildPropertyUpdateValues } from "@utils/promptPropertyValues";
 import { getScriptStepUpdateFromEditor } from "@utils/scriptStepProperties";
 import {
   getSubWorkflowEditorWorkflow,
+  getSubWorkflowInlineCopyChange,
   getSubWorkflowStepUpdateFromEditor,
 } from "@utils/subWorkflowStepProperties";
 import {
@@ -1209,6 +1210,9 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             contentKey: PROMPT_PROPERTIES.WORKFLOW_REF,
             text: update.text,
             content: getSubWorkflowEditorWorkflow(useEditorStore.getState()),
+            inlineCopy: getSubWorkflowInlineCopyChange(
+              useEditorStore.getState()
+            ),
           };
         })()
       : isScriptMode
@@ -1227,6 +1231,10 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         properties: kindProperties,
         clearProperties,
       } = nonPromptUpdate;
+      const inlineCopy =
+        "inlineCopy" in nonPromptUpdate
+          ? nonPromptUpdate.inlineCopy
+          : undefined;
       if (!content) return;
       const stepContent =
         typeof nonPromptUpdate.content === "string"
@@ -1249,6 +1257,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           clearProperties,
           promptName: promptName.trim(),
           ...(isPromptCompleted && { rewindCompletedStep: true }),
+          ...(inlineCopy && { inlineCopy }),
         });
       } else if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP) {
         postWorkflowDefinitionMutation(vscode, {
@@ -1260,6 +1269,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             ...(!stepEnabled && { enabled: false }),
           },
           clearProperties,
+          ...(inlineCopy && { inlineCopy }),
         });
       } else {
         return;

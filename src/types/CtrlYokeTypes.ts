@@ -49,6 +49,7 @@ import {
   type SandboxMode,
   type SandboxRequest,
   type InlineCopySourceKind,
+  type InlineCopyRequestSourceKind,
   type UnresolvableReferenceReason,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
@@ -656,6 +657,21 @@ export interface CoordinationScopeSnapshot {
   attestationNotice: string;
 }
 
+/**
+ * Where a copied inline workflow came from: a lineage (**Copy from existing…**)
+ * or a workflow file as the step wrote its path (**Inline a copy**).
+ */
+export type InlineCopyProvenance =
+  | {
+      kind: Extract<InlineCopyRequestSourceKind, "lineage">;
+      workflowKey: WorkflowKey;
+    }
+  | {
+      kind: Extract<InlineCopyRequestSourceKind, "file">;
+      /** The step's `workflow` path as written (workspace-relative, `/` separators). */
+      path: string;
+    };
+
 /** The addresses that name a lineage's draft or one of its promoted runs. */
 export type WorkflowLineageViewAddress =
   | { workflowKey: WorkflowKey; kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.DRAFT }
@@ -835,6 +851,15 @@ export interface WorkflowLineageDescriptor {
    * under this descriptor's lock. Optional and additive, like `childLineages`.
    */
   testRunLineages?: { [inlinePathKey: string]: WorkflowKey };
+  /**
+   * Where each inline workflow of this lineage was copied from (I6), keyed by
+   * `inlinePathKey`. Written only by
+   * `WorkflowLineageRepository.setInlineCopySource` under this descriptor's
+   * lock, without a `revision` bump. Optional and additive, like
+   * `testRunLineages`; the source is never written into the authored
+   * definition.
+   */
+  inlineCopySources?: { [inlinePathKey: string]: InlineCopyProvenance };
   /**
    * Back-link on a test lineage: the root lineage and the inline path (an
    * `inlinePathKey`) it tests. Never carries a client or projection identity.

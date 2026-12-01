@@ -77,9 +77,13 @@ import {
   type InlineTestRunRefusalReason,
   type InlineTestRunResultStatus,
   type InlineCopyRefusalCode,
-  type InlineCopyRequestSourceKind,
+  type InlineCopyProvenanceAction,
 } from "./DashboardConstants";
-import type { ScriptRuntimeOutput, SubWorkflowOutput } from "./CtrlYokeTypes";
+import type {
+  InlineCopyProvenance,
+  ScriptRuntimeOutput,
+  SubWorkflowOutput,
+} from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
 import type { GitWorkingTreeCounts } from "../utils/GitUtils";
@@ -1073,6 +1077,8 @@ export interface UpdateFinalStepMessage {
   type: typeof MESSAGE_TYPES.UPDATE_FINAL_PROMPT;
   finalStep: WorkflowStep | null;
   workflowId?: string;
+  /** Webview -> extension only: the copy source of the inline workflow this save writes (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
   /**
    * See `ReorderPromptsConfirmedMessage.definitionRevision`. Set only on the
    * extension -> webview direction; the webview's own edits carry a
@@ -2710,17 +2716,8 @@ export interface InlineTestRunBadgesMessage {
   badges: InlineTestRunBadge[];
 }
 
-/** What a `COPY_INLINE_DEFINITION` copies from. */
-export type InlineCopyRequestSource =
-  | {
-      kind: Extract<InlineCopyRequestSourceKind, "lineage">;
-      workflowKey: WorkflowKey;
-    }
-  | {
-      kind: Extract<InlineCopyRequestSourceKind, "file">;
-      /** The step's `workflow` path as written (workspace-relative, `/` separators). */
-      path: string;
-    };
+/** What a `COPY_INLINE_DEFINITION` copies from (and what Refresh records). */
+export type InlineCopyRequestSource = InlineCopyProvenance;
 
 /**
  * Webview → Extension: build an inline copy of an existing workflow (**Copy
@@ -2760,6 +2757,60 @@ export type InlineDefinitionCopiedMessage = {
       message: string;
     }
 );
+
+/**
+ * The copy source a step save reports for the inline workflow it writes (I6).
+ * `record`: the definition came from a confirmed copy or refresh of `source`.
+ * `clear`: the save replaced the definition without a copy. A save without
+ * the field leaves the recorded source alone (edits inside the projection).
+ */
+export type InlineCopyProvenanceChange =
+  | {
+      action: Extract<InlineCopyProvenanceAction, "record">;
+      source: InlineCopyProvenance;
+    }
+  | { action: Extract<InlineCopyProvenanceAction, "clear"> };
+
+/**
+ * One wrapper step of the definition a client is viewing: a queue step by its
+ * index, or the `finalStep`. The host turns it into the wrapper's inline path
+ * key (I10), so the webview never builds one.
+ */
+export type InlineWrapperTarget =
+  | { phase: Extract<FinalStepPhase, "queue">; index: number }
+  | { phase: Extract<FinalStepPhase, "finalStep"> };
+
+/**
+ * Webview → Extension: where is the inline workflow of this wrapper step
+ * copied from, and does that source still exist? Read-only; answered with
+ * exactly one `INLINE_COPY_SOURCE_LOADED`.
+ */
+export interface LoadInlineCopySourceMessage {
+  type: typeof MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+}
+
+/**
+ * The answer to `LOAD_INLINE_COPY_SOURCE`; `requestId`, `address` and `target`
+ * echo the request's. `source` is absent when nothing is recorded, the step is
+ * not an inline workflow, or the record cannot be verified for this view (an
+ * unaddressed workflow, a stale address).
+ */
+export interface InlineCopySourceLoadedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+  source?: {
+    provenance: InlineCopyProvenance;
+    /** The lineage's descriptor is present (not trashed) / the file exists. */
+    exists: boolean;
+    /** The source's display name: the lineage's workflow name, or the file path as written. */
+    label: string;
+  };
+}
 
 /** One level of a client's inline-projection stack, as its breadcrumb shows it. */
 export interface InlineProjectionViewFrame {
@@ -3270,6 +3321,8 @@ export interface UpdatePromptMessage {
   clearProperties?: string[];
   promptName?: string;
   rewindCompletedStep?: boolean;
+  /** The copy source of the inline workflow this save writes (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
   mutation?: WorkflowDefinitionMutation;
 }
 

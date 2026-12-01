@@ -72,6 +72,7 @@ import {
   type WorkflowStep,
   type WorkflowKey,
   hasExecutableSteps,
+  isSubWorkflowStep,
   type RunRef,
   type WorkflowRunAddress,
   type WorkflowViewAddress,
@@ -91,6 +92,7 @@ import {
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
   STEP_KEY_FORMAT,
+  FINAL_STEP_PHASES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
   PROMPT_PROPERTIES,
@@ -154,6 +156,10 @@ import type {
   InlineDefinitionCopiedMessage,
   InlineTestRunsLoadedMessage,
   LoadInlineTestRunsMessage,
+  LoadInlineCopySourceMessage,
+  InlineCopySourceLoadedMessage,
+  InlineCopyProvenanceChange,
+  InlineWrapperTarget,
   RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
@@ -246,6 +252,11 @@ import {
 } from "./orchestration/WorktreeManager";
 import { PromptFileParser, inlineForbiddenKeyIssues } from "./PromptFileParser";
 import { InlineCopyService } from "./orchestration/InlineCopyService";
+import {
+  InlineCopyProvenanceService,
+  type InlineWrapperIdentity,
+} from "./orchestration/InlineCopyProvenanceService";
+import { inlinePathKey } from "../utils/InlinePath";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import {
   createNoWorktreeExecutionWorkspace,
@@ -4758,6 +4769,102 @@ export class WorkflowOrchestrator
       // No feedback sink: a broken `originalFile` falls back without a toast.
       createParser: () => new PromptFileParser(this.platform),
     }).copy(clientId, request);
+  }
+
+  private inlineCopyProvenanceServiceInstance?: InlineCopyProvenanceService;
+  private get inlineCopyProvenance(): InlineCopyProvenanceService {
+    return (this.inlineCopyProvenanceServiceInstance ??=
+      new InlineCopyProvenanceService(
+        {
+          workspaceRoot: () => this.currentWorkspaceFolderPath,
+          getViewAddress: (id) => this.getViewAddress(id),
+          getViewSourceDefinitionPath: (id) =>
+            this.getViewSourceDefinitionPath(id),
+          namedRoots: () => this.platform.getNamedWorkspaceRoots(),
+          trustedRoots: () => this.platform.getWorkspaceRoots(),
+          resolveWrapper: (clientId, address, target) =>
+            this.resolveInlineWrapper(clientId, address, target),
+        },
+        this.lineageRepository
+      ));
+  }
+
+  /**
+   * Record what a committed step save said about the copy source of the inline
+   * workflow it wrote (I6). `address` is the save's mutation address, else the
+   * client's view. Called after the write succeeded; never throws.
+   */
+  async recordInlineCopySource(
+    clientId: string,
+    address: WorkflowViewAddress | null | undefined,
+    target: InlineWrapperTarget,
+    change: InlineCopyProvenanceChange | undefined
+  ): Promise<void> {
+    await this.inlineCopyProvenance.applySaved(
+      clientId,
+      address ?? this.getViewAddress(clientId),
+      target,
+      change
+    );
+  }
+
+  /** Where the inline workflow of one wrapper step was copied from, and whether that still exists. */
+  async loadInlineCopySource(
+    clientId: string,
+    request: LoadInlineCopySourceMessage
+  ): Promise<InlineCopySourceLoadedMessage> {
+    return this.inlineCopyProvenance.load(clientId, request);
+  }
+
+  /**
+   * The wrapper step `target` names under `address`, keyed as I10 keys it: a
+   * top-level step by its carried `stepId` (or `finalStep`), a step inside a
+   * projection by the frame's inline path plus its positional key.
+   */
+  private async resolveInlineWrapper(
+    clientId: string,
+    address: WorkflowViewAddress,
+    target: InlineWrapperTarget
+  ): Promise<InlineWrapperIdentity | undefined> {
+    let definition: PromptFile;
+    let parentPath: readonly string[] = [];
+    let workflowKey: WorkflowKey;
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      const projected =
+        this.inlineProjectionService.projectedDefinition(clientId);
+      const frame = projected?.frame;
+      if (
+        !projected ||
+        !frame?.base ||
+        !frame.committed ||
+        !sameViewAddress(inlineFrameAddress(frame), address)
+      ) {
+        return undefined;
+      }
+      definition = projected.definition;
+      parentPath = frame.inlinePath;
+      workflowKey = frame.base.workflowKey;
+    } else {
+      definition = (await this.readLineageDefinition(address)).definition;
+      workflowKey = address.workflowKey;
+    }
+    const step =
+      target.phase === FINAL_STEP_PHASES.QUEUE
+        ? definition.steps?.[target.index]
+        : definition.finalStep;
+    const segment =
+      target.phase === FINAL_STEP_PHASES.QUEUE
+        ? step?._runtime?.stepId
+        : STEP_KEY_FORMAT.FINAL_STEP;
+    if (!step || !segment) return undefined;
+    return {
+      workflowKey,
+      pathKey: inlinePathKey([...parentPath, segment]),
+      isInline:
+        isSubWorkflowStep(step) &&
+        typeof step.workflow === "object" &&
+        step.workflow !== null,
+    };
   }
 
   /** The Test runs of one inline path, for the projection's run panel. */

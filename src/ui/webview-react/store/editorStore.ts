@@ -27,6 +27,7 @@ import {
 import {
   DEFAULT_COMPARE_SOURCE,
   DEFAULT_SCRIPT_OPERATOR,
+  INLINE_COPY_PROVENANCE_ACTIONS,
   STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
@@ -37,7 +38,10 @@ import {
   type SandboxMode,
   type SandboxRequest,
 } from "@root/types/DashboardConstants";
-import type { PromptEditorInsertRequest } from "@root/types/WebviewMessageTypes";
+import type {
+  InlineCopyProvenanceChange,
+  PromptEditorInsertRequest,
+} from "@root/types/WebviewMessageTypes";
 import { useUiStore } from "./uiStore";
 import { usePromptHistoryStore } from "./promptHistoryStore";
 import {
@@ -361,6 +365,14 @@ interface EditorState {
    * back to Inline restores its definition. Never saved.
    */
   subWorkflowSetAsideInline: InlineSubWorkflowEditorShell | null;
+  /**
+   * What saving this step tells the host about the inline definition's copy
+   * source (I6): `record` after a confirmed copy or refresh, `clear` for a
+   * New inline workflow, null when the definition is unchanged in kind (edits
+   * inside the projection keep the recorded source). Lost on any later form
+   * switch, like the definition it describes.
+   */
+  subWorkflowInlineCopy: InlineCopyProvenanceChange | null;
 
   // Property values
   properties: PropertyValues;
@@ -402,6 +414,7 @@ const NEW_STEP_DRAFT_FIELDS = [
   "subWorkflowOnFail",
   "subWorkflowInline",
   "subWorkflowSetAsideInline",
+  "subWorkflowInlineCopy",
 ] as const satisfies readonly (keyof EditorState)[];
 
 type NewStepDraftField = (typeof NEW_STEP_DRAFT_FIELDS)[number];
@@ -635,7 +648,8 @@ interface EditorActions {
    * the editor dirty; Save writes it through the normal commit path.
    */
   setSubWorkflowInlineDefinition: (
-    definition: AuthoredInlineWorkflowDefinition
+    definition: AuthoredInlineWorkflowDefinition,
+    copy?: InlineCopyProvenanceChange | null
   ) => void;
 
   // Content updates
@@ -732,7 +746,8 @@ type StepKindField =
   | "subWorkflowPath"
   | "subWorkflowOnFail"
   | "subWorkflowInline"
-  | "subWorkflowSetAsideInline";
+  | "subWorkflowSetAsideInline"
+  | "subWorkflowInlineCopy";
 
 /**
  * Put the editor in `kind` mode with every kind-specific field at its
@@ -763,6 +778,7 @@ function resetStepKindFields(
     subWorkflowOnFail: CONDITION_ACTIONS.STOP_WORKFLOW,
     subWorkflowInline: null,
     subWorkflowSetAsideInline: null,
+    subWorkflowInlineCopy: null,
   };
 }
 
@@ -1558,6 +1574,7 @@ export const useEditorStore = create<
         set({
           subWorkflowInline: null,
           subWorkflowSetAsideInline: state.subWorkflowInline,
+          subWorkflowInlineCopy: null,
           isDirty: true,
           validationErrors: {},
         });
@@ -1568,6 +1585,11 @@ export const useEditorStore = create<
           subWorkflowInline:
             state.subWorkflowSetAsideInline ?? createInlineSubWorkflowShell(),
           subWorkflowSetAsideInline: null,
+          // The set-aside definition is the one the step held, so its record
+          // stands; a fresh shell is a New inline workflow, which replaces it.
+          subWorkflowInlineCopy: state.subWorkflowSetAsideInline
+            ? null
+            : { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR },
           isDirty: true,
           validationErrors: {},
         });
@@ -1578,10 +1600,11 @@ export const useEditorStore = create<
     closeDrawerUnlessPromptContent(get());
   },
 
-  setSubWorkflowInlineDefinition: (definition) => {
+  setSubWorkflowInlineDefinition: (definition, copy = null) => {
     set({
       subWorkflowInline: createInlineSubWorkflowShell(definition),
       subWorkflowSetAsideInline: null,
+      subWorkflowInlineCopy: copy,
       isDirty: true,
       validationErrors: {},
     });

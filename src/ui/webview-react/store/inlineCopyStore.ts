@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import {
+  INLINE_COPY_PROVENANCE_ACTIONS,
   MESSAGE_TYPES,
   UNRESOLVABLE_REFERENCE_REASONS,
 } from "@root/types/DashboardConstants";
@@ -27,6 +28,8 @@ interface PendingInlineCopy {
   address: WorkflowViewAddress;
   /** The step editor target the copy was asked for (`editorTargetKey`). */
   targetKey: string;
+  /** What was asked to be copied; recorded as the step's copy source on Confirm. */
+  source: InlineCopyRequestSource;
 }
 
 /** What the host answered, held until the user confirms or closes it. */
@@ -35,6 +38,7 @@ export type InlineCopyOutcome =
       ok: true;
       definition: AuthoredInlineWorkflowDefinition;
       report: InlineCopyReport;
+      source: InlineCopyRequestSource;
     }
   | { ok: false; message: string };
 
@@ -91,7 +95,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     requestSequence += 1;
     const requestId = `inline-copy-${Date.now()}-${requestSequence}`;
     set({
-      pending: { requestId, address, targetKey: currentTargetKey() },
+      pending: { requestId, address, targetKey: currentTargetKey(), source },
       outcome: null,
     });
     sendMessage(MESSAGE_TYPES.COPY_INLINE_DEFINITION, {
@@ -120,7 +124,12 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     set({
       pending: null,
       outcome: message.ok
-        ? { ok: true, definition: message.definition, report: message.report }
+        ? {
+            ok: true,
+            definition: message.definition,
+            report: message.report,
+            source: pending.source,
+          }
         : { ok: false, message: message.message },
     });
   },
@@ -130,7 +139,10 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     if (!outcome?.ok || blockingReferences(outcome.report).length > 0) return;
     useEditorStore
       .getState()
-      .setSubWorkflowInlineDefinition(outcome.definition);
+      .setSubWorkflowInlineDefinition(outcome.definition, {
+        action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+        source: outcome.source,
+      });
     set({ outcome: null });
   },
 

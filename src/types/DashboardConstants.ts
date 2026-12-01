@@ -908,6 +908,8 @@ export const MESSAGE_TYPES = {
   INLINE_TEST_RUN_BADGES: "inlineTestRunBadges", // Extension -> Webview: { address, badges } wrapper rows of the viewed definition with a live or paused Test run at or below them
   COPY_INLINE_DEFINITION: "copyInlineDefinition", // Webview -> Extension: { requestId, address, source: { kind: lineage, workflowKey } | { kind: file, path } } build an inline copy of a workflow (writes nothing)
   INLINE_DEFINITION_COPIED: "inlineDefinitionCopied", // Extension -> Webview: { requestId, address, ok: true, definition, report } | { ok: false, code, message } the answer to COPY_INLINE_DEFINITION
+  LOAD_INLINE_COPY_SOURCE: "loadInlineCopySource", // Webview -> Extension: { requestId, address, target } ask where the inline workflow at that step was copied from (I6)
+  INLINE_COPY_SOURCE_LOADED: "inlineCopySourceLoaded", // Extension -> Webview: { requestId, address, target, source? } the recorded copy source of that step and whether it still exists
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
 
@@ -3541,6 +3543,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
   [MESSAGE_TYPES.COPY_INLINE_DEFINITION]: IP.SERVED, // read-only: builds a copy for the editor draft and never touches the bound parent
+  [MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE]: IP.SERVED, // read-only: reads the parent lineage's copy-source record
   [MESSAGE_TYPES.LOAD_RUN_VIEW]: IP.SERVED, // lineage addresses only; clears the frames
   [MESSAGE_TYPES.GET_RECENT_WORKFLOWS]: IP.SERVED,
   [MESSAGE_TYPES.GET_WORKFLOWS_LIST]: IP.WORKSPACE_GLOBAL,
@@ -7592,3 +7595,18 @@ export const INLINE_COPY_REQUEST_SOURCE_KINDS = {
 } as const;
 export type InlineCopyRequestSourceKind =
   (typeof INLINE_COPY_REQUEST_SOURCE_KINDS)[keyof typeof INLINE_COPY_REQUEST_SOURCE_KINDS];
+
+/**
+ * What a step save says about the copy source of the inline workflow it
+ * writes (`inlineCopy.action`). A save without the field keeps the recorded
+ * source: edits made inside the projection are the "local edits" Refresh
+ * replaces.
+ */
+export const INLINE_COPY_PROVENANCE_ACTIONS = {
+  /** The definition came from a confirmed copy or refresh of `source`. */
+  RECORD: "record",
+  /** The save replaced the definition without a copy (a File step, New inline workflow). */
+  CLEAR: "clear",
+} as const;
+export type InlineCopyProvenanceAction =
+  (typeof INLINE_COPY_PROVENANCE_ACTIONS)[keyof typeof INLINE_COPY_PROVENANCE_ACTIONS];
