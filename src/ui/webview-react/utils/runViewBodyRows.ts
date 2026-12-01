@@ -133,6 +133,15 @@ export class RunViewBodyRowSwapper {
     return this.rows;
   }
 
+  /**
+   * `pageId -> row indices` (ascending) of the stub rows the current base was
+   * projected with. Indices are valid for the rows `apply` returns, which keep
+   * their positions; a row filled from a page is still listed under it.
+   */
+  getRowIndicesByPage(): ReadonlyMap<string, readonly number[]> {
+    return this.rowIndicesByPage;
+  }
+
   private filledRow(
     base: StructuredEventRow,
     body: RunViewEventBody

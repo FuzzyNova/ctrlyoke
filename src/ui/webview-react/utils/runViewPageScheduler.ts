@@ -104,3 +104,16 @@ export function planPageRequest(input: PageRequestPlanInput): PageRequestPlan {
   }
   return { pageIds, jumpPageIds };
 }
+
+/** How many unloaded stub rows overlap the viewport (the "still loading at rest" count). */
+export function countStubsInViewport(
+  stubs: readonly UnloadedStubSpan[],
+  viewportStart: number,
+  viewportEnd: number
+): number {
+  let count = 0;
+  for (const stub of stubs) {
+    if (overlaps(stub, viewportStart, viewportEnd)) count++;
+  }
+  return count;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
+  RUN_VIEW_PAGE_REQUEST_TIMEOUT_MS,
   RUN_VIEW_PREFETCH_IDLE_MS,
   RUN_VIEW_PREFETCH_THROTTLE_MS,
 } from "@root/utils/RunViewPaging";
@@ -7,7 +8,9 @@ import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { getUnloadedRunViewBodyPageId } from "@utils/runViewBodyRows";
 import { RunViewPageFetcher } from "@utils/runViewPageFetcher";
+import { WebviewLog } from "@utils/logger";
 import {
+  countStubsInViewport,
   SCROLL_DIRECTIONS,
   type ScrollDirection,
   type UnloadedStubSpan,
@@ -150,6 +153,31 @@ export function useRunViewPageFetcher({
       }
     };
   }, [paged, outputRef]);
+
+  // One round trip after the last page landed (or the view loaded), stub rows
+  // still on screen at rest mean the fetch is not keeping up: log how many.
+  const bodiesVersion = useRunViewPagesStore((state) => state.bodiesVersion);
+  useEffect(() => {
+    if (!paged) return;
+    const timer = setTimeout(() => {
+      const element = outputRef.current;
+      if (!element || scrollSeekPlaceholderRef.current) return;
+      if (directionRef.current !== null) return;
+      const count = countStubsInViewport(
+        stubsRef.current,
+        element.scrollTop,
+        element.scrollTop + element.clientHeight
+      );
+      if (count > 0) {
+        WebviewLog.warn(
+          `[RunViewPaging] ${count} stub row(s) still in the viewport at rest ` +
+            `${RUN_VIEW_PAGE_REQUEST_TIMEOUT_MS}ms after the last arrival ` +
+            `(bodiesVersion=${bodiesVersion})`
+        );
+      }
+    }, RUN_VIEW_PAGE_REQUEST_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [paged, bodiesVersion, outputRef, scrollSeekPlaceholderRef]);
 
   // Rows, layout or the seek state changed: a page landed, a row re-measured or
   // the seek placeholder cleared (the "on settle, fetch the viewport first" path).

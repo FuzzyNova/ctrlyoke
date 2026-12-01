@@ -26,6 +26,7 @@ import {
 import { useOutputRowsModel } from "@hooks/useOutputRowsModel";
 import { useOutputScrollSeek } from "@hooks/useOutputScrollSeek";
 import { useRunViewPageFetcher } from "@hooks/useRunViewPageFetcher";
+import { useRunViewPageEviction } from "@hooks/useRunViewPageEviction";
 import { useOutputScrollTarget } from "@hooks/useOutputScrollTarget";
 import { useOutputAutoscrollGlide } from "@hooks/useOutputAutoscrollGlide";
 import { useOutputRowEntrance } from "@hooks/useOutputRowEntrance";
@@ -542,6 +543,8 @@ const OutputSectionInner: React.FC = () => {
   const {
     allMessages,
     rows,
+    runViewPageRowIndices,
+    runViewProtectedPageIds,
     uniqueStepTargets,
     stepOutputsMap,
     lastCliIndexPerStep,
@@ -685,6 +688,13 @@ const OutputSectionInner: React.FC = () => {
     scrollTargetRef,
   });
   flushPendingScrollMeasurementsRef.current = flushPendingScrollMeasurements;
+
+  useRunViewPageEviction({
+    rowIndicesByPage: runViewPageRowIndices,
+    protectedPageIds: runViewProtectedPageIds,
+    firstVisibleRow: virtualRows[0]?.index ?? -1,
+    lastVisibleRow: virtualRows[virtualRows.length - 1]?.index ?? -1,
+  });
 
   useRunViewPageFetcher({
     rows,

@@ -568,4 +568,43 @@ describe("useOutputVirtualization measurement convergence", () => {
     unmount();
     scrollElement.remove();
   });
+  // A paged run view evicts a page by turning its rows back into stubs (same
+  // key, a new row object with the placeholder's estimate). The measurement
+  // cache is keyed by row key, so the measured height must survive both the
+  // eviction and the refetch: nothing below it moves, so the anchor lock has no
+  // displacement to correct.
+  it("keeps a measured height, and every row start below it, across a row reverting to a stub and back", async () => {
+    const filled = (): OutputRenderRow[] => makeRows(3);
+    const withStub = (): OutputRenderRow[] => {
+      const rows = makeRows(3);
+      rows[1] = { ...rows[1], estimateSize: 77 };
+      return rows;
+    };
+    const { result, rerender, unmount, scrollElement } =
+      renderConvergence(filled());
+    const row = appendFakeRow(scrollElement, 1, 300);
+
+    act(() => {
+      result.current.measureRowElement(row.element);
+    });
+    await waitFor(() => {
+      expect(measuredSize(result, "row-1")).toBe(300);
+    });
+    const startsBefore = [...result.current.rowLayout.rowStartsByIndex];
+    expect(startsBefore[2]).toBe(startsBefore[1] + 300);
+
+    // Evicted: the row is a stub again and its placeholder is not measured.
+    row.element.remove();
+    rerender({ rows: withStub() });
+    expect(result.current.rowLayout.rowSizesByKey.get("row-1")).toBe(300);
+    expect(result.current.rowLayout.rowStartsByIndex).toEqual(startsBefore);
+
+    // Refetched: the filled row comes back to the same height.
+    rerender({ rows: filled() });
+    expect(result.current.rowLayout.rowSizesByKey.get("row-1")).toBe(300);
+    expect(result.current.rowLayout.rowStartsByIndex).toEqual(startsBefore);
+
+    unmount();
+    scrollElement.remove();
+  });
 });

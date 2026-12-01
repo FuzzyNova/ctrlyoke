@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  countStubsInViewport,
   planPageRequest,
   SCROLL_DIRECTIONS,
   type PageRequestPlanInput,
@@ -82,5 +83,18 @@ describe("planPageRequest", () => {
       { pageId: "x", start: 500, end: 600 },
     ];
     expect(plan({ stubs: shared }).pageIds).toEqual(["x"]);
+  });
+});
+
+describe("countStubsInViewport", () => {
+  it("counts the unloaded stub rows overlapping the viewport", () => {
+    const stubs = [
+      { pageId: "a", start: 0, end: 100 },
+      { pageId: "b", start: 100, end: 200 },
+      { pageId: "c", start: 200, end: 300 },
+    ];
+    expect(countStubsInViewport(stubs, 150, 250)).toBe(2);
+    expect(countStubsInViewport(stubs, 300, 400)).toBe(0);
+    expect(countStubsInViewport([], 0, 100)).toBe(0);
   });
 });

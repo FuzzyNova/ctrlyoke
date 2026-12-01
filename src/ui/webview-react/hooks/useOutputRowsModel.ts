@@ -9,6 +9,11 @@ import {
   type StructuredEventLayoutInput,
 } from "@utils/outputRows";
 import { RunViewBodyRowSwapper } from "@utils/runViewBodyRows";
+import {
+  collectProtectedPageIds,
+  isRowInLiveStep,
+  isRowUserExpanded,
+} from "@utils/runViewPageEviction";
 import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { getTargetKey } from "@utils/outputProjection";
 import { measurePhase } from "@utils/performanceProfiler";
@@ -98,6 +103,7 @@ interface UseOutputRowsModelInput {
 }
 
 const SHELL_WORKFLOW_ID = "_shell";
+const EMPTY_STEP_INDICES: readonly number[] = [];
 const EMPTY_HEADLESS_APPROVALS_BY_STEP: Record<
   number,
   HeadlessApprovalRequestMessage[]
@@ -382,6 +388,36 @@ export function useOutputRowsModel({
       structuredEventLayoutInput
     );
   }, [projectedRows, runViewPages, structuredEventLayoutInput]);
+
+  // Pages the resident-budget eviction must leave alone: a row the user
+  // expanded, or one written to by an executing step.
+  const runViewPageRowIndices =
+    bodyRowSwapperRef.current!.getRowIndicesByPage();
+  const runViewProtectedPageIds = useMemo(
+    () =>
+      collectProtectedPageIds(rows, runViewPageRowIndices, (row) => {
+        return (
+          isRowUserExpanded(row, {
+            toolCallExpansionState,
+            bashExpansionState,
+            diffExpansionState,
+            diffCollapseState,
+          }) ||
+          (!isViewingHistory &&
+            isRowInLiveStep(row, activeStepIndices ?? EMPTY_STEP_INDICES))
+        );
+      }),
+    [
+      rows,
+      runViewPageRowIndices,
+      toolCallExpansionState,
+      bashExpansionState,
+      diffExpansionState,
+      diffCollapseState,
+      isViewingHistory,
+      activeStepIndices,
+    ]
+  );
 
   const hasDiffRows = useMemo(
     () =>
@@ -738,6 +774,8 @@ export function useOutputRowsModel({
   return {
     allMessages,
     rows,
+    runViewPageRowIndices,
+    runViewProtectedPageIds,
     uniqueStepTargets,
     stepOutputsMap,
     lastCliIndexPerStep,
