@@ -38,6 +38,14 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 
+const host = vi.hoisted(() => ({ standalone: false }));
+vi.mock("@hooks/useVsCodeApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@hooks/useVsCodeApi")>()),
+  get isStandalone() {
+    return host.standalone;
+  },
+}));
+
 const postMessage = vi.fn();
 
 const PARENT: WorkflowLineageViewAddress = {
@@ -104,6 +112,7 @@ function replyCopied(
 }
 
 beforeEach(() => {
+  host.standalone = false;
   useWorkflowStore.getState().resetWorkflow();
   useEditorStore.getState().resetEditor();
   useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
@@ -717,5 +726,114 @@ describe("queue ownership", () => {
         name: INLINE_WORKFLOW_CARD_TEXT.COPY_CONFIRM,
       })
     ).toHaveLength(1);
+  });
+});
+
+describe("queue confirmation", () => {
+  function choose() {
+    render(
+      <>
+        <QueueChooserFixture />
+        <SubWorkflowStepFields disabled={false} />
+      </>
+    );
+    fireEvent.click(screen.getByText("Open chooser"));
+    fireEvent.click(screen.getByText("Other flow"));
+    return lastRequest().requestId;
+  }
+
+  it.each([
+    UNRESOLVABLE_REFERENCE_REASONS.NO_SOURCE_BASE,
+    UNRESOLVABLE_REFERENCE_REASONS.OUTSIDE_WORKSPACE,
+  ])("blocks queue confirmation for %s", (reason) => {
+    const id = choose();
+    replyCopied(
+      id,
+      report({
+        unresolvableReferences: [
+          { pointer: "/steps/0/prompt", reference: "@bad", reason },
+        ],
+      })
+    );
+    expect(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)
+    ).toBeDisabled();
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      })
+    );
+  });
+
+  it("shows a host refusal in the queue modal and dismisses it", () => {
+    const id = choose();
+    reply({
+      requestId: id,
+      ok: false,
+      code: INLINE_COPY_REFUSAL_CODES.FILE_NOT_FOUND,
+      message: "Cannot copy",
+    });
+    expect(screen.getByText("Cannot copy")).toBeInTheDocument();
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.cancel)!
+    );
+    expect(screen.queryByText("Cannot copy")).toBeNull();
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+  });
+
+  it("renders a queue outcome only in its owning modal", () => {
+    replyCopied(choose());
+    expect(
+      screen.getAllByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.COPY_CONFIRM,
+      })
+    ).toHaveLength(1);
+  });
+
+  it("renders an editor outcome only in the editor modal", () => {
+    render(
+      <>
+        <QueueChooserFixture />
+        <SubWorkflowStepFields disabled={false} />
+      </>
+    );
+    act(() => useEditorStore.getState().setSubWorkflowPath("flows/other.yaml"));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+      })
+    );
+    replyCopied(lastRequest().requestId);
+    expect(
+      screen.getAllByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.COPY_CONFIRM,
+      })
+    ).toHaveLength(1);
+  });
+
+  it("captures the mutation when opening the chooser and confirms the selected workflow", () => {
+    host.standalone = true;
+    useUiStore.setState({
+      displayedDefinitionRevision: 2,
+      displayedDescriptorRevision: 3,
+    });
+    render(<QueueChooserFixture />);
+    fireEvent.click(screen.getByText("Open chooser"));
+    act(() => useUiStore.setState({ displayedDefinitionRevision: 4 }));
+    fireEvent.click(screen.getByText("Other flow"));
+    replyCopied(lastRequest().requestId);
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)!
+    );
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+        definition: DEFINITION,
+        mutation: expect.objectContaining({
+          expectedDefinitionRevision: 2,
+          expectedDescriptorRevision: 3,
+        }),
+      })
+    );
   });
 });

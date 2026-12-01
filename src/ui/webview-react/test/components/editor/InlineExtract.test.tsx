@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { StepEditor } from "@components/editor/StepEditor";
 import { SubWorkflowStepFields } from "@components/editor/SubWorkflowStepFields";
 import { useEditorStore } from "@store/editorStore";
+import { useInlineCopyStore } from "@store/inlineCopyStore";
 import { useInlineExtractStore } from "@store/inlineExtractStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
@@ -10,6 +12,7 @@ import {
   EDITOR_TARGET_KINDS,
   FINAL_STEP_PHASES,
   INLINE_EXTRACT_PHASES,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_WORKFLOW_CARD_TEXT as TEXT,
   MESSAGE_TYPES,
   STEP_TYPES,
@@ -248,4 +251,66 @@ describe("Extract inline workflow", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Cannot extract");
     expect(screen.getByRole("alert")).toHaveTextContent("kept.yaml");
   });
+});
+
+describe("Extract guards", () => {
+  it("requires the saved definition to match even when the editor is clean", () => {
+    useWorkflowStore.setState({
+      finalStep: {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { name: "Different", steps: [] },
+      } as never,
+    });
+    render(<SubWorkflowStepFields disabled={false} />);
+    expect(screen.getByRole("button", { name: TEXT.EXTRACT })).toBeDisabled();
+  });
+
+  it("fills the path with the host's proposal", () => {
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+    reply({ ...request(), ok: true, report, content: "" });
+    expect(screen.getByLabelText(TEXT.EXTRACT_PATH)).toHaveValue(
+      report.filePath
+    );
+  });
+
+  it("disables Refresh during Extract and Extract during Refresh", () => {
+    render(<SubWorkflowStepFields disabled={false} />);
+    act(() =>
+      useInlineCopyStore.setState({
+        sourceInfo: {
+          provenance: {
+            kind: INLINE_COPY_REQUEST_SOURCE_KINDS.FILE,
+            path: "flow.yaml",
+          },
+          exists: true,
+          label: "flow",
+        },
+      })
+    );
+    const refresh = screen.getByRole("button", { name: "Refresh from flow" });
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+    expect(refresh).toBeDisabled();
+    act(() => useInlineExtractStore.getState().dismiss());
+    fireEvent.click(refresh);
+    expect(screen.getByRole("button", { name: TEXT.EXTRACT })).toBeDisabled();
+  });
+});
+
+it("sends the extracted file reference on a subsequent Update", () => {
+  render(<StepEditor />);
+  fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+  reply({ ...request(), ok: true, report, content: "" });
+  fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT_CONFIRM }));
+  reply({ ...request(), ok: true, report, content: "" });
+  act(() => useEditorStore.getState().setPromptName("Renamed"));
+  fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+      finalStep: expect.objectContaining({
+        workflow: report.workflowReference,
+      }),
+    })
+  );
 });
