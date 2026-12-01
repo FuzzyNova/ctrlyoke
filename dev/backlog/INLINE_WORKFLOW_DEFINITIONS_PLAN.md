@@ -1662,6 +1662,55 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
       Decisions "Hash-less anchors (pass 19)".
     - A seeded re-run of a Test run drops `referenceParent`, so `$parent:` that worked in
       the test fails as parentless (spec silent; see Decisions).
+- **Round 19 — Test run leftovers and Phase 4 helper (reviewed pass 20, 2026-12-01; `npm test`
+  green, 9555 + 5247).** All six steps landed. Codex `gpt-6.1-terra` finished both of its
+  small, one-or-two-finding steps, so that sizing works.
+  - Hash-less anchors (~e6d80a4fb): an anchor without `launchContextHash` is trusted and
+    `launchContextBaseline` is gone (old anchors carrying it still read). `isTestLineage`
+    walks `testRunOf`/`parentLineage` (bounded at 64, cycle-safe; an unreadable ancestor
+    counts as a test). `isRestoredTestIsolation` is the verified `testIsolation` OR the chain,
+    and no longer follows a rejection. A seeded re-run of a test lineage keeps
+    `referenceParent` and `testIsolation`. The latest tag's anchor writer has no
+    launch-context fields at all, so it strips both, as the decision assumed.
+  - Host robustness (~3153240b9, ~09b72fee3, ~2b3f171ff): per-client badge sequence; the
+    workspace-checkout question is always a `needsConfirmation` reply (native prompt path,
+    the router's `interactionPort` pass-through and `INLINE_TEST_RUN_CHECKOUT_CHOICES`
+    removed); the three maps are pruned on unregister, settle and trash.
+    **Fixed in review** (~fb3cd5d5d): a forced push (after navigation) that a newer
+    unforced push superseded lost its force, so an unchanged list was never re-sent; and a
+    settled, forgotten test lineage continued from its own run panel was never followed
+    again. The winner now inherits the force, sequences come from one counter, and an
+    untracked lineage that starts executing is checked once for `testRunOf`
+    (`activeNonTestLineages` bounds the negative cache to executing lineages).
+  - Launch failure and stale results (~2f6fda53f): the router replies to a failed
+    `RUN_INLINE_TEST` with a REFUSED `INLINE_TEST_RUN_RESULT` carrying the `requestId`; the
+    webview drops results for another request, and started/needs-confirmation results for
+    an address no longer displayed; `launching` always clears. A started test whose result
+    is dropped after navigation runs without telling the user (accepted; its badge shows).
+  - Pending Back (~584024aab) and `finalStep` wrapper badge (~e6c8f7f60, shared
+    `InlineTestRunBadge`). Test gaps (no case for an inline address of the same base keeping
+    the pending reopen, the resubscribe reset, or a non-workflow final step showing no
+    badge) go to round 20.
+  - Dry Run placement (~abcb60032, ~f9b809936): additive `testRunPlacement` on the preview
+    of an INLINE address, planned by `InlineTestRunLauncher.planTestRunPlacement` through
+    `resolveChainTestRunPlacement`, which the launch path now shares; reads git only (real
+    temp-repo tests assert no worktree or branch). Shown as a "Test run checkout" section
+    in Dry Run Step's Summary. Planned from the committed parent, so an uncommitted frame
+    or a started wrapper shows none. **Deferred (accepted):** the Command tab and per-step
+    worktree badge still show the parent's checkout; nested preview entries carry no
+    placement.
+  - `buildInlineCopy` (~dd0455071, `src/core/InlineWorkflowCopy.ts`): source selection
+    (`originalFile` that parses, else head minus `settingsDefaultedKeys`, else
+    equals-today's-default with `defaultedKeysInferred`), authored shape via
+    `buildAuthoredWorkflow`/`copyAuthoredInlineDefinition`, typed report
+    (`droppedFileKeys`, `droppedTrustedExternalRoots`, `droppedDefaultedKeys`,
+    `unresolvableReferences` with `UNRESOLVABLE_REFERENCE_REASONS`) or a typed refusal
+    (`INLINE_COPY_REFUSAL_CODES`, including `definitionUntrusted` for a head changed outside
+    ctrlyoke). `rebaseInlineDefinitionPaths` walks the whole definition; `./`/`../` stay
+    definition-relative re-spelled from `targetBaseDir`, and a `null` target converts them
+    to workspace/named-root spellings or reports them. `rebaseWorkflowStepPaths` also
+    gained nested-definition walking and keeps a directory reference's trailing slash.
+    No caller yet. See Decisions "Copy report and refusal (pass 20)".
 
 ### Next
 
@@ -1670,21 +1719,19 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 19 — Test run leftovers and Phase 4 helper (queued).** Each Test run fix is its
-   own small step after Codex's broad lists stalled twice.
-   1. Hash-less anchors and isolation from the lineage chain; seeded re-run of a Test run
-      keeps `referenceParent` (claude).
-   2. Host robustness: findings 1, 4, 6 of round 17 (claude).
-   3. Launch-failure and stale-result handling: finding 2, host reply and webview (codex).
-   4. Pending Back cleanup (finding 3) and the `finalStep` wrapper badge (codex).
-   5. Dry Run INLINE placement preview (claude).
-   6. `buildInlineCopy` with path rebasing and source selection, pure helper + tests (claude).
-2. **Round 20 — Test run Playwright pass and Phase 4 UI.** Playwright pass of Test run
-   (including read-only after start with a script-only inline workflow, skipped in pass 16)
-   and fixes; the deferred unaddressed-workflow preview if cheap; Copy from existing; Inline a
-   copy.
-3. **Round 21 — Phase 4 rest.** Extract to file (I12); Refresh from source with descriptor
-   provenance (I6); existing-workflow picker in queue entry points (3).
+1. **Round 20 — Copy into inline (queued).**
+   1. Host: copy request/reply over `buildInlineCopy` (lineage or file source), target base
+      directory from the edited parent, the copyable-workflow list (claude sonnet).
+   2. Webview: **Copy from existing…** and **Inline a copy** with the confirmation, docs
+      and CHANGELOG (claude sonnet).
+   3. Round 19 Vitest gaps: pending Back and `finalStep` badge negatives (codex).
+2. **Round 21 — Phase 4 rest.** Refresh from source with descriptor provenance (I6); Extract
+   to file (I12, reverse rebasing and baked-in inherited keys); existing-workflow picker in
+   queue entry points (3). The orchestrator's review of round 21 includes the Playwright
+   pass over Test run and Copy (queued steps have no Playwright server; the reviewer does
+   it on the dev host), including read-only after start with a script-only inline workflow.
+3. **Round 22 — leftovers.** Fixes from that Playwright pass; the deferred
+   unaddressed-workflow preview if cheap.
 4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
    the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
    workflows are unreleased, so fixes to them are not changes users notice), shared
@@ -2073,3 +2120,18 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
 - **Seeded re-run of a Test run (pass 19).** It stays a test (its lineage is the test
   lineage) and keeps the source's `referenceParent`, so `$parent:` reads the same parent run
   and scope as the test it re-runs. Other seeded re-runs keep only source and trust paths.
+- **Copy report and refusal (pass 20).** Accepted from round 19's `buildInlineCopy`:
+  - A head working file changed outside ctrlyoke is refused (`definitionUntrusted`) rather
+    than copied into a definition that will be saved.
+  - The report lists all four dropped file-level keys, not only trust roots, and the
+    equals-default fallback is marked as guessed (`defaultedKeysInferred`), because a missing
+    `settingsDefaultedKeys` can also mean an empty list.
+  - The copy carries a `name`: the source file's root name, else the lineage's display name.
+  - In the confirmation (round 20), a `noSourceBase` or `outsideWorkspace` unresolvable
+    reference has no valid spelling in the target, so Confirm is disabled and the
+    references are listed (the spec's "refuse the conversion where no valid spelling
+    exists"); a `notFound` path is listed as a warning and the copy may proceed, since the
+    source already pointed at nothing.
+- **Playwright is the reviewer's job (pass 20).** Queued steps get only the workflow's MCP
+  servers, and Playwright is not registered with ctrlyoke, so UI passes in the dev host are
+  done by the orchestrator during review.
