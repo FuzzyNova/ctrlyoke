@@ -556,7 +556,7 @@ suite("PromptFileParser Tests", () => {
         );
         assert.match(
           result.issues[0].message,
-          /^Step 2: (A workflow step needs a workflow file path|Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text)/
+          /^Step 2: (A workflow step needs a workflow file path|Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text)/
         );
       }
     });
@@ -1744,7 +1744,7 @@ suite("PromptFileParser Tests", () => {
         name: "empty inline workflow",
         workflow: { steps: [{ type: "workflow", workflow: {} }] },
         message:
-          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text, or type: script with a script/,
+          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text, or type: script with a script/,
       },
       {
         name: "name-only inline workflow",
@@ -1752,7 +1752,7 @@ suite("PromptFileParser Tests", () => {
           steps: [{ type: "workflow", workflow: { name: "lane" } }],
         },
         message:
-          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text/,
+          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text/,
       },
     ];
 

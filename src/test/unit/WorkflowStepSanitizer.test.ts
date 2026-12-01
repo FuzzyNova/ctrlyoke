@@ -87,13 +87,10 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
   test("names what is missing for null, an empty object and a name-only object", () => {
     const cases: Array<[unknown, RegExp]> = [
       [null, /needs a workflow file path or an inline definition/],
-      [{}, /needs non-empty prompt text, or type: script with a script/],
-      [
-        { name: "x" },
-        /needs non-empty prompt text, or type: script with a script/,
-      ],
-      [{ prompt: "   " }, /needs non-empty prompt text/],
-      [{ type: STEP_TYPES.SCRIPT }, /its script step needs a non-empty script/],
+      [{}, /non-empty prompt text, or type: script with a script/],
+      [{ name: "x" }, /non-empty prompt text, or type: script with a script/],
+      [{ prompt: "   " }, /step with non-empty prompt text/],
+      [{ type: STEP_TYPES.SCRIPT }, /script step needs a non-empty script/],
     ];
     for (const [workflow, message] of cases) {
       assert.throws(
@@ -127,7 +124,7 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
             type: STEP_TYPES.WORKFLOW,
             workflow,
           }),
-        /must be a single prompt or script step/,
+        /cannot be type|needs a workflow file path or an inline definition/,
         JSON.stringify(workflow)
       );
     }

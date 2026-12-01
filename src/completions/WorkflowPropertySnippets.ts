@@ -128,10 +128,10 @@ export const WORKFLOW_PROPERTY_SNIPPETS: Readonly<
     insertSnippet: `${PROMPT_PROPERTIES.SCRIPT}: `,
   },
   [PROMPT_PROPERTIES.WORKFLOW_REF]: {
-    detail: "Sub-workflow file path or inline step (required)",
+    detail: "Sub-workflow file path or inline definition (required)",
     documentation:
       "The workflow a sub-workflow step runs as its own child run: a path to a workflow file, " +
-      "resolved like a prompt file reference, or an inline single prompt or script step with an optional `worktree`.",
+      "resolved like a prompt file reference, or an inline workflow definition: a single prompt, script or workflow step, or a full workflow with `steps` and a `finalStep`.",
     insertSnippet: `${PROMPT_PROPERTIES.WORKFLOW_REF}: `,
     impliesStepType: STEP_TYPES.WORKFLOW,
   },

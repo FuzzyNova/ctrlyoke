@@ -1524,7 +1524,7 @@ function describeInvalidInlineDefinitionAt(
     return "Inline workflow definition cannot contain itself";
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return "A workflow step needs a workflow file path or an inline definition, which must be a single prompt or script step";
+    return "A workflow step needs a workflow file path or an inline definition (a workflow with steps or a finalStep, or a single prompt, script or workflow step)";
   }
   if ("_runtime" in value) {
     return "Inline workflow definition cannot contain _runtime";
@@ -1544,7 +1544,7 @@ function describeInvalidInlineDefinitionAt(
       : "Inline workflow steps must be an array and finalStep must be an object";
   }
   if ("parallel" in candidate) {
-    return "Inline workflow definition must be a single prompt or script step; use a workflow file for anything larger";
+    return "Inline workflow definition cannot be a bare parallel group; put the group inside steps";
   }
   if (candidate.type === STEP_TYPES.WORKFLOW) {
     const nested = (candidate as { workflow?: unknown }).workflow;
@@ -1560,14 +1560,14 @@ function describeInvalidInlineDefinitionAt(
   if (candidate.type === STEP_TYPES.SCRIPT) {
     return hasNonEmptyText(candidate.script)
       ? undefined
-      : "Inline workflow definition must be a single prompt or script step: its script step needs a non-empty script";
+      : "Inline workflow definition's script step needs a non-empty script";
   }
   if (candidate.type === undefined || candidate.type === STEP_TYPES.PROMPT) {
     return hasNonEmptyText(candidate.prompt)
       ? undefined
-      : "Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text, or type: script with a script";
+      : "Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text, or type: script with a script";
   }
-  return `Inline workflow definition must be a single prompt or script step, not type ${JSON.stringify(candidate.type)}`;
+  return `Inline workflow definition cannot be type ${JSON.stringify(candidate.type)}; use steps or a finalStep, or a prompt, script or workflow step`;
 }
 
 /** Type guard for an inline sub-workflow definition. */

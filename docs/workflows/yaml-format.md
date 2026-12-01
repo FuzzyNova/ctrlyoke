@@ -266,9 +266,25 @@ See [Script steps and condition scripts](/workflows/script-steps).
 
 ## Sub-workflow steps {#sub-workflow-steps}
 
-Use `type: workflow` to run another workflow file to completion as a child run.
-See [Sub-workflow steps](/workflows/sub-workflow-steps) for its fields, outcomes,
-execution directory, and child output references.
+Use `type: workflow` to run another workflow to completion as a child run. Its
+`workflow` is a workflow file path, or an inline definition: a full workflow of
+its own (steps, `parallel` groups, a `finalStep`, workflow-level properties, and
+further nested workflow steps) written inside the step.
+
+```yaml
+steps:
+  - prompt: Plan the change.
+  - type: workflow
+    name: implement
+    workflow:
+      steps:
+        - prompt: Implement this plan: $parent:previous
+        - prompt: Run the tests.
+```
+
+See [Sub-workflow steps](/workflows/sub-workflow-steps) for its fields, inline
+definitions, `$parent:` references, editing an inline workflow in the dashboard,
+outcomes, execution directory, and child output references.
 
 ## Parallel steps {#parallel-steps}
 

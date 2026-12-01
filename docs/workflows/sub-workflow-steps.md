@@ -1,7 +1,8 @@
 # Sub-workflow steps
 
-A sub-workflow step runs another workflow file as a child run and waits for it to
-finish. The child has its own run history and workflow settings, while the parent
+A sub-workflow step runs another workflow as a child run and waits for it to
+finish. The workflow is either a file or an [inline definition](#inline-definitions)
+written inside the step. The child has its own run history and workflow settings, while the parent
 continues with the next step after the child completes.
 
 Each step keeps one child history. When you run the parent again (Run, Re-run or
@@ -43,7 +44,7 @@ steps:
 | Field      | Purpose                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------ |
 | `type`     | Set to `workflow`.                                                                                           |
-| `workflow` | Path to the workflow file to run.                                                                            |
+| `workflow` | Path to the workflow file to run, or an [inline definition](#inline-definitions).                            |
 | `name`     | Optional label shown for this step.                                                                          |
 | `enabled`  | Set to `false` to skip this step; defaults to enabled.                                                       |
 | `color`    | Optional step color.                                                                                         |
@@ -51,14 +52,19 @@ steps:
 
 ## Inline definitions
 
-Use an inline prompt or script when the child needs its own run or worktree but
-does not need a separate workflow file. The child inherits the parent's
+Use an inline definition when the child needs its own run or worktree but does
+not need a separate workflow file. An inline definition is a full workflow: several
+steps, `parallel` groups, a `finalStep`, and the workflow-level properties of a
+workflow file (`vars`, `maxSteps`, `worktree`, `conditions`, `worktreePresets` and
+so on). It can contain further workflow steps, inline or file, nested to any
+depth. The child inherits the parent's
 workflow-level settings as an ordinary step of the parent would: harness,
 model, execution mode, agent, skills, MCP servers, hooks, secrets, additional
 arguments, tool permissions, sandbox and sandbox mode, prior-context detail,
 error behavior, and the workflow-level pre- and end conditions. It also gets
 the parent's effective variables, including host-provided `--var` values,
-substituted once in the child. Values on the inline step take precedence.
+substituted once in the child. Values on the inline definition and its steps take
+precedence, and host `--var` values still beat every authored default.
 
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
@@ -78,19 +84,44 @@ steps:
         mode: managed
 ```
 
-An inline definition is either one prompt or script step, or a queue of steps
-with an optional `finalStep`, and it can nest further workflow steps. Only
-`worktree` is accepted as a workflow-only key; `vars`, `maxSteps`, `trustedExternalRoots`,
-and other workflow defaults come from the parent. The child is materialized at
-launch and its run file is self-contained. It starts a new session, so the
-parent's `sessionId`, `resumeSession`, and relative `priorContext` selectors are
-not inherited; a run-address `priorContext` (`{ workflow, run }`) is.
-For the same reason, references inside an inline definition would address the
-child run, so a numeric or `finalStep` `sessionId`, a numeric or relative
-`priorContext` selector, and `$previous`, `$step:N`, `$all` or `$finalStep` in
-its prompt or retry prompts are a validation error that names the run boundary.
-To read the parent's output instead, use `$parent:` references; see
-[Reading the parent's output](#reading-parent-output).
+```yaml
+steps:
+  - prompt: Plan the change.
+  - type: workflow
+    name: implement
+    workflow:
+      worktree:
+        mode: managed
+      steps:
+        - name: code
+          prompt: Implement this plan: $parent:previous
+        - name: test
+          prompt: Run the tests and fix failures.
+          resumeSession: true
+          sessionId: 1
+      finalStep:
+        prompt: Review the result.
+```
+
+An inline definition can also be a single prompt, script or workflow step, as in
+the first example; that shorthand takes the workflow-only keys `worktree`, `vars`
+and `maxSteps`, and needs `steps` when it also declares `conditions` or
+`worktreePresets`. Two things stay with the enclosing file: `trustedExternalRoots`
+(an inline definition always uses the parent's effective set) and file metadata
+(`$schema`, `schemaVersion`, `_templateMeta`) and run bookkeeping, which are
+rejected. The child is materialized at launch and its run file is self-contained.
+
+An inline child starts a new session, so the parent's `sessionId`,
+`resumeSession`, and relative `priorContext` selectors are not inherited; a
+run-address `priorContext` (`{ workflow, run }`) is. Inside the definition,
+step numbers, `sessionId`, `priorContext`, `$previous`, `$step:N`, `$all` and
+`$finalStep` address the definition's own steps, counted from 1 in queue order,
+as in a workflow file. A reference that points at nothing, such as `$previous`
+in its first step, is a validation error. A single-step shorthand has no earlier
+steps, so every such reference in it is an error. To read the parent's output
+instead, use `$parent:` references; see
+[Reading the parent's output](#reading-parent-output). A parent's own `$step:N`
+that names the workflow step receives the child's full output.
 
 The child workflow is named after the step's `name`, or else after the parent
 and its position, such as `Release · step 3` or `Release · final step pass 2`.
@@ -477,8 +508,8 @@ The Inline form shows:
   [Editing an inline workflow](#editing-an-inline-workflow).
 - **On Fail** and the step colour, as in the File form.
 
-The prompts, scripts and worktree of an inline workflow are edited inside it,
-not in the step editor.
+The steps, prompts, scripts and settings of an inline workflow are edited inside
+it, not in the step editor.
 
 **Run**, **Queue** and **Update** save the step as
 `{ type: workflow, workflow: <path> }`, plus the fields you set. The Inline
@@ -487,9 +518,8 @@ these buttons. A field you set back to its default is removed from the step.
 The step's name, colour and enable toggle in the editor header belong to the
 workflow step, not to the step inside it. Saving does not require the file check to pass;
 a file that is missing or does not parse fails the step when it starts,
-under its `onFail`. An inline step that refers to the parent run's sessions or
-earlier steps (see [Inline definitions](#inline-definitions)) fails the same
-way.
+under its `onFail`. An inline definition with an invalid reference (see
+[Inline definitions](#inline-definitions)) fails the same way.
 
 Switching between **File** and **Inline** keeps what you entered in the other
 form until you leave the step, but only the form shown is saved: saving
