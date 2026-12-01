@@ -177,6 +177,66 @@ describe("TestRunBreadcrumb", () => {
     );
   });
 
+  it("keeps a pending return while an inline address of the same base is displayed", () => {
+    openTestRun(["Build", "Lint"], ["step-1", "p2"]);
+    render(<TestRunBreadcrumb />);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Lint" }));
+    const level1: WorkflowViewAddress = {
+      workflowKey: BASE.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: BASE,
+      inlinePath: ["step-1"],
+    };
+    useUiStore.setState({ displayedViewAddress: level1 });
+    postMessage.mockClear();
+    useUiStore.setState({
+      appliedViewAddress: level1,
+      pendingRunViewRequestId: null,
+      inlineFrames: [
+        {
+          depth: 1,
+          address: level1,
+          committed: true,
+          label: "Build",
+          summary: "",
+        },
+      ],
+    });
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+      from: level1,
+      segment: "p2",
+    });
+  });
+
+  it("subscribes once after reset and sends only one reopen request", () => {
+    const subscribe = vi.spyOn(useUiStore, "subscribe");
+    try {
+      openTestRun(["Build"], ["step-1"]);
+      render(<TestRunBreadcrumb />);
+      fireEvent.click(screen.getByRole("button", { name: "Back to Build" }));
+      resetInlineTestRunNavigationForTests();
+      subscribe.mockClear();
+      act(() => openTestRun(["Build"], ["step-1"]));
+      fireEvent.click(screen.getByRole("button", { name: "Back to Build" }));
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      postMessage.mockClear();
+      useUiStore.setState({
+        displayedViewAddress: BASE,
+        appliedViewAddress: BASE,
+        pendingRunViewRequestId: null,
+      });
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+        from: BASE,
+        segment: "step-1",
+      });
+    } finally {
+      subscribe.mockRestore();
+    }
+  });
+
   it("the Parent link returns to the parent without reopening any frame", () => {
     openTestRun(["Build"], ["step-1"]);
     render(<TestRunBreadcrumb />);

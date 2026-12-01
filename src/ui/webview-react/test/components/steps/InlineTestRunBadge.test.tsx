@@ -232,6 +232,26 @@ describe("workflow row badge from the host's data", () => {
 });
 
 describe("final step wrapper badge", () => {
+  it("hides the badge for a final step that is not a sub-workflow", () => {
+    pushBadges([badge("finalStep", ["finalStep"])]);
+    render(
+      <FinalStepFooter
+        finalStep={{ prompt: "finish" } as never}
+        status={null}
+        loopCount={0}
+        phase={null}
+        isExpanded={false}
+        isSelected={false}
+        isReadOnly={false}
+        isDisabled={false}
+        onSelect={() => {}}
+        onToggleExpanded={() => {}}
+        onToggleEnabled={() => {}}
+      />
+    );
+    expect(testRunBadge()).not.toBeInTheDocument();
+  });
+
   it.each([EXECUTION_STATES.RUNNING, EXECUTION_STATES.PAUSED])(
     "opens a %s test run without selecting the footer",
     (executionState) => {
