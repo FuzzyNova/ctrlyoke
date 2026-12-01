@@ -359,14 +359,65 @@ it reached today's size. Log it (`[RunViewPaging] lightBytes`), and if real runs
 push it past **12 MB**, revisit windowing the light layer by attempt as a second
 tier; do not build that tier up front.
 
+**As built (round 3) and measured.** `buildPagedRunHistory` /
+`fillPagedRunHistory` live in `src/utils/RunViewPagedHistory.ts`; the paged form
+is built lazily once per `RunHistoryCache` entry (`getDelivery`) when the entry
+is over the threshold, and `deliverRunView` sends `pagedHistory`,
+`nextSequence`, `pageTable` and `initialPages` (tail event pages only:
+`LOAD_RUN_VIEW` carries no restore or deep-link anchor yet). On the 128-step run
+(`inline-workflow-definitions-plan-2026-11-29T23-29-04-421`, 95 MB full) the
+light layer measured **19.2 MB**, far over target: stubs 11.1 MB (20,252 stubs,
+two copies of 10,126), text and slice envelopes 7.7 MB, step outputs 0.4 MB;
+bodies 39.7 MB in 41 pages. The review pass broke it down further: the
+aggregate `structured.events` repeats the activity events (7.0 MB, of which
+6.45 MB is byte-identical to an activity event of the same attempt once both
+are stubbed), and 10,725 of the 21,800 activity slices are empty after
+normalization (1.8 MB of envelopes). See "Shrinking the light layer".
+
+### Shrinking the light layer (round 4)
+
+1. **Aggregate events by reference.** In the paged form, a CLI aggregate's
+   `structured.events` is replaced by `structured.events: []` plus
+   `structured.pagedEventRefs: (number | CliEvent)[]`: a number is an index
+   into the flat, run-ordered list of that attempt identity's (stubbed,
+   normalized) activity events whose serialization is identical; a `CliEvent`
+   is an aggregate event with no identical activity event (aggregate-only types
+   such as `backgroundWorkAbandoned`, or a differing copy), stubbed as today. A
+   pure `expandPagedAggregateEvents(history)` in `src/utils/` restores
+   `structured.events` **by object reference** into the same stub objects (so
+   the client pays for an array of pointers, not a copy), and both
+   `fillPagedRunHistory` and the client's receive path call it before anything
+   reads the history. The round trip stays exact. Expected saving: ~6.4 MB.
+2. **Drop empty structured slices.** A slice whose events were all absorbed by
+   normalization projects nothing (`mapOrderedHistoryEntriesToMessages` skips
+   `events.length === 0` before coalescing), so the paged form omits it.
+   `fillPagedRunHistory`'s documented difference grows by "absorbed slices are
+   absent". Expected saving: ~1.8 MB.
+3. **Then measure, then compact stubs if still needed.** Expected light layer
+   after 1–2: ~10 MB. Remaining levers, in order of size: `stubEstimate`
+   (1.6 MB per copy; most fields are derivable defaults), the slice envelope
+   (`target` repeated per slice, 0.85 MB), the body ref (repeat `pageId` per
+   stub; could become an index into the page table), and per-attempt stub
+   tables. Do these only after the phone test says the first message is still
+   too big.
+
+The ≤ 5 MB first-message target is not reachable without the second tier
+(windowing the light layer by attempt); see Decisions.
+
 ### Pages
 
 A **page** is the bodies of a consecutive run-order range of heavy rows, packed
 up to the **page budget, 1 MB serialized**; a body larger than the budget is a
 page on its own. Because pages hold only bodies and never change which rows
 exist, there is no attempt-overlap rule and no row-equivalence-across-pages
-proof: the row list is projected once from the stubs. Page IDs are the range
-plus the cache key's `nextSequence`. Pages are cut from the item 2 cache.
+proof: the row list is projected once from the stubs. Pages are cut from the
+item 2 cache. **As built (round 3):** page ids are body-ordinal ranges plus the
+cache key's `nextSequence` (`e<first>-<last>@<nextSequence>` for event pages,
+`s…` for snapshot `structuredPatch` pages), not row ranges, since stubs are not
+1:1 with rendered rows; the client maps a row to its page through the stub's
+`body.pageId`. Activity bodies are numbered in render order, then
+aggregate-only bodies, then snapshots. Snapshot patches are referenced by
+`SnapshotFileChange.structuredPatchBody`.
 
 ### Rendering a row without its body
 
@@ -571,32 +622,51 @@ updates this section and queues the next round.
     (`runViewStubRows.test.ts`) uses local `stubHistory`/`fillHistory` helpers
     in place of the missing builder.
 
+- **Round 3 (reviewed 2026-12-01, `npm test` green: extension 9814, UI 5349):**
+  - Paged history builder (`945b317a3`): `buildPagedRunHistory` /
+    `fillPagedRunHistory` in `src/utils/RunViewPagedHistory.ts`,
+    `SnapshotFileChange.structuredPatchBody`, Mocha suite
+    `RunViewPagedHistory.test.ts`, read-only `scripts/measure-run-view-paging.mjs`.
+    `CliEventNormalizer.getEventKey` keys a stub bash command at the preview
+    cap by `bodyId` (see the round 4 follow-up below).
+  - Paged delivery contract (`0b4698bf3`): `pagedHistory`, `nextSequence`,
+    `pageTable`, `initialPages` on `RUN_VIEW_LOADED`; lazy paged form on the
+    cache entry with `[RunViewPaging]` logging and an injectable threshold
+    (`RunViewPublisher` option `pagingThresholdBytes`, production `Infinity`);
+    the Vitest equivalence suite now uses the real builder.
+  - **Not landed:** the page request handler (step 3) ran out of tokens without
+    changing anything. Requeued as round 4 step 1.
+  - Measured light layer 19.2 MB (see "As built (round 3) and measured");
+    redesign in "Shrinking the light layer".
+
 ### Next
 
-- **Round 3 (queued 2026-12-01):** finish landing order step 2 and the
-  extension half of step 3; still nothing paged reaches the client.
-  1. `buildPagedRunHistory` in `src/utils/` (normalize-then-stub with
-     `eventsNormalized`, aggregate copies, step-output `structuredPatch`, page
-     cutting, page table), its Mocha tests, and the measurement script run on
-     the 128-step reproduction run.
-  2. Message contract (`pagedHistory`, `nextSequence`, `pageTable`,
-     `initialPages`), lazily cached paged form on the `RunHistoryCache` entry,
-     initial-body selection, `[RunViewPaging]` log; swap the Vitest helpers for
-     the real builder.
-  3. `LOAD_RUN_VIEW_PAGES` / `RUN_VIEW_PAGES_LOADED` served from the cache
-     through the router queue, stale `nextSequence` answered with a fresh paged
-     `RUN_VIEW_LOADED`; tested with a forced low threshold.
-- **Round 4:** client side of landing order step 3: body store keyed by
-  `bodyId`, per-page row swap by key, stub-row placeholders in `OutputPane`
-  (virtualized and not), page fetch, prefetch, seek suppression, jump priority,
-  eviction. Lower the threshold to 5 MB once that works.
-- **Round 5:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
+- **Round 4 (queued 2026-12-01):** extension side only; still nothing paged
+  reaches the client.
+  1. `LOAD_RUN_VIEW_PAGES` / `RUN_VIEW_PAGES_LOADED` served from the cache
+     through the router queue; stale `nextSequence` answered with a fresh
+     paged, requestless `RUN_VIEW_LOADED`; pages marked redacted so neither
+     transport walks them (also covers `initialPages`).
+  2. Bash stub key: prove with a failing test that the `bodyId` key splits
+     streamed updates of one long command in an un-normalized copy (the
+     aggregate), then key bash events on a stable hash of the full command
+     carried in the stub.
+  3. Light layer: aggregate events by reference and empty slices dropped
+     ("Shrinking the light layer" 1–2), re-measure on the 128-step run.
+- **Round 5:** client side of landing order step 3: receive path
+  (`expandPagedAggregateEvents`), body store keyed by `bodyId`, per-page row
+  swap by key, stub-row placeholders in `OutputPane` (virtualized and not),
+  page fetch, prefetch, seek suppression, jump priority, eviction. Lower the
+  threshold to 5 MB once that works, and do a first dev-host check with the
+  128-step run.
+- **Round 6:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
   to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
   and diff-card body fetch, live-run invalidation.
-- **Round 6:** dev-host and on-device verification with the 128-step run
-  (including the item 1 page-kill classification), tuning, item 4 (1B narrower
-  form) only if still worth it, item 5 investigation, then a
-  requirement-by-requirement audit.
+- **Round 7:** on-device verification with the 128-step run (including the
+  item 1 page-kill classification), stub compaction ("Shrinking the light
+  layer" 3) only if the first message is still too big, tuning, item 4 (1B)
+  only if still worth it, item 5 investigation, then a requirement-by-requirement
+  audit.
 
 ### Decisions
 
@@ -620,4 +690,21 @@ updates this section and queues the next round.
 - Stub rows get their height from layout stand-ins built from the recorded
   shape rather than from stub-aware estimators, so there is one set of
   estimators (round 2).
-- Open question for Nathan: none yet.
+- Initial bodies are tail event pages only until `LOAD_RUN_VIEW` carries an
+  anchor. With 1 MB pages and a 2 MB budget that is one page in practice
+  (round 3).
+- A stale `LOAD_RUN_VIEW_PAGES` is answered with a requestless
+  `RUN_VIEW_LOADED`, because the webview drops a requestful one whose id does
+  not match a pending navigation (found by the round 3 handler attempt).
+- The aggregate copy is deduplicated by reference to identical activity events
+  rather than dropped (round 3 review): it keeps the round trip exact and every
+  aggregate consumer working, and it does not depend on item 4's
+  "make the aggregate lossless" work.
+- **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
+  of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
+  step outputs and the second copy. After round 4 the 128-step run should
+  be ~10 MB light plus 2 MB of bodies. Is ~10–12 MB acceptable if the iPhone
+  stops reloading on it? The plan assumes yes and measures on the device in
+  round 7 before building stub compaction or the second tier (windowing the
+  light layer by attempt). Say so here if you want the ≤ 5 MB target held
+  regardless.
