@@ -1,3 +1,4 @@
+import { hashBashCommand } from "./BashCommandHash";
 /**
  * Stubbing of paged run-view events (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Stubs and bodies"). A stub is the event with its large fields moved out into
@@ -364,6 +365,12 @@ export function stubPagedEvent(
     // event is complete and its rows read it directly.
     const stubEstimate = computeStubEstimate(paged.type, paged.data);
     if (stubEstimate) stub.stubEstimate = stubEstimate;
+    if (
+      paged.type === CLI_EVENT_TYPES.BASH_COMMAND &&
+      typeof paged.data.command === "string"
+    ) {
+      stub.stubCommandHash = hashBashCommand(paged.data.command);
+    }
     stub.body = bodyRef;
   }
   return stub;
@@ -378,6 +385,11 @@ export function fillPagedEventBody(
   for (const [path, value] of Object.entries(body)) {
     data = writeAt(data, path.split("."), value, false);
   }
-  const { body: _ref, stubEstimate: _estimate, ...rest } = stub;
+  const {
+    body: _ref,
+    stubEstimate: _estimate,
+    stubCommandHash: _commandHash,
+    ...rest
+  } = stub;
   return { ...rest, data: data as unknown as CliEvent["data"] };
 }

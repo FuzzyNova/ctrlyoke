@@ -105,6 +105,7 @@ export const RUN_VIEW_STUB_FIELDS = {
     preview: ["result.output"],
     estimate: [E.OUTPUT_SHAPE],
   } satisfies StubFieldSpec<ToolResultData>,
+  // Bash stubs also carry stubCommandHash, derived from the full command.
   [CLI_EVENT_TYPES.BASH_COMMAND]: {
     remove: ["output"],
     keep: ["workingDir", "exitCode", "error", "status", "toolCallId"],

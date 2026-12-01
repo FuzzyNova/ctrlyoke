@@ -17,7 +17,7 @@ import {
   OPERATION_STATUS,
   SUBAGENT_SPAWN_STATES,
 } from "../types/DashboardConstants";
-import { RUN_VIEW_PREVIEW_MAX_CHARS } from "./RunViewPaging";
+import { hashBashCommand } from "./BashCommandHash";
 import { McpSkillEventRewriter } from "./McpSkillCommandRecognizer";
 import { sameSubagentGroup } from "./SubagentAttribution";
 
@@ -143,12 +143,7 @@ function getEventKey(event: CliEvent): string | undefined {
     case CLI_EVENT_TYPES.BASH_COMMAND: {
       const data = event.data as BashCommandData;
       if (!data.command) return undefined;
-      // A paged stub keeps only a bounded command preview, so two different
-      // long commands can share it. They are already merged into one row each
-      // (stubs are made from normalized events); the body id keeps them apart.
-      return event.body && data.command.length >= RUN_VIEW_PREVIEW_MAX_CHARS - 1
-        ? `bash:${data.command}#${event.body.bodyId}`
-        : `bash:${data.command}`;
+      return `bash:${event.stubCommandHash ?? hashBashCommand(data.command)}`;
     }
     case CLI_EVENT_TYPES.FILE_READ:
     case CLI_EVENT_TYPES.FILE_WRITE:

@@ -44,6 +44,8 @@ export interface CliEvent {
   body?: RunViewBodyRef;
   /** Run-view paging: body-derived values a stub's height estimate needs. */
   stubEstimate?: RunViewStubEstimate;
+  /** Run-view paging: fingerprint of the full bash command for normalization. */
+  stubCommandHash?: string;
 }
 
 /** Where the removed fields of a stubbed event live. */

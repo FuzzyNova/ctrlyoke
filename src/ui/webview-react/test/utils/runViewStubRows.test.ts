@@ -444,6 +444,37 @@ describe("stubbed run-view history row equivalence", () => {
     nextSequence: 1,
   });
 
+  it("projects streamed long bash updates in an aggregate-only history", () => {
+    const history = makeHistory();
+    delete history.activityEntries;
+    const entry = history.orderedEntries[0] as OrderedCliHistoryEntry;
+    entry.cliOutput.structured!.events = [
+      {
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        data: {
+          command: LONG_COMMAND,
+          status: OPERATION_STATUS.INITIATED,
+          output: "first",
+        },
+      },
+      {
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        data: {
+          command: LONG_COMMAND,
+          status: OPERATION_STATUS.COMPLETED,
+          output: "second",
+        },
+      },
+    ];
+    const paged = buildPagedRunHistory(history, {
+      pageBudgetBytes: 1024 * 1024,
+      nextSequence: 1,
+    });
+    expect(rowIdentity(projectRows(paged.history))).toEqual(
+      rowIdentity(projectRows(history))
+    );
+  });
+
   it("the fixture stubs every paged event type it contains", () => {
     const rows = projectRows(stubbed.history);
     const stubTypes = new Set(

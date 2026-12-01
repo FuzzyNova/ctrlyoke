@@ -569,6 +569,23 @@ suite("RunViewPagedHistory", () => {
     assert.deepStrictEqual(filled, input);
   });
 
+  test("streamed long bash updates retain their aggregate normalization", () => {
+    const input = makeHistory();
+    delete input.activityEntries;
+    const entry = input.orderedEntries[0] as OrderedCliHistoryEntry;
+    const command = `echo ${"x".repeat(RUN_VIEW_PREVIEW_MAX_CHARS)}`;
+    const events = [
+      bash("", OPERATION_STATUS.INITIATED, { command, output: "first" }),
+      bash("", OPERATION_STATUS.COMPLETED, { command, output: "second" }),
+    ];
+    entry.cliOutput.structured!.events = events;
+    const paged = buildPagedRunHistory(input, BUILD);
+    const stubbed = (paged.history.orderedEntries[0] as OrderedCliHistoryEntry)
+      .cliOutput.structured!.events;
+    assert.strictEqual(normalizeCliEvents(events).length, 1);
+    assert.strictEqual(normalizeCliEvents(stubbed).length, 1);
+  });
+
   test("a stubbed bash preview never merges two long commands on re-normalization", () => {
     const prefix = `echo ${"x".repeat(RUN_VIEW_PREVIEW_MAX_CHARS + 20)}`;
     const make = (suffix: string, id: string): CliEvent =>
