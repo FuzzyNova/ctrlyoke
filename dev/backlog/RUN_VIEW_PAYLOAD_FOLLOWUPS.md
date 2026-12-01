@@ -76,12 +76,17 @@ saw 74.6–86.5 MB for a single run, and that run drove the iPhone reload loop.
    then serves its pages from this cache.
 3. **Problem 1A: windowing and paging.** Settled; see
    [Design: paged run view](#design-paged-run-view-item-3-1a). This is the
-   actual fix for the phone reload loop. The client only ever holds a bounded
-   window of the run, so the payload no longer grows with the run's length.
+   actual fix for the phone reload loop. Revised 2026-12-01: every row is sent
+   up front, but the rows that already render a scroll-seek placeholder (tool
+   calls, tool results, bash, file operations, diffs) arrive as stubs and their
+   bodies are fetched in pages around the viewport. Fast scrolling looks as it
+   does today, and the first message drops from ~86 MB to a target of ≤ 5 MB.
 4. **Proposal 1B, narrower form (optional).** Drop only structured activity
    payloads. Activity entries were about half of the measured payload, so this
    alone would still leave an ~86 MB run near 40 MB, far over 5 MB. It is
-   worth doing only as a size reduction alongside 1A. It needs the aggregate to
+   worth doing only as a size reduction alongside 1A, where it would remove the
+   second copy of every stub (1A stubs the activity and aggregate copies alike).
+   It needs the aggregate to
    be made lossless first (it currently loses fields such as `callerType`),
    then a fresh row-equivalence proof against the production projection. The
    committed Vitest equivalence harness pins the current counterexamples.
@@ -119,6 +124,29 @@ serialized JSON.
 So a page of whole attempts packed to 1–2 MB fits every attempt except a handful
 sent alone. The always-loaded metadata fits in well under 1 MB once patches are
 fetched on demand.
+
+**Heavy vs. light events (measured 2026-12-01 from the same `events.jsonl`,
+raw event JSON, not the projected payload).** "Heavy" is the event types that
+always render a scroll-seek placeholder:
+
+| Structured events                                          | Count  | Size     |
+| ---------------------------------------------------------- | ------ | -------- |
+| `toolResult`                                               | 6,950  | 21.49 MB |
+| `bashCommand`                                              | 12,043 | 18.00 MB |
+| `fileEdit` / `fileRead` / `fileWrite`                      | 3,298  | 6.15 MB  |
+| `toolCall` / `mcpToolCall`                                 | 1,823  | 1.10 MB  |
+| **Heavy total**                                            | 24,114 | 47.2 MB  |
+| `text` / `thinking` (all lengths)                          | 5,124  | 1.54 MB  |
+| …of which text ≥ 1,200 chars (placeholdered while seeking) | 132    | 0.58 MB  |
+
+- The 24,114 heavy events carry 16,937 distinct tool-call ids; the rest are
+  streamed updates the normalizer merges into one row.
+- Naive JSON stubs for the heavy events (ids, names, paths, flags, a
+  160-character command preview, a body ref) total 5.49 MB.
+- The CLI aggregates (`cliOutputRecorded`) are 43.3 MB, nearly all of it their
+  `structured` field: the same events a second time.
+- `workspaceSnapshotCaptured` (99.7 MB) never reaches the client since
+  Problem 2.
 
 ## Design: run-history cache (item 2)
 
@@ -181,166 +209,240 @@ Promise>`). A request that arrives during a build awaits it instead of
 
 ## Design: paged run view (item 3, 1A)
 
-**Goal:** the client never receives or holds the whole run. The first message is
-bounded (target ≤ 3 MB for the reproduction run), and the client's resident
-history stays under a fixed budget however long the run is.
+**Revised 2026-12-01.** The first version of this design paged whole attempts:
+an unloaded attempt was one placeholder row, so a fast scroll through
+unloaded history showed blank attempt-sized blocks. This version pages only
+the **bodies of rows that already render a scroll-seek placeholder**. Every
+other row (step headers, prompts, commands, status, stats, text and thinking)
+is in the first message. Fast scrolling therefore looks exactly as it does
+today: prompts, commands and text fly by, and heavy rows show the existing
+"Rendering …" placeholder. The only difference is that a heavy row at rest may
+show that placeholder a little longer, until its page arrives.
 
-### Page unit
+**Goal:** the client never receives the heavy bodies of the whole run. The row
+list, its order and its keys are complete from the first paint, so the
+scrollbar, minimap, navigation and sticky headers are exact and nothing is
+inserted or removed when a page lands. Only heavy rows change height.
 
-A **unit** is a group of whole attempts, cut on attempt boundaries in run order.
-Rules, in order:
+### What is paged and what is not
 
-1. Attempts whose time spans overlap always share a unit. The projection merges
-   adjacent text and script chunks of the same attempt identity across the
-   run-wide time-sorted stream (`outputProjection.ts` ~306–350), so splitting
-   overlapping attempts (a parallel group) would change the rows.
-2. Pack consecutive groups into a unit until the next group would push it past
-   the **unit budget, 1 MB serialized**. With p90 at 0.98 MB this gives about
-   one large attempt per unit and many small attempts per unit.
-3. A group larger than the budget is a unit on its own. The largest measured
-   attempt is 2.84 MB, so no unit splits an attempt.
-4. Run-level entries (status, runtime transitions, sub-workflow markers) belong
-   to the unit whose time range covers them; entries between units go to the
-   later one.
+The split follows `shouldRenderScrollSeekPlaceholder`
+(`OutputScrollSeekPlaceholder.tsx`), with one deliberate narrowing:
 
-Units are computed on the extension side from the cached history (item 2), and
-each unit has a stable ID: the first attempt key plus the cache key's
-`nextSequence`. Unit sizes are recorded so the client can budget memory without
-parsing them.
+| Row content                                                                                                                                                                                               | Sent                       | Why                                                            |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
+| Structured events that are **always** placeholdered: `toolCall`, `toolResult`, `bashCommand`, `fileEdit`/`fileWrite`/`fileRead`/`fileDelete`, `mcpToolCall`, and any row with `diff` or `toolCall` layout | Stub first, body on demand | 47.2 MB of the reproduction run's 48.8 MB of structured events |
+| Everything else: headers, prompts, CLI/script commands, status, stats, errors, verdicts, short **and long** text, thinking, terminal output, plain responses, script output                               | In full, up front          | Never placeholdered, or too small to matter                    |
+
+Long text (≥ 1,200 characters, `OUTPUT_SCROLL_SEEK_TEXT_PLACEHOLDER_MIN_CHARS`)
+is placeholdered during a seek but is **not** paged. All text and thinking in the
+reproduction run is 1.54 MB (long text alone 0.58 MB), and whether a text row is
+long is only known after the client coalesces streamed chunks
+(`outputProjection.ts` `canCoalesceText`). Paging it would mean re-implementing
+that merge on the extension side for under 0.6 MB. It keeps its seek placeholder
+as today.
+
+The predicate that decides "paged" must be single-sourced: a pure function over
+the CLI event type in `src/utils/` that both the extension (stubbing) and
+`shouldRenderScrollSeekPlaceholder` (rendering) call, so the two cannot drift.
+
+### Stubs and bodies
+
+- **Normalize first, on the extension side.** `normalizeCliEventsWithSource`
+  (`src/utils/CliEventNormalizer.ts`) is already shared code. Run it per attempt
+  identity over the cached history (item 2), the same way
+  `normalizeStructuredActivityEvents` does, so that a `toolCall` and its
+  `toolResult`, or a bash command and its streamed updates, become one
+  normalized event before stubbing. One stub then maps to one row and one body.
+  The reproduction run has 24,114 heavy raw events but 16,937 distinct
+  tool-call ids, so this also removes about 30% of the stubs. **Verify** that
+  normalizing already-normalized events is a no-op (the client projection
+  normalizes again); if it is not, mark normalized slices so the client skips
+  the step.
+- **A stub is the normalized event with its large fields removed**, not a new
+  shape, so `mapOrderedHistoryEntriesToMessages`, `buildOutputRows` and every consumer keep
+  working on it. It keeps: type, timestamp, sequence, ids (`toolCallId`), tool
+  name/server, path, exit code/success/error flags, a short command or input
+  preview, and whatever the collapsed header renders. It adds a `body` ref
+  `{pageId, bodyId, bytes}` and the **height-estimate inputs** the estimator
+  would otherwise read from the body (`estimateBaseStructuredEventHeight` /
+  `estimateDiffStructuredEventHeight` in `outputRows.ts`): for diffs, the
+  hunk and changed-line counts and view type; for tool calls and bash, the
+  collapsed-state line counts. The removed fields are declared per event type in
+  one table next to the predicate above.
+- **Aggregate events are stubbed the same way.** The CLI aggregate's
+  `structured.events` (`cliOutputRecorded`, 43.4 MB in the reproduction run)
+  carries the same events again and is read by undo, announcements, export and
+  copy. Apply the same stub function to it so both copies shrink; removing the
+  duplicate entirely is item 4 (1B).
+- **Naive JSON stubs measured 5.49 MB** for the reproduction run's 24,114 raw
+  heavy events (160-character command preview). Normalizing first and capping
+  previews should bring the stubs to roughly 2–3 MB. If they are still over
+  budget, encode stub tables per attempt (shared target and indices, delta
+  timestamps) rather than repeating the envelope per event.
 
 ### First message (`RUN_VIEW_LOADED`, paged form)
 
-- **Skeleton:** one record per attempt: target key, run/attempt/pass indices,
-  status, start/end time, unit ID, row-count and byte estimates for initial
-  heights, and whether it has file changes. About 37 KB for the reproduction run.
-- **Run metadata that is always present:** `runMetadata`, the
-  `promptOutputs`/`finalStepOutputs` step records with each
-  `workspaceSnapshot.changedFiles` entry reduced to `path`, `changeType`,
-  `afterHash` and `baseSource` (`structuredPatch` omitted), and file-change
-  events reduced to type, path and attempt. That totals well under 1 MB.
-- **The initial window:** the units around the initial scroll target. That is
-  the last unit(s) for the default bottom-pinned open
-  (`OUTPUT_SCROLL_TARGET_KINDS.BOTTOM`), or the unit holding a deep-link or
-  restored anchor. Fill to the **window budget, 3 MB**.
-- **A `pagedHistory: true` flag and the unit table.** Runs under the window
-  budget are sent whole as today with the flag false. Small runs keep the
-  current path untouched, and every consumer can tell which mode it is in.
+- The history as today, with every heavy event replaced by its stub, plus the
+  slimmed step outputs (`workspaceSnapshot.changedFiles` without
+  `structuredPatch`, as in the first version of this design).
+- The **page table**: per page, its ID, the run-order range of rows it covers,
+  and its serialized size, so the client can budget memory without parsing.
+- The **initial bodies**: the pages covering the initial scroll target (the tail
+  for the default bottom-pinned open, `OUTPUT_SCROLL_TARGET_KINDS.BOTTOM`, or
+  the page holding a deep-link or restored anchor), filled to the **initial
+  body budget, 2 MB**.
+- A `pagedHistory: true` flag. Runs whose full history is under the **paging
+  threshold (5 MB)** are sent whole with the flag false, so small runs keep the
+  current path untouched.
+- A `nextSequence` watermark (both forms) so live messages and page responses
+  can be ordered against it.
 
-Add a `nextSequence` watermark to `RUN_VIEW_LOADED` in both forms so live
-messages and page responses can be ordered against it.
+**Target for the reproduction run: ≤ 5 MB in total** (≈ 1.5 MB text, 2–3 MB
+stubs, < 1 MB metadata, 2 MB bodies), down from ~86 MB. Unlike the first version,
+the always-loaded part grows with the run's length: it is the price of seeing
+every prompt, command and text row during a fast scroll. It is about a twentieth
+of the full payload, so a run would have to be ~20× the reproduction run before
+it reached today's size. Log it (`[RunViewPaging] lightBytes`), and if real runs
+push it past **12 MB**, revisit windowing the light layer by attempt as a second
+tier; do not build that tier up front.
 
-### Placeholders and layout
+### Pages
 
-- Each unloaded attempt renders as one placeholder row that carries its
-  attempt's target anchor and an estimated height from the skeleton. The
-  minimap, navigation (`anchorRowIndexByTarget`) and the scrollbar therefore
-  cover the whole run from the first paint.
-- When a unit arrives, its placeholder rows are replaced with real rows. Rows
-  that resize above the viewport are already handled by the anchor lock in
-  `useOutputVirtualization` (~476–581), so no new scroll compensation is needed.
-  Measured heights are cached per unit, so a unit loaded later or reloaded
-  after eviction keeps its scroll position.
-- Expansion state already lives in `useOutputRowsModel` keyed by row identity, so
-  it survives eviction and reload of a unit.
+A **page** is the bodies of a consecutive run-order range of heavy rows, packed
+up to the **page budget, 1 MB serialized**; a body larger than the budget is a
+page on its own. Because pages hold only bodies and never change which rows
+exist, there is no attempt-overlap rule and no row-equivalence-across-pages
+proof: the row list is projected once from the stubs. Page IDs are the range
+plus the cache key's `nextSequence`. Pages are cut from the item 2 cache.
+
+### Rendering a row without its body
+
+- A stub row renders the existing `OutputScrollSeekPlaceholder` at its estimated
+  height, whether or not a seek is in progress. In `OutputPane` the condition
+  becomes "seeking and placeholder-eligible, **or** the row's body is not
+  loaded". Placeholder rows already get no `measureRowElement` ref, so a stub row
+  is never measured at its placeholder height; its estimate stands until the
+  real row mounts and measures. The label can read "Loading …" instead of
+  "Rendering …" when the cause is a missing body. The non-virtualized path
+  (a step filter can drop a paged run under the virtualization threshold)
+  renders stub rows the same way.
+- **Body arrival must not re-project the run.** That was the failure that rolled
+  back Proposal 1C: expanding a capped output re-projected the whole run, blanked
+  the pane and lost the result on collapse. Bodies go into a separate body store
+  keyed by `bodyId`. When a page lands, rebuild only the affected rows (row
+  building derives `row.diff.renderPlan` and `row.toolCall` from event content)
+  and swap them into the rows array by key, once per page, not once per row.
+  Row keys do not change, so the measurement cache, expansion state
+  (`useOutputRowsModel`), find decorations and the scroll anchor are untouched;
+  the anchor lock in `useOutputVirtualization` (~476–581) absorbs the height
+  change for rows above the anchor, as it does for any resize.
+- Accurate estimates matter more now, because a stub row can sit in the viewport
+  at rest. The estimate inputs carried in the stub should bring a stub row within
+  the same error as today's estimate for the full row; `rowEstimateOutlier`
+  profiler events will show the gap.
 
 ### Fetching and prefetch
 
-- **New messages:** `LOAD_RUN_VIEW_UNITS` {address, requestId, unitIds,
-  `nextSequence`} → `RUN_VIEW_UNITS_LOADED` {requestId, units[]}. It is served
-  from the item 2 cache. A stale `nextSequence` answers with a fresh skeleton
-  instead (see invalidation below). It goes through the router queue like
-  `LOAD_RUN_VIEW`, and its handler must stay cheap: slicing a cached object, no
-  `loadHistory`.
-- **Prefetch:** yes, in the background, direction-aware. When the loaded edge in
-  the scroll direction is within **2 viewport heights** of the visible range,
-  request the next unit in that direction. While idle, also fetch one unit past
-  each edge.
-- **Priority and limits:** one request in flight per client. A jump (minimap
-  click, navigation, find result, deep link) cancels queued prefetch and asks for
-  the target unit first, then scrolls when it lands. No fetching while the
-  fast-scroll seek placeholder (`useOutputScrollSeek`) is showing; fetch on
-  settle instead.
-- **Client memory:** keep loaded units under a **resident budget of 12 MB**
-  (serialized size from the unit table). When over budget, evict the units
-  farthest from the viewport, keeping their measured heights and their
-  placeholders. Never evict a unit in or adjacent to the viewport, or one a live
-  attempt is writing to.
+- **Messages:** `LOAD_RUN_VIEW_PAGES` {address, requestId, pageIds,
+  `nextSequence`} → `RUN_VIEW_PAGES_LOADED` {requestId, pages[]}. Served from the
+  item 2 cache by slicing, never by `loadHistory`; it goes through the router
+  queue like `LOAD_RUN_VIEW`. A stale `nextSequence` is answered with a fresh
+  paged `RUN_VIEW_LOADED` instead.
+- **Prefetch:** direction-aware. When the loaded body range in the scroll
+  direction is within **2 viewport heights** of the visible range, request the
+  next page that way. While idle, fetch one page past each edge.
+- **Seeking:** do not fetch while the scroll-seek placeholder is active
+  (`useOutputScrollSeek`); the rows show placeholders then anyway. On settle,
+  fetch the pages covering the viewport first.
+- **Priority:** one request in flight per client. A jump (minimap click,
+  navigation, find result, deep link) cancels queued prefetch and asks for the
+  target's page first. The jump itself does not need to wait: the target row
+  already exists, so the scroll lands immediately and the bodies fill in.
+- **Resident budget: 12 MB of bodies.** Over budget, evict the pages farthest
+  from the viewport by turning their rows back into stubs (again by key, no
+  re-projection). Never evict a page in or adjacent to the viewport, one holding
+  an expanded row the user opened, or one a live attempt is writing to. Measured
+  heights stay in the measurement cache, so a reloaded page does not move the
+  scroll position.
 
 ### Live runs and invalidation
 
-- A live message for an attempt in a loaded unit applies as today. One for an
-  attempt with no skeleton record extends the skeleton and creates a new tail
-  unit locally. One for an attempt in an unloaded unit updates the skeleton's
-  status and estimates only. The unit picks up the change when it is fetched.
-- Rewind, undo of a run, definition rollback or anything else that
-  rewrites history re-sends the paged `RUN_VIEW_LOADED` (skeleton and window).
-  The client keeps loaded units whose IDs still match and drops the rest.
+- Live events arrive in full through the existing live messages and are never
+  stubbed; they belong to the tail, which is loaded. A live event for an attempt
+  whose bodies are paged out updates its stub (status, size, estimate) only.
+- Rewind, undo of a run, definition rollback or anything else that rewrites
+  history re-sends the paged `RUN_VIEW_LOADED`. The client keeps loaded pages
+  whose IDs still match and drops the rest.
 - A hosted reconnect reissues the pending request as today
-  (`useRunViewLoadWatchdog`); a reissued unit request after the cache moved on
-  gets a fresh skeleton.
+  (`useRunViewLoadWatchdog`); a reissued page request after the cache moved on
+  gets a fresh paged `RUN_VIEW_LOADED`.
 
 ### Consumers that assume the whole run is loaded
 
-- **Find (`useOutputFind`/`outputFind.ts`):** add `FIND_IN_RUN_VIEW` {address,
-  query, options} → the list of unit IDs that contain a match, computed on the
-  extension side over the cached, redacted units with the same matching rules.
-  Counts are exact for loaded units and reported as "N+ in M more units" for
-  the rest. Stepping into an unloaded unit fetches it and continues in the
-  rendered rows. Match rules must be single-sourced: move the pure matcher out
-  of `outputFind.ts` into a shared util that both sides can import. Extension
-  code never imports `webview-react/utils` today, so the shared module goes
-  under `src/utils/`.
-- **Markdown export (`useOutputExport` → `markdownExport.ts`):** fetch units one
-  at a time into a temporary buffer (not the store), render each unit to
-  markdown, append, and discard. Show progress for runs with many units.
-  `.ctrlyokerun` export already runs on the extension side and needs no change.
-- **Copy all / copy hovered (`useOutputContextMenu`):** these need only the last
-  CLI message per target. Fetch that target's last unit if it is not loaded.
-- **Minimap (`useOutputMinimapModel`):** builds from rows, so placeholder rows
-  with anchors keep it whole; the skeleton's status gives each segment its
-  color.
-- **Workflow change summary and undo (`useOutputUndoActions`,
-  `buildUndoCandidatesForOutputs`):** these read only file-change type and path,
-  `workingDirectory`, `isStreaming` and the snapshots/undo records. All of that
-  is in the always-present metadata. A diff view that needs a
-  `structuredPatch` fetches it on demand, the same way snapshot contents are
-  fetched since Problem 2.
+Far fewer than in the first version, because every row and all text are present.
+
+- **Find (`useOutputFind`/`outputFind.ts`):** matches in light rows work locally
+  as today. For bodies, add `FIND_IN_RUN_VIEW` {address, query, options} → the
+  body IDs that match, computed on the extension side over the cached, redacted
+  bodies. Match rules must be single-sourced: move the pure matcher out of
+  `outputFind.ts` into `src/utils/` (extension code never imports
+  `webview-react/utils`). Stepping onto a match in an unloaded body fetches its
+  page and continues.
+- **Markdown export (`useOutputExport` → `markdownExport.ts`):** fetch pages in
+  order into a temporary buffer (not the store), render, append and discard,
+  with progress for runs with many pages. `.ctrlyokerun` export already runs on
+  the extension side.
+- **Copy all / copy hovered (`useOutputContextMenu`):** need the last CLI
+  message per target; fetch its page if it holds a stubbed body.
+- **Undo and the workflow change summary (`useOutputUndoActions`,
+  `buildUndoCandidatesForOutputs`):** read only file-change type and path,
+  `workingDirectory`, `isStreaming` and the snapshot/undo records, all kept in
+  the stub. A diff view that needs `structuredPatch` fetches it on demand, as
+  snapshot contents are since Problem 2.
+- **Minimap, navigation, sticky step headers, step metadata:** unchanged; they
+  read rows and aggregate metadata, which are complete.
 
 ### Tuning
 
-The three budgets (unit 1 MB, initial window 3 MB, resident 12 MB) and the
-prefetch margin (2 viewport heights) are constants in one module, chosen from
-the measurements above. Tune them with the reproduction run on the iPhone PWA
-before committing to them:
+The budgets (page 1 MB, initial bodies 2 MB, paging threshold 5 MB, resident 12
+MB, light-layer warning 12 MB) and the prefetch margin (2 viewport heights) are
+constants in one module. Tune them with the reproduction run on the iPhone PWA:
 
-- `[RunViewPaging]` log lines on both sides: unit count and sizes at skeleton
-  build; per request the units, bytes and time from request to render; any
-  placeholder rows inside the viewport (should be zero at normal scroll speed);
-  evictions.
-- Raise the unit budget if fling scrolling shows placeholders and the request
-  count is the bottleneck. Lower the resident budget if `[PanelMemory]` on the
-  phone still climbs.
+- `[RunViewPaging]` log lines on both sides: light-layer bytes, stub count, page
+  count and sizes at build; per request the pages, bytes and time from request
+  to render; stub rows inside the viewport at rest (should clear within one
+  round trip); evictions.
+- Raise the page budget if stub rows linger in the viewport after a fling and
+  the request count is the bottleneck. Lower the resident budget if
+  `[PanelMemory]` on the phone still climbs.
 
 ### Tests
 
-- Extension (`src/test/**`): unit cutting keeps overlapping attempts together,
-  sends oversized attempts alone, and places run-level entries by time; the
-  skeleton covers every attempt; a unit request with a stale `nextSequence`
-  returns a fresh skeleton; the find request matches the client matcher.
-- UI (`src/ui/webview-react/test/**`): rows projected from units concatenated in
-  order equal rows projected from the whole history (the equivalence guarantee
-  for the cutting rule); placeholder rows keep anchors and minimap segments;
-  eviction keeps heights and expansion state; prefetch triggers within the
-  margin and is suppressed during seek; jumps preempt prefetch; find across an
-  unloaded unit fetches and lands on the match; export assembles units in order.
+- Extension (`src/test/**`): stubbing removes exactly the declared fields and
+  keeps the ids and estimate inputs; normalize-then-stub yields one stub per
+  normalized event; the paged predicate matches `shouldRenderScrollSeekPlaceholder`
+  for every always-placeholdered event type; page cutting respects the budget
+  and sends oversized bodies alone; a stale `nextSequence` returns a fresh paged
+  load; the find request matches the client matcher.
+- UI (`src/ui/webview-react/test/**`): rows projected from the stubbed history
+  have the same keys, kinds and order as rows projected from the full history
+  (the equivalence guarantee); filling every body yields rows equal to the full
+  projection; a stub row renders the placeholder at rest and is not measured;
+  page arrival swaps only the affected rows and keeps expansion state and the
+  scroll anchor; eviction restores stubs and keeps heights; prefetch triggers
+  within the margin and is suppressed during seek; jumps preempt prefetch; find
+  lands on a match in an unloaded body; export assembles pages in order.
 
 ### Landing order
 
 1. Item 2 cache (independent, ships alone).
-2. Unit cutting, skeleton and slimmed metadata behind the `pagedHistory` flag,
-   with the threshold set so no run pages yet. Prove row equivalence.
-3. Placeholders, unit fetch, prefetch and eviction. Lower the threshold to the
-   window budget.
+2. The shared paged predicate, the stub table, normalize-then-stub and page
+   cutting behind the `pagedHistory` flag, with the threshold set so no run
+   pages yet. Prove the row-equivalence tests above. Measure the light layer on
+   the reproduction run.
+3. The body store, stub-row placeholders, page fetch, prefetch and eviction.
+   Lower the threshold to 5 MB.
 4. Find, export and copy on paged runs, then the on-device tuning pass.
 
 ## Open acceptance criteria carried over
@@ -353,5 +455,7 @@ before committing to them:
   `workflow-step-plan-2026-11-26T16-01-37-491` (~86 MB), opened from the iPhone
   PWA no longer drive a reload loop, and the extension-host heap stays well
   below 1 GB.
-- If 1A lands: no placeholders in the viewport at normal scroll speed, and the
+- If 1A lands: a fast scroll through the whole reproduction run shows every
+  prompt, command and text row, exactly as before paging; at normal scroll speed
+  no stub row stays in the viewport longer than one page round trip; and the
   scrollbar and minimap cover the whole run from the first paint.
