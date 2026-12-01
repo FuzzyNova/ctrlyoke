@@ -1,4 +1,10 @@
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
+import { OpenChildRunButton } from "./OpenChildRunButton";
+import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
+import {
+  useDisplayedStepName,
+  useSubWorkflowStepCard,
+} from "@hooks/useSubWorkflowStepCard";
 import { useInlineTestRunBadge } from "@hooks/useInlineTestRunBadge";
 import React from "react";
 import { useLongPress } from "../../hooks/useLongPress";
@@ -46,7 +52,7 @@ import {
   useFinalStepPassesInOutputView,
 } from "./InOutputView";
 
-function getStepDisplayText(step: WorkflowStep): string {
+function getStepDisplayText(step: WorkflowStep, name?: string): string {
   const stepType = getStepType(step);
   switch (stepType) {
     case STEP_TYPES.PROMPT:
@@ -54,7 +60,12 @@ function getStepDisplayText(step: WorkflowStep): string {
     case STEP_TYPES.SCRIPT:
       return (step as ScriptStep).script;
     case STEP_TYPES.WORKFLOW:
-      return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
+      // A workflow step is titled by its own name, as its queue card is.
+      return name?.trim()
+        ? name
+        : isSubWorkflowStep(step)
+          ? getWorkflowStepDisplayText(step)
+          : "";
     default:
       return assertNever(stepType);
   }
@@ -137,6 +148,12 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
       : undefined,
     "Final Step"
   );
+  const displayedName = useDisplayedStepName(finalStep);
+  const subWorkflowCard = useSubWorkflowStepCard(
+    finalStep,
+    status,
+    displayedName
+  );
   const hasFinalStep = !!finalStep;
   const effectiveStatus: StepStatus = hasFinalStep
     ? (status ?? "pending")
@@ -211,7 +228,10 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
             <div className="flex-1 min-w-0">
               {/* Prompt name / text — pl-5 matches StepDetailRows indent */}
               <div className="text-xs leading-relaxed">
-                {truncateNormalized(getStepDisplayText(finalStep), 72)}
+                {truncateNormalized(
+                  getStepDisplayText(finalStep, displayedName),
+                  72
+                )}
               </div>
 
               {/* Phase badge */}
@@ -241,6 +261,15 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                 isSelected={isSelected}
                 overrides={isPromptStep(finalStep) ? overrides : undefined}
               />
+              {subWorkflowCard.childExecutionState && (
+                <ExecutionStateBadge
+                  state={subWorkflowCard.childExecutionState}
+                  className="mt-1"
+                />
+              )}
+              {subWorkflowCard.workflowRun && (
+                <OpenChildRunButton run={subWorkflowCard.workflowRun} />
+              )}
             </div>
             <ContextWindowBar
               contextWindow={contextWindow}

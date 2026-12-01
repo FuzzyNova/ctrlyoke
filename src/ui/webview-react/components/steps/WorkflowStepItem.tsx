@@ -25,17 +25,11 @@ import { getStepKindIconClass } from "@utils/status";
 import {
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import {
-  assertNever,
-  type RunRef,
-  type WorkflowKey,
-} from "@root/types/CtrlYokeTypes";
+import { assertNever } from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
-import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { OpenChildRunButton, type WorkflowRunLink } from "./OpenChildRunButton";
 import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
@@ -56,12 +50,6 @@ export interface StepDetails {
   duration?: number;
   endConditionResult?: EndConditionResult;
   message?: string;
-}
-
-interface WorkflowRunLink {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
-  workflowName?: string;
 }
 
 export type StepClickModifiers = { range: boolean; toggle: boolean };
@@ -474,26 +462,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 className="mt-1 mr-2"
               />
             )}
-            {workflowRun && (
-              <button
-                type="button"
-                className="mt-1 text-xxs text-link-fg hover:underline"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  navigateToWorkflowAddress(
-                    getVsCodeApi(),
-                    {
-                      workflowKey: workflowRun.workflowKey,
-                      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-                      runRef: workflowRun.runRef,
-                    },
-                    workflowRun.workflowName
-                  );
-                }}
-              >
-                {SUB_WORKFLOW_DASHBOARD_LABELS.openRun}
-              </button>
-            )}
+            {workflowRun && <OpenChildRunButton run={workflowRun} />}
           </>
         );
       default:
