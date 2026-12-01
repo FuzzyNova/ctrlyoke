@@ -251,7 +251,7 @@ describe("WorkflowStepsPanel lane rows", () => {
     render(<WorkflowStepsPanel />);
 
     const script = within(row(0));
-    expect(script.getByText("npm test")).toBeVisible();
+    expect(script.getByText("Inline workflow: 1 step")).toBeVisible();
     expect(
       script.queryByText(getHarnessDisplayName(WORKFLOW_HARNESS))
     ).toBeNull();
@@ -417,7 +417,9 @@ describe("WorkflowStepsPanel lane rows", () => {
     expect(
       within(titleRow).getByTestId("workflow-step-worktree-badge").className
     ).toContain("shrink-1000");
-    expect(within(titleRow).getByText("Lane title")).toBeInTheDocument();
+    expect(
+      within(titleRow).getByText("Inline workflow: 1 step")
+    ).toBeInTheDocument();
   });
 
   it("colours a lane by the same harness in the steps list, chip rail and output", () => {

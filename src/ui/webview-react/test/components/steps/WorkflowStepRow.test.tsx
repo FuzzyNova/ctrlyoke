@@ -138,6 +138,17 @@ describe("WorkflowStepRow inline lane variant", () => {
     useWorkflowStore.setState({ liveOrderedEntries: [], historyOutputs: null });
   });
 
+  it("shows the current count when an inner name contains a stale summary", () => {
+    renderWorkflowRow({
+      type: STEP_TYPES.WORKFLOW,
+      workflow: {
+        name: "Inline workflow: 2 steps",
+        steps: [{ prompt: "a" }, { prompt: "b" }, { prompt: "queued" }],
+      },
+    } as never);
+    expect(screen.getByText("Inline workflow: 3 steps")).toBeInTheDocument();
+  });
+
   const lanePrompt = "Implement the lint rules, run the tests, then commit.";
 
   function laneStep(
@@ -213,7 +224,7 @@ describe("WorkflowStepRow inline lane variant", () => {
 
     renderWorkflowRow(laneStep(), STEP_STATUS.RUNNING, laneHarness);
 
-    expect(screen.getByText(lanePrompt)).toBeInTheDocument();
+    expect(screen.getByText("Inline workflow: 1 step")).toBeInTheDocument();
     expect(screen.getByText("Claude Code")).toBeInTheDocument();
     expect(screen.getByText("sonnet")).toBeInTheDocument();
     expect(
@@ -237,7 +248,7 @@ describe("WorkflowStepRow inline lane variant", () => {
     renderWorkflowRow(laneStep({}, "Lint rules"), STEP_STATUS.PENDING);
 
     expect(screen.getByText("Lint rules")).toBeInTheDocument();
-    expect(screen.getByText(lanePrompt)).toBeInTheDocument();
+    expect(screen.getByText("Inline workflow: 1 step")).toBeInTheDocument();
   });
 
   it("reports a merged lane quietly, with its branch from the settlement", () => {
@@ -398,7 +409,7 @@ describe("WorkflowStepRow inline lane variant", () => {
     expect(badge).toHaveClass("shrink-1000", "min-w-6", "overflow-hidden");
     expect(badge.firstElementChild).toHaveClass("w-4", "shrink-0");
     expect(badge.lastElementChild).toHaveClass("min-w-0", "truncate");
-    const title = screen.getByText(lanePrompt, {
+    const title = screen.getByText("Inline workflow: 1 step", {
       selector: "span.truncate",
     });
     expect(title).not.toHaveClass("shrink-0");

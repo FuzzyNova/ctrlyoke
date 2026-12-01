@@ -51,7 +51,7 @@ suite("InlineWorkflowSummary", () => {
     );
   });
 
-  test("display text keeps real text for every step except a full inline definition", () => {
+  test("display text summarizes every inline form and preserves other step text", () => {
     const step = (workflow: unknown) =>
       ({ type: STEP_TYPES.WORKFLOW, workflow }) as WorkflowStep;
     assert.strictEqual(getWorkflowStepDisplayText({ prompt: "p" }), "p");
@@ -61,13 +61,19 @@ suite("InlineWorkflowSummary", () => {
     );
     assert.strictEqual(
       getWorkflowStepDisplayText(step({ prompt: "shorthand" })),
-      "shorthand"
+      "Inline workflow: 1 step"
     );
     assert.strictEqual(
       getWorkflowStepDisplayText(
         step({ type: STEP_TYPES.SCRIPT, script: "npm test" })
       ),
-      "npm test"
+      "Inline workflow: 1 step"
+    );
+    assert.strictEqual(
+      getWorkflowStepDisplayText(
+        step({ type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" })
+      ),
+      "Inline workflow: 1 step"
     );
     assert.strictEqual(
       getWorkflowStepDisplayText(

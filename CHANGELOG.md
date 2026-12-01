@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Inline workflow rows and breadcrumbs show the same current step count, including single-step definitions.
+
 - Convert a saved queue step to an inline workflow from the step editor. Opening it writes nothing until the first edit inside.
 
 - Dry Run offers editing for unstarted inline workflow previews.

@@ -318,7 +318,9 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         }
         inlineWorkflowTitle={
           isSubWorkflowStep(step) && typeof step.workflow !== "string"
-            ? getSubWorkflowDisplayName({ ...step, name: displayedName })
+            ? displayedName?.trim()
+              ? displayedName
+              : getWorkflowStepDisplayText(step)
             : undefined
         }
         worktreeBadge={

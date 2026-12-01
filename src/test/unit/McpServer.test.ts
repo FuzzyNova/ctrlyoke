@@ -2252,7 +2252,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
   });
 
-  test("workflow_status and read_output summarize a full inline definition and keep a shorthand step's text", async () => {
+  test("workflow_status and read_output summarize inline definitions", async () => {
     const server = await setup();
     const run = await createRun("inline-summary", "2026-01-01T00-00-00-000Z", {
       stepCount: 4,
@@ -2288,7 +2288,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       "Inline workflow: 3 steps + final step",
       "Inline workflow: final step only",
       "Inline workflow: no steps",
-      "shorthand prompt",
+      "Inline workflow: 1 step",
     ];
 
     const status = responseJson(

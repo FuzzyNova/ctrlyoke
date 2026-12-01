@@ -34,16 +34,19 @@ export function countInlineQueueSteps(
 }
 
 /**
- * One-line description of a full inline workflow definition for a row or a
+ * One-line description of any inline workflow definition for a row or a
  * status preview, e.g. "Inline workflow: 3 steps + final step". A
  * final-step-only definition and an empty draft read differently.
  */
 export function summarizeInlineWorkflowDefinition(
-  definition: MultiStepInlineDefinition
+  definition: AuthoredInlineWorkflowDefinition
 ): string {
-  const queueCount = countInlineQueueSteps(definition);
+  const multi = isMultiStepInlineDefinition(definition);
+  const queueCount = multi ? countInlineQueueSteps(definition) : 1;
   const hasFinalStep =
-    typeof definition.finalStep === "object" && definition.finalStep !== null;
+    multi &&
+    typeof definition.finalStep === "object" &&
+    definition.finalStep !== null;
   const label = "Inline workflow";
   if (queueCount === 0) {
     return `${label}: ${hasFinalStep ? "final step only" : "no steps"}`;
@@ -54,17 +57,12 @@ export function summarizeInlineWorkflowDefinition(
 
 /**
  * The text a row or status preview shows for a step. It is
- * {@link getWorkflowStepText} (the real prompt, script or path, including a
- * shorthand inline step's own prompt or script) except for a full inline
- * definition, which has no single text and is summarized instead. Content
+ * {@link getWorkflowStepText} (the real prompt, script or path) except for an
+ * inline definition, which is summarized instead. Content
  * consumers keep calling `getWorkflowStepText`.
  */
 export function getWorkflowStepDisplayText(step: WorkflowStep): string {
-  if (
-    isSubWorkflowStep(step) &&
-    typeof step.workflow !== "string" &&
-    isMultiStepInlineDefinition(step.workflow)
-  ) {
+  if (isSubWorkflowStep(step) && typeof step.workflow !== "string") {
     return summarizeInlineWorkflowDefinition(step.workflow);
   }
   return getWorkflowStepText(step);

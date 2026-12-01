@@ -1,9 +1,7 @@
 import {
-  isMultiStepInlineDefinition,
   type AuthoredInlineWorkflowDefinition,
   type InlinePathSegment,
   type InlinePendingWrapper,
-  type MultiStepInlineDefinition,
   type PromptFile,
   type RunRef,
   type WorkflowKey,
@@ -111,18 +109,13 @@ export function stepAtSegment(
 export function summarizeAuthoredInline(
   authored: AuthoredInlineWorkflowDefinition
 ): string {
-  return summarizeInlineWorkflowDefinition(
-    isMultiStepInlineDefinition(authored)
-      ? authored
-      : ({ steps: [authored] } as unknown as MultiStepInlineDefinition)
-  );
+  return summarizeInlineWorkflowDefinition(authored);
 }
 
 /**
  * The breadcrumb label of the wrapper `segment` names in `parent`: what the
  * step list shows for that step. That is its own name, otherwise
- * {@link getWorkflowStepDisplayText} (the inline summary for a full
- * definition). Neither depends on the step's position, so the label survives
+ * {@link getWorkflowStepDisplayText} (the inline summary). Neither depends on the step's position, so the label survives
  * a reload and a reorder.
  */
 export function wrapperLabel(
