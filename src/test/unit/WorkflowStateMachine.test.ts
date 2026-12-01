@@ -1,11 +1,15 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
 import { WorkflowStateMachine } from "../../core/WorkflowStateMachine";
-import type { WorkflowStopReason } from "../../types/CtrlYokeTypes";
+import type {
+  WorkflowPauseReason,
+  WorkflowStopReason,
+} from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   GUARDRAIL_STOP_CODES,
+  PAUSE_REASON_CODES,
   WORKFLOW_ATTEMPT_COMMANDS,
   WORKFLOW_ATTEMPT_STATUS,
 } from "../../types/DashboardConstants";
@@ -43,6 +47,95 @@ suite("WorkflowStateMachine", () => {
     runtime.fail(stopReason);
     runtime.reset();
     assert.strictEqual(runtime.getSnapshot().stopReason, undefined);
+  });
+
+  suite("pause reason", () => {
+    const pauseReason: WorkflowPauseReason = {
+      code: PAUSE_REASON_CODES.USAGE_GUARD,
+      harnessId: "claude-cli",
+      windowLabel: "5 hour",
+      percentUsed: 93,
+      threshold: 90,
+      resetAt: 1_000,
+      resumeAt: 61_000,
+      message: "Paused: claude-cli 5 hour window is 93% used",
+    };
+
+    function pausedRuntime(): WorkflowStateMachine {
+      const runtime = new WorkflowStateMachine();
+      runtime.startExecution();
+      runtime.pause(pauseReason);
+      return runtime;
+    }
+
+    test("is stored by pause(), kept by confirmPaused() and carried by transitions", () => {
+      const runtime = new WorkflowStateMachine();
+      const seen: Array<WorkflowPauseReason | undefined> = [];
+      runtime.onDidTransition((transition) => {
+        seen.push(transition.current.pauseReason);
+      });
+      runtime.startExecution();
+      runtime.pause(pauseReason);
+      assert.deepStrictEqual(runtime.getSnapshot().pauseReason, pauseReason);
+      runtime.confirmPaused();
+      assert.strictEqual(runtime.status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(runtime.getSnapshot().pauseReason, pauseReason);
+      assert.deepStrictEqual(seen, [undefined, pauseReason, pauseReason]);
+    });
+
+    test("a pause without a reason carries none", () => {
+      const runtime = new WorkflowStateMachine();
+      runtime.startExecution();
+      runtime.pause();
+      runtime.confirmPaused();
+      assert.strictEqual(runtime.getSnapshot().pauseReason, undefined);
+    });
+
+    test("is cleared by cancelPause, resume, stop, fail, complete and reset", () => {
+      const cancelled = pausedRuntime();
+      cancelled.cancelPause();
+      assert.strictEqual(cancelled.getSnapshot().pauseReason, undefined);
+
+      const resumed = pausedRuntime();
+      resumed.confirmPaused();
+      resumed.resume();
+      assert.strictEqual(resumed.getSnapshot().pauseReason, undefined);
+
+      const stopped = pausedRuntime();
+      stopped.confirmPaused();
+      stopped.requestStop();
+      assert.strictEqual(stopped.getSnapshot().pauseReason, undefined);
+
+      const failed = pausedRuntime();
+      failed.fail();
+      assert.strictEqual(failed.getSnapshot().pauseReason, undefined);
+
+      const completed = pausedRuntime();
+      completed.complete();
+      assert.strictEqual(completed.getSnapshot().pauseReason, undefined);
+
+      const reset = pausedRuntime();
+      reset.reset();
+      assert.strictEqual(reset.getSnapshot().pauseReason, undefined);
+    });
+
+    test("restore keeps it only for a pausing or paused snapshot", () => {
+      const runtime = new WorkflowStateMachine();
+      runtime.restore({
+        status: EXECUTION_STATES.PAUSED,
+        stopped: false,
+        totalPausedDuration: 0,
+        pauseReason,
+      });
+      assert.deepStrictEqual(runtime.getSnapshot().pauseReason, pauseReason);
+      runtime.restore({
+        status: EXECUTION_STATES.RUNNING,
+        stopped: false,
+        totalPausedDuration: 0,
+        pauseReason,
+      });
+      assert.strictEqual(runtime.getSnapshot().pauseReason, undefined);
+    });
   });
 
   test("cancellations and ordinary failures do not carry a guardrail code", () => {

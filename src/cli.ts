@@ -1529,6 +1529,8 @@ async function runCommand(
         console.log(chalk.green("✓ Workflow completed successfully"));
       } else if (state.stopReason) {
         CliTerminalFormatter.renderGuardrailStopReason(state.stopReason);
+      } else if (state.pauseReason) {
+        CliTerminalFormatter.renderPauseReason(state.pauseReason);
       } else {
         console.log(chalk.red("✗ Workflow ended: " + state.status));
       }

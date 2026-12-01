@@ -58,6 +58,14 @@ export const GUARDRAIL_STOP_CODES = {
 export type GuardrailStopCode =
   (typeof GUARDRAIL_STOP_CODES)[keyof typeof GUARDRAIL_STOP_CODES];
 
+/** Stable codes for runs that ctrlyoke itself paused at a step boundary. */
+export const PAUSE_REASON_CODES = {
+  USAGE_GUARD: "usage-guard",
+} as const;
+
+export type PauseReasonCode =
+  (typeof PAUSE_REASON_CODES)[keyof typeof PAUSE_REASON_CODES];
+
 /** Host capability describing where interactive harness terminals are shown. */
 export const INTERACTIVE_TERMINAL_MODES = {
   EMBEDDED_PTY: "embedded-pty",

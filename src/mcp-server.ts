@@ -1717,6 +1717,7 @@ export class CtrlYokeMCPServer {
         maxSteps,
         remainingSteps: isUnlimited(maxSteps) ? -1 : maxSteps - allSteps.length,
         stopReason: runtime.stopReason ?? null,
+        ...(runtime.pauseReason ? { pauseReason: runtime.pauseReason } : {}),
         conditionPresets: summarizeMcpConditionPresets(
           queueData,
           ConfigurationUtils.getDefaultMaxRetries()

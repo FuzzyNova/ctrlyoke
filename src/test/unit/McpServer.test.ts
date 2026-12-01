@@ -5940,6 +5940,37 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(status.metadata.stopReason, stopReason);
   });
 
+  test("includes the pause reason in workflow_status only while one is set", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "pause-reason-status",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.PAUSED }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const before = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.ok(!("pauseReason" in before.metadata));
+
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    const pauseReason = {
+      code: "usage-guard" as const,
+      harnessId: "claude-cli",
+      windowLabel: "5 hour",
+      percentUsed: 93,
+      threshold: 90,
+      resetAt: 1_000,
+      resumeAt: 61_000,
+      message: "Paused: claude-cli 5 hour window is 93% used",
+    };
+    workingFile._runtime!.pauseReason = pauseReason;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.deepStrictEqual(status.metadata.pauseReason, pauseReason);
+  });
+
   test("reports unapproved secret grants in appended steps", async () => {
     const server = await setup();
     const run = await createRun(

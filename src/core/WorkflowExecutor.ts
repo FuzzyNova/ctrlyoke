@@ -33,6 +33,7 @@ import {
   type ScriptProperties,
   type StepExecutionOutcome,
   type WorkflowAttemptTarget,
+  type WorkflowPauseReason,
   type WorkflowStopReason,
 } from "../types/CtrlYokeTypes";
 import {
@@ -4181,6 +4182,21 @@ export class WorkflowExecutor {
           target.stepIndex >= group.startIndex &&
           target.stepIndex <= group.endIndex
       );
+  }
+
+  /**
+   * Pauses the run at a step boundary on ctrlyoke's own initiative and confirms
+   * it, recording `reason` on the runtime state. Returns true when the caller
+   * should stop execution (the run is now PAUSED).
+   */
+  async pauseWithReasonAndStop(
+    reason: WorkflowPauseReason,
+    logMessage: string
+  ): Promise<boolean> {
+    if (this.getRuntime().pause(reason)) {
+      await this.promptQueue.commitRuntimeTransition();
+    }
+    return this.confirmPauseAndStop(logMessage);
   }
 
   /**

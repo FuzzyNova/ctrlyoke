@@ -44,6 +44,7 @@ import {
   type ParallelGroupAdmission,
   type WorkflowValidationWarningCode,
   type GuardrailStopCode,
+  type PauseReasonCode,
   type PriorContextDetail,
   type HeadlessApprovalPolicy,
   type SandboxMode,
@@ -1148,6 +1149,8 @@ export interface WorkingFileRuntime extends PromptFileRuntime {
   executionEndTime?: number;
   /** Structured reason when a run ended because an execution guardrail fired. */
   stopReason?: WorkflowStopReason;
+  /** Why ctrlyoke itself paused the run; present only while PAUSING or PAUSED. */
+  pauseReason?: WorkflowPauseReason;
   /** Durable admission state for the currently executing parallel group. */
   activeParallelGroup?: ActiveParallelGroupRuntime;
   finalStep?: FinalStepRuntimeState;
@@ -1263,6 +1266,8 @@ export interface WorkflowRuntimeState {
   executionEndTime?: number;
   /** Structured reason when a run ended because an execution guardrail fired. */
   stopReason?: WorkflowStopReason;
+  /** Why ctrlyoke itself paused the run; present only while PAUSING or PAUSED. */
+  pauseReason?: WorkflowPauseReason;
 }
 
 /** Run-level execution guardrail stop details; thresholds use their native unit. */
@@ -1271,6 +1276,23 @@ export interface WorkflowStopReason {
   threshold: number;
   observed: number;
   unit: "steps" | "seconds";
+  message: string;
+}
+
+/**
+ * Why ctrlyoke paused a run at a step boundary, as opposed to a user Pause.
+ * Times are epoch milliseconds.
+ */
+export interface WorkflowPauseReason {
+  code: PauseReasonCode;
+  harnessId: string;
+  windowLabel: string;
+  percentUsed: number;
+  threshold: number;
+  /** When the quota window resets, if the harness reported it. */
+  resetAt?: number;
+  /** When ctrlyoke will resume the run on its own; absent when it won't. */
+  resumeAt?: number;
   message: string;
 }
 

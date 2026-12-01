@@ -60,6 +60,7 @@ import {
   WorkingFile,
   WorkflowAttemptTarget,
   WorkflowAttemptTransition,
+  WorkflowPauseReason,
   WorkflowRuntimeTransition,
   WorkflowSummary,
   type WorktreeRunProjection,
@@ -3330,10 +3331,11 @@ export class WorkflowInstance
     startup.settle();
   }
   /**
-   * Pause current execution.
+   * Pause current execution. A `reason` marks a pause ctrlyoke requested itself
+   * (for example the usage guard) rather than one the user asked for.
    */
-  async pause(): Promise<void> {
-    if (!this.workflowRuntime.pause()) {
+  async pause(reason?: WorkflowPauseReason): Promise<void> {
+    if (!this.workflowRuntime.pause(reason)) {
       return;
     }
 

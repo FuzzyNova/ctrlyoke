@@ -468,6 +468,16 @@ CliTerminalFormatter.renderExecutionPreview(${JSON.stringify(fixture)});
     assert.ok(lines.includes("    Final Step Pass 1 — wrap (prompt)"), output);
   });
 
+  test("prints the pause reason message in the run summary", () => {
+    const output = runFormatterScript(`
+CliTerminalFormatter.renderPauseReason({ code: "usage-guard", harnessId: "claude-cli", windowLabel: "5 hour", percentUsed: 93, threshold: 90, message: "Paused: claude-cli 5 hour window is 93% used" });
+`);
+    assert.ok(
+      output.includes("Paused: claude-cli 5 hour window is 93% used"),
+      output
+    );
+  });
+
   test("prints the shared message for every guardrail stop code", () => {
     const output = runFormatterScript(`
 for (const code of ["queue-size-limit", "workflow-time-limit", "prompt-timeout"]) {

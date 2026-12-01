@@ -1881,6 +1881,56 @@ $defs:
           - message
         additionalProperties: false
         title: Stop Reason
+      pauseReason:
+        type: object
+        description: >-
+          Why ctrlyoke itself paused the run at a step boundary. Present only while the run is
+          pausing or paused, and cleared on resume.
+        properties:
+          code:
+            type: string
+            enum:
+              - usage-guard
+            title: Code
+          harnessId:
+            type: string
+            description: Harness whose quota window triggered the pause.
+            title: Harness ID
+          windowLabel:
+            type: string
+            description: Label of the quota window at or over the threshold.
+            title: Window Label
+          percentUsed:
+            type: number
+            description: Percent of the window used when the pause was requested.
+            title: Percent Used
+          threshold:
+            type: number
+            description: Configured percent-used threshold.
+            title: Threshold
+          resetAt:
+            type: number
+            description: Epoch milliseconds when the quota window resets, when known.
+            title: Reset At
+          resumeAt:
+            type: number
+            description: >-
+              Epoch milliseconds when ctrlyoke will resume the run on its own; absent when it will
+              not.
+            title: Resume At
+          message:
+            type: string
+            description: Human-readable explanation of the pause.
+            title: Message
+        required:
+          - code
+          - harnessId
+          - windowLabel
+          - percentUsed
+          - threshold
+          - message
+        additionalProperties: false
+        title: Pause Reason
       activeParallelGroup:
         type: object
         description: Durable admission state for the currently executing parallel group

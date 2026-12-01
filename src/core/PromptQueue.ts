@@ -2124,6 +2124,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       totalPausedDuration: runtime?.totalPausedDuration ?? 0,
       executionEndTime: runtime?.executionEndTime,
       stopReason: runtime?.stopReason,
+      pauseReason: runtime?.pauseReason,
     });
   }
 

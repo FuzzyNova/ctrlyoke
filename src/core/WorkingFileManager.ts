@@ -3252,6 +3252,7 @@ export class WorkingFileManager {
         totalPausedDuration: _diskTotalPausedDuration,
         executionEndTime: _diskExecutionEndTime,
         stopReason: _diskStopReason,
+        pauseReason: _diskPauseReason,
         ...diskRuntime
       } = workingFile._runtime ?? {};
       void _diskFinalStep;
@@ -3263,6 +3264,7 @@ export class WorkingFileManager {
       void _diskTotalPausedDuration;
       void _diskExecutionEndTime;
       void _diskStopReason;
+      void _diskPauseReason;
       workingFile._runtime = {
         ...diskRuntime,
         currentIndex: this.queueAccess.getCurrentIndex(),
@@ -3303,6 +3305,7 @@ export class WorkingFileManager {
     | "totalPausedDuration"
     | "executionEndTime"
     | "stopReason"
+    | "pauseReason"
   > {
     const {
       startTime,
@@ -3310,6 +3313,7 @@ export class WorkingFileManager {
       totalPausedDuration,
       executionEndTime,
       stopReason,
+      pauseReason,
     } = this.queueAccess.getRuntimeState?.() ?? {
       status: this.queueAccess.getStatus(),
       stopped: false,
@@ -3323,6 +3327,7 @@ export class WorkingFileManager {
         : {}),
       ...(executionEndTime !== undefined ? { executionEndTime } : {}),
       ...(stopReason !== undefined ? { stopReason } : {}),
+      ...(pauseReason !== undefined ? { pauseReason } : {}),
     };
   }
 

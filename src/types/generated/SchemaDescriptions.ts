@@ -74,6 +74,14 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "_runtime.mcpServers[].transport": "Transport protocol for remote servers. Defaults to \"streamable-http\".",
   "_runtime.mcpServers[].url": "Remote endpoint URL for streamable-http or SSE servers (e.g. \"https://mcp.example.com\")",
   "_runtime.model": "AI model to use for this prompt. Model IDs are harness-specific, so a workflow-level model applies only to steps that run on the workflow's harness; a step on another harness that omits model uses that harness's defaults.models setting. Some harnesses replace a model they don't support with their default and log a warning, while others pass it through and the harness CLI may reject it. 'none' (None (harness default) in the dashboard) passes no model flag, so the harness CLI uses its own configured default model; it is also the out-of-the-box defaults.models value for every harness. Use it as well when you pass the model yourself in additionalArgs (e.g. a custom Bedrock model string). Optional - defaults to the harness's defaults.models setting.",
+  "_runtime.pauseReason": "Why ctrlyoke itself paused the run at a step boundary. Present only while the run is pausing or paused, and cleared on resume.",
+  "_runtime.pauseReason.harnessId": "Harness whose quota window triggered the pause.",
+  "_runtime.pauseReason.message": "Human-readable explanation of the pause.",
+  "_runtime.pauseReason.percentUsed": "Percent of the window used when the pause was requested.",
+  "_runtime.pauseReason.resetAt": "Epoch milliseconds when the quota window resets, when known.",
+  "_runtime.pauseReason.resumeAt": "Epoch milliseconds when ctrlyoke will resume the run on its own; absent when it will not.",
+  "_runtime.pauseReason.threshold": "Configured percent-used threshold.",
+  "_runtime.pauseReason.windowLabel": "Label of the quota window at or over the threshold.",
   "_runtime.pausedTime": "Wall-clock timestamp when the current pause began",
   "_runtime.pendingRewind": "Durable marker for an in-place, nonzero rewind. The full pre-rewind file is kept beside the run until the continuation is committed or discarded.",
   "_runtime.pendingRewind.baseDefinitionRevision": "Definition revision the rewind was taken from",
@@ -2732,6 +2740,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   "_runtime.mcpServers[].transport": [
     "streamable-http",
     "sse"
+  ],
+  "_runtime.pauseReason.code": [
+    "usage-guard"
   ],
   "_runtime.preCondition.compareSource": [
     "stdout",
