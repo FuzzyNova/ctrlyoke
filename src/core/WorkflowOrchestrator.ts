@@ -69,6 +69,7 @@ import {
   type PromptFile,
   type ParsedPromptFile,
   type SubWorkflowStep,
+  type WorktreeConfig,
   type WorkflowStep,
   type WorkflowKey,
   hasExecutableSteps,
@@ -119,6 +120,7 @@ import {
   type RunDefinitionDecision,
   ACTIVE_EXECUTION_STATES,
   APPEND_MODES,
+  DEFAULT_WORKFLOW_NAME,
   STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
@@ -262,7 +264,11 @@ import {
   type WorktreeManagementState,
   type WorktreeSyncResult,
 } from "./orchestration/WorktreeManager";
-import { PromptFileParser, inlineForbiddenKeyIssues } from "./PromptFileParser";
+import {
+  PromptFileParser,
+  inlineForbiddenKeyIssues,
+  inlineWorkflowErrors,
+} from "./PromptFileParser";
 import { InlineCopyService } from "./orchestration/InlineCopyService";
 import {
   InlineExtractService,
@@ -437,6 +443,26 @@ const snapshotContentRequests = new Map<
     | undefined
   >
 >();
+
+/** The label an inline definition queued as a sub-workflow step is validated under. */
+const INLINE_QUEUE_STEP_LABEL = "Step";
+
+/**
+ * What differs between queueing a workflow file and an inline definition as
+ * one sub-workflow step; `appendSubWorkflowForClient` does the routing.
+ */
+interface SubWorkflowAppendSource {
+  /** Fail fast on a child that cannot run; returns its `worktree` key. */
+  validate(): Promise<WorktreeConfig | undefined>;
+  /** The step to queue, built against the instance whose launch will resolve it. */
+  stepFor(target: WorkflowInstance | undefined): Promise<SubWorkflowStep>;
+  /** Append `step` to a resident instance's queue. */
+  appendToInstance(
+    target: WorkflowInstance,
+    position: QueuePosition,
+    step: SubWorkflowStep
+  ): Promise<void>;
+}
 
 /** A queue as the inline copy source record sees it (I6). */
 interface InlineWrapperScope {
@@ -2476,21 +2502,102 @@ export class WorkflowOrchestrator
     );
   }
 
-  /**
-   * Queue a workflow file as one sub-workflow step, routed by the target's
-   * state: a run executing here (RUNNING/PAUSING/PAUSED) appends in memory and
-   * picks the step up at its next boundary; a settled addressed run
-   * (COMPLETED/STOPPED/ERROR) appends and continues; an unaddressed draft
-   * appends to its queue. `parallelWithCurrent` joins the step that is
-   * running now instead.
-   */
-  private async appendSubWorkflowFromFileForClient(
+  /** A queued file as one sub-workflow step: the file append's half of `appendSubWorkflowForClient`. */
+  private appendSubWorkflowFromFileForClient(
     mutation: WorkflowDefinitionMutation | undefined,
     filePath: string,
     clientId: string,
     position: QueuePosition = QUEUE_POSITION.END
   ): Promise<void> {
-    assertNotInlineMutation(mutation, "appendSubWorkflowFromFileForClient");
+    return this.appendSubWorkflowForClient(
+      mutation,
+      clientId,
+      position,
+      this.fileSubWorkflowSource(filePath)
+    );
+  }
+
+  /**
+   * The inline sub-workflow append: an existing workflow, copied into
+   * `definition`, queued as one step named after it. It takes the file append's
+   * routes, validation, revision checks and refusals, and records `inlineCopy`
+   * for the new step's key once the append has committed (none on a refusal).
+   */
+  async appendInlineSubWorkflowForClient(
+    mutation: WorkflowDefinitionMutation | undefined,
+    definition: AuthoredInlineWorkflowDefinition,
+    clientId: string,
+    position: QueuePosition = QUEUE_POSITION.END,
+    inlineCopy?: InlineCopyProvenanceChange
+  ): Promise<void> {
+    const source = this.inlineSubWorkflowSource(definition);
+    await this.recordInlineCopySourceOfNewStep(
+      clientId,
+      mutation?.address,
+      inlineCopy,
+      () =>
+        this.appendSubWorkflowForClient(mutation, clientId, position, source)
+    );
+  }
+
+  /** A workflow file queued as a sub-workflow step: parsed (and checked) before it is referenced. */
+  private fileSubWorkflowSource(filePath: string): SubWorkflowAppendSource {
+    return {
+      validate: async () =>
+        (await this.parseSubWorkflowChildFile(filePath)).worktree,
+      stepFor: (target) => this.subWorkflowReferenceStepFor(filePath, target),
+      // The instance parses the file and reports a failure as feedback.
+      appendToInstance: (target, position, step) =>
+        target.appendFromFile(filePath, position, step),
+    };
+  }
+
+  /**
+   * An inline definition queued as a sub-workflow step. It is validated here,
+   * once, exactly as a saved inline step is, before any route can write.
+   */
+  private inlineSubWorkflowSource(
+    definition: AuthoredInlineWorkflowDefinition
+  ): SubWorkflowAppendSource {
+    const step: SubWorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: definition,
+      ...(definition.name ? { name: definition.name } : {}),
+    };
+    const errors = inlineWorkflowErrors(step, INLINE_QUEUE_STEP_LABEL);
+    if (errors.length > 0) {
+      throw new Error(
+        `Cannot queue the workflow: ${errors.join("; ")}; nothing was queued.`
+      );
+    }
+    return {
+      validate: async () => definition.worktree,
+      stepFor: async () => step,
+      appendToInstance: (target, position, queued) =>
+        target.appendSubWorkflowStep(
+          queued,
+          position,
+          definition.name ?? DEFAULT_WORKFLOW_NAME
+        ),
+    };
+  }
+
+  /**
+   * Queue one sub-workflow step, routed by the target's state: a run
+   * executing here (RUNNING/PAUSING/PAUSED) appends in memory and picks the
+   * step up at its next boundary; a settled addressed run
+   * (COMPLETED/STOPPED/ERROR) appends and continues; an unaddressed draft
+   * appends to its queue. `parallelWithCurrent` joins the step that is
+   * running now instead. `source` supplies what differs between a file and an
+   * inline definition; the routing is the same.
+   */
+  private async appendSubWorkflowForClient(
+    mutation: WorkflowDefinitionMutation | undefined,
+    clientId: string,
+    position: QueuePosition,
+    source: SubWorkflowAppendSource
+  ): Promise<void> {
+    assertNotInlineMutation(mutation, "appendSubWorkflowForClient");
     const runAddress =
       mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? {
@@ -2501,7 +2608,7 @@ export class WorkflowOrchestrator
     if (position === QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
       await this.runSubWorkflowAlongsideCurrentStep(
         runAddress,
-        filePath,
+        source,
         clientId
       );
       return;
@@ -2511,22 +2618,20 @@ export class WorkflowOrchestrator
       : undefined;
     if (!runAddress || live) {
       const target = live ?? this.getInstanceForClient(clientId);
-      // The instance parses the file and reports a failure as feedback.
-      await target.appendFromFile(
-        filePath,
+      await source.appendToInstance(
+        target,
         position,
-        await this.subWorkflowReferenceStepFor(filePath, target)
+        await source.stepFor(target)
       );
       return;
     }
-    await this.parseSubWorkflowChildFile(filePath);
+    await source.validate();
     // A settled run's continuation launches from the instance that holds
     // it, when one is resident; otherwise from a fresh one.
     await this.appendAndContinueAtRun(
       runAddress,
       [
-        await this.subWorkflowReferenceStepFor(
-          filePath,
+        await source.stepFor(
           this.findResidentInstanceForRun(
             runAddress.workflowKey,
             runAddress.runRef
@@ -2540,7 +2645,7 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * "Run workflow alongside current step": join the file, as one sub-workflow
+   * "Run workflow alongside current step": join the file or inline definition, as one sub-workflow
    * step, to the group running now, or promote the running step into a new
    * group, through the same cross-process transaction MCP `append_step` uses.
    * The run must be RUNNING, outside its final step, with
@@ -2552,7 +2657,7 @@ export class WorkflowOrchestrator
    */
   private async runSubWorkflowAlongsideCurrentStep(
     runAddress: { workflowKey: WorkflowKey; runRef: RunRef } | undefined,
-    filePath: string,
+    source: SubWorkflowAppendSource,
     clientId: string
   ): Promise<void> {
     const workspaceRoot = this.requireWorkspaceRoot();
@@ -2569,7 +2674,7 @@ export class WorkflowOrchestrator
         "Running a workflow alongside the current step needs a running workflow; nothing was queued."
       );
     }
-    const parsed = await this.parseSubWorkflowChildFile(filePath);
+    const worktree = await source.validate();
     const resident =
       this.findLiveInstanceForRun(address) ??
       this.findResidentInstanceForRun(address.workflowKey, address.runRef);
@@ -2584,14 +2689,14 @@ export class WorkflowOrchestrator
         workspaceRoot,
         address.workflowKey,
         address.runRef,
-        [await this.subWorkflowReferenceStepFor(filePath, resident)],
+        [await source.stepFor(resident)],
         definitionRevision,
         ConfigurationUtils.getGlobalMaxSteps(),
         this.lineageRepository,
         QUEUE_POSITION.PARALLEL_WITH_CURRENT,
         ConfigurationUtils.getDynamicQueueConfig().maxParallelSteps,
         resident?.getExecutionRoot(),
-        [classifySubWorkflowWorktree(parsed.worktree)]
+        [classifySubWorkflowWorktree(worktree)]
       );
     // As `appendAndContinueAtRun` does: the join wrote a new definition
     // revision, so the acting client is recorded as its author (a stale

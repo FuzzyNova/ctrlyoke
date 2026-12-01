@@ -3252,6 +3252,24 @@ export interface AppendFileMessage {
 }
 
 /**
+ * Webview → Extension: queue one sub-workflow step whose `workflow` is
+ * `definition`, an inline copy of an existing workflow (`COPY_INLINE_DEFINITION`
+ * answers with it). The step is named after the definition and goes where
+ * `AppendFileMessage`'s sub-workflow mode would put a file: `position` end or
+ * next, or `parallelWithCurrent` beside the running step; a `"run"`-kind
+ * `mutation` continues a settled run. The host validates the definition as a
+ * saved inline step is, and a refusal queues nothing and records nothing.
+ */
+export interface AppendInlineSubWorkflowMessage {
+  type: typeof MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW;
+  definition: AuthoredInlineWorkflowDefinition;
+  position: QueuePosition;
+  mutation?: WorkflowDefinitionMutation;
+  /** The copy source, recorded for the new step once the append commits (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
+}
+
+/**
  * Webview → Extension: open the native picker for the step editor's Workflow
  * mode (VS Code panel only). Answered by `SubWorkflowStepFileSelectedMessage`,
  * or by `WorkflowActionFailedMessage` when the launch would refuse the file.

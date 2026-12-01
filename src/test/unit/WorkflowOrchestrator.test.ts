@@ -52,6 +52,8 @@ import {
   PtySession,
 } from "../../core/harness/PtyProcessManager";
 import { MockPlatform } from "../helpers/mockHarness";
+import { inlinePathKey } from "../../utils/InlinePath";
+import type { AuthoredInlineWorkflowDefinition } from "../../types/CtrlYokeTypes";
 import {
   resolveSubWorkflowReference,
   subWorkflowUnresolvedMessage,
@@ -65,6 +67,8 @@ import {
   ACTION_TYPES,
   APPEND_MODES,
   FINAL_STEP_PHASES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_PROJECTION_NOT_AVAILABLE,
   STEP_TYPES,
   EXTERNAL_EXECUTION_REASONS,
@@ -7152,6 +7156,332 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         );
       });
     }
+    suite("appendInlineSubWorkflowForClient", () => {
+      const COPY_SOURCE = {
+        action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+        source: {
+          kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+          workflowKey: "wf-source" as WorkflowKey,
+        },
+      } as const;
+
+      const definition = (): AuthoredInlineWorkflowDefinition => ({
+        name: "Copied flow",
+        steps: [{ prompt: "child one" }, { prompt: "child two" }],
+      });
+
+      const expectedStep = () => ({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: definition(),
+        name: "Copied flow",
+      });
+
+      function draftInstance(appended: unknown[][]) {
+        return {
+          getQueueState: () => ({ status: EXECUTION_STATES.IDLE }),
+          getPromptFileResolutionInput: idleResolutionInput,
+          appendSubWorkflowStep: async (...args: unknown[]) => {
+            appended.push(args);
+          },
+        };
+      }
+
+      async function sources(workflowKey: WorkflowKey) {
+        return (
+          await new WorkflowLineageRepository().readDescriptor(
+            workspace,
+            workflowKey
+          )
+        ).inlineCopySources;
+      }
+
+      for (const position of [QUEUE_POSITION.END, QUEUE_POSITION.NEXT]) {
+        test(`a draft takes one named inline step at ${position}, without parsing any file`, async () => {
+          const run = await createRun(workspace);
+          const { orchestrator, internal } = createHarness(
+            workspace,
+            run.workflowKey,
+            run.runRef
+          );
+          const parseCalls = stubParser(internal, undefined);
+          const appended: unknown[][] = [];
+          internal.viewerRegistry = new Map([[PANEL_CLIENT_ID, "draft"]]);
+          internal.instances = new Map([["draft", draftInstance(appended)]]);
+
+          await orchestrator.appendInlineSubWorkflowForClient(
+            undefined,
+            definition(),
+            PANEL_CLIENT_ID,
+            position
+          );
+
+          assert.deepStrictEqual(appended, [
+            [expectedStep(), position, "Copied flow"],
+          ]);
+          assert.deepStrictEqual(parseCalls, []);
+        });
+      }
+
+      test("a run executing here takes the step in memory, not through a continuation", async () => {
+        const run = await createRun(workspace);
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        const appended: unknown[][] = [];
+        internal.instances = new Map([
+          [
+            "live",
+            {
+              ...draftInstance(appended),
+              getQueueState: () => ({
+                workflowKey: run.workflowKey,
+                runRef: run.runRef,
+                status: EXECUTION_STATES.RUNNING,
+              }),
+            },
+          ],
+        ]);
+        let continued = false;
+        internal.buildWorkflowInstance = () => ({
+          executeContinuationAtRun: async () => {
+            continued = true;
+          },
+        });
+        const before = await fs.readFile(run.workingFilePath, "utf8");
+
+        await orchestrator.appendInlineSubWorkflowForClient(
+          await runMutation(run),
+          definition(),
+          PANEL_CLIENT_ID,
+          QUEUE_POSITION.END
+        );
+
+        assert.deepStrictEqual(appended, [
+          [expectedStep(), QUEUE_POSITION.END, "Copied flow"],
+        ]);
+        assert.strictEqual(continued, false);
+        assert.strictEqual(
+          await fs.readFile(run.workingFilePath, "utf8"),
+          before
+        );
+      });
+
+      test("a settled run is continued with exactly the one inline step, and its copy source is recorded under that step's key", async () => {
+        const run = await createRun(workspace);
+        await patchRun(run.workingFilePath, (file) => {
+          file._runtime.executionState = EXECUTION_STATES.COMPLETED;
+        });
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        const parseCalls = stubParser(internal, undefined);
+        let executed: unknown[] | undefined;
+        internal.buildWorkflowInstance = () => ({
+          executeContinuationAtRun: async (...args: unknown[]) => {
+            executed = args;
+          },
+        });
+
+        await orchestrator.appendInlineSubWorkflowForClient(
+          await runMutation(run),
+          definition(),
+          PANEL_CLIENT_ID,
+          QUEUE_POSITION.END,
+          COPY_SOURCE
+        );
+
+        assert.deepStrictEqual(parseCalls, []);
+        assert.deepStrictEqual(executed?.slice(0, 2), [
+          run.workflowKey,
+          run.runRef,
+        ]);
+        const written = await readRun(run.workingFilePath);
+        assert.strictEqual(written.steps.length, 2);
+        assert.strictEqual(written.steps[1].type, STEP_TYPES.WORKFLOW);
+        assert.strictEqual(written.steps[1].name, "Copied flow");
+        assert.deepStrictEqual(written.steps[1].workflow, definition());
+        assert.deepStrictEqual(await sources(run.workflowKey), {
+          [inlinePathKey([written.steps[1]._runtime.stepId])]:
+            COPY_SOURCE.source,
+        });
+      });
+
+      test("without a copy source nothing is recorded", async () => {
+        const run = await createRun(workspace);
+        await patchRun(run.workingFilePath, (file) => {
+          file._runtime.executionState = EXECUTION_STATES.COMPLETED;
+        });
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        internal.buildWorkflowInstance = () => ({
+          executeContinuationAtRun: async () => undefined,
+        });
+
+        await orchestrator.appendInlineSubWorkflowForClient(
+          await runMutation(run),
+          definition(),
+          PANEL_CLIENT_ID
+        );
+
+        assert.strictEqual(
+          (await readRun(run.workingFilePath)).steps.length,
+          2
+        );
+        assert.strictEqual(await sources(run.workflowKey), undefined);
+      });
+
+      test("parallelWithCurrent joins the running step with the inline step and records its copy source", async () => {
+        const run = await createRun(workspace);
+        await markRunning(run.workingFilePath);
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        const parseCalls = stubParser(internal, undefined);
+
+        await orchestrator.appendInlineSubWorkflowForClient(
+          await runMutation(run),
+          definition(),
+          PANEL_CLIENT_ID,
+          QUEUE_POSITION.PARALLEL_WITH_CURRENT,
+          COPY_SOURCE
+        );
+
+        assert.deepStrictEqual(parseCalls, []);
+        const written = await readRun(run.workingFilePath);
+        assert.strictEqual(written.steps.length, 2);
+        assert.strictEqual(written.steps[1].name, "Copied flow");
+        assert.deepStrictEqual(written.steps[1].workflow, definition());
+        assert.deepStrictEqual(
+          written.parallelGroups.map((group: any) => [
+            group.startIndex,
+            group.endIndex,
+          ]),
+          [[0, 1]]
+        );
+        assert.deepStrictEqual(await sources(run.workflowKey), {
+          [inlinePathKey([written.steps[1]._runtime.stepId])]:
+            COPY_SOURCE.source,
+        });
+      });
+
+      test("an invalid definition is refused on every route, with nothing written or recorded", async () => {
+        const run = await createRun(workspace);
+        await patchRun(run.workingFilePath, (file) => {
+          file._runtime.executionState = EXECUTION_STATES.COMPLETED;
+        });
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        const appended: unknown[][] = [];
+        internal.viewerRegistry = new Map([[PANEL_CLIENT_ID, "draft"]]);
+        internal.instances = new Map([["draft", draftInstance(appended)]]);
+        let continued = false;
+        internal.buildWorkflowInstance = () => ({
+          executeContinuationAtRun: async () => {
+            continued = true;
+          },
+        });
+        const before = await fs.readFile(run.workingFilePath, "utf8");
+        // `$schema` is a key an inline definition rejects (I2).
+        const invalid = {
+          steps: [{ prompt: "x" }],
+          $schema: "https://example.invalid/schema.json",
+        } as unknown as AuthoredInlineWorkflowDefinition;
+        const refused = /Cannot queue the workflow: .*nothing was queued\./;
+
+        for (const [mutation, position] of [
+          [await runMutation(run), QUEUE_POSITION.END],
+          [await runMutation(run), QUEUE_POSITION.PARALLEL_WITH_CURRENT],
+          [undefined, QUEUE_POSITION.NEXT],
+        ] as const) {
+          await assert.rejects(
+            orchestrator.appendInlineSubWorkflowForClient(
+              mutation,
+              invalid,
+              PANEL_CLIENT_ID,
+              position,
+              COPY_SOURCE
+            ),
+            refused
+          );
+        }
+
+        assert.strictEqual(continued, false);
+        assert.deepStrictEqual(appended, []);
+        assert.strictEqual(
+          await fs.readFile(run.workingFilePath, "utf8"),
+          before
+        );
+        assert.strictEqual(await sources(run.workflowKey), undefined);
+      });
+
+      test("an empty definition is refused", async () => {
+        const run = await createRun(workspace);
+        const { orchestrator } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+
+        await assert.rejects(
+          orchestrator.appendInlineSubWorkflowForClient(
+            undefined,
+            { steps: [] } as unknown as AuthoredInlineWorkflowDefinition,
+            PANEL_CLIENT_ID
+          ),
+          /Cannot queue the workflow/
+        );
+      });
+
+      test("a stale definition revision is refused with nothing written or recorded", async () => {
+        const run = await createRun(workspace);
+        await patchRun(run.workingFilePath, (file) => {
+          file._runtime.executionState = EXECUTION_STATES.COMPLETED;
+        });
+        const { orchestrator, internal } = createHarness(
+          workspace,
+          run.workflowKey,
+          run.runRef
+        );
+        let continued = false;
+        internal.buildWorkflowInstance = () => ({
+          executeContinuationAtRun: async () => {
+            continued = true;
+          },
+        });
+        const before = await fs.readFile(run.workingFilePath, "utf8");
+        const mutation = await runMutation(run);
+
+        await assert.rejects(
+          orchestrator.appendInlineSubWorkflowForClient(
+            { ...mutation, expectedDefinitionRevision: 99 },
+            definition(),
+            PANEL_CLIENT_ID,
+            QUEUE_POSITION.END,
+            COPY_SOURCE
+          )
+        );
+
+        assert.strictEqual(continued, false);
+        assert.strictEqual(
+          await fs.readFile(run.workingFilePath, "utf8"),
+          before
+        );
+        assert.strictEqual(await sources(run.workflowKey), undefined);
+      });
+    });
+
     suite("a file outside the workspace", () => {
       let outside: string;
 

@@ -68,6 +68,7 @@ import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineage
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
 import {
   isInlineCopyProvenance,
+  parseInlineCopyProvenanceChange,
   parseInlineWrapperTarget,
 } from "../utils/InlineCopyProvenanceGuards";
 import { Log } from "../utils/Log";
@@ -148,6 +149,7 @@ import type {
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
+  AppendInlineSubWorkflowMessage,
   CopyInlineDefinitionMessage,
   ExtractInlineDefinitionMessage,
   LoadInlineCopySourceMessage,
@@ -1653,6 +1655,34 @@ export class DashboardMessageRouter {
         );
       }
     });
+
+    // An existing workflow, copied into an inline definition, queued as one
+    // sub-workflow step. Every refusal is reported; nothing else answers.
+    table.set(
+      MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      async (message: AppendInlineSubWorkflowMessage, ctx) => {
+        const position = message.position ?? QUEUE_POSITION.END;
+        const failureAction =
+          position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
+            ? "run the workflow alongside the current step"
+            : "queue the workflow as a sub-workflow";
+        try {
+          await this.getOrchestrator()?.appendInlineSubWorkflowForClient(
+            this.mutationCoordinator.asWorkflowDefinitionMutation(message),
+            message.definition,
+            ctx.clientId,
+            position,
+            parseInlineCopyProvenanceChange(message.inlineCopy)
+          );
+        } catch (error) {
+          this.mutationCoordinator.showRunActionFailure(
+            ctx,
+            failureAction,
+            error
+          );
+        }
+      }
+    );
 
     table.set(MESSAGE_TYPES.EDIT_FILE, async (_message, ctx) => {
       const path = this.getOrchestrator()?.getCurrentPromptFilePathForClient(

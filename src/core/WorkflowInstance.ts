@@ -4087,143 +4087,202 @@ export class WorkflowInstance
         return;
       }
 
-      const workspaceRoot =
-        this.getStateRoot() ??
-        this.platform.getWorkspaceRoot() ??
-        path.dirname(filePath);
-      const tail: WorkflowStep[] = subWorkflowStep
-        ? [subWorkflowStep]
-        : (parsed.steps ?? []);
-      const tailGroups = asSubWorkflow ? [] : parsed.parallelGroups;
-      const queuedLabel = asSubWorkflow
-        ? `"${path.basename(filePath)}" as a sub-workflow`
-        : `${tail.length} prompt(s)`;
-
-      const queueState = this.promptQueue.getState();
-      const currentSize = queueState.steps.length;
-
-      if (currentSize === 0) {
-        Log.debug(
-          "[WorkflowInstance] Empty workflow, creating new workflow in IDLE state"
-        );
-        const workflowType = queueState.workflowName
-          ? `workflow "${queueState.workflowName}"`
-          : DEFAULT_WORKFLOW_NAME;
-
-        await this.initializeNewWorkflow(
-          tail,
-          path.basename(filePath),
-          // The child file is not this workflow's definition: recording it
-          // as the source would make the parent's own lineage look like the
-          // child and trip cycle detection at launch.
-          asSubWorkflow ? undefined : filePath,
-          true,
-          `Queued ${queuedLabel} to ${workflowType}`,
-          tailGroups
-        );
-        return;
-      }
-
-      if (!this.promptQueue.canAppend()) {
-        notifyUserFeedback(
-          this.userFeedbackSink,
-          "error",
-          "Cannot queue prompts: Workflow must be cleared first"
-        );
-        return;
-      }
-
-      const newSize = currentSize + tail.length;
-      const workflowMaxSteps = resolveWorkflowMaxSteps(
-        this.promptQueue.getWorkflowFile()
-      );
-      const maxSteps = resolveEffectiveMaxSteps(
-        workflowMaxSteps,
-        ConfigurationUtils.getGlobalMaxSteps()
-      );
-
-      if (exceedsLimit(newSize, maxSteps)) {
-        notifyUserFeedback(
-          this.userFeedbackSink,
-          "warning",
-          buildQueueSizeLimitStopReason(
-            currentSize,
-            maxSteps,
-            getEffectiveMaxStepsSource(workflowMaxSteps)
-          ).message
-        );
-        return;
-      }
-
-      const source = `User append (${position}): ${path.basename(filePath)}`;
-      // A sub-workflow reference is already workspace-relative or absolute.
-      const rebasedSteps = asSubWorkflow
-        ? tail
-        : await rebaseWorkflowStepPaths(tail, filePath, workspaceRoot, {
-            namedRoots: this.platform.getNamedWorkspaceRoots(),
-            trustedRoots: this.platform.getWorkspaceRoots(),
-            destinationDefinitionPath: this.sourceDefinitionPath,
-          });
-      this.reopenRuntimeForContinuationIfNeeded(false);
-      const shiftWarning = await this.promptQueue.appendSteps(
-        rebasedSteps,
-        source,
+      await this.appendTail({
+        tail: subWorkflowStep ? [subWorkflowStep] : (parsed.steps ?? []),
+        tailGroups: asSubWorkflow ? [] : parsed.parallelGroups,
         position,
+        displayName: path.basename(filePath),
+        queuedLabel: asSubWorkflow
+          ? `"${path.basename(filePath)}" as a sub-workflow`
+          : `${(parsed.steps ?? []).length} prompt(s)`,
+        // A sub-workflow reference is already workspace-relative or absolute.
+        rebaseFrom: asSubWorkflow ? undefined : filePath,
+        // The child file is not this workflow's definition: recording it as the
+        // source would make the parent's own lineage look like the child and
+        // trip cycle detection at launch.
+        adoptedFile: asSubWorkflow
+          ? undefined
+          : { filePath, promptFile: parsed },
+      });
+    } catch (error) {
+      this.reportQueueFailure(error);
+    }
+  }
+
+  /**
+   * Append one already-built sub-workflow step (an inline copy of an existing
+   * workflow) to the current queue, with `appendFromFile`'s sub-workflow
+   * behaviour: an empty queue becomes a new workflow named `displayName`, a
+   * settled one refuses, and the step limit applies.
+   */
+  async appendSubWorkflowStep(
+    step: SubWorkflowStep,
+    position: QueuePosition,
+    displayName: string
+  ): Promise<void> {
+    try {
+      await this.appendTail({
+        tail: [step],
+        tailGroups: [],
+        position,
+        displayName,
+        queuedLabel: `"${displayName}" as a sub-workflow`,
+      });
+    } catch (error) {
+      this.reportQueueFailure(error);
+    }
+  }
+
+  private reportQueueFailure(error: unknown): void {
+    notifyUserFeedback(
+      this.userFeedbackSink,
+      "error",
+      `Failed to queue prompts: ${getErrorMessage(error)}`,
+      undefined,
+      error
+    );
+  }
+
+  /**
+   * The queue half of an append, shared by a file's steps, a file queued as one
+   * sub-workflow step and an inline sub-workflow step. `rebaseFrom` is the file
+   * whose steps' references are re-spelled for this queue; `adoptedFile` is the
+   * file that becomes this workflow's source when it was empty.
+   */
+  private async appendTail(options: {
+    tail: WorkflowStep[];
+    tailGroups: PromptFile["parallelGroups"];
+    position: QueuePosition;
+    displayName: string;
+    queuedLabel: string;
+    rebaseFrom?: string;
+    adoptedFile?: { filePath: string; promptFile: ParsedPromptFile };
+  }): Promise<void> {
+    const {
+      tail,
+      tailGroups,
+      position,
+      displayName,
+      queuedLabel,
+      rebaseFrom,
+      adoptedFile,
+    } = options;
+    const workspaceRoot =
+      this.getStateRoot() ??
+      this.platform.getWorkspaceRoot() ??
+      path.dirname(rebaseFrom ?? adoptedFile?.filePath ?? displayName);
+
+    const queueState = this.promptQueue.getState();
+    const currentSize = queueState.steps.length;
+
+    if (currentSize === 0) {
+      Log.debug(
+        "[WorkflowInstance] Empty workflow, creating new workflow in IDLE state"
+      );
+      const workflowType = queueState.workflowName
+        ? `workflow "${queueState.workflowName}"`
+        : DEFAULT_WORKFLOW_NAME;
+
+      await this.initializeNewWorkflow(
+        tail,
+        displayName,
+        adoptedFile?.filePath,
+        true,
+        `Queued ${queuedLabel} to ${workflowType}`,
         tailGroups
       );
-      this.syncCurrentPromptFileFromQueue();
+      return;
+    }
 
-      if (this.dashboardSink) {
-        const updatedState = this.promptQueue.getState();
-        this.dashboardSink.updateStepsExtended(
-          updatedState.steps,
-          this.promptQueue.getWorkflowFile().finalStep ?? null,
-          undefined,
-          updatedState.definitionRevision,
-          this.id,
-          updatedState.parallelGroups
-        );
-        this.dashboardSink.updateProgress(
-          updatedState.currentIndex,
-          updatedState.steps.length,
-          this.id
-        );
-      }
-
-      if (!this.currentPromptFile) {
-        Log.debug(
-          "[WorkflowInstance] No prompt file loaded, updating context (append mode)"
-        );
-        // A queued sub-workflow's file is the child's definition, not this one.
-        if (!asSubWorkflow) {
-          this.currentPromptFile = { filePath, promptFile: parsed };
-        }
-        const appendWorkingFilePath =
-          this.promptQueue.getState().workingFilePath;
-        if (appendWorkingFilePath) {
-          this.setupPromptFileWatcher(appendWorkingFilePath);
-        }
-      }
-
-      const positionText =
-        position === QUEUE_POSITION.NEXT
-          ? "after current prompt"
-          : "at end of queue";
-      notifyUserFeedback(
-        this.userFeedbackSink,
-        "info",
-        `Queued ${queuedLabel} ${positionText}`
-      );
-      this.notifyShiftedReferences(shiftWarning);
-    } catch (error) {
+    if (!this.promptQueue.canAppend()) {
       notifyUserFeedback(
         this.userFeedbackSink,
         "error",
-        `Failed to queue prompts: ${getErrorMessage(error)}`,
+        "Cannot queue prompts: Workflow must be cleared first"
+      );
+      return;
+    }
+
+    const newSize = currentSize + tail.length;
+    const workflowMaxSteps = resolveWorkflowMaxSteps(
+      this.promptQueue.getWorkflowFile()
+    );
+    const maxSteps = resolveEffectiveMaxSteps(
+      workflowMaxSteps,
+      ConfigurationUtils.getGlobalMaxSteps()
+    );
+
+    if (exceedsLimit(newSize, maxSteps)) {
+      notifyUserFeedback(
+        this.userFeedbackSink,
+        "warning",
+        buildQueueSizeLimitStopReason(
+          currentSize,
+          maxSteps,
+          getEffectiveMaxStepsSource(workflowMaxSteps)
+        ).message
+      );
+      return;
+    }
+
+    const source = `User append (${position}): ${displayName}`;
+    const rebasedSteps = rebaseFrom
+      ? await rebaseWorkflowStepPaths(tail, rebaseFrom, workspaceRoot, {
+          namedRoots: this.platform.getNamedWorkspaceRoots(),
+          trustedRoots: this.platform.getWorkspaceRoots(),
+          destinationDefinitionPath: this.sourceDefinitionPath,
+        })
+      : tail;
+    this.reopenRuntimeForContinuationIfNeeded(false);
+    const shiftWarning = await this.promptQueue.appendSteps(
+      rebasedSteps,
+      source,
+      position,
+      tailGroups
+    );
+    this.syncCurrentPromptFileFromQueue();
+
+    if (this.dashboardSink) {
+      const updatedState = this.promptQueue.getState();
+      this.dashboardSink.updateStepsExtended(
+        updatedState.steps,
+        this.promptQueue.getWorkflowFile().finalStep ?? null,
         undefined,
-        error
+        updatedState.definitionRevision,
+        this.id,
+        updatedState.parallelGroups
+      );
+      this.dashboardSink.updateProgress(
+        updatedState.currentIndex,
+        updatedState.steps.length,
+        this.id
       );
     }
+
+    if (!this.currentPromptFile) {
+      Log.debug(
+        "[WorkflowInstance] No prompt file loaded, updating context (append mode)"
+      );
+      // A queued sub-workflow's file is the child's definition, not this one.
+      if (adoptedFile) {
+        this.currentPromptFile = adoptedFile;
+      }
+      const appendWorkingFilePath = this.promptQueue.getState().workingFilePath;
+      if (appendWorkingFilePath) {
+        this.setupPromptFileWatcher(appendWorkingFilePath);
+      }
+    }
+
+    const positionText =
+      position === QUEUE_POSITION.NEXT
+        ? "after current prompt"
+        : "at end of queue";
+    notifyUserFeedback(
+      this.userFeedbackSink,
+      "info",
+      `Queued ${queuedLabel} ${positionText}`
+    );
+    this.notifyShiftedReferences(shiftWarning);
   }
 
   /** Forget a pending rewind this instance still holds in memory. */

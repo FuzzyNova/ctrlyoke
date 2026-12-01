@@ -36,6 +36,8 @@ import {
   EXECUTION_STATES,
   WORKTREE_MERGE_OUTCOMES,
   APPEND_MODES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   STEPS_PARALLEL_APPEND_REFUSAL,
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
@@ -1738,6 +1740,80 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
       "run the workflow alongside the current step"
     );
     assert.match(failure.error ?? "", /Parallel width is 1/);
+  });
+
+  test("APPEND_INLINE_SUB_WORKFLOW forwards the definition, position, mutation and a checked copy source", async () => {
+    const calls: unknown[][] = [];
+    const router = buildRouter({
+      appendInlineSubWorkflowForClient: async (...args: unknown[]) => {
+        calls.push(args);
+      },
+    });
+    const mutation = {
+      address: {
+        workflowKey: "wf",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      },
+      expectedDefinitionRevision: 3,
+      expectedDescriptorRevision: 4,
+    };
+    const definition = { name: "Copied", steps: [{ prompt: "a" }] };
+    const inlineCopy = {
+      action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "wf-source",
+      },
+    };
+
+    await router.route({
+      type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      definition,
+      position: QUEUE_POSITION.NEXT,
+      mutation,
+      inlineCopy,
+    });
+    // A malformed copy source is dropped, never a reason to refuse.
+    await router.route({
+      type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      definition,
+      position: QUEUE_POSITION.END,
+      inlineCopy: { action: "record", source: { kind: "nope" } },
+    });
+
+    assert.deepStrictEqual(calls, [
+      [mutation, definition, PANEL_CLIENT_ID, QUEUE_POSITION.NEXT, inlineCopy],
+      [undefined, definition, PANEL_CLIENT_ID, QUEUE_POSITION.END, undefined],
+    ]);
+  });
+
+  test("APPEND_INLINE_SUB_WORKFLOW reports a refusal to the client instead of throwing", async () => {
+    const replies: { type?: string; action?: string; error?: string }[] = [];
+    const router = buildRouter({
+      appendInlineSubWorkflowForClient: async () => {
+        throw new Error("Cannot queue the workflow: nothing was queued.");
+      },
+    });
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+        definition: { steps: [] },
+        position: QUEUE_POSITION.PARALLEL_WITH_CURRENT,
+      },
+      { clientTag: "browser:3", postMessage: (reply) => replies.push(reply) }
+    );
+
+    const failure = replies.find(
+      (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+    );
+    assert.ok(failure, "the refusal must reach the client");
+    assert.strictEqual(
+      failure.action,
+      "run the workflow alongside the current step"
+    );
+    assert.match(failure.error ?? "", /nothing was queued/);
   });
 
   test("APPEND_FILE refuses steps parallelWithCurrent on both branches, before the picker opens", async () => {

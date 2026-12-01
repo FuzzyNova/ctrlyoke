@@ -684,6 +684,7 @@ export const MESSAGE_TYPES = {
   READY: "ready",
   SELECT_FILE: "selectFile",
   APPEND_FILE: "appendFile",
+  APPEND_INLINE_SUB_WORKFLOW: "appendInlineSubWorkflow", // Webview -> Extension: { definition, position, mutation?, inlineCopy? } queue one sub-workflow step whose `workflow` is that inline definition (an existing workflow copied in); answered only by feedback on a refusal
   EDIT_FILE: "editFile",
   CLEAR_WORKFLOW: "clearWorkflow", // Clear current workflow, start blank
   ENABLE_SERVER: "enableServer",
@@ -3700,6 +3701,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.IMPORT_RUN_AND_CONTINUE]: IP.REFUSED,
   [MESSAGE_TYPES.OPEN_IMPORTED_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.APPEND_FILE]: IP.REFUSED,
+  [MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.EDIT_FILE]: IP.REFUSED,
   [MESSAGE_TYPES.CLEAR_WORKFLOW]: IP.REFUSED,
   [MESSAGE_TYPES.RUN]: IP.REFUSED,
