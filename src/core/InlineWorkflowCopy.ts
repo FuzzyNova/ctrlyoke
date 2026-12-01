@@ -1,0 +1,394 @@
+import * as fs from "fs";
+import * as path from "path";
+import { isDeepStrictEqual } from "util";
+import type {
+  AuthoredInlineWorkflowDefinition,
+  PromptFile,
+  RunRef,
+  WorkflowKey,
+  WorkflowLineageDescriptor,
+} from "../types/CtrlYokeTypes";
+import {
+  INLINE_COPY_REFUSAL_CODES,
+  INLINE_COPY_SOURCE_KINDS,
+  PROMPT_PROPERTIES,
+  type InlineCopyRefusalCode,
+} from "../types/DashboardConstants";
+import { isRecord } from "../utils/JsonTypeGuards";
+import {
+  isUntrustedRunDefinition,
+  verifyRunDefinitionFile,
+} from "../utils/RunDefinitionAnchor";
+import * as WorkflowPaths from "../utils/WorkflowPaths";
+import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
+import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
+import { PromptFileLoader } from "./orchestration/PromptFileLoader";
+import { authoredWorkingRoot } from "./InlineInheritedLayer";
+import { PromptFileParser } from "./PromptFileParser";
+import {
+  buildAuthoredWorkflow,
+  copyAuthoredInlineDefinition,
+} from "./WorkflowStepSanitizer";
+import {
+  rebaseInlineDefinitionPaths,
+  type UnresolvableReference,
+} from "./WorkflowStepPathRebaser";
+import { WORKFLOW_YAML_SCHEMA, loadYamlDocument } from "./WorkflowYamlSchema";
+
+/**
+ * The file-level root keys an inline definition rejects (I2 and "Schema"):
+ * dropped from a copy and reported. The rest of the schema's forbidden list
+ * is working-file bookkeeping, which a copy strips without comment.
+ */
+export const INLINE_COPY_DROPPED_FILE_KEYS = [
+  "$schema",
+  "schemaVersion",
+  PROMPT_PROPERTIES.TEMPLATE_META,
+  PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
+] as const;
+
+/** The lineage to copy: its key and the state root its run storage lives under. */
+export interface InlineCopySource {
+  readonly stateRoot: string;
+  readonly workflowKey: WorkflowKey;
+}
+
+/** Settings defaults for the explicit values given, as the loader computes them. */
+export type SettingsDefaultsProvider = (
+  explicitValues: Record<string, unknown>
+) => Record<string, unknown>;
+
+export interface InlineCopyEnvironment {
+  /** Primary workspace root, for resolving and spelling references. */
+  readonly workspaceRoot: string;
+  readonly namedRoots?: readonly ResolverWorkspaceFolder[];
+  readonly trustedRoots?: readonly string[];
+  /** Defaults to `PromptFileLoader.populateSettingsDefaults`. */
+  readonly settingsDefaults?: SettingsDefaultsProvider;
+  /** Parses `originalFile`; pass the host's platform-backed parser. */
+  readonly parser?: Pick<PromptFileParser, "parsePromptFile">;
+  readonly lineageRepository?: Pick<
+    WorkflowLineageRepository,
+    "readDescriptor"
+  >;
+}
+
+/** Which definition the copy was taken from. */
+export type InlineCopySourceUsed =
+  | {
+      readonly kind: typeof INLINE_COPY_SOURCE_KINDS.FILE;
+      readonly path: string;
+    }
+  | {
+      readonly kind: typeof INLINE_COPY_SOURCE_KINDS.HEAD;
+      readonly workingFilePath: string;
+      /** Absent when the head is the draft. */
+      readonly runRef?: RunRef;
+    };
+
+/** What a confirmation must tell the user about a copy. */
+export interface InlineCopyReport {
+  readonly source: InlineCopySourceUsed;
+  /** {@link INLINE_COPY_DROPPED_FILE_KEYS} the source root held. */
+  readonly droppedFileKeys: readonly string[];
+  /**
+   * The source's own `trustedExternalRoots` (`null`: an explicit "none"),
+   * present only when it declared some. The copy inherits the parent's trust,
+   * so its external references now need the parent's approval.
+   */
+  readonly droppedTrustedExternalRoots?: readonly string[] | null;
+  /** Root keys left out because settings, not the author, supplied them. */
+  readonly droppedDefaultedKeys: readonly string[];
+  /**
+   * True when the head had no `_runtime.settingsDefaultedKeys`, so
+   * {@link droppedDefaultedKeys} are the keys equal to today's settings.
+   */
+  readonly defaultedKeysInferred: boolean;
+  /** Paths left as written because they have no valid spelling in the target. */
+  readonly unresolvableReferences: readonly UnresolvableReference[];
+}
+
+export type InlineCopyResult =
+  | {
+      readonly ok: true;
+      readonly definition: AuthoredInlineWorkflowDefinition;
+      readonly report: InlineCopyReport;
+    }
+  | {
+      readonly ok: false;
+      readonly code: InlineCopyRefusalCode;
+      readonly message: string;
+    };
+
+interface SelectedSource {
+  readonly used: InlineCopySourceUsed;
+  /** The authored root, before conversion to the inline shape. */
+  readonly root: Record<string, unknown>;
+  readonly name?: string;
+  readonly droppedFileKeys: string[];
+  readonly droppedDefaultedKeys: string[];
+  readonly defaultedKeysInferred: boolean;
+  /** Where the source's `./`/`../` references are relative to. */
+  readonly sourceDefinitionPath?: string;
+}
+
+/**
+ * Copy a lineage's definition into an authored inline definition (plan,
+ * "Existing workflow: copy into inline"). The source is the lineage's
+ * `originalFile` when it still exists and parses (it is purely authored, so
+ * no settings default or CLI `--var` leaks in), otherwise its head working
+ * file minus the keys the loader defaulted from settings. Runtime metadata,
+ * working-file bookkeeping and the file-level keys inline rejects are
+ * dropped, and paths are rebased for a parent whose file sits in
+ * `targetBaseDir` (`null`: a dashboard-only parent with no file base).
+ */
+export async function buildInlineCopy(
+  source: InlineCopySource,
+  targetBaseDir: string | null,
+  environment: InlineCopyEnvironment
+): Promise<InlineCopyResult> {
+  const repository =
+    environment.lineageRepository ?? new WorkflowLineageRepository();
+  let descriptor: WorkflowLineageDescriptor;
+  try {
+    descriptor = await repository.readDescriptor(
+      source.stateRoot,
+      source.workflowKey
+    );
+  } catch {
+    return refuse(
+      INLINE_COPY_REFUSAL_CODES.LINEAGE_NOT_FOUND,
+      `Workflow "${source.workflowKey}" was not found.`
+    );
+  }
+
+  const selected =
+    (await selectOriginalFile(descriptor, environment)) ??
+    (await selectHead(source, descriptor, environment));
+  if ("code" in selected) return selected;
+
+  const trustRoots = selected.root[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
+  const authored = copyAuthoredInlineDefinition(
+    buildAuthoredWorkflow(selected.root, selected.name)
+  ) as AuthoredInlineWorkflowDefinition;
+  const { definition, unresolvable } = await rebaseInlineDefinitionPaths(
+    authored,
+    selected.sourceDefinitionPath,
+    environment.workspaceRoot,
+    {
+      namedRoots: environment.namedRoots,
+      trustedRoots: environment.trustedRoots,
+      targetBaseDir,
+    }
+  );
+  return {
+    ok: true,
+    definition,
+    report: {
+      source: selected.used,
+      droppedFileKeys: selected.droppedFileKeys,
+      ...(trustRoots !== undefined && {
+        droppedTrustedExternalRoots: trustRoots as string[] | null,
+      }),
+      droppedDefaultedKeys: selected.droppedDefaultedKeys,
+      defaultedKeysInferred: selected.defaultedKeysInferred,
+      unresolvableReferences: unresolvable,
+    },
+  };
+}
+
+function refuse(
+  code: InlineCopyRefusalCode,
+  message: string
+): InlineCopyResult & { ok: false } {
+  return { ok: false, code, message };
+}
+
+function presentFileKeys(root: Record<string, unknown>): string[] {
+  return INLINE_COPY_DROPPED_FILE_KEYS.filter((key) => key in root);
+}
+
+/** The lineage's source file, when it still exists and parses. */
+async function selectOriginalFile(
+  descriptor: WorkflowLineageDescriptor,
+  environment: InlineCopyEnvironment
+): Promise<SelectedSource | undefined> {
+  if (!descriptor.originalFile) return undefined;
+  const filePath = path.resolve(
+    environment.workspaceRoot,
+    descriptor.originalFile
+  );
+  // A working file is never authored content.
+  if (WorkflowPaths.parseWorkingFileAddressFromPath(filePath)) return undefined;
+  try {
+    if (!(await fs.promises.stat(filePath)).isFile()) return undefined;
+  } catch {
+    return undefined;
+  }
+  const parser = environment.parser ?? new PromptFileParser();
+  const parsed = await parser.parsePromptFile(filePath);
+  if (!parsed) return undefined;
+  const rawKeys = await readRawRootKeys(filePath);
+  const droppedFileKeys = presentFileKeys(
+    rawKeys ?? {
+      // The parser keeps template metadata only as a flag.
+      ...(parsed.outerTemplate && { [PROMPT_PROPERTIES.TEMPLATE_META]: true }),
+      ...(parsed.trustedExternalRoots !== undefined && {
+        [PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS]: true,
+      }),
+    }
+  );
+  return {
+    used: { kind: INLINE_COPY_SOURCE_KINDS.FILE, path: filePath },
+    root: parsed as unknown as Record<string, unknown>,
+    name: parsed.name ?? descriptor.workflowName,
+    droppedFileKeys,
+    droppedDefaultedKeys: [],
+    defaultedKeysInferred: false,
+    sourceDefinitionPath: filePath,
+  };
+}
+
+/**
+ * The root of a YAML/JSON workflow file as written. The parser drops
+ * `$schema` and always sets `schemaVersion`, so it cannot say which keys the
+ * author wrote. A `.prompt.md` file has no such keys in its frontmatter
+ * schema, so it is not read twice.
+ */
+async function readRawRootKeys(
+  filePath: string
+): Promise<Record<string, unknown> | undefined> {
+  if (path.extname(filePath).toLowerCase() === ".md") return undefined;
+  try {
+    const document = loadYamlDocument(
+      await fs.promises.readFile(filePath, "utf8"),
+      { schema: WORKFLOW_YAML_SCHEMA }
+    );
+    return isRecord(document) ? document : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The head working file (`latestRunRef` run, else the draft), minus defaults. */
+async function selectHead(
+  source: InlineCopySource,
+  descriptor: WorkflowLineageDescriptor,
+  environment: InlineCopyEnvironment
+): Promise<SelectedSource | (InlineCopyResult & { ok: false })> {
+  const candidates: Array<{ workingFilePath: string; runRef?: RunRef }> = [];
+  if (descriptor.latestRunRef) {
+    candidates.push({
+      workingFilePath: WorkflowPaths.runFilePath(
+        source.stateRoot,
+        source.workflowKey,
+        descriptor.latestRunRef
+      ),
+      runRef: descriptor.latestRunRef,
+    });
+  }
+  candidates.push({
+    workingFilePath: WorkflowPaths.draftFilePath(
+      source.stateRoot,
+      source.workflowKey
+    ),
+  });
+  for (const candidate of candidates) {
+    const verified = await verifyRunDefinitionFile(candidate.workingFilePath);
+    if (!verified) continue;
+    if (isUntrustedRunDefinition(verified.verdict)) {
+      return refuse(
+        INLINE_COPY_REFUSAL_CODES.DEFINITION_UNTRUSTED,
+        `The definition of "${descriptor.workflowName}" was changed outside ctrlyoke. Review it before copying.`
+      );
+    }
+    const workingRoot = verified.workingFile as unknown as Record<
+      string,
+      unknown
+    >;
+    const { root, droppedDefaultedKeys, defaultedKeysInferred } =
+      withoutSettingsDefaults(
+        workingRoot,
+        environment.settingsDefaults ??
+          PromptFileLoader.populateSettingsDefaults
+      );
+    return {
+      used: {
+        kind: INLINE_COPY_SOURCE_KINDS.HEAD,
+        workingFilePath: candidate.workingFilePath,
+        ...(candidate.runRef && { runRef: candidate.runRef }),
+      },
+      root,
+      name: descriptor.workflowName,
+      droppedFileKeys: presentFileKeys(workingRoot),
+      droppedDefaultedKeys,
+      defaultedKeysInferred,
+      ...(descriptor.originalFile && {
+        sourceDefinitionPath: path.resolve(
+          environment.workspaceRoot,
+          descriptor.originalFile
+        ),
+      }),
+    };
+  }
+  return refuse(
+    INLINE_COPY_REFUSAL_CODES.DEFINITION_NOT_FOUND,
+    `"${descriptor.workflowName}" has no draft or run definition to copy.`
+  );
+}
+
+/**
+ * A working root without the keys the loader filled from settings. The
+ * recorded `_runtime.settingsDefaultedKeys` names them; a file written before
+ * that record existed has none, so each key equal to what settings would
+ * supply today is taken to be a default. The harness is compared first,
+ * because the defaults of the model and arguments depend on it.
+ */
+export function withoutSettingsDefaults(
+  workingRoot: Record<string, unknown>,
+  settingsDefaults: SettingsDefaultsProvider
+): {
+  root: Record<string, unknown>;
+  droppedDefaultedKeys: string[];
+  defaultedKeysInferred: boolean;
+} {
+  const runtime = workingRoot[PROMPT_PROPERTIES.RUNTIME];
+  const recorded = isRecord(runtime)
+    ? runtime.settingsDefaultedKeys
+    : undefined;
+  if (Array.isArray(recorded)) {
+    const root = authoredWorkingRoot(
+      workingRoot as unknown as PromptFile
+    ) as unknown as Record<string, unknown>;
+    return {
+      root,
+      droppedDefaultedKeys: recorded.filter(
+        (key): key is string => typeof key === "string" && key in workingRoot
+      ),
+      defaultedKeysInferred: false,
+    };
+  }
+  const root = { ...workingRoot };
+  delete root[PROMPT_PROPERTIES.RUNTIME];
+  const harness = root[PROMPT_PROPERTIES.HARNESS];
+  const defaults: Record<string, unknown> = {
+    ...settingsDefaults(
+      harness === undefined ? {} : { [PROMPT_PROPERTIES.HARNESS]: harness }
+    ),
+    [PROMPT_PROPERTIES.HARNESS]: settingsDefaults({})[
+      PROMPT_PROPERTIES.HARNESS
+    ],
+  };
+  const dropped = Object.keys(defaults).filter(
+    (key) =>
+      key in root &&
+      defaults[key] !== undefined &&
+      isDeepStrictEqual(root[key], defaults[key])
+  );
+  for (const key of dropped) delete root[key];
+  return {
+    root,
+    droppedDefaultedKeys: dropped.sort(),
+    defaultedKeysInferred: true,
+  };
+}

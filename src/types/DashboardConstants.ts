@@ -7492,3 +7492,42 @@ export const INLINE_WORKFLOW_PARENT_REFERENCE_MESSAGES = {
   ONLY_STEP_BEFORE: "only parent step 1 comes before this inline workflow",
   STEPS_BEFORE: "parent steps 1-{count} come before this inline workflow",
 } as const;
+
+/**
+ * Why a path could not be carried into a copied inline definition
+ * (`rebaseInlineDefinitionPaths`). The reference is left as written and
+ * listed, so a confirmation can show it before anything is saved.
+ */
+export const UNRESOLVABLE_REFERENCE_REASONS = {
+  /** A `./`/`../` reference whose source definition has no trusted file location. */
+  NO_SOURCE_BASE: "noSourceBase",
+  /** The target has no file base and the path is outside every workspace root. */
+  OUTSIDE_WORKSPACE: "outsideWorkspace",
+  /** A standalone prompt or workflow file path that does not resolve. */
+  NOT_FOUND: "notFound",
+} as const;
+
+export type UnresolvableReferenceReason =
+  (typeof UNRESOLVABLE_REFERENCE_REASONS)[keyof typeof UNRESOLVABLE_REFERENCE_REASONS];
+
+/** Where `buildInlineCopy` took the definition it copied from. */
+export const INLINE_COPY_SOURCE_KINDS = {
+  /** The lineage's `originalFile`, which still exists and parses. */
+  FILE: "file",
+  /** The lineage's head working file (`latestRunRef` run, else the draft). */
+  HEAD: "head",
+} as const;
+
+export type InlineCopySourceKind =
+  (typeof INLINE_COPY_SOURCE_KINDS)[keyof typeof INLINE_COPY_SOURCE_KINDS];
+
+/** Why `buildInlineCopy` refused to copy a lineage. */
+export const INLINE_COPY_REFUSAL_CODES = {
+  LINEAGE_NOT_FOUND: "lineageNotFound",
+  DEFINITION_NOT_FOUND: "definitionNotFound",
+  /** The head working file was changed outside ctrlyoke and is not trusted. */
+  DEFINITION_UNTRUSTED: "definitionUntrusted",
+} as const;
+
+export type InlineCopyRefusalCode =
+  (typeof INLINE_COPY_REFUSAL_CODES)[keyof typeof INLINE_COPY_REFUSAL_CODES];
