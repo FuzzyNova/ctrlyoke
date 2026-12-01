@@ -2328,6 +2328,56 @@ suite("CtrlYokeHostedServer feedback transport", () => {
     }
   });
 
+  test("splices a cached paged history without walking it again", async () => {
+    const cache = new RunHistoryCache(undefined, 0);
+    const result = await cache.getOrBuild(
+      {
+        manifestPath: "paged",
+        nextSequence: 3,
+        lastUpdatedAt: 1,
+        sourceFilesStamp: "1",
+        importedFromKey: "",
+      },
+      async () =>
+        ({
+          workflowId: "paged",
+          runId: 1,
+          startedAt: 1,
+          executionState: "COMPLETED",
+          promptOutputs: {},
+          orderedEntries: [],
+          activityEntries: [],
+        }) as never
+    );
+    assert.ok(result);
+    const paged = cache.getDelivery(result.history).paged;
+    assert.ok(paged);
+    const server = Object.create(CtrlYokeHostedServer.prototype) as {
+      getOrchestrator: () => unknown;
+      serializeTransportMessage: (message: unknown) => string;
+    };
+    let lookups = 0;
+    server.getOrchestrator = () => ({
+      getSerializedRunHistory: (history: object) => {
+        lookups++;
+        return cache.getSerializedHistory(history);
+      },
+    });
+    const message = {
+      type: MESSAGE_TYPES.RUN_VIEW_LOADED,
+      history: paged.history,
+      pagedHistory: true,
+      nextSequence: 3,
+      pageTable: paged.pageTable,
+      initialPages: {},
+    };
+    assert.deepStrictEqual(
+      JSON.parse(server.serializeTransportMessage(message)),
+      message
+    );
+    assert.strictEqual(lookups, 1);
+  });
+
   test("splices cached histories and falls back when marks are absent or stale", async () => {
     const cache = new RunHistoryCache();
     const raw = { output: "late-secret" };

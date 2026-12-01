@@ -1,3 +1,12 @@
+import {
+  buildPagedRunHistory,
+  type PagedRunHistory,
+} from "../../utils/RunViewPagedHistory";
+import {
+  RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES,
+  RUN_VIEW_PAGE_BUDGET_BYTES,
+  RUN_VIEW_LIGHT_LAYER_WARNING_BYTES,
+} from "../../utils/RunViewPaging";
 import type { WorkflowOutputHistory } from "../../types/OutputHistoryTypes";
 import { Log } from "../../utils/Log";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
@@ -33,6 +42,8 @@ interface RunHistoryCacheEntry {
   history: WorkflowOutputHistory;
   serialized: string;
   bytes: number;
+  nextSequence: number;
+  paged?: PagedRunHistory;
 }
 
 export interface RunHistoryCacheResult {
@@ -57,6 +68,7 @@ export class RunHistoryCache {
     Promise<RunHistoryCacheEntry | null>
   >();
   private readonly serializedByHistory = new WeakMap<object, string>();
+  private readonly entryByHistory = new WeakMap<object, RunHistoryCacheEntry>();
   private totalBytes = 0;
   private hits = 0;
   private misses = 0;
@@ -66,7 +78,8 @@ export class RunHistoryCache {
     private readonly limits: RunHistoryCacheLimits = {
       maxEntries: RUN_HISTORY_CACHE_MAX_ENTRIES,
       maxBytes: RUN_HISTORY_CACHE_MAX_BYTES,
-    }
+    },
+    private readonly pagingThresholdBytes = RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES
   ) {}
 
   /**
@@ -111,6 +124,36 @@ export class RunHistoryCache {
     return this.serializedByHistory.get(history);
   }
 
+  /** Lazily build the shared paged representation for oversized cached histories. */
+  getDelivery(history: WorkflowOutputHistory): {
+    nextSequence: number;
+    paged?: PagedRunHistory;
+  } {
+    const entry = this.entryByHistory.get(history);
+    if (!entry) return { nextSequence: 0 };
+    if (entry.bytes > this.pagingThresholdBytes && !entry.paged) {
+      const started = Date.now();
+      const paged = buildPagedRunHistory(history, {
+        pageBudgetBytes: RUN_VIEW_PAGE_BUDGET_BYTES,
+        nextSequence: entry.nextSequence,
+      });
+      if (secretRedactionService.isRedactedAtCurrentGeneration(history)) {
+        secretRedactionService.markRedacted(paged.history);
+      }
+      this.serializedByHistory.set(
+        paged.history,
+        JSON.stringify(paged.history)
+      );
+      entry.paged = paged;
+      const { stats } = paged;
+      const message = `[RunViewPaging] lightBytes=${stats.lightBytes} stubCount=${stats.stubCount} pageCount=${stats.pageCount} largestPage=${stats.pageBytes.max} buildMs=${Date.now() - started}`;
+      Log.info(message);
+      if (stats.lightBytes > RUN_VIEW_LIGHT_LAYER_WARNING_BYTES)
+        Log.warn(message);
+    }
+    return { nextSequence: entry.nextSequence, paged: entry.paged };
+  }
+
   clear(): void {
     this.entries.clear();
     this.totalBytes = 0;
@@ -136,7 +179,13 @@ export class RunHistoryCache {
     const history = secretRedactionService.redactValue(raw);
     const serialized = JSON.stringify(history);
     const bytes = Buffer.byteLength(serialized, "utf8");
-    const entry: RunHistoryCacheEntry = { history, serialized, bytes };
+    const entry: RunHistoryCacheEntry = {
+      history,
+      serialized,
+      bytes,
+      nextSequence: parts.nextSequence,
+    };
+    this.entryByHistory.set(history, entry);
 
     // A secret registered mid-build means the redaction above may not cover it
     // and the key names a generation that is already gone: serve the result

@@ -24,15 +24,12 @@ import {
   OUTPUT_HISTORY_KINDS,
   OUTPUT_ROW_KINDS,
 } from "@root/types/DashboardConstants";
-import { normalizeStructuredActivityEvents } from "@root/utils/OutputAttemptIdentity";
 import { normalizeCliEventsWithSource } from "@root/utils/CliEventNormalizer";
-import { isPagedStructuredEventType } from "@root/utils/RunViewPaging";
+import { stubPagedEvent } from "@root/utils/RunViewStub";
 import {
-  extractPagedEventBody,
-  fillPagedEventBody,
-  stubPagedEvent,
-  type RunViewEventBody,
-} from "@root/utils/RunViewStub";
+  buildPagedRunHistory,
+  fillPagedRunHistory,
+} from "@root/utils/RunViewPagedHistory";
 import type { CliOutput } from "@/types/cliEvents";
 import type { WorkflowStep } from "@store/workflowStore";
 import { mapOrderedHistoryEntriesToMessages } from "@utils/outputProjection";
@@ -374,87 +371,6 @@ function makeHistory(): WorkflowOutputHistory {
   };
 }
 
-// ── Stubbing (mirrors the paged builder: normalize, then stub) ──────────────
-
-interface StubbedHistory {
-  history: WorkflowOutputHistory;
-  bodies: Map<string, RunViewEventBody>;
-}
-
-function stubHistory(full: WorkflowOutputHistory): StubbedHistory {
-  const bodies = new Map<string, RunViewEventBody>();
-  let counter = 0;
-  const stub = (event: CliEvent): CliEvent => {
-    if (!isPagedStructuredEventType(event.type)) return event;
-    const ref = { pageId: "page-0", bodyId: `body-${counter++}`, bytes: 0 };
-    const body = extractPagedEventBody(event);
-    if (body) bodies.set(ref.bodyId, body);
-    return stubPagedEvent(event, ref);
-  };
-
-  const normalized = normalizeStructuredActivityEvents(
-    full.activityEntries ?? []
-  );
-  const activityEntries = (full.activityEntries ?? []).map((activity) =>
-    activity.kind === OUTPUT_ACTIVITY_KINDS.STRUCTURED
-      ? {
-          ...activity,
-          events: (normalized.get(activity) ?? []).map(stub),
-          eventsNormalized: true,
-        }
-      : activity
-  );
-  const orderedEntries = full.orderedEntries.map((entry) =>
-    entry.kind === OUTPUT_HISTORY_KINDS.CLI
-      ? {
-          ...entry,
-          cliOutput: {
-            ...entry.cliOutput,
-            structured: {
-              ...entry.cliOutput.structured,
-              events: (entry.cliOutput.structured?.events ?? []).map(stub),
-              metadata: entry.cliOutput.structured?.metadata ?? {},
-            },
-          },
-        }
-      : entry
-  );
-  return { history: { ...full, activityEntries, orderedEntries }, bodies };
-}
-
-function fillHistory({
-  history,
-  bodies,
-}: StubbedHistory): WorkflowOutputHistory {
-  const fill = (event: CliEvent): CliEvent => {
-    if (!event.body) return event;
-    const body = bodies.get(event.body.bodyId);
-    return body ? fillPagedEventBody(event, body) : event;
-  };
-  return {
-    ...history,
-    activityEntries: (history.activityEntries ?? []).map((activity) => ({
-      ...activity,
-      ...(activity.events ? { events: activity.events.map(fill) } : {}),
-    })),
-    orderedEntries: history.orderedEntries.map((entry) =>
-      entry.kind === OUTPUT_HISTORY_KINDS.CLI
-        ? {
-            ...entry,
-            cliOutput: {
-              ...entry.cliOutput,
-              structured: {
-                ...entry.cliOutput.structured,
-                events: (entry.cliOutput.structured?.events ?? []).map(fill),
-                metadata: entry.cliOutput.structured?.metadata ?? {},
-              },
-            },
-          }
-        : entry
-    ),
-  };
-}
-
 // ── Projection ──────────────────────────────────────────────────────────────
 
 interface RowOptions {
@@ -523,7 +439,10 @@ const WIDTHS = [undefined, 760, 320] as const;
 
 describe("stubbed run-view history row equivalence", () => {
   const full = makeHistory();
-  const stubbed = stubHistory(full);
+  const stubbed = buildPagedRunHistory(full, {
+    pageBudgetBytes: 1024 * 1024,
+    nextSequence: 1,
+  });
 
   it("the fixture stubs every paged event type it contains", () => {
     const rows = projectRows(stubbed.history);
@@ -542,7 +461,7 @@ describe("stubbed run-view history row equivalence", () => {
     ]) {
       expect(stubTypes.has(type), type).toBe(true);
     }
-    expect(stubbed.bodies.size).toBeGreaterThan(8);
+    expect(stubbed.stats.bodyCount).toBeGreaterThan(8);
   });
 
   it("projects the same keys, kinds and order as the full history", () => {
@@ -552,7 +471,7 @@ describe("stubbed run-view history row equivalence", () => {
   });
 
   it("filling every body back yields the full projection", () => {
-    const filled = projectRows(fillHistory(stubbed));
+    const filled = projectRows(fillPagedRunHistory(stubbed, stubbed.pages));
     const expected = projectRows(full);
     expect(filled).toHaveLength(expected.length);
     filled.forEach((row, index) => {

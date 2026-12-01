@@ -2374,6 +2374,11 @@ export interface RunViewLoadedMessage {
   /** Lineage provenance when the addressed run was imported. */
   importedFrom?: import("./CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
   history: WorkflowOutputHistory | null;
+  pagedHistory: boolean;
+  /** Manifest watermark; zero for drafts and runs whose manifest cannot be read. */
+  nextSequence: number;
+  pageTable?: import("../utils/RunViewPagedHistory").RunViewPageTableEntry[];
+  initialPages?: import("../utils/RunViewPagedHistory").RunViewPages;
   runSummaries: RunSummary[];
   workflowProperties: Record<string, unknown>;
   /** The exact run currently bound to execution, if the lineage is active. */

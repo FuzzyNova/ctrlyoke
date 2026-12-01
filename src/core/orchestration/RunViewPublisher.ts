@@ -1,3 +1,8 @@
+import { RUN_VIEW_INITIAL_BODY_BUDGET_BYTES } from "../../utils/RunViewPaging";
+import {
+  RUN_VIEW_PAGE_KINDS,
+  type RunViewPages,
+} from "../../utils/RunViewPagedHistory";
 import * as fs from "fs";
 import * as path from "path";
 import {
@@ -194,9 +199,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   constructor(
     private readonly host: RunViewPublisherHost,
-    options: { historyCacheLimits?: RunHistoryCacheLimits } = {}
+    options: {
+      historyCacheLimits?: RunHistoryCacheLimits;
+      pagingThresholdBytes?: number;
+    } = {}
   ) {
-    this.runHistoryCache = new RunHistoryCache(options.historyCacheLimits);
+    this.runHistoryCache = new RunHistoryCache(
+      options.historyCacheLimits,
+      options.pagingThresholdBytes
+    );
   }
 
   clearRunHistoryCache(): void {
@@ -606,6 +617,27 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       ? this.host.registry.findInstance(runtimeWorkflowId)
       : undefined;
 
+    // LOAD_RUN_VIEW carries no restore/deep-link anchor yet; start at the tail.
+    const delivery = view.history
+      ? this.runHistoryCache.getDelivery(view.history)
+      : { nextSequence: 0 };
+    const initialPages: RunViewPages = {};
+    if (delivery.paged) {
+      let bytes = 2; // JSON object braces
+      for (const page of [...delivery.paged.pageTable]
+        .filter((entry) => entry.kind === RUN_VIEW_PAGE_KINDS.EVENTS)
+        .reverse()) {
+        const body = delivery.paged.pages[page.id];
+        const addition =
+          Buffer.byteLength(JSON.stringify(page.id), "utf8") +
+          1 +
+          Buffer.byteLength(JSON.stringify(body), "utf8") +
+          (Object.keys(initialPages).length ? 1 : 0);
+        if (bytes + addition > RUN_VIEW_INITIAL_BODY_BUDGET_BYTES) break;
+        initialPages[page.id] = body;
+        bytes += addition;
+      }
+    }
     const snapshot: RunViewLoadedMessage = {
       type: MESSAGE_TYPES.RUN_VIEW_LOADED,
       requestId,
@@ -616,7 +648,12 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       workingFile,
       workflowName: view.workflowName,
       importedFrom: view.importedFrom,
-      history: view.history,
+      history: delivery.paged?.history ?? view.history,
+      pagedHistory: !!delivery.paged,
+      nextSequence: delivery.nextSequence,
+      ...(delivery.paged
+        ? { pageTable: delivery.paged.pageTable, initialPages }
+        : {}),
       runSummaries: view.runSummaries,
       workflowProperties: view.workflowProperties,
       executionRunRef,

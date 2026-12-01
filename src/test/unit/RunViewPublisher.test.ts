@@ -12,6 +12,7 @@ import {
 } from "../../core/orchestration/RunViewPublisher";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
+  CLI_EVENT_TYPES,
   EXECUTION_STATES,
   MESSAGE_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -195,6 +196,7 @@ class FakeExternalRunWatch implements RunViewPublisherExternalRunWatchPort {
 async function createPublisher(
   options: {
     executionRunRef?: RunRef;
+    pagingThresholdBytes?: number;
     historyCacheLimits?: { maxEntries: number; maxBytes: number };
   } = {}
 ): Promise<{
@@ -219,7 +221,10 @@ async function createPublisher(
       getActiveTerminalWorkflowRefs: () => [],
       replayTerminalSessionsTo: () => events.push("terminals"),
     },
-    { historyCacheLimits: options.historyCacheLimits }
+    {
+      historyCacheLimits: options.historyCacheLimits,
+      pagingThresholdBytes: options.pagingThresholdBytes,
+    }
   );
   return { root, publisher, registry, events, lineageRepository };
 }
@@ -721,6 +726,10 @@ class MutableLiveInstance extends FakeInstance {
 
 type LoadedSnapshot = {
   type: string;
+  pagedHistory: boolean;
+  nextSequence: number;
+  pageTable?: import("../../utils/RunViewPagedHistory").RunViewPageTableEntry[];
+  initialPages?: import("../../utils/RunViewPagedHistory").RunViewPages;
   requestId?: string;
   activeStepIndices?: number[];
   liveState?: { currentIndex: number };
@@ -804,6 +813,74 @@ suite("RunViewPublisher run-history cache", () => {
     );
     return findLoaded(sent);
   }
+
+  test("delivers the manifest watermark without paging by default", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      const manager = await seedRun(root);
+      await appendSnapshot(manager, "test.ts");
+      const manifest = await manager.readRunManifest(workflowKey, runRef);
+      const loaded = await load(publisher, "client");
+      assert.strictEqual(loaded.pagedHistory, false);
+      assert.strictEqual(loaded.nextSequence, manifest.nextSequence);
+      assert.strictEqual(loaded.pageTable, undefined);
+      assert.strictEqual(loaded.initialPages, undefined);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("shares the paged history and cached serialization across deliveries", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      const manager = await seedRun(root);
+      await manager.recordFollowUpResponse(
+        manager.getHistoryFilePath(workflowKey, runRef),
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        0,
+        0,
+        "",
+        [
+          {
+            type: CLI_EVENT_TYPES.FILE_READ,
+            data: { path: "test.ts", content: "heavy body" },
+          },
+        ],
+        undefined
+      );
+      const first = await load(publisher, "a");
+      const second = await load(publisher, "b");
+      assert.strictEqual(first.pagedHistory, true);
+      assert.strictEqual(
+        first.nextSequence,
+        (await manager.readRunManifest(workflowKey, runRef)).nextSequence
+      );
+      assert.strictEqual(first.history, second.history);
+      assert.strictEqual(first.pageTable, second.pageTable);
+      assert.ok(first.pageTable?.length);
+      assert.ok(first.initialPages && Object.keys(first.initialPages).length);
+      assert.ok(JSON.stringify(first.history).includes("bodyId"));
+      assert.ok(!JSON.stringify(first.history).includes("heavy body"));
+      assert.ok(JSON.stringify(first.initialPages).includes("heavy body"));
+      assert.ok(
+        Buffer.byteLength(JSON.stringify(first.initialPages)) <= 2 * 1024 * 1024
+      );
+      assert.ok(
+        secretRedactionService.isRedactedAtCurrentGeneration(
+          first.history as object
+        )
+      );
+      assert.strictEqual(
+        publisher.getSerializedHistory(first.history as object),
+        JSON.stringify(first.history)
+      );
+      assert.strictEqual(loadHistoryCalls, 1);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
 
   test("two concurrent loads of one address read the history once", async () => {
     const { root, publisher } = await createPublisher();
