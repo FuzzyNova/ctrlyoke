@@ -690,6 +690,111 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
     assert.deepStrictEqual(badgeMessages(CLIENT).at(-1)?.badges, []);
   });
 
+  test("a forced badge push that a newer unforced one supersedes still re-sends an unchanged list", async () => {
+    const parent = await draftParent([scriptWrapper("node -e 0")]);
+    messages = viewClientsAs(orchestrator, [
+      [CLIENT, parent.base as WorkflowViewAddress],
+    ]);
+    await orchestrator.publishInlineTestRunBadges(CLIENT, true);
+    const sentBefore = badgeMessages(CLIENT).length;
+
+    // The client navigated back to the same address (forced), and a state
+    // change publishes again (unforced) while the forced derivation is held.
+    let reachedGate = false;
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (openGate = resolve));
+    const internals = orchestrator as any;
+    const realDeps = internals.inlineTestRunViewsDeps.bind(orchestrator);
+    let gateNext = true;
+    internals.inlineTestRunViewsDeps = () => {
+      const deps = realDeps();
+      if (!gateNext) return deps;
+      gateNext = false;
+      return {
+        ...deps,
+        tryReadDescriptor: async (key: WorkflowKey) => {
+          reachedGate = true;
+          await gate;
+          return deps.tryReadDescriptor(key);
+        },
+      };
+    };
+    const forced = orchestrator.publishInlineTestRunBadges(CLIENT, true);
+    await waitFor(() => reachedGate, "the forced derivation to hold");
+    await orchestrator.publishInlineTestRunBadges(CLIENT);
+    openGate();
+    await forced;
+    internals.inlineTestRunViewsDeps = realDeps;
+
+    assert.strictEqual(
+      badgeMessages(CLIENT).length,
+      sentBefore + 1,
+      "the newer derivation sent once, carrying the superseded force"
+    );
+    assert.strictEqual(internals.forcedTestRunBadgeClients.has(CLIENT), false);
+  });
+
+  test("a settled, forgotten test lineage that runs again is followed again; other runs are not", async () => {
+    const release = path.join(workspace, "release-readopt");
+    const parent = await draftParent([scriptWrapper(holdScript(release))]);
+    const level1 = inlineAddress(parent, [parent.stepIds[0]]);
+    messages = viewClientsAs(orchestrator, [
+      [CLIENT, parent.base as WorkflowViewAddress],
+      [LAUNCHER, level1],
+    ]);
+    const internals = orchestrator as any;
+    const testRun = await launched(
+      await orchestrator.runInlineTest(
+        LAUNCHER,
+        request(level1, parent.revision)
+      )
+    );
+    await fs.writeFile(release, "go");
+    await waitFor(
+      () => !internals.knownTestLineages.has(testRun.workflowKey),
+      "the settled test lineage to be forgotten"
+    );
+
+    // Continued from its own run panel: no relaunch re-registers it, only
+    // the execution state the host observes.
+    internals.observeTestRunState({
+      workflowKey: testRun.workflowKey,
+      executionState: EXECUTION_STATES.RUNNING,
+    });
+    await waitFor(
+      () =>
+        internals.knownTestLineages.get(testRun.workflowKey) ===
+        parent.workflowKey,
+      "the test lineage to be followed again"
+    );
+    assert.strictEqual(
+      internals.testLineageStates.get(testRun.workflowKey),
+      EXECUTION_STATES.RUNNING
+    );
+
+    // An ordinary run is remembered as not a test only while it executes.
+    internals.observeTestRunState({
+      workflowKey: parent.workflowKey,
+      executionState: EXECUTION_STATES.RUNNING,
+    });
+    await waitFor(
+      () => internals.activeNonTestLineages.has(parent.workflowKey),
+      "the ordinary run to be checked"
+    );
+    assert.strictEqual(
+      internals.knownTestLineages.has(parent.workflowKey),
+      false
+    );
+    internals.observeTestRunState({
+      workflowKey: parent.workflowKey,
+      executionState: EXECUTION_STATES.COMPLETED,
+    });
+    assert.strictEqual(
+      internals.activeNonTestLineages.has(parent.workflowKey),
+      false
+    );
+  });
+
   test("a client's badge bookkeeping is dropped when it disconnects, and an in-flight derivation does not bring it back", async () => {
     const release = path.join(workspace, "release-disconnect");
     const parent = await draftParent([scriptWrapper(holdScript(release))]);

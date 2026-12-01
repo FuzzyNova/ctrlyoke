@@ -4542,6 +4542,20 @@ export class WorkflowOrchestrator
   private readonly sentTestRunBadges = new Map<string, string>();
   /** The newest badge derivation started per client; an older one that finishes later is dropped. */
   private readonly testRunBadgeSequence = new Map<string, number>();
+  /**
+   * Drawn from one counter for every client, so a derivation that outlived its
+   * client's disconnect can never match the sequence of a later client with
+   * the same ID.
+   */
+  private lastTestRunBadgeSequence = 0;
+  /** Clients owed a forced send that a newer derivation took over. */
+  private readonly forcedTestRunBadgeClients = new Set<string>();
+  /**
+   * Lineages seen executing that are not test lineages. Held only while they
+   * stay active, so the set is bounded by what is running, and each run start
+   * reads its descriptor once.
+   */
+  private readonly activeNonTestLineages = new Set<WorkflowKey>();
 
   private inlineTestRunViewsDeps(): InlineTestRunViewsDeps {
     const workspaceRoot = this.requireWorkspaceRoot();
@@ -4775,14 +4789,18 @@ export class WorkflowOrchestrator
     const sink = this.viewMessageSinks.get(clientId);
     if (!address || !sink || !this.currentWorkspaceFolderPath) return;
     // The derivation is async, so two calls can finish out of order. Only the
-    // newest one may send or record a signature.
-    const sequence = (this.testRunBadgeSequence.get(clientId) ?? 0) + 1;
+    // newest one may send or record a signature. A forced call it supersedes
+    // hands its force on, or a navigation's re-send could be lost to an
+    // unchanged signature.
+    const sequence = ++this.lastTestRunBadgeSequence;
     this.testRunBadgeSequence.set(clientId, sequence);
+    if (force) this.forcedTestRunBadgeClients.add(clientId);
     const badges = await deriveInlineTestRunBadges(
       this.inlineTestRunViewsDeps(),
       address
     );
     if (this.testRunBadgeSequence.get(clientId) !== sequence) return;
+    const forced = this.forcedTestRunBadgeClients.delete(clientId);
     for (const badge of badges) {
       for (const run of badge.testRuns) {
         this.knownTestLineages.set(
@@ -4795,7 +4813,7 @@ export class WorkflowOrchestrator
       }
     }
     const signature = `${JSON.stringify(address)}|${inlineTestRunBadgesSignature(badges)}`;
-    if (!force && this.sentTestRunBadges.get(clientId) === signature) return;
+    if (!forced && this.sentTestRunBadges.get(clientId) === signature) return;
     this.sentTestRunBadges.set(clientId, signature);
     sink({
       type: MESSAGE_TYPES.INLINE_TEST_RUN_BADGES,
@@ -4831,8 +4849,12 @@ export class WorkflowOrchestrator
   /** A test lineage's execution state changed: its root's viewers see the badge follow. */
   private observeTestRunState(summary: WorkflowSummary): void {
     const key = summary.workflowKey;
-    const root = key ? this.knownTestLineages.get(key) : undefined;
-    if (!key || !root) return;
+    if (!key) return;
+    const root = this.knownTestLineages.get(key);
+    if (!root) {
+      this.adoptTestLineageIfExecuting(key, summary.executionState);
+      return;
+    }
     if (this.testLineageStates.get(key) === summary.executionState) return;
     this.testLineageStates.set(key, summary.executionState);
     if (
@@ -4843,6 +4865,42 @@ export class WorkflowOrchestrator
       return;
     }
     void this.retireTestLineageIfSettled(key, root);
+  }
+
+  /**
+   * An untracked lineage started executing: if it is a test lineage (one
+   * retired after it settled and then continued from its own run panel, or one
+   * this process never launched), follow it again so its root's viewers see
+   * the badge. Each run start costs one descriptor read.
+   */
+  private adoptTestLineageIfExecuting(
+    key: WorkflowKey,
+    state: ExecutionState
+  ): void {
+    if (!ACTIVE_EXECUTION_STATES.has(state)) {
+      this.activeNonTestLineages.delete(key);
+      return;
+    }
+    if (this.activeNonTestLineages.has(key)) return;
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    if (!workspaceRoot) return;
+    // Marked before the read so further updates of the same run wait for it.
+    this.activeNonTestLineages.add(key);
+    void this.lineageRepository
+      .tryReadDescriptor(workspaceRoot, key)
+      .then((descriptor) => {
+        const rootKey = descriptor?.testRunOf?.workflowKey;
+        if (!rootKey) return;
+        this.activeNonTestLineages.delete(key);
+        this.knownTestLineages.set(key, rootKey);
+        this.testLineageStates.set(key, state);
+        return this.publishInlineTestRunBadgesForRoot(rootKey);
+      })
+      .catch((error: unknown) =>
+        Log.debug(
+          `[WorkflowOrchestrator] Lineage ${key} not checked for a Test run: ${getErrorMessage(error)}`
+        )
+      );
   }
 
   /**
@@ -7232,6 +7290,7 @@ export class WorkflowOrchestrator
     // Dropping the sequence also voids a badge derivation still in flight.
     this.sentTestRunBadges.delete(clientId);
     this.testRunBadgeSequence.delete(clientId);
+    this.forcedTestRunBadgeClients.delete(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
 
