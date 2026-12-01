@@ -1,7 +1,7 @@
 # Inline Workflow Definitions Plan
 
 **Status:** Proposed follow-up to `WORKFLOW_STEP_PLAN.md`; reviewed against the implementation
-on 2026-11-29. Implementation is under way; see [Progress](#progress). See [Decisions](#decisions) and
+on 2026-11-29. Implementation is complete (2026-12-01); see [Progress](#progress). See [Decisions](#decisions) and
 [Review 3](#review-3-2026-11-29) and [Review 4](#review-4-2026-11-29) for the amendments to the
 original design. Review 4 settles every point Review 3 left open, for a single all-at-once
 implementation.
@@ -2013,17 +2013,37 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
   - **Fixed in review** (pass 28 commit): removed a `### Changed` CHANGELOG bullet for the
     unreleased inline editor and a description-only wording fix.
 
+- **Round 28 — inline preview permission parity (reviewed pass 29, 2026-12-01; full
+  `npm test` green, 9695 + 5323).** One step committed (Claude Sonnet).
+  - ~61d1fd8f9: `withInlineChildSettingsDefaults` (`src/core/InlineChildSettingsDefaults.ts`)
+    overlays what `PromptFileLoader.populateSettingsDefaults` seeds onto the preview
+    *defaults* (never the root), used by the nested `subWorkflow.nested` preview and by an
+    open inline projection's Dry Run (`WorkflowOrchestrator.previewDefaults`). Five keys
+    had the mismatch: `toolPermissions`, `endCondition`, `preCondition`, `errorBehavior`,
+    `hooks`. Top-level previews and the `authoredWorkingRoot` rule are unchanged; an
+    authored value at any higher layer still wins (tested). The round-27 test now expects
+    the settings mode.
+- **Closing review (pass 29, hosted dev dashboard, onboarding mode).** Pass: with the
+  settings mode `dangerouslyAllowAll`, the workflow Dry Run's nested inline steps and
+  **Dry Run Step** inside the open inline frame both show `dangerouslyAllowAll`; a running
+  `finalStep` workflow step's footer is titled by its name and shows RUNNING with
+  **Open run →**; an unstarted inline step's **Edit inline workflow →** is enabled.
+  **Fixed in review** (pass 29 commit): the child-state badge and **Open run →** touched
+  with no gap on both the final-step footer and the queue card (`mr-2`, as the Test run
+  badge already had). The onboarding host still needs `git init` in its workspace and
+  `Security.setIgnoreCertificateErrors` in Playwright for the self-signed certificate;
+  `STARTUP_COMPLETE` never arrived, so the overlay cleared only on its 45 s safety timeout
+  (dev-host only, not investigated).
+
 ### Next
 
-A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
-The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`) run
-later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
-16–17.
-
-1. **Round 28 — inline preview permission parity (queued).** One step (claude sonnet),
-   failing test first.
-2. **Round 29 — closing review.** Re-check round 27's dashboard fixes and the preview's
-   permission mode in the dev host, then mark the plan complete.
+**Complete (pass 29, 2026-12-01).** Every phase has landed, the acceptance audit (rounds
+24–26) proved all 59 acceptance checks with cited tests, and the Playwright findings from
+passes 27 and 29 are fixed. Nothing is queued. Follow-ups filed outside this plan:
+`dev/bugs/backlog/script-steps-shown-with-harness-and-model.md` (still visible in the Dry
+Run: an inline script step lists a harness, model and session) and
+`dev/bugs/backlog/onboarding-dev-host-blocked-by-worktree-lease.md`. Moving this plan to
+`dev/implemented/` is left to Nathan.
 
 ### Decisions
 
