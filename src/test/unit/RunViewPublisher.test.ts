@@ -1,4 +1,4 @@
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -27,6 +27,10 @@ import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { MessageBatchMessage } from "../../types/WebviewMessageTypes";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
+import {
+  RunSecretRedactor,
+  secretRedactionService,
+} from "../../utils/SecretRedactionService";
 
 class FakeInstance implements RunViewPublisherInstance {
   constructor(
@@ -188,7 +192,12 @@ class FakeExternalRunWatch implements RunViewPublisherExternalRunWatchPort {
   }
 }
 
-async function createPublisher(): Promise<{
+async function createPublisher(
+  options: {
+    executionRunRef?: RunRef;
+    historyCacheLimits?: { maxEntries: number; maxBytes: number };
+  } = {}
+): Promise<{
   root: string;
   publisher: RunViewPublisher;
   registry: FakeRegistry;
@@ -199,16 +208,19 @@ async function createPublisher(): Promise<{
   const events: string[] = [];
   const registry = new FakeRegistry(events);
   const lineageRepository = new FakeLineageRepository(events);
-  const publisher = new RunViewPublisher({
-    workspaceRoot: root,
-    lineageRepository,
-    registry,
-    externalRunWatch: new FakeExternalRunWatch(),
-    loadFreshInstanceAndReplay: async () => {},
-    findExecutionRunRef: () => undefined,
-    getActiveTerminalWorkflowRefs: () => [],
-    replayTerminalSessionsTo: () => events.push("terminals"),
-  });
+  const publisher = new RunViewPublisher(
+    {
+      workspaceRoot: root,
+      lineageRepository,
+      registry,
+      externalRunWatch: new FakeExternalRunWatch(),
+      loadFreshInstanceAndReplay: async () => {},
+      findExecutionRunRef: () => options.executionRunRef,
+      getActiveTerminalWorkflowRefs: () => [],
+      replayTerminalSessionsTo: () => events.push("terminals"),
+    },
+    { historyCacheLimits: options.historyCacheLimits }
+  );
   return { root, publisher, registry, events, lineageRepository };
 }
 
@@ -685,6 +697,301 @@ suite("RunViewPublisher", () => {
     const { root, publisher } = await createPublisher();
     try {
       assert.strictEqual(await publisher.getViewIdentity("client-a"), null);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+class MutableLiveInstance extends FakeInstance {
+  activeIndices: number[] = [];
+  currentIndex = 0;
+
+  override getActiveStepIndices(): number[] {
+    return this.activeIndices;
+  }
+
+  override getRunViewLiveState(): ReturnType<
+    FakeInstance["getRunViewLiveState"]
+  > {
+    const base = super.getRunViewLiveState();
+    return base && { ...base, currentIndex: this.currentIndex };
+  }
+}
+
+type LoadedSnapshot = {
+  type: string;
+  requestId?: string;
+  activeStepIndices?: number[];
+  liveState?: { currentIndex: number };
+  history?: { promptOutputs: Record<number, unknown> } | null;
+};
+
+function findLoaded(sent: unknown[]): LoadedSnapshot {
+  const loaded = sent.find(
+    (message) =>
+      (message as { type?: string }).type === MESSAGE_TYPES.RUN_VIEW_LOADED
+  );
+  assert.ok(loaded, "RUN_VIEW_LOADED was sent");
+  return loaded as LoadedSnapshot;
+}
+
+suite("RunViewPublisher run-history cache", () => {
+  const workflowKey = "cache-lineage" as WorkflowKey;
+  const runRef = "run-2026-12-01T10-00-00-000Z" as RunRef;
+  const address: WorkflowViewAddress = {
+    workflowKey,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef,
+  };
+  const originalLoadHistory = OutputHistoryManager.prototype.loadHistory;
+  let loadHistoryCalls = 0;
+
+  setup(() => {
+    loadHistoryCalls = 0;
+    OutputHistoryManager.prototype.loadHistory = function (
+      this: OutputHistoryManager,
+      ...args: Parameters<OutputHistoryManager["loadHistory"]>
+    ) {
+      loadHistoryCalls += 1;
+      return originalLoadHistory.apply(this, args);
+    };
+  });
+
+  teardown(() => {
+    OutputHistoryManager.prototype.loadHistory = originalLoadHistory;
+  });
+
+  async function seedRun(root: string): Promise<OutputHistoryManager> {
+    await writeAddressedFile(root, address, 1);
+    const manager = new OutputHistoryManager(root);
+    await manager.initializeRunAt(
+      workflowKey,
+      runRef,
+      WorkflowPaths.runDir(root, workflowKey, runRef),
+      1,
+      1
+    );
+    return manager;
+  }
+
+  function appendSnapshot(
+    manager: OutputHistoryManager,
+    changedPath: string
+  ): Promise<void> {
+    return manager.saveSnapshotForTarget(
+      manager.getHistoryFilePath(workflowKey, runRef),
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      {
+        capturedAt: 1,
+        strategy: "filesystem",
+        changedFiles: [{ path: changedPath, changeType: "modified" }],
+      }
+    );
+  }
+
+  async function load(
+    publisher: RunViewPublisher,
+    clientId: string,
+    requestId?: string
+  ): Promise<LoadedSnapshot> {
+    const sent: unknown[] = [];
+    await publisher.loadRunViewForClient(
+      address,
+      (message) => sent.push(message),
+      clientId,
+      requestId
+    );
+    return findLoaded(sent);
+  }
+
+  test("two concurrent loads of one address read the history once", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      await seedRun(root);
+      const [first, second] = await Promise.all([
+        load(publisher, "client-a"),
+        load(publisher, "client-b"),
+      ]);
+      assert.strictEqual(loadHistoryCalls, 1);
+      assert.ok(first.history);
+      assert.strictEqual(first.history, second.history);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("hits after an unchanged manifest and shares the history object", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      await seedRun(root);
+      const first = await load(publisher, "client-a");
+      const second = await load(publisher, "client-b");
+      assert.strictEqual(loadHistoryCalls, 1);
+      assert.strictEqual(first.history, second.history);
+      assert.ok(
+        publisher.getSerializedHistory(first.history as object),
+        "serialized JSON is kept for the hosted transport"
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("marks the cached history as redacted at the current generation", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      await seedRun(root);
+      const loaded = await load(publisher, "client-a");
+      assert.ok(
+        secretRedactionService.isRedactedAtCurrentGeneration(
+          loaded.history as object
+        )
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("misses after an event append moves nextSequence", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      const manager = await seedRun(root);
+      const first = await load(publisher, "client-a");
+      await appendSnapshot(manager, "appended.ts");
+      const second = await load(publisher, "client-a");
+      assert.strictEqual(loadHistoryCalls, 2);
+      assert.notStrictEqual(first.history, second.history);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("misses after a manifest-only rewrite moves lastUpdatedAt", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      const manager = await seedRun(root);
+      await load(publisher, "client-a");
+      const manifestPath = manager.getHistoryFilePath(workflowKey, runRef);
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+      manifest.lastUpdatedAt = (manifest.lastUpdatedAt ?? 0) + 1000;
+      await fs.writeFile(manifestPath, JSON.stringify(manifest), "utf8");
+      await load(publisher, "client-a");
+      assert.strictEqual(loadHistoryCalls, 2);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("misses after a secret is registered, and redacts it in the next delivery", async () => {
+    const { root, publisher } = await createPublisher();
+    const secret = "TOPSECRETPATHVALUE9137";
+    const redactor = new RunSecretRedactor();
+    let dispose: (() => void) | undefined;
+    try {
+      const manager = await seedRun(root);
+      await appendSnapshot(manager, `dir/${secret}.ts`);
+      const before = await load(publisher, "client-a");
+      assert.ok(JSON.stringify(before.history).includes(secret));
+
+      redactor.addResolvedValues({ API_TOKEN: secret });
+      dispose = secretRedactionService.register(redactor);
+      const after = await load(publisher, "client-a");
+
+      assert.strictEqual(loadHistoryCalls, 2);
+      assert.ok(!JSON.stringify(after.history).includes(secret));
+      assert.ok(
+        secretRedactionService.isRedactedAtCurrentGeneration(
+          after.history as object
+        )
+      );
+    } finally {
+      dispose?.();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("per-client fields differ while the history object is shared", async () => {
+    const { root, publisher, registry, events } = await createPublisher({
+      executionRunRef: runRef,
+    });
+    try {
+      await seedRun(root);
+      const instance = new MutableLiveInstance(
+        "instance-cache",
+        "run",
+        [],
+        events
+      );
+      registry.addInstance(workflowKey, instance);
+
+      instance.activeIndices = [1];
+      instance.currentIndex = 1;
+      const first = await load(publisher, "client-a", "request-a");
+      instance.activeIndices = [2];
+      instance.currentIndex = 2;
+      const second = await load(publisher, "client-b", "request-b");
+
+      assert.strictEqual(loadHistoryCalls, 1);
+      assert.strictEqual(first.history, second.history);
+      assert.deepStrictEqual(
+        [first.requestId, second.requestId],
+        ["request-a", "request-b"]
+      );
+      assert.deepStrictEqual(
+        [first.activeStepIndices, second.activeStepIndices],
+        [[1], [2]]
+      );
+      assert.deepStrictEqual(
+        [first.liveState?.currentIndex, second.liveState?.currentIndex],
+        [1, 2]
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a different importedFrom does not reuse the cached history", async () => {
+    const { root, publisher, lineageRepository } = await createPublisher();
+    try {
+      await seedRun(root);
+      const first = await load(publisher, "client-a");
+      lineageRepository.importedFrom = {
+        kind: "runBundle",
+        provenance: {
+          workflowKey: "source-lineage" as WorkflowKey,
+          runRef: "run-source" as RunRef,
+          runId: 4,
+          steps: [],
+        },
+        sourceRoot: "/source/project",
+        exportedAt: "2026-10-31T12:00:00.000Z",
+        exportedByVersion: "0.4.1",
+        bundleName: "fixture.ctrlyokerun",
+      };
+      const second = await load(publisher, "client-a");
+      assert.strictEqual(loadHistoryCalls, 2);
+      assert.strictEqual(
+        (first.history as { importedFrom?: unknown }).importedFrom,
+        undefined
+      );
+      assert.deepStrictEqual(
+        (second.history as { importedFrom?: unknown }).importedFrom,
+        lineageRepository.importedFrom
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("clearRunHistoryCache forces the next load to rebuild", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      await seedRun(root);
+      await load(publisher, "client-a");
+      publisher.clearRunHistoryCache();
+      await load(publisher, "client-a");
+      assert.strictEqual(loadHistoryCalls, 2);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

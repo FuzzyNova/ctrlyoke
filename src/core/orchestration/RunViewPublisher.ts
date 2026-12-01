@@ -26,6 +26,7 @@ import type {
 import { Log } from "../../utils/Log";
 import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { secretRedactionService } from "../../utils/SecretRedactionService";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import type {
@@ -45,6 +46,7 @@ import {
   stripLegacyWorkingFileLineageMetadata,
 } from "../../utils/WorkingFileMetadata";
 import type { RunLifecycleViewPort } from "./RunLifecycleService";
+import { RunHistoryCache, type RunHistoryCacheLimits } from "./RunHistoryCache";
 
 export interface DefinitionRollbackInvalidation {
   fromRevision: number;
@@ -181,7 +183,29 @@ function stripSnapshotContents(
 
 /** Owns addressed run-view reads, fan-out, identity publication, and refreshes. */
 export class RunViewPublisher implements RunLifecycleViewPort {
-  constructor(private readonly host: RunViewPublisherHost) {}
+  /**
+   * Redacted run histories shared between clients. The workspace root is fixed
+   * for the life of a publisher (a new workspace builds a new one), so this
+   * cache cannot outlive its workspace; `clearRunHistoryCache` exists for
+   * callers that need to drop it early.
+   */
+  private readonly runHistoryCache: RunHistoryCache;
+
+  constructor(
+    private readonly host: RunViewPublisherHost,
+    options: { historyCacheLimits?: RunHistoryCacheLimits } = {}
+  ) {
+    this.runHistoryCache = new RunHistoryCache(options.historyCacheLimits);
+  }
+
+  clearRunHistoryCache(): void {
+    this.runHistoryCache.clear();
+  }
+
+  /** The cached JSON of a history this publisher delivered, for transports that splice it. */
+  getSerializedHistory(history: object): string | undefined {
+    return this.runHistoryCache.getSerializedHistory(history);
+  }
 
   getViewAddress(clientId: string): WorkflowViewAddress | null {
     return this.host.registry.getViewAddressRegistry().get(clientId) ?? null;
@@ -435,15 +459,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     Log.debug(`${logPrefix} definition read at ${Date.now() - startTime}ms`);
 
     const historyManager = new OutputHistoryManager(workspaceRoot);
-    const [history, runSummaries, descriptor, integrity] = await Promise.all([
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-        ? historyManager.loadHistory(
-            historyManager.getHistoryFilePath(
-              address.workflowKey,
-              address.runRef
-            )
-          )
-        : Promise.resolve(null),
+    const [runSummaries, descriptor, integrity] = await Promise.all([
       historyManager.getRunSummaries(address.workflowKey),
       this.host.lineageRepository.readDescriptor(
         workspaceRoot,
@@ -451,9 +467,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       ),
       WorkingFileManager.inspectDefinitionIntegrity(filePath),
     ]);
-    if (history && descriptor.importedFrom) {
-      history.importedFrom = descriptor.importedFrom;
-    }
+    const history =
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? await this.readCachedRunHistory(
+            historyManager,
+            address.workflowKey,
+            address.runRef,
+            descriptor.importedFrom
+          )
+        : null;
     if (descriptor.importedFrom) {
       for (const summary of runSummaries) {
         summary.importedFrom = descriptor.importedFrom;
@@ -469,7 +491,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     void finalStep;
     return {
       workingFile,
-      history: stripSnapshotContents(history),
+      history,
       runSummaries,
       importedFrom: descriptor.importedFrom,
       workflowProperties,
@@ -482,6 +504,58 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           ? { definitionChangedOutside: { changes: [], unrecorded: true } }
           : {}),
     };
+  }
+
+  /**
+   * The run's history as clients receive it: snapshot contents stripped,
+   * `importedFrom` applied and secrets redacted, built once per
+   * (manifest state, redaction generation, importedFrom) and then shared.
+   * The returned object is shared between clients and must never be mutated.
+   */
+  private async readCachedRunHistory(
+    historyManager: OutputHistoryManager,
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    importedFrom: AddressedRunView["importedFrom"]
+  ): Promise<WorkflowOutputHistory | null> {
+    const historyFilePath = historyManager.getHistoryFilePath(
+      workflowKey,
+      runRef
+    );
+    const build = async (): Promise<WorkflowOutputHistory | null> => {
+      const loaded = await historyManager.loadHistory(historyFilePath);
+      if (importedFrom) loaded.importedFrom = importedFrom;
+      return stripSnapshotContents(loaded);
+    };
+    let stamp: { nextSequence: number; lastUpdatedAt: number };
+    try {
+      const manifest = await historyManager.readRunManifest(
+        workflowKey,
+        runRef
+      );
+      stamp = {
+        nextSequence: manifest.nextSequence,
+        lastUpdatedAt:
+          manifest.lastUpdatedAt ??
+          (await fs.promises.stat(historyFilePath)).mtimeMs,
+      };
+    } catch (error) {
+      // No readable manifest to key on: behave as before, uncached.
+      Log.debug(
+        `[RunViewCache] uncached (manifest unreadable): ${getErrorMessage(error)}`
+      );
+      const history = await build();
+      return history ? secretRedactionService.redactValue(history) : history;
+    }
+    const result = await this.runHistoryCache.getOrBuild(
+      {
+        manifestPath: historyFilePath,
+        ...stamp,
+        importedFromKey: JSON.stringify(importedFrom ?? null),
+      },
+      build
+    );
+    return result?.history ?? null;
   }
 
   private deliverRunView(
