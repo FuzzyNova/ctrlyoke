@@ -535,6 +535,7 @@ export function createMessageHandlers(
         steps: data.steps,
         executionState: data.executionState as ExecutionState,
         stopReason: data.stopReason ?? undefined,
+        pauseReason: data.pauseReason ?? undefined,
         currentStep: data.currentIndex || 0,
         activeStepIndices: data.activeStepIndices ?? [],
         results: data.results || [],
@@ -951,6 +952,7 @@ export function createMessageHandlers(
       parallelGroups: message.parallelGroups || [],
       executionState: message.executionState as ExecutionState,
       stopReason: message.stopReason ?? undefined,
+      pauseReason: message.pauseReason ?? undefined,
       currentStep: message.currentIndex || 0,
       activeStepIndices: message.activeStepIndices ?? [],
       results: message.results || [],
@@ -1336,6 +1338,9 @@ export function createMessageHandlers(
     }
     applyExecutionState(executionState, message.workflowId);
     useWorkflowStore.getState().setStopReason(message.stopReason ?? undefined);
+    useWorkflowStore
+      .getState()
+      .setPauseReason(message.pauseReason ?? undefined);
     if (message.activeStepIndices !== undefined) {
       useWorkflowStore
         .getState()
@@ -2919,6 +2924,9 @@ export function createMessageHandlers(
       parallelGroups:
         liveState?.parallelGroups ?? workingFile.parallelGroups ?? [],
       executionState: resolvedExecutionState,
+      pauseReason: isStaleExecutionStateRegression
+        ? useWorkflowStore.getState().pauseReason
+        : (liveState?.pauseReason ?? runtime?.pauseReason),
       currentStep: liveState?.currentIndex ?? runtime?.currentIndex,
       // Live-only — never persisted to `_runtime`, so absent whenever this
       // snapshot has no bound instance (see RunViewLoadedMessage.activeStepIndices).

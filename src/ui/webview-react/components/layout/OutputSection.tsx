@@ -157,6 +157,7 @@ const OutputSectionInner: React.FC = () => {
   const fileName = useWorkflowStore((s) => s.fileName);
   const executionState = useWorkflowStore((s) => s.executionState);
   const stopReason = useWorkflowStore((s) => s.stopReason);
+  const pauseReason = useWorkflowStore((s) => s.pauseReason);
   const currentStep = useWorkflowStore((s) => s.currentStep);
   const activeStepIndices = useWorkflowStore((s) => s.activeStepIndices);
   const totalSteps = useWorkflowStore((s) => s.totalSteps);
@@ -282,6 +283,7 @@ const OutputSectionInner: React.FC = () => {
           displayedRunSummary.executionState,
         stopReason:
           matchingHistoryMetadata?.stopReason ?? displayedRunSummary.stopReason,
+        pauseReason,
         tokenTotals: displayedRunSummary.tokenTotals,
         duration: settledRunDuration(displayedRunSummary.activeExecutionMs),
         worktree:
@@ -298,6 +300,7 @@ const OutputSectionInner: React.FC = () => {
         liveWorkflowSummary?.startedAt ?? displayedRunSummary.startedAt,
       executionState: liveWorkflowSummary?.executionState ?? executionState,
       stopReason: stopReason ?? displayedRunSummary.stopReason,
+      pauseReason,
       tokenTotals:
         liveWorkflowSummary?.tokenTotals ?? displayedRunSummary.tokenTotals,
       duration: liveWorkflowSummary
@@ -313,6 +316,7 @@ const OutputSectionInner: React.FC = () => {
     executionRunRef,
     executionState,
     stopReason,
+    pauseReason,
     historyRunMetadata,
     liveWorkflowSummary,
     displayedAddress,

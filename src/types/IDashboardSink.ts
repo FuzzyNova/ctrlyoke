@@ -12,6 +12,7 @@ import type {
   ParallelGroupDefinition,
   WorkflowValidationWarning,
   WorkflowStopReason,
+  WorkflowPauseReason,
 } from "./CtrlYokeTypes";
 import type {
   FinalStepPhase,
@@ -75,7 +76,8 @@ export interface IDashboardSink {
     activeStepIndices?: number[],
     definitionRevision?: number,
     schemaWarnings?: WorkflowValidationWarning[],
-    stopReason?: WorkflowStopReason
+    stopReason?: WorkflowStopReason,
+    pauseReason?: WorkflowPauseReason
   ): Promise<void>;
 
   updateExecutionStarted(
@@ -94,7 +96,8 @@ export interface IDashboardSink {
     state: string,
     workflowId?: string,
     activeStepIndices?: number[],
-    stopReason?: WorkflowStopReason
+    stopReason?: WorkflowStopReason,
+    pauseReason?: WorkflowPauseReason
   ): void;
 
   updateActiveStepIndices?(

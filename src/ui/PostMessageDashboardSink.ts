@@ -22,6 +22,7 @@ import type {
   ParallelGroupDefinition,
   WorkflowValidationWarning,
   WorkflowStopReason,
+  WorkflowPauseReason,
 } from "../types/CtrlYokeTypes";
 import type { WorkspaceSnapshot } from "../types/OutputHistoryTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
@@ -118,7 +119,8 @@ export class PostMessageDashboardSink implements IDashboardSink {
     activeStepIndices?: number[],
     definitionRevision?: number,
     schemaWarnings?: WorkflowValidationWarning[],
-    stopReason?: WorkflowStopReason
+    stopReason?: WorkflowStopReason,
+    pauseReason?: WorkflowPauseReason
   ): Promise<void> {
     this.send({
       type: MESSAGE_TYPES.SESSION_RESTORED,
@@ -139,6 +141,7 @@ export class PostMessageDashboardSink implements IDashboardSink {
       ...(definitionRevision !== undefined ? { definitionRevision } : {}),
       ...(schemaWarnings !== undefined ? { schemaWarnings } : {}),
       ...(stopReason !== undefined ? { stopReason } : {}),
+      ...(pauseReason !== undefined ? { pauseReason } : {}),
     });
   }
 
@@ -175,7 +178,8 @@ export class PostMessageDashboardSink implements IDashboardSink {
     state: string,
     workflowId?: string,
     activeStepIndices?: number[],
-    stopReason?: WorkflowStopReason
+    stopReason?: WorkflowStopReason,
+    pauseReason?: WorkflowPauseReason
   ): void {
     this.send({
       type: MESSAGE_TYPES.EXECUTION_STATE_CHANGED,
@@ -183,6 +187,7 @@ export class PostMessageDashboardSink implements IDashboardSink {
       ...(workflowId !== undefined ? { workflowId } : {}),
       ...(activeStepIndices !== undefined ? { activeStepIndices } : {}),
       stopReason: stopReason ?? null,
+      pauseReason: pauseReason ?? null,
     });
   }
 

@@ -30,6 +30,7 @@ import type {
   WorktreeRunProjection,
   CoordinationScopeSnapshot,
   WorkflowStopReason,
+  WorkflowPauseReason,
 } from "@root/types/CtrlYokeTypes";
 import type {
   ParallelGroupDefinition,
@@ -258,6 +259,7 @@ interface WorkflowState {
   parallelGroups: ParallelGroupDefinition[];
   executionState: ExecutionState;
   stopReason?: WorkflowStopReason;
+  pauseReason?: WorkflowPauseReason;
   currentStep: number;
   activeStepIndices: number[];
   totalSteps: number;
@@ -345,6 +347,7 @@ interface WorkflowActions {
   updatePrompt: (index: number, updates: Partial<PromptStep>) => void;
   setExecutionState: (state: ExecutionState) => void;
   setStopReason: (reason?: WorkflowStopReason) => void;
+  setPauseReason: (reason?: WorkflowPauseReason) => void;
   setCurrentStep: (step: number) => void;
   setActiveStepIndices: (stepIndices: number[]) => void;
   setTotalSteps: (total: number) => void;
@@ -455,6 +458,7 @@ interface WorkflowActions {
     parallelGroups?: ParallelGroupDefinition[];
     executionState?: ExecutionState;
     stopReason?: WorkflowStopReason;
+    pauseReason?: WorkflowPauseReason;
     currentStep?: number;
     activeStepIndices?: number[];
     results?: Array<{ status?: StepStatus }>;
@@ -559,6 +563,7 @@ const initialState: WorkflowState = {
   parallelGroups: [],
   executionState: EXECUTION_STATES.IDLE,
   stopReason: undefined,
+  pauseReason: undefined,
   currentStep: 0,
   activeStepIndices: [],
   totalSteps: 0,
@@ -1179,6 +1184,8 @@ export const useWorkflowStore = create<
         withUndoPause(() => set({ executionState }));
       },
       setStopReason: (stopReason) => withUndoPause(() => set({ stopReason })),
+      setPauseReason: (pauseReason) =>
+        withUndoPause(() => set({ pauseReason })),
 
       setCurrentStep: (currentStep) => {
         const prevCurrentStep = get().currentStep;
@@ -1691,6 +1698,7 @@ export const useWorkflowStore = create<
         parallelGroups = [],
         executionState = EXECUTION_STATES.IDLE,
         stopReason,
+        pauseReason,
         currentStep = 0,
         activeStepIndices = [],
         results = [],
@@ -1741,6 +1749,7 @@ export const useWorkflowStore = create<
             ),
             executionState,
             stopReason,
+            pauseReason,
             currentStep,
             activeStepIndices: [...activeStepIndices],
             totalSteps: steps.length,

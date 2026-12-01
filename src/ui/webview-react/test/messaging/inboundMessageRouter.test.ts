@@ -1372,6 +1372,31 @@ describe("HEADLESS_CONTROL_TARGET_CHANGED", () => {
 });
 
 describe("EXECUTION_STATE_CHANGED", () => {
+  it("stores and clears a pause reason on state changes", () => {
+    renderHook(() => useInboundMessageRouter());
+    const reason = {
+      code: "usage-guard",
+      harnessId: "claude-cli",
+      windowLabel: "5h",
+      percentUsed: 90,
+      threshold: 90,
+      message: "Quota reached",
+    };
+    act(() =>
+      dispatch(MESSAGE_TYPES.EXECUTION_STATE_CHANGED, {
+        state: EXECUTION_STATES.PAUSED,
+        pauseReason: reason,
+      })
+    );
+    expect(useWorkflowStore.getState().pauseReason).toEqual(reason);
+    act(() =>
+      dispatch(MESSAGE_TYPES.EXECUTION_STATE_CHANGED, {
+        state: EXECUTION_STATES.RUNNING,
+      })
+    );
+    expect(useWorkflowStore.getState().pauseReason).toBeUndefined();
+  });
+
   it("updates workflowStore executionState to RUNNING", () => {
     renderHook(() => useInboundMessageRouter());
 

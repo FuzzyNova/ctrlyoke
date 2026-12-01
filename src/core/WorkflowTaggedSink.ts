@@ -97,7 +97,9 @@ export class WorkflowTaggedSink implements IDashboardSink {
     parallelGroups?: ParallelGroupDefinition[],
     activeStepIndices?: number[],
     definitionRevision?: number,
-    schemaWarnings?: WorkflowValidationWarning[]
+    schemaWarnings?: WorkflowValidationWarning[],
+    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason,
+    pauseReason?: import("../types/CtrlYokeTypes").WorkflowPauseReason
   ): Promise<void> {
     const properties =
       typeof workflowIdOrProperties === "string"
@@ -117,7 +119,9 @@ export class WorkflowTaggedSink implements IDashboardSink {
       parallelGroups,
       activeStepIndices,
       definitionRevision,
-      schemaWarnings
+      schemaWarnings,
+      stopReason,
+      pauseReason
     );
   }
 
@@ -170,7 +174,8 @@ export class WorkflowTaggedSink implements IDashboardSink {
     state: string,
     workflowIdOrActive?: string | number[],
     activeStepIndices?: number[],
-    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason
+    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason,
+    pauseReason?: import("../types/CtrlYokeTypes").WorkflowPauseReason
   ): void {
     this.inner.updateExecutionState(
       state,
@@ -178,7 +183,8 @@ export class WorkflowTaggedSink implements IDashboardSink {
       Array.isArray(workflowIdOrActive)
         ? workflowIdOrActive
         : activeStepIndices,
-      stopReason
+      stopReason,
+      pauseReason
     );
   }
 

@@ -1083,6 +1083,7 @@ export class DashboardSettingsSync {
         steps: queueState.steps || [],
         executionState: queueState.status || EXECUTION_STATES.IDLE,
         stopReason: queueState.stopReason,
+        pauseReason: queueState.pauseReason,
         currentIndex: queueState.currentIndex || 0,
         results: queueState.results || [],
         finalStep: finalStep,

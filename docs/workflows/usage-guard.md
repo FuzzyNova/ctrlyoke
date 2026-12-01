@@ -43,7 +43,7 @@ steps.
 
 A pause works like a [Pause](/workflows/error-handling#pause) you press
 yourself: the step that would have started stays pending, and **Resume** (or
-`ctrlyoke continue`) starts it. The run records why it paused, naming the
+`ctrlyoke continue`) starts it. The dashboard shows the reason for the pause. The run records why it paused, naming the
 harness, the window, how full it is and when it resets. MCP `workflow_status`
 and the CLI's end-of-run summary and `ctrlyoke status` show that reason.
 

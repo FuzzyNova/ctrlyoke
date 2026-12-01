@@ -130,6 +130,7 @@ import type {
   CoordinationScopeSnapshot,
   WorkflowValidationWarning,
   WorkflowStopReason,
+  WorkflowPauseReason,
   WorkflowSchedule,
   ExecutionProperties,
   PromptResult,
@@ -596,6 +597,7 @@ export interface InitMessageData {
   steps: WorkflowStep[];
   executionState: ExecutionState;
   stopReason?: WorkflowStopReason;
+  pauseReason?: WorkflowPauseReason;
   currentIndex: number;
   results: any[];
   finalStep?: WorkflowStep | null;
@@ -783,6 +785,7 @@ export interface SessionRestoredMessage {
   results: any[];
   executionState: ExecutionState;
   stopReason?: WorkflowStopReason;
+  pauseReason?: WorkflowPauseReason;
   currentIndex: number;
   workflowName?: string;
   workingFilePath?: string | null;
@@ -835,6 +838,7 @@ export interface ExecutionStateChangedMessage {
   state: ExecutionState;
   /** Structured reason when the run stopped because a guardrail fired. */
   stopReason?: WorkflowStopReason | null;
+  pauseReason?: WorkflowPauseReason | null;
   /** Queue step indices with an active attempt. */
   activeStepIndices?: number[];
 }
@@ -2389,6 +2393,7 @@ export interface RunViewLoadedMessage {
   /** Authoritative in-memory state for the live addressed instance. */
   liveState?: {
     executionState: string;
+    pauseReason?: WorkflowPauseReason;
     currentIndex: number;
     steps: WorkflowStep[];
     results: PromptResult[];

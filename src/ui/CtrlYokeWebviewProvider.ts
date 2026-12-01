@@ -488,7 +488,8 @@ export class CtrlYokeWebviewProvider
     activeStepIndices?: number[],
     definitionRevision?: number,
     schemaWarnings?: import("../types/CtrlYokeTypes").WorkflowValidationWarning[],
-    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason
+    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason,
+    pauseReason?: import("../types/CtrlYokeTypes").WorkflowPauseReason
   ): Promise<void> {
     await this.sink.updateSessionRestored(
       fileName,
@@ -505,7 +506,8 @@ export class CtrlYokeWebviewProvider
       activeStepIndices,
       definitionRevision,
       schemaWarnings,
-      stopReason
+      stopReason,
+      pauseReason
     );
     await this.settingsSync.sendWorkflowPropertiesToSettings(
       undefined,
@@ -543,13 +545,15 @@ export class CtrlYokeWebviewProvider
     state: string,
     workflowId?: string,
     activeStepIndices?: number[],
-    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason
+    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason,
+    pauseReason?: import("../types/CtrlYokeTypes").WorkflowPauseReason
   ): void {
     this.sink.updateExecutionState(
       state,
       workflowId,
       activeStepIndices,
-      stopReason
+      stopReason,
+      pauseReason
     );
   }
   public updateActiveStepIndices(

@@ -1452,7 +1452,8 @@ export class WorkflowInstance
       this.getActiveStepIndices(),
       options?.asReplacement ? undefined : state.definitionRevision,
       this.promptFileLoader.getLastSchemaWarnings(),
-      state.stopReason
+      state.stopReason,
+      state.pauseReason
     );
     this.outputCaptureBuffer.replayTo(
       sink,
@@ -1742,6 +1743,7 @@ export class WorkflowInstance
     return {
       executionState: this.getAuthoritativeExecutionState(),
       stopReason: state.stopReason,
+      pauseReason: state.pauseReason,
       currentIndex: state.currentIndex,
       steps: state.steps,
       results: state.results,
@@ -7600,7 +7602,8 @@ export class WorkflowInstance
         executionState,
         undefined,
         this.getActiveStepIndices(),
-        transition.current.stopReason
+        transition.current.stopReason,
+        transition.current.pauseReason
       );
       if (transition.command === WORKFLOW_RUNTIME_COMMANDS.COMPLETE) {
         this.dashboardSink.updateExecutionCompleted?.();

@@ -1,7 +1,8 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ExecutionStateBadge } from "@components/shared/ExecutionStateBadge";
 import {
   MESSAGE_TYPES,
+  EXECUTION_STATES,
   WORKTREE_BRANCH_STATES,
   WORKTREE_DIRECTORY_STATES,
   WORKTREE_LANDING_OUTCOMES,
@@ -16,6 +17,7 @@ import {
   RunDuration,
   type RunDurationValue,
 } from "@components/workflow/RunDuration";
+import { formatDuration } from "@utils/time";
 import { writeClipboardText } from "@utils/clipboard";
 import type { ExecutionState } from "@root/types/DashboardConstants";
 import { RUN_IMPORT_SOURCE_KINDS } from "@root/types/RunBundleTypes";
@@ -24,6 +26,7 @@ import type {
   WorkflowViewAddress,
   WorkflowTokenTotals,
   WorkflowStopReason,
+  WorkflowPauseReason,
   WorkspaceWorktreeOwnership,
 } from "@root/types/CtrlYokeTypes";
 import {
@@ -63,6 +66,7 @@ export interface RunBannerData {
   startedAt: number;
   executionState: ExecutionState;
   stopReason?: WorkflowStopReason;
+  pauseReason?: WorkflowPauseReason;
   tokenTotals?: WorkflowTokenTotals;
   /** The run's active time; ticking while it is the live run. */
   duration?: RunDurationValue;
@@ -134,6 +138,7 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
   startedAt,
   executionState,
   stopReason,
+  pauseReason,
   tokenTotals,
   duration,
   worktree,
@@ -253,6 +258,9 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
           />
         </span>
       </div>
+      {executionState === EXECUTION_STATES.PAUSED && pauseReason && (
+        <PauseReason reason={pauseReason} />
+      )}
       {stopReason && (
         <div
           className="text-warning-fg"
@@ -396,3 +404,27 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
     </div>
   );
 };
+
+function PauseReason({ reason }: { reason: WorkflowPauseReason }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (reason.resumeAt === undefined) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [reason.resumeAt]);
+  return (
+    <div
+      className="text-warning-fg"
+      data-testid="run-pause-reason"
+      role="status"
+    >
+      <div>{reason.message}</div>
+      {reason.resumeAt !== undefined && (
+        <div>
+          Resumes automatically in{" "}
+          {formatDuration(Math.max(0, reason.resumeAt - now))}
+        </div>
+      )}
+    </div>
+  );
+}
