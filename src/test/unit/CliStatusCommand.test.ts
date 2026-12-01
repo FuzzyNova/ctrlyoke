@@ -111,6 +111,40 @@ suite("CliStatusCommand", () => {
     assert.strictEqual(result.workflows[0].currentStep, 1);
   });
 
+  test("shows a paused run's reason in JSON and human output", async () => {
+    const pauseReason = {
+      code: "usage-guard",
+      harnessId: "claude-cli",
+      windowLabel: "five hours",
+      percentUsed: 95,
+      threshold: 90,
+      message: "Quota is full",
+    };
+    const workspace = await createWorkspace(
+      false,
+      {},
+      EXECUTION_STATES.PAUSED,
+      { pauseReason }
+    );
+    const output: string[] = [];
+    const dependencies = { bootstrapCliWorkspace: async () => workspace };
+    await statusCommand(
+      { json: true },
+      { writeOut: (message) => output.push(message) },
+      dependencies
+    );
+    assert.deepStrictEqual(
+      JSON.parse(output.pop()!).workflows[0].pauseReason,
+      pauseReason
+    );
+    await statusCommand(
+      {},
+      { writeOut: (message) => output.push(message) },
+      dependencies
+    );
+    assert.match(output[0], /Quota is full/);
+  });
+
   test("reports the final-step pass instead of a queue position past the end", async () => {
     const workspace = await createWorkspace(
       true,

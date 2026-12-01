@@ -99,6 +99,8 @@ Show stored quota windows and this workspace’s observed daily, weekly and mont
 
 ## `ctrlyoke status`
 
+A paused run shows its pause reason when one is recorded; JSON rows include the additive `pauseReason` field.
+
 List workflows whose latest run is executing. The command checks the runner
 lock's process and heartbeat so a persisted `running` state with a dead or
 silent runner is marked `stale`.
@@ -307,6 +309,8 @@ properties. `append --harness` continues to select the harness for appended
 steps only.
 
 ## `ctrlyoke continue`
+
+Continuing a usage-guard pause pushes through the affected harness window until it resets. With automatic resume enabled, a CLI run waits in process until reset; Ctrl+C leaves it paused.
 
 Resume the unchanged pending work of a stopped, paused, or interrupted run:
 

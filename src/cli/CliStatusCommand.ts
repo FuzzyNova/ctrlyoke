@@ -115,6 +115,10 @@ export async function statusCommand(
     lines.push("No workflows are executing.");
   } else {
     lines.push(formatStatusTable(workflows));
+    for (const workflow of workflows) {
+      if (workflow.pauseReason)
+        lines.push(`${workflow.workflowKey}: ${workflow.pauseReason.message}`);
+    }
     lines.push(formatStepsHint(workflows));
   }
   if (result.omittedCount > 0) {

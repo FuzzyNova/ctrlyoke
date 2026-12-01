@@ -3424,6 +3424,7 @@ export class WorkflowInstance
     const reason = state.pauseReason;
     if (
       this.disposed ||
+      isCli() ||
       state.status !== EXECUTION_STATES.PAUSED ||
       reason?.code !== PAUSE_REASON_CODES.USAGE_GUARD ||
       reason.resumeAt === undefined
@@ -6777,7 +6778,11 @@ export class WorkflowInstance
         ...this.liveReusableIntegrations.values(),
       ].some((integration) => integration.canReuseRunningTerminal());
     const preserveWorktreeReservation =
-      pausedWorktreeReservation || namedWorktreeReuseRetention;
+      pausedWorktreeReservation ||
+      namedWorktreeReuseRetention ||
+      (paused &&
+        isCli() &&
+        this.workflowRuntime.getSnapshot().pauseReason?.resumeAt !== undefined);
     const terminalWorktreeRun =
       !preserveWorktreeReservation && Boolean(this.activeWorktree);
     return {

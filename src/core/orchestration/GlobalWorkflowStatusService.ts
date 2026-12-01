@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import type {
+  WorkflowPauseReason,
   WorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
@@ -37,6 +38,7 @@ export interface GlobalWorkflowStatusRow {
   runRef: RunRef | null;
   workflowName: string;
   executionState: ExecutionState;
+  pauseReason?: WorkflowPauseReason;
   harness: string | null;
   model: string | null;
   /** 1-based position of the step being executed, or null while finalStep runs. */
@@ -246,6 +248,10 @@ export class GlobalWorkflowStatusService {
             runRef,
             workflowName: descriptor.workflowName,
             executionState: runtime.executionState,
+            ...(runtime.executionState === EXECUTION_STATES.PAUSED &&
+            runtime.pauseReason
+              ? { pauseReason: runtime.pauseReason }
+              : {}),
             harness: data.harness ?? null,
             model: data.model ?? null,
             currentStep: finalStepRunning

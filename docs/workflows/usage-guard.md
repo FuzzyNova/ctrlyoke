@@ -20,10 +20,10 @@ steps:
 [sub-workflow](/workflows/sub-workflow-steps) uses only its own `usageGuard`;
 it doesn't inherit its parent's.
 
-| Field                | What it does                                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `pauseAtPercentUsed` | Required. Pause when a quota window of the step's harness is at or above this percentage used (1–100).                             |
-| `resumeAtReset`      | Defaults to `true`. Resumes the run about a minute after the window resets. Works in VS Code today; the CLI is coming (see below). |
+| Field                | What it does                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| `pauseAtPercentUsed` | Required. Pause when a quota window of the step's harness is at or above this percentage used (1–100).    |
+| `resumeAtReset`      | Defaults to `true`. Resumes the run about a minute after the window resets. Works in VS Code and the CLI. |
 
 ## When it pauses
 
@@ -45,7 +45,7 @@ A pause works like a [Pause](/workflows/error-handling#pause) you press
 yourself: the step that would have started stays pending, and **Resume** (or
 `ctrlyoke continue`) starts it. The run records why it paused, naming the
 harness, the window, how full it is and when it resets. MCP `workflow_status`
-and the CLI's end-of-run summary show that reason.
+and the CLI's end-of-run summary and `ctrlyoke status` show that reason.
 
 ## Resuming
 
@@ -55,9 +55,9 @@ asks the harness for a fresh quota reading. If the reading can't be fetched,
 the run resumes anyway, and the guard checks again as the step starts. It also
 keeps working across a VS Code restart: a paused run that is loaded again
 re-arms its resume, and one whose reset has already passed resumes straight
-away. A window with no reset time never resumes by itself.
+away. The CLI waits in the same process until the reset, then resumes; Ctrl+C leaves the run paused. A window with no reset time never resumes by itself, and the CLI exits paused with code 1.
 
-Pressing **Resume** yourself pushes through: the guard then lets that harness
+Pressing **Resume** or running `ctrlyoke continue` yourself pushes through: the guard then lets that harness
 run until its window resets, even though it is still over the threshold. Other
 harnesses are still checked, and the override isn't saved, so it ends when the
 window resets or the workflow is closed. The automatic resume sets no override,
@@ -81,9 +81,6 @@ nothing and logs that once per run.
 
 These are planned and not yet available:
 
-- **Automatic resume from the CLI.** `ctrlyoke run` doesn't resume by itself
-  yet, and a manual `ctrlyoke continue` doesn't yet push through a full
-  window. Resume in VS Code works as described above.
 - **Fallback harnesses**, to move a step to another harness that has room
   instead of pausing.
 

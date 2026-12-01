@@ -1,6 +1,7 @@
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
+import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
 import { Command } from "commander";
 import chalk from "chalk";
 import * as path from "path";
@@ -1324,6 +1325,7 @@ async function runCommand(
   // shutdown() requests a stop and waits for the execution to settle, which
   // guarantees the runner lock has been released before exit.
   let interrupted = false;
+  const waitAbort = new AbortController();
   const triggerGracefulShutdown = installTwoStageShutdown({
     signals: process,
     signalNames: [
@@ -1363,6 +1365,7 @@ async function runCommand(
     exitOnSuccess: false,
     onShutdownStarted: () => {
       interrupted = true;
+      waitAbort.abort();
     },
   });
   stopWorkflowOnClosedPipe(process.stdout, triggerGracefulShutdown);
@@ -1479,6 +1482,19 @@ async function runCommand(
       }
     }
 
+    await waitForUsageGuardResumes({
+      getState: () => instance.promptQueue.getState(),
+      resume: () => instance.resume(undefined, undefined, { automatic: true }),
+      signal: waitAbort.signal,
+      announce: (reason) => {
+        if (!options.quiet && !options.json) {
+          CliTerminalFormatter.renderPauseReason(reason);
+          console.log(
+            `Will resume at ${new Date(reason.resumeAt!).toISOString()} (Ctrl+C leaves the run paused).`
+          );
+        }
+      },
+    });
     releaseLiveOutputState();
 
     const state = instance.promptQueue.getState();
@@ -2356,6 +2372,12 @@ async function executeAddressedCliOperation(
     );
     return;
   }
+
+  const persisted = await readRunDefinition(workspaceRoot, workflowKey, runRef);
+  instance.recordUsageGuardOverride({
+    status: persisted._runtime?.executionState,
+    pauseReason: persisted._runtime?.pauseReason,
+  });
 
   await instance.executeContinuationAtRun(
     workflowKey,
