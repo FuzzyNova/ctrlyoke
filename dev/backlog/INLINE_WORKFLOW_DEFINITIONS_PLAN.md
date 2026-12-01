@@ -1576,11 +1576,12 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     `InlineChainMaterializer.materializeInlineChain` folds from the base's authored root
     (not the live session, so it does not reuse `materializedPreviewDefinition`);
     `waitForRunIdentity` shared with `SubWorkflowLauncher`; `prepareDefinitionMutation`
-    refuses DRAFT/RUN edits addressed to a test lineage. Until round 17,
+    refused DRAFT/RUN edits addressed to a test lineage (removed after Nathan's answer, see
+    Decisions "Test runs are ordinary runs to edit (pass 17)"). Until round 17,
     `assertPlacementSupported` accepts only an own managed non-merging worktree. A
     `finalStep` wrapper materializes as pass 1. The test lineage is allocated before the
-    reservation can refuse (harmless: a retry reuses it). **Not covered:** MCP/CLI step
-    edits addressed to a test lineage; `testIsolation` on descendants; no caller yet.
+    reservation can refuse (harmless: a retry reuses it). **Not covered:**
+    `testIsolation` on descendants; no caller yet.
 
 ### Next
 
@@ -1951,8 +1952,12 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   - **Badge data.** The host derives it from the base descriptor's `testRunLineages` and
     each test lineage's latest run state, and pushes it with the run view so other clients
     viewing the parent see it.
-- **Test run kept (pass 17).** Nathan's "Test run UI (pass 16)" requirements are read as
-  confirming the recommendation above; round 17 builds it.
+- **Test run kept (pass 17, confirmed by Nathan).** Round 17 builds it.
+- **Test runs are ordinary runs to edit (pass 17, Nathan).** A user viewing a test run can
+  append, queue and edit its steps exactly as on any run, as its agents can through MCP.
+  Only the snapshot's origin is fixed: edits change that test run, never the parent's inline
+  definition. Round 16's `assertNotTestLineage` refusal in `prepareDefinitionMutation` was
+  removed in review (pass 17), and round 17 step 4 tests both paths.
 - **Row and crumb labels (pass 17).** A full inline definition shows its step count (never its
   inner `name`, which can be stale); a single-step shorthand shows its own prompt or script,
   so lanes stay readable in the dashboard, MCP previews and CLI history; an explicit wrapper
@@ -1964,8 +1969,3 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   - The launcher reads the committed chain through its own `materializeInlineChain`, not
     `InlineProjectionService.materializedPreviewDefinition`, because the latter folds the
     live session.
-  - Test-lineage edit refusal sits in `prepareDefinitionMutation`, the single gate for
-    addressed mutations. Round 17 step 4 confirms that a running test run's own agent can
-    still `append_step`/`edit_step` through MCP (that is not a user edit of the test
-    lineage) and that dashboard queue actions on a viewed test run are refused with a clear
-    message.
