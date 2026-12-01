@@ -21,6 +21,8 @@ import type {
 import {
   EXECUTION_STATES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_TEST_RUN_REFUSAL_REASONS,
+  INLINE_TEST_RUN_RESULT_STATUSES,
   MESSAGE_TYPES,
   RUN_DEFINITION_INTEGRITY,
   STEP_KEY_FORMAT,
@@ -276,6 +278,46 @@ suite("Inline projection lazy creation", () => {
         }),
         /No workflow is loaded/
       );
+    });
+
+    test("a stale Test run request cannot launch an untouched unaddressed chain or write files", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      const address: InlineAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        workflowKey: "old" as WorkflowKey,
+        base: {
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+          workflowKey: "old" as WorkflowKey,
+        },
+        inlinePath: ["old-step"],
+      };
+      const result = await orchestrator.runInlineTest(PANEL, {
+        type: MESSAGE_TYPES.RUN_INLINE_TEST,
+        address,
+        expectedDefinitionRevision: 0,
+      });
+
+      assert.strictEqual(
+        result.status,
+        INLINE_TEST_RUN_RESULT_STATUSES.REFUSED
+      );
+      if (result.status !== INLINE_TEST_RUN_RESULT_STATUSES.REFUSED) return;
+      assert.strictEqual(result.reason, INLINE_TEST_RUN_REFUSAL_REASONS.FAILED);
+      assert.match(result.error, /no longer the one open/);
+      assert.strictEqual(orchestrator.hasInlineProjectionFrames(PANEL), true);
+      assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+      assert.deepStrictEqual(await listRunsRoot(workspace), []);
     });
 
     test("an edit in a one-wrapper chain creates the draft and exactly one wrapper holding the edit", async () => {
