@@ -1779,6 +1779,88 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
   - **Playwright pass deferred.** The hosted dev dashboard was started and reached, but the
     pass was not run against code with the confirmed Extract bugs; it moves to round 22's
     review.
+- **Round 22 — Extract fixes, new-step provenance, queue entry points (reviewed pass 23,
+  2026-12-01; full `npm test` green, 9654 + 5291).** All five steps landed; a fix round (23)
+  follows from the code review (two reviewers, host and dashboard, findings checked).
+  - Extract host (~1c1a8a25e): Extract shares Copy's `withoutSettingsDefaults` (report
+    `droppedDefaultedKeys`, `defaultedKeysInferred`; `settingsDefaultsUnrecorded` removed);
+    `mergeCliVarsIntoWorkflow` records `_runtime.cliVarNames` (schema description added,
+    additive) and Extract excludes them, falling back to the original file's `vars` for an
+    unrecorded working file (`droppedVars`); rollback deletes the created file only while
+    the wrapper still holds the inline definition and the file is byte-identical
+    (`createdFile.removed: false` otherwise); inherit-scope pending roots;
+    `secretGrantsChecked: false` when the secret preflight throws; casts removed
+    (`PromptFileWithRuntime`, `cliVarNamesOf`).
+  - Extract UI (~01daf9976, ~943d19c7c): after commit the editor holds a clean File draft
+    with the new reference; Extract disabled on a dirty or differing draft; mutation read at
+    confirm; first preview sends no `targetPath` (host proposal used); shared
+    `inlineRequestContext.ts`; Refresh and Extract disabled while the other is pending; new
+    report fields shown.
+  - New-step provenance (~1311a9dad): `EXECUTE_PROMPT` carries `inlineCopy` after a
+    confirmed copy; `InlineCopyProvenanceService.recordNewStep` diffs the addressed queue's
+    `stepId`s before and after the append and records only for exactly one new step. Save
+    and new-step paths share `readInlineWrapperScope`; steps inside a projection are keyed
+    positionally (`p<n>`, `p<n>.<m>`), which is what the read side already used.
+  - Queue entry points host (~f1914da15): `APPEND_INLINE_SUB_WORKFLOW` (classified refused
+    in projections, beside `APPEND_FILE`); file and inline appends share
+    `appendSubWorkflowForClient` and `WorkflowInstance.appendSubWorkflowStep`; refusals go
+    through `WORKFLOW_ACTION_FAILED`; provenance recorded after the append commits.
+  - Queue entry points UI (~52eed3076, ~c838bde05): `useSubWorkflowChooser` in front of the
+    file picker for the three dashboard queue actions (panel and hosted); the list is
+    `useCopyWorkflowOptions`' filter shared with **Copy from existing…**; `inlineCopyStore`
+    gained a queue-target mode; Confirm posts `APPEND_INLINE_SUB_WORKFLOW` with the mutation
+    captured when the chooser opened. Docs paragraph and CHANGELOG clause.
+  - **Found in review, queued for round 23:**
+    1. Extract replaces dashboard-edited vars on almost every lineage: `cliVarNames` is
+       written only when `--var` was given, so "no record" (which Extract reads as a
+       pre-record file) is the normal case, and Extract takes `vars` from the original file
+       and drops dashboard-added names. The pinning test
+       (`InlineWorkflowExtract.test.ts` ~:347) encodes the bug.
+    2. Copy's head fallback (no parseable original file) ignores `cliVarNames`, though the
+       schema description promises a copied workflow never carries them.
+    3. Extract drops CLI-supplied names silently (not in the report), and a name later
+       re-authored in the dashboard stays excluded forever (`settingsDefaultedKeys` unmarks
+       explicitly written keys; `cliVarNames` does not).
+    4. `APPEND_INLINE_SUB_WORKFLOW` accepts a non-object `definition` (a string passes
+       `inlineWorkflowErrors` as a file reference and is queued unparsed); validation passes
+       `outerTemplate = false` even for a template parent.
+    5. Run of a new copied step on an idle draft records nothing (the draft is promoted and
+       the re-read hits ENOENT); the commit message claimed Run records.
+    6. Dashboard: two queue confirmation modals can open at once (`confirming` is local to
+       each `useSubWorkflowChooser` instance; `WorkflowControls` and the switcher's context
+       menu each mount one); closing a sub-workflow step editor calls the global
+       `inlineCopyStore.dismiss()` and cancels a queue copy (and `requestQueue` overwrites a
+       pending editor copy); the chooser stays open, filtered for the old view, after
+       navigation; Extract's Confirm commits with the revision current at click time, so it
+       can write content that differs from the previewed report (capture it with each
+       preview instead); `inlineCopyStore` re-implements address matching instead of using
+       `inlineRequestContext`; no loading state while recent workflows load.
+    7. Vitest gaps: queue flow (Confirm disabled on blocking references, refusal shown,
+       editor/queue outcome isolation, hosted path, dismissal); Extract (differing-draft
+       disable, Update after commit sends the file reference, mutual pending disable, the
+       proposed path filling the input).
+    8. A projection's new-step key is found by diffing `stepId`s, which is right only for an
+       append at the end: projections re-key positionally after each commit, so a mid-queue
+       insert (if the step editor's Next can reach one inside a projection) records onto the
+       last step, and inside parallel groups records nothing. Verify reachability; if
+       reachable, key the new step from its insertion position.
+  - **Playwright pass (done this pass, hosted dev dashboard, onboarding mode, script-only
+    workflows).** Inline editing, Test run, Copy from existing + Refresh, Extract (proposed
+    path beside the parent; written file has no `_runtime`; Update keeps the reference), the
+    queue chooser (Queue as Sub-workflow… and Queue Workflow to Run Next…) and read-only
+    after start all work. Found, queued for round 23:
+    9. Right after Extract, the step editor showed a blank Prompt editor; reselecting the
+       step showed the File form (seen once; reproduce first).
+    10. When a live run completes, a started step's card keeps **Edit inline workflow →**
+        until reload (then **Open the child run →**).
+    11. The breadcrumb root reads "Parent", not the workflow's name (`Parent › p` for
+        workflow `b`); the docs show `Release › Verify`.
+    12. A started step's card still offers **Extract to file…** and **Refresh from X** (a
+        mutation of a started step); hide or disable them as the inline view is.
+    13. **Copy from existing…** is disabled with no title when the project has no other
+        workflow.
+    Unrelated, filed as
+    `dev/bugs/backlog/workflow-files-api-fails-in-ignored-dir-of-parent-repo.md`.
 
 ### Next
 
@@ -1787,20 +1869,16 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 22 — Extract fixes, new-step provenance, queue entry points (queued).**
-   1. Extract host fixes 1–4 above (claude sonnet).
-   2. Extract UI fixes 5 above, shared copy/extract request helper, Vitest gaps (codex terra).
-   3. New-step provenance (6 above) (claude sonnet).
-   4. Queue entry points host: `APPEND_INLINE_SUB_WORKFLOW` (cleanup 3; see Decisions
-      "Queue entry points (pass 22)") (claude sonnet).
-   5. Queue entry points UI: the workflow chooser in front of the file picker (codex terra).
-   The review of round 22 includes the deferred Playwright pass over Test run, Copy, Refresh,
-   Extract and the queue chooser on the dev host, including read-only after start with a
-   script-only inline workflow.
-2. **Round 23 — fixes from the Playwright pass**, and the deferred unaddressed-workflow
-   preview if cheap.
-3. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
-   the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
+1. **Round 23 — review and Playwright fixes (queued).**
+   1. Host: `cliVarNames` always recorded and unmarked on explicit writes, reported by
+      Extract, excluded by Copy's fallback (1–3, Decisions "`cliVarNames` is always
+      recorded"); `APPEND_INLINE_SUB_WORKFLOW` payload and template checks (4); Run on an
+      idle draft (5); projection insert keying (8) (claude sonnet).
+   2. Dashboard: copy/queue store and chooser fixes and Extract preview revision (6), Vitest
+      gaps (7) (codex terra).
+   3. Dashboard: Playwright findings 9–13 (claude sonnet).
+2. **Round 24 — final round.** The deferred unaddressed-workflow preview if cheap; public
+   docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
    workflows are unreleased, so fixes to them are not changes users notice), shared
    "single prompt or script step" wording, and a requirement-by-requirement sweep of
    [Acceptance checks](#acceptance-checks).
@@ -2248,3 +2326,13 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   `parallelWithCurrent` rules as a file sub-workflow append, then records the copy source for
   the new step's key. The workspace viewer's file menus and the VS Code Explorer command
   start from a file and stay file-only.
+- **`cliVarNames` is always recorded (pass 23; amends "Extract never bakes host values").**
+  "No record" must mean "written before the record existed", so every root working file the
+  loader creates, and every new run built from one, writes `_runtime.cliVarNames`, as `[]`
+  when no `--var` was given. Only a file with no `cliVarNames` key at all takes the
+  original-file fallback. Writing a var name in the dashboard (or MCP/CLI edit of `vars`)
+  removes it from the list, as an explicit write does for `settingsDefaultedKeys`. Extract
+  lists the CLI-supplied names it left out (names only, never values) in the report, and
+  Copy's head fallback excludes the recorded names too. Released 0.2.0 working files have no
+  record, so an Extract from such a run takes vars from its original file and lists the
+  names it dropped; accepted, since the report shows it.
