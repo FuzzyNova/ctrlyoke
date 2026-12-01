@@ -7,7 +7,7 @@ import {
 import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
 import type { HEADER_BUTTON_SIZES } from "../../constants";
 import { useUiStore } from "@store/uiStore";
-import { inlinePathKey } from "@root/utils/InlinePath";
+import { workflowViewAddressKey } from "@utils/viewAddress";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
   useInlineTestRunStore,
@@ -32,7 +32,7 @@ export const InlineTestRunsMenu: React.FC<InlineTestRunsMenuProps> = ({
     const viewed = s.displayedViewAddress;
     return viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ? viewed : null;
   });
-  const pathKey = address ? inlinePathKey(address.inlinePath) : null;
+  const pathKey = address ? workflowViewAddressKey(address) : null;
   const list = useInlineTestRunStore((s) =>
     pathKey ? s.runLists[pathKey] : undefined
   );

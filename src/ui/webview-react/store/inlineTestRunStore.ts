@@ -18,7 +18,7 @@ import type {
   InlineTestRunsLoadedMessage,
   RunInlineTestMessage,
 } from "@root/types/WebviewMessageTypes";
-import { inlinePathKey } from "@root/utils/InlinePath";
+import { workflowViewAddressKey } from "@utils/viewAddress";
 import { sendMessage } from "@messaging/sendMessage";
 
 type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
@@ -83,7 +83,7 @@ interface InlineTestRunState {
   /** The address the badges were computed for. */
   badgesAddress: WorkflowViewAddress | null;
   badges: InlineTestRunBadge[];
-  /** Test run lists keyed by `inlinePathKey` of the projection path. */
+  /** Test run lists keyed by the full projection address. */
   runLists: Record<string, InlineTestRunList>;
   /** A launch is waiting for the host's answer. */
   launching: boolean;
@@ -141,7 +141,7 @@ export const useInlineTestRunStore = create<InlineTestRunState>((set, get) => ({
   setBadges: (address, badges) => set({ badgesAddress: address, badges }),
 
   requestRuns: (address) => {
-    const key = inlinePathKey(address.inlinePath);
+    const key = workflowViewAddressKey(address);
     const requestId = nextRequestId("inline-test-runs");
     set((state) => ({
       runLists: {
@@ -153,10 +153,15 @@ export const useInlineTestRunStore = create<InlineTestRunState>((set, get) => ({
   },
 
   resolveRuns: (message) => {
-    const key = inlinePathKey(message.address.inlinePath);
+    const key = workflowViewAddressKey(message.address);
     const current = get().runLists[key];
     // A reply to a superseded request is stale.
-    if (current && current.requestId !== message.requestId) return;
+    if (
+      !current ||
+      current.status !== INLINE_TEST_RUN_LIST_STATUSES.LOADING ||
+      current.requestId !== message.requestId
+    )
+      return;
     set((state) => ({
       runLists: {
         ...state.runLists,

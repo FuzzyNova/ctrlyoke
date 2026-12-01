@@ -183,6 +183,29 @@ describe("INLINE_TEST_RUN_RESULT", () => {
 });
 
 describe("INLINE_TEST_RUNS_LOADED", () => {
+  it("isolates identical paths by base and rejects unsolicited replies", () => {
+    const other = {
+      ...ADDRESS,
+      workflowKey: "other" as never,
+      base: { ...BASE, workflowKey: "other" as never },
+    };
+    const store = useInlineTestRunStore.getState();
+    store.requestRuns(ADDRESS);
+    store.requestRuns(other);
+    expect(Object.keys(useInlineTestRunStore.getState().runLists)).toHaveLength(
+      2
+    );
+    store.resolveRuns({
+      type: MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED,
+      requestId: "unsolicited",
+      address: { ...other, inlinePath: ["other"] },
+      runs: [],
+    });
+    expect(Object.keys(useInlineTestRunStore.getState().runLists)).toHaveLength(
+      2
+    );
+  });
+
   it("stores the list under its path, ignoring a superseded request", () => {
     useInlineTestRunStore.getState().requestRuns(ADDRESS);
     const requestId = (
