@@ -2,7 +2,8 @@
 
 ## Status (2026-12-01)
 
-In progress (Parts 1 and 2 done; Part 3 built, with one delivery gap left). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
+In progress (Parts 1 and 2 done; Part 3 built; one correctness fix and a cleanup
+round left before the closing review). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
 limits which harnesses a workflow may use, and this one lets an agent, and ctrlyoke
 itself, choose within those limits based on how much each one has left.
 
@@ -381,13 +382,31 @@ continue` records the override from the persisted reason, `pauseReason`
     `CTRLYOKE_STEP_TARGET`, which a vendor CLI may strip (see "Getting the
     step identity to the MCP server" in the Part 3 design). Queued as round 6.
 
+- **Round 6: step target delivery**, reviewed in pass 7 (`npm test` green:
+  9829 extension, 5334 UI).
+  - ~1f534dfb4: `CTRLYOKE_STEP_TARGET` in the ctrlyoke server entry's `env`
+    (`HarnessAdapterUtils.planMcpConfigBlock`); Claude and Copilot config
+    files get a file-safe target suffix (`CliMcpConfigGenerator.getConfigFilePath`,
+    hashed when sanitizing changed the string) and `CliIntegration` cleans up
+    every per-target path it wrote; Antigravity drops it
+    (`withoutStepTarget`) and `mcp-tools.md` says `self` may be missing there.
+  - Found in the pass 7 whole-spec review (all other requirements verified
+    met): (1) `self` reports the wrong step under terminal reuse (see
+    Decisions); (2) the usage projection's `tokens` is the whole `TokenStats`,
+    so `cost`, `contextWindowUsed`/`Size` and `compactionCount` appear twice
+    and `tokens.contextWindowUsed` can disagree with `contextWindow` when a
+    follow-up reading wins; (3) `workflow_status` gives finished final-step
+    passes no usage (the spec says every finished step); (4) the guard's
+    "logs once per run" notices are cleared on every `execute()`, so a resume
+    logs again; (5) `ctrlyoke usage` writes `schemaVersion: 1` as two literals
+    and its docs don't list the envelope fields.
+
 ### Next
 
-- **Round 6:** deliver `CTRLYOKE_STEP_TARGET` through the ctrlyoke MCP
-  server's config `env` (per-target config filenames where the config is a
-  file; Antigravity stays inheritance-only and documented).
-- **Round 7 (expected to be the closing pass):** whole-spec review against the
-  code; then `git mv` to `dev/implemented/`.
+- **Round 7:** (a) resolve `self` correctly under terminal reuse; (b) cleanup
+  of review findings 2–5 above.
+- **Round 8 (expected to be the closing pass):** re-check those fixes, then
+  `git mv` the spec to `dev/implemented/`.
 
 ### Decisions
 
@@ -462,3 +481,23 @@ continue` records the override from the persisted reason, `pauseReason`
 - **Harness choice:** both round 4 steps that stopped ran on Codex
   `gpt-6.1-terra`; the larger Part 3 steps go to Claude Code `sonnet` in
   round 5, with the small env step on Codex.
+- **`self` under terminal reuse (pass 7).** With `execution.reuseRunningTerminal`
+  (default on), a later interactive `resumeSession` step is typed into the
+  same running TUI, so its MCP server process keeps the first step's
+  `CTRLYOKE_STEP_TARGET` (as `CTRLYOKE_PROMPT_INDEX` already did). The
+  executor still keys the new attempt's live usage by its real target. Fix in
+  the MCP server: when the env target resolves to a step or pass that is not
+  running, and exactly one prompt target of the attached run is running,
+  `self` is that running target (a reused terminal is never a parallel
+  member, so the caller is unambiguous); with zero or several running,
+  `self` keeps the env target's answer only if that target is running, and is
+  otherwise omitted rather than reporting a finished step as the caller.
+  Restarting the terminal on a target change was rejected: it would throw
+  away the reuse that the setting exists for.
+- **Usage projection `tokens`** carries counts only (`prompt`, `completion`,
+  `cached`, `cacheCreated`, `reasoning`, `total`, `totalConfidence`);
+  `cost`, the context window and `compactionCount` live only in their own
+  fields. This matches what `mcp-tools.md` already documents.
+- **The guard's notices log once per run start or resume**, not once per run:
+  keeping the set across resumes is cheap, so round 7 keeps it (cleared only
+  when a fresh run starts) rather than rewording the docs.
