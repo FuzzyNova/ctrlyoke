@@ -1460,27 +1460,72 @@ the next round.
     disabled the button. The design's dispatch list ("the append paths") meant to cover it.
     Also unaudited: other dashboard surfaces (output pane run actions etc.) that may still
     send a refused message from a projection.
+- **Round 14 — dashboard editing, second half (reviewed pass 15, 2026-11-30; `npm test`
+  green, 9408 + 5192).** Steps 1, 2, 3 and 6 landed in full; steps 4 and 5 landed subsets.
+  - Host leftovers (~e535a46d4): `PromptFileParser` honours `refuseEmptyInlineWorkflows` at
+    the parse layer (execution parses strict, working-file views lenient); tests for the
+    INLINE refusals of `WorkflowVariantService.resolveSourceFilePath` and
+    `RecentWorkflowCatalog.entryFilePath`.
+  - Queue inside a projection (~93dc78274): `EXECUTE_PROMPT` queue actions go through
+    `dispatchDefinitionMutation`'s `inline` arm (`buildEphemeralWorkflowStep`, lazy first
+    write included); run actions refused. One request-level gate,
+    `isInlineProjectionAllowedRequest`, and `queuePositionForAction` single-sources the
+    action → position map. Hidden in a projection: steer targets, Set Start Position /
+    Discard Continuation, workspace file Run/Load/Queue items, Dry Run's Run and host-side
+    Export, Ctrl+Enter run.
+  - Step editor (~24a2ff4fd): File | Inline switch without prompt/script or worktree
+    controls; **New inline workflow** (pending open with `wrapperFields` and placement),
+    `InlineWorkflowSummaryCard` with **Edit inline workflow →** or the child-run link;
+    `InlineSubWorkflowEditorShell` is `{ definition? }`; the multi-step read-only branch and
+    `getEditorContentKind` are gone. `utils/inlineWrapperEditor.ts` decides what the editor
+    shows on Back (the committed wrapper, the unchanged draft, or the parent's current
+    definition).
+  - Nested Dry Run from a projection, host half only (~30f5c5d20):
+    `InlineProjectionService.materializedPreviewDefinition` layers each frame through
+    `layerInlineRoot`; an omitted worktree previews as the parent's checkout. Not done:
+    `InlineChildPreview` segment and the modal's **Edit inline workflow →**; host assertions
+    for inherited harness/model/vars and no worktree at depth 1/2; unaddressed pending
+    frames.
+  - Multi-client tests, subset (~675155278): shared-wrapper re-projection and per-client
+    close/unregister in `InlineProjectionReresolution.test.ts`. Not done: router-level
+    commit-failure isolation, duplicate-socket close, `READY` restore, parent-side edit by an
+    outside client.
+  - Docs (~fe624be70): "Editing an inline workflow" in `docs/workflows/sub-workflow-steps.md`,
+    Dry Run inside a projection in `docs/guide/dry-run.md`, CHANGELOG folded into the
+    unreleased inline entry; stale single-step wording corrected.
+  - **End-to-end Playwright pass (pass 15, onboarding dev host)** confirmed New/Edit, two
+    levels, breadcrumb/Back, summary card, inherited notes, "Parent's checkout" and Dry Run
+    Step inside a projection. Bugs found, queued for round 15:
+    1. Global settings inside a projection hang on "Loading settings…": the settings
+       messages are refused and the webview has no handler for
+       `INLINE_PROJECTION_ACTION_REFUSED` (host logs "Unknown message type"). About nine
+       more refusals fire in ordinary projection use (on open, on step-type switch, on
+       Back); the refusal log doesn't name the refused type.
+    2. Undo/Redo stay disabled after queueing a step inside a projection (a property edit
+       enables them).
+    3. Reloading inside a committed chain lands on the parent; `READY` restore does not
+       reopen it.
+    4. Entering a projection keeps the wrapper's step-editor draft (Workflow / Inline / New
+       inline workflow), so Queue is disabled until the type is switched back.
+    5. Minor: the breadcrumb names a wrapper "Step 2" where the step list says "Inline
+       workflow", and the numbering changes after reload.
 
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
 The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`) run
-two to four rounds later than numbered there: its round 12 is plan rounds 13–15, its round 13 is plan rounds 16–17.
+two to four rounds later than numbered there: its round 12 is plan rounds 13–16, its round 13 is plan rounds 17–18.
 
-1. **Round 14 — dashboard editing, second half (queued).**
-   1. Round 13 host leftovers: parse-level strictness, resolver refusal tests.
-   2. Queue a step inside a projection (`EXECUTE_PROMPT` queue action through an inline
-      dispatch arm; Run stays refused) and an audit of remaining refused-message surfaces.
-   3. Step editor (design round 12 step 3, re-queued): Source switch,
-      `InlineWorkflowSummaryCard`, New/Edit inline workflow, removals.
-   4. Nested Dry Run from a projection (INLINE branch of `getExecutionPreview`) and the
-      modal's **Edit inline workflow →**.
-   5. Hosted multi-client integration tests (design §5).
-   6. Editing docs and `CHANGELOG.md`.
-2. **Round 15 — editing review pass.** Fixes from round 14's review, plus an end-to-end
-   Playwright pass on the hosted dashboard (create an inline workflow from the step editor,
-   nest a second level, undo, Back, reload restore, read-only after start).
-3. **Rounds 16/17 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
+1. **Round 15 — editing fixes (queued).**
+   1. Refusal handling: classify every webview-sent message type for projections, stop the
+      ordinary-use refusals, allow global settings, surface `INLINE_PROJECTION_ACTION_REFUSED`.
+   2. Undo after Queue in a projection, fresh step editor per level, breadcrumb labels.
+   3. `READY` restore after reload, and the deferred router-level multi-client tests.
+   4. Dry Run modal **Edit inline workflow →**, nested-entry segment, preview assertions.
+   5. Convert a saved queue step to an inline workflow (pending placement that replaces).
+2. **Round 16 — verify editing.** Review round 15, repeat the Playwright pass (including
+   read-only after start, with a cheap script-only inline workflow), fix leftovers.
+3. **Rounds 17/18 — Test run.** Design round 13: test lineages (`testRunOf`) and filters,
    launcher and materialization, isolated checkout (I11, `testIsolation`), reference parent
    scope, Test run UI and `global_status` labelling.
 4. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
@@ -1713,3 +1758,24 @@ two to four rounds later than numbered there: its round 12 is plan rounds 13–1
 - **Harness choice after round 13 (pass 14).** Codex `gpt-6.1-terra` again landed only a
   sliver of the broad UI step (the step editor) while the Claude steps landed in full. Broad
   cross-layer or UI steps go to Claude; Codex gets narrow, well-specified steps.
+- **Accepted from round 14 (pass 15).**
+  - The inline queue arm skips the draft path's max-steps check, like the other inline arms;
+    round 15 step 1 confirms the parent's commit validation bounds it.
+  - A prompt-editor insert while an inline wrapper is open in the step editor turns it into a
+    plain prompt step, as it already did for a file wrapper.
+  - Dry Run inside a projection previews the parent-checkout placement; Test run will
+    substitute the isolated placement (a code comment marks the spot).
+  - The commit-failure banner's shipped wording ("apply it again") replaces the design's
+    Retry; the docs describe the shipped text.
+  - Undo at the parent level of a lazily created wrapper removes the whole wrapper in one
+    step: its creation is that level's one entry.
+- **Converting a saved queue step to inline (pass 15).** The design's pending open only
+  inserts (`{ afterIndex }`) or replaces the final step. Round 15 adds a third placement,
+  `{ replaceSegment }` (the same segment form as opening an existing wrapper), whose lazy
+  first write replaces that step with the wrapper, revision-checked like any commit, and
+  refused once the step has started. Until then the step editor disables New for a saved
+  step with a tooltip.
+- **Global settings in a projection (pass 15).** Settings, registries and other
+  workspace-global messages never touch the bound executor or the parent's definition, so
+  they are allow-listed rather than hidden. Workflow-scoped settings already go through the
+  projection's property messages.
