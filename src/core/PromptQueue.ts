@@ -1,5 +1,5 @@
 import { extractWorkflowName } from "../utils/WorkflowName";
-import { getWorkflowStepText } from "../types/CtrlYokeTypes";
+import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
 import { TypedEmitter } from "../utils/TypedEmitter";
 import { isDeepStrictEqual } from "util";
 import { isUnlimited } from "../utils/LimitUtils";
@@ -201,6 +201,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       getTokenTotals: () => this.state.tokenTotals,
       getWorkflowName: () => this.state.workflowName,
       getWorkflowVars: () => this.workflowFile?.vars,
+      getCliVarNames: () =>
+        this.workflowFile ? cliVarNamesOf(this.workflowFile) : undefined,
       getParallelGroups: () => this.state.parallelGroups,
       getActiveParallelGroupRuntime: () =>
         this.activeParallelGroupRuntime
@@ -2886,6 +2888,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       allowDeletes?: boolean;
       /** Keys of `properties` whose values were backfilled from settings. */
       settingsDefaultedKeys?: readonly string[];
+      /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
+      cliVarNames?: readonly string[];
       resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
     } = {}
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {

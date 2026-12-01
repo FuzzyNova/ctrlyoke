@@ -115,7 +115,7 @@ export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
             outcome.report.pendingExternalRoots
           )}
           {list(TEXT.EXTRACT_SECRETS, outcome.report.unapprovedSecretGrants)}
-          {outcome.report.settingsDefaultsUnrecorded && (
+          {outcome.report.defaultedKeysInferred && (
             <p>{TEXT.EXTRACT_DEFAULTS}</p>
           )}
         </>

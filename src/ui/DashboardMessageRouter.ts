@@ -152,7 +152,6 @@ import type {
   ExtractInlineDefinitionMessage,
   LoadInlineCopySourceMessage,
   RunInlineTestMessage,
-  WorkflowDefinitionMutation,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
@@ -2715,9 +2714,7 @@ export class DashboardMessageRouter {
               ...(message.targetPath !== undefined && {
                 targetPath: message.targetPath,
               }),
-              ...(mutation && {
-                mutation: mutation as WorkflowDefinitionMutation,
-              }),
+              ...(mutation && { mutation }),
             })
           );
         } catch (error) {

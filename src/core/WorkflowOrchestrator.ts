@@ -4804,6 +4804,8 @@ export class WorkflowOrchestrator
       trustedRoots: () => this.platform.getWorkspaceRoots(),
       readWrapper: (id, address, target) =>
         this.readExtractWrapper(id, address, target),
+      inheritedExternalRoots: () =>
+        ConfigurationUtils.getTrustedExternalRoots(),
       pendingExternalRoots: (identityPath, roots) => {
         const workspaceRoot = this.requireWorkspaceRoot();
         return ConfigurationUtils.getPendingWorkflowExternalFileRoots(
@@ -4898,7 +4900,7 @@ export class WorkflowOrchestrator
       this.lineageDefinitionFilePath(base)
     );
     if (!verified) return undefined;
-    const workingRoot = verified.workingFile as unknown as PromptFile;
+    const workingRoot = verified.workingFile;
     container ??= workingRoot;
     const step =
       target.phase === FINAL_STEP_PHASES.QUEUE

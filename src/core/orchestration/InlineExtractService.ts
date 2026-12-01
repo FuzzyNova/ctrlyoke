@@ -1,7 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
-import type {
-  AuthoredInlineWorkflowDefinition,
+import { isDeepStrictEqual } from "util";
+import {
+  assertNever,
+  type AuthoredInlineWorkflowDefinition,
   InlineExtractReport,
   PromptFile,
   WorkflowViewAddress,
@@ -12,7 +14,6 @@ import {
   INLINE_EXTRACT_TRUST_SCOPES,
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
-  PROMPT_PROPERTIES,
   UNRESOLVABLE_REFERENCE_REASONS,
   type InlineExtractRefusalCode,
 } from "../../types/DashboardConstants";
@@ -63,6 +64,11 @@ export interface InlineExtractHost {
     target: InlineWrapperTarget
   ): Promise<InlineExtractWrapper | undefined>;
   /**
+   * The external roots a file with no `trustedExternalRoots` of its own falls
+   * back to: those requested at user and workspace scope.
+   */
+  inheritedExternalRoots(): readonly string[];
+  /**
    * Of `roots`, those with no recorded decision under the workflow identity
    * of the file at `identityPath` and not approved at user or workspace scope.
    */
@@ -70,7 +76,10 @@ export interface InlineExtractHost {
     identityPath: string,
     roots: readonly string[]
   ): string[];
-  /** Grants `workflow` declares that this workspace has not approved (the run preflight's check). */
+  /**
+   * Grants `workflow` declares that this workspace has not approved (the run
+   * preflight's check). Throws when the check cannot run.
+   */
   unapprovedSecretGrants(workflow: PromptFile): Promise<string[]>;
   /**
    * The revision and mutability check a step save runs before its write.
@@ -172,9 +181,7 @@ export class InlineExtractService {
         ? proposeExtractTargetPath(
             workspaceRoot,
             wrapper.parent.sourceDefinitionPath,
-            wrapper.name ??
-              (wrapper.definition as { name?: string }).name ??
-              undefined
+            wrapper.name ?? definitionName(wrapper.definition)
           )
         : undefined);
     if (!targetPath) {
@@ -203,14 +210,15 @@ export class InlineExtractService {
       }
     );
     if (!built.ok) return refused(built.code, built.message);
-    const { trust } = built.report;
+    const secrets = await this.unapprovedSecretGrants(built.definition);
     const report: InlineExtractReport = {
       ...built.report,
-      pendingExternalRoots:
-        trust.scope === INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED
-          ? this.host.pendingExternalRoots(target.absolutePath, trust.roots)
-          : [],
-      unapprovedSecretGrants: await this.unapprovedSecretGrants(built.document),
+      pendingExternalRoots: this.pendingExternalRoots(
+        built.report.trust,
+        target.absolutePath
+      ),
+      unapprovedSecretGrants: secrets.grants,
+      secretGrantsChecked: secrets.checked,
     };
     if (request.phase === INLINE_EXTRACT_PHASES.PREVIEW) {
       return { ...reply, ok: true, report, content: built.content };
@@ -269,11 +277,20 @@ export class InlineExtractService {
         report.workflowReference
       );
     } catch (error) {
-      const removed = await removeIfUnchanged(
-        target.absolutePath,
-        built.content,
-        createdDirectory
+      // The write may have landed before it threw: only a parent that still
+      // holds the inline definition proves the file is unreferenced.
+      const parentUnchanged = await this.wrapperStillInline(
+        clientId,
+        request,
+        wrapper.definition
       );
+      const removed = parentUnchanged
+        ? await removeIfUnchanged(
+            target.absolutePath,
+            built.content,
+            createdDirectory
+          )
+        : false;
       Log.warn(
         `[InlineExtract] the parent edit was refused; ${removed ? "removed" : "kept"} ${report.filePath}: ${getErrorMessage(error)}`
       );
@@ -281,7 +298,9 @@ export class InlineExtractService {
         INLINE_EXTRACT_REFUSAL_CODES.COMMIT_REFUSED,
         removed
           ? `The workflow was not changed: ${getErrorMessage(error)}`
-          : `The workflow was not changed: ${getErrorMessage(error)}. "${report.filePath}" was changed after it was written, so it was kept.`,
+          : parentUnchanged
+            ? `The workflow was not changed: ${getErrorMessage(error)}. "${report.filePath}" was changed after it was written, so it was kept.`
+            : `The workflow may have been changed: ${getErrorMessage(error)}. "${report.filePath}" was kept in case the step already points at it.`,
         {
           path: workspaceRelativeTargetPath(target.absolutePath, workspaceRoot),
           removed,
@@ -291,23 +310,69 @@ export class InlineExtractService {
     return { ...reply, ok: true, report, content: built.content };
   }
 
-  /** The run preflight's secret-grant check, on the file as its child run loads it. */
+  /**
+   * The external roots the new file needs a decision for: its restricted
+   * roots, or, when it declares none, the roots it falls back to. Decisions
+   * recorded under the parent file's identity do not transfer.
+   */
+  private pendingExternalRoots(
+    trust: InlineExtractReport["trust"],
+    identityPath: string
+  ): string[] {
+    switch (trust.scope) {
+      case INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED:
+        return this.host.pendingExternalRoots(identityPath, trust.roots);
+      case INLINE_EXTRACT_TRUST_SCOPES.INHERIT:
+        return this.host.pendingExternalRoots(
+          identityPath,
+          this.host.inheritedExternalRoots()
+        );
+      case INLINE_EXTRACT_TRUST_SCOPES.NONE:
+        return [];
+      default:
+        return assertNever(trust);
+    }
+  }
+
+  /**
+   * The run preflight's secret-grant check, on the file as its child run
+   * loads it. `checked: false` when it could not run, which is not "none".
+   */
   private async unapprovedSecretGrants(
-    document: Record<string, unknown>
-  ): Promise<string[]> {
-    const authored = { ...document };
-    delete authored.schemaVersion;
-    delete authored[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
+    definition: AuthoredInlineWorkflowDefinition
+  ): Promise<{ grants: string[]; checked: boolean }> {
     try {
-      const { promptFile } = normalizeInlineWorkflowDefinition(
-        authored as unknown as AuthoredInlineWorkflowDefinition
-      );
-      return await this.host.unapprovedSecretGrants(promptFile);
+      const { promptFile } = normalizeInlineWorkflowDefinition(definition);
+      return {
+        grants: await this.host.unapprovedSecretGrants(promptFile),
+        checked: true,
+      };
     } catch (error) {
-      Log.debug(
-        `[InlineExtract] secret-grant check skipped: ${getErrorMessage(error)}`
+      Log.warn(
+        `[InlineExtract] secret-grant check could not run: ${getErrorMessage(error)}`
       );
-      return [];
+      return { grants: [], checked: false };
+    }
+  }
+
+  /** Whether the wrapper the request names still holds `definition`, read again now. */
+  private async wrapperStillInline(
+    clientId: string,
+    request: ExtractInlineDefinitionMessage,
+    definition: AuthoredInlineWorkflowDefinition
+  ): Promise<boolean> {
+    try {
+      const current = await this.host.readWrapper(
+        clientId,
+        request.address,
+        request.target
+      );
+      return (
+        current !== undefined &&
+        isDeepStrictEqual(current.definition, definition)
+      );
+    } catch {
+      return false;
     }
   }
 
@@ -334,6 +399,15 @@ export class InlineExtractService {
     }
     return createdDirectory;
   }
+}
+
+/** The definition's own `name`, when it has one. */
+function definitionName(
+  definition: AuthoredInlineWorkflowDefinition
+): string | undefined {
+  return "name" in definition && typeof definition.name === "string"
+    ? definition.name
+    : undefined;
 }
 
 async function pathExists(filePath: string): Promise<boolean> {

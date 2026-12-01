@@ -13,11 +13,13 @@ import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import type {
   AuthoredInlineWorkflowDefinition,
   PromptFile,
+  WorkingFile,
   WorkflowKey,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  EXECUTION_STATES,
   FINAL_STEP_PHASES,
   INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_EXTRACT_PHASES,
@@ -74,12 +76,33 @@ function expectRefused(
   return reply as Refused;
 }
 
+/** A parent working file as run storage holds it. */
+function workingRoot(
+  fields: Record<string, unknown>,
+  settingsDefaultedKeys: string[] = []
+): WorkingFile {
+  return {
+    steps: [],
+    startedAt: 0,
+    definitionRevision: 1,
+    ...fields,
+    _runtime: {
+      currentIndex: 0,
+      executionState: EXECUTION_STATES.IDLE,
+      settingsDefaultedKeys,
+    },
+  } as WorkingFile;
+}
+
 /** The parent a client views, as the orchestrator would expose it. */
 class FakeHost implements InlineExtractHost {
   viewed: WorkflowViewAddress | null = DRAFT;
   wrapper: InlineExtractWrapper | undefined;
   pending: string[] = [];
   unapproved: string[] = [];
+  /** Roots a file with no restriction of its own falls back to. */
+  inherited: string[] = [];
+  secretsError?: Error;
   /** The parent's wrapper `workflow` value: what a refused edit must leave alone. */
   parentWorkflow: unknown;
   prepareError?: Error;
@@ -107,6 +130,9 @@ class FakeHost implements InlineExtractHost {
   async readWrapper(): Promise<InlineExtractWrapper | undefined> {
     return this.wrapper;
   }
+  inheritedExternalRoots(): readonly string[] {
+    return this.inherited;
+  }
   pendingExternalRoots(
     identityPath: string,
     roots: readonly string[]
@@ -115,6 +141,7 @@ class FakeHost implements InlineExtractHost {
     return this.pending;
   }
   async unapprovedSecretGrants(workflow: PromptFile): Promise<string[]> {
+    if (this.secretsError) throw this.secretsError;
     return (workflow.secrets ?? []).filter((name) =>
       this.unapproved.includes(name)
     );
@@ -155,14 +182,12 @@ suite("InlineExtractService (I12)", () => {
       definition,
       name: "Lane",
       parent: {
-        workingRoot: {
+        workingRoot: workingRoot({
           harness: "codex-cli",
           secrets: ["API_TOKEN"],
           trustedExternalRoots: [path.join(tempRoot, "shared")],
           vars: { topic: "t" },
-          _runtime: { settingsDefaultedKeys: [] },
-          steps: [],
-        } as unknown as PromptFile,
+        }),
         sourceDefinitionPath: path.join(ws, "flows", "parent.ctrlyoke.yaml"),
       },
       parentUntrusted: false,
@@ -337,6 +362,67 @@ suite("InlineExtractService (I12)", () => {
     assert.match(await fs.readFile(file, "utf8"), /# my note/);
   });
 
+  test("a refused parent edit that already landed keeps the file: the parent no longer holds the inline definition", async () => {
+    const file = path.join(ws, "lanes", "review.ctrlyoke.yaml");
+    host.duringReplace = async () => {
+      // The write landed (the step now points at the file), then it threw.
+      host.wrapper = undefined;
+    };
+    host.replaceError = new Error("The provenance write failed");
+    const reply = expectRefused(
+      await service.extract(
+        CLIENT,
+        request(INLINE_EXTRACT_PHASES.COMMIT, {
+          targetPath: "lanes/review.ctrlyoke.yaml",
+        })
+      ),
+      INLINE_EXTRACT_REFUSAL_CODES.COMMIT_REFUSED
+    );
+    assert.deepStrictEqual(reply.createdFile, {
+      path: "lanes/review.ctrlyoke.yaml",
+      removed: false,
+    });
+    assert.match(reply.message, /kept/);
+    assert.ok((await fs.readFile(file, "utf8")).length > 0);
+  });
+
+  test("a file with no restriction of its own reports the roots it falls back to as pending", async () => {
+    host.wrapper = {
+      ...host.wrapper!,
+      parent: {
+        ...host.wrapper!.parent,
+        workingRoot: workingRoot({}),
+      },
+    };
+    host.inherited = [path.join(tempRoot, "user-root")];
+    host.pending = [path.join(tempRoot, "user-root")];
+    const reply = expectOk(
+      await service.extract(CLIENT, request(INLINE_EXTRACT_PHASES.PREVIEW))
+    );
+    assert.deepStrictEqual(reply.report.trust, {
+      scope: INLINE_EXTRACT_TRUST_SCOPES.INHERIT,
+    });
+    assert.deepStrictEqual(host.pendingRequests, [
+      [path.join(ws, "flows", "lane.ctrlyoke.yaml"), host.inherited],
+    ]);
+    assert.deepStrictEqual(reply.report.pendingExternalRoots, host.pending);
+  });
+
+  test("a secret check that cannot run is reported as unchecked, not as no grants", async () => {
+    host.secretsError = new Error("secret store unavailable");
+    const failed = expectOk(
+      await service.extract(CLIENT, request(INLINE_EXTRACT_PHASES.PREVIEW))
+    );
+    assert.strictEqual(failed.report.secretGrantsChecked, false);
+    assert.deepStrictEqual(failed.report.unapprovedSecretGrants, []);
+
+    host.secretsError = undefined;
+    const ok = expectOk(
+      await service.extract(CLIENT, request(INLINE_EXTRACT_PHASES.PREVIEW))
+    );
+    assert.strictEqual(ok.report.secretGrantsChecked, true);
+  });
+
   test("refuses a stale address, a step that is not an inline wrapper, and an untrusted parent", async () => {
     host.viewed = { ...DRAFT, workflowKey: "other" as WorkflowKey };
     expectRefused(
@@ -403,11 +489,7 @@ suite("InlineExtractService (I12)", () => {
       ...host.wrapper!,
       parent: {
         ...host.wrapper!.parent,
-        workingRoot: {
-          steps: [],
-          trustedExternalRoots: ["relative/root"],
-          _runtime: { settingsDefaultedKeys: [] },
-        } as unknown as PromptFile,
+        workingRoot: workingRoot({ trustedExternalRoots: ["relative/root"] }),
       },
     };
     expectRefused(

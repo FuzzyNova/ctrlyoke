@@ -7,6 +7,7 @@ import {
   PromptFile,
   EXECUTION_STATES,
   isPromptStep,
+  cliVarNamesOf,
   type WorkflowValidationWarning,
 } from "../../types/CtrlYokeTypes";
 import type {
@@ -278,8 +279,12 @@ export class PromptFileLoader {
           const updates = this.extractWorkflowProperties(promptFile);
 
           if (Object.keys(updates).length > 0) {
-            const result =
-              await this.promptQueue.updateWorkingFileProperties(updates);
+            const result = await this.promptQueue.updateWorkingFileProperties(
+              updates,
+              {
+                cliVarNames: cliVarNamesOf(promptFile),
+              }
+            );
 
             if (result?.appliedKeys.length) {
               for (const key of result.appliedKeys) {

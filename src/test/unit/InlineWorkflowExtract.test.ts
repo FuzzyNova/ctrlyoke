@@ -12,11 +12,18 @@ import {
 } from "../../core/InlineWorkflowExtract";
 import { buildInlineCopyFromFile } from "../../core/InlineWorkflowCopy";
 import { PromptFileParser } from "../../core/PromptFileParser";
+import { mergeCliVarsIntoWorkflow } from "../../cli/CliVarOverrides";
+import { authoredWorkingRoot } from "../../core/InlineInheritedLayer";
+import { buildAuthoredWorkflow } from "../../core/WorkflowStepSanitizer";
+import { applyWorkflowPropertyWrites } from "../../core/WorkingFileManager";
 import { PromptFileResolver } from "../../core/PromptFileResolver";
 import { resolveReferencePath } from "../../platform/WorkspaceRootResolver";
-import type {
-  AuthoredInlineWorkflowDefinition,
-  PromptFile,
+import {
+  cliVarNamesOf,
+  type AuthoredInlineWorkflowDefinition,
+  type PromptFile,
+  type WorkingFile,
+  type WorkingFileRuntime,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_EXTRACT_REFUSAL_CODES,
@@ -36,8 +43,13 @@ function expectBuilt(
   return result;
 }
 
-function root(fields: Record<string, unknown>): PromptFile {
-  return { steps: [], ...fields } as PromptFile;
+function root(fields: Record<string, unknown>): WorkingFile {
+  return {
+    steps: [],
+    startedAt: 0,
+    definitionRevision: 1,
+    ...fields,
+  } as WorkingFile;
 }
 
 suite("InlineWorkflowExtract", () => {
@@ -63,7 +75,7 @@ suite("InlineWorkflowExtract", () => {
   const target = (relative: string) => path.join(ws, relative);
 
   function parentOf(
-    workingRoot: PromptFile,
+    workingRoot: WorkingFile,
     overrides: Partial<InlineExtractParent> = {}
   ): InlineExtractParent {
     return {
@@ -109,7 +121,8 @@ suite("InlineWorkflowExtract", () => {
         "maxSteps",
       ]);
       assert.deepStrictEqual(report.addedVars, ["audience"]);
-      assert.strictEqual(report.settingsDefaultsUnrecorded, false);
+      assert.strictEqual(report.defaultedKeysInferred, false);
+      assert.deepStrictEqual(report.droppedDefaultedKeys, ["model"]);
       assert.strictEqual(document.harness, "claude-cli");
       assert.strictEqual(document.toolPermissions, null);
       assert.strictEqual("model" in document, false);
@@ -151,17 +164,55 @@ suite("InlineWorkflowExtract", () => {
       assert.strictEqual(document.maxSteps, 3);
     });
 
-    test("flags a parent working file with no settings-default record", async () => {
-      const { report } = expectBuilt(
+    test("a parent working file with no settings-default record drops the keys settings would supply and reports them as guessed", async () => {
+      const { document, report } = expectBuilt(
         await buildExtractedWorkflowFile(
           { prompt: "x" } as AuthoredInlineWorkflowDefinition,
-          parentOf(root({ harness: "codex-cli" })),
+          parentOf(
+            root({
+              harness: "codex-cli",
+              model: "settings-model",
+              toolPermissions: null,
+            })
+          ),
           target("parents/lane.ctrlyoke.yaml"),
-          environment
+          {
+            ...environment,
+            settingsDefaults: () => ({
+              harness: "claude-cli",
+              model: "settings-model",
+            }),
+          }
         )
       );
-      assert.strictEqual(report.settingsDefaultsUnrecorded, true);
-      assert.deepStrictEqual(report.addedKeys, ["harness"]);
+      assert.strictEqual(report.defaultedKeysInferred, true);
+      assert.deepStrictEqual(report.droppedDefaultedKeys, ["model"]);
+      assert.deepStrictEqual(report.addedKeys, ["harness", "toolPermissions"]);
+      assert.strictEqual("model" in document, false);
+    });
+
+    test("a recorded list is used as is, never compared against settings", async () => {
+      const { document, report } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          { prompt: "x" } as AuthoredInlineWorkflowDefinition,
+          parentOf(
+            root({
+              harness: "codex-cli",
+              model: "authored-model",
+              _runtime: { settingsDefaultedKeys: ["harness"] },
+            })
+          ),
+          target("parents/lane.ctrlyoke.yaml"),
+          {
+            ...environment,
+            settingsDefaults: () => ({ model: "authored-model" }),
+          }
+        )
+      );
+      assert.strictEqual(report.defaultedKeysInferred, false);
+      assert.deepStrictEqual(report.droppedDefaultedKeys, ["harness"]);
+      assert.deepStrictEqual(report.addedKeys, ["model"]);
+      assert.strictEqual(document.model, "authored-model");
     });
 
     test("writes a single-step shorthand in the steps form; the step's own keys need no inherited value", async () => {
@@ -232,6 +283,122 @@ suite("InlineWorkflowExtract", () => {
       );
       assert.strictEqual(report.format, WORKFLOW_FILE_FORMATS.JSON);
       assert.deepStrictEqual(JSON.parse(content).steps, [{ prompt: "x" }]);
+    });
+  });
+
+  suite("CLI --var values", () => {
+    const inline = {
+      steps: [{ prompt: "Use {{topic}} and {{audience}}" }],
+    } as AuthoredInlineWorkflowDefinition;
+
+    test("recorded cliVarNames are never baked; authored vars are", async () => {
+      const { document, report } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          inline,
+          parentOf(
+            root({
+              vars: { topic: "from-cli", audience: "devs" },
+              _runtime: { settingsDefaultedKeys: [], cliVarNames: ["topic"] },
+            })
+          ),
+          target("parents/lane.ctrlyoke.yaml"),
+          environment
+        )
+      );
+      assert.deepStrictEqual(report.addedVars, ["audience"]);
+      assert.deepStrictEqual(report.droppedVars, []);
+      assert.deepStrictEqual(document.vars, { audience: "devs" });
+    });
+
+    test("with no record, a lineage with an original file takes its values from that file and lists the names it does not declare", async () => {
+      await fs.writeFile(
+        parentFile(),
+        [
+          "steps:",
+          "  - prompt: x",
+          "vars:",
+          "  topic: authored",
+          "  audience: devs",
+          "",
+        ].join("\n")
+      );
+      const { document, report } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          inline,
+          parentOf(
+            root({
+              vars: {
+                topic: "from-cli",
+                audience: "devs",
+                added: "by --var or the dashboard",
+              },
+              _runtime: { settingsDefaultedKeys: [] },
+            })
+          ),
+          target("parents/lane.ctrlyoke.yaml"),
+          environment
+        )
+      );
+      assert.deepStrictEqual(document.vars, {
+        topic: "authored",
+        audience: "devs",
+      });
+      assert.deepStrictEqual(report.addedVars, ["topic", "audience"]);
+      assert.deepStrictEqual(report.droppedVars, ["added"]);
+    });
+
+    test("with no record and no original file, the working vars stand", async () => {
+      const { document, report } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          inline,
+          parentOf(
+            root({
+              vars: { topic: "dashboard" },
+              _runtime: { settingsDefaultedKeys: [] },
+            }),
+            { sourceDefinitionPath: null }
+          ),
+          target("parents/lane.ctrlyoke.yaml"),
+          environment
+        )
+      );
+      assert.deepStrictEqual(document.vars, { topic: "dashboard" });
+      assert.deepStrictEqual(report.droppedVars, []);
+    });
+
+    test("mergeCliVarsIntoWorkflow records the names and the record never reaches an authored file", () => {
+      const workflow = { steps: [], vars: { topic: "default" } } as PromptFile;
+      mergeCliVarsIntoWorkflow(workflow, { topic: "cli", extra: "x" });
+      mergeCliVarsIntoWorkflow(workflow, { another: "y" });
+      assert.deepStrictEqual(cliVarNamesOf(workflow), [
+        "another",
+        "extra",
+        "topic",
+      ]);
+
+      // The loader moves the names into the working file's `_runtime`.
+      const working = {
+        steps: [],
+        vars: workflow.vars,
+        _runtime: { currentIndex: 0, executionState: "idle" },
+      } as Record<string, unknown>;
+      applyWorkflowPropertyWrites(
+        working,
+        { vars: workflow.vars },
+        { cliVarNames: cliVarNamesOf(workflow) }
+      );
+      assert.deepStrictEqual(
+        (working._runtime as WorkingFileRuntime).cliVarNames,
+        ["another", "extra", "topic"]
+      );
+
+      const authored = buildAuthoredWorkflow(working);
+      assert.strictEqual("_runtime" in authored, false);
+      assert.doesNotMatch(JSON.stringify(authored), /cliVarNames/);
+      assert.doesNotMatch(
+        JSON.stringify(authoredWorkingRoot(working as unknown as PromptFile)),
+        /cliVarNames/
+      );
     });
   });
 

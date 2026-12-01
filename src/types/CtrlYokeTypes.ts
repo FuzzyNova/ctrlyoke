@@ -813,16 +813,26 @@ export interface InlineExtractReport {
   readonly addedKeys: readonly string[];
   /** Inherited variable names written because the inline root did not override them. */
   readonly addedVars: readonly string[];
+  /** Root keys left out because settings filled them in rather than the parent's author. */
+  readonly droppedDefaultedKeys: readonly string[];
   /**
-   * True when the parent's working file has no `_runtime.settingsDefaultedKeys`
-   * record, so an added key may hold a value settings supplied.
+   * True when the parent's working file has no `_runtime.settingsDefaultedKeys`,
+   * so `droppedDefaultedKeys` are the keys equal to what settings supply today:
+   * a guess, as for Copy.
    */
-  readonly settingsDefaultsUnrecorded: boolean;
+  readonly defaultedKeysInferred: boolean;
+  /**
+   * Parent variable names left out because the original file does not declare
+   * them (a working file written before `--var` names were recorded).
+   */
+  readonly droppedVars: readonly string[];
   readonly trust: InlineExtractTrust;
   /** Restricted roots with no decision under the new file's identity; it fails closed until approved. */
   readonly pendingExternalRoots: readonly string[];
   /** Secret grants the file declares that this workspace has not approved. */
   readonly unapprovedSecretGrants: readonly string[];
+  /** False when the secret-grant check could not run, so `unapprovedSecretGrants` says nothing. */
+  readonly secretGrantsChecked: boolean;
   /** Paths left as written because they have no valid spelling from the new file. */
   readonly unresolvableReferences: readonly UnresolvableReference[];
 }
@@ -1085,11 +1095,30 @@ export interface WorktreeCompletionResult {
 }
 
 /**
+ * The run bookkeeping a parsed workflow carries before its working file
+ * exists: the CLI's `--var` names, which the loader moves into the working
+ * file's `_runtime`.
+ */
+export interface PromptFileRuntime {
+  cliVarNames?: string[];
+}
+
+/** A parsed workflow a host has tagged with run bookkeeping; never authored. */
+export type PromptFileWithRuntime = PromptFile & {
+  _runtime?: PromptFileRuntime;
+};
+
+/** The `--var` names recorded on a parsed workflow, if a host merged any. */
+export function cliVarNamesOf(workflow: PromptFile): string[] | undefined {
+  return (workflow as PromptFileWithRuntime)._runtime?.cliVarNames;
+}
+
+/**
  * Runtime metadata for working files (optional, not required for user-created files)
  * Tracks workflow execution state only - does NOT include execution properties
  * (those are tracked at workflow root and per-prompt _runtime)
  */
-export interface WorkingFileRuntime {
+export interface WorkingFileRuntime extends PromptFileRuntime {
   /** Run-file format version (`PersistedSchemaGuard`); stamped on every write. */
   schemaVersion?: number;
   /** Latest persisted run activity, including edits such as appending steps. */
@@ -1130,6 +1159,12 @@ export interface WorkingFileRuntime {
    * settings, not from the parent.
    */
   settingsDefaultedKeys?: string[];
+  /**
+   * Names of `vars` whose value came from the CLI's `--var` rather than the
+   * workflow's author (sorted). Run bookkeeping only: never part of an
+   * authored copy or an extracted file.
+   */
+  cliVarNames?: string[];
   /** Provenance chain for a run materialized from an exported run bundle. */
   importedFrom?: {
     provenance: {

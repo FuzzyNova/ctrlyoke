@@ -168,6 +168,7 @@ export function applyWorkflowPropertyWrites(
     onlyIfUndefined?: boolean;
     allowDeletes?: boolean;
     settingsDefaultedKeys?: readonly string[];
+    cliVarNames?: readonly string[];
   } = {}
 ): string[] {
   const appliedKeys = applyPropertyValues(target, properties, options);
@@ -176,7 +177,20 @@ export function applyWorkflowPropertyWrites(
     appliedKeys,
     options.settingsDefaultedKeys ?? []
   );
+  recordCliVarNames(target, options.cliVarNames ?? []);
   return appliedKeys;
+}
+
+/** Add `names` to the root `_runtime.cliVarNames` (sorted, no duplicates). A file with no root `_runtime` records nothing. */
+export function recordCliVarNames(
+  target: Record<string, unknown>,
+  names: readonly string[]
+): void {
+  const runtime = target._runtime as WorkingFileRuntime | undefined;
+  if (!runtime || names.length === 0) return;
+  runtime.cliVarNames = [
+    ...new Set([...(runtime.cliVarNames ?? []), ...names]),
+  ].sort();
 }
 
 /**
@@ -213,6 +227,14 @@ function carriedSettingsDefaultedKeys(
     (key) => !explicitKeys.includes(key)
   );
   return keys.length > 0 ? { settingsDefaultedKeys: keys } : {};
+}
+
+/** The CLI `--var` names a new run inherits with the `vars` it copies from its source. */
+function carriedCliVarNames(
+  source: Pick<WorkingFile, "_runtime"> | undefined
+): Pick<WorkingFileRuntime, "cliVarNames"> {
+  const names = source?._runtime?.cliVarNames ?? [];
+  return names.length > 0 ? { cliVarNames: [...names] } : {};
 }
 
 function applyPropertyValues(
@@ -646,6 +668,9 @@ export interface IWorkingFileQueueAccess {
 
   /** Workflow variables that should be persisted with the current run. */
   getWorkflowVars?(): Record<string, string> | undefined;
+
+  /** The `vars` names the CLI's `--var` supplied (`_runtime.cliVarNames`). */
+  getCliVarNames?(): readonly string[] | undefined;
 
   /** Current normalized parallel-group topology. */
   getParallelGroups?(): ParallelGroupDefinition[];
@@ -1132,6 +1157,7 @@ export class WorkingFileManager {
         ...this.getPersistedExecutionTiming(),
         ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
         ...carriedSettingsDefaultedKeys(head),
+        ...carriedCliVarNames(head),
       },
     };
 
@@ -1347,6 +1373,7 @@ export class WorkingFileManager {
             (key) => overrides[key as keyof typeof overrides]
           )
         ),
+        ...carriedCliVarNames(source),
       },
     };
 
@@ -3108,6 +3135,10 @@ export class WorkingFileManager {
       if (workflowVars !== undefined) {
         workingFile.vars = workflowVars;
       }
+      recordCliVarNames(
+        workingFile as unknown as Record<string, unknown>,
+        this.queueAccess.getCliVarNames?.() ?? []
+      );
       workingFile.parallelGroups = normalizeParallelGroupTopology({
         steps: this.queueAccess.getSteps(),
         parallelGroups: this.queueAccess.getParallelGroups?.() ?? [],
@@ -3355,6 +3386,8 @@ export class WorkingFileManager {
       allowDeletes?: boolean;
       /** Keys of `properties` whose values were backfilled from settings. */
       settingsDefaultedKeys?: readonly string[];
+      /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
+      cliVarNames?: readonly string[];
       /**
        * Computes the properties to write from the working file read under the
        * lock (so a check against it cannot go stale before the write), and may
@@ -3396,6 +3429,7 @@ export class WorkingFileManager {
               onlyIfUndefined: options.onlyIfUndefined,
               allowDeletes: options.allowDeletes,
               settingsDefaultedKeys: options.settingsDefaultedKeys,
+              cliVarNames: options.cliVarNames,
             }
           )
         );

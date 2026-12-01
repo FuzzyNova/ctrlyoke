@@ -8,6 +8,7 @@ import {
   type PromptFile,
   type WorkingFile,
 } from "../types/CtrlYokeTypes";
+import { isRecord } from "../utils/JsonTypeGuards";
 import {
   CTRLYOKE_FILE_KINDS,
   INLINE_EXTRACT_REFUSAL_CODES,
@@ -33,10 +34,13 @@ import { getCtrlYokeFileKind } from "../utils/WorkflowFileKind";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { slugifyWorktreeName } from "../utils/WorktreeNameUtils";
 import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
+import { computeInlineInheritedLayer } from "./InlineInheritedLayer";
 import {
-  authoredWorkingRoot,
-  computeInlineInheritedLayer,
-} from "./InlineInheritedLayer";
+  withoutSettingsDefaults,
+  type SettingsDefaultsProvider,
+} from "./InlineWorkflowCopy";
+import { PromptFileLoader } from "./orchestration/PromptFileLoader";
+import { PromptFileParser } from "./PromptFileParser";
 import {
   projectInlineDefinition,
   toAuthoredInlineDefinition,
@@ -63,7 +67,7 @@ const BAKED_ROOT_KEYS: readonly string[] = [
 /** The parent an inline workflow is extracted from. */
 export interface InlineExtractParent {
   /** The top-level parent's working root as it is on disk, `_runtime` included. */
-  readonly workingRoot: PromptFile;
+  readonly workingRoot: WorkingFile;
   /**
    * The authored inline definitions between the top-level parent and the
    * wrapper, outermost first: empty for a top-level wrapper, a projection's
@@ -78,12 +82,16 @@ export interface InlineExtractEnvironment {
   readonly workspaceRoot: string;
   readonly namedRoots?: readonly ResolverWorkspaceFolder[];
   readonly trustedRoots?: readonly string[];
+  /** Defaults to `PromptFileLoader.populateSettingsDefaults`, as for Copy. */
+  readonly settingsDefaults?: SettingsDefaultsProvider;
+  /** Parses the parent's original file; pass the host's platform-backed parser. */
+  readonly parser?: Pick<PromptFileParser, "parsePromptFile">;
 }
 
 /** The parts of the report a host fills in after checking approvals under the new identity. */
 export type InlineExtractBuiltReport = Omit<
   InlineExtractReport,
-  "pendingExternalRoots" | "unapprovedSecretGrants"
+  "pendingExternalRoots" | "unapprovedSecretGrants" | "secretGrantsChecked"
 >;
 
 export type InlineExtractBuildResult =
@@ -91,6 +99,8 @@ export type InlineExtractBuildResult =
       readonly ok: true;
       /** The authored workflow the file holds. */
       readonly document: Record<string, unknown>;
+      /** The same workflow as an inline child loads it: `document` without its file-level keys. */
+      readonly definition: AuthoredInlineWorkflowDefinition;
       /** `document` serialized in the file's format, exactly as it is written. */
       readonly content: string;
       readonly report: InlineExtractBuiltReport;
@@ -153,6 +163,63 @@ function carriedTrust(value: unknown): InlineExtractTrust | undefined {
     scope: INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED,
     roots: [...(value as string[])],
   };
+}
+
+/**
+ * The parent's authored `vars` as an extracted file may carry them: values the
+ * CLI's `--var` supplied are host values, never the author's, so they are not
+ * baked. A working file records those names (`_runtime.cliVarNames`); one
+ * written before that record takes each value from the lineage's original
+ * file (purely authored), and a name that file does not declare is dropped and
+ * reported. With no original file to read (a dashboard-only lineage, which
+ * cannot have `--var` values) the working vars stand.
+ */
+async function authoredParentVars(
+  root: Record<string, unknown>,
+  cliVarNames: unknown,
+  originalFilePath: string | null,
+  parser: Pick<PromptFileParser, "parsePromptFile">
+): Promise<{ vars: Record<string, string>; droppedVars: string[] }> {
+  const working = isRecord(root.vars)
+    ? (root.vars as Record<string, string>)
+    : {};
+  if (Array.isArray(cliVarNames)) {
+    const excluded = new Set(cliVarNames);
+    return {
+      vars: Object.fromEntries(
+        Object.entries(working).filter(([name]) => !excluded.has(name))
+      ),
+      droppedVars: [],
+    };
+  }
+  const original = originalFilePath
+    ? await parseOriginalFile(originalFilePath, parser)
+    : undefined;
+  if (!original) return { vars: working, droppedVars: [] };
+  const authored = original.vars ?? {};
+  const vars: Record<string, string> = {};
+  const droppedVars: string[] = [];
+  for (const name of Object.keys(working)) {
+    if (Object.prototype.hasOwnProperty.call(authored, name)) {
+      vars[name] = authored[name];
+    } else {
+      droppedVars.push(name);
+    }
+  }
+  return { vars, droppedVars: droppedVars.sort() };
+}
+
+async function parseOriginalFile(
+  filePath: string,
+  parser: Pick<PromptFileParser, "parsePromptFile">
+): Promise<PromptFile | undefined> {
+  try {
+    // A missing file is the ordinary dashboard-only case: no parse, no error.
+    if (!(await fs.promises.stat(filePath)).isFile()) return undefined;
+    return (await parser.parsePromptFile(filePath)) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -254,8 +321,9 @@ export function proposeExtractTargetPath(
  * addressed `priorContext` and an inherited `maxSteps`, and every inherited
  * variable the inline root does not override, unpruned. The parent root is
  * its working root minus the keys settings filled in
- * (`_runtime.settingsDefaultedKeys`), so host settings are never baked and
- * nothing is compared against today's settings. The parent's external-root
+ * (`_runtime.settingsDefaultedKeys`, or Copy's guess when the file has no such
+ * record), and minus `--var` values (`_runtime.cliVarNames`, or the original
+ * file's vars when there is no record), so host values are never baked. The parent's external-root
  * restriction is carried verbatim (`null` included) and no approval moves
  * with it; a restriction that cannot be carried unchanged is refused. Paths
  * are rebased from the parent's definition base (none for a dashboard-only
@@ -278,12 +346,31 @@ export async function buildExtractedWorkflowFile(
     );
   }
 
-  const runtime = (parent.workingRoot as WorkingFile)._runtime as
-    { settingsDefaultedKeys?: unknown } | undefined;
-  const settingsDefaultsUnrecorded = !Array.isArray(
-    runtime?.settingsDefaultedKeys
+  // The parent's authored root: without `_runtime` and the keys settings
+  // filled in. A file with no record of them gets Copy's fallback, and the
+  // keys it drops are reported as guessed.
+  const {
+    root: authoredRoot,
+    droppedDefaultedKeys,
+    defaultedKeysInferred,
+  } = withoutSettingsDefaults(
+    parent.workingRoot as unknown as Record<string, unknown>,
+    environment.settingsDefaults ?? PromptFileLoader.populateSettingsDefaults
   );
-  const topLevelRoot = authoredWorkingRoot(parent.workingRoot);
+  const { vars: parentVars, droppedVars } = await authoredParentVars(
+    authoredRoot,
+    parent.workingRoot._runtime?.cliVarNames,
+    parent.sourceDefinitionPath,
+    environment.parser ?? new PromptFileParser()
+  );
+  const { vars: _workingVars, ...rootWithoutVars } = authoredRoot;
+  void _workingVars;
+  const topLevelRoot = {
+    ...rootWithoutVars,
+    ...(Object.keys(parentVars).length > 0 && {
+      [PROMPT_PROPERTIES.VARS]: parentVars,
+    }),
+  } as PromptFile;
   const trust = carriedTrust(topLevelRoot.trustedExternalRoots);
   if (!trust) {
     return refuse(
@@ -397,6 +484,7 @@ export async function buildExtractedWorkflowFile(
   return {
     ok: true,
     document,
+    definition: rebased,
     content: serializeWorkflowDocument(document, format),
     report: {
       filePath: workspaceRelativeTargetPath(absoluteTarget, workspaceRoot),
@@ -404,7 +492,9 @@ export async function buildExtractedWorkflowFile(
       workflowReference,
       addedKeys,
       addedVars,
-      settingsDefaultsUnrecorded,
+      droppedDefaultedKeys,
+      defaultedKeysInferred,
+      droppedVars,
       trust,
       unresolvableReferences: unresolvable,
     },
