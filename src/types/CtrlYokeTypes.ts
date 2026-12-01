@@ -783,6 +783,18 @@ export interface WorkflowLineageDescriptor {
   childLineages?: { [stepKey: string]: WorkflowKey };
   /** Back-link on a child lineage: the parent lineage and step it belongs to. */
   parentLineage?: { workflowKey: WorkflowKey; stepKey: string };
+  /**
+   * Test lineages of this (root) lineage's inline workflows (I4), keyed by
+   * `inlinePathKey`. Written only by `WorkflowLineageRepository.resolveTestLineage`
+   * under this descriptor's lock. Optional and additive, like `childLineages`.
+   */
+  testRunLineages?: { [inlinePathKey: string]: WorkflowKey };
+  /**
+   * Back-link on a test lineage: the root lineage and the inline path (an
+   * `inlinePathKey`) it tests. Never carries a client or projection identity.
+   * A test lineage has no `parentLineage`: it is not a child run of anything.
+   */
+  testRunOf?: { workflowKey: WorkflowKey; inlinePath: string };
   /** Monotonic; never decremented after deletion. */
   nextRunId: number;
   /**

@@ -19,7 +19,7 @@ ctrlyoke trust-secret-grants <file> [--yes] [--cwd <path>]
 ctrlyoke trust-workspace-settings [--yes] [--all] [--cwd <path>]
 ctrlyoke history prune [--yes]
 ctrlyoke history relink <oldPath> <newPath> [--yes]
-ctrlyoke history list [--cwd <path>] [--all] [--state <state...>] [--since <when>] [--sort latest|name] [--limit <n>] [--json]
+ctrlyoke history list [--cwd <path>] [--all] [--include-tests] [--state <state...>] [--since <when>] [--sort latest|name] [--limit <n>] [--json]
 ctrlyoke history runs --workflow <key-or-name> [--cwd <path>] [--json]
 ctrlyoke history steps --workflow <key-or-name> [--run <ref|runId>] [--json] [--full-prompts]
 ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--step <selector>] [--attempt <n|latest|all>] [--json] [--summary|--events]
@@ -675,6 +675,7 @@ the other history and execution commands:
 ```bash
 ctrlyoke history list
 ctrlyoke history list --all
+ctrlyoke history list --include-tests
 ctrlyoke history list --json
 ctrlyoke history list --state running paused --since 7d --limit 10
 ```
@@ -685,6 +686,7 @@ Text names are capped at 48 characters and end in `…` when shortened; JSON
 names remain complete.
 `--json` emits an array containing descriptor metadata and the newest run
 summary. Child lineages appear indented beneath their parent in text; children whose parent is absent from the listing appear at the top level. JSON retains a flat array and adds `parentLineage` (the parent workflow key and step key) to child rows. Select a child by its exact workflow key; name and slug selectors match only top-level and older unlinked lineages.
+Test runs of inline workflows are hidden by default. `--include-tests` lists them indented beneath the workflow they test, and adds `testRunOf` (the tested workflow key and the inline path) to their JSON rows. Like child lineages, a test run is selected by its exact workflow key.
 `--state` filters by the latest run's outcome, `--since` filters by its start
 time (ISO-8601 or a relative value such as `7d`, `24h`, or `30m`), and `--limit`
 caps the returned lineages. Rows are sorted before `--limit` applies:

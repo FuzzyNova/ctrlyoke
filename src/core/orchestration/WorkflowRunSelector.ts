@@ -52,9 +52,9 @@ export function selectorNamesLineage(
   selector: string,
   workflowKey: WorkflowKey,
   workflowName: string | undefined,
-  parentLineage?: WorkflowLineageDescriptor["parentLineage"]
+  hiddenLink?: Pick<WorkflowLineageDescriptor, "parentLineage" | "testRunOf">
 ): boolean {
-  if (parentLineage) return false;
+  if (hiddenLink?.parentLineage || hiddenLink?.testRunOf) return false;
   const normalized = selector.toLowerCase();
   return (
     workflowName?.toLowerCase() === normalized ||
@@ -88,7 +88,7 @@ export async function matchWorkflowSelector(
         selector,
         workflowKey,
         descriptor?.workflowName,
-        descriptor?.parentLineage
+        descriptor
       )
     )
     .map(({ workflowKey }) => workflowKey);

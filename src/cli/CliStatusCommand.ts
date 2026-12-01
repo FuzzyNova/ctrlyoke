@@ -3,6 +3,7 @@ import { bootstrapCliWorkspace } from "./CliWorkspaceBootstrap";
 import type { CliWorkspaceBootstrap } from "./CliWorkspaceBootstrap";
 import {
   GlobalWorkflowStatusService,
+  formatTestRunLabel,
   type GlobalWorkflowStatusRow,
   type GlobalWorkflowStatusWording,
 } from "../core/orchestration/GlobalWorkflowStatusService";
@@ -44,6 +45,7 @@ const CLI_STATUS_WORDING: GlobalWorkflowStatusWording = {
   runRequiresWorkflow: "--run requires --workflow",
   listWorkflowsHint:
     "Run `ctrlyoke history list` to see the workflow keys that exist.",
+  testRunLabel: formatTestRunLabel,
 };
 
 export interface CliStatusLiveness {

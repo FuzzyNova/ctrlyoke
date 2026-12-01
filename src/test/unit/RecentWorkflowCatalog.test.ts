@@ -531,6 +531,43 @@ suite("RecentWorkflowPublisher", () => {
       });
     });
 
+    test("an indexed test lineage is left out of the list and its row; an orphan stays", async () => {
+      await withRunStorage(async (workspaceRoot, repository) => {
+        const rootKey = await createParent(workspaceRoot, repository);
+        const { workflowKey: testKey } = await repository.resolveTestLineage(
+          workspaceRoot,
+          rootKey,
+          "s1/p2",
+          { nameHint: "test-run", workflowName: "Test run" }
+        );
+        writeDraft(workspaceRoot, testKey, EXECUTION_STATES.IDLE);
+        const catalog = new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        );
+
+        const listed = await catalog.list(workspaceRoot, { fresh: true });
+        assert.deepStrictEqual(
+          listed.workflows.map((w) => w.address.workflowKey),
+          [rootKey]
+        );
+        assert.strictEqual(
+          await catalog.buildEntry(workspaceRoot, testKey),
+          null
+        );
+
+        // The root no longer indexes it: never unreachable.
+        await repository.updateDescriptor(workspaceRoot, rootKey, (d) => ({
+          ...d,
+          testRunLineages: {},
+        }));
+        const afterUnindex = await catalog.list(workspaceRoot, { fresh: true });
+        assert.ok(
+          afterUnindex.workflows.some((w) => w.address.workflowKey === testKey)
+        );
+      });
+    });
+
     test("lineages without parent fields are unchanged", async () => {
       await withRunStorage(async (workspaceRoot, repository) => {
         const { workflowKey } = await repository.createLineage(

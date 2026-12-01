@@ -595,7 +595,7 @@ export class HistoryTrashRepository {
       // A hidden child travels with its parent's tree below; moving it alone
       // would strand the parent's index entry.
       if (
-        await this.lineageRepository.isIndexedChildLineage(
+        await this.lineageRepository.isIndexedHiddenLineage(
           this.stateRoot,
           workflowKey
         )
@@ -637,7 +637,7 @@ export class HistoryTrashRepository {
       this.stateRoot
     )) {
       if (
-        await this.lineageRepository.isIndexedChildLineage(
+        await this.lineageRepository.isIndexedHiddenLineage(
           this.stateRoot,
           workflowKey
         )

@@ -201,6 +201,8 @@ interface HistoryListRow {
   workflowKey: WorkflowKey;
   workflowName: string;
   parentLineage?: WorkflowLineageDescriptor["parentLineage"];
+  /** Set on a test run's lineage (I4); listed only with `--include-tests`. */
+  testRunOf?: WorkflowLineageDescriptor["testRunOf"];
   isFavorite: boolean;
   createdAt: number | null;
   lastModifiedAt: number | null;
@@ -2039,6 +2041,9 @@ async function buildHistoryListRows(
       if (descriptor?.isSystemGenerated && !options.all) {
         return undefined;
       }
+      if (descriptor?.testRunOf && !options.includeTests) {
+        return undefined;
+      }
 
       const [workflowName, navigation] = await Promise.all([
         lineageRepository.readWorkflowDisplayName(workspaceRoot, workflowKey),
@@ -2089,12 +2094,18 @@ function createHistoryListRow(
     ...(descriptor?.parentLineage
       ? { parentLineage: descriptor.parentLineage }
       : {}),
+    ...(descriptor?.testRunOf ? { testRunOf: descriptor.testRunOf } : {}),
     isFavorite: descriptor?.isFavorite ?? false,
     createdAt: descriptor?.createdAt ?? null,
     lastModifiedAt,
     runCount: navigation.runCount,
     latestRun,
   };
+}
+
+/** The lineage a row nests under: its parent run's lineage, or the root it tests. */
+function historyListRowParent(row: HistoryListRow): WorkflowKey | undefined {
+  return row.parentLineage?.workflowKey ?? row.testRunOf?.workflowKey;
 }
 
 function renderHistoryList(
@@ -2105,7 +2116,7 @@ function renderHistoryList(
   const byParent = new Map<string, HistoryListRow[]>();
   const keys = new Set(rows.map((row) => row.workflowKey));
   for (const row of rows) {
-    const parent = row.parentLineage?.workflowKey;
+    const parent = historyListRowParent(row);
     if (parent && parent !== row.workflowKey && keys.has(parent)) {
       const children = byParent.get(parent) ?? [];
       children.push(row);
@@ -2122,8 +2133,8 @@ function renderHistoryList(
       visit(child, depth + 1);
   };
   for (const row of rows) {
-    if (!row.parentLineage || !keys.has(row.parentLineage.workflowKey))
-      visit(row, 0);
+    const parent = historyListRowParent(row);
+    if (!parent || !keys.has(parent)) visit(row, 0);
   }
   for (const row of rows) visit(row, 0);
   const values = ordered.map(({ row, depth }) => [

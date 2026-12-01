@@ -1447,6 +1447,55 @@ suite("CLI history inspection command handlers", () => {
     );
   });
 
+  test("hides test lineages unless --include-tests, then nests them under their root", async () => {
+    const [root, test, other] = ["root", "test-run", "other"] as WorkflowKey[];
+    const testRunOf = { workflowKey: root, inlinePath: "step-1/p2" };
+    const repository = new TestLineageRepository(
+      [test, other, root],
+      new Map([
+        [root, descriptor(root)],
+        [test, descriptor(test, { testRunOf })],
+        [other, descriptor(other)],
+      ]),
+      new Map()
+    );
+    const deps = dependencies(
+      repository,
+      new TestHistoryManager(new Map(), new Map())
+    );
+
+    const hidden = new TestIo();
+    await listHistoryCommand({ json: true }, hidden, deps);
+    assert.deepStrictEqual(
+      (JSON.parse(hidden.output[0]) as Array<{ workflowKey: string }>)
+        .map((row) => row.workflowKey)
+        .sort(),
+      [other, root]
+    );
+
+    const shown = new TestIo();
+    await listHistoryCommand({ json: true, includeTests: true }, shown, deps);
+    const rows = JSON.parse(shown.output[0]) as Array<{
+      workflowKey: WorkflowKey;
+      testRunOf?: typeof testRunOf;
+      parentLineage?: unknown;
+    }>;
+    assert.strictEqual(rows.length, 3);
+    const testRow = rows.find((row) => row.workflowKey === test);
+    assert.deepStrictEqual(testRow?.testRunOf, testRunOf);
+    assert.strictEqual(testRow?.parentLineage, undefined);
+    assert.ok(
+      !("testRunOf" in (rows.find((row) => row.workflowKey === root) ?? {}))
+    );
+
+    const text = new TestIo();
+    await listHistoryCommand({ includeTests: true }, text, deps);
+    const lines = text.output.slice(1);
+    const rootIndex = lines.findIndex((line) => line.startsWith("root"));
+    assert.ok(rootIndex >= 0);
+    assert.ok(lines[rootIndex + 1].startsWith("  test-run"));
+  });
+
   test("caps history list names in text while preserving full JSON names", async () => {
     const key = "release" as WorkflowKey;
     const longName = "A".repeat(70);

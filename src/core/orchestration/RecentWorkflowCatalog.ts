@@ -328,6 +328,19 @@ export class RecentWorkflowCatalog {
       return null;
     }
 
+    // A test lineage (I4) is reached from its inline workflow's run panel,
+    // never from the dropdown. One its root no longer indexes stays listed so
+    // it is never unreachable.
+    if (
+      descriptor.testRunOf &&
+      (await this.lineageRepository.isIndexedTestLineage(
+        workspaceRoot,
+        workflowKey
+      ))
+    ) {
+      return null;
+    }
+
     const filePath = this.entryFilePath(workspaceRoot, address);
     const runDirectory =
       address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN

@@ -118,7 +118,7 @@ export class WorkspaceSessionManager {
             );
             if (
               !descriptor ||
-              (await this.lineageRepository.isIndexedChildLineage(
+              (await this.lineageRepository.isIndexedHiddenLineage(
                 workspaceFolderPath,
                 workflowKey
               ))
