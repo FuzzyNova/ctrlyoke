@@ -10,6 +10,7 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  TEST_RUN_PLACEMENT_KINDS,
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   STEP_KEY_FORMAT,
@@ -288,10 +289,10 @@ export class InlineTestRunLauncher {
       defaultWorktree: this.deps.defaultWorktree?.(),
       checkoutRoot,
     });
-    if (placement.kind === "isolated") {
+    if (placement.kind === TEST_RUN_PLACEMENT_KINDS.ISOLATED) {
       return { ...chain.definition, worktree: placement.worktree };
     }
-    if (placement.kind === "unresolvable") {
+    if (placement.kind === TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE) {
       throw refusal(
         INLINE_TEST_RUN_REFUSAL_REASONS.BASE_UNRESOLVABLE,
         `This inline workflow cannot be test-run: its worktree would start from "${placement.base}", which does not resolve in ${checkoutRoot} (${placement.detail}).`

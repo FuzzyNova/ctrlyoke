@@ -1,3 +1,4 @@
+import { TEST_RUN_PLACEMENT_KINDS } from "../../types/DashboardConstants";
 import type {
   ManagedWorktreeConfig,
   PromptFile,
@@ -12,14 +13,21 @@ import { toWorktreeObjectConfig } from "../../utils/WorktreeConfigShape";
 /** Where a Test run's root executes (I11). */
 export type TestRunPlacement =
   /** A fresh, non-merging, kept managed worktree. */
-  | { kind: "isolated"; worktree: ManagedWorktreeConfig }
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.ISOLATED;
+      worktree: ManagedWorktreeConfig;
+    }
   /**
    * The intended placement really is the workspace checkout. `why` finishes
    * "This Test run would run in the workspace checkout because …".
    */
-  | { kind: "workspace"; why: string }
+  | { kind: typeof TEST_RUN_PLACEMENT_KINDS.WORKSPACE; why: string }
   /** The ref the test's worktree must start from does not resolve. */
-  | { kind: "unresolvable"; base: string; detail: string };
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE;
+      base: string;
+      detail: string;
+    };
 
 export interface TestRunPlacementInput {
   /** The materialized definition the test runs. */
@@ -62,7 +70,10 @@ export async function resolveTestRunPlacement(
   if (hasWorktreeKey(definition)) {
     const own = toWorktreeObjectConfig(definition.worktree);
     return own === false
-      ? { kind: "workspace", why: "its worktree is false" }
+      ? {
+          kind: TEST_RUN_PLACEMENT_KINDS.WORKSPACE,
+          why: "its worktree is false",
+        }
       : isolate(own, checkoutRoot);
   }
 
@@ -81,7 +92,7 @@ export async function resolveTestRunPlacement(
   );
   if (inherited === false) {
     return {
-      kind: "workspace",
+      kind: TEST_RUN_PLACEMENT_KINDS.WORKSPACE,
       why: "its parent runs in the workspace checkout",
     };
   }
@@ -90,7 +101,7 @@ export async function resolveTestRunPlacement(
   if (recorded && (await localBranchExists(checkoutRoot, recorded))) {
     // The tip is a ref this check just resolved; no second lookup.
     return {
-      kind: "isolated",
+      kind: TEST_RUN_PLACEMENT_KINDS.ISOLATED,
       worktree: isolatedManagedWorktree(
         { base: recorded, setup: inherited.setup },
         true
@@ -110,14 +121,14 @@ async function isolate(
       await resolveCommit(checkoutRoot, base);
     } catch (error) {
       return {
-        kind: "unresolvable",
+        kind: TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE,
         base,
         detail: getErrorMessage(error),
       };
     }
   }
   return {
-    kind: "isolated",
+    kind: TEST_RUN_PLACEMENT_KINDS.ISOLATED,
     worktree: isolatedManagedWorktree(
       { base: base || undefined, setup: source.setup },
       true

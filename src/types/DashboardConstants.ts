@@ -3315,6 +3315,15 @@ export const INLINE_TEST_RUN_REFUSAL_REASONS = {
 export type InlineTestRunRefusalReason =
   (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];
 
+/** Placement of an inline workflow Test run. */
+export const TEST_RUN_PLACEMENT_KINDS = {
+  ISOLATED: "isolated",
+  WORKSPACE: "workspace",
+  UNRESOLVABLE: "unresolvable",
+} as const;
+export type TestRunPlacementKind =
+  (typeof TEST_RUN_PLACEMENT_KINDS)[keyof typeof TEST_RUN_PLACEMENT_KINDS];
+
 /** The answer to `RUN_INLINE_TEST` (`INLINE_TEST_RUN_RESULT.status`). */
 export const INLINE_TEST_RUN_RESULT_STATUSES = {
   /** The Test run started. */
