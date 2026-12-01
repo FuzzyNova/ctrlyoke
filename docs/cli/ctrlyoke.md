@@ -93,6 +93,10 @@ arguments. Non-loopback access is subject to the Pro remote-access gate. When
 HTTPS is enabled without a certificate pair, ctrlyoke can generate a
 certificate; phones may need to trust it before opening the dashboard.
 
+## `ctrlyoke usage`
+
+Show stored quota windows and this workspace’s observed daily, weekly and monthly tokens and estimated cost. No harness is refreshed. Use `--harness <id>` to select one harness, `--cwd <path>` to select the workspace, or `--json` for the versioned JSON envelope. Stale quota windows are marked. When usage tracking is disabled, usage data is omitted.
+
 ## `ctrlyoke status`
 
 List workflows whose latest run is executing. The command checks the runner

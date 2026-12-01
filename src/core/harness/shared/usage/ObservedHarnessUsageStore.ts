@@ -553,6 +553,11 @@ export class ObservedHarnessUsageStore {
     return this.lastErrorCode;
   }
 
+  /** Read this project’s persisted buckets without changing the store. */
+  async readProjectBuckets(): Promise<ObservedHarnessUsageBuckets> {
+    return (await readProjectUsageBuckets(this.filePath)) ?? EMPTY_BUCKETS();
+  }
+
   async read(now: number = Date.now()): Promise<ObservedHarnessUsageStoreData> {
     return withFileLock(this.filePath, async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });

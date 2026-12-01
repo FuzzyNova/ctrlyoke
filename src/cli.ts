@@ -164,6 +164,8 @@ import {
   importRunCommand,
   registerImportCommand,
 } from "./cli/RunImportCommand";
+import { registerUsageCommand } from "./cli/UsageCommandDefinitions";
+import { usageCommand } from "./cli/UsageCommands";
 import { registerStatusCommand } from "./cli/StatusCommandDefinitions";
 import { registerServerCommand } from "./cli/ServerCommand";
 import { statusCommand } from "./cli/CliStatusCommand";
@@ -534,6 +536,15 @@ registerImportCommand(program, async (options) => {
   if (continuationExitCode !== undefined) {
     process.exit(continuationExitCode);
   }
+});
+
+registerUsageCommand(program, {
+  usage: (options) =>
+    handleHistoryCommand(
+      usageCommand(options, { writeOut: (message) => console.log(message) }),
+      options.json === true,
+      "usage"
+    ),
 });
 
 registerStatusCommand(program, {

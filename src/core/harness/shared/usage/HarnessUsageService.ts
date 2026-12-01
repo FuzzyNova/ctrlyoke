@@ -92,7 +92,10 @@ function observedSince(period: HarnessObservedPeriod, now: number): number {
   return monday.getTime();
 }
 
-function observedKey(period: HarnessObservedPeriod, now: number): string {
+export function observedKey(
+  period: HarnessObservedPeriod,
+  now: number
+): string {
   const date = new Date(observedSince(period, now));
   return formatLocalDayKey(date);
 }
