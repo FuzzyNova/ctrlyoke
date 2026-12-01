@@ -78,8 +78,9 @@ steps:
         mode: managed
 ```
 
-Inline definitions contain exactly one prompt or script step. Only `worktree`
-is accepted as a workflow-only key; `vars`, `maxSteps`, `trustedExternalRoots`,
+An inline definition is either one prompt or script step, or a queue of steps
+with an optional `finalStep`, and it can nest further workflow steps. Only
+`worktree` is accepted as a workflow-only key; `vars`, `maxSteps`, `trustedExternalRoots`,
 and other workflow defaults come from the parent. The child is materialized at
 launch and its run file is self-contained. It starts a new session, so the
 parent's `sessionId`, `resumeSession`, and relative `priorContext` selectors are
@@ -468,25 +469,23 @@ File form shows:
 
 The Inline form shows:
 
-- A **Prompt** / **Script** switch for the step the definition holds, and the
-  editor for that step: the prompt editor, with its footer pickers and
-  properties drawer, or the script step's fields. They are the same editors as
-  for an ordinary step, and a field left at **Inherit** takes this workflow's
-  value when the child starts, as an ordinary step's would.
-- **Worktree**: where the child runs. **Parent's checkout** (the default)
-  leaves `worktree` out, so the child runs where this workflow runs; **None
-  (main checkout)**, **Managed** and **Named** write the same `worktree` the
-  workflow properties panel does, with the same fields, and a named worktree
-  needs a branch before the step can be saved. See
-  [Execution directory and worktrees](#execution-directory-and-worktrees).
+- **New inline workflow** while the step has no definition. It opens an empty
+  inline workflow; nothing is added to this workflow until you change it.
+- Once the step has a definition, a summary card with its step count, harness,
+  worktree and final step, and **Edit inline workflow →**. A step whose child
+  run has started shows a link to that child run instead; see
+  [Editing an inline workflow](#editing-an-inline-workflow).
 - **On Fail** and the step colour, as in the File form.
 
+The prompts, scripts and worktree of an inline workflow are edited inside it,
+not in the step editor.
+
 **Run**, **Queue** and **Update** save the step as
-`{ type: workflow, workflow: <path> }`, or with the Inline form as
-`{ type: workflow, workflow: { …the step, worktree } }`, plus the fields you
-set. A field you set back to its default is removed from the step. The step's
-name, colour and enable toggle in the editor header belong to the workflow
-step, not to the step inside it. Saving does not require the file check to pass;
+`{ type: workflow, workflow: <path> }`, plus the fields you set. The Inline
+form's definition is saved as you edit it inside the inline workflow, not by
+these buttons. A field you set back to its default is removed from the step.
+The step's name, colour and enable toggle in the editor header belong to the
+workflow step, not to the step inside it. Saving does not require the file check to pass;
 a file that is missing or does not parse fails the step when it starts,
 under its `onFail`. An inline step that refers to the parent run's sessions or
 earlier steps (see [Inline definitions](#inline-definitions)) fails the same
@@ -497,6 +496,59 @@ form until you leave the step, but only the form shown is saved: saving
 Inline replaces the file path, and saving File replaces the inline step.
 **Move to Editor** is unavailable, as with a script draft, while the new-step
 editor holds an unsaved workflow step.
+
+## Editing an inline workflow {#editing-an-inline-workflow}
+
+Choose **Inline** in the step editor, then **New inline workflow**, or
+**Edit inline workflow →** on a defined step's summary card. The inline workflow
+opens in place of the workflow name. The header shows a breadcrumb that starts
+with the parent workflow's name and adds the inline workflow's label, such as
+`Release › Verify`. **Back**, on the left of the breadcrumb, returns one level,
+and clicking a crumb jumps to that level. Each level keeps its own step editor:
+a draft you were writing in the level above is still there when you come back.
+
+Editing works as it does in the workflow itself: the steps panel, the step
+editor, **Queue** and the workflow properties panel all act on the inline
+workflow.
+
+- **No Save.** Opening an inline workflow writes nothing, and leaving it without
+  a change discards it silently. Your first change adds the step to the parent
+  workflow, and each later change is written to the parent as soon as you make
+  it. The parent's history records these changes.
+- **Undo** works within the level you are editing. Each change there is one undo
+  step, and it is also one step in each level above, so undoing in a parent level
+  reverts the nested change.
+- **Inherited values.** A value the inline workflow does not set shows where it
+  comes from: `from parent`, `from <ancestor>` for a value supplied further up,
+  or `from settings` when no workflow above it sets it. Clearing a value removes
+  this workflow's override; the inherited value is not written into the
+  definition. An omitted worktree shows as **Parent's checkout**. Trusted
+  external roots are read-only here and show the parent's set.
+- **Not available inside.** Run, Pause and Stop are not offered, and neither is
+  Save. The header shows a disabled **Test run** button, which is not available
+  yet. Browsing for a workflow file is unavailable too, but a typed path is kept.
+
+### When the parent changes
+
+- **Read-only.** When the step that holds the inline workflow starts in its
+  parent run, the inline workflow is read-only and a banner says so. If its
+  child run exists, the banner links to **Open the child run**. If the step ended
+  before its child run started, the banner says that and has no link.
+- **Edit not saved.** If the parent workflow changed since you opened the inline
+  workflow, or the step has started, your edit is not saved. A banner says so,
+  and your input stays in the field so you can apply it again. Dismiss the banner
+  when you are done with it.
+- **Closed view.** If the parent workflow is deleted, or the step that holds an
+  open inline workflow is removed or moved by another change, the view closes to
+  the deepest level that still exists, with a notice.
+
+### Dry Run inside an inline workflow
+
+**Dry Run Step** on a step inside an inline workflow previews that step as its
+child run will start it, with the settings and variables it inherits. The
+whole-workflow Dry Run is not in the header there, because the breadcrumb takes
+its place. The preview has no **Run workflow** button, and in the VS Code panel
+it has no **Export** either.
 
 ## Outcomes, Stop, and Pause
 

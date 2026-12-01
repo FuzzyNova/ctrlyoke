@@ -110,6 +110,13 @@ worktree, with the worktree's mode, branch, base, setup command and working
 directory; the **Command** tab uses that worktree too. Without one, the step
 runs in this workflow's checkout.
 
+While an inline workflow is open for [editing](/workflows/sub-workflow-steps#editing-an-inline-workflow),
+**Dry Run Step** previews a step inside it, with the settings and variables that
+step inherits from the workflow above. The header then shows the breadcrumb in
+place of the workflow name, so the whole-workflow Dry Run is not offered there.
+The preview has no **Run workflow** button, and in the VS Code panel it has no
+**Export** button.
+
 ## The footer
 
 | Button           | What it does                                                                                                                                 |
