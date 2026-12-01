@@ -18,7 +18,7 @@
 
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
-import { queueTargetKey } from "./utils/OutputTargetKeys";
+import { outputTargetKey, queueTargetKey } from "./utils/OutputTargetKeys";
 import { getWorkflowStepDisplayText } from "./utils/InlineWorkflowSummary";
 ensureMinFsThreadpoolSize(64);
 
@@ -47,6 +47,7 @@ import type {
 import type { WorkflowRunManifest } from "./types/WorkflowTimelineTypes";
 import {
   assertNever,
+  getFinalStepPassCount,
   getStepType,
   isPromptStep,
   isScriptStep,
@@ -193,6 +194,12 @@ import {
   projectResolvedAttemptUsage,
   type AttemptUsageProjection,
 } from "./core/orchestration/AttemptUsageProjection";
+import {
+  resolveSelfStepAddress,
+  selectSelfUsage,
+  type SelfUsage,
+} from "./core/orchestration/SelfUsageResolver";
+import { readLiveUsageEntry } from "./utils/LiveUsageFile";
 import { buildPriorContextXmlFromItems } from "./core/HarnessIntegration";
 import type { PriorContextItem } from "./core/HarnessIntegration";
 import { getStepOutputText } from "./utils/StepOutputText";
@@ -1530,6 +1537,62 @@ export class CtrlYokeMCPServer {
   }
 
   /**
+   * The calling step's own usage, for `workflow_status.self`. Only the attached
+   * run has a caller: a `run` argument naming a descendant gets none. Advisory:
+   * any failure leaves `self` out rather than failing the status read.
+   */
+  private async resolveSelfUsage(
+    selected: { workflowKey: WorkflowKey; runRef: RunRef },
+    steps: readonly WorkflowStep[],
+    finalPassCount: number
+  ): Promise<SelfUsage | undefined> {
+    const attached = this.requireRunAddress(MCP_WORKFLOW_STATUS_TOOL_NAME);
+    if (
+      attached.workflowKey !== selected.workflowKey ||
+      attached.runRef !== selected.runRef
+    ) {
+      return undefined;
+    }
+    const address = resolveSelfStepAddress(
+      process.env[CTRLYOKE_ENV_VARS.STEP_TARGET],
+      steps,
+      finalPassCount
+    );
+    if (!address) {
+      return undefined;
+    }
+    try {
+      const live = await readLiveUsageEntry(
+        WorkflowPaths.liveUsagePath(
+          this.workspaceRoot,
+          selected.workflowKey,
+          selected.runRef
+        ),
+        address.liveKey
+      );
+      const resolved = await new RunOutputResolver().resolveLatestAttempts(
+        WorkflowPaths.manifestPath(
+          this.workspaceRoot,
+          selected.workflowKey,
+          selected.runRef
+        ),
+        [address.target]
+      );
+      return (
+        selectSelfUsage(
+          address,
+          live,
+          resolved.get(outputTargetKey(address.target))
+        ) ?? {
+          step: address.step,
+        }
+      );
+    } catch {
+      return { step: address.step };
+    }
+  }
+
+  /**
    * Handle workflow_status tool invocation
    * Returns queue metadata and a one-row summary per step
    */
@@ -1673,6 +1736,11 @@ export class CtrlYokeMCPServer {
         // Usage is advisory; status stays available if history is missing.
       }
     }
+    const self = await this.resolveSelfUsage(
+      selected,
+      allSteps,
+      getFinalStepPassCount(runtime.finalStep)
+    );
     // One row per step, so a long-running orchestrator's status stays small no
     // matter how many steps it has appended. Full prompts and scripts are a
     // read_output call away.
@@ -1772,6 +1840,7 @@ export class CtrlYokeMCPServer {
         descriptorRevision: selected.descriptorRevision,
       },
       steps,
+      ...(self ? { self } : {}),
       ...(finalStepSubWorkflow
         ? {
             finalStep: {

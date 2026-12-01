@@ -142,6 +142,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
   let priorParticipantLabel: string | undefined;
   let priorMcpCliMode: string | undefined;
   let priorPromptIndex: string | undefined;
+  let priorStepTarget: string | undefined;
   let priorParallelGroupId: string | undefined;
   let priorMaxParallelSteps: string | undefined;
   let priorMaxSteps: string | undefined;
@@ -176,6 +177,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       delete process.env.CTRLYOKE_PROMPT_INDEX;
     } else {
       process.env.CTRLYOKE_PROMPT_INDEX = priorPromptIndex;
+    }
+    if (priorStepTarget === undefined) {
+      delete process.env.CTRLYOKE_STEP_TARGET;
+    } else {
+      process.env.CTRLYOKE_STEP_TARGET = priorStepTarget;
     }
     if (priorParallelGroupId === undefined) {
       delete process.env.CTRLYOKE_PARALLEL_GROUP_ID;
@@ -390,6 +396,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     priorParticipantLabel = process.env.CTRLYOKE_PARTICIPANT_LABEL;
     priorMcpCliMode = process.env.CTRLYOKE_MCP_CLI_MODE;
     priorPromptIndex = process.env.CTRLYOKE_PROMPT_INDEX;
+    priorStepTarget = process.env.CTRLYOKE_STEP_TARGET;
     priorParallelGroupId = process.env.CTRLYOKE_PARALLEL_GROUP_ID;
     priorMaxParallelSteps = process.env.CTRLYOKE_MAX_PARALLEL_STEPS;
     priorMaxSteps = process.env.CTRLYOKE_MAX_STEPS;
@@ -399,6 +406,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     delete process.env.CTRLYOKE_PARTICIPANT_LABEL;
     delete process.env.CTRLYOKE_MCP_CLI_MODE;
     delete process.env.CTRLYOKE_PROMPT_INDEX;
+    delete process.env.CTRLYOKE_STEP_TARGET;
     delete process.env.CTRLYOKE_PARALLEL_GROUP_ID;
     delete process.env.CTRLYOKE_MAX_PARALLEL_STEPS;
     delete process.env.CTRLYOKE_MAX_STEPS;
@@ -2165,6 +2173,193 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         assert.ok(!(field in status.steps[index]), `step ${index} ${field}`);
       }
     }
+  });
+
+  suite("workflow_status self", () => {
+    const attemptOutput = (used: number, total: number) => ({
+      structured: {
+        events: [{ type: "text", data: { text: "done" } }],
+        metadata: {},
+      },
+      elapsed: 1,
+      isStreaming: false,
+      timestampMs: 500,
+      tokens: {
+        prompt: total - 10,
+        completion: 10,
+        total,
+        contextWindowUsed: used,
+        contextWindowSize: 1000,
+      },
+    });
+
+    async function prepare(
+      suffix: string,
+      options: { finalStep?: boolean } = {}
+    ) {
+      const server = await setup();
+      const run = await createRun(suffix, "2026-01-01T00-00-00-000Z", {
+        stepCount: 2,
+        currentIndex: 1,
+        executionState: EXECUTION_STATES.RUNNING,
+        ...(options.finalStep
+          ? {
+              finalStep: {
+                phase: "finalStep",
+                loopCount: 1,
+              } as never,
+            }
+          : {}),
+      });
+      const workingFile = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      workingFile.steps![0]._runtime!.stepId = "step-id-a";
+      workingFile.steps![1]._runtime!.stepId = "step-id-b";
+      delete workingFile.steps![1]._runtime?.completedAt;
+      await writeTrustedRunFile(run.runFilePath, workingFile);
+      process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+      const liveFile = WorkflowPaths.liveUsagePath(
+        workspaceRoot,
+        run.workflowKey,
+        run.runRef
+      );
+      const writeLive = (key: string, attemptIndex: number, used: number) =>
+        fs.writeFile(
+          liveFile,
+          JSON.stringify({
+            schemaVersion: 1,
+            steps: {
+              [key]: {
+                target: key,
+                attemptIndex,
+                tokens: { prompt: 1, completion: 1, total: 2 },
+                contextWindow: { usedTokens: used, size: 1000 },
+                asOf: 900,
+              },
+            },
+          })
+        );
+      const record = (
+        target: object,
+        attemptIndex: number,
+        used: number,
+        total: number
+      ) =>
+        new TimelineRecorder().appendEvents(
+          WorkflowPaths.manifestPath(
+            workspaceRoot,
+            run.workflowKey,
+            run.runRef
+          ),
+          [
+            {
+              eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+              timestampMs: 3,
+              target,
+              runIndex: 0,
+              attemptIndex,
+              definitionRevision: 1,
+              responseKind: "ai",
+              payload: { cliOutput: attemptOutput(used, total) },
+            },
+          ] as never
+        );
+      return { server, run, writeLive, record };
+    }
+
+    test("a running queue step reports its live reading", async () => {
+      const { server, writeLive } = await prepare("self-live");
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      await writeLive("step-id-b", 0, 800);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.deepStrictEqual(status.self, {
+        step: 2,
+        contextWindow: { usedTokens: 800, size: 1000, percentUsed: 80 },
+        tokens: { prompt: 1, completion: 1, total: 2 },
+        asOf: 900,
+      });
+    });
+
+    test("a recorded attempt replaces the live reading once it settles", async () => {
+      const { server, writeLive, record } = await prepare("self-recorded");
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      await writeLive("step-id-b", 0, 800);
+      await record({ kind: "queue", stepIndex: 1 }, 0, 950, 77);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.step, 2);
+      assert.strictEqual(status.self.tokens.total, 77);
+      assert.strictEqual(status.self.contextWindow.usedTokens, 950);
+      assert.strictEqual(status.self.asOf, 500);
+    });
+
+    test("a live reading for a later attempt beats the earlier recorded one", async () => {
+      const { server, writeLive, record } = await prepare("self-retry");
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      await record({ kind: "queue", stepIndex: 1 }, 0, 950, 77);
+      await writeLive("step-id-b", 1, 100);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.contextWindow.usedTokens, 100);
+      assert.strictEqual(status.self.asOf, 900);
+    });
+
+    test("a final pass reports its own reading under final:N", async () => {
+      const { server, writeLive } = await prepare("self-final", {
+        finalStep: true,
+      });
+      process.env.CTRLYOKE_STEP_TARGET = "final:2";
+      await writeLive("final:2", 0, 400);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.step, "final:2");
+      assert.strictEqual(status.self.contextWindow.percentUsed, 40);
+    });
+
+    test("self is absent without the env, for unknown targets and for another run", async () => {
+      const { server, run, writeLive } = await prepare("self-absent");
+      await writeLive("step-id-b", 0, 800);
+
+      let status = responseJson(await server.invokeTool("workflow_status", {}));
+      assert.ok(!("self" in status), "no env");
+
+      for (const target of ["no-such-step", "final:1", "final:0"]) {
+        process.env.CTRLYOKE_STEP_TARGET = target;
+        status = responseJson(await server.invokeTool("workflow_status", {}));
+        assert.ok(!("self" in status), target);
+      }
+
+      // The caller belongs to the attached run, never to a descendant.
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      const child = await createRun("self-child", "2026-01-02T00-00-00-000Z", {
+        parentRun: {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          stepId: "step-id-a",
+          phase: "queue",
+        } as SubWorkflowParentLink,
+      });
+      status = responseJson(
+        await server.invokeTool("workflow_status", {
+          run: { workflowKey: child.workflowKey, runRef: child.runRef },
+        })
+      );
+      assert.ok(!("self" in status), "descendant run");
+    });
   });
 
   test("workflow_status reports the latest finalStep child with its pass number", async () => {
