@@ -83,6 +83,25 @@ test("object constraints preserve the documented MCP config shape", () => {
   assert.match(settings, /- `url` · `string`/);
 });
 
+test("the workflow reference documents the recursive inline definition once", () => {
+  const page = pageEndingWith(build(), "workflow-schema");
+  // The section exists exactly once: the self-referencing definition is a
+  // documented section, so it is linked from its use site, never inlined again.
+  assert.equal(
+    page.split("## Inline workflow definition {#inline-workflow-definition}")
+      .length - 1,
+    1
+  );
+  assert.match(
+    page,
+    /### `workflow` \{#sub-workflow-step-workflow\}\n\n- \*\*Type:\*\* `string` or \[Inline workflow definition\]\(#inline-workflow-definition\)/
+  );
+  assert.match(
+    page,
+    /\| \[Inline workflow definition\]\(#inline-workflow-definition\) \|/
+  );
+});
+
 test("a new workflow definition must be assigned to a docs section", () => {
   const inputs = loadSchemaDocumentationInputs();
   inputs.workflowSchema.$defs.brandNewShape = { type: "object" };

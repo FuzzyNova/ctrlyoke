@@ -2938,6 +2938,86 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("keeps the author's $parent: selectors but refuses any an agent adds", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun(
+      "parent-selector-boundary"
+    );
+    try {
+      // The author wrote a workflow-level { parent } default and a parent read.
+      const authored = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      authored.priorContext = { parent: "previous" };
+      (authored.steps?.[2] as PromptStep).prompt = "plan from $parent:all";
+      await writeTrustedRunFile(run.runFilePath, authored);
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      const refusal = /is set by the workflow author, not through this tool \(/;
+      const read = async () =>
+        JSON.parse(await fs.readFile(run.runFilePath, "utf8")) as WorkingFile;
+
+      // Agent-supplied selectors cannot opt a queued step into parent output.
+      const agentStep = { prompt: "agent read $parent:previous" };
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [agentStep],
+        }),
+        refusal
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      // The tool takes no priorContext at all, so a { parent } form cannot
+      // be queued whichever layer refuses it first.
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [{ prompt: "go", priorContext: { parent: "previous" } }],
+        }),
+        /append_step/
+      );
+      // ...nor can an edit add a selector beside the author's.
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: { prompt: "plan from $parent:all and $parent:previous" },
+        }),
+        refusal
+      );
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 3,
+          updates: { priorContext: { parent: [1] } },
+        }),
+        /priorContext|not allowed/
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+
+      // The author's selector survives an edit that keeps it verbatim.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: { prompt: "revised plan from $parent:all" },
+      });
+      assert.strictEqual(
+        ((await read()).steps?.[2] as PromptStep).prompt,
+        "revised plan from $parent:all"
+      );
+
+      // A queued step stays free of selectors, so it inherits the author's
+      // { parent } default; and text an `@file` attaches is not scanned.
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "plain follow-up @notes.md" }],
+      });
+      const queued = await read();
+      assert.deepStrictEqual(queued.priorContext, { parent: "previous" });
+      const appended = queued.steps?.[queued.steps.length - 1] as PromptStep;
+      assert.strictEqual(appended.prompt, "plain follow-up @notes.md");
+      assert.strictEqual(Object.hasOwn(appended, "priorContext"), false);
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("rejects unknown harness ids without capabilities and accepts known ids", async () => {
     const server = await setup();
     const { run, ownerToken } = await prepareActiveRun(

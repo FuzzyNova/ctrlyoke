@@ -62,6 +62,50 @@ suite("PromptFileParser Tests", () => {
     assert.deepStrictEqual(saved.steps, authored.steps);
   });
 
+  test("loads each released file root and a template root beside an inline lane", async () => {
+    const lane = { type: "workflow", workflow: { prompt: "lane" } };
+    const roots: Array<[string, Record<string, unknown>]> = [
+      ["prompt root", { prompt: "root prompt", harness: "codex-cli" }],
+      ["script root", { type: "script", script: "echo root" }],
+      ["steps root", { steps: [{ prompt: "one" }, lane] }],
+      ["workflow root", { type: "workflow", workflow: { prompt: "lane" } }],
+      [
+        "template root",
+        {
+          _templateMeta: { name: "Template" },
+          harness: "{harness}",
+          steps: [{ prompt: "one" }, lane],
+        },
+      ],
+    ];
+    for (const [name, document] of roots) {
+      const parsed = await parser.validateAndNormalize(
+        document,
+        "workflow.ctrlyoke.json"
+      );
+      assert.ok(parsed.steps && parsed.steps.length > 0, name);
+      const hasLane = parsed.steps.some(
+        (step) => isSubWorkflowStep(step) && typeof step.workflow === "object"
+      );
+      assert.strictEqual(
+        hasLane,
+        name !== "prompt root" && name !== "script root",
+        name
+      );
+      if (name === "template root") {
+        assert.strictEqual(parsed.harness, "{harness}");
+      }
+    }
+    // A harness placeholder is a template-only root form.
+    await assert.rejects(
+      parser.validateAndNormalize(
+        { harness: "{harness}", steps: [{ prompt: "one" }] },
+        "workflow.ctrlyoke.json"
+      ),
+      /Validation failed/
+    );
+  });
+
   suite("run-start variable schema", () => {
     test("accepts {{harness}} without template metadata and still rejects typed exclusions", () => {
       assert.deepStrictEqual(
