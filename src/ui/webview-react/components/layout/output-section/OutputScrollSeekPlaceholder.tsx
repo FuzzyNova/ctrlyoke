@@ -7,6 +7,24 @@ import { getStepIdentityBarStyle } from "@components/output/outputStyles";
 
 const OUTPUT_SCROLL_SEEK_TEXT_PLACEHOLDER_MIN_CHARS = 1200;
 
+/** Why a row shows the placeholder instead of its content. */
+export const SCROLL_SEEK_PLACEHOLDER_REASONS = {
+  /** Skipped while a fast scroll is in progress. */
+  RENDERING: "rendering",
+  /** A paged run view row whose body has not arrived yet. */
+  LOADING: "loading",
+} as const;
+export type ScrollSeekPlaceholderReason =
+  (typeof SCROLL_SEEK_PLACEHOLDER_REASONS)[keyof typeof SCROLL_SEEK_PLACEHOLDER_REASONS];
+
+const SCROLL_SEEK_PLACEHOLDER_VERBS: Record<
+  ScrollSeekPlaceholderReason,
+  string
+> = {
+  [SCROLL_SEEK_PLACEHOLDER_REASONS.RENDERING]: "Rendering",
+  [SCROLL_SEEK_PLACEHOLDER_REASONS.LOADING]: "Loading",
+};
+
 export function getWheelDeltaPixels(
   event: React.WheelEvent<HTMLDivElement>
 ): number {
@@ -106,10 +124,12 @@ export function shouldRenderScrollSeekPlaceholder(
 export const OutputScrollSeekPlaceholder: React.FC<{
   row: OutputRenderRow;
   height: number;
-}> = ({ row, height }) => (
+  reason?: ScrollSeekPlaceholderReason;
+}> = ({ row, height, reason = SCROLL_SEEK_PLACEHOLDER_REASONS.RENDERING }) => (
   <div
     className="px-2 py-1 text-(length:--cy-output-font-size-xs) text-description-fg"
     data-step-color-bar={row.stepColor ? "true" : undefined}
+    data-placeholder-reason={reason}
     style={{
       height: `${Math.max(1, height)}px`,
       contain: "layout paint style",
@@ -118,7 +138,7 @@ export const OutputScrollSeekPlaceholder: React.FC<{
   >
     <div className="h-full min-h-6 rounded-sm border border-panel-border bg-sidebar-bg/40 px-2 py-1 overflow-hidden">
       <span className="opacity-80">
-        Rendering {getScrollSeekRowLabel(row)}...
+        {SCROLL_SEEK_PLACEHOLDER_VERBS[reason]} {getScrollSeekRowLabel(row)}...
       </span>
     </div>
   </div>

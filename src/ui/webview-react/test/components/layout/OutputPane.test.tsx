@@ -7,8 +7,20 @@ import {
   EXECUTION_STATES,
   OUTPUT_ROW_KINDS,
   OUTPUT_TABS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import { FINAL_STEP_PHASES } from "@/types/messages";
+import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import {
+  RUN_VIEW_PAGE_KINDS,
+  type RunViewPageTableEntry,
+} from "@root/utils/RunViewPagedHistory";
+import type { VirtualItem } from "@tanstack/react-virtual";
+import {
+  CLI_EVENT_TYPES,
+  FINAL_STEP_PHASES,
+  OPERATION_STATUS,
+} from "@/types/messages";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { useUiStore } from "@store/uiStore";
 import { getTargetKey } from "@utils/outputProjection";
 import type { OutputRenderRow } from "@utils/outputRows";
@@ -239,5 +251,160 @@ describe("OutputPane sticky step header", () => {
     useUiStore.setState({ outputInViewTargetKeys: [getTargetKey(TARGET)] });
     renderPane({ activeOutputTab: OUTPUT_TABS.TERMINAL });
     expect(useUiStore.getState().outputInViewTargetKeys).toEqual([]);
+  });
+});
+
+describe("OutputPane stub rows of a paged run view", () => {
+  const TARGET = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
+  const BODY = { pageId: "e0-0@1", bodyId: "b0", bytes: 64 };
+  const STUB_ROW: OutputRenderRow = {
+    key: "stub",
+    rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+    target: TARGET,
+    estimateSize: 123,
+    event: {
+      type: CLI_EVENT_TYPES.BASH_COMMAND,
+      data: { command: "npm test", status: OPERATION_STATUS.COMPLETED },
+      body: BODY,
+    },
+    eventIndex: 0,
+    rawTextOutput: false,
+    hideDiff: false,
+  };
+  const TEXT_ROW: OutputRenderRow = {
+    key: "text",
+    rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+    target: TARGET,
+    estimateSize: 40,
+    text: "Done.",
+    rawTextOutput: false,
+    animated: false,
+  };
+  const ROWS = [TEXT_ROW, STUB_ROW];
+
+  afterEach(() => {
+    useRunViewPagesStore.getState().clear();
+  });
+
+  function seedBody(): void {
+    const page: RunViewPageTableEntry = {
+      id: BODY.pageId,
+      kind: RUN_VIEW_PAGE_KINDS.EVENTS,
+      firstOrdinal: 0,
+      lastOrdinal: 0,
+      bodyCount: 1,
+      bytes: 64,
+    };
+    useRunViewPagesStore.getState().applyRunView({
+      address: {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: "w",
+        runRef: "run-1",
+      } as WorkflowViewAddress,
+      pagedHistory: true,
+      nextSequence: 1,
+      pageTable: [page],
+      initialPages: { [BODY.pageId]: { [BODY.bodyId]: { output: "ok" } } },
+    });
+  }
+
+  function renderPane(overrides: Partial<OutputPaneProps>) {
+    const scrollContainerRef: { current: HTMLDivElement | null } = {
+      current: null,
+    };
+    const view = render(
+      <OutputPane
+        {...buildProps(scrollContainerRef, {
+          hasOutput: true,
+          rows: ROWS,
+          runBanner: undefined,
+          ...overrides,
+        })}
+      />
+    );
+    const rowElement = (key: string) =>
+      view.container.querySelector<HTMLElement>(`[data-row-key="${key}"]`)!;
+    return { ...view, rowElement };
+  }
+
+  const measuredKeys = (measure: ReturnType<typeof vi.fn>) =>
+    measure.mock.calls
+      .map(([element]) => (element as HTMLElement | null)?.dataset.rowKey)
+      .filter(Boolean);
+
+  const virtualRows: VirtualItem[] = ROWS.map((row, index) => ({
+    index,
+    key: row.key,
+    start: index * 100,
+    end: index * 100 + 77,
+    size: 77,
+    lane: 0,
+  }));
+
+  it("renders a stub row with no body as a loading placeholder at rest and does not measure it", () => {
+    const measureRowElement = vi.fn();
+    const { rowElement } = renderPane({
+      isOutputVirtualized: true,
+      isOutputScrollSeeking: false,
+      virtualRows,
+      virtualizedTotalSize: 200,
+      measureRowElement,
+    });
+    const placeholder = rowElement("stub").querySelector<HTMLElement>(
+      "[data-placeholder-reason]"
+    );
+    expect(placeholder?.dataset.placeholderReason).toBe("loading");
+    expect(placeholder?.textContent).toContain("Loading");
+    expect(placeholder?.style.height).toBe("77px");
+    expect(
+      rowElement("text").querySelector("[data-placeholder-reason]")
+    ).toBeNull();
+    expect(measuredKeys(measureRowElement)).toEqual(["text"]);
+  });
+
+  it("renders the row itself once its body is in the store", () => {
+    seedBody();
+    const measureRowElement = vi.fn();
+    const { rowElement } = renderPane({
+      isOutputVirtualized: true,
+      virtualRows,
+      virtualizedTotalSize: 200,
+      measureRowElement,
+    });
+    expect(
+      rowElement("stub").querySelector("[data-placeholder-reason]")
+    ).toBeNull();
+    expect(measuredKeys(measureRowElement)).toEqual(["text", "stub"]);
+  });
+
+  it("labels a seek placeholder as rendering", () => {
+    seedBody();
+    const { rowElement } = renderPane({
+      isOutputVirtualized: true,
+      isOutputScrollSeeking: true,
+      virtualRows,
+      virtualizedTotalSize: 200,
+    });
+    const placeholder = rowElement("stub").querySelector<HTMLElement>(
+      "[data-placeholder-reason]"
+    );
+    expect(placeholder?.dataset.placeholderReason).toBe("rendering");
+    expect(placeholder?.textContent).toContain("Rendering");
+  });
+
+  it("renders stub rows the same way on the non-virtualized path", () => {
+    const measureStaticRowElement = vi.fn();
+    const { rowElement } = renderPane({
+      isOutputVirtualized: false,
+      nonVirtualRows: ROWS,
+      measureStaticRowElement,
+    });
+    const placeholder = rowElement("stub").querySelector<HTMLElement>(
+      "[data-placeholder-reason]"
+    );
+    expect(placeholder?.dataset.placeholderReason).toBe("loading");
+    // No virtual item here: the row's own estimate sizes it.
+    expect(placeholder?.style.height).toBe("123px");
+    expect(measuredKeys(measureStaticRowElement)).toEqual(["text"]);
   });
 });

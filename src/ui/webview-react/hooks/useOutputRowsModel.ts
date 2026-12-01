@@ -6,7 +6,10 @@ import {
 import {
   buildOutputRows,
   getCollapsibleAttemptGroupKeys,
+  type StructuredEventLayoutInput,
 } from "@utils/outputRows";
+import { RunViewBodyRowSwapper } from "@utils/runViewBodyRows";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { getTargetKey } from "@utils/outputProjection";
 import { measurePhase } from "@utils/performanceProfiler";
 import { CLI_EVENT_TYPES } from "@/types/messages";
@@ -229,8 +232,34 @@ export function useOutputRowsModel({
     });
   }, [collapsibleAttemptGroupKeys]);
 
+  // The build inputs a structured event row's derived layout reads. Shared
+  // with the body swap below so a row filled from a fetched page is laid out
+  // exactly as the full build would lay it out.
+  const structuredEventLayoutInput = useMemo(
+    (): StructuredEventLayoutInput => ({
+      diffCollapseState,
+      diffExpansionState,
+      toolCallExpansionState,
+      defaultDiffCollapsed: diffsCollapsed,
+      diffViewType: outputDiffViewType,
+      outputFontSize,
+      outputContentWidth,
+      wordWrap,
+    }),
+    [
+      diffCollapseState,
+      diffExpansionState,
+      toolCallExpansionState,
+      diffsCollapsed,
+      outputDiffViewType,
+      outputFontSize,
+      outputContentWidth,
+      wordWrap,
+    ]
+  );
+
   const {
-    rows,
+    rows: projectedRows,
     uniqueStepTargets,
     stepOutputsMap,
     lastCliIndexPerStep,
@@ -340,6 +369,19 @@ export function useOutputRowsModel({
       wordWrap,
     ]
   );
+
+  // A paged run view projects stubs; fetched bodies are swapped into those
+  // rows by key, once per page arrival or eviction, never by re-projecting.
+  const runViewPages = useRunViewPagesStore((state) => state.pages);
+  const bodyRowSwapperRef = useRef<RunViewBodyRowSwapper | null>(null);
+  const rows = useMemo(() => {
+    bodyRowSwapperRef.current ??= new RunViewBodyRowSwapper();
+    return bodyRowSwapperRef.current.apply(
+      projectedRows,
+      runViewPages,
+      structuredEventLayoutInput
+    );
+  }, [projectedRows, runViewPages, structuredEventLayoutInput]);
 
   const hasDiffRows = useMemo(
     () =>

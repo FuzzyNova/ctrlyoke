@@ -343,6 +343,13 @@ export interface StructuredEventRow extends OutputRowBase<
   rawTextOutput: boolean;
   workspaceSnapshot?: WorkspaceSnapshot;
   undoRecord?: UndoRecord;
+  /**
+   * The diff collapse/expansion state key for a file-operation event, whether
+   * or not the event currently draws a diff. Set so a row rebuilt from a
+   * fetched body (`fillStructuredEventRowBody`) resolves the same state as the
+   * full build without re-deriving the slice/attempt identity.
+   */
+  diffKeyBase?: string;
   diff?: OutputRowDiffMeta;
   toolCall?: OutputRowToolCallMeta;
   /** Whether dense tool-call header toggles have room for their text label. */
@@ -2244,6 +2251,168 @@ function pushScriptOutputRows({
   }
 }
 
+/** Build inputs a structured event row's derived layout (`diff`, `toolCall`) reads. */
+export type StructuredEventLayoutInput = Pick<
+  BuildOutputRowsInput,
+  | "diffCollapseState"
+  | "diffExpansionState"
+  | "toolCallExpansionState"
+  | "defaultDiffCollapsed"
+  | "diffViewType"
+  | "outputFontSize"
+  | "outputContentWidth"
+  | "wordWrap"
+>;
+
+interface StructuredEventLayoutContext {
+  rowKey: string;
+  diffKeyBase: string | undefined;
+  hideDiff: boolean;
+  workspaceSnapshot: WorkspaceSnapshot | undefined;
+  collapsedToolOutputLineCount: number | undefined;
+}
+
+function isDiffEventType(type: CliEvent["type"]): boolean {
+  return (
+    type === CLI_EVENT_TYPES.FILE_EDIT ||
+    type === CLI_EVENT_TYPES.FILE_WRITE ||
+    type === CLI_EVENT_TYPES.FILE_DELETE
+  );
+}
+
+/**
+ * The fields of a structured event row derived from its event's content: the
+ * diff meta (stats and render plan) and the tool-call meta (expansion and
+ * render plan). The single source for both `buildOutputRows` and
+ * `fillStructuredEventRowBody`, so a row rebuilt from a fetched body is the
+ * row the full build would have produced. A stub is laid out from its
+ * recorded shape (runViewStubLayout.ts).
+ */
+function deriveStructuredEventLayout(
+  event: CliEvent,
+  context: StructuredEventLayoutContext,
+  input: StructuredEventLayoutInput
+): Pick<StructuredEventRow, "diff" | "toolCall"> {
+  const layoutEvent = getLayoutEvent(event);
+  const { rowKey, diffKeyBase } = context;
+  const diffExpandedGaps =
+    diffKeyBase !== undefined
+      ? input.diffExpansionState.get(diffKeyBase)
+      : undefined;
+  const isDiffCollapsed =
+    (diffKeyBase !== undefined
+      ? input.diffCollapseState.get(diffKeyBase)
+      : undefined) ?? input.defaultDiffCollapsed;
+  const diffStats =
+    diffKeyBase !== undefined &&
+    !context.hideDiff &&
+    isDiffEventType(event.type)
+      ? computeOutputDiffStats(layoutEvent, context.workspaceSnapshot, {
+          viewType: input.diffViewType ?? "unified",
+          collapsed: isDiffCollapsed,
+          expandedGaps: diffExpandedGaps,
+          outputFontSize: input.outputFontSize,
+          outputContentWidth: input.outputContentWidth,
+          wordWrap: input.wordWrap,
+        })
+      : null;
+  const diffKey =
+    diffStats && diffStats.added + diffStats.removed > 0 ? diffKeyBase : null;
+  const toolCallBody = getToolCallBody(layoutEvent);
+  const toolCallExpansion = toolCallBody
+    ? (input.toolCallExpansionState.get(rowKey) ??
+      DEFAULT_TOOL_CALL_EXPANSION_STATE)
+    : undefined;
+  const outputFontSize = input.outputFontSize ?? DEFAULT_OUTPUT_FONT_SIZE;
+  const toolCallRenderPlan = toolCallBody
+    ? buildToolCallRenderPlan({
+        ...toolCallBody,
+        expansion: toolCallExpansion,
+        outputFontSize: input.outputFontSize,
+        outputContentWidth:
+          input.outputContentWidth != null
+            ? input.outputContentWidth - toolCallGutterWidth(outputFontSize)
+            : undefined,
+        maxResultLines: context.collapsedToolOutputLineCount,
+      })
+    : undefined;
+  let customToolCallHeight: number | undefined;
+  if (event.type === CLI_EVENT_TYPES.MCP_TOOL_CALL) {
+    const data = layoutEvent.data as McpToolCallData;
+    const resolved = resolveCtrlYokeToolView(data);
+    customToolCallHeight = resolved
+      ? resolved.view.estimateHeight(
+          resolved.params,
+          resolved.result,
+          data,
+          toolCallExpansion ?? DEFAULT_TOOL_CALL_EXPANSION_STATE,
+          undefined,
+          outputFontSize
+        )
+      : undefined;
+  }
+  return {
+    diff:
+      diffKey && diffStats
+        ? {
+            key: diffKey,
+            addedLines: diffStats.added,
+            removedLines: diffStats.removed,
+            runs: diffStats.runs,
+            isCollapsed: isDiffCollapsed,
+            expandedGaps: diffExpandedGaps,
+            renderPlan: diffStats.renderPlan,
+          }
+        : undefined,
+    toolCall:
+      toolCallExpansion && toolCallRenderPlan
+        ? {
+            expansion: toolCallExpansion,
+            renderPlan: toolCallRenderPlan,
+            customViewHeight: customToolCallHeight,
+          }
+        : undefined,
+  };
+}
+
+/**
+ * The published row for `row` with its event replaced by `event` (a stub
+ * filled from its fetched body, or the stub again after its page is evicted):
+ * same key and every other field, with the event-derived layout and the
+ * height estimate recomputed against `input`, the input `row` was built with.
+ * This is the per-row half of a page arrival; nothing else in the run is
+ * re-projected (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Rendering a row
+ * without its body").
+ */
+export function rebuildStructuredEventRowWithEvent(
+  row: StructuredEventRow,
+  event: CliEvent,
+  input: StructuredEventLayoutInput
+): StructuredEventRow {
+  const rebuilt: StructuredEventRow = {
+    ...row,
+    event,
+    ...deriveStructuredEventLayout(
+      event,
+      {
+        rowKey: row.key,
+        diffKeyBase: row.diffKeyBase,
+        hideDiff: row.hideDiff,
+        workspaceSnapshot: row.workspaceSnapshot,
+        collapsedToolOutputLineCount: row.collapsedToolOutputLineCount,
+      },
+      input
+    ),
+  };
+  // Published warm, like every row `buildOutputRows` returns.
+  rebuilt.estimateSize = estimateOutputRowHeight(
+    rebuilt,
+    input.outputFontSize,
+    input.outputContentWidth
+  );
+  return rebuilt;
+}
+
 function buildParallelGroupHeaderRow(
   input: BuildOutputRowsInput,
   group: ParallelGroupDefinition
@@ -3016,60 +3185,17 @@ export function buildOutputRows(
         attemptIndex,
         visibleEvent.originalIndex
       )}${message.isActivity && message.activityKey ? `-s${message.activityKey}` : ""}`;
-      const diffExpandedGaps = input.diffExpansionState.get(diffKeyBase);
-      const isDiffCollapsed =
-        input.diffCollapseState.get(diffKeyBase) ?? input.defaultDiffCollapsed;
-      // A stub's layout comes from its recorded shape (runViewStubLayout.ts).
-      const layoutEvent = getLayoutEvent(visibleEvent.event);
-      const diffStats =
-        !visibleEvent.hideDiff &&
-        (visibleEvent.event.type === CLI_EVENT_TYPES.FILE_EDIT ||
-          visibleEvent.event.type === CLI_EVENT_TYPES.FILE_WRITE ||
-          visibleEvent.event.type === CLI_EVENT_TYPES.FILE_DELETE)
-          ? computeOutputDiffStats(layoutEvent, workspaceSnapshot, {
-              viewType: input.diffViewType ?? "unified",
-              collapsed: isDiffCollapsed,
-              expandedGaps: diffExpandedGaps,
-              outputFontSize: input.outputFontSize,
-              outputContentWidth: input.outputContentWidth,
-              wordWrap: input.wordWrap,
-            })
-          : null;
-      const diffKey =
-        diffStats && diffStats.added + diffStats.removed > 0
-          ? diffKeyBase
-          : null;
-      const toolCallBody = getToolCallBody(layoutEvent);
-      const toolCallExpansion = toolCallBody
-        ? (input.toolCallExpansionState.get(rowKey) ??
-          DEFAULT_TOOL_CALL_EXPANSION_STATE)
-        : undefined;
-      const toolCallRenderPlan = toolCallBody
-        ? buildToolCallRenderPlan({
-            ...toolCallBody,
-            expansion: toolCallExpansion,
-            outputFontSize: input.outputFontSize,
-            outputContentWidth: toolCallContentWidth,
-            maxResultLines: collapsedToolOutputLineCount,
-          })
-        : undefined;
-      const customToolCallHeight =
-        visibleEvent.event.type === CLI_EVENT_TYPES.MCP_TOOL_CALL
-          ? (() => {
-              const data = layoutEvent.data as McpToolCallData;
-              const resolved = resolveCtrlYokeToolView(data);
-              return resolved
-                ? resolved.view.estimateHeight(
-                    resolved.params,
-                    resolved.result,
-                    data,
-                    toolCallExpansion ?? DEFAULT_TOOL_CALL_EXPANSION_STATE,
-                    undefined,
-                    input.outputFontSize ?? DEFAULT_OUTPUT_FONT_SIZE
-                  )
-                : undefined;
-            })()
-          : undefined;
+      const derivedLayout = deriveStructuredEventLayout(
+        visibleEvent.event,
+        {
+          rowKey,
+          diffKeyBase,
+          hideDiff: visibleEvent.hideDiff,
+          workspaceSnapshot,
+          collapsedToolOutputLineCount,
+        },
+        input
+      );
 
       rows.push({
         key: rowKey,
@@ -3094,26 +3220,11 @@ export function buildOutputRows(
           visibleEvent.event.type === CLI_EVENT_TYPES.BASH_COMMAND
             ? collapsedToolOutputMaxCharacters
             : undefined,
-        diff:
-          diffKey && diffStats
-            ? {
-                key: diffKey,
-                addedLines: diffStats.added,
-                removedLines: diffStats.removed,
-                runs: diffStats.runs,
-                isCollapsed: isDiffCollapsed,
-                expandedGaps: diffExpandedGaps,
-                renderPlan: diffStats.renderPlan,
-              }
-            : undefined,
-        toolCall:
-          toolCallExpansion && toolCallRenderPlan
-            ? {
-                expansion: toolCallExpansion,
-                renderPlan: toolCallRenderPlan,
-                customViewHeight: customToolCallHeight,
-              }
-            : undefined,
+        diffKeyBase: isDiffEventType(visibleEvent.event.type)
+          ? diffKeyBase
+          : undefined,
+        diff: derivedLayout.diff,
+        toolCall: derivedLayout.toolCall,
         estimateSize: 64,
       });
     }

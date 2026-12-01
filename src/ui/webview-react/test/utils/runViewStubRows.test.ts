@@ -37,8 +37,11 @@ import { mapOrderedHistoryEntriesToMessages } from "@utils/outputProjection";
 import {
   buildOutputRows,
   estimateOutputRowHeight,
+  type BuildOutputRowsInput,
   type OutputRenderRow,
 } from "@utils/outputRows";
+import { RunViewBodyRowSwapper } from "@utils/runViewBodyRows";
+import type { ToolCallExpansionState } from "@utils/toolCallLayout";
 import { buildUndoCandidatesForOutputs } from "@utils/promptUndo";
 import {
   getLayoutEvent,
@@ -383,6 +386,7 @@ function makeHistory(): WorkflowOutputHistory {
 // ── Projection ──────────────────────────────────────────────────────────────
 
 interface RowOptions {
+  toolCallExpansionState?: Map<string, ToolCallExpansionState>;
   outputContentWidth?: number;
   workspaceSnapshots?: Record<number, WorkspaceSnapshot | undefined>;
   collapsedToolOutputLineCount?: number;
@@ -390,15 +394,15 @@ interface RowOptions {
   defaultDiffCollapsed?: boolean;
 }
 
-function projectRows(
+function rowInput(
   history: WorkflowOutputHistory,
   options: RowOptions = {}
-): OutputRenderRow[] {
+): BuildOutputRowsInput {
   const messages = mapOrderedHistoryEntriesToMessages(
     history.orderedEntries,
     history.activityEntries
   );
-  return buildOutputRows({
+  return {
     allMessages: messages,
     steps: [{ name: "one" }, { name: "two" }] as WorkflowStep[],
     finalStep: { name: "final" } as WorkflowStep,
@@ -422,12 +426,19 @@ function projectRows(
     undoRecords: {},
     diffCollapseState: new Map(),
     diffExpansionState: new Map(),
-    toolCallExpansionState: new Map(),
+    toolCallExpansionState: options.toolCallExpansionState ?? new Map(),
     defaultDiffCollapsed: options.defaultDiffCollapsed ?? false,
     diffViewType: options.diffViewType,
     outputContentWidth: options.outputContentWidth,
     collapsedToolOutputLineCount: options.collapsedToolOutputLineCount,
-  }).rows;
+  };
+}
+
+function projectRows(
+  history: WorkflowOutputHistory,
+  options: RowOptions = {}
+): OutputRenderRow[] {
+  return buildOutputRows(rowInput(history, options)).rows;
 }
 
 const rowIdentity = (rows: OutputRenderRow[]) =>
@@ -670,6 +681,179 @@ describe("stubbed run-view history row equivalence", () => {
     );
     expect(full.contentCaptureSkipped).toBe(true);
     expect(stubbed.contentCaptureSkipped).toBe(true);
+  });
+});
+
+describe("swapping fetched bodies into stub rows by key", () => {
+  const full = makeHistory();
+  // Small pages so the fixture spans several and an arrival touches only some rows.
+  const paged = buildPagedRunHistory(full, {
+    pageBudgetBytes: 512,
+    nextSequence: 1,
+  });
+  const stubbedHistory = expandPagedAggregateEvents(paged.history);
+  const pageIds = Object.keys(paged.pages);
+  const options = { outputContentWidth: 640 };
+
+  function swapFixture(rowOptions: RowOptions = options) {
+    const input = rowInput(stubbedHistory, rowOptions);
+    const baseRows = buildOutputRows(input).rows;
+    return { input, baseRows, swapper: new RunViewBodyRowSwapper() };
+  }
+
+  /** The page the stub of `row` points into, if it is a stub row. */
+  const pageOf = (row: OutputRenderRow) =>
+    row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT
+      ? row.event.body?.pageId
+      : undefined;
+
+  it("spans several pages", () => {
+    expect(pageIds.length).toBeGreaterThan(2);
+  });
+
+  it("filling every page yields the full projection's structured rows", () => {
+    const { input, baseRows, swapper } = swapFixture();
+    const swapped = swapper.apply(baseRows, paged.pages, input);
+    const expected = projectRows(full, options);
+    expect(swapped).toHaveLength(expected.length);
+    let filled = 0;
+    swapped.forEach((row, index) => {
+      if (row.rowKind !== OUTPUT_ROW_KINDS.STRUCTURED_EVENT) {
+        // Rows that are not swapped are the projected rows themselves.
+        expect(row).toBe(baseRows[index]);
+        expect(row.key).toBe(expected[index].key);
+        return;
+      }
+      expect(row.event.body).toBeUndefined();
+      if (baseRows[index] !== row) filled += 1;
+      // Event, diff and tool-call plans and the estimate all match the full build.
+      expect(row, row.key).toEqual(expected[index]);
+    });
+    expect(filled).toBe(stubRows(baseRows).length);
+  });
+
+  it("a page arrival replaces only the rows whose stubs point into it", () => {
+    const { input, baseRows, swapper } = swapFixture();
+    const initial = swapper.apply(baseRows, {}, input);
+    expect(initial).toBe(baseRows);
+    const arrivedId = pageIds[1];
+    const swapped = swapper.apply(
+      baseRows,
+      { [arrivedId]: paged.pages[arrivedId] },
+      input
+    );
+    expect(swapped).not.toBe(baseRows);
+    let replaced = 0;
+    swapped.forEach((row, index) => {
+      expect(row.key).toBe(baseRows[index].key);
+      if (pageOf(baseRows[index]) === arrivedId) {
+        replaced += 1;
+        expect(row).not.toBe(baseRows[index]);
+        expect(
+          row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT && row.event.body
+        ).toBeFalsy();
+      } else {
+        expect(row).toBe(baseRows[index]);
+      }
+    });
+    expect(replaced).toBeGreaterThan(0);
+    // Unchanged inputs return the same array, so downstream memos hold.
+    expect(
+      swapper.apply(baseRows, { [arrivedId]: paged.pages[arrivedId] }, input)
+    ).toBe(swapped);
+  });
+
+  it("a second arrival keeps the rows the first one filled", () => {
+    const { input, baseRows, swapper } = swapFixture();
+    const first = swapper.apply(
+      baseRows,
+      { [pageIds[0]]: paged.pages[pageIds[0]] },
+      input
+    );
+    const second = swapper.apply(
+      baseRows,
+      {
+        [pageIds[0]]: paged.pages[pageIds[0]],
+        [pageIds[1]]: paged.pages[pageIds[1]],
+      },
+      input
+    );
+    second.forEach((row, index) => {
+      if (pageOf(baseRows[index]) !== pageIds[1]) {
+        expect(row).toBe(first[index]);
+      }
+    });
+  });
+
+  it("keeps a row's expansion state when its body arrives", () => {
+    const probe = swapFixture();
+    const toolRow = probe.baseRows.find(
+      (row) =>
+        row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        row.event.body &&
+        row.toolCall
+    );
+    expect(toolRow).toBeDefined();
+    const expansion: ToolCallExpansionState = {
+      paramsExpanded: true,
+      outputExpanded: true,
+      errorExpanded: false,
+    };
+    const expanded = {
+      ...options,
+      toolCallExpansionState: new Map([[toolRow!.key, expansion]]),
+    };
+    const { input, baseRows, swapper } = swapFixture(expanded);
+    const swapped = swapper.apply(baseRows, paged.pages, input);
+    const index = swapped.findIndex((row) => row.key === toolRow!.key);
+    const row = swapped[index];
+    expect(
+      row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+        row.toolCall?.expansion
+    ).toEqual(expansion);
+    expect(row).toEqual(projectRows(full, expanded)[index]);
+  });
+
+  it("eviction restores the stub rows and their keys", () => {
+    const { input, baseRows, swapper } = swapFixture();
+    const filled = swapper.apply(baseRows, paged.pages, input);
+    const evictedId = pageIds[0];
+    const { [evictedId]: _evicted, ...remaining } = paged.pages;
+    const evicted = swapper.apply(baseRows, remaining, input);
+    evicted.forEach((row, index) => {
+      if (pageOf(baseRows[index]) === evictedId) {
+        expect(row).toBe(baseRows[index]);
+        expect(row.key).toBe(filled[index].key);
+      } else {
+        expect(row).toBe(filled[index]);
+      }
+    });
+    // Fetched again, the same body reuses the row it built before.
+    const refetched = swapper.apply(baseRows, paged.pages, input);
+    refetched.forEach((row, index) => expect(row).toBe(filled[index]));
+  });
+
+  it("refills resident bodies against a rebuilt projection", () => {
+    const first = swapFixture();
+    first.swapper.apply(first.baseRows, paged.pages, first.input);
+    const wider = { outputContentWidth: 900 };
+    const input = rowInput(stubbedHistory, wider);
+    const baseRows = buildOutputRows(input).rows;
+    const swapped = first.swapper.apply(baseRows, paged.pages, input);
+    const expected = projectRows(full, wider);
+    swapped.forEach((row, index) => {
+      if (row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT) {
+        expect(row, row.key).toEqual(expected[index]);
+      }
+    });
+  });
+
+  it("leaves an unpaged history's rows untouched", () => {
+    const input = rowInput(full, options);
+    const rows = buildOutputRows(input).rows;
+    const swapper = new RunViewBodyRowSwapper();
+    expect(swapper.apply(rows, {}, input)).toBe(rows);
+    expect(swapper.apply(rows, paged.pages, input)).toBe(rows);
   });
 });
 

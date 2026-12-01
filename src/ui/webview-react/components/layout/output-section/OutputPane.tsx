@@ -34,8 +34,11 @@ import { getTargetKey } from "@utils/outputProjection";
 import type { ToolCallExpansionSection } from "@utils/toolCallLayout";
 import {
   OutputScrollSeekPlaceholder,
+  SCROLL_SEEK_PLACEHOLDER_REASONS,
   shouldRenderScrollSeekPlaceholder,
 } from "./OutputScrollSeekPlaceholder";
+import { hasUnloadedRunViewBody } from "@utils/runViewBodyRows";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { OUTPUT_STICKY_TOP_CSS_VAR } from "@components/output/outputStyles";
 import { OUTPUT_STICKY_ROW_KEY_ATTRIBUTE } from "@utils/outputDom";
 import { Icon } from "../../shared/Icon";
@@ -279,6 +282,11 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
     return () => observer.disconnect();
   }, [hasRunBanner, isRunBannerPinned, scrollContainerRef]);
 
+  // A row of a paged run view whose body has not arrived renders the
+  // placeholder at its estimate, seeking or not, and is never measured: its
+  // estimate stands until the real row mounts.
+  const runViewPages = useRunViewPagesStore((state) => state.pages);
+
   const { stickySlotRef, stickyContentRef, stickyRows } =
     useOutputViewportSteps({
       isActive:
@@ -456,11 +464,16 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                       const row = rows[virtualRow.index];
                       if (!row) return null;
 
+                      const isBodyUnloaded = hasUnloadedRunViewBody(
+                        row,
+                        runViewPages
+                      );
                       const renderScrollSeekPlaceholder =
-                        isOutputScrollSeeking &&
-                        !isNavigationTargetVirtualized &&
-                        !renderedScrollSeekIndices.has(virtualRow.index) &&
-                        shouldRenderScrollSeekPlaceholder(row);
+                        isBodyUnloaded ||
+                        (isOutputScrollSeeking &&
+                          !isNavigationTargetVirtualized &&
+                          !renderedScrollSeekIndices.has(virtualRow.index) &&
+                          shouldRenderScrollSeekPlaceholder(row));
 
                       return (
                         <div
@@ -487,6 +500,11 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                             <OutputScrollSeekPlaceholder
                               row={row}
                               height={virtualRow.size}
+                              reason={
+                                isBodyUnloaded
+                                  ? SCROLL_SEEK_PLACEHOLDER_REASONS.LOADING
+                                  : SCROLL_SEEK_PLACEHOLDER_REASONS.RENDERING
+                              }
                             />
                           ) : (
                             renderOutputRow(row, props)
@@ -497,17 +515,36 @@ const OutputPaneComponent: React.FC<OutputPaneProps> = (props) => {
                   </div>
                 ) : (
                   <div data-output-row-container>
-                    {nonVirtualRows.map((row, rowIndex) => (
-                      <div
-                        key={row.key}
-                        ref={measureStaticRowElement}
-                        data-index={rowIndex}
-                        data-row-key={row.key}
-                        className="flow-root"
-                      >
-                        {renderOutputRow(row, props)}
-                      </div>
-                    ))}
+                    {nonVirtualRows.map((row, rowIndex) => {
+                      // A step filter can drop a paged run under the
+                      // virtualization threshold; its stub rows render the
+                      // same way as in the virtualized path.
+                      const isBodyUnloaded = hasUnloadedRunViewBody(
+                        row,
+                        runViewPages
+                      );
+                      return (
+                        <div
+                          key={row.key}
+                          ref={
+                            isBodyUnloaded ? undefined : measureStaticRowElement
+                          }
+                          data-index={rowIndex}
+                          data-row-key={row.key}
+                          className="flow-root"
+                        >
+                          {isBodyUnloaded ? (
+                            <OutputScrollSeekPlaceholder
+                              row={row}
+                              height={row.estimateSize}
+                              reason={SCROLL_SEEK_PLACEHOLDER_REASONS.LOADING}
+                            />
+                          ) : (
+                            renderOutputRow(row, props)
+                          )}
+                        </div>
+                      );
+                    })}
                     {nonVirtualSpacerHeight > 0 && (
                       <div
                         aria-hidden="true"
