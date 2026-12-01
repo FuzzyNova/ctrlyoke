@@ -677,6 +677,70 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
     );
   });
 
+  test("badge pushes for one client are delivered in order: a slow older derivation never overwrites a newer one", async () => {
+    const release = path.join(workspace, "release-stale");
+    const parent = await draftParent([scriptWrapper(holdScript(release))]);
+    const level1 = inlineAddress(parent, [parent.stepIds[0]]);
+    messages = viewClientsAs(orchestrator, [
+      [CLIENT, parent.base as WorkflowViewAddress],
+      [LAUNCHER, level1],
+    ]);
+    await launched(
+      await orchestrator.runInlineTest(
+        LAUNCHER,
+        request(level1, parent.revision)
+      )
+    );
+    await waitFor(
+      () => badgeMessages(CLIENT).at(-1)?.badges.length === 1,
+      "the live badge to reach the parent's viewer"
+    );
+
+    // Hold the next derivation after it has read the live test, so it ends up
+    // describing a state that is gone by the time it finishes.
+    let reachedGate = false;
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (openGate = resolve));
+    const realDeps = (orchestrator as any).inlineTestRunViewsDeps.bind(
+      orchestrator
+    );
+    let gateNext = true;
+    (orchestrator as any).inlineTestRunViewsDeps = () => {
+      const deps = realDeps();
+      if (!gateNext) return deps;
+      gateNext = false;
+      return {
+        ...deps,
+        getRunSummaries: async (key: WorkflowKey) => {
+          const summaries = await deps.getRunSummaries(key);
+          reachedGate = true;
+          await gate;
+          return summaries;
+        },
+      };
+    };
+    const older = orchestrator.publishInlineTestRunBadges(CLIENT, true);
+    await waitFor(() => reachedGate, "the older derivation to hold");
+
+    // The test settles; a newer derivation says nothing is live.
+    await fs.writeFile(release, "go");
+    await settled(level1);
+    await waitFor(
+      () => badgeMessages(CLIENT).at(-1)?.badges.length === 0,
+      "the newer, empty badges"
+    );
+    const sentBefore = badgeMessages(CLIENT).length;
+
+    openGate();
+    await older;
+    assert.strictEqual(
+      badgeMessages(CLIENT).length,
+      sentBefore,
+      "the older derivation sent nothing after the newer one"
+    );
+    assert.deepStrictEqual(badgeMessages(CLIENT).at(-1)?.badges, []);
+  });
+
   test("a viewed test run is an ordinary run: the dashboard can queue to it", async () => {
     const parent = await draftParent([scriptWrapper("node -e 0")]);
     const address = inlineAddress(parent, [parent.stepIds[0]]);

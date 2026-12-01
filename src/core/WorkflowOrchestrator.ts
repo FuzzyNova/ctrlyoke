@@ -4525,6 +4525,8 @@ export class WorkflowOrchestrator
   private readonly testLineageStates = new Map<WorkflowKey, ExecutionState>();
   /** What each client was last sent as badges: its view address and the badges' signature. */
   private readonly sentTestRunBadges = new Map<string, string>();
+  /** The newest badge derivation started per client; an older one that finishes later is dropped. */
+  private readonly testRunBadgeSequence = new Map<string, number>();
 
   private inlineTestRunViewsDeps(): InlineTestRunViewsDeps {
     const workspaceRoot = this.requireWorkspaceRoot();
@@ -4765,10 +4767,15 @@ export class WorkflowOrchestrator
     const address = this.getViewAddress(clientId);
     const sink = this.viewMessageSinks.get(clientId);
     if (!address || !sink || !this.currentWorkspaceFolderPath) return;
+    // The derivation is async, so two calls can finish out of order. Only the
+    // newest one may send or record a signature.
+    const sequence = (this.testRunBadgeSequence.get(clientId) ?? 0) + 1;
+    this.testRunBadgeSequence.set(clientId, sequence);
     const badges = await deriveInlineTestRunBadges(
       this.inlineTestRunViewsDeps(),
       address
     );
+    if (this.testRunBadgeSequence.get(clientId) !== sequence) return;
     for (const badge of badges) {
       for (const run of badge.testRuns) {
         this.knownTestLineages.set(
