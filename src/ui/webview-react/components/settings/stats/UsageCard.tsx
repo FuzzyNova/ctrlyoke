@@ -101,6 +101,11 @@ export function UsageCard({
   }
 
   const observed = snapshot.observed;
+  // Unlimited windows (e.g. Copilot "Chat"/"Completions") never carry
+  // information, so they are not listed.
+  const visibleWindows = snapshot.quota.windows.filter(
+    (window) => !window.isUnlimited
+  );
   return (
     <div className="rounded-sm border border-panel-border bg-panel-bg p-2 text-xs space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -161,9 +166,9 @@ export function UsageCard({
             " — actual AI credit/premium request spend may be lower (e.g. Auto model discounts)."}
         </div>
       )}
-      {snapshot.quota.windows.length > 0 && (
+      {visibleWindows.length > 0 && (
         <div className="space-y-2">
-          {snapshot.quota.windows.map((window) => (
+          {visibleWindows.map((window) => (
             <div key={window.id}>
               <div className="text-description-fg">
                 {window.note ? (
@@ -176,15 +181,12 @@ export function UsageCard({
                 ) : (
                   window.label
                 )}
-                :{" "}
-                {window.isUnlimited
-                  ? "Unlimited"
-                  : formatQuotaDisplay(window, percentDirection)}
+                : {formatQuotaDisplay(window, percentDirection)}
                 {window.resetAt !== undefined
                   ? ` · resets ${formatFutureTime(window.resetAt)}`
                   : ""}
               </div>
-              {!window.isUnlimited && window.percentUsed !== undefined && (
+              {window.percentUsed !== undefined && (
                 <UsagePercentBar
                   usedPercent={window.percentUsed}
                   direction={percentDirection}
