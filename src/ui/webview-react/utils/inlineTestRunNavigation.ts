@@ -8,7 +8,10 @@
  * the parent, then reopen the tested inline workflow one frame at a time, each
  * step waiting for the host to publish the frame before asking for the next.
  */
-import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
+import {
+  MESSAGE_TYPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
 import type {
   InlinePath,
   WorkflowLineageViewAddress,
@@ -64,7 +67,10 @@ function ensureSubscribed(): void {
   unsubscribe = useUiStore.subscribe((ui) => {
     if (!pendingReopen) return;
     const displayed = ui.displayedViewAddress;
-    const base = displayed?.kind === "inline" ? displayed.base : displayed;
+    const base =
+      displayed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? displayed.base
+        : displayed;
     if (!areWorkflowAddressesEqual(base, pendingReopen.base)) {
       pendingReopen = null;
       return;
