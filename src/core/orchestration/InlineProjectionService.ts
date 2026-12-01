@@ -59,6 +59,14 @@ import {
   wrapperReadOnlyState,
 } from "./InlineProjectionResolution";
 import { PromptQueue } from "../PromptQueue";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import { buildQueueSizeLimitStopReason } from "../../utils/GuardrailStopMessages";
+import { exceedsLimit } from "../../utils/LimitUtils";
+import {
+  getEffectiveMaxStepsSource,
+  resolveEffectiveMaxSteps,
+  resolveWorkflowMaxSteps,
+} from "../../utils/QueueLimitUtils";
 import { layerInlineRoot } from "../../utils/InlineSubWorkflowMaterializer";
 import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
@@ -606,6 +614,18 @@ export class InlineProjectionService {
         session.queue = createSessionQueue(staged);
         throw error;
       }
+      // The projection's queue persists nothing itself, so the step limit a
+      // launch would enforce on this definition is checked here, before the
+      // edit can reach the parent.
+      const limitMessage = await this.stepLimitMessage(
+        clientId,
+        staged,
+        currentProjection(session.queue)
+      );
+      if (limitMessage) {
+        session.queue = createSessionQueue(staged);
+        throw new Error(limitMessage);
+      }
       const authored = toAuthoredInlineDefinition(
         currentProjection(session.queue),
         session.authoredBase
@@ -652,6 +672,46 @@ export class InlineProjectionService {
       if (frame.base) this.refreshLinkedViewers(frame.base, clientId);
       return result;
     });
+  }
+
+  /**
+   * The step-limit refusal for an edit that grew the projection's queue past
+   * the `maxSteps` its launch would get: its own, else the one it inherits
+   * through the enclosing definitions, else `queue.maxSteps`. An edit that
+   * does not add steps is never refused, so a definition already over the
+   * limit stays editable.
+   */
+  private async stepLimitMessage(
+    clientId: string,
+    before: PromptFile,
+    after: PromptFile
+  ): Promise<string | undefined> {
+    const beforeCount = before.steps?.length ?? 0;
+    const afterCount = after.steps?.length ?? 0;
+    if (afterCount <= beforeCount) return undefined;
+    const effective = await this.materializedPreviewDefinition(clientId);
+    let workflowMaxSteps: number | undefined;
+    try {
+      workflowMaxSteps = effective
+        ? resolveWorkflowMaxSteps(effective)
+        : undefined;
+    } catch (error) {
+      // An unresolvable `maxSteps` variable is reported at launch.
+      Log.debug(
+        `[InlineProjectionService] maxSteps unresolved for ${clientId}: ${getErrorMessage(error)}`
+      );
+      workflowMaxSteps = undefined;
+    }
+    const maxSteps = resolveEffectiveMaxSteps(
+      workflowMaxSteps,
+      ConfigurationUtils.getGlobalMaxSteps()
+    );
+    if (!exceedsLimit(afterCount, maxSteps)) return undefined;
+    return buildQueueSizeLimitStopReason(
+      beforeCount,
+      maxSteps,
+      getEffectiveMaxStepsSource(workflowMaxSteps)
+    ).message;
   }
 
   private sendCommitFailed(

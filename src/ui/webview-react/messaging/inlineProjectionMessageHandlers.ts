@@ -10,6 +10,7 @@
  */
 import {
   EXECUTION_STATES,
+  INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
   USER_FEEDBACK_SEVERITY,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -20,6 +21,7 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import type {
+  InlineProjectionActionRefusedMessage,
   InlineProjectionCommitFailedMessage,
   InlineProjectionFramesCommittedMessage,
   InlineProjectionViewMessage,
@@ -350,6 +352,22 @@ function applyCommitFailed(message: InlineProjectionCommitFailedMessage): void {
   });
 }
 
+/**
+ * The host refused a message because this client has a projection open. The
+ * controls that send such messages are hidden, so a refusal means one slipped
+ * through: say so rather than leave the sender waiting in silence.
+ */
+function applyActionRefused(
+  message: InlineProjectionActionRefusedMessage
+): void {
+  WebviewLog.warn(`[InlineProjection] host refused ${message.action}`);
+  showWebviewToast(
+    INLINE_PROJECTION_UI_TEXT.ACTION_REFUSED,
+    USER_FEEDBACK_SEVERITY.WARNING,
+    { detail: message.action }
+  );
+}
+
 export function registerInlineProjectionHandlers(
   handlers: MessageHandlerMap,
   dependencies: {
@@ -362,6 +380,9 @@ export function registerInlineProjectionHandlers(
   handlers[MESSAGE_TYPES.INLINE_PROJECTION_FRAMES_COMMITTED] = (
     message: InlineProjectionFramesCommittedMessage
   ) => applyFramesCommitted(message);
+  handlers[MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED] = (
+    message: InlineProjectionActionRefusedMessage
+  ) => applyActionRefused(message);
   handlers[MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED] = (
     message: InlineProjectionCommitFailedMessage
   ) => applyCommitFailed(message);

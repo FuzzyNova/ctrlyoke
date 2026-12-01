@@ -41,7 +41,8 @@ import {
   QUEUE_POSITION,
   CTRLYOKE_FILE_KINDS,
   ACTION_TYPES,
-  isInlineProjectionAllowedMessage,
+  INLINE_PROJECTION_MESSAGE_POLICY,
+  INLINE_PROJECTION_POLICY,
   isInlineProjectionAllowedRequest,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
@@ -3900,17 +3901,24 @@ suite("DashboardMessageRouter — inline read-only editor support", () => {
       MESSAGE_TYPES.OPEN_FILE,
       MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
     ]) {
-      assert.strictEqual(isInlineProjectionAllowedMessage(type), true, type);
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
     }
     for (const type of [
       MESSAGE_TYPES.RUN,
       MESSAGE_TYPES.SAVE_WORKFLOW,
       MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE,
       MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
-      MESSAGE_TYPES.OPEN_SETTINGS_FILE,
       MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
     ]) {
-      assert.strictEqual(isInlineProjectionAllowedMessage(type), false, type);
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
     }
   });
 
@@ -3950,5 +3958,149 @@ suite("DashboardMessageRouter — inline read-only editor support", () => {
       [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED]
     );
     assert.deepStrictEqual(calls, []);
+  });
+});
+
+suite("DashboardMessageRouter — inline message classification", () => {
+  test("every classified type carries a known policy, and an unknown type is refused", () => {
+    const policies = new Set<string>(Object.values(INLINE_PROJECTION_POLICY));
+    const messageTypes = new Set<string>(Object.values(MESSAGE_TYPES));
+    for (const [type, policy] of Object.entries(
+      INLINE_PROJECTION_MESSAGE_POLICY
+    )) {
+      assert.ok(policies.has(policy), `${type} policy`);
+      assert.ok(messageTypes.has(type), `${type} is a message type`);
+    }
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({ type: "notARealMessage" }),
+      false
+    );
+    assert.strictEqual(isInlineProjectionAllowedRequest({}), false);
+  });
+
+  test("global settings and registries are allowed; run, parent-scoped roots and history deletion are not", () => {
+    for (const type of [
+      MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST,
+      MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+      MESSAGE_TYPES.UPDATE_CONFIG,
+      MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS,
+      MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_SEARCH,
+      MESSAGE_TYPES.REQUEST_LSP_SERVERS,
+      MESSAGE_TYPES.THEME_VARS_CAPTURED,
+      MESSAGE_TYPES.LOAD_RUN_SUMMARIES,
+      MESSAGE_TYPES.TERMINAL_VIEWPORT_HINT,
+      MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+    }
+    for (const type of [
+      MESSAGE_TYPES.RUN,
+      MESSAGE_TYPES.CONTINUE_RUN,
+      MESSAGE_TYPES.STOP_RUN,
+      MESSAGE_TYPES.SET_SCHEDULE,
+      MESSAGE_TYPES.DELETE_RUN_HISTORY,
+      MESSAGE_TYPES.HISTORY_TRASH_PURGE,
+      MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
+    }
+    // The workflow-scoped form edits the bound parent's own roots.
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        scope: "workspace",
+      }),
+      true
+    );
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        scope: "workflow",
+        workflowIdentity: { workspaceRoot: "/w" },
+      }),
+      false
+    );
+  });
+
+  test("with frames open, settings messages reach their handlers and a parent-scoped root write is refused", async () => {
+    const calls: string[] = [];
+    const replies: any[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      {
+        sendWorkflowPropertiesToSettings: async () => {},
+        handleGlobalSettingsLoadRequest: () => {
+          calls.push("load");
+        },
+        handleUpdateGlobalSetting: async () => {
+          calls.push("update");
+        },
+        handleBrowseAndAddExternalRoot: async () => {
+          calls.push("browse-root");
+        },
+      } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          executeLoadedPromptFile: () => {
+            calls.push("run");
+          },
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const ctx = {
+      clientTag: "browser:settings-gate",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route(
+      { type: MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST },
+      ctx
+    );
+    await router.route(
+      {
+        type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+        path: "ui.showCostEstimates",
+        value: true,
+        scope: "workspace",
+      },
+      ctx
+    );
+    await router.route(
+      { type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT, scope: "workspace" },
+      ctx
+    );
+    assert.deepStrictEqual(calls, ["load", "update", "browse-root"]);
+    assert.strictEqual(replies.length, 0);
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        scope: "workflow",
+        workflowIdentity: { workspaceRoot: "/w" },
+      },
+      ctx
+    );
+    await router.route({ type: MESSAGE_TYPES.RUN }, ctx);
+    assert.deepStrictEqual(calls, ["load", "update", "browse-root"]);
+    assert.deepStrictEqual(
+      replies.map((reply) => [reply.type, reply.action]),
+      [
+        [
+          MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        ],
+        [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED, MESSAGE_TYPES.RUN],
+      ]
+    );
   });
 });

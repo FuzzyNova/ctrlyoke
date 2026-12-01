@@ -376,3 +376,109 @@ suite("Inline projection: queueing a step from the editor", () => {
     });
   });
 });
+
+suite("Inline projection: queueing is bounded by maxSteps", () => {
+  let workspace: string;
+  let orchestrator: WorkflowOrchestrator;
+  let draftPath: string;
+  let draftAddress: WorkflowViewAddress;
+  let wrapperId: string;
+
+  const wrapper = (workflow: Record<string, unknown>): WorkflowStep[] => [
+    { prompt: "first" } as WorkflowStep,
+    { type: "workflow", name: "Child", workflow } as WorkflowStep,
+  ];
+
+  async function openDraft(
+    steps: WorkflowStep[],
+    rootMaxSteps?: number
+  ): Promise<void> {
+    const { workflowKey } = await createDraftParent(workspace, steps);
+    draftPath = WorkflowPaths.draftFilePath(workspace, workflowKey);
+    draftAddress = { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT };
+    if (rootMaxSteps !== undefined) {
+      const file = await readWorkingFile(draftPath);
+      await fs.writeFile(
+        draftPath,
+        JSON.stringify({ ...file, maxSteps: rootMaxSteps })
+      );
+    }
+    wrapperId = (await readWorkingFile(draftPath)).steps![1]._runtime!.stepId!;
+    await bindDraftInstance(orchestrator, draftPath);
+    viewClientsAs(orchestrator, [[CLIENT, draftAddress]]);
+  }
+
+  async function queueInto(text: string): Promise<void> {
+    const before = await readWorkingFile(draftPath);
+    const level1 = (await orchestrator.openInlineProjection(
+      CLIENT,
+      draftAddress,
+      wrapperId
+    )) as InlineAddress;
+    await queuePrompt(
+      orchestrator,
+      inlineMutation(level1, before.definitionRevision ?? 1),
+      text
+    );
+  }
+
+  setup(async () => {
+    workspace = await makeTempDir("ctrlyoke-inline-maxsteps-");
+    orchestrator = createInlineTestOrchestrator(workspace, "inline-maxsteps");
+  });
+
+  teardown(async () => {
+    await removeTempDir(workspace);
+  });
+
+  test("refuses a step past the inline workflow's own maxSteps and writes nothing", async () => {
+    await openDraft(
+      wrapper({ maxSteps: 2, steps: [{ prompt: "a" }, { prompt: "b" }] })
+    );
+    const before = await readWorkingFile(draftPath);
+    await assert.rejects(() => queueInto("one too many"), /2/);
+    assert.deepStrictEqual(await readWorkingFile(draftPath), before);
+  });
+
+  test("allows a step up to the limit, then refuses the next", async () => {
+    await openDraft(wrapper({ maxSteps: 3, steps: [{ prompt: "a" }] }));
+    const before = await readWorkingFile(draftPath);
+    const level1 = (await orchestrator.openInlineProjection(
+      CLIENT,
+      draftAddress,
+      wrapperId
+    )) as InlineAddress;
+    const revision = before.definitionRevision ?? 1;
+    await queuePrompt(orchestrator, inlineMutation(level1, revision), "second");
+    await queuePrompt(
+      orchestrator,
+      inlineMutation(level1, revision + 1),
+      "third"
+    );
+    await assert.rejects(
+      () =>
+        queuePrompt(
+          orchestrator,
+          inlineMutation(level1, revision + 2),
+          "fourth"
+        ),
+      /3/
+    );
+    const written = (
+      (await readWorkingFile(draftPath)).steps![1] as SubWorkflowStep
+    ).workflow as any;
+    assert.strictEqual(written.steps.length, 3);
+  });
+
+  test("inherits the parent's maxSteps when the inline workflow sets none", async () => {
+    await openDraft(wrapper({ steps: [{ prompt: "a" }, { prompt: "b" }] }), 2);
+    await assert.rejects(() => queueInto("over the parent's limit"), /2/);
+    assert.strictEqual(
+      (
+        ((await readWorkingFile(draftPath)).steps![1] as SubWorkflowStep)
+          .workflow as any
+      ).steps.length,
+      2
+    );
+  });
+});

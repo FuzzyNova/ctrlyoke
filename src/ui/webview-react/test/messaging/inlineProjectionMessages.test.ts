@@ -27,6 +27,7 @@ import { MESSAGE_TYPES } from "@/types/messages";
 import {
   HARNESS_IDS,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_PROJECTION_UI_TEXT,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import type {
@@ -368,5 +369,34 @@ describe("parent pushes while frames are open", () => {
       })
     );
     expect(prompts()).toEqual(["parent one"]);
+  });
+});
+
+describe("INLINE_PROJECTION_ACTION_REFUSED", () => {
+  it("tells the user the action is unavailable and names the refused message", () => {
+    openLevel1();
+    act(() =>
+      dispatch(MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED, {
+        action: MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST,
+      })
+    );
+    expect(useUiStore.getState().toastQueue).toMatchObject([
+      {
+        message: INLINE_PROJECTION_UI_TEXT.ACTION_REFUSED,
+        detail: MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST,
+      },
+    ]);
+  });
+});
+
+describe("STARTUP_COMPLETE with a projection open", () => {
+  it("does not ask the host to clear the workflow, which the host would refuse", () => {
+    const postMessage = getVsCodeApi().postMessage as ReturnType<typeof vi.fn>;
+    openLevel1();
+    postMessage.mockClear();
+    act(() => dispatch(MESSAGE_TYPES.STARTUP_COMPLETE));
+    const sent = postMessage.mock.calls.map(([message]) => message.type);
+    expect(sent).not.toContain(MESSAGE_TYPES.CLEAR_WORKFLOW);
+    expect(sent).toContain(MESSAGE_TYPES.GET_RECENT_WORKFLOWS);
   });
 });

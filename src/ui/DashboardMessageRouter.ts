@@ -13,6 +13,7 @@ import {
 import {
   MESSAGE_TYPES,
   isInlineProjectionAllowedRequest,
+  type ClientMessageType,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
   SECRET_REGISTRY_ACTION_STATES,
@@ -212,7 +213,11 @@ type WebviewMessageHandler = (
   ctx: DashboardClientContext
 ) => void | Promise<void>;
 
-type DispatchTable = Map<string, WebviewMessageHandler>;
+/**
+ * Keyed by `ClientMessageType`, so a handler for a message the inline gate has
+ * not classified (`INLINE_PROJECTION_MESSAGE_POLICY`) fails typecheck.
+ */
+type DispatchTable = Map<ClientMessageType, WebviewMessageHandler>;
 
 type WorkflowVariantReply =
   WorkflowVariantCreatedMessage | WorkflowVariantFailedMessage;
@@ -881,6 +886,13 @@ export class DashboardMessageRouter {
       this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
       !isInlineProjectionAllowedRequest(message)
     ) {
+      Log.warn(
+        `[DashboardMessageRouter] Refused ${String(message?.type)}${
+          message?.type === MESSAGE_TYPES.EXECUTE_PROMPT
+            ? ` (action ${String(message?.action)})`
+            : ""
+        } while clientId=${ctx.clientId} has an inline projection open`
+      );
       const refusal: import("../types/WebviewMessageTypes").InlineProjectionActionRefusedMessage =
         {
           type: MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,

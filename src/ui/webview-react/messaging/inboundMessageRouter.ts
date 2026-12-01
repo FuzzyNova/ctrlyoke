@@ -2390,7 +2390,13 @@ export function createMessageHandlers(
     // If startup completed with no session and no persisted target workflow,
     // auto-create a blank workflow so the user lands on "New Workflow" rather
     // than the "No workflow loaded" empty state.
-    if (!fileName && !activeWorkflowWorkingFilePath) {
+    // A client with a projection open (reconnect) keeps it: the host refuses
+    // CLEAR_WORKFLOW there, and the projection is not an empty session.
+    if (
+      !fileName &&
+      !activeWorkflowWorkingFilePath &&
+      useUiStore.getState().inlineFrames.length === 0
+    ) {
       getVsCodeApi().postMessage({ type: MESSAGE_TYPES.CLEAR_WORKFLOW });
     }
   };
