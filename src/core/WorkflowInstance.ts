@@ -1998,7 +1998,9 @@ export class WorkflowInstance
     const prepare = this.executionOptions.prepareParsedWorkflow;
     // A parent's launch also needs the parse, to give the child's steps IDs.
     if ((prepare || options?.parentRun) && parsedPromptFile === undefined) {
-      parsedPromptFile = await this.promptFileParser.parsePromptFile(filePath);
+      parsedPromptFile = await this.promptFileParser.parsePromptFile(filePath, {
+        refuseEmptyInlineWorkflows: true,
+      });
     }
     if (prepare && parsedPromptFile) prepare(parsedPromptFile);
     if (options?.parentRun && parsedPromptFile) {
@@ -2021,7 +2023,9 @@ export class WorkflowInstance
 
     const promptFile =
       parsedPromptFile === undefined
-        ? await this.promptFileParser.parsePromptFile(filePath)
+        ? await this.promptFileParser.parsePromptFile(filePath, {
+            refuseEmptyInlineWorkflows: true,
+          })
         : parsedPromptFile;
     if (!promptFile) {
       this.propagateWorkflowNameToIntegrations();

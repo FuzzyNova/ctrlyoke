@@ -4,9 +4,12 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { PromptFileParser } from "../../core/PromptFileParser";
+import type { WorkflowKey } from "../../types/CtrlYokeTypes";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   CTRLYOKE_FILE_KINDS,
+  WORKFLOW_VALIDATION_WARNING_CODES,
 } from "../../types/DashboardConstants";
 
 suite("PromptFileParser.validateWorkflowText", () => {
@@ -42,6 +45,42 @@ suite("PromptFileParser.validateWorkflowText", () => {
       );
       const parsed = await parser.parsePromptFile(filePath);
       assert.ok(parsed);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("parse-level empty-inline leniency can be explicitly refused for working files", async () => {
+    const directory = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-parser-empty-inline-")
+    );
+    const filePath = WorkflowPaths.draftFilePath(
+      directory,
+      "inline-parser-2026-11-30T12-00-00Z" as WorkflowKey
+    );
+    try {
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(
+        filePath,
+        JSON.stringify({
+          steps: [{ type: "workflow", workflow: { steps: [] } }],
+        })
+      );
+      const lenient = await parser.parsePromptFile(filePath);
+      assert.ok(lenient);
+      assert.ok(
+        lenient.warnings?.some(
+          (warning) =>
+            warning.code ===
+            WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW
+        )
+      );
+
+      const strict = await parser.parsePromptFile(filePath, {
+        refuseEmptyInlineWorkflows: true,
+      });
+      assert.strictEqual(strict, null);
+      assert.match(parser.lastParseError?.message ?? "", /No steps found/);
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }

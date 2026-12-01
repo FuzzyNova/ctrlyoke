@@ -108,6 +108,26 @@ async function withRunStorage(
 }
 
 suite("RecentWorkflowCatalog", () => {
+  test("refuses an inline view as an entry file address", () => {
+    const catalog = new RecentWorkflowCatalog(
+      new WorkflowLineageRepository(),
+      new TestCatalogHost()
+    );
+    assert.throws(
+      () =>
+        (catalog as any).entryFilePath("/tmp/workspace", {
+          workflowKey: "recent-2026-11-30T12-00-00Z",
+          kind: "inline",
+          base: {
+            workflowKey: "recent-2026-11-30T12-00-00Z",
+            kind: "draft",
+          },
+          inlinePath: ["p1"],
+        }),
+      /inline workflow|view address/i
+    );
+  });
+
   test("projects schedule and schedule bookkeeping into the recent row", async () => {
     await withRunStorage(async (workspaceRoot, repository) => {
       const { workflowKey } = await repository.createLineage(

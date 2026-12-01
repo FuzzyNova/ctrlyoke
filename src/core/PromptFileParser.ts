@@ -272,6 +272,12 @@ export interface InlineWorkflowValidationOptions {
   readonly allowEmptyDefinitions?: boolean;
 }
 
+/** Controls whether a working-file path may carry an empty inline draft. */
+export interface PromptFileParseOptions {
+  /** Used when parsing a draft or run for execution instead of viewing it. */
+  refuseEmptyInlineWorkflows?: boolean;
+}
+
 /** A finding in the frame of the definition it was raised in. */
 interface InlineDefinitionIssue extends InlineWorkflowIssue {
   /** True when the message already names a step of that definition. */
@@ -504,7 +510,10 @@ export class PromptFileParser {
    * Parse and validate a prompt file
    * Supports .ctrlyoke.yaml/.yml, .ctrlyoke.json, and .prompt.md files
    */
-  async parsePromptFile(filePath: string): Promise<ParsedPromptFile | null> {
+  async parsePromptFile(
+    filePath: string,
+    options: PromptFileParseOptions = {}
+  ): Promise<ParsedPromptFile | null> {
     this.lastNewerSchemaError = undefined;
     this.lastParseError = undefined;
     try {
@@ -551,7 +560,13 @@ export class PromptFileParser {
       }
 
       const { workflow, warnings } =
-        await this.validateAndNormalizeWithWarnings(parsed, filePath);
+        await this.validateAndNormalizeWithWarnings(
+          parsed,
+          filePath,
+          !options.refuseEmptyInlineWorkflows &&
+            WorkflowPaths.parseWorkingFileAddressFromPath(filePath) !==
+              undefined
+        );
       return PromptFileParser.withWarnings(
         workflow,
         warnings,
@@ -736,12 +751,14 @@ export class PromptFileParser {
 
   private async validateAndNormalizeWithWarnings(
     parsed: any,
-    contentPath: string
+    contentPath: string,
+    allowEmptyInlineWorkflows = WorkflowPaths.parseWorkingFileAddressFromPath(
+      contentPath
+    ) !== undefined
   ): Promise<{ workflow: PromptFile; warnings: WorkflowValidationWarning[] }> {
     // A draft or run file under run storage is a working file: an inline
     // workflow with no steps yet is a draft there, not a load failure.
-    const workingFile =
-      WorkflowPaths.parseWorkingFileAddressFromPath(contentPath) !== undefined;
+    const workingFile = allowEmptyInlineWorkflows;
     const validation = this.validateWorkflowBeforeNormalization(
       parsed,
       contentPath,

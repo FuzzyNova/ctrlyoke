@@ -27,6 +27,23 @@ suite("WorkflowVariantService", () => {
   const workspaces: string[] = [];
   const repository = new WorkflowLineageRepository();
 
+  test("refuses an inline view as a source file address", () => {
+    const service = new WorkflowVariantService("/tmp/workspace");
+    assert.throws(
+      () =>
+        (service as any).resolveSourceFilePath({
+          workflowKey: "source-2026-11-30T12-00-00Z",
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+          base: {
+            workflowKey: "source-2026-11-30T12-00-00Z",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+          },
+          inlinePath: ["p1"],
+        }),
+      /lineage view address|INLINE/i
+    );
+  });
+
   afterEach(async () => {
     for (const workspace of workspaces.splice(0)) {
       await fs.rm(workspace, { recursive: true, force: true });
