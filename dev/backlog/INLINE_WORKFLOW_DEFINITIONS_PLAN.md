@@ -959,7 +959,10 @@ and the phase that replaces them removes them.
   trust are silently carried. Verify Test run never merges into or borrows a real
   worktree and Dry Run does not create one.
 - **History slice:** simultaneous launch and direct continue can't replace a retained
-  draft or newer head; moving/replacing a nested step can't attach unrelated history;
+  draft or newer head; moving/replacing a nested step remaps history only within the same
+  parent step's child lineage (the accepted positional trade-off in
+  [Step identity across runs](#step-identity-across-runs)), never across parent steps or
+  lineages, and the lineage name follows the latest definition;
   old child runs retain their own source/parent identity after file/inline switches.
   Cover prune, trash/restore, protected descendants, and mixed-version readers/writers.
 
@@ -1848,13 +1851,12 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     workflows).** Inline editing, Test run, Copy from existing + Refresh, Extract (proposed
     path beside the parent; written file has no `_runtime`; Update keeps the reference), the
     queue chooser (Queue as Sub-workflow… and Queue Workflow to Run Next…) and read-only
-    after start all work. Found, queued for round 23: 9. Right after Extract, the step editor showed a blank Prompt editor; reselecting the
-    step showed the File form (seen once; reproduce first). 10. When a live run completes, a started step's card keeps **Edit inline workflow →**
-    until reload (then **Open the child run →**). 11. The breadcrumb root reads "Parent", not the workflow's name (`Parent › p` for
-    workflow `b`); the docs show `Release › Verify`. 12. A started step's card still offers **Extract to file…** and **Refresh from X** (a
-    mutation of a started step); hide or disable them as the inline view is. 13. **Copy from existing…** is disabled with no title when the project has no other
-    workflow.
-    Unrelated, filed as
+    after start all work. Found, queued for round 23 (items 9–13): right after Extract, the
+    step editor showed a blank Prompt editor; when a live run completed, a started step's
+    card kept **Edit inline workflow →** until reload; the breadcrumb root read "Parent", not
+    the workflow's name; a started step's card still offered **Extract to file…** and
+    **Refresh from X**; **Copy from existing…** was disabled with no title when the project
+    had no other workflow. Unrelated, filed as
     `dev/bugs/backlog/workflow-files-api-fails-in-ignored-dir-of-parent-repo.md`.
 - **Round 23 — review and Playwright fixes (reviewed pass 24, 2026-12-01).** All three
   steps landed; review found no correctness bugs, only a constant cleanup (below).
@@ -1935,6 +1937,28 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
   - **Fixed in review** (pass 25 commit): `concepts.md`, `yaml-format.md` and
     `parallel-steps.md` still said a `parallel` group holds only prompt or script steps;
     they now include workflow steps and link the lanes section.
+- **Round 25 — acceptance audit (reviewed pass 26, 2026-12-01).** All four steps committed;
+  the audit now has 53 of 59 rows `proven` with a cited assertion, 6 `gap`, no `bug`.
+  - Authoring and parent scope (~deb5530fd): new tests for file/template roots through
+    `validateAndNormalize`, inline parallel topology through `exportRunBundle`, the inline
+    section in generated schema docs, and the MCP boundary (`append_step`/`edit_step`
+    refuse an agent-added `$parent:` token; an author's selector survives an edit).
+  - Lazy creation and editor (~2434ee9d1): switch and disconnect discard an untouched chain,
+    backing out of level 3 then editing level 2, undo at depth 2 through the inline address,
+    and a dashboard-only copy/extract round trip.
+  - History slice (~b4240c784, Codex): only the retained-draft race was extended; prune,
+    trash/restore and protected descendants cited. Six rows left `gap` (newer head,
+    nested move/replace, source and parent identity across file/inline switches,
+    mixed-version readers/writers). It found the move/replace acceptance check contradicted
+    the accepted positional trade-off; fixed in the spec this pass (below).
+  - Unaddressed Test run (~7e7a07f37): it already behaved well. The dashboard disables Test
+    run with a "make an edit first" title and sends nothing; the host refuses a request
+    without a current address. Added a host test that a stale request writes nothing.
+  - **Fixed in review** (pass 26 commit): the History slice acceptance check now states the
+    positional trade-off (a move or replacement remaps history only within the same parent
+    step's child lineage) instead of forbidding it; two passages pass 25's formatter had
+    mangled (the round-22 Playwright list and the `APPEND_INLINE_SUB_WORKFLOW` payload) are
+    rewritten as prose.
 
 ### Next
 
@@ -1943,18 +1967,16 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 25 — finish the acceptance audit (queued).** Sequential, because every step
-   edits the audit file and may add tests near the others'.
-   1. Audit rows for "Authoring through child launch" and "Parent scope" (claude sonnet).
-   2. Audit rows for "Lazy creation" and "Editor and conversion" (claude sonnet).
-   3. Audit rows for "History slice" (codex terra).
-   4. Test run of a pending chain under an unaddressed new workflow: make it work like
-      Dry Run did, or refuse with a clear message, with tests (codex terra).
-      Each audit step proves every row with a cited assertion or a new test, fixes small bugs
-      a new test exposes, and records larger ones as `bug` rows.
-2. **Round 26 — closing review.** Fix the `bug` rows the audit recorded, a final Playwright
-   pass over rounds 23–25 (live child link, unaddressed Dry Run/Test run, copy/extract),
-   then mark the plan complete.
+1. **Round 26 — close the History slice audit (queued).** Sequential (both edit the audit
+   file and `subWorkflowHost.integration.test.ts`'s neighbourhood).
+   1. Rows: newer head under a direct-continue race; nested move and replacement remap only
+      within the same parent step's lineage (rewritten check) (claude sonnet).
+   2. Rows: source and parent identity of old child runs across a file/inline switch;
+      mixed-version readers/writers keep newer optional descriptor fields and the
+      manifest's `launchContext` (claude sonnet).
+2. **Round 27 — closing review.** Fix any `bug` rows, a final Playwright pass over rounds
+   23–26 (live child link, unaddressed Dry Run/Test run, copy/extract), then mark the plan
+   complete.
 
 ### Decisions
 
@@ -2016,6 +2038,13 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   step one or two acceptance sections, puts the two broadest on Claude, and defines
   `proven` as a cited test whose assertion checks the claim, so a nearby test name is not
   enough.
+- **History slice audit on Claude (pass 26).** Codex (`gpt-6.1-terra`) again left most of
+  its audit rows unchecked, so round 26's two steps run on Claude Sonnet.
+- **Nested move/replace acceptance check rewritten (pass 26).** The check said a moved or
+  replaced nested step "can't attach unrelated history", which the accepted I10 trade-off
+  (positional identity, no fingerprints) contradicts. It now asks that the remap stays
+  inside the same parent step's child lineage and that the lineage name follows the latest
+  definition.
 - **Inline-definition error wording** no longer says "single prompt or script step";
   fixed in round 24 (~d84d40114).
 - **Accepted from round 6 (pass 7).** An ad-hoc promoted group's adopted anchor computes its
@@ -2398,8 +2427,8 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   viewed lineage and child lineages) and **Browse for a file…**, which continues to the
   existing file pickers unchanged. Picking a workflow sends `COPY_INLINE_DEFINITION` for the
   captured view address, shows `InlineCopyConfirmModal` with the same report and refusal
-  rules, and Confirm sends `APPEND_INLINE_SUB_WORKFLOW { definition, position, mutation,
-inlineCopy }`. The host appends one sub-workflow step whose `workflow` is the definition
+  rules, and Confirm sends `APPEND_INLINE_SUB_WORKFLOW` with the definition, position,
+  mutation and `inlineCopy`. The host appends one sub-workflow step whose `workflow` is the definition
   (name from the copy), through the same append path, validation, revision check and
   `parallelWithCurrent` rules as a file sub-workflow append, then records the copy source for
   the new step's key. The workspace viewer's file menus and the VS Code Explorer command
