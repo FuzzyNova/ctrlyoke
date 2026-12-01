@@ -16,6 +16,8 @@ steps:
   - prompt: Review the change and fix what you find.
 ```
 
+The Large Spec Loop and Bug Hunt Loop [templates](/workflows/templates) write a `usageGuard` with `pauseAtPercentUsed: 95` into their workflows, so they are guarded by default.
+
 `usageGuard` is a workflow-level property. A
 [sub-workflow](/workflows/sub-workflow-steps) uses only its own `usageGuard`;
 it doesn't inherit its parent's.

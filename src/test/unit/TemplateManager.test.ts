@@ -1727,6 +1727,30 @@ suite("TemplateManager variable metadata", () => {
       );
     });
 
+    // Large Spec Loop and Bug Hunt Loop turn the usage guard on with a fixed
+    // threshold. Templates have no number-typed variable, so the block is
+    // written into the file; it must still survive instantiation and schema
+    // validation.
+    for (const templateId of ["large-spec-loop", "bug-hunt-loop"]) {
+      test(`${templateId} instantiates with the usage guard on`, async () => {
+        const tm = makeManager();
+        tm.getWorkspaceFolder = () => ({ uri: { fsPath: makeTempDir() } });
+        tm.getBuiltInTemplatesPath = () =>
+          path.resolve(__dirname, "../../templates/workflows");
+
+        const workflow = await tm.createWorkflow(templateId, {
+          specFile: "docs/spec.md",
+          bugBacklogDir: "bugs/backlog",
+          bugImplementedDir: "bugs/implemented",
+        });
+
+        assert.deepStrictEqual(workflow.usageGuard, {
+          pauseAtPercentUsed: 95,
+          resumeAtReset: true,
+        });
+      });
+    }
+
     // Each loop commits per step, but the clean-tree gate is never
     // workflow-level: parallel steps share one working tree, so an inherited
     // gate would fail a member on its sibling's unfinished edits. The steps
