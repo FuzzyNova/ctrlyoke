@@ -11,10 +11,7 @@ import type { DrawerPage } from "../../types/drawerPages";
 import type { HarnessId } from "../../types/messages";
 import type { TabIconOverride } from "../shared/tabBadgeUtils";
 import { useEditorStore } from "../../store/editorStore";
-import {
-  BULK_EDIT_DISABLED_REASONS,
-  INLINE_PROJECTION_UI_TEXT,
-} from "@root/types/DashboardConstants";
+import { BULK_EDIT_DISABLED_REASONS } from "@root/types/DashboardConstants";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
@@ -121,8 +118,8 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   drawerHarnessId,
   drawerTabOverrides,
 }) => {
-  // The host refuses EXECUTE_PROMPT while an inline workflow is open, so Run
-  // and its menu are hidden there and Queue says why it cannot add a step.
+  // A projection serves EXECUTE_PROMPT's queue action only (it appends a step to
+  // the inline workflow); the host refuses Run, so Run and its menu are hidden.
   const isInlineProjection = useIsViewingInlineProjection();
   const [footerRef, isMediumWidth] = useElementNarrow(768);
   const [footerRefSmall, isSmallWidth] = useElementNarrow(400);
@@ -350,19 +347,12 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
             <button
               className="btn-editor-queue border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               onClick={onQueue}
-              disabled={
-                isExternallyManaged ||
-                isBulkMode ||
-                !hasContent ||
-                isInlineProjection
-              }
+              disabled={isExternallyManaged || isBulkMode || !hasContent}
               aria-label="Queue"
               title={
-                isInlineProjection
-                  ? INLINE_PROJECTION_UI_TEXT.ADD_STEP_UNAVAILABLE_TOOLTIP
-                  : isExternallyManaged
-                    ? (externalReadOnlyLabel ?? "Read-only — external run")
-                    : queueButtonTooltip
+                isExternallyManaged
+                  ? (externalReadOnlyLabel ?? "Read-only — external run")
+                  : queueButtonTooltip
               }
             >
               <Icon name="add" />

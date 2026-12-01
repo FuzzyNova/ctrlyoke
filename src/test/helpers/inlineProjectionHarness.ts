@@ -2,11 +2,20 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { WorkflowInstance } from "../../core/WorkflowInstance";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { PromptQueue } from "../../core/PromptQueue";
 import type {
+  WorkflowKey,
+  WorkflowStep,
   WorkflowViewAddress,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
-import { MESSAGE_TYPES, RUNNER_IDS } from "../../types/DashboardConstants";
+import {
+  EXECUTION_STATES,
+  MESSAGE_TYPES,
+  RUNNER_IDS,
+} from "../../types/DashboardConstants";
 import type {
   InlineProjectionViewMessage,
   WorkflowDefinitionMutation,
@@ -92,4 +101,70 @@ export function inlineViews(
       (message as { type?: unknown }).type ===
       MESSAGE_TYPES.INLINE_PROJECTION_VIEW
   );
+}
+
+/**
+ * A real draft lineage holding `steps`, created through the production
+ * `WorkingFileManager`. Returns its key and its working-file path.
+ */
+export async function createDraftParent(
+  workspace: string,
+  steps: WorkflowStep[]
+): Promise<{ workflowKey: WorkflowKey; workingFilePath: string }> {
+  const manager = new WorkingFileManager({
+    getWorkingFilePath: () => undefined,
+    getSteps: () => steps,
+    getCurrentIndex: () => 0,
+    getStatus: () => EXECUTION_STATES.IDLE,
+    getDefinitionRevision: () => 1,
+    setDefinitionRevision: () => undefined,
+    getWorkflowName: () => "Parent",
+    mergeDiskSteps: () => [],
+    emitStateChange: () => undefined,
+    getFinalStepRuntime: () => undefined,
+    updateWorkflowProperty: () => undefined,
+  });
+  const { workflowKey, workingFilePath } = await manager.createWorkingFile(
+    "parent",
+    structuredClone(steps),
+    workspace,
+    "Parent"
+  );
+  return { workflowKey, workingFilePath };
+}
+
+/**
+ * The client's bound parent instance for a draft base: a real `PromptQueue`
+ * driven through the production `WorkflowInstance` methods the commit uses.
+ */
+export async function bindDraftInstance(
+  orchestrator: WorkflowOrchestrator,
+  draftPath: string
+): Promise<PromptQueue> {
+  const queue = new PromptQueue();
+  await queue.restoreFromWorkingFile(draftPath);
+  const instance: any = {
+    promptQueue: queue,
+    currentPromptFile: undefined,
+    dashboardSink: undefined,
+    getQueueState: () => queue.getState(),
+    expectDefinitionRevision: (revision: number | undefined) =>
+      queue.expectDefinitionRevision(revision),
+    ensureEphemeralWorkingFile: async () => undefined,
+    reopenRuntimeForContinuationIfNeeded: () => undefined,
+    syncCurrentPromptFileFromQueue: () => undefined,
+  };
+  for (const method of [
+    "replaceStepByKey",
+    "insertWorkflowStepAfterIndex",
+    "updateFinalStepInQueue",
+  ] as const) {
+    instance[method] = (...args: unknown[]) =>
+      (WorkflowInstance.prototype[method] as (...a: unknown[]) => unknown).call(
+        instance,
+        ...args
+      );
+  }
+  (orchestrator as any).getInstanceForClient = () => instance;
+  return queue;
 }

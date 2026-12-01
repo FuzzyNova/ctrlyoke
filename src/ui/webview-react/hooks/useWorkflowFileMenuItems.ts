@@ -3,6 +3,7 @@ import { type ContextMenuEntry } from "@components/shared/ContextMenu";
 import { sendMessage } from "@messaging/sendMessage";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useUiStore } from "@store/uiStore";
+import { useIsViewingInlineProjection } from "./useIsViewingInlineProjection";
 import { MESSAGE_TYPES } from "@/types/messages";
 import {
   postSubWorkflowAppend,
@@ -17,12 +18,14 @@ import {
 /**
  * Builds the Run/Load/Queue/Queue-as-sub-workflow actions shared by the
  * workspace editor and explorer context menus. Returns no entries for a non-workflow file, so
- * callers can splice the result in unconditionally.
+ * callers can splice the result in unconditionally. Returns none inside an
+ * inline projection either: each action loads, runs or appends to the parent.
  */
 export function useWorkflowFileMenuItems(): (
   filePath: string | null
 ) => ContextMenuEntry[] {
   const vscode = useVsCodeApi();
+  const isInlineProjection = useIsViewingInlineProjection();
   const isRunView = useUiStore(
     (state) =>
       state.displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
@@ -30,6 +33,7 @@ export function useWorkflowFileMenuItems(): (
 
   return useCallback(
     (filePath) => {
+      if (isInlineProjection) return [];
       if (!filePath || !getCtrlYokeFileKind(filePath)) return [];
       const loadWorkflow = () =>
         vscode.postMessage({ type: MESSAGE_TYPES.LOAD_WORKFLOW, filePath });
@@ -72,6 +76,6 @@ export function useWorkflowFileMenuItems(): (
         },
       ];
     },
-    [vscode, isRunView]
+    [vscode, isRunView, isInlineProjection]
   );
 }

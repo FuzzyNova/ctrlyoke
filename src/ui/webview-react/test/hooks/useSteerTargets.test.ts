@@ -1,7 +1,8 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useSteerTargets } from "@hooks/useSteerTargets";
 import { useTerminalStore } from "@store/terminalStore";
+import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
   formatSteerTargetLabel,
@@ -38,6 +39,7 @@ function openHeadlessTarget(
 }
 
 beforeEach(() => {
+  useUiStore.setState({ inlineFrames: [] });
   useTerminalStore.setState({
     sessions: {},
     activeSessionIds: {},
@@ -173,6 +175,36 @@ describe("steer target labels", () => {
     expect(formatSteerTargetTitle(result.current[1])).toBe(
       "Sends to the live Claude Code session (final step pass 2). Prompt overrides are ignored."
     );
+  });
+
+  it("offers no target inside an inline projection, whose sessions belong to the parent", () => {
+    openHeadlessTarget("workflow-1", "headless-1", 0);
+    const { result, rerender } = renderHook(() =>
+      useSteerTargets("workflow-1")
+    );
+    expect(result.current).toHaveLength(1);
+
+    act(() => {
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step 2",
+            summary: "Inline workflow",
+          },
+        ],
+      });
+    });
+    rerender();
+    expect(result.current).toEqual([]);
+
+    act(() => {
+      useUiStore.setState({ inlineFrames: [] });
+    });
+    rerender();
+    expect(result.current).toHaveLength(1);
   });
 
   it("keeps the per-delivery tooltip wording", () => {

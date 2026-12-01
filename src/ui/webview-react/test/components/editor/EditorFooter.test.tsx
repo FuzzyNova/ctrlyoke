@@ -3,10 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditorFooter } from "@components/editor/EditorFooter";
 import { useEditorStore } from "@store/editorStore";
-import {
-  INLINE_PROJECTION_UI_TEXT,
-  STEP_TYPES,
-} from "@root/types/DashboardConstants";
+import { STEP_TYPES } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import type {
   RunDispatchTarget,
@@ -323,7 +320,8 @@ describe("EditorFooter inside an inline workflow", () => {
     useUiStore.setState({ inlineFrames: [] });
   });
 
-  it("hides Run and its menu, which the host refuses, and explains Queue", () => {
+  it("hides Run and its menu, which the host refuses, and keeps Queue", async () => {
+    const user = userEvent.setup();
     useUiStore.setState({
       inlineFrames: [
         {
@@ -340,11 +338,10 @@ describe("EditorFooter inside an inline workflow", () => {
     expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
     expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
     const queue = screen.getByRole("button", { name: "Queue" });
-    expect(queue).toBeDisabled();
-    expect(queue).toHaveAttribute(
-      "title",
-      INLINE_PROJECTION_UI_TEXT.ADD_STEP_UNAVAILABLE_TOOLTIP
-    );
+    expect(queue).toBeEnabled();
+    expect(queue).toHaveAttribute("title", "Queue this prompt");
+    await user.click(queue);
+    expect(defaultProps.onQueue).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Run outside a projection", () => {

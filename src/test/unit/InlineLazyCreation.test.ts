@@ -2,9 +2,7 @@ import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
-import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
-import { PromptQueue } from "../../core/PromptQueue";
 import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
   PromptFileParser,
@@ -31,6 +29,8 @@ import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
+  bindDraftInstance,
+  createDraftParent,
   createInlineTestOrchestrator,
   inlineMutation,
   readWorkingFile,
@@ -65,24 +65,9 @@ async function createParentDraft(
   workspace: string,
   options: { finalStep?: boolean } = {}
 ): Promise<{ workflowKey: WorkflowKey; wrapperId: string }> {
-  const manager = new WorkingFileManager({
-    getWorkingFilePath: () => undefined,
-    getSteps: () => PARENT_STEPS,
-    getCurrentIndex: () => 0,
-    getStatus: () => EXECUTION_STATES.IDLE,
-    getDefinitionRevision: () => 1,
-    setDefinitionRevision: () => undefined,
-    getWorkflowName: () => "Parent",
-    mergeDiskSteps: () => [],
-    emitStateChange: () => undefined,
-    getFinalStepRuntime: () => undefined,
-    updateWorkflowProperty: () => undefined,
-  });
-  const { workflowKey, workingFilePath } = await manager.createWorkingFile(
-    "parent",
-    structuredClone(PARENT_STEPS),
+  const { workflowKey, workingFilePath } = await createDraftParent(
     workspace,
-    "Parent"
+    PARENT_STEPS
   );
   if (options.finalStep) {
     const draft = await readJson(workingFilePath);
@@ -91,42 +76,6 @@ async function createParentDraft(
   }
   const draft = await readJson(workingFilePath);
   return { workflowKey, wrapperId: draft.steps![1]._runtime!.stepId! };
-}
-
-/**
- * The client's bound parent instance for a draft base: a real `PromptQueue`
- * driven through the production `WorkflowInstance` methods the commit uses.
- */
-async function bindDraftInstance(
-  orchestrator: WorkflowOrchestrator,
-  draftPath: string
-): Promise<PromptQueue> {
-  const queue = new PromptQueue();
-  await queue.restoreFromWorkingFile(draftPath);
-  const instance: any = {
-    promptQueue: queue,
-    currentPromptFile: undefined,
-    dashboardSink: undefined,
-    getQueueState: () => queue.getState(),
-    expectDefinitionRevision: (revision: number | undefined) =>
-      queue.expectDefinitionRevision(revision),
-    ensureEphemeralWorkingFile: async () => undefined,
-    reopenRuntimeForContinuationIfNeeded: () => undefined,
-    syncCurrentPromptFileFromQueue: () => undefined,
-  };
-  for (const method of [
-    "replaceStepByKey",
-    "insertWorkflowStepAfterIndex",
-    "updateFinalStepInQueue",
-  ] as const) {
-    instance[method] = (...args: unknown[]) =>
-      (WorkflowInstance.prototype[method] as (...a: unknown[]) => unknown).call(
-        instance,
-        ...args
-      );
-  }
-  (orchestrator as any).getInstanceForClient = () => instance;
-  return queue;
 }
 
 function committedFrames(messages: any[]): any {

@@ -71,6 +71,8 @@ import {
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import {
   ACTION_TYPES,
+  isInlineProjectionQueueAction,
+  queuePositionForAction,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
   STEP_KEY_FORMAT,
@@ -4586,6 +4588,17 @@ export class WorkflowOrchestrator
     return this.getBoundInstance(clientId)?.promptQueue ?? null;
   }
 
+  /** Whether a definition mutation edits the client's inline projection. */
+  private targetsInlineProjection(
+    mutation: WorkflowDefinitionMutation | undefined,
+    clientId: string
+  ): boolean {
+    return (
+      mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+      (!mutation && this.inlineProjectionService.hasFrames(clientId))
+    );
+  }
+
   /**
    * Route one definition mutation by the address it targets, so a method that
    * edits a definition cannot forget a kind: an unaddressed or DRAFT mutation
@@ -4610,10 +4623,7 @@ export class WorkflowOrchestrator
     // A chain hanging from an unaddressed new workflow has no address to
     // name, so its edits arrive without a mutation. They must never fall to the
     // draft arm: the bound instance is the parent's.
-    if (
-      mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
-      (!mutation && this.inlineProjectionService.hasFrames(clientId))
-    ) {
+    if (this.targetsInlineProjection(mutation, clientId)) {
       return this.inlineProjectionService.applyEdit(
         clientId,
         mutation,
@@ -6194,7 +6204,53 @@ export class WorkflowOrchestrator
     clientId: string = this.PANEL_CLIENT_ID,
     mutation?: WorkflowDefinitionMutation
   ): Promise<void> {
-    assertNotInlineMutation(mutation, "executeEphemeralPrompt");
+    // A projection serves the queue actions only: a run action would execute
+    // the client's bound instance, which is the parent's.
+    if (
+      this.targetsInlineProjection(mutation, clientId) &&
+      !isInlineProjectionQueueAction(action)
+    ) {
+      throw inlineProjectionRefusal(`executeEphemeralPrompt(${action})`);
+    }
+    const onBoundExecutor = () =>
+      this.executeEphemeralPromptOnBoundExecutor(
+        text,
+        properties,
+        action,
+        promptName,
+        clientId,
+        mutation
+      );
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: onBoundExecutor,
+      // The bound-executor path routes a run-addressed mutation itself.
+      run: onBoundExecutor,
+      // The step the draft path builds, appended to the projection's queue.
+      inline: async (queue) => {
+        const warning = await queue.appendSteps(
+          [buildEphemeralWorkflowStep(text, properties, promptName)],
+          "Dashboard editor",
+          queuePositionForAction(action)
+        );
+        if (warning) {
+          notifyUserFeedback(
+            this.userFeedbackSink,
+            USER_FEEDBACK_SEVERITY.WARNING,
+            warning
+          );
+        }
+      },
+    });
+  }
+
+  private async executeEphemeralPromptOnBoundExecutor(
+    text: string,
+    properties: unknown,
+    action: ActionType,
+    promptName: string | undefined,
+    clientId: string,
+    mutation: WorkflowDefinitionMutation | undefined
+  ): Promise<void> {
     const instance = this.getInstanceForClient(clientId);
 
     // A prompt-editor submission addressed at a promoted run must target that

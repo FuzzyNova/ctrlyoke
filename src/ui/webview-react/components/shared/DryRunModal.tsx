@@ -53,6 +53,7 @@ import {
 } from "@root/types/CommandDisplayFormatter";
 import { sendMessage } from "@messaging/sendMessage";
 import { isStandalone } from "@hooks/useVsCodeApi";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { useCompatibilityDiagnostics } from "@hooks/useCompatibilityDiagnostics";
 import {
@@ -1757,6 +1758,8 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
   const isStale = useExecutionPreviewStore((state) => state.isStale);
   const open = useExecutionPreviewStore((state) => state.open);
   const close = useExecutionPreviewStore((state) => state.close);
+  // The host refuses Run and the host-side export from a projection.
+  const isInlineProjection = useIsViewingInlineProjection();
   const [selection, setSelection] = useState<RailSelection>(
     scope.kind === PREVIEW_SCOPES.STEP
       ? scope.stepIndex
@@ -1919,26 +1922,30 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
             <span className="sm:hidden">Payload</span>
             <span className="hidden sm:inline">Copy payload</span>
           </button>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-sm text-description-fg transition-colors hover:text-foreground sm:px-3"
-            onClick={handleExport}
-            disabled={!preview}
-            title="Export"
-            aria-label="Export"
-          >
-            <Icon name="cloud-download" />
-            <span className="hidden sm:inline">Export</span>
-          </button>
-          <button
-            type="button"
-            className="ml-auto inline-flex items-center gap-1.5 rounded-sm bg-btn-bg px-2 py-1.5 text-sm text-btn-fg transition-colors hover:bg-btn-hover sm:px-3"
-            onClick={handleRun}
-          >
-            <Icon name="play" />
-            <span className="min-[360px]:hidden">Run</span>
-            <span className="hidden min-[360px]:inline">Run workflow</span>
-          </button>
+          {(!isInlineProjection || isStandalone) && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-sm text-description-fg transition-colors hover:text-foreground sm:px-3"
+              onClick={handleExport}
+              disabled={!preview}
+              title="Export"
+              aria-label="Export"
+            >
+              <Icon name="cloud-download" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
+          )}
+          {!isInlineProjection && (
+            <button
+              type="button"
+              className="ml-auto inline-flex items-center gap-1.5 rounded-sm bg-btn-bg px-2 py-1.5 text-sm text-btn-fg transition-colors hover:bg-btn-hover sm:px-3"
+              onClick={handleRun}
+            >
+              <Icon name="play" />
+              <span className="min-[360px]:hidden">Run</span>
+              <span className="hidden min-[360px]:inline">Run workflow</span>
+            </button>
+          )}
         </>
       }
     >

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useUiStore } from "@store/uiStore";
 import type { WorkflowExecutionPreview } from "@root/types/ExecutionPreviewTypes";
 import type { HarnessCapabilityRegistrySnapshot } from "@root/types/CompatibilityTypes";
 import {
@@ -249,6 +250,7 @@ function makeCapabilitySnapshot(): HarnessCapabilityRegistrySnapshot {
 describe("DryRunModal", () => {
   beforeEach(() => {
     useExecutionPreviewStore.getState().reset();
+    useUiStore.setState({ inlineFrames: [] });
     useWorkflowStore.getState().resetWorkflow();
     useSettingsStore.getState().resetSettings();
     useHarnessCapabilityStore.getState().resetCapabilitySnapshot();
@@ -262,6 +264,36 @@ describe("DryRunModal", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("hides Run workflow and the host-side export inside an inline projection", () => {
+    openPreview({ kind: "workflow" }, preview);
+    const { rerender } = render(<DryRunModal scope={{ kind: "workflow" }} />);
+    expect(screen.getByText("Run workflow")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+
+    act(() => {
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step 2",
+            summary: "Inline workflow",
+          },
+        ],
+      });
+    });
+    rerender(<DryRunModal scope={{ kind: "workflow" }} />);
+    expect(screen.queryByText("Run workflow")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Export" })
+    ).not.toBeInTheDocument();
+    // Copying the preview stays: it sends nothing to the host.
+    expect(
+      screen.getByRole("button", { name: "Copy payload" })
+    ).toBeInTheDocument();
   });
 
   it("shows named directory switch, create, and blocker details", () => {

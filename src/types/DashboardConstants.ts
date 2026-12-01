@@ -3350,9 +3350,6 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Why the Test run control is disabled until Test run ships. */
   TEST_RUN_PLACEHOLDER_TOOLTIP:
     "Test run is not available yet. It will run this inline workflow on its own, in an isolated checkout.",
-  /** Why adding a step from the editor is unavailable inside a projection. */
-  ADD_STEP_UNAVAILABLE_TOOLTIP:
-    "Adding steps from the editor is not available inside an inline workflow yet",
   /** Why the sub-workflow file picker is unavailable inside a projection. */
   BROWSE_UNAVAILABLE_TOOLTIP:
     "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",
@@ -3420,6 +3417,52 @@ export const INLINE_PROJECTION_ALLOWED_MESSAGES: ReadonlySet<MessageType> =
 /** Whether a client-supplied message type may be served while the client has inline frames. */
 export function isInlineProjectionAllowedMessage(type: unknown): boolean {
   return INLINE_PROJECTION_ALLOWED_MESSAGES.has(type as MessageType);
+}
+
+/**
+ * The `EXECUTE_PROMPT` actions a projection serves. Queueing appends a step to
+ * the projection's definition; every other action runs or continues the
+ * client's bound executor, which is the parent's.
+ */
+export const INLINE_PROJECTION_QUEUE_ACTIONS: ReadonlySet<ActionType> =
+  new Set<ActionType>([ACTION_TYPES.QUEUE, ACTION_TYPES.QUEUE_NEXT]);
+
+/** Whether an `EXECUTE_PROMPT` action only appends a step (never runs one). */
+export function isInlineProjectionQueueAction(action: unknown): boolean {
+  return INLINE_PROJECTION_QUEUE_ACTIONS.has(action as ActionType);
+}
+
+/**
+ * The one gate for a client with inline frames: the message type is
+ * allow-listed, or it is an `EXECUTE_PROMPT` carrying a queue action. The
+ * allow-list is per message type, so this is where an action-level exception
+ * lives.
+ */
+export function isInlineProjectionAllowedRequest(message: unknown): boolean {
+  const { type, action } = (message ?? {}) as {
+    type?: unknown;
+    action?: unknown;
+  };
+  if (type === MESSAGE_TYPES.EXECUTE_PROMPT) {
+    return isInlineProjectionQueueAction(action);
+  }
+  return isInlineProjectionAllowedMessage(type);
+}
+
+/** The queue position an `EXECUTE_PROMPT` action appends at. */
+export function queuePositionForAction(action: ActionType): QueuePosition {
+  switch (action) {
+    case ACTION_TYPES.RUN_NEXT:
+    case ACTION_TYPES.QUEUE_NEXT:
+      return QUEUE_POSITION.NEXT;
+    case ACTION_TYPES.RUN_BEFORE_CURRENT:
+      return QUEUE_POSITION.BEFORE_CURRENT;
+    case ACTION_TYPES.RUN_PARALLEL:
+      return QUEUE_POSITION.PARALLEL_WITH_CURRENT;
+    case ACTION_TYPES.RUN:
+    case ACTION_TYPES.QUEUE:
+      return QUEUE_POSITION.END;
+  }
 }
 
 // ============================================================================

@@ -41,7 +41,9 @@ import {
   QUEUE_POSITION,
   CTRLYOKE_FILE_KINDS,
   INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
+  ACTION_TYPES,
   isInlineProjectionAllowedMessage,
+  isInlineProjectionAllowedRequest,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -3727,6 +3729,131 @@ suite("DashboardMessageRouter — inline action gate", () => {
     );
     await router.route({ type: MESSAGE_TYPES.RUN }, ctx);
     assert.strictEqual(runs, 1);
+  });
+});
+
+suite("DashboardMessageRouter — inline queue action gate", () => {
+  function makeRouter(submitted: Array<{ text: string; action: unknown }>) {
+    return new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          executeEphemeralPrompt: async (
+            text: string,
+            _p: unknown,
+            action: unknown
+          ) => {
+            submitted.push({ text, action });
+          },
+          publishViewIdentityToViewers: async () => undefined,
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+  }
+
+  test("the request predicate admits EXECUTE_PROMPT only for its queue actions", () => {
+    for (const action of [ACTION_TYPES.QUEUE, ACTION_TYPES.QUEUE_NEXT]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          action,
+        }),
+        true,
+        action
+      );
+    }
+    for (const action of [
+      ACTION_TYPES.RUN,
+      ACTION_TYPES.RUN_NEXT,
+      ACTION_TYPES.RUN_BEFORE_CURRENT,
+      ACTION_TYPES.RUN_PARALLEL,
+      undefined,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          action,
+        }),
+        false,
+        String(action)
+      );
+    }
+    // Every other message keeps its per-type verdict, whatever its action.
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.UPDATE_PROMPT,
+        action: ACTION_TYPES.RUN,
+      }),
+      true
+    );
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.RUN,
+        action: ACTION_TYPES.QUEUE,
+      }),
+      false
+    );
+    assert.strictEqual(isInlineProjectionAllowedRequest(undefined), false);
+  });
+
+  test("serves a queue submission and refuses every run action before its handler", async () => {
+    const submitted: Array<{ text: string; action: unknown }> = [];
+    const replies: any[] = [];
+    const router = makeRouter(submitted);
+    const ctx = {
+      clientTag: "browser:queue-gate",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.EXECUTE_PROMPT,
+        text: "queued",
+        properties: {},
+        action: ACTION_TYPES.QUEUE,
+      },
+      ctx
+    );
+    assert.deepStrictEqual(submitted, [
+      { text: "queued", action: ACTION_TYPES.QUEUE },
+    ]);
+
+    for (const action of [
+      ACTION_TYPES.RUN,
+      ACTION_TYPES.RUN_NEXT,
+      ACTION_TYPES.RUN_BEFORE_CURRENT,
+      ACTION_TYPES.RUN_PARALLEL,
+    ]) {
+      replies.length = 0;
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          text: "run it",
+          properties: {},
+          action,
+        },
+        ctx
+      );
+      assert.deepStrictEqual(
+        replies.map((reply) => [reply.type, reply.action]),
+        [
+          [
+            MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+            MESSAGE_TYPES.EXECUTE_PROMPT,
+          ],
+        ],
+        action
+      );
+    }
+    assert.strictEqual(
+      submitted.length,
+      1,
+      "no run action reached the handler"
+    );
   });
 });
 

@@ -23,6 +23,7 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
+import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { sendEditorDraftAsSteer } from "../../utils/sendEditorSteer";
 import { clearEditorAfterDispatch } from "@utils/editorDraftDispatch";
 import type { RecentPromptsMenuOptions } from "@utils/editorEditMenuItems";
@@ -281,6 +282,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   useSettingsStore(); // Keep store initialized for reactive updates
   const { globalSettings, workflowProperties } = useSettingsStore();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
+  const isInlineProjection = useIsViewingInlineProjection();
 
   // ── Drawer tab state (lifted from PromptPropertiesDrawer for footer tab bar) ─────
   // Persisted in uiStore so reopening the drawer restores the last-viewed tab.
@@ -1411,10 +1413,22 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   // Keyboard shortcut handlers for CodeMirror — mirror the footer button disabled states
   const handleEditorRun = useCallback(() => {
-    if (!isEditMode && !isExternallyManaged && promptText.trim().length > 0) {
+    // The host refuses Run in an inline projection, where the footer hides it.
+    if (
+      !isEditMode &&
+      !isExternallyManaged &&
+      !isInlineProjection &&
+      promptText.trim().length > 0
+    ) {
       executePrompt(ACTION_TYPES.RUN);
     }
-  }, [isEditMode, isExternallyManaged, promptText, executePrompt]);
+  }, [
+    isEditMode,
+    isExternallyManaged,
+    isInlineProjection,
+    promptText,
+    executePrompt,
+  ]);
 
   const handleEditorQueue = useCallback(() => {
     if (!isEditMode && !isExternallyManaged && promptText.trim().length > 0) {

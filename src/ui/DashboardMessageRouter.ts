@@ -12,7 +12,7 @@ import {
 } from "../platform/WorkspaceRootResolver";
 import {
   MESSAGE_TYPES,
-  isInlineProjectionAllowedMessage,
+  isInlineProjectionAllowedRequest,
   INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
@@ -880,7 +880,7 @@ export class DashboardMessageRouter {
     // even messages without an address before they can reach that executor.
     if (
       this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
-      !isInlineProjectionAllowedMessage(message?.type)
+      !isInlineProjectionAllowedRequest(message)
     ) {
       const refusal: import("../types/WebviewMessageTypes").InlineProjectionActionRefusedMessage =
         {
@@ -901,7 +901,7 @@ export class DashboardMessageRouter {
     if (
       message?.type !== MESSAGE_TYPES.READY &&
       (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
-        !isInlineProjectionAllowedMessage(message?.type)) &&
+        !isInlineProjectionAllowedRequest(message)) &&
       messageNamesInlineAddress(message)
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
