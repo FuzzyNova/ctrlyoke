@@ -1,3 +1,5 @@
+import { InlineTestRunBadge } from "./InlineTestRunBadge";
+import { useInlineTestRunBadge } from "@hooks/useInlineTestRunBadge";
 import React from "react";
 import { useLongPress } from "../../hooks/useLongPress";
 import { StatusIcon } from "./StatusIcon";
@@ -16,7 +18,11 @@ import {
   type FinalStepPhase,
 } from "../../types/messages";
 import type { CliOutput, WorkflowStep } from "../../store/workflowStore";
-import { KEYBOARD_KEYS, STEP_TYPES } from "@root/types/DashboardConstants";
+import {
+  KEYBOARD_KEYS,
+  STEP_KEY_FORMAT,
+  STEP_TYPES,
+} from "@root/types/DashboardConstants";
 import {
   assertNever,
   getExecutionRuntime,
@@ -125,6 +131,12 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
   overrides,
   onContextMenu,
 }) => {
+  const testRunBadge = useInlineTestRunBadge(
+    finalStep && isSubWorkflowStep(finalStep)
+      ? STEP_KEY_FORMAT.FINAL_STEP
+      : undefined,
+    "Final Step"
+  );
   const hasFinalStep = !!finalStep;
   const effectiveStatus: StepStatus = hasFinalStep
     ? (status ?? "pending")
@@ -319,6 +331,12 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                   passesInView.last
                 )}
           </span>
+        )}
+        {testRunBadge && (
+          <InlineTestRunBadge
+            crumbLabel={testRunBadge.run.crumbLabel}
+            onOpen={testRunBadge.open}
+          />
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {hasFinalStep && !isReadOnly && (

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { FinalStepFooter } from "@components/steps/FinalStepFooter";
 import { WorkflowStepItem } from "@components/steps/WorkflowStepItem";
 import { WorkflowStepRow } from "@components/steps/WorkflowStepRow";
 import { useUiStore } from "@store/uiStore";
@@ -228,4 +229,46 @@ describe("workflow row badge from the host's data", () => {
       frameLabels: ["Build", "Build"],
     });
   });
+});
+
+describe("final step wrapper badge", () => {
+  it.each([EXECUTION_STATES.RUNNING, EXECUTION_STATES.PAUSED])(
+    "opens a %s test run without selecting the footer",
+    (executionState) => {
+      const entry = badge("finalStep", ["finalStep"]);
+      entry.testRuns[0].executionState = executionState;
+      pushBadges([entry]);
+      const onSelect = vi.fn();
+      render(
+        <FinalStepFooter
+          finalStep={
+            {
+              type: STEP_TYPES.WORKFLOW,
+              workflow: { steps: [{ prompt: "inner" }] },
+            } as never
+          }
+          status={null}
+          loopCount={0}
+          phase={null}
+          isExpanded={false}
+          isSelected={false}
+          isReadOnly={false}
+          isDisabled={false}
+          onSelect={onSelect}
+          onToggleExpanded={() => {}}
+          onToggleEnabled={() => {}}
+        />
+      );
+      fireEvent.click(testRunBadge()!);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(useInlineTestRunStore.getState().opened).toMatchObject({
+        base: BASE,
+        inlinePath: ["finalStep"],
+        frameLabels: ["Final Step"],
+      });
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.LOAD_RUN_VIEW })
+      );
+    }
+  );
 });

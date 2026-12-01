@@ -1,3 +1,4 @@
+import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import {
   KEYBOARD_KEYS,
   WORKTREE_POSITION_DIRECTIONS,
@@ -22,8 +23,6 @@ import { resolveEffectiveContextWindow } from "@utils/tokenUtils";
 import { resolveDisplayedAttemptTokens } from "@root/utils/TokenUsage";
 import { getStepKindIconClass } from "@utils/status";
 import {
-  INLINE_PROJECTION_UI_TEXT,
-  INLINE_TEST_RUN_ICON,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -469,18 +468,11 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
               />
             )}
             {testRunBadge && (
-              <button
-                type="button"
-                className="mt-1 mr-2 inline-flex items-center gap-1 text-xxs text-link-fg hover:underline"
-                title={`${INLINE_PROJECTION_UI_TEXT.TEST_RUN_BADGE_TITLE} (${testRunBadge.crumbLabel})`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  testRunBadge.onOpen();
-                }}
-              >
-                <Icon name={INLINE_TEST_RUN_ICON} />
-                {INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL}
-              </button>
+              <InlineTestRunBadge
+                crumbLabel={testRunBadge.crumbLabel}
+                onOpen={testRunBadge.onOpen}
+                className="mt-1 mr-2"
+              />
             )}
             {workflowRun && (
               <button
