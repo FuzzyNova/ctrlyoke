@@ -5437,6 +5437,16 @@ suite("Sub-workflow host end to end", () => {
         () => JSON.stringify(markerText)
       );
 
+      const draftPath = WorkflowPaths.draftFilePath(
+        workspace,
+        child.workflowKey
+      );
+      const draftBytes = JSON.stringify({
+        steps: [{ prompt: "retained draft" }],
+      });
+      await fs.mkdir(path.dirname(draftPath), { recursive: true });
+      await fs.writeFile(draftPath, draftBytes);
+
       const assertLineageUnchanged = async () => {
         const descriptor = await lineages.readDescriptor(
           workspace,
@@ -5447,9 +5457,7 @@ suite("Sub-workflow host end to end", () => {
           await lineages.listRunRefs(workspace, child.workflowKey),
           [child.runRef]
         );
-        await assert.rejects(
-          fs.access(WorkflowPaths.draftFilePath(workspace, child.workflowKey))
-        );
+        assert.strictEqual(await fs.readFile(draftPath, "utf8"), draftBytes);
       };
       const stepFailure = () =>
         parent.promptQueue.getState().steps[0]?._runtime?.failureMessage ?? "";
