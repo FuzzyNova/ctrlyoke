@@ -1,5 +1,6 @@
+import { copyWorkflowOptions } from "@hooks/useCopyWorkflowOptions";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { editorTargetKey, useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useWorkflowStore } from "@store/workflowStore";
@@ -220,21 +221,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   // into itself, so it is left out, and so are child lineages: a child's head
   // is the run its parent's step launched, not a workflow anyone authored.
   const editedWorkflowKey = displayedAddress?.workflowKey;
-  const copyOptions = useMemo(() => {
-    const seen = new Set<string>();
-    return recentWorkflows.flatMap((workflow) => {
-      const key = workflow.address.workflowKey;
-      if (
-        key === editedWorkflowKey ||
-        workflow.parentLineage !== undefined ||
-        seen.has(key)
-      ) {
-        return [];
-      }
-      seen.add(key);
-      return [{ value: key, label: workflow.workflowName || key }];
-    });
-  }, [editedWorkflowKey, recentWorkflows]);
+  const copyOptions = copyWorkflowOptions(recentWorkflows, editedWorkflowKey);
   const wantsCopyList = subWorkflowInline?.definition === undefined;
   useEffect(() => {
     if (subWorkflowInline !== null && wantsCopyList && !recentWorkflowsLoaded) {

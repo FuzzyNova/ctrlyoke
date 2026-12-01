@@ -25,7 +25,7 @@ import { workflowViewAddressKey } from "@utils/viewAddress";
 import { sendMessage } from "@messaging/sendMessage";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
-import { useSubWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
+import { useSubWorkflowChooser } from "@hooks/useSubWorkflowChooser";
 import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUiStore } from "@store/uiStore";
@@ -132,8 +132,7 @@ export function useWorkflowContextMenu({
     (state) => state.globalSettings.effectiveParallelGroupWidth
   );
   const loadedWorkflows = useUiStore((state) => state.loadedWorkflows);
-  const { requestSubWorkflowFile, subWorkflowPickerModal } =
-    useSubWorkflowFilePicker();
+  const { requestSubWorkflow, chooserModal } = useSubWorkflowChooser();
 
   const openContextMenu = useCallback(
     (
@@ -261,7 +260,7 @@ export function useWorkflowContextMenu({
                   disabledTitle: queueNextDisabledTitle,
                   onClick: () => {
                     onCloseDropdown();
-                    requestSubWorkflowFile(QUEUE_POSITION.END);
+                    requestSubWorkflow(QUEUE_POSITION.END);
                   },
                 },
               ]
@@ -276,9 +275,7 @@ export function useWorkflowContextMenu({
                   disabledTitle: runAlongsideDisabledTitle,
                   onClick: () => {
                     onCloseDropdown();
-                    requestSubWorkflowFile(
-                      QUEUE_POSITION.PARALLEL_WITH_CURRENT
-                    );
+                    requestSubWorkflow(QUEUE_POSITION.PARALLEL_WITH_CURRENT);
                   },
                 },
               ]
@@ -428,7 +425,7 @@ export function useWorkflowContextMenu({
       onDuplicate,
       onEditSchedule,
       onToggleFavorite,
-      requestSubWorkflowFile,
+      requestSubWorkflow,
     ]
   );
 
@@ -437,7 +434,7 @@ export function useWorkflowContextMenu({
       {contextMenu && (
         <ContextMenu {...contextMenu} onClose={() => setContextMenu(null)} />
       )}
-      {subWorkflowPickerModal}
+      {chooserModal}
     </>
   );
 

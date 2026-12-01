@@ -6410,6 +6410,8 @@ export const SUB_WORKFLOW_QUEUE_LABELS = {
   appendAndContinueFileAsSubWorkflow: "Append and Continue as Sub-workflow",
   queueFileAsSubWorkflowTitle:
     "Add one step that runs this file as a child run, instead of copying its steps",
+  chooserTitle: "Choose a Workflow",
+  browseFile: "Browse for a file…",
   pickerTitle: "Queue Workflow File as Sub-workflow",
   pickerAlongsideTitle: "Run Workflow File Alongside Current Step",
   pickerAction: "Queue Sub-workflow",

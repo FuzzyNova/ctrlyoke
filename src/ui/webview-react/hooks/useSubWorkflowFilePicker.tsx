@@ -132,13 +132,16 @@ export function useQueueFilePicker(): {
  * then refused instead).
  */
 export function useSubWorkflowFilePicker(): {
-  requestSubWorkflowFile: (position: QueuePosition) => void;
+  requestSubWorkflowFile: (
+    position: QueuePosition,
+    mutation?: WorkflowDefinitionMutation
+  ) => void;
   subWorkflowPickerModal: React.ReactNode;
 } {
   const vscode = useVsCodeApi();
   const requestNativePick = useCallback(
-    ({ position }: PendingSubWorkflowQueue) =>
-      postSubWorkflowAppend(vscode, { position }),
+    ({ position, mutation }: PendingSubWorkflowQueue) =>
+      postSubWorkflowAppend(vscode, { position, mutation }),
     [vscode]
   );
   const { requestWorkflowFile, workflowFilePickerModal } =
@@ -159,8 +162,8 @@ export function useSubWorkflowFilePicker(): {
     });
 
   const requestSubWorkflowFile = useCallback(
-    (position: QueuePosition) =>
-      requestWorkflowFile({ position, ...captureQueueTarget() }),
+    (position: QueuePosition, mutation?: WorkflowDefinitionMutation) =>
+      requestWorkflowFile({ position, mutation }),
     [requestWorkflowFile]
   );
 

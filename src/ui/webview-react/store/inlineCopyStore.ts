@@ -15,7 +15,10 @@ import type {
   InlineDefinitionCopiedMessage,
   InlineCopySourceLoadedMessage,
   InlineWrapperTarget,
+  WorkflowDefinitionMutation,
 } from "@root/types/WebviewMessageTypes";
+import type { QueuePosition } from "@root/types/DashboardConstants";
+import { areWorkflowAddressesEqual } from "@utils/viewAddress";
 import { sendMessage } from "@messaging/sendMessage";
 import {
   currentTargetKey,
@@ -31,6 +34,10 @@ interface PendingInlineCopy {
   address: WorkflowViewAddress;
   /** The step editor target the copy was asked for (`editorTargetKey`). */
   targetKey: string;
+  queue?: {
+    position: QueuePosition;
+    mutation: WorkflowDefinitionMutation | undefined;
+  };
   /** What was asked to be copied; recorded as the step's copy source on Confirm. */
   source: InlineCopyRequestSource;
   refresh: boolean;
@@ -44,8 +51,10 @@ export type InlineCopyOutcome =
       report: InlineCopyReport;
       source: InlineCopyRequestSource;
       refresh: boolean;
+      address: WorkflowViewAddress;
+      queue?: PendingInlineCopy["queue"];
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; queue?: PendingInlineCopy["queue"] };
 
 /** References with no valid spelling in the target: the copy cannot proceed. */
 export function blockingReferences(
@@ -73,6 +82,12 @@ interface InlineCopyState {
 
   /** Ask the host for a copy; false when no workflow is open to copy into. */
   request: (source: InlineCopyRequestSource, refresh?: boolean) => boolean;
+  requestQueue: (
+    source: InlineCopyRequestSource,
+    address: WorkflowViewAddress,
+    position: QueuePosition,
+    mutation: WorkflowDefinitionMutation | undefined
+  ) => void;
   sourceInfo: InlineCopySourceLoadedMessage["source"];
   sourceRequestId: string | null;
   loadSource: (
@@ -132,11 +147,41 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     return true;
   },
 
+  requestQueue: (source, address, position, mutation) => {
+    const requestId = inlineRequestId("inline-copy");
+    set({
+      pending: {
+        requestId,
+        address,
+        targetKey: "",
+        source,
+        refresh: false,
+        queue: { position, mutation },
+      },
+      outcome: null,
+    });
+    sendMessage(MESSAGE_TYPES.COPY_INLINE_DEFINITION, {
+      requestId,
+      address,
+      source,
+    });
+  },
+
   resolve: (message) => {
     const { pending } = get();
     if (!pending || message.requestId !== pending.requestId) return;
     if (
-      !matchesInlineRequest(pending.address, message.address, pending.targetKey)
+      pending.queue
+        ? !areWorkflowAddressesEqual(pending.address, message.address) ||
+          !areWorkflowAddressesEqual(
+            pending.address,
+            useUiStore.getState().displayedViewAddress
+          )
+        : !matchesInlineRequest(
+            pending.address,
+            message.address,
+            pending.targetKey
+          )
     ) {
       set({ pending: null });
       return;
@@ -150,14 +195,36 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
             report: message.report,
             source: pending.source,
             refresh: pending.refresh,
+            address: pending.address,
+            queue: pending.queue,
           }
-        : { ok: false, message: message.message },
+        : { ok: false, message: message.message, queue: pending.queue },
     });
   },
 
   confirm: () => {
     const { outcome } = get();
     if (!outcome?.ok || blockingReferences(outcome.report).length > 0) return;
+    if (outcome.queue) {
+      if (
+        areWorkflowAddressesEqual(
+          outcome.address,
+          useUiStore.getState().displayedViewAddress
+        )
+      ) {
+        sendMessage(MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW, {
+          definition: outcome.definition,
+          position: outcome.queue.position,
+          mutation: outcome.queue.mutation,
+          inlineCopy: {
+            action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+            source: outcome.source,
+          },
+        });
+      }
+      set({ outcome: null });
+      return;
+    }
     useEditorStore
       .getState()
       .setSubWorkflowInlineDefinition(outcome.definition, {

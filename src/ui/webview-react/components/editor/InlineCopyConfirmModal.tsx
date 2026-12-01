@@ -90,9 +90,11 @@ const SourceSection: React.FC<{ report: InlineCopyReport }> = ({ report }) => {
  * until Confirm, and a refusal changes nothing. Our own modal, never a native
  * dialog, so hosted browser clients see it too.
  */
-export const InlineCopyConfirmModal: React.FC = () => {
+export const InlineCopyConfirmModal: React.FC<{ queue?: boolean }> = ({
+  queue = false,
+}) => {
   const outcome = useInlineCopyStore((s) => s.outcome);
-  if (!outcome) return null;
+  if (!outcome || !!outcome.queue !== queue) return null;
   const close = () => useInlineCopyStore.getState().dismiss();
 
   if (!outcome.ok) {

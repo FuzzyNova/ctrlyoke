@@ -12,10 +12,8 @@ import {
   type SplitButtonOption,
 } from "@components/shared/SplitButton";
 import { WorkflowFilePickerModal } from "@components/workflow/WorkflowFilePickerModal";
-import {
-  useQueueFilePicker,
-  useSubWorkflowFilePicker,
-} from "@hooks/useSubWorkflowFilePicker";
+import { useQueueFilePicker } from "@hooks/useSubWorkflowFilePicker";
+import { useSubWorkflowChooser } from "@hooks/useSubWorkflowChooser";
 import { startNewBlankWorkflow } from "../../utils/newWorkflow";
 import {
   BUTTON_VARIANTS,
@@ -78,8 +76,7 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
     | typeof WORKFLOW_FILE_PICKER_MODES.IMPORT_RUN
     | null
   >(null);
-  const { requestSubWorkflowFile, subWorkflowPickerModal } =
-    useSubWorkflowFilePicker();
+  const { requestSubWorkflow, chooserModal } = useSubWorkflowChooser();
   const { requestQueueFile, queueFilePickerModal } = useQueueFilePicker();
 
   const hasQueue = fileName !== null;
@@ -131,8 +128,8 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   // Queue a file as one sub-workflow step instead of splicing its steps in
   const handleQueueSubWorkflow = useCallback(() => {
     if (!hasQueue) return;
-    requestSubWorkflowFile(QUEUE_POSITION.END);
-  }, [requestSubWorkflowFile, hasQueue]);
+    requestSubWorkflow(QUEUE_POSITION.END);
+  }, [requestSubWorkflow, hasQueue]);
 
   const handleDuplicateWorkflow = useCallback(
     (invoker?: HTMLElement | null) => {
@@ -288,7 +285,7 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
         onSelect={handlePickerSelect}
       />
       {queueFilePickerModal}
-      {subWorkflowPickerModal}
+      {chooserModal}
     </div>
   );
 };

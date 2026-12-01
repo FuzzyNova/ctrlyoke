@@ -499,6 +499,10 @@ editor holds an unsaved workflow step.
 
 ### Copying a workflow into an inline step {#copying-into-inline}
 
+The dashboard queue actions also offer the project’s workflows. Choose one to
+review and queue an inline copy, or choose **Browse for a file…** to queue a
+workflow file instead.
+
 Instead of starting from nothing, copy a workflow into the step as an inline
 definition:
 

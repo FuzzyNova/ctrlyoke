@@ -1,3 +1,4 @@
+import { useSubWorkflowChooser } from "@hooks/useSubWorkflowChooser";
 /**
  * Copy from existing… / Inline a copy: both entry points send the request, the
  * confirmation shows what the copy left out, and Confirm puts the definition
@@ -564,5 +565,93 @@ describe("Refresh from source", () => {
       action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
       source,
     });
+  });
+});
+
+describe("queue an existing workflow", () => {
+  it.each(["end", "next", "parallelWithCurrent"] as const)(
+    "confirms a copy at %s with the captured mutation",
+    (position) => {
+      const mutation = {
+        address: PARENT,
+        expectedDefinitionRevision: 2,
+        expectedDescriptorRevision: 3,
+      };
+      const source = {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "other" as never,
+      };
+      act(() =>
+        useInlineCopyStore
+          .getState()
+          .requestQueue(source, PARENT, position, mutation)
+      );
+      expect(lastRequest()).toMatchObject({ address: PARENT, source });
+      replyCopied(lastRequest().requestId);
+      act(() => useInlineCopyStore.getState().confirm());
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+        definition: DEFINITION,
+        position,
+        mutation,
+        inlineCopy: { action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD, source },
+      });
+    }
+  );
+
+  it("drops replies after the view changes", () => {
+    act(() =>
+      useInlineCopyStore.getState().requestQueue(
+        {
+          kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+          workflowKey: "other" as never,
+        },
+        PARENT,
+        "end",
+        undefined
+      )
+    );
+    const requestId = lastRequest().requestId;
+    useUiStore.setState({ displayedViewAddress: OTHER });
+    replyCopied(requestId);
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+  });
+});
+
+function QueueChooserFixture() {
+  const { requestSubWorkflow, chooserModal } = useSubWorkflowChooser();
+  return (
+    <>
+      <button onClick={() => requestSubWorkflow("end")}>Open chooser</button>
+      {chooserModal}
+    </>
+  );
+}
+
+describe("queue chooser", () => {
+  it("lists authored workflows and requests the selected copy", () => {
+    render(<QueueChooserFixture />);
+    fireEvent.click(screen.getByText("Open chooser"));
+    expect(screen.queryByText("Parent flow")).not.toBeInTheDocument();
+    expect(screen.queryByText("Child flow")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Other flow"));
+    expect(lastRequest()).toMatchObject({
+      address: PARENT,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "other",
+      },
+    });
+  });
+  it("continues to the file picker", () => {
+    render(<QueueChooserFixture />);
+    fireEvent.click(screen.getByText("Open chooser"));
+    fireEvent.click(screen.getByText("Browse for a file…"));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.APPEND_FILE,
+        position: "end",
+      })
+    );
   });
 });
