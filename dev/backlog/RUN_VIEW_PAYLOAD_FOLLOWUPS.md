@@ -168,11 +168,23 @@ from.
   appending events. A lookup reads only `manifest.json`, which is small, then
   either hits or rebuilds.
 - **Redaction generation:** add a monotonically increasing `generation` to
-  `SecretRedactionService`, bumped by `register`/`protectValue` whenever the
-  secret set actually changes. Events are already redacted when written
-  (`TimelineRecorder.appendEvents`). The transport pass exists for secrets
-  registered later, and the generation in the key makes a cached entry built
-  before such a secret miss the cache.
+  `SecretRedactionService` that changes whenever the effective redaction
+  configuration changes. That is more than `register`/`protectValue`: a
+  `RunSecretRedactor` can gain values through `addResolvedValues` after it is
+  registered, the disposer returned by `register` removes a run's secrets, the
+  disposer returned by `protectValue` removes an exemption, and
+  `ConfigurationUtils.isHeuristicSecretRedactionEnabled()` toggles heuristic
+  matching. All of them must move the generation (the heuristic flag may be
+  folded into the key instead of the counter). Events are already redacted
+  when written (`TimelineRecorder.appendEvents`). The transport pass exists for
+  secrets registered later, and the generation in the key makes a cached entry
+  built before such a secret miss the cache.
+- **Descriptor-derived fields:** `readAddressedRunView` sets
+  `history.importedFrom` from the lineage descriptor. The cached history must
+  never be mutated after it is stored (it is shared between clients and its
+  JSON is cached), so either set `importedFrom` before storing and include the
+  descriptor `revision` in the key, or keep it out of the cached object. Audit
+  `deliverRunView` and both transports for any other write to `view.history`.
 - **Coalescing:** keep one in-flight build per address (a `Map<cacheKey,
 Promise>`). A request that arrives during a build awaits it instead of
   starting its own `loadHistory`. This replaces nothing in the router's existing
@@ -182,9 +194,13 @@ Promise>`). A request that arrives during a build awaits it instead of
   again (`CtrlYokeWebviewProvider.postMessage` with `redactValue`;
   `sendToSockets` with `redactHostedTransportMessage` then `JSON.stringify`). For
   an ~86 MB history that walk and the serialization are most of the heap spike.
-  Mark the cached history as already redacted at a known generation: a small
-  wrapper type the redaction walk recognizes and passes through when its
-  generation is current. The hosted path also caches the history's serialized
+  Mark the cached history as already redacted at a known generation by
+  **object identity**, not by a wrapper type: `SecretRedactionService` keeps a
+  `WeakMap<object, generation>` of pre-redacted objects (`markRedacted(obj)`),
+  and `redactValueInternal` returns a marked object unchanged when its
+  generation is current. A wrapper would change the message shape every
+  consumer and the webview's structured clone sees; an identity mark does not.
+  The hosted path also caches the history's serialized
   JSON once per entry and splices it into the per-client envelope, so
   `ws.send` gets one string without re-stringifying the history per socket. The
   panel posts the object; `webview.postMessage` does its own structured clone,
@@ -459,3 +475,57 @@ constants in one module. Tune them with the reproduction run on the iPhone PWA:
   prompt, command and text row, exactly as before paging; at normal scroll speed
   no stub row stays in the viewport longer than one page round trip; and the
   scrollbar and minimap cover the whole run from the first paint.
+
+## Progress
+
+Maintained by the orchestrating final step of the
+`RUN_VIEW_PAYLOAD_FOLLOWUPS` workflow. Each pass reviews the previous round,
+updates this section and queues the next round.
+
+### Done
+
+Nothing has landed yet. Pass 1 (2026-12-01) read the code the designs touch,
+corrected the item 2 design (redaction generation triggers, identity marking
+instead of a wrapper type, descriptor-derived `importedFrom`), and queued
+round 1.
+
+### Next
+
+- **Round 1 (queued 2026-12-01):** item 2 complete, item 1's leftover logging,
+  and the first pure piece of item 3.
+  1. `SecretRedactionService` generation and identity-based pre-redacted marks.
+  2. `RunHistoryCache`: key, coalescing, LRU plus byte budget, `[RunViewCache]`
+     logging, wired into `readAddressedRunView`.
+  3. Transport skip: the panel and `sendToSockets` pass marked histories
+     through, and the hosted path splices cached history JSON into the envelope.
+  4. Hosted shim logging that tells an iOS page kill apart from a network drop
+     (item 1).
+  5. The shared paged predicate and the per-event-type stub-field table in
+     `src/utils/`, with `shouldRenderScrollSeekPlaceholder` calling the
+     predicate.
+- **Round 2:** landing order step 2: the stub function, normalize-then-stub per
+  attempt (verify that re-normalizing is a no-op), aggregate stubbing, page
+  cutting and the page table behind `pagedHistory` with the threshold set so no
+  run pages. Row-equivalence Vitest tests. Measure the light layer on the
+  reproduction run.
+- **Round 3:** landing order step 3: the client body store, stub-row
+  placeholders in `OutputPane` (virtualized and not), `LOAD_RUN_VIEW_PAGES` /
+  `RUN_VIEW_PAGES_LOADED`, prefetch, jump priority, eviction. Lower the
+  threshold to 5 MB.
+- **Round 4:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
+  to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
+  diff fetch. Live-run invalidation.
+- **Round 5:** on-device verification with the 128-step run, tuning, item 4
+  (1B narrower form) only if it is still worth it, item 5 investigation, then a
+  requirement-by-requirement audit.
+
+### Decisions
+
+- Round 1 builds the item 3 predicate before item 2 is reviewed because it is
+  pure, independent code; nothing in round 1 changes what the client receives.
+- The redaction generation must cover every change listed under "Redaction
+  generation" above, not only `register`/`protectValue` (spec corrected in
+  pass 1).
+- Pre-redacted histories are marked by object identity (`WeakMap`), not by a
+  wrapper type (spec corrected in pass 1).
+- Open question for Nathan: none yet.
