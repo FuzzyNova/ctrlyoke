@@ -1,7 +1,11 @@
 import * as path from "path";
-import type { WorkflowViewAddress } from "../../types/CtrlYokeTypes";
+import type {
+  InlineCopyReport,
+  WorkflowViewAddress,
+} from "../../types/CtrlYokeTypes";
 import {
   INLINE_COPY_REFUSAL_CODES,
+  INLINE_COPY_SOURCE_KINDS,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   MESSAGE_TYPES,
   PROMPT_FILE_RESOLUTION_STATUSES,
@@ -13,6 +17,7 @@ import type {
 } from "../../types/WebviewMessageTypes";
 import type { ResolverWorkspaceFolder } from "../../platform/WorkspaceRootResolver";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { isPathWithinDirectory } from "../../utils/PathSecurity";
 import { sameViewAddress } from "../../utils/WorkflowViewAddress";
 import {
   buildInlineCopy,
@@ -21,6 +26,30 @@ import {
   type InlineCopyResult,
 } from "../InlineWorkflowCopy";
 import { PromptFileResolver } from "../PromptFileResolver";
+
+/**
+ * The report with a source file inside the workspace spelled
+ * workspace-relative (forward slashes), as the user wrote it; the
+ * confirmation shows it. A file outside the workspace stays absolute.
+ */
+function withDisplaySourcePath(
+  report: InlineCopyReport,
+  workspaceRoot: string
+): InlineCopyReport {
+  const { source } = report;
+  if (
+    source.kind !== INLINE_COPY_SOURCE_KINDS.FILE ||
+    !path.isAbsolute(source.path) ||
+    !isPathWithinDirectory(source.path, workspaceRoot)
+  ) {
+    return report;
+  }
+  const relative = path
+    .relative(workspaceRoot, source.path)
+    .split(path.sep)
+    .join("/");
+  return { ...report, source: { ...source, path: relative } };
+}
 
 /** What {@link InlineCopyService} needs from the host that owns the client views. */
 export interface InlineCopyHost {
@@ -145,7 +174,7 @@ export class InlineCopyService {
             ...reply,
             ok: true,
             definition: result.definition,
-            report: result.report,
+            report: withDisplaySourcePath(result.report, workspaceRoot),
           }
         : { ...reply, ok: false, code: result.code, message: result.message };
     } catch (error) {

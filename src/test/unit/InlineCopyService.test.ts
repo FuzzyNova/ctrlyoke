@@ -233,7 +233,11 @@ suite("InlineCopyService", () => {
       )
     );
 
-    assert.strictEqual(reply.report.source.kind, INLINE_COPY_SOURCE_KINDS.FILE);
+    // Shown workspace-relative in the confirmation.
+    assert.deepStrictEqual(reply.report.source, {
+      kind: INLINE_COPY_SOURCE_KINDS.FILE,
+      path: "flows/file.ctrlyoke.yaml",
+    });
     assert.deepStrictEqual(reply.definition, {
       name: "File Flow",
       steps: [{ prompt: "Read @../notes.md" }],
