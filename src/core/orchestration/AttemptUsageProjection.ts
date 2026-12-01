@@ -27,6 +27,21 @@ export interface AttemptUsageProjection {
 type UsageSource = Pick<CliOutput, "tokens" | "contextWindow">;
 
 /**
+ * The agent-facing context-window shape, with `percentUsed` rounded to one
+ * decimal (0 for a non-positive size). Shared by recorded and live readings.
+ */
+export function projectContextWindow(
+  usedTokens: number,
+  size: number
+): NonNullable<AttemptUsageProjection["contextWindow"]> {
+  return {
+    usedTokens,
+    size,
+    percentUsed: size > 0 ? Math.round((usedTokens / size) * 1000) / 10 : 0,
+  };
+}
+
+/**
  * Projects one attempt's recorded output. `cost` is the estimate already
  * stored in the attempt's token stats at completion (never priced again), and
  * the context window follows `getOutputContextWindow`, so a post-completion
@@ -47,12 +62,10 @@ export function projectAttemptUsage(
     ...(tokens.cost ? { cost: tokens.cost } : {}),
     ...(contextWindow
       ? {
-          contextWindow: {
-            usedTokens: contextWindow.used,
-            size: contextWindow.size,
-            percentUsed:
-              Math.round((contextWindow.used / contextWindow.size) * 1000) / 10,
-          },
+          contextWindow: projectContextWindow(
+            contextWindow.used,
+            contextWindow.size
+          ),
         }
       : {}),
     ...(tokens.compactionCount !== undefined

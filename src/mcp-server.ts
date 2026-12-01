@@ -1720,7 +1720,7 @@ export class CtrlYokeMCPServer {
             selected.runRef
           ),
           finishedPromptIndices.map((stepIndex) => ({
-            kind: "queue" as const,
+            kind: FINAL_STEP_PHASES.QUEUE,
             stepIndex,
           }))
         );

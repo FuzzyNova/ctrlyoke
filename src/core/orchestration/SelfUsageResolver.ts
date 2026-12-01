@@ -4,6 +4,7 @@ import type { WorkflowStep } from "../../types/CtrlYokeTypes";
 import type { TokenStats } from "../../types/WebviewMessageTypes";
 import type { LiveUsageEntry } from "../../utils/LiveUsageFile";
 import {
+  projectContextWindow,
   projectResolvedAttemptUsage,
   type AttemptUsageProjection,
 } from "./AttemptUsageProjection";
@@ -106,17 +107,10 @@ export function selectSelfUsage(
     step: address.step,
     ...(live.contextWindow
       ? {
-          contextWindow: {
-            usedTokens: live.contextWindow.usedTokens,
-            size: live.contextWindow.size,
-            percentUsed:
-              live.contextWindow.size > 0
-                ? Math.round(
-                    (live.contextWindow.usedTokens / live.contextWindow.size) *
-                      1000
-                  ) / 10
-                : 0,
-          },
+          contextWindow: projectContextWindow(
+            live.contextWindow.usedTokens,
+            live.contextWindow.size
+          ),
         }
       : {}),
     ...(live.tokens ? { tokens: live.tokens } : {}),

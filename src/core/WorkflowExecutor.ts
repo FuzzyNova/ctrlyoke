@@ -3170,12 +3170,7 @@ export class WorkflowExecutor {
         attemptIndex,
         {
           promptIndex: sendPromptIndex,
-          stepTarget:
-            target.kind === FINAL_STEP_PHASES.QUEUE
-              ? queueLiveUsageKey(
-                  state.steps[target.stepIndex]._runtime!.stepId!
-                )
-              : finalPassLiveUsageKey(target.loopIndex + 1),
+          stepTarget: this.liveUsageKeyFor(target),
           terminalStepIndex: signedStepIndex,
           allPrompts: state.steps,
           filePath: context.currentPromptFilePath,
@@ -4746,6 +4741,20 @@ export class WorkflowExecutor {
   /** One recorder per run's `live-usage.json`, keyed by the run's events path. */
   private readonly liveUsageRecorders = new Map<string, LiveUsageRecorder>();
 
+  /**
+   * The attempt target's live-usage key, which is also the step's
+   * `CTRLYOKE_STEP_TARGET`: the queue step's `stepId`, or `final:<pass>`.
+   * `undefined` for a queue step that has no `stepId` yet.
+   */
+  private liveUsageKeyFor(target: ExecutionTarget): string | undefined {
+    if (target.kind !== FINAL_STEP_PHASES.QUEUE) {
+      return finalPassLiveUsageKey(target.loopIndex + 1);
+    }
+    const stepId =
+      this.promptQueue.getState().steps[target.stepIndex]?._runtime?.stepId;
+    return stepId ? queueLiveUsageKey(stepId) : undefined;
+  }
+
   /** Seam for tests to inject a fake clock and timers. */
   protected createLiveUsageRecorder(filePath: string): LiveUsageRecorder {
     return new LiveUsageRecorder(filePath);
@@ -4768,15 +4777,7 @@ export class WorkflowExecutor {
       return;
     }
     try {
-      const key =
-        target.kind === FINAL_STEP_PHASES.QUEUE
-          ? (() => {
-              const stepId =
-                this.promptQueue.getState().steps[target.stepIndex]?._runtime
-                  ?.stepId;
-              return stepId ? queueLiveUsageKey(stepId) : undefined;
-            })()
-          : finalPassLiveUsageKey(target.loopIndex + 1);
+      const key = this.liveUsageKeyFor(target);
       if (!key) {
         return;
       }
@@ -4790,7 +4791,9 @@ export class WorkflowExecutor {
         );
         this.liveUsageRecorders.set(context.historyFilePath, recorder);
       }
-      const tokens = this.resolveTokenCounts(integration.getLastParsedOutput?.());
+      const tokens = this.resolveTokenCounts(
+        integration.getLastParsedOutput?.()
+      );
       recorder.record(key, {
         target: key,
         attemptIndex,
@@ -6190,12 +6193,7 @@ export class WorkflowExecutor {
           sendAttemptIndex,
           {
             promptIndex: currentIndex,
-            stepTarget:
-              target.kind === FINAL_STEP_PHASES.QUEUE
-                ? queueLiveUsageKey(
-                    state.steps[target.stepIndex]._runtime!.stepId!
-                  )
-                : finalPassLiveUsageKey(target.loopIndex + 1),
+            stepTarget: this.liveUsageKeyFor(target),
             // A final-step retry's `currentIndex` is `results.length` — positive,
             // like any queue index — so without this the terminal would fall back
             // to it and disagree with the single signed notation
