@@ -15,6 +15,7 @@ function parts(name: string, nextSequence = 1): RunHistoryCacheKeyParts {
     manifestPath: `/state/${name}/manifest.json`,
     nextSequence,
     lastUpdatedAt: 1,
+    sourceFilesStamp: "1:1",
     importedFromKey: "null",
   };
 }

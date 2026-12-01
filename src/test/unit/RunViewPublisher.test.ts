@@ -883,6 +883,36 @@ suite("RunViewPublisher run-history cache", () => {
     }
   });
 
+  test("misses after a working-file rewrite that loadHistory projects", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      const manager = await seedRun(root);
+      await load(publisher, "client-a");
+      const workingFilePath = path.join(
+        path.dirname(manager.getHistoryFilePath(workflowKey, runRef)),
+        WorkflowPaths.WORKING_FILE_NAME
+      );
+      const workingFile = JSON.parse(
+        await fs.readFile(workingFilePath, "utf8").catch(() => "{}")
+      ) as { _runtime?: Record<string, unknown> };
+      workingFile._runtime = {
+        ...workingFile._runtime,
+        worktreeNotice: "merged",
+      };
+      await fs.writeFile(workingFilePath, JSON.stringify(workingFile), "utf8");
+      const future = new Date(Date.now() + 60_000);
+      await fs.utimes(workingFilePath, future, future);
+      const reloaded = await load(publisher, "client-a");
+      assert.strictEqual(loadHistoryCalls, 2);
+      assert.strictEqual(
+        (reloaded.history as { worktreeNotice?: string }).worktreeNotice,
+        "merged"
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("misses after a secret is registered, and redacts it in the next delivery", async () => {
     const { root, publisher } = await createPublisher();
     const secret = "TOPSECRETPATHVALUE9137";

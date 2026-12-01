@@ -18,6 +18,13 @@ export interface RunHistoryCacheKeyParts {
   nextSequence: number;
   /** Manifest `lastUpdatedAt`, or the manifest file's mtime when it has none. */
   lastUpdatedAt: number;
+  /**
+   * Modification times of the files `loadHistory` reads besides the event log:
+   * the manifest (some rewrites, such as token totals, leave `lastUpdatedAt`
+   * alone) and the run's working file (`worktree`, `worktreeNotice` and
+   * `stopReason` are projected from it without appending an event).
+   */
+  sourceFilesStamp: string;
   /** Serialized descriptor `importedFrom`, which is written onto the cached history. */
   importedFromKey: string;
 }
@@ -177,6 +184,7 @@ export class RunHistoryCache {
       parts.manifestPath,
       parts.nextSequence,
       parts.lastUpdatedAt,
+      parts.sourceFilesStamp,
       generation,
       parts.importedFromKey,
     ]);

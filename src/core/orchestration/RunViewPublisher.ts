@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as path from "path";
 import {
   type RunRef,
   type WorkflowKey,
@@ -527,17 +528,28 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       if (importedFrom) loaded.importedFrom = importedFrom;
       return stripSnapshotContents(loaded);
     };
-    let stamp: { nextSequence: number; lastUpdatedAt: number };
+    let stamp: {
+      nextSequence: number;
+      lastUpdatedAt: number;
+      sourceFilesStamp: string;
+    };
     try {
-      const manifest = await historyManager.readRunManifest(
-        workflowKey,
-        runRef
+      const workingFilePath = path.join(
+        path.dirname(historyFilePath),
+        WorkflowPaths.WORKING_FILE_NAME
       );
+      const [manifest, manifestStat, workingFileMtime] = await Promise.all([
+        historyManager.readRunManifest(workflowKey, runRef),
+        fs.promises.stat(historyFilePath),
+        fs.promises.stat(workingFilePath).then(
+          (stat) => stat.mtimeMs,
+          () => null
+        ),
+      ]);
       stamp = {
         nextSequence: manifest.nextSequence,
-        lastUpdatedAt:
-          manifest.lastUpdatedAt ??
-          (await fs.promises.stat(historyFilePath)).mtimeMs,
+        lastUpdatedAt: manifest.lastUpdatedAt ?? manifestStat.mtimeMs,
+        sourceFilesStamp: `${manifestStat.mtimeMs}:${workingFileMtime ?? "none"}`,
       };
     } catch (error) {
       // No readable manifest to key on: behave as before, uncached.

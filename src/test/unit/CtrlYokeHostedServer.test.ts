@@ -2336,6 +2336,7 @@ suite("CtrlYokeHostedServer feedback transport", () => {
         manifestPath: "test",
         nextSequence: 1,
         lastUpdatedAt: 1,
+        sourceFilesStamp: "1:1",
         importedFromKey: "",
       },
       async () => raw as never
@@ -2376,6 +2377,7 @@ suite("CtrlYokeHostedServer feedback transport", () => {
           manifestPath: "test",
           nextSequence: 1,
           lastUpdatedAt: 1,
+          sourceFilesStamp: "1:1",
           importedFromKey: "",
         },
         async () => raw as never
