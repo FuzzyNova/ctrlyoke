@@ -8601,6 +8601,58 @@ suite("WorkflowExecutor usage guard", () => {
     assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
   });
 
+  test("skips an overridden harness but still pauses for another one", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [
+        { prompt: "on claude" },
+        { prompt: "on codex", harness: HARNESS_IDS.CODEX_CLI },
+      ],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const overrideChecks: Array<[HarnessId, number]> = [];
+    const context = guardedContext(
+      integration,
+      new Map([
+        [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)],
+        [HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 99)],
+      ])
+    );
+    context.isUsageGuardOverridden = (harnessId, now) => {
+      overrideChecks.push([harnessId, now]);
+      return harnessId === HARNESS_IDS.CLAUDE_CLI;
+    };
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, ["on claude"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.strictEqual(pauseReason(queue)?.harnessId, HARNESS_IDS.CODEX_CLI);
+    assert.ok(overrideChecks.every(([, now]) => now === NOW));
+  });
+
+  test("an override that no longer applies does not skip the guard", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)]])
+    );
+    context.isUsageGuardOverridden = () => false;
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+  });
+
   test("pauses only at the step whose harness is over the threshold", async () => {
     const queue = new PromptQueue();
     queue.loadPrompts({

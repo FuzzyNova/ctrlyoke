@@ -313,6 +313,11 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
   readHarnessQuota?: (
     harnessId: HarnessId
   ) => Promise<HarnessQuotaSnapshot | undefined>;
+  /**
+   * Whether the user resumed past a full quota window for `harnessId`, which
+   * the usage guard then skips until that window resets. Absent: no overrides.
+   */
+  isUsageGuardOverridden?: (harnessId: HarnessId, now: number) => boolean;
   /** Enables isolated target-keyed integrations for a parallel coordinator. */
   targetKeyedExecution?: boolean;
   registerActiveTarget?: (
@@ -4316,6 +4321,13 @@ export class WorkflowExecutor {
       }
       if (checked.has(harnessId)) continue;
       checked.add(harnessId);
+      if (context.isUsageGuardOverridden?.(harnessId, now)) {
+        this.logUsageGuardNoticeOnce(
+          `override:${harnessId}`,
+          `[WorkflowExecutor] Usage guard skipped for ${harnessId}: the run was resumed past its full quota window`
+        );
+        continue;
+      }
 
       let quota: HarnessQuotaSnapshot | undefined;
       try {
