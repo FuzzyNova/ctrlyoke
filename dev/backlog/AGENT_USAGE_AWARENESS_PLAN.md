@@ -143,3 +143,58 @@ It doesn't, and a step can't look up its own.
     fallback harness, and never moves a resumed session
   - resume at reset with a fake clock
   - CLI `usage` JSON
+
+## Progress
+
+### Done
+
+Nothing yet. Pass 1 (2026-12-01) read the code and planned round 1.
+
+### Next
+
+- **Round 1: Part 1 (quota windows for agents and the CLI).**
+  1. Shared read-only quota summary and model family helper (no user-visible
+     change).
+  2. MCP `list_harnesses` gains `usage` and `modelFamilies`, plus the MCP tools
+     docs.
+  3. CLI `ctrlyoke usage [--harness] [--json]`, plus `docs/cli/ctrlyoke.md`.
+  4. Orchestrator `<harnessAndModel>` guidance and CHANGELOG pass.
+- **Round 2: design and start Part 2 (quota guard).** The first step finalizes
+  the guard design in this spec: where the executor reads the snapshot in the
+  extension host (live `HarnessUsageService`) versus the CLI runner (the
+  persisted file), how the pause timeline event and its `ctrlyoke status` text
+  look, and who owns the resume timer. Then the schema field
+  (`usageGuard`, additive) and the pre-dispatch check with fail-open on stale
+  data.
+- **Round 3: finish Part 2.** Resume at reset, `fallbackHarnesses` with family
+  mapping and the `resumeSession` exclusion, template options in Large Spec Loop
+  and the bug hunt loop, and the quota guard docs page.
+- **Round 4: Part 3 (a step's own context window).** First answer the design
+  question: do mid-turn token records reach `events.jsonl` while a step runs?
+  (A start: `FOLLOW_UP_RESPONSE_APPENDED` carries `contextWindow`, and
+  `RunOutputResolver` reads it.) Then `workflow_status.self`, per-step
+  `contextWindow`/`tokens` on finished steps, `history steps --json`, and the
+  guidance line.
+
+### Decisions
+
+- **Field names, checked against the code.** The spec's `staleAt` doesn't exist.
+  A quota's staleness is `fetchedAt + staleAfterMs`, and a single window is also
+  stale once its `resetAt` has passed (`isHarnessUsageWindowStale` in
+  `src/types/UsageTypes.ts`). The stored window field is `resetAt` (epoch ms).
+  The agent-facing output uses `resetsAt` as an ISO string, so an agent doesn't
+  have to convert epoch values.
+- **`provider-snapshots.json` is machine-wide** (`providerSnapshotsPath()` under
+  the ctrlyoke state home), not per project. Observed tokens and cost come from
+  the per-project `ObservedHarnessUsageStore`. The MCP server and CLI read the
+  file only; they never refresh providers.
+- **A newer-version snapshot file reads as absent** for these read-only
+  consumers, the same as a missing one (the persisted-schema rule: never write
+  it, and don't fail on it).
+- **The model family helper is built here.** The policy plan hasn't started, so
+  there's no `ModelConstants` family matcher to reuse. Round 1 adds one, and the
+  policy plan should reuse it.
+- **`list_harnesses` keeps `models` as a string array.** Changing it to objects
+  would break the MCP contract. Families go in a new parallel map,
+  `modelFamilies: { "<model>": "<family>" }`, which leaves out models with no
+  known family.
