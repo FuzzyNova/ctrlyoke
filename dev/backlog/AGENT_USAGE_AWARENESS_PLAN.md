@@ -2,7 +2,7 @@
 
 ## Status (2026-12-01)
 
-In progress (Parts 1 and the core of 2 done). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
+In progress (Parts 1 and 2 done; Part 3 next). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
 limits which harnesses a workflow may use, and this one lets an agent, and ctrlyoke
 itself, choose within those limits based on how much each one has left.
 
@@ -218,6 +218,44 @@ It doesn't, and a step can't look up its own.
   it: "Check `workflow_status.self.contextWindow` before cutting a task short for
   context; finish the work if you're below ~80%."
 
+### Part 3 design (finalized in pass 4, 2026-12-01)
+
+- **The design question is answered: no.** Mid-turn token readings never reach
+  `events.jsonl`. The streamed flush (`OutputHistoryManager.writeStreamingFlush`)
+  writes only `CLI_OUTPUT_CHUNK_APPENDED` text and `CLI_OUTPUT_EVENTS_APPENDED`
+  activity events, and `CliEvent` carries no usage. `tokens` (with
+  `contextWindowUsed`/`contextWindowSize`) land only in the attempt's
+  `CLI_OUTPUT_RECORDED` at completion, plus `FOLLOW_UP_RESPONSE_APPENDED`'s
+  `contextWindow` afterwards. The live figure exists only in the running host's
+  memory (the dashboard gets it from live CLI output messages). So the runner
+  writes `live-usage.json`.
+- **`run-*/live-usage.json`** (new persisted file, `schemaVersion: 1`, read
+  through `PersistedSchemaGuard`, a newer version reads as absent):
+  `{ schemaVersion, steps: { "<key>": { target, attemptIndex, tokens, contextWindow?: { usedTokens, size }, compactionCount?, asOf } } }`,
+  keyed by attempt target (queue `stepId`, or `final:<passNumber>`) so
+  concurrent parallel members don't overwrite each other. Written by the host
+  executing the attempt (extension host or CLI, through the shared core, not a
+  per-host copy) whenever a running attempt's usage changes, throttled to at
+  most one write per ~2 s per run with a trailing write, atomically (temp +
+  rename). An entry stays after its attempt finishes; readers prefer the
+  timeline's recorded attempt when it is newer. Listed in the run-files
+  reference if that page lists run files.
+- **One per-step usage projection.** A single helper builds
+  `{ tokens, cost?, contextWindow?: { usedTokens, size, percentUsed }, compactionCount? }`
+  for a step's last attempt from the attempt summary that
+  `history show --json --summary` already uses (`getOutputContextWindow`
+  decides the context window, so a follow-up reading wins). `workflow_status`
+  finished-step entries, `history steps --json` and `self` all use it. Cost
+  follows the same estimate rules `history show` already applies.
+- **`self` resolution.** The MCP server identifies the caller from the harness
+  environment (`CTRLYOKE_PROMPT_INDEX`, set by `CliExecutionRunner`, plus
+  whatever marks a final pass). `self` is
+  `{ step: <1-based index> | "final:N", contextWindow?, tokens?, asOf }`; the
+  live file wins while the attempt runs, else the last recorded attempt. `self`
+  is omitted when the caller isn't a step of the attached run.
+- **Additive only**: new optional fields on `workflow_status` and on
+  `history steps --json` rows, within the current envelope version.
+
 ## Docs and tests
 
 - Generated reference pages for the schema field. Hand-written:
@@ -267,24 +305,43 @@ test` green: 9755 extension, 5331 UI).
     at the three boundaries, `buildUsageGuardPauseReason` (absolute reset time
     in the message), `docs/workflows/usage-guard.md`, CHANGELOG.
 
+- **Round 3: finish Part 2**, reviewed in pass 4 (`npm test` green: 9794
+  extension, 5334 UI).
+  - ~796c74390: extension resume timer (one per instance, synced on every
+    runtime transition and after a working file loads, chunked past 2^31-1
+    ms, refreshes the harness first, `automatic: true` resume) and the
+    manual-resume override (`recordUsageGuardOverride`, read by the executor
+    through `isUsageGuardOverridden`).
+  - ~6c2719737: CLI `waitForUsageGuardResumes` (`src/cli/CliUsageGuardWait.ts`;
+    keeps the runner lock and heartbeat by preserving the reservation while a
+    CLI pause has `resumeAt`; Ctrl+C leaves the run paused), `ctrlyoke
+continue` records the override from the persisted reason, `pauseReason`
+    in `ctrlyoke status` (human and `--json`).
+  - ~58b19dc77: dashboard pause-reason banner with a live resume countdown,
+    carried along `stopReason`'s path (also fixed `WorkflowTaggedSink`
+    dropping it).
+  - ~f6bdc7f32: `fallbackHarnesses` (pure `decideUsageGuardAction` in
+    `UsageGuardDecision.ts`, `getHarnessModelIdsSync` with static fallbacks
+    for the CLI, `dispatchOverride` for parallel preflight, dashboard
+    checkboxes).
+  - ~c07a197c5: fixed `usageGuard` block (95%, resume at reset) in Large Spec
+    Loop and Bug Hunt Loop.
+  - Accepted gaps from the round (not worth a step on their own; folded into
+    round 4's cleanup step): no executor-level test that a resumed session
+    never falls back, no test for a manual resume while PAUSING, no direct
+    CLI test of the `continue` override.
+
 ### Next
 
-- **Round 3: finish Part 2.**
-  1. Extension: resume at reset (one timer per paused `WorkflowInstance`,
-     re-armed on rehydrate, refresh the harness first) and the manual-resume
-     override.
-  2. CLI: in-process wait for `resumeAt`, the override on `ctrlyoke continue`,
-     and `pauseReason` in `ctrlyoke status`.
-  3. Dashboard: `pauseReason` in the run banner, following `stopReason`'s path.
-  4. `fallbackHarnesses` (schema, executor, docs).
-  5. Template `usageGuard` in Large Spec Loop and the bug hunt loop, and the
-     guide page's "Coming next" section replaced.
-- **Round 4: Part 3 (a step's own context window).** First answer the design
-  question: do mid-turn token records reach `events.jsonl` while a step runs?
-  (A start: `FOLLOW_UP_RESPONSE_APPENDED` carries `contextWindow`, and
-  `RunOutputResolver` reads it.) Then `workflow_status.self`, per-step
-  `contextWindow`/`tokens` on finished steps, `history steps --json`, and the
-  guidance line.
+- **Round 4: Part 3 (a step's own context window)**, per "Part 3 design":
+  1. Shared per-step usage projection, `workflow_status` finished-step
+     `tokens`/`contextWindow`, and `history steps --json` fields.
+  2. `live-usage.json` writer and reader in the shared core.
+  3. `workflow_status.self` (queue step and final pass), the guidance line in
+     the orchestrator agent and in the MCP tools docs.
+  4. Round 3 test gaps (above).
+- **Round 5 (expected to be the closing pass):** whole-spec review against the
+  code; then `git mv` to `dev/implemented/`.
 
 ### Decisions
 
@@ -325,3 +382,16 @@ test` green: 9755 extension, 5331 UI).
   because it only does something when the guard triggers.
 - **Manual resume overrides the guard** (see "Part 2 design"), so a user can
   always push through a full window on purpose without editing the workflow.
+- **The resume timer arms on any rehydrated paused run** (round 3); ownership
+  is settled when it fires, because `resume()` takes the runner lock and
+  refuses if another host holds it. Accepted: it is cheaper than a lock probe
+  at arm time and fails safe.
+- **Template guard is a fixed block**, not a template option: substitution
+  writes every value as a string, and the schema needs an integer.
+- **Open question for Nathan: steps with no `model` never fall back.** The
+  spec says "a model with no family skips that fallback", and an unset model
+  (Claude Code's default) has no family, so a Claude Code workflow that leaves
+  `model` unset gets no benefit from `fallbackHarnesses`; the guide says so.
+  The option is to resolve an unset model to the harness's known default
+  (when ctrlyoke can name it) before the family match. Not queued until you
+  decide.
