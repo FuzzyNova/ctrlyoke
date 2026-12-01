@@ -59,6 +59,7 @@ import {
   wrapperReadOnlyState,
 } from "./InlineProjectionResolution";
 import { PromptQueue } from "../PromptQueue";
+import { layerInlineRoot } from "../../utils/InlineSubWorkflowMaterializer";
 import { RevisionConflictError } from "./RevisionPrecondition";
 import { positionalStepIds } from "../StepIdentity";
 import { sanitizeClipboardWorkflowStep } from "../WorkflowStepSanitizer";
@@ -1015,6 +1016,27 @@ export class InlineProjectionService {
       topLevelRoot,
       stack.map((frame) => frame.session.authoredBase)
     );
+  }
+
+  /** Materialize the live projection through the same root layers as launch. */
+  async materializedPreviewDefinition(
+    clientId: string
+  ): Promise<PromptFile | undefined> {
+    const stack = this.registry.frames(clientId);
+    if (!stack.length) return undefined;
+    const base = stack[0].base;
+    let effective: PromptFile = base
+      ? authoredWorkingRoot(
+          (await this.port.readBaseDefinition(base)).definition
+        )
+      : { steps: [] };
+    for (const frame of stack) {
+      effective = layerInlineRoot(
+        effective,
+        currentProjection(frame.session.queue)
+      );
+    }
+    return effective;
   }
 
   // ─────────────────────────────────────────────────────────────────────────

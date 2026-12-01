@@ -3272,14 +3272,6 @@ export const WORKFLOW_VIEW_ADDRESS_KIND = {
 export const INLINE_PROJECTION_NOT_AVAILABLE =
   "Editing an inline workflow is not available yet";
 
-/**
- * Reply to a Dry Run requested from an inline projection. Previewing the
- * materialized child is Test-run work; previewing the parent instead would
- * answer a different question.
- */
-export const INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE =
-  "Dry Run is not available inside an inline workflow yet";
-
 /** Why an inline-projection edit was not committed to its parent (`INLINE_PROJECTION_COMMIT_FAILED`). */
 export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
   /** The parent's definition moved past the revision the edit was based on. */

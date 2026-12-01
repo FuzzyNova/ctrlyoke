@@ -25,7 +25,6 @@ import type {
 import {
   EXECUTION_STATES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
-  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   MESSAGE_TYPES,
   STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -1208,25 +1207,29 @@ suite("InlineProjectionService", () => {
     assert.deepStrictEqual(view.definition.steps, []);
     assert.strictEqual(view.address, null);
     assert.strictEqual(orchestrator.getViewFilePath(CLIENT_A), null);
-    await assert.rejects(
-      orchestrator.buildExecutionPreviewForClient(CLIENT_A, "workflow" as any),
-      new RegExp(INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE)
-    );
 
     // Closing returns to the plain (empty) new-workflow view.
     await orchestrator.closeInlineProjection(CLIENT_A, 0);
     assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), false);
   });
 
-  test("Dry Run from a projection is refused instead of previewing the parent", async () => {
+  test("Dry Run previews the projected definition at two depths", async () => {
     await bindDraftInstance(orchestrator, draftPath);
     viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
-    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
-
-    await assert.rejects(
-      orchestrator.buildExecutionPreviewForClient(CLIENT_A, "workflow" as any),
-      new RegExp(INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE)
+    const outer = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
     );
+    const first = await orchestrator.buildExecutionPreviewForClient(CLIENT_A, {
+      kind: "workflow",
+    });
+    assert.strictEqual(first.preview.steps.length, 2);
+    await orchestrator.openInlineProjection(CLIENT_A, outer, "p2");
+    const second = await orchestrator.buildExecutionPreviewForClient(CLIENT_A, {
+      kind: "workflow",
+    });
+    assert.strictEqual(second.preview.steps.length, 1);
   });
 
   test("an INLINE address whose frames are gone has no definition and no parent fallback", async () => {

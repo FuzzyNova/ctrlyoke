@@ -40,7 +40,6 @@ import {
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
   CTRLYOKE_FILE_KINDS,
-  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   ACTION_TYPES,
   isInlineProjectionAllowedMessage,
   isInlineProjectionAllowedRequest,
@@ -3951,32 +3950,5 @@ suite("DashboardMessageRouter — inline read-only editor support", () => {
       [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED]
     );
     assert.deepStrictEqual(calls, []);
-  });
-
-  test("Dry Run from a projection reports it unavailable and never previews the parent", async () => {
-    const calls: string[] = [];
-    const replies: any[] = [];
-    await makeRouter(calls).route(
-      {
-        type: MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
-        requestToken: 1,
-        scope: "workflow",
-      },
-      {
-        clientTag: "browser:inline-preview",
-        postMessage: (message: unknown) => replies.push(message),
-      }
-    );
-    assert.deepStrictEqual(calls, []);
-    assert.deepStrictEqual(
-      replies.map((reply) => [reply.type, reply.action, reply.error]),
-      [
-        [
-          MESSAGE_TYPES.WORKFLOW_ACTION_FAILED,
-          MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
-          INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
-        ],
-      ]
-    );
   });
 });

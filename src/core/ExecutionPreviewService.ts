@@ -299,9 +299,13 @@ export class ExecutionPreviewService {
   }
 
   async build(
-    request: ExecutionPreviewRequest
+    request: ExecutionPreviewRequest,
+    inheritParentCheckout = false
   ): Promise<WorkflowExecutionPreview> {
-    const preview = await this.buildUnredacted(request);
+    const preview = await this.buildUnredacted(
+      request,
+      inheritParentCheckout ? {} : undefined
+    );
     return redactExecutionPreview(preview);
   }
 

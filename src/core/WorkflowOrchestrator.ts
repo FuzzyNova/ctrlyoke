@@ -103,7 +103,6 @@ import {
   STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
   WORKFLOW_VIEW_ADDRESS_KIND,
-  INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
 } from "../types/DashboardConstants";
@@ -3031,11 +3030,6 @@ export class WorkflowOrchestrator
     displayedDefinitionRevision: number;
     preview: import("../types/ExecutionPreviewTypes").WorkflowExecutionPreview;
   }> {
-    // The bound instance is the projection's parent, and so is its base's
-    // file: neither may stand in for the projection's own preview.
-    if (this.viewsInlineProjection(clientId)) {
-      throw new Error(INLINE_PROJECTION_PREVIEW_NOT_AVAILABLE);
-    }
     const instance =
       clientId === this.PANEL_CLIENT_ID
         ? this.getActiveInstance()
@@ -3051,8 +3045,19 @@ export class WorkflowOrchestrator
     const canUseCurrentInstanceState =
       !!instance &&
       (sourcePath === null || sameViewAddress(address, instanceAddress));
-    let workflow: WorkingFile | undefined;
-    if (sourcePath) {
+    const projected =
+      await this.inlineProjectionService.materializedPreviewDefinition(
+        clientId
+      );
+    let workflow: WorkingFile | undefined = projected
+      ? {
+          ...projected,
+          startedAt: 0,
+          definitionRevision:
+            (await this.getViewDefinition(clientId))?.definitionRevision ?? 1,
+        }
+      : undefined;
+    if (!workflow && sourcePath) {
       try {
         workflow = JSON.parse(
           await fs.promises.readFile(sourcePath, "utf8")
@@ -3079,7 +3084,7 @@ export class WorkflowOrchestrator
     // Queue edits are the in-memory editor state. Overlay them only when the
     // instance owns this exact addressed lineage; a client browsing an older
     // run must remain sourced from that run's working file.
-    if (canUseCurrentInstanceState && instance && state) {
+    if (!projected && canUseCurrentInstanceState && instance && state) {
       workflow = {
         ...workflow,
         ...instance.promptQueue.getWorkflowFile(),
@@ -3115,6 +3120,7 @@ export class WorkflowOrchestrator
       }
     }
 
+    // Test run will substitute its isolated placement here once available.
     const workspaceRoot = this.requireWorkspaceRoot();
     const previewSourcePath = sourcePath ?? state?.workingFilePath;
     const outputHistoryManager = this.getOutputHistoryManager();
@@ -3159,16 +3165,20 @@ export class WorkflowOrchestrator
       clientId,
       instance
     );
-    const preview = await service.build({
-      workflow,
-      scope,
-      workflowName: state?.workflowName ?? "",
-      sourcePath: previewSourcePath,
-      sourceDefinitionPath: definitionSources.sourceDefinitionPath,
-      workflowTrustSourcePath: definitionSources.workflowTrustSourcePath,
-      workingFilePath: previewSourcePath,
-      definitionRevision: workflow.definitionRevision,
-    });
+    const preview = await service.build(
+      {
+        workflow,
+        scope,
+        workflowName: state?.workflowName ?? "",
+        sourcePath: previewSourcePath,
+        sourceDefinitionPath: definitionSources.sourceDefinitionPath,
+        workflowTrustSourcePath: definitionSources.workflowTrustSourcePath,
+        workingFilePath: previewSourcePath,
+        definitionRevision: workflow.definitionRevision,
+      },
+      !!projected &&
+        !Object.prototype.hasOwnProperty.call(projected, "worktree")
+    );
     return {
       address,
       displayedDefinitionRevision: workflow.definitionRevision,
