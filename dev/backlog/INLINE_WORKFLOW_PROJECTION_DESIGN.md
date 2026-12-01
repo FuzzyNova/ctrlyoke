@@ -1,7 +1,7 @@
 # Inline Workflow Projection Design (Phase 3)
 
 Implementation design for Phase 3 ("Dashboard editing") of
-[INLINE_WORKFLOW_DEFINITIONS_PLAN.md](INLINE_WORKFLOW_DEFINITIONS_PLAN.md). It turns the plan's
+[INLINE_WORKFLOW_DEFINITIONS_PLAN.md](../implemented/INLINE_WORKFLOW_DEFINITIONS_PLAN.md). It turns the plan's
 "Editing an inline workflow in the dashboard", "The step editor after this change", the Test
 run rules (I4, I11, the Test-run part of I9) and the Phase 3 acceptance checks into concrete
 seams in the current code. Phases 0–2 have landed (normalizer, materializer, nested Dry Run,
@@ -739,7 +739,7 @@ step touches `src/types/` contracts plus host and webview.
   to the parent immediately, a disconnect loses only an untouched or uncommitted chain, and
   a committed chain is rebuilt from base and path. No `projectionOf`, no sweep, no
   projection filters." The filters still apply to test-run lineages (`testRunOf`).
-  [Where children appear](INLINE_WORKFLOW_DEFINITIONS_PLAN.md#where-children-appear)'s
+  [Where children appear](../implemented/INLINE_WORKFLOW_DEFINITIONS_PLAN.md#where-children-appear)'s
   "Test-run and projection lineages" becomes "Test-run lineages".
 - **B. Undo wording.** "Undo and redo submit the same addressed parent mutation and share
   its history" becomes: each frame keeps its own client undo epoch, and every commit appends
