@@ -551,14 +551,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     };
   }
 
-  /**
-   * Serves `LOAD_RUN_VIEW_PAGES` from the run-history cache by slicing the
-   * paged form; `loadHistory` is never called. A request that no longer matches
-   * the cached entry (watermark moved, entry gone or rebuilt, secret registered,
-   * history no longer paged) is answered with a fresh, requestless paged
-   * `RUN_VIEW_LOADED` instead. A request for an address the client no longer
-   * views is dropped, so a late answer cannot yank the client back.
-   */
+  /** Serve cached pages, rebuilding an evicted history through the shared cache. */
   async loadRunViewPagesForClient(
     request: {
       address: WorkflowViewAddress;
@@ -578,10 +571,31 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       );
       return;
     }
-    const delivery = await this.peekPagedDelivery(address);
+    let delivery = await this.peekPagedDelivery(address);
+    let cache = "hit";
+    if (!delivery && address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      const workspaceRoot = this.requireWorkspaceRoot();
+      const descriptor = await this.host.lineageRepository.readDescriptor(
+        workspaceRoot,
+        address.workflowKey
+      );
+      const history = await this.readCachedRunHistory(
+        new OutputHistoryManager(workspaceRoot),
+        address.workflowKey,
+        address.runRef,
+        descriptor.importedFrom
+      );
+      if (history) {
+        const rebuilt = this.runHistoryCache.getDelivery(history);
+        if (rebuilt.paged)
+          delivery = { history, ...rebuilt, paged: rebuilt.paged };
+      }
+      cache = "rebuilt";
+    }
+    if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
     if (!delivery || delivery.nextSequence !== nextSequence) {
       Log.info(
-        `[RunViewPaging] pages stale ${label} request=${requestId} requested=${nextSequence} current=${delivery?.nextSequence ?? "none"} pageIds=${pageIds.length} ms=${Date.now() - startedAt}`
+        `[RunViewPaging] pages stale cache=stale ${label} request=${requestId} requested=${nextSequence} current=${delivery?.nextSequence ?? "none"} pageIds=${pageIds.length} ms=${Date.now() - startedAt}`
       );
       await this.loadRunViewForClient(address, send, clientId);
       return;
@@ -623,7 +637,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     }
     send(response);
     Log.info(
-      `[RunViewPaging] pages served ${label} request=${requestId} pages=${Object.keys(pages).length} bytes=${bytes} stale=0 unknown=${unknown} ms=${Date.now() - startedAt}`
+      `[RunViewPaging] pages served cache=${cache} ${label} request=${requestId} pages=${Object.keys(pages).length} bytes=${bytes} stale=0 unknown=${unknown} ms=${Date.now() - startedAt}`
     );
   }
 

@@ -13,7 +13,7 @@ import { secretRedactionService } from "../../utils/SecretRedactionService";
 
 /** Most run histories kept at once; old entries drop out least-recently-used first. */
 export const RUN_HISTORY_CACHE_MAX_ENTRIES = 3;
-/** Total serialized size the cache keeps. An entry over this is served but not stored. */
+/** Target total serialized size; the newest entry is kept even when it exceeds it. */
 export const RUN_HISTORY_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 
 export interface RunHistoryCacheLimits {
@@ -59,6 +59,8 @@ export interface RunHistoryCacheResult {
 /**
  * Holds the redacted `OutputHistory` of recently viewed runs so a reconnect
  * storm, or several clients on one run, read, redact and serialize it once.
+ * The newest built entry is retained even if it exceeds the byte budget;
+ * builds crossing a redaction-generation change are never retained.
  * Per-client fields stay outside it; see `RunViewPublisher.deliverRunView`.
  */
 export class RunHistoryCache {
@@ -161,9 +163,8 @@ export class RunHistoryCache {
 
   /**
    * The stored entry for `parts` at the current redaction generation, without
-   * building one: a page request must never trigger `loadHistory`. Does not
-   * count as a hit or miss. Undefined when the entry is gone, was never kept
-   * (over budget, built across a secret registration) or has moved on.
+   * building one. Does not count as a hit or miss. Undefined when the entry
+   * is gone, was built across a secret registration, or has moved on.
    */
   peek(parts: RunHistoryCacheKeyParts): WorkflowOutputHistory | undefined {
     const key = RunHistoryCache.keyFor(
@@ -216,12 +217,14 @@ export class RunHistoryCache {
     }
     this.serializedByHistory.set(history, serialized);
 
-    const stored =
-      generationUnchanged &&
-      clearEpoch === this.generationOfClear &&
-      bytes <= this.limits.maxBytes;
+    const stored = generationUnchanged && clearEpoch === this.generationOfClear;
     if (stored) {
       this.store(key, entry);
+      if (bytes > this.limits.maxBytes) {
+        Log.info(
+          `[RunViewCache] retained over-budget entry bytes=${bytes} budget=${this.limits.maxBytes}`
+        );
+      }
     }
     Log.info(
       `[RunViewCache] built key=${RunHistoryCache.describe(parts)} buildMs=${Date.now() - startedAt} bytes=${bytes} stored=${stored} hits=${this.hits} misses=${this.misses}`

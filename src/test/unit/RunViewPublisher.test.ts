@@ -1170,6 +1170,83 @@ suite("RunViewPublisher run-history cache", () => {
     }
   });
 
+  test("rebuilds evicted pages deterministically and coalesces concurrent requests", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+      historyCacheLimits: { maxEntries: 1, maxBytes: 1024 * 1024 },
+    });
+    try {
+      const manager = await seedPagedRun(root);
+      const loaded = await load(publisher, "client");
+      const original: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (m) => original.push(m),
+        "client"
+      );
+      const otherRef = "run-2026-12-01T11-00-00-000Z" as RunRef;
+      const otherAddress: WorkflowViewAddress = {
+        ...address,
+        runRef: otherRef,
+      };
+      await writeAddressedFile(root, otherAddress, 1);
+      await manager.initializeRunAt(
+        workflowKey,
+        otherRef,
+        WorkflowPaths.runDir(root, workflowKey, otherRef),
+        1,
+        1
+      );
+      await publisher.loadRunViewForClient(
+        otherAddress,
+        () => {},
+        "other-client"
+      );
+      const first: any[] = [];
+      const second: any[] = [];
+      await Promise.all([
+        publisher.loadRunViewPagesForClient(
+          pagesRequest(loaded),
+          (m) => first.push(m),
+          "client"
+        ),
+        publisher.loadRunViewPagesForClient(
+          pagesRequest(loaded),
+          (m) => second.push(m),
+          "client"
+        ),
+      ]);
+      assert.strictEqual(loadHistoryCalls, 3);
+      assert.strictEqual(first.length, 1);
+      assert.strictEqual(first[0].type, MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED);
+      assert.deepStrictEqual(first[0].pages, original[0].pages);
+      assert.deepStrictEqual(second[0].pages, original[0].pages);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps an over-budget history for page requests", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+      historyCacheLimits: { maxEntries: 3, maxBytes: 1 },
+    });
+    try {
+      await seedPagedRun(root);
+      const loaded = await load(publisher, "client");
+      const sent: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (m) => sent.push(m),
+        "client"
+      );
+      assert.strictEqual(loadHistoryCalls, 1);
+      assert.strictEqual(sent[0].type, MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("answers a stale nextSequence with a requestless paged run view", async () => {
     const { root, publisher } = await createPublisher({
       pagingThresholdBytes: 0,
@@ -1235,7 +1312,7 @@ suite("RunViewPublisher run-history cache", () => {
     }
   });
 
-  test("a secret registered after the build makes the request stale and is redacted in the fresh load", async () => {
+  test("a secret registered after the build is redacted in rebuilt pages", async () => {
     const { root, publisher } = await createPublisher({
       pagingThresholdBytes: 0,
     });
@@ -1269,14 +1346,8 @@ suite("RunViewPublisher run-history cache", () => {
         (message) => sent.push(message),
         "client"
       );
-      assert.ok(
-        !sent.some((m) => m.type === MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED),
-        "stale request is not served from the pre-secret pages"
-      );
-      const fresh = findLoaded(sent);
-      assert.strictEqual(fresh.requestId, undefined);
-      assert.ok(!JSON.stringify(fresh.initialPages).includes(secret));
-      assert.ok(!JSON.stringify(fresh.history).includes(secret));
+      assert.strictEqual(sent[0].type, MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED);
+      assert.ok(!JSON.stringify(sent[0].pages).includes(secret));
     } finally {
       dispose?.();
       await fs.rm(root, { recursive: true, force: true });

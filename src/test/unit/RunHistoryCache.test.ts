@@ -46,19 +46,21 @@ suite("RunHistoryCache", () => {
     assert.strictEqual(builds, 4, "b was evicted");
   });
 
-  test("serves an entry over the byte budget without keeping it", async () => {
+  test("keeps an entry over the byte budget and evicts older entries", async () => {
     const cache = new RunHistoryCache({ maxEntries: 3, maxBytes: 64 });
     let builds = 0;
     const build = async () => {
       builds += 1;
       return history("y".repeat(200));
     };
+    await cache.getOrBuild(parts("small"), async () => history());
     const first = await cache.getOrBuild(parts("big"), build);
     const second = await cache.getOrBuild(parts("big"), build);
     assert.ok(first?.history);
-    assert.strictEqual(cache.size, 0);
-    assert.strictEqual(builds, 2);
-    assert.strictEqual(second?.cacheHit, false);
+    assert.strictEqual(cache.size, 1);
+    assert.strictEqual(builds, 1);
+    assert.strictEqual(second?.cacheHit, true);
+    assert.strictEqual(cache.peek(parts("small")), undefined);
   });
 
   test("evicts older entries when the byte budget is exceeded in total", async () => {
