@@ -294,6 +294,62 @@ suite("AddressedPriorContextResolver", () => {
       assert.deepStrictEqual(calls, []);
     });
 
+    test("a referenceParent is read only by a run whose lineage is a test lineage", async () => {
+      delete ownManifest.parentRun;
+      ownManifest.launchContext = {
+        ancestorPaths: [],
+        referenceParent: {
+          workflowKey,
+          runRef: parentRunRef,
+          scope: parentScope,
+        },
+      };
+      // An ordinary lineage with a claimed reference is still parentless.
+      await assert.rejects(
+        resolveParent([{ parent: "previous" }]),
+        new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE)
+      );
+      assert.strictEqual(calls.length, 0);
+
+      const descriptorPath = WorkflowPaths.descriptorPath(
+        workspaceRoot,
+        workflowKey
+      );
+      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+      descriptor.testRunOf = { workflowKey: "root", inlinePath: "step" };
+      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+
+      const items = await resolveParent([{ parent: [1, 2] }]);
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(
+        path.basename(path.dirname(calls[0].manifest)),
+        parentRunRef
+      );
+      assert.strictEqual(calls[0].boundary, 2);
+      assert.deepStrictEqual(calls[0].cutoff, {
+        maxSequence: 10,
+        maxDefinitionRevision: 3,
+        finalStepPassesVisible: 1,
+      });
+      assert.deepStrictEqual(
+        items.map((item) => [item.fromParent, item.importedRun]),
+        [[true, true]]
+      );
+
+      // The same cutoff checks apply: a shorter parent timeline is no scope.
+      parentManifest = { runId: 3, nextSequence: 5 };
+      await assert.rejects(
+        resolveParent([{ parent: "all" }]),
+        new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
+      );
+      // And an index past the visible range names it.
+      parentManifest = { runId: 3, nextSequence: 40 };
+      await assert.rejects(
+        resolveParent([{ parent: [3] }]),
+        /Parent step 3 is not visible/
+      );
+    });
+
     test("a missing or unverifiable scope is unavailable, never the latest run", async () => {
       const unavailable = new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
       // An imported run: a parentRun backlink and nothing else.

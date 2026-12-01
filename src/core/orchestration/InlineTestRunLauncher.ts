@@ -3,6 +3,7 @@ import type {
   PromptFile,
   RunRef,
   WorkflowKey,
+  WorkflowRunAddress,
   WorkingFile,
   WorktreeConfig,
   WorkflowLineageViewAddress,
@@ -30,6 +31,7 @@ import {
   InlineChainSegmentMissingError,
   materializeInlineChain,
 } from "../InlineChainMaterializer";
+import { computeReferenceParentScope } from "../SubWorkflowLaunchContext";
 import { ChildLineageBusyError } from "./ChildLineageReservation";
 import { resolveTestRunPlacement } from "./InlineTestRunPlacement";
 import { waitForRunIdentity } from "./SubWorkflowLauncher";
@@ -87,6 +89,14 @@ export interface InlineTestRunLauncherDeps {
   defaultWorktree?(): WorktreeConfig | undefined;
   /** Builds the instance the test executes in; it is not a child of anything. */
   createInstance: SubWorkflowInstanceFactory;
+  /**
+   * The parent run's manifest `nextSequence` as it is on disk now: the end of
+   * its timeline, from which a reference scope's cutoff is taken. Absent or
+   * `undefined` means no scope can be established.
+   */
+  readRunNextSequence?(
+    address: WorkflowRunAddress
+  ): Promise<number | undefined>;
   /** Called once the test run's execution has settled, or its launch failed. */
   releaseInstance?(instance: SubWorkflowInstance): void;
 }
@@ -184,7 +194,16 @@ export class InlineTestRunLauncher {
         "This inline workflow's step has already started in its parent run, so it is read-only and cannot be test-run from here."
       );
     }
-    this.assertParentReadsAcknowledged(chain.definition, request);
+    const referenceParent = await this.readReferenceParent(
+      base,
+      inlinePath,
+      definition,
+      definitionRevision
+    );
+    // A `$parent:` read only warns when no parent run will serve it.
+    if (!referenceParent) {
+      this.assertParentReadsAcknowledged(chain.definition, request);
+    }
     const definitionToRun = await this.placeTest(
       chain,
       base,
@@ -199,7 +218,47 @@ export class InlineTestRunLauncher {
       definition: definitionToRun,
       displayName: chain.displayName,
       parentDefinition,
+      ...(referenceParent ? { referenceParent } : {}),
     });
+  }
+
+  /**
+   * The parent run a level-1 test reads `$parent:` output from, with what the
+   * wrapper's step could see of it now (I9). Read from the run's own files:
+   * the committed working file and the manifest on disk, never a projection
+   * session, and nothing is written. A draft base, a deeper frame (its
+   * immediate parent is itself an inline definition) and a wrapper with no
+   * boundary yet have no parent run to read.
+   */
+  private async readReferenceParent(
+    base: WorkflowLineageViewAddress,
+    inlinePath: InlinePath,
+    definition: PromptFile,
+    definitionRevision: number
+  ): Promise<ChildRunLaunchContext["referenceParent"] | undefined> {
+    if (
+      base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
+      inlinePath.length !== 1
+    ) {
+      return undefined;
+    }
+    const runAddress = { workflowKey: base.workflowKey, runRef: base.runRef };
+    let nextSequence: number | undefined;
+    try {
+      nextSequence = await this.deps.readRunNextSequence?.(runAddress);
+    } catch {
+      return undefined;
+    }
+    if (nextSequence === undefined || !Number.isFinite(nextSequence)) {
+      return undefined;
+    }
+    const scope = computeReferenceParentScope({
+      definition: definition as WorkingFile,
+      segment: inlinePath[0],
+      nextSequence,
+      definitionRevision,
+    });
+    return scope ? { ...runAddress, scope } : undefined;
   }
 
   /**
@@ -303,6 +362,7 @@ export class InlineTestRunLauncher {
     definition: PromptFile;
     displayName: string;
     parentDefinition: InlineParentDefinition;
+    referenceParent?: ChildRunLaunchContext["referenceParent"];
   }): Promise<InlineTestRunHandle> {
     const { parentDefinition } = input;
     const launchContext: ChildRunLaunchContext = {
@@ -317,7 +377,10 @@ export class InlineTestRunLauncher {
         : {}),
       // Every launch in the test tree stays isolated (I11).
       testIsolation: true,
-      // SEAM (round 17): `referenceParent` belongs here.
+      // Not `parentRun`: the test is nobody's child.
+      ...(input.referenceParent
+        ? { referenceParent: input.referenceParent }
+        : {}),
       ...(parentDefinition.sourceDefinitionPath
         ? { ancestorPaths: [parentDefinition.sourceDefinitionPath] }
         : {}),

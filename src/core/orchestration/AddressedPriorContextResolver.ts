@@ -11,6 +11,10 @@ import {
   type WorkflowRunAddress,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import type {
+  ChildRunLaunchContext,
+  ParentLaunchScope,
+} from "../../types/SubWorkflowTypes";
 import type { PriorContextItem } from "../HarnessIntegration";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
 import {
@@ -192,20 +196,17 @@ export class AddressedPriorContextResolver {
     } catch {
       throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
     }
-    const { parentRun } = ownManifest;
-    if (!parentRun) {
-      throw new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE);
-    }
     // The manifest is writable by the harness, so the scope is read only
     // through the verified launch context: a forged one is no scope.
     const { context: launchContext } = await readVerifiedLaunchContext(
       this.ownManifestPath,
       ownManifest
     );
-    const scope = launchContext?.parentScope;
-    if (!scope) {
-      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
-    }
+    const source = await this.resolveParentSource(
+      ownManifest.parentRun,
+      launchContext
+    );
+    const { address, scope } = source;
 
     const invalid = requests.flatMap(({ selector }) =>
       Array.isArray(selector)
@@ -226,10 +227,6 @@ export class AddressedPriorContextResolver {
       );
     }
 
-    const address: WorkflowRunAddress = {
-      workflowKey: parentRun.workflowKey,
-      runRef: parentRun.runRef,
-    };
     const parentManifestPath = WorkflowPaths.manifestPath(
       this.workspaceRoot,
       address.workflowKey,
@@ -267,6 +264,55 @@ export class AddressedPriorContextResolver {
       importedRun: true,
       fromParent: true,
     }));
+  }
+
+  /**
+   * The run a `{ parent }` read serves from and what it may see. A child reads
+   * its `parentRun` through its launch-time `parentScope`. A Test run has no
+   * parent run; only its lineage being a test lineage entitles it to the
+   * `referenceParent` its verified launch context recorded (I9 on I4). Every
+   * other run without a parent is parentless, and one with no verifiable scope
+   * is unavailable.
+   */
+  private async resolveParentSource(
+    parentRun: WorkflowRunAddress | undefined,
+    launchContext: ChildRunLaunchContext | undefined
+  ): Promise<{ address: WorkflowRunAddress; scope: ParentLaunchScope }> {
+    if (parentRun) {
+      const scope = launchContext?.parentScope;
+      if (!scope) throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+      return {
+        address: {
+          workflowKey: parentRun.workflowKey,
+          runRef: parentRun.runRef,
+        },
+        scope,
+      };
+    }
+    const reference = launchContext?.referenceParent;
+    if (!reference || !(await this.ownLineageIsTestRun())) {
+      throw new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE);
+    }
+    return {
+      address: { workflowKey: reference.workflowKey, runRef: reference.runRef },
+      scope: reference.scope,
+    };
+  }
+
+  /** Whether this run's own lineage is a Test run's (descriptor `testRunOf`). */
+  private async ownLineageIsTestRun(): Promise<boolean> {
+    const own = this.ownManifestPath
+      ? WorkflowPaths.parseRunArtifactPath(
+          this.workspaceRoot,
+          this.ownManifestPath
+        )
+      : undefined;
+    if (!own) return false;
+    const descriptor = await this.lineages.tryReadDescriptor(
+      this.workspaceRoot,
+      own.workflowKey
+    );
+    return Boolean(descriptor?.testRunOf);
   }
 
   /**

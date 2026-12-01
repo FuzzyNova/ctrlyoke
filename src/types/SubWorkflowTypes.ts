@@ -212,6 +212,17 @@ export interface ChildRunLaunchContext {
    * worktree or merge outside the tree (`src/utils/TestRunPlacement.ts`).
    */
   readonly testIsolation?: true;
+  /**
+   * Only on a Test run of a level-1 inline workflow opened from a run (I9 on
+   * I4): the parent run its `$parent:` reads are served from, and what the
+   * wrapper's step could see of it at test launch. It is **not** `parentRun`:
+   * the test is nobody's child, so nothing links the parent run to it.
+   */
+  readonly referenceParent?: {
+    readonly workflowKey: WorkflowKey;
+    readonly runRef: RunRef;
+    readonly scope: ParentLaunchScope;
+  };
 }
 
 /** Load-time inputs a parent hands to the child instance it launches. */

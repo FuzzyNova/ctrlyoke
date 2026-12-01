@@ -8,11 +8,15 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
 import {
   InlineTestRunLauncher,
+  InlineTestRunNeedsConfirmationError,
   InlineTestRunRefusedError,
   type InlineTestRunBase,
 } from "../../core/orchestration/InlineTestRunLauncher";
 import { materializeInlineChain } from "../../core/InlineChainMaterializer";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { AddressedPriorContextResolver } from "../../core/orchestration/AddressedPriorContextResolver";
+import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { inlinePathKey } from "../../utils/InlinePath";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type {
@@ -27,7 +31,9 @@ import type {
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
+  FINAL_STEP_PHASES,
   INLINE_TEST_RUN_REFUSAL_REASONS,
+  PARENT_OUTPUT_PARENTLESS_MESSAGE,
   STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type InlineTestRunRefusalReason,
@@ -93,6 +99,16 @@ suite("InlineTestRunLauncher (I4)", () => {
       workspaceRoot: workspace,
       lineages,
       readBase: readBase,
+      readRunNextSequence: async (address) =>
+        (
+          await new TimelineRecorder().readManifest(
+            WorkflowPaths.manifestPath(
+              workspace,
+              address.workflowKey,
+              address.runRef
+            )
+          )
+        ).nextSequence,
       createInstance: createInstance,
     });
   });
@@ -820,6 +836,276 @@ suite("InlineTestRunLauncher (I4)", () => {
     );
     assert.strictEqual(descriptorAfter.nextRunId, descriptorBefore.nextRunId);
     assert.notStrictEqual(handle.workflowKey, parent.workflowKey);
+  });
+
+  suite("reference parent scope (I9 on I4)", () => {
+    const script = { type: "script", script: "node -e 0" } as WorkflowStep;
+    /** A step that would read the parent's output; disabled so no harness runs it. */
+    const readsParent = {
+      prompt: "Summarize $parent:previous",
+      enabled: false,
+    } as WorkflowStep;
+    const wrapper = (steps: WorkflowStep[]) =>
+      ({
+        type: "workflow",
+        workflow: { worktree: MANAGED, steps },
+      }) as WorkflowStep;
+
+    async function appendOutput(
+      manifest: string,
+      stepIndex: number,
+      text: string
+    ): Promise<void> {
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex } as const;
+      const common = {
+        target,
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+      };
+      await new TimelineRecorder().appendEvents(manifest, [
+        {
+          ...common,
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: 10 + stepIndex * 2,
+          payload: { kind: "ai", startReason: "initial", prompt: "step" },
+        },
+        {
+          ...common,
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: 11 + stepIndex * 2,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [{ type: "text", data: { text } }],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ] as never);
+    }
+
+    /** A parent run: step 1 and step 3 have output, step 2 is the wrapper. */
+    async function seedRunParent(inner: WorkflowStep[]) {
+      const parent = await createRunParent(
+        workspace,
+        [
+          { prompt: "before" } as WorkflowStep,
+          wrapper(inner),
+          { prompt: "after" } as WorkflowStep,
+        ],
+        1
+      );
+      const manifest = WorkflowPaths.manifestPath(
+        workspace,
+        parent.workflowKey,
+        parent.runRef
+      );
+      await appendOutput(manifest, 0, "plan output");
+      await appendOutput(manifest, 2, "after output");
+      return parent;
+    }
+
+    async function readFiles(dir: string): Promise<Record<string, string>> {
+      const files: Record<string, string> = {};
+      for (const name of (await fs.readdir(dir)).sort()) {
+        files[name] = await fs.readFile(path.join(dir, name), "utf8");
+      }
+      return files;
+    }
+
+    const testManifestPath = (handle: {
+      workflowKey: WorkflowKey;
+      runRef: RunRef;
+    }) =>
+      WorkflowPaths.manifestPath(workspace, handle.workflowKey, handle.runRef);
+
+    /** Reads `$parent:all` the way the test run's own steps do. */
+    const readParentAs = (handle: {
+      workflowKey: WorkflowKey;
+      runRef: RunRef;
+    }) =>
+      new AddressedPriorContextResolver(
+        workspace,
+        new RunOutputResolver(new TimelineRecorder()),
+        { workspaceRoot: workspace },
+        undefined,
+        testManifestPath(handle)
+      ).resolve([{ parent: "all" }], async () => []);
+
+    test("a level-1 test on a run reads the parent up to the wrapper, not after, and leaves the run untouched", async () => {
+      const parent = await seedRunParent([script, readsParent]);
+      const parentRunDir = WorkflowPaths.runDir(
+        workspace,
+        parent.workflowKey,
+        parent.runRef
+      );
+      const parentManifest = await new TimelineRecorder().readManifest(
+        WorkflowPaths.manifestPath(workspace, parent.workflowKey, parent.runRef)
+      );
+      const before = await readFiles(parentRunDir);
+
+      // The step reads the parent, but a parent run serves it: no warning.
+      const handle = await launcher.launch({
+        address: inlineAddress(parent.runAddress, [parent.wrapperId]),
+        expectedDefinitionRevision: 1,
+      });
+      await handle.done;
+
+      const manifest = await new TimelineRecorder().readManifest(
+        testManifestPath(handle)
+      );
+      assert.strictEqual(manifest.parentRun, undefined);
+      assert.deepStrictEqual(manifest.launchContext?.referenceParent, {
+        workflowKey: parent.workflowKey,
+        runRef: parent.runRef,
+        scope: {
+          queueBoundary: 1,
+          finalStepPassesVisible: 0,
+          timelineCutoff: parentManifest.nextSequence - 1,
+          definitionRevision: 1,
+        },
+      });
+      assert.strictEqual(manifest.launchContext?.testIsolation, true);
+
+      const items = await readParentAs(handle);
+      assert.ok(items.length > 0, "the parent's earlier output is served");
+      const text = JSON.stringify(items);
+      assert.match(text, /plan output/);
+      assert.doesNotMatch(text, /after output/);
+      assert.ok(items.every((item) => item.fromParent));
+
+      assert.deepStrictEqual(
+        await readFiles(parentRunDir),
+        before,
+        "the parent run's files are byte-identical"
+      );
+      const root = await lineages.readDescriptor(workspace, parent.workflowKey);
+      assert.strictEqual(root.childLineages, undefined, "no child entry");
+    });
+
+    test("a draft base and a level-2 frame have no scope: a $parent: read fails parentless, after a warning", async () => {
+      const draft = await draftParent([wrapper([script, readsParent])]);
+      await assert.rejects(
+        launcher.launch({
+          address: inlineAddress(draft.base, [draft.stepIds[0]]),
+          expectedDefinitionRevision: 1,
+        }),
+        InlineTestRunNeedsConfirmationError
+      );
+      const accepted = await launcher.launch({
+        address: inlineAddress(draft.base, [draft.stepIds[0]]),
+        expectedDefinitionRevision: 1,
+        acknowledgeParentOutputReads: true,
+      });
+      await accepted.done;
+      const draftManifest = await new TimelineRecorder().readManifest(
+        testManifestPath(accepted)
+      );
+      assert.strictEqual(
+        draftManifest.launchContext?.referenceParent,
+        undefined
+      );
+      await assert.rejects(
+        readParentAs(accepted),
+        new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE)
+      );
+
+      // A run base too, one level down: its immediate parent is not a run.
+      const parent = await seedRunParent([
+        script,
+        {
+          type: "workflow",
+          workflow: { worktree: MANAGED, steps: [script, readsParent] },
+        } as WorkflowStep,
+      ]);
+      const address = inlineAddress(parent.runAddress, [
+        parent.wrapperId,
+        "p2",
+      ]);
+      await assert.rejects(
+        launcher.launch({ address, expectedDefinitionRevision: 1 }),
+        InlineTestRunNeedsConfirmationError
+      );
+      const nested = await launcher.launch({
+        address,
+        expectedDefinitionRevision: 1,
+        acknowledgeParentOutputReads: true,
+      });
+      await nested.done;
+      const nestedManifest = await new TimelineRecorder().readManifest(
+        testManifestPath(nested)
+      );
+      assert.strictEqual(
+        nestedManifest.launchContext?.referenceParent,
+        undefined
+      );
+      await assert.rejects(
+        readParentAs(nested),
+        new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE)
+      );
+    });
+
+    test("a finalStep wrapper has a scope only while a final-step pass is under way", async () => {
+      const parent = await seedRunParent([script]);
+      const run = await readWorkingFile(parent.runPath);
+      const withFinal = async (finalStep: unknown) =>
+        writeTrustedRunFile(parent.runPath, {
+          ...run,
+          finalStep: wrapper([script]),
+          _runtime: { ...(run as WorkingFile)._runtime, finalStep },
+        });
+      const address = () =>
+        inlineAddress(parent.runAddress, [STEP_KEY_FORMAT.FINAL_STEP]);
+      const referenceOf = async (handle: {
+        workflowKey: WorkflowKey;
+        runRef: RunRef;
+      }) =>
+        (await new TimelineRecorder().readManifest(testManifestPath(handle)))
+          .launchContext?.referenceParent;
+
+      await withFinal({ phase: "queue", loopCount: 0 });
+      const none = await launcher.launch({
+        address: address(),
+        expectedDefinitionRevision: 1,
+      });
+      await none.done;
+      assert.strictEqual(await referenceOf(none), undefined);
+
+      await withFinal({ phase: "finalStep", loopCount: 1 });
+      const some = await launcher.launch({
+        address: address(),
+        expectedDefinitionRevision: 1,
+      });
+      await some.done;
+      const reference = await referenceOf(some);
+      assert.strictEqual(reference?.scope.queueBoundary, 3);
+      assert.strictEqual(reference?.scope.finalStepPassesVisible, 1);
+    });
+
+    test("a referenceParent edited into the manifest reads as absent", async () => {
+      const parent = await seedRunParent([script]);
+      const handle = await launcher.launch({
+        address: inlineAddress(parent.runAddress, [parent.wrapperId]),
+        expectedDefinitionRevision: 1,
+      });
+      await handle.done;
+      assert.ok((await readParentAs(handle)).length > 0);
+
+      // Widen what the wrapper could see, as a sandboxed harness might.
+      const file = testManifestPath(handle);
+      const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+      manifest.launchContext.referenceParent.scope.queueBoundary = 3;
+      await fs.writeFile(file, JSON.stringify(manifest));
+      await assert.rejects(
+        readParentAs(handle),
+        new Error(PARENT_OUTPUT_PARENTLESS_MESSAGE)
+      );
+    });
   });
 });
 

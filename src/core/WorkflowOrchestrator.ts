@@ -162,6 +162,7 @@ import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
   isSelfOwnedLock,
@@ -4547,10 +4548,21 @@ export class WorkflowOrchestrator
    */
   private createInlineTestRunLauncher(): InlineTestRunLauncher {
     const registry = this.workflowInstanceRegistry;
+    const workspaceRoot = this.requireWorkspaceRoot();
     return new InlineTestRunLauncher({
-      workspaceRoot: this.requireWorkspaceRoot(),
+      workspaceRoot,
       lineages: this.lineageRepository,
       readBase: (base) => this.readInlineTestRunBase(base),
+      readRunNextSequence: async (address) =>
+        (
+          await new TimelineRecorder().readManifest(
+            WorkflowPaths.manifestPath(
+              workspaceRoot,
+              address.workflowKey,
+              address.runRef
+            )
+          )
+        ).nextSequence,
       defaultWorktree: () => ConfigurationUtils.getDefaultWorktree(),
       createInstance: (options) =>
         registry.createLauncherOwnedInstance(options),

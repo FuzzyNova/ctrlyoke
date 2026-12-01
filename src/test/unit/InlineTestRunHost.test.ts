@@ -50,9 +50,11 @@ import {
   MockPlatform,
 } from "../helpers/mockHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
   createDraftParent,
   createInlineTestOrchestrator,
+  createRunParent,
   inlineMutation,
   readWorkingFile,
   viewClientsAs,
@@ -628,6 +630,50 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
     await waitFor(
       () => badgeMessages(CLIENT).at(-1)?.badges.length === 0,
       "the badge to clear when every test settled"
+    );
+  });
+
+  test("a level-1 test opened from a run is served by that run: no warning, and the reference is recorded", async () => {
+    const parent = await createRunParent(
+      workspace,
+      [
+        {
+          type: "workflow",
+          workflow: {
+            worktree: MANAGED,
+            steps: [
+              { type: "script", script: "node -e 0" },
+              { prompt: "Summarize $parent:previous", enabled: false },
+            ],
+          },
+        } as WorkflowStep,
+      ],
+      0
+    );
+    const address: InlineAddress = {
+      workflowKey: parent.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: parent.runAddress,
+      inlinePath: [parent.wrapperId],
+    };
+    messages = viewClientsAs(orchestrator, [[CLIENT, address]]);
+
+    const testRun = await launched(
+      await orchestrator.runInlineTest(CLIENT, request(address, 1))
+    );
+    await settled(address);
+
+    const manifest = await new TimelineRecorder().readManifest(
+      WorkflowPaths.manifestPath(workspace, testRun.workflowKey, testRun.runRef)
+    );
+    assert.strictEqual(manifest.parentRun, undefined);
+    assert.strictEqual(
+      manifest.launchContext?.referenceParent?.runRef,
+      parent.runRef
+    );
+    assert.strictEqual(
+      manifest.launchContext?.referenceParent?.scope.queueBoundary,
+      0
     );
   });
 

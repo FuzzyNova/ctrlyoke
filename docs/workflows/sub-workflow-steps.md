@@ -566,11 +566,16 @@ or a Test run is starting.
     confirmation first, which names the checkout. Declining cancels the test.
   - Everything the test launches inherits this: no descendant uses the workspace
     checkout, reuses a named worktree, or merges outside the test.
-- **`$parent:` output.** A Test run has no parent run, so a step that reads
-  `$parent:` output or `priorContext: { parent }` fails with the same
-  "Parent output is unavailable" message as a run started without a parent.
-  Before the test starts, a confirmation lists each step that reads the parent
-  and what it reads, and you can still run it.
+- **`$parent:` output.** When you test a top-level inline workflow opened from a
+  run, `$parent:` and `priorContext: { parent }` read that run's output, as far as
+  the workflow step could see it: the steps before it, as they stand when you
+  press **Test run**. The run is only read; the test is not its child and never
+  changes it. Every other Test run has no parent run to read: one opened from a
+  draft, one opened inside another inline workflow (its parent is not a run), and a
+  `finalStep` workflow before any final-step pass has started. A step in those
+  reading `$parent:` output fails with "this workflow was not started by a parent
+  workflow". Before such a test starts, a confirmation lists each step that reads
+  the parent and what it reads, and you can still run it.
 - **Where Test runs appear.** Each shows as **Test run** in the list beside the
   button (the chevron), newest first, and not in the parent's history dropdown.
   Opening one shows it as a level in the breadcrumb, such as
