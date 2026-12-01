@@ -8,6 +8,7 @@
  * run when an older run was selected.
  */
 import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
+import type { FinalStepPhase } from "@root/types/DashboardConstants";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
@@ -1946,13 +1947,13 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
       },
     } as const;
 
-    function selectInline(target: "queue" | "finalStep") {
+    function selectInline(target: FinalStepPhase) {
       const step = {
         type: STEP_TYPES.WORKFLOW,
         name: "Lane",
         workflow: definition as never,
       };
-      if (target === "queue") {
+      if (target === FINAL_STEP_PHASES.QUEUE) {
         useEditorStore
           .getState()
           .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index: 0 }, step);
@@ -1969,7 +1970,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     }
 
     it("sends a confirmed copy's source with the queue save", async () => {
-      selectInline("queue");
+      selectInline(FINAL_STEP_PHASES.QUEUE);
       act(() =>
         useEditorStore
           .getState()
@@ -1986,7 +1987,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
 
     it("sends a confirmed copy's source with the final step save", async () => {
-      selectInline("finalStep");
+      selectInline(FINAL_STEP_PHASES.FINAL_STEP);
       act(() =>
         useEditorStore
           .getState()
@@ -2002,7 +2003,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
 
     it("sends nothing for an inline step whose definition was not replaced", async () => {
-      selectInline("queue");
+      selectInline(FINAL_STEP_PHASES.QUEUE);
       act(() => useEditorStore.getState().setSubWorkflowOnFail("continue"));
       await update();
       expect(findMessage(MESSAGE_TYPES.UPDATE_PROMPT)).not.toHaveProperty(
@@ -2011,7 +2012,7 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
 
     it("sends a clear when the step is saved as a File step", async () => {
-      selectInline("queue");
+      selectInline(FINAL_STEP_PHASES.QUEUE);
       act(() => {
         const store = useEditorStore.getState();
         store.setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
