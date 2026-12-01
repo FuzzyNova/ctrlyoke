@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   INLINE_EXTRACT_TRUST_SCOPES,
   INLINE_WORKFLOW_CARD_TEXT as TEXT,
@@ -7,19 +7,14 @@ import { useInlineExtractStore } from "@store/inlineExtractStore";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 
-export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
+export const InlineExtractModal: React.FC = () => {
   const context = useInlineExtractStore((s) => s.context);
   const pending = useInlineExtractStore((s) => s.pending);
   const outcome = useInlineExtractStore((s) => s.outcome);
-  const [path, setPath] = useState(
-    () =>
-      `.ctrlyoke/${
-        (name || "extracted-workflow")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || "extracted-workflow"
-      }.ctrlyoke.yaml`
-  );
+  const [path, setPath] = useState("");
+  useEffect(() => {
+    if (outcome?.ok) setPath(outcome.report.filePath);
+  }, [outcome]);
   if (!context) return null;
   const close = () => useInlineExtractStore.getState().dismiss();
   const list = (label: string, items: readonly string[]) =>
@@ -46,7 +41,7 @@ export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
           <Button variant="secondary" size="md" onClick={close}>
             {TEXT.COPY_CANCEL}
           </Button>
-          {outcome?.ok ? (
+          {outcome?.ok && path.trim() === outcome.report.filePath ? (
             <Button
               variant="primary"
               size="md"
@@ -70,7 +65,7 @@ export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
         </>
       }
     >
-      {!outcome?.ok && (
+      {
         <label className="flex flex-col gap-1">
           {TEXT.EXTRACT_PATH}
           <input
@@ -79,7 +74,7 @@ export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
             onChange={(event) => setPath(event.target.value)}
           />
         </label>
-      )}
+      }
       {outcome && !outcome.ok && (
         <div role="alert" className="mt-3">
           {outcome.message}
@@ -95,6 +90,11 @@ export const InlineExtractModal: React.FC<{ name?: string }> = ({ name }) => {
           <p className="font-mono">{outcome.report.filePath}</p>
           {list(TEXT.EXTRACT_KEYS, outcome.report.addedKeys)}
           {list(TEXT.EXTRACT_VARS, outcome.report.addedVars)}
+          {list(TEXT.EXTRACT_DROPPED_KEYS, outcome.report.droppedDefaultedKeys)}
+          {list(TEXT.EXTRACT_DROPPED_VARS, outcome.report.droppedVars)}
+          {!outcome.report.secretGrantsChecked && (
+            <p>{TEXT.EXTRACT_SECRETS_UNCHECKED}</p>
+          )}
           {list(
             TEXT.EXTRACT_REFERENCES,
             outcome.report.unresolvableReferences.map(

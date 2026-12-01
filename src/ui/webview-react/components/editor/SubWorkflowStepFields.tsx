@@ -140,6 +140,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const subWorkflowOnFail = useEditorStore((s) => s.subWorkflowOnFail);
   const subWorkflowInline = useEditorStore((s) => s.subWorkflowInline);
   const selectionTarget = useEditorStore((s) => s.selectionTarget);
+  const isDirty = useEditorStore((s) => s.isDirty);
   const editedStep = useWorkflowStore((s) =>
     selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
       ? s.finalStep
@@ -436,6 +437,17 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
             runRef: startedChild.childRunRef!,
           })
       : null;
+  const savedInline =
+    editedStep &&
+    isSubWorkflowStep(editedStep) &&
+    typeof editedStep.workflow !== "string"
+      ? editedStep.workflow
+      : undefined;
+  const extractNeedsSave =
+    isDirty ||
+    !savedInline ||
+    JSON.stringify(savedInline) !==
+      JSON.stringify(subWorkflowInline?.definition);
   const segment = editedWrapperSegment();
   const newDisabledReason = projectionReadOnly
     ? projectionReadOnly.message
@@ -510,10 +522,16 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
             disabled ||
             !!startedChild ||
             extractPending ||
+            copyPending ||
+            extractNeedsSave ||
             copyBlockedReason !== undefined ||
             segment === undefined
           }
-          title={copyBlockedReason}
+          title={
+            extractNeedsSave
+              ? INLINE_WORKFLOW_CARD_TEXT.EXTRACT_SAVE_FIRST
+              : copyBlockedReason
+          }
           onClick={() => {
             if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE)
               useInlineExtractStore.getState().open({
@@ -524,6 +542,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
               useInlineExtractStore
                 .getState()
                 .open({ phase: FINAL_STEP_PHASES.FINAL_STEP });
+            useInlineExtractStore.getState().request();
           }}
         >
           {INLINE_WORKFLOW_CARD_TEXT.EXTRACT}
@@ -539,6 +558,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
               disabled ||
               !!startedChild ||
               copyPending ||
+              extractPending ||
               copyBlockedReason !== undefined
             }
             title={copyBlockedReason}
@@ -583,9 +603,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
       {colorField}
       {subWorkflowInline === null && workflowFilePickerModal}
       <InlineCopyConfirmModal />
-      {extractOpen && (
-        <InlineExtractModal name={subWorkflowInline?.definition?.name} />
-      )}
+      {extractOpen && <InlineExtractModal />}
     </div>
   );
 };

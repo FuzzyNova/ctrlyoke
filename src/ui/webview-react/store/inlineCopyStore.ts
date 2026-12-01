@@ -17,12 +17,13 @@ import type {
   InlineWrapperTarget,
 } from "@root/types/WebviewMessageTypes";
 import { sendMessage } from "@messaging/sendMessage";
-import { workflowViewAddressKey } from "@utils/viewAddress";
-import { editorTargetKey, useEditorStore } from "./editorStore";
+import {
+  currentTargetKey,
+  inlineRequestId,
+  matchesInlineRequest,
+} from "./inlineRequestContext";
+import { useEditorStore } from "./editorStore";
 import { useUiStore } from "./uiStore";
-import { useWorkflowStore } from "./workflowStore";
-
-let requestSequence = 0;
 
 /** The request in flight: what it was asked for, to tell a stale answer from the awaited one. */
 interface PendingInlineCopy {
@@ -64,15 +65,6 @@ export function warningReferences(
   );
 }
 
-/** The editor target (and view) a copy applies to, as the editor names it now. */
-function currentTargetKey(): string {
-  return editorTargetKey(
-    useEditorStore.getState().selectionTarget,
-    useWorkflowStore.getState().steps,
-    useUiStore.getState().appliedViewAddress
-  );
-}
-
 interface InlineCopyState {
   /** Waiting for the host's answer. */
   pending: PendingInlineCopy | null;
@@ -103,7 +95,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
   sourceInfo: undefined,
   sourceRequestId: null,
   loadSource: (address, target) => {
-    const requestId = `inline-source-${++requestSequence}`;
+    const requestId = inlineRequestId("inline-source");
     set({ sourceInfo: undefined, sourceRequestId: requestId });
     sendMessage(MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE, {
       requestId,
@@ -121,8 +113,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
   request: (source, refresh = false) => {
     const address = useUiStore.getState().displayedViewAddress;
     if (!address) return false;
-    requestSequence += 1;
-    const requestId = `inline-copy-${Date.now()}-${requestSequence}`;
+    const requestId = inlineRequestId("inline-copy");
     set({
       pending: {
         requestId,
@@ -144,14 +135,8 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
   resolve: (message) => {
     const { pending } = get();
     if (!pending || message.requestId !== pending.requestId) return;
-    const displayed = useUiStore.getState().displayedViewAddress;
     if (
-      !displayed ||
-      workflowViewAddressKey(displayed) !==
-        workflowViewAddressKey(pending.address) ||
-      workflowViewAddressKey(message.address) !==
-        workflowViewAddressKey(pending.address) ||
-      currentTargetKey() !== pending.targetKey
+      !matchesInlineRequest(pending.address, message.address, pending.targetKey)
     ) {
       set({ pending: null });
       return;

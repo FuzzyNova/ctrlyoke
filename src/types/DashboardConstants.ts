@@ -6293,7 +6293,12 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   EXTRACT_SECRETS: "Secret grants requiring approval:",
   EXTRACT_APPROVALS: "Approvals do not transfer to the new file.",
   EXTRACT_DEFAULTS:
-    "The parent did not record settings defaults; added keys may include settings values.",
+    "The parent did not record settings defaults; omitted keys were inferred from current settings.",
+  EXTRACT_SAVE_FIRST: "Save this step before extracting it.",
+  EXTRACT_MOVED: "The workflow or step changed. Close and open Extract again.",
+  EXTRACT_DROPPED_KEYS: "Settings defaults omitted:",
+  EXTRACT_DROPPED_VARS: "Unattributed variables omitted:",
+  EXTRACT_SECRETS_UNCHECKED: "Secret grants could not be checked.",
   EXTRACT_KEPT: "The created file was kept:",
   NEW: "New inline workflow",
   NEW_HINT:

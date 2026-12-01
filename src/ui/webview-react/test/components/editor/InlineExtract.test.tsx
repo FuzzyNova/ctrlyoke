@@ -53,7 +53,12 @@ function reply(payload: object) {
 }
 beforeEach(() => {
   useWorkflowStore.getState().resetWorkflow();
-  useWorkflowStore.setState({ finalStep: { prompt: "hello" } as never });
+  useWorkflowStore.setState({
+    finalStep: {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: { name: "Lane", steps: [{ prompt: "hello" }] },
+    } as never,
+  });
   useEditorStore.getState().resetEditor();
   useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
   useEditorStore.setState({
@@ -63,6 +68,7 @@ beforeEach(() => {
     name: "Lane",
     steps: [{ prompt: "hello" }],
   } as never);
+  useEditorStore.setState({ isDirty: false });
   useInlineExtractStore.getState().dismiss();
   useUiStore.setState({
     displayedViewAddress: address,
@@ -74,18 +80,23 @@ beforeEach(() => {
   postMessage.mockClear();
 });
 describe("Extract inline workflow", () => {
+  it("requires a saved draft", () => {
+    useEditorStore.setState({ isDirty: true });
+    render(<SubWorkflowStepFields disabled={false} />);
+    expect(screen.getByRole("button", { name: TEXT.EXTRACT })).toBeDisabled();
+    expect(screen.getByRole("button", { name: TEXT.EXTRACT })).toHaveAttribute(
+      "title",
+      TEXT.EXTRACT_SAVE_FIRST
+    );
+  });
   it("previews, displays the report and commits", () => {
     render(<SubWorkflowStepFields disabled={false} />);
     fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
-    expect(screen.getByLabelText(TEXT.EXTRACT_PATH)).toHaveValue(
-      ".ctrlyoke/lane.ctrlyoke.yaml"
-    );
-    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT_PREVIEW }));
     const preview = request();
     expect(preview).toMatchObject({
       phase: INLINE_EXTRACT_PHASES.PREVIEW,
-      targetPath: report.filePath,
     });
+    expect(preview.targetPath).toBeUndefined();
     reply({ ...preview, ok: true, report, content: "" });
     for (const value of ["model", "TOKEN", "./missing", "/external", "SECRET"])
       expect(
@@ -96,15 +107,65 @@ describe("Extract inline workflow", () => {
       phase: INLINE_EXTRACT_PHASES.COMMIT,
       targetPath: report.filePath,
     });
+    reply({ ...request(), ok: true, report, content: "" });
+    expect(useEditorStore.getState()).toMatchObject({
+      subWorkflowPath: report.workflowReference,
+      subWorkflowInline: null,
+      subWorkflowInlineCopy: null,
+      isDirty: false,
+    });
+  });
+  it("previews an edited target and reports omitted values", () => {
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+    reply({
+      ...request(),
+      ok: true,
+      report: {
+        ...report,
+        droppedDefaultedKeys: ["harness"],
+        droppedVars: ["OLD"],
+        defaultedKeysInferred: true,
+        secretGrantsChecked: false,
+      },
+      content: "",
+    });
+    expect(screen.getByText("harness")).toBeInTheDocument();
+    expect(screen.getByText("OLD")).toBeInTheDocument();
+    expect(
+      screen.getByText(TEXT.EXTRACT_SECRETS_UNCHECKED)
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(TEXT.EXTRACT_PATH), {
+      target: { value: "other.ctrlyoke.json" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT_PREVIEW }));
+    expect(request().targetPath).toBe("other.ctrlyoke.json");
+  });
+  it("reports a moved editor on confirm", () => {
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
+    reply({ ...request(), ok: true, report, content: "" });
+    act(() =>
+      useUiStore.setState({
+        displayedViewAddress: { ...address, workflowKey: "other" as never },
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT_CONFIRM }));
+    expect(screen.getByRole("alert")).toHaveTextContent(TEXT.EXTRACT_MOVED);
   });
   it("ignores stale replies and shows a refusal", () => {
     render(<SubWorkflowStepFields disabled={false} />);
     fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT }));
-    fireEvent.click(screen.getByRole("button", { name: TEXT.EXTRACT_PREVIEW }));
     const preview = request();
     reply({ ...preview, requestId: "stale", ok: false, message: "stale" });
     expect(screen.queryByText("stale")).toBeNull();
-    reply({ ...preview, ok: false, message: "Cannot extract" });
+    reply({
+      ...preview,
+      ok: false,
+      message: "Cannot extract",
+      createdFile: { path: "kept.yaml", removed: false },
+    });
     expect(screen.getByRole("alert")).toHaveTextContent("Cannot extract");
+    expect(screen.getByRole("alert")).toHaveTextContent("kept.yaml");
   });
 });
