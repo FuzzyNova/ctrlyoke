@@ -215,8 +215,11 @@ Promise>`). A request that arrives during a build awaits it instead of
   panel posts the object; `webview.postMessage` does its own structured clone,
   which cannot be avoided.
 - **Bounds:** a small LRU (start with 3 entries) plus a byte budget measured from
-  the serialized length (start with 256 MB). An entry over budget is served but
-  not kept. Entries for live runs are replaced as `nextSequence` moves; old
+  the serialized length (start with 256 MB). ~~An entry over budget is served but
+  not kept.~~ **Revised in the round 4 review:** the most recently built entry is
+  always kept, evicting the others if it alone exceeds the budget, because page
+  requests (item 3) are sliced from it; an unkept entry would turn every page
+  request into a rebuild. Entries for live runs are replaced as `nextSequence` moves; old
   entries drop out through the LRU. The cache lives on `RunViewPublisher`,
   whose workspace root is fixed for its lifetime (a new workspace builds a new
   publisher), and the manifest path is in the key, so no explicit clear on a
@@ -393,8 +396,8 @@ normalization (1.8 MB of envelopes). See "Shrinking the light layer".
    `events.length === 0` before coalescing), so the paged form omits it.
    `fillPagedRunHistory`'s documented difference grows by "absorbed slices are
    absent". Expected saving: ~1.8 MB.
-3. **Then measure, then compact stubs if still needed.** Expected light layer
-   after 1–2: ~10 MB. Remaining levers, in order of size: `stubEstimate`
+3. **Then measure, then compact stubs if still needed.** Measured after 1–2
+   (round 4): 11.29 MB on the 128-step run, stubs 6.45 MB. Remaining levers, in order of size: `stubEstimate`
    (1.6 MB per copy; most fields are derivable defaults), the slice envelope
    (`target` repeated per slice, 0.85 MB), the body ref (repeat `pageId` per
    stub; could become an index into the page table), and per-attempt stub
@@ -449,9 +452,12 @@ aggregate-only bodies, then snapshots. Snapshot patches are referenced by
 
 - **Messages:** `LOAD_RUN_VIEW_PAGES` {address, requestId, pageIds,
   `nextSequence`} → `RUN_VIEW_PAGES_LOADED` {requestId, pages[]}. Served from the
-  item 2 cache by slicing, never by `loadHistory`; it goes through the router
-  queue like `LOAD_RUN_VIEW`. A stale `nextSequence` is answered with a fresh
-  paged `RUN_VIEW_LOADED` instead.
+  item 2 cache by slicing; it goes through the router queue like
+  `LOAD_RUN_VIEW`. A cache hit never calls `loadHistory`. A miss (entry
+  evicted) rebuilds through the cache's coalesced path and serves the pages if
+  the rebuilt watermark matches, since page ids are deterministic for a given
+  `nextSequence` (round 4 review). Only a moved `nextSequence` is answered
+  with a fresh, requestless paged `RUN_VIEW_LOADED` instead.
 - **Prefetch:** direction-aware. When the loaded body range in the scroll
   direction is within **2 viewport heights** of the visible range, request the
   next page that way. While idle, fetch one page past each edge.
@@ -639,26 +645,50 @@ updates this section and queues the next round.
   - Measured light layer 19.2 MB (see "As built (round 3) and measured");
     redesign in "Shrinking the light layer".
 
+- **Round 4 (reviewed 2026-12-01):**
+  - Page request handler (`ca3a7d23b`): `LOAD_RUN_VIEW_PAGES` /
+    `RUN_VIEW_PAGES_LOADED` in `MESSAGE_TYPES` and `WebviewMessageTypes.ts`,
+    routed through `DashboardMessageRouter` to
+    `RunViewPublisher.loadRunViewPagesForClient`, which reads the cache with
+    `RunHistoryCache.peek` (never builds). Stale or missing entries get a
+    requestless paged `RUN_VIEW_LOADED`; a request for an address the client no
+    longer views is dropped; pages are marked redacted. Malformed requests are
+    logged and get no reply, so the client needs its own request timeout.
+  - Bash stub key (`83b233894`): the `bodyId` key did split one long streamed
+    command in the un-normalized aggregate (reproduced). Bash events now key on
+    `stubCommandHash` / `hashBashCommand` (64-bit FNV-1a,
+    `src/utils/BashCommandHash.ts`), for stubs and full events alike.
+  - Light layer (`b692ebf2c`): aggregate events by reference
+    (`structured.pagedEventRefs`, `expandPagedAggregateEvents`) and empty
+    slices dropped. Measured on the 128-step run: light layer **11.29 MB**
+    (stubs 6.45, text and other entries 4.46, step outputs 0.39), aggregate ref
+    hit rate 93.2% (13,164 refs, 958 literal), 10,725 empty slices dropped.
+  - Review fix: the literal-stub pass in the aggregate builder used
+    `Array.includes` per stub (quadratic per aggregate); now a `Set`.
+  - **Found in review, queued as round 5 step 1:** a page request that misses
+    the cache is answered with a full reload. An entry over the 256 MB budget
+    is never stored, and the LRU holds 3 entries, so a run over budget, or four
+    clients on four paged runs, would answer *every* page request with another
+    full `RUN_VIEW_LOADED` (and the client would ask again for the same pages):
+    a reload loop of exactly the kind this work exists to end.
+
 ### Next
 
-- **Round 4 (queued 2026-12-01):** extension side only; still nothing paged
-  reaches the client.
-  1. `LOAD_RUN_VIEW_PAGES` / `RUN_VIEW_PAGES_LOADED` served from the cache
-     through the router queue; stale `nextSequence` answered with a fresh
-     paged, requestless `RUN_VIEW_LOADED`; pages marked redacted so neither
-     transport walks them (also covers `initialPages`).
-  2. Bash stub key: prove with a failing test that the `bodyId` key splits
-     streamed updates of one long command in an un-normalized copy (the
-     aggregate), then key bash events on a stable hash of the full command
-     carried in the stub.
-  3. Light layer: aggregate events by reference and empty slices dropped
-     ("Shrinking the light layer" 1–2), re-measure on the 128-step run.
-- **Round 5:** client side of landing order step 3: receive path
-  (`expandPagedAggregateEvents`), body store keyed by `bodyId`, per-page row
-  swap by key, stub-row placeholders in `OutputPane` (virtualized and not),
-  page fetch, prefetch, seek suppression, jump priority, eviction. Lower the
-  threshold to 5 MB once that works, and do a first dev-host check with the
-  128-step run.
+- **Round 5 (queued 2026-12-01):** client side of landing order step 3, plus
+  the page-miss fix. Threshold stays `Infinity` in production; tests force it.
+  1. Extension: on a cache miss, rebuild through the coalesced cache path and
+     serve the pages if the rebuilt entry's `nextSequence` equals the
+     request's; only a moved watermark gets the requestless reload. Keep the
+     most recently built entry even when it alone exceeds the byte budget.
+  2. Webview receive path and body store: `expandPagedAggregateEvents` on
+     receive, page table / watermark / body store in the store,
+     `RUN_VIEW_PAGES_LOADED` handling, replacement keeps matching pages.
+  3. Webview rendering: stub-row placeholders (virtualized and not) and the
+     per-page row swap by key.
+  4. Webview fetching: request, prefetch, seek suppression, jump priority,
+     resident budget eviction, request timeout, `[RunViewPaging]` client logs.
+- **Round 5 review (orchestrator):** lower the threshold to 5 MB if round 5
+  holds up, and do the first dev-host check with the 128-step run.
 - **Round 6:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
   to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
   and diff-card body fetch, live-run invalidation.
@@ -700,10 +730,20 @@ updates this section and queues the next round.
   rather than dropped (round 3 review): it keeps the round trip exact and every
   aggregate consumer working, and it does not depend on item 4's
   "make the aggregate lossless" work.
+- Page requests are classified `IP.WORKSPACE_GLOBAL` in
+  `INLINE_PROJECTION_MESSAGE_POLICY` (read-only, never binds or switches the
+  view), and the hosted socket has no separate allow-list to update (round 4).
+- The bash key hash is 64-bit FNV-1a, not collision-free; a collision could
+  only merge two different long commands that the normalizer would otherwise
+  consider adjacent updates. Accepted (round 4 review; 12,000 330-char
+  commands hash in ~18 ms).
+- `expandPagedAggregateEvents` indices refer to the activity events *as
+  received*. The client must expand before any live event is merged into
+  `activityEntries`, and must not expand again after (round 4 review).
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
-  step outputs and the second copy. After round 4 the 128-step run should
-  be ~10 MB light plus 2 MB of bodies. Is ~10–12 MB acceptable if the iPhone
+  step outputs and the second copy. After round 4 the 128-step run measures
+  11.29 MB light plus up to 2 MB of initial bodies. Is ~10–12 MB acceptable if the iPhone
   stops reloading on it? The plan assumes yes and measures on the device in
   round 7 before building stub compaction or the second tier (windowing the
   light layer by attempt). Say so here if you want the ≤ 5 MB target held
