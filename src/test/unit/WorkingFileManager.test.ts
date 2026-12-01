@@ -619,6 +619,8 @@ suite("WorkingFileManager", () => {
         schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_FILE],
         currentIndex: 0,
         executionState: EXECUTION_STATES.PAUSED,
+        // Recorded from creation, as `[]` when no `--var` was given.
+        cliVarNames: [],
         startTime: 1_000,
         pausedTime: 1_600,
         totalPausedDuration: 200,

@@ -164,6 +164,7 @@ suite("WorkflowVariantService", () => {
       schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUN_FILE],
       currentIndex: 0,
       executionState: EXECUTION_STATES.IDLE,
+      cliVarNames: [],
     });
     const copiedStep = copied.steps?.[0];
     assert.strictEqual(copiedStep?._runtime, undefined);
