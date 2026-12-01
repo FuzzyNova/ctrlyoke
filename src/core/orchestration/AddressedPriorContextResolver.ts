@@ -19,6 +19,7 @@ import {
   PARENT_OUTPUT_PARENTLESS_MESSAGE,
   PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
   PRIOR_CONTEXT_DETAILS,
+  PRIOR_CONTEXT_TEST_LINEAGE_MESSAGE,
   type PriorContextDetail,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -282,6 +283,14 @@ export class AddressedPriorContextResolver {
       throw new Error(
         `Prior-context workflow "${source.workflow}" was not found in this workspace`
       );
+    }
+
+    const descriptor = await this.lineages.tryReadDescriptor(
+      this.workspaceRoot,
+      match.workflowKey
+    );
+    if (descriptor?.testRunOf) {
+      throw new Error(PRIOR_CONTEXT_TEST_LINEAGE_MESSAGE);
     }
 
     const runs = await this.readRuns(match.workflowKey);

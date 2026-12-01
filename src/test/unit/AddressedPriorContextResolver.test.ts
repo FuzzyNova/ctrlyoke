@@ -19,6 +19,7 @@ import {
 import {
   PARENT_OUTPUT_PARENTLESS_MESSAGE,
   PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
+  PRIOR_CONTEXT_TEST_LINEAGE_MESSAGE,
 } from "../../types/DashboardConstants";
 import type { RunReadCutoff } from "../../core/orchestration/RunOutputResolver";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
@@ -126,6 +127,20 @@ suite("AddressedPriorContextResolver", () => {
     }
     assert.strictEqual(sameRunCalls, 0);
     assert.deepStrictEqual(imported, []);
+  });
+
+  test("an exact test lineage key cannot be imported as prior context", async () => {
+    const descriptorPath = WorkflowPaths.descriptorPath(
+      workspaceRoot,
+      workflowKey
+    );
+    const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+    descriptor.testRunOf = { workflowKey: "parent", inlinePath: "step" };
+    await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+    await assert.rejects(
+      importedRun({ workflow: workflowKey, run: olderRunRef }),
+      new Error(PRIOR_CONTEXT_TEST_LINEAGE_MESSAGE)
+    );
   });
 
   suite("parent scope", () => {

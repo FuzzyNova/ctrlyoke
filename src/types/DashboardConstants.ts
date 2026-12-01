@@ -4794,6 +4794,10 @@ export const PARENT_OUTPUT_UNAVAILABLE_MESSAGE =
 export const PARENT_OUTPUT_PARENTLESS_MESSAGE =
   "this workflow was not started by a parent workflow";
 
+/** Test lineages are not available as addressed prior-context sources. */
+export const PRIOR_CONTEXT_TEST_LINEAGE_MESSAGE =
+  "A Test run cannot be used as a prior-context workflow source";
+
 /**
  * Raised at dispatch when an explicit parent step number is outside what the
  * launching step could see (zero, beyond the parent's earlier steps, or a
