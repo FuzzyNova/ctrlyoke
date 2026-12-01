@@ -690,6 +690,121 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
     assert.deepStrictEqual(badgeMessages(CLIENT).at(-1)?.badges, []);
   });
 
+  test("a client's badge bookkeeping is dropped when it disconnects, and an in-flight derivation does not bring it back", async () => {
+    const release = path.join(workspace, "release-disconnect");
+    const parent = await draftParent([scriptWrapper(holdScript(release))]);
+    const level1 = inlineAddress(parent, [parent.stepIds[0]]);
+    messages = viewClientsAs(orchestrator, [
+      [CLIENT, parent.base as WorkflowViewAddress],
+      [LAUNCHER, level1],
+    ]);
+    await launched(
+      await orchestrator.runInlineTest(
+        LAUNCHER,
+        request(level1, parent.revision)
+      )
+    );
+    await waitFor(
+      () => badgeMessages(CLIENT).at(-1)?.badges.length === 1,
+      "the live badge to reach the parent's viewer"
+    );
+    const internals = orchestrator as any;
+    assert.ok(internals.sentTestRunBadges.has(CLIENT));
+
+    // A derivation still in flight when the client goes away.
+    let reachedGate = false;
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (openGate = resolve));
+    const realDeps = internals.inlineTestRunViewsDeps.bind(orchestrator);
+    internals.inlineTestRunViewsDeps = () => {
+      const deps = realDeps();
+      return {
+        ...deps,
+        getRunSummaries: async (key: WorkflowKey) => {
+          const summaries = await deps.getRunSummaries(key);
+          reachedGate = true;
+          await gate;
+          return summaries;
+        },
+      };
+    };
+    const inFlight = orchestrator.publishInlineTestRunBadges(CLIENT, true);
+    await waitFor(() => reachedGate, "the derivation to hold");
+    orchestrator.unregisterClient(CLIENT);
+    internals.inlineTestRunViewsDeps = realDeps;
+    openGate();
+    await inFlight;
+
+    assert.strictEqual(internals.sentTestRunBadges.has(CLIENT), false);
+    assert.strictEqual(internals.testRunBadgeSequence.has(CLIENT), false);
+    await fs.writeFile(release, "go");
+    await settled(level1);
+  });
+
+  test("a test lineage is forgotten once it settles, and when it or its parent is trashed", async () => {
+    const release = path.join(workspace, "release-forget");
+    const parent = await draftParent([scriptWrapper(holdScript(release))]);
+    const level1 = inlineAddress(parent, [parent.stepIds[0]]);
+    messages = viewClientsAs(orchestrator, [[CLIENT, level1]]);
+    const internals = orchestrator as any;
+    const testRun = await launched(
+      await orchestrator.runInlineTest(CLIENT, request(level1, parent.revision))
+    );
+    assert.strictEqual(
+      internals.knownTestLineages.get(testRun.workflowKey),
+      parent.workflowKey
+    );
+
+    // Listing a live test keeps it known; its settling forgets it.
+    await orchestrator.loadInlineTestRuns({
+      type: MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+      requestId: "list-live",
+      address: level1,
+    });
+    assert.ok(internals.knownTestLineages.has(testRun.workflowKey));
+    await fs.writeFile(release, "go");
+    await waitFor(
+      () =>
+        !internals.knownTestLineages.has(testRun.workflowKey) &&
+        !internals.testLineageStates.has(testRun.workflowKey),
+      "the settled test lineage to be forgotten"
+    );
+    // Listing a settled test does not bring it back.
+    const listed = await orchestrator.loadInlineTestRuns({
+      type: MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+      requestId: "list-settled",
+      address: level1,
+    });
+    assert.strictEqual(listed.runs.length, 1);
+    assert.strictEqual(
+      internals.knownTestLineages.has(testRun.workflowKey),
+      false
+    );
+
+    // Trashing the test lineage, or the parent it tests, forgets it too.
+    const other = "other-test-2026-01-01T00-00-00" as WorkflowKey;
+    internals.knownTestLineages.set(testRun.workflowKey, parent.workflowKey);
+    internals.knownTestLineages.set(other, "elsewhere" as WorkflowKey);
+    internals.testLineageStates.set(
+      testRun.workflowKey,
+      EXECUTION_STATES.RUNNING
+    );
+    orchestrator.forgetRunActivity(testRun.workflowKey);
+    assert.deepStrictEqual([...internals.knownTestLineages.keys()], [other]);
+    assert.strictEqual(internals.testLineageStates.size, 0);
+    internals.knownTestLineages.set(testRun.workflowKey, parent.workflowKey);
+    internals.testLineageStates.set(
+      testRun.workflowKey,
+      EXECUTION_STATES.RUNNING
+    );
+    orchestrator.forgetRunActivity(parent.workflowKey);
+    assert.deepStrictEqual([...internals.knownTestLineages.keys()], [other]);
+    assert.strictEqual(internals.testLineageStates.size, 0);
+    // A single run's deletion leaves the lineage's bookkeeping alone.
+    orchestrator.forgetRunActivity(other, "run-1" as RunRef);
+    assert.ok(internals.knownTestLineages.has(other));
+  });
+
   test("a viewed test run is an ordinary run: the dashboard can queue to it", async () => {
     const parent = await draftParent([scriptWrapper("node -e 0")]);
     const address = inlineAddress(parent, [parent.stepIds[0]]);

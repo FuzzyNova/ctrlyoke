@@ -66,6 +66,27 @@ async function readIndexedTestLineage(
 }
 
 /**
+ * Whether a test lineage's latest run is live or paused. A run that is just
+ * starting still reads idle while its runner lock is held; a settled one whose
+ * lock lingers does not count. `undefined` when the lineage has no run.
+ */
+export async function readTestRunLiveness(
+  deps: InlineTestRunViewsDeps,
+  testKey: WorkflowKey
+): Promise<
+  { latest: RunSummary; executing: boolean; live: boolean } | undefined
+> {
+  const latest = (await deps.getRunSummaries(testKey))[0];
+  if (!latest) return undefined;
+  const executing = ACTIVE_EXECUTION_STATES.has(latest.executionState);
+  const live =
+    executing ||
+    (latest.executionState === EXECUTION_STATES.IDLE &&
+      (await deps.holdsRunnerLock(testKey)));
+  return { latest, executing, live };
+}
+
+/**
  * Which wrapper rows of the viewed definition have a live or paused Test run
  * at or below them. A test of the viewed definition's own path is not below
  * any row of it; only paths strictly beneath count, and each shows on the row
@@ -99,20 +120,9 @@ export async function deriveInlineTestRunBadges(
     ) {
       continue;
     }
-    const latest = (await deps.getRunSummaries(testKey))[0];
-    if (!latest) continue;
-    // Live or paused. A run that is just starting still reads idle while its
-    // runner lock is held; a settled one whose lock lingers does not count.
-    const executing = ACTIVE_EXECUTION_STATES.has(latest.executionState);
-    if (
-      !executing &&
-      !(
-        latest.executionState === EXECUTION_STATES.IDLE &&
-        (await deps.holdsRunnerLock(testKey))
-      )
-    ) {
-      continue;
-    }
+    const liveness = await readTestRunLiveness(deps, testKey);
+    if (!liveness?.live) continue;
+    const { latest, executing } = liveness;
     const row = path[prefix.length];
     const runs = byRow.get(row) ?? [];
     runs.push({

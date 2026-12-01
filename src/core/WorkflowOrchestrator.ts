@@ -50,6 +50,7 @@ import {
   deriveInlineTestRunBadges,
   inlineTestRunBadgesSignature,
   listInlineTestRuns,
+  readTestRunLiveness,
   type InlineTestRunViewsDeps,
 } from "./orchestration/InlineTestRunViews";
 import type {
@@ -4654,9 +4655,9 @@ export class WorkflowOrchestrator
       const rootKey = request.address.base.workflowKey;
       this.knownTestLineages.set(handle.workflowKey, rootKey);
       void this.publishInlineTestRunBadgesForRoot(rootKey);
-      // Settling is also a transition the badge must follow.
+      // Settling is also a transition the badge must follow, and the last one.
       const settled = () =>
-        void this.publishInlineTestRunBadgesForRoot(rootKey);
+        void this.retireTestLineageIfSettled(handle.workflowKey, rootKey);
       handle.done.then(settled, settled);
       return {
         ...reply,
@@ -4715,7 +4716,17 @@ export class WorkflowOrchestrator
       this.inlineTestRunViewsDeps(),
       request.address
     );
-    if (listed.workflowKey) {
+    // A settled test has no more transitions to follow, so listing it does not
+    // start tracking it; a live one (or one this process executes) is tracked.
+    const executionRunRef = listed.workflowKey
+      ? this.findExecutionRunRef(listed.workflowKey)
+      : undefined;
+    if (
+      listed.workflowKey &&
+      (executionRunRef ||
+        (listed.runs[0] &&
+          ACTIVE_EXECUTION_STATES.has(listed.runs[0].summary.executionState)))
+    ) {
       this.knownTestLineages.set(
         listed.workflowKey,
         request.address.base.workflowKey
@@ -4729,7 +4740,7 @@ export class WorkflowOrchestrator
         ? {
             workflowKey: listed.workflowKey,
             descriptorRevision: listed.descriptorRevision,
-            executionRunRef: this.findExecutionRunRef(listed.workflowKey),
+            executionRunRef,
           }
         : {}),
       runs: listed.runs,
@@ -4809,7 +4820,50 @@ export class WorkflowOrchestrator
     if (!key || !root) return;
     if (this.testLineageStates.get(key) === summary.executionState) return;
     this.testLineageStates.set(key, summary.executionState);
-    void this.publishInlineTestRunBadgesForRoot(root);
+    if (
+      ACTIVE_EXECUTION_STATES.has(summary.executionState) ||
+      summary.executionState === EXECUTION_STATES.IDLE
+    ) {
+      void this.publishInlineTestRunBadgesForRoot(root);
+      return;
+    }
+    void this.retireTestLineageIfSettled(key, root);
+  }
+
+  /**
+   * Push the badges one last time for a test lineage that stopped, then stop
+   * tracking it unless it is live again (a relaunch re-registers itself).
+   */
+  private async retireTestLineageIfSettled(
+    key: WorkflowKey,
+    root: WorkflowKey
+  ): Promise<void> {
+    try {
+      await this.publishInlineTestRunBadgesForRoot(root);
+      const liveness = await readTestRunLiveness(
+        this.inlineTestRunViewsDeps(),
+        key
+      );
+      if (liveness?.live) return;
+    } catch (error) {
+      Log.debug(
+        `[WorkflowOrchestrator] Test lineage ${key} kept after a failed settle check: ${getErrorMessage(error)}`
+      );
+      return;
+    }
+    this.knownTestLineages.delete(key);
+    this.testLineageStates.delete(key);
+  }
+
+  /** A trashed lineage is no test (or tested parent) to follow any more. */
+  private forgetTestLineage(workflowKey: WorkflowKey): void {
+    this.knownTestLineages.delete(workflowKey);
+    this.testLineageStates.delete(workflowKey);
+    for (const [testKey, root] of [...this.knownTestLineages]) {
+      if (root !== workflowKey) continue;
+      this.knownTestLineages.delete(testKey);
+      this.testLineageStates.delete(testKey);
+    }
   }
 
   /**
@@ -7160,6 +7214,9 @@ export class WorkflowOrchestrator
   }
 
   unregisterClient(clientId: string): void {
+    // Dropping the sequence also voids a badge derivation still in flight.
+    this.sentTestRunBadges.delete(clientId);
+    this.testRunBadgeSequence.delete(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
 
@@ -7312,6 +7369,7 @@ export class WorkflowOrchestrator
     if (this.getWorkflowActivityTracker().forgetRun(workflowKey, runRef)) {
       this.updateStatusBar();
     }
+    if (!runRef) this.forgetTestLineage(workflowKey);
     // Every history delete reaches here once the trash is committed: an inline
     // projection hanging from the deleted run (or any base of a deleted
     // lineage) closes now, before views are moved off the deleted address.
