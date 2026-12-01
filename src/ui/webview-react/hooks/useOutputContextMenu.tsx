@@ -24,6 +24,14 @@ import {
 } from "@utils/outputCopyMenuLabels";
 import { isScriptOutput } from "@utils/outputRenderUtils";
 import type { WorkflowStep } from "@store/workflowStore";
+import {
+  fillOutputFromPages,
+  hasStubbedBodies,
+  loadBodiesFor,
+} from "@utils/runViewBodies";
+import { reportRunViewBodiesFailure } from "@utils/runViewPageLoader";
+import { WebviewLog } from "@utils/logger";
+import { getErrorMessage } from "@root/utils/ErrorUtils";
 
 interface CopyAllResponsesSteps {
   steps: readonly WorkflowStep[];
@@ -47,11 +55,51 @@ function getCopyAllInput(
   return prompt ? { label: "Prompt", text: prompt } : undefined;
 }
 
+type OutputResolver = (output: CliOutputType) => CliOutputType;
+const KEEP_OUTPUT: OutputResolver = (output) => output;
+
+/**
+ * Copies text built from CLI outputs. Outputs of a paged run view hold stubs
+ * in place of tool-call, command and file bodies, so when any of the outputs
+ * `build` reads is stubbed their pages are loaded first and `build` runs on the
+ * filled outputs; a stub is never copied as if it were the content. `build`
+ * receives the resolver to apply to every output it reads (it is called once
+ * to learn which outputs those are). An unpaged run copies synchronously, as
+ * before. A failed load reports the error and copies nothing.
+ */
+async function copyBuiltFromOutputs(
+  build: (resolve: OutputResolver) => string | undefined
+): Promise<void> {
+  const read: CliOutputType[] = [];
+  build((output) => {
+    read.push(output);
+    return output;
+  });
+  if (!hasStubbedBodies(read)) {
+    const text = build(KEEP_OUTPUT);
+    if (text) await writeClipboardText(text);
+    return;
+  }
+  let text: string | undefined;
+  try {
+    const { pages } = await loadBodiesFor(read);
+    text = build((output) => fillOutputFromPages(output, pages));
+  } catch (error) {
+    WebviewLog.warn(
+      `[RunViewPaging] copy could not load bodies: ${getErrorMessage(error)}`
+    );
+    reportRunViewBodiesFailure();
+    return;
+  }
+  if (text) await writeClipboardText(text);
+}
+
 function buildCopyAllText(
   allMessages: OutputMessage[],
   lastCliIndexPerStep: Map<string, number>,
   hiddenTargetKeys: readonly string[],
-  { steps, finalStep }: CopyAllResponsesSteps
+  { steps, finalStep }: CopyAllResponsesSteps,
+  resolveOutput: OutputResolver = KEEP_OUTPUT
 ): string {
   const hiddenKeys = new Set(hiddenTargetKeys);
   const seen = new Map<string, OutputMessage["target"]>();
@@ -69,7 +117,7 @@ function buildCopyAllText(
     const msg = allMessages[lastCliIdx];
     if (msg?.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
 
-    const output = msg.data as CliOutputType;
+    const output = resolveOutput(msg.data as CliOutputType);
     const isFinalStep = target.kind === FINAL_STEP_PHASES.FINAL_STEP;
 
     if (hiddenKeys.has(key)) continue;
@@ -265,7 +313,15 @@ export function useOutputContextMenu({
             title: OUTPUT_COPY_MENU_TITLES.ALL_RESPONSES,
             disabledTitle: "No output to copy",
             onClick: () => {
-              void writeClipboardText(copyAllText);
+              void copyBuiltFromOutputs((resolve) =>
+                buildCopyAllText(
+                  allMessages,
+                  lastCliIndexPerStep,
+                  hiddenTargetKeys,
+                  { steps, finalStep },
+                  resolve
+                )
+              );
             },
           },
           {
@@ -277,8 +333,11 @@ export function useOutputContextMenu({
               ? "No output to copy for this step"
               : "No step under cursor",
             onClick: () => {
-              if (!hoveredOutputText) return;
-              void writeClipboardText(hoveredOutputText);
+              if (!hoveredOutput) return;
+              const output = hoveredOutput;
+              void copyBuiltFromOutputs((resolve) =>
+                getStepAssistantTextForCopy(resolve(output))
+              );
             },
           },
           {
@@ -291,11 +350,14 @@ export function useOutputContextMenu({
               : "No step under cursor",
             onClick: () => {
               if (!hoveredOutput || !hoveredTarget) return;
-              void writeClipboardText(
+              const output = hoveredOutput;
+              const target = hoveredTarget;
+              const prompt = hoveredPrompt;
+              void copyBuiltFromOutputs((resolve) =>
                 generateSingleStepMarkdownExport(
-                  hoveredOutput,
-                  hoveredTarget,
-                  hoveredPrompt
+                  resolve(output),
+                  target,
+                  prompt
                 )
               );
             },

@@ -527,13 +527,16 @@ function findBody(
   return pages[ref.pageId]?.[ref.bodyId];
 }
 
-function fillEvent(event: CliEvent, pages: RunViewPages): CliEvent {
+export function fillEventFromPages(
+  event: CliEvent,
+  pages: RunViewPages
+): CliEvent {
   if (!event.body) return event;
   const body = findBody(pages, event.body);
   return body ? fillPagedEventBody(event, body) : event;
 }
 
-function fillSnapshot(
+export function fillSnapshotFromPages(
   snapshot: WorkspaceSnapshot | undefined,
   pages: RunViewPages
 ): WorkspaceSnapshot | undefined {
@@ -565,7 +568,10 @@ function fillOutputs(
       output.workspaceSnapshot
         ? {
             ...output,
-            workspaceSnapshot: fillSnapshot(output.workspaceSnapshot, pages),
+            workspaceSnapshot: fillSnapshotFromPages(
+              output.workspaceSnapshot,
+              pages
+            ),
           }
         : output,
     ])
@@ -607,7 +613,9 @@ export function fillPagedRunHistory(
           ...entry.cliOutput,
           structured: {
             ...structured,
-            events: structured.events.map((event) => fillEvent(event, pages)),
+            events: structured.events.map((event) =>
+              fillEventFromPages(event, pages)
+            ),
           },
         },
       };
@@ -619,7 +627,7 @@ export function fillPagedRunHistory(
               ? {
                   ...activity,
                   events: activity.events.map((event) =>
-                    fillEvent(event, pages)
+                    fillEventFromPages(event, pages)
                   ),
                 }
               : activity

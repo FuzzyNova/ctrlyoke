@@ -4,10 +4,10 @@ import {
   RUN_VIEW_PREFETCH_IDLE_MS,
   RUN_VIEW_PREFETCH_THROTTLE_MS,
 } from "@root/utils/RunViewPaging";
-import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { getUnloadedRunViewBodyPageId } from "@utils/runViewBodyRows";
-import { RunViewPageFetcher } from "@utils/runViewPageFetcher";
+import { getSharedRunViewPageFetcher } from "@utils/runViewPageLoader";
+import type { RunViewPageFetcher } from "@utils/runViewPageFetcher";
 import { WebviewLog } from "@utils/logger";
 import {
   countStubsInViewport,
@@ -75,12 +75,12 @@ export function useRunViewPageFetcher({
 
   useEffect(() => {
     if (!paged) return;
-    const fetcher = new RunViewPageFetcher((message) =>
-      getVsCodeApi().postMessage(message)
-    );
+    // The fetcher is shared with on-demand loads (`runViewPageLoader.ts`), so
+    // unmounting only withdraws this pane's viewport.
+    const fetcher = getSharedRunViewPageFetcher();
     fetcherRef.current = fetcher;
     return () => {
-      fetcher.dispose();
+      fetcher.clearView();
       fetcherRef.current = null;
     };
   }, [paged]);

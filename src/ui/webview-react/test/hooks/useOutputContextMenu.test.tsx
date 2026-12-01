@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
@@ -14,6 +20,10 @@ import type { CliEvent } from "@root/types/CliOutputTypes";
 import type { WorkflowStep } from "@store/workflowStore";
 import type { OutputRenderRow, StructuredEventRow } from "@utils/outputRows";
 import { formatTimestamp } from "@utils/time";
+import { extractPagedEventBody, stubPagedEvent } from "@root/utils/RunViewStub";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
+import { RUN_VIEW_PAGE_KINDS } from "@root/utils/RunViewPagedHistory";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 
 function makeCliMessage(
   index: number,
@@ -313,5 +323,106 @@ describe("useOutputContextMenu", () => {
     expect(copiedText).toMatch(
       /=== Step 3 ===[\s\S]*output three[\s\S]*=== Step 2 ===[\s\S]*output two/
     );
+  });
+
+  describe("paged run view", () => {
+    const ADDRESS = {
+      workflowKey: "wf" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-2026-12-01T10-00-00-000Z" as never,
+    };
+    const FULL_OUTPUT = "FULL-COMMAND-OUTPUT ".repeat(40);
+
+    function pagedMessage(): OutputMessage {
+      const bash = {
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        timestamp: 1,
+        data: { command: "ls -la", output: FULL_OUTPUT, exitCode: 0 },
+      } as unknown as CliEvent;
+      const stub = stubPagedEvent(bash, {
+        pageId: "e0-0@1",
+        bodyId: "b0",
+        bytes: 100,
+      });
+      expect(JSON.stringify(stub)).not.toContain("FULL-COMMAND-OUTPUT");
+      const message = makeCliMessage(0, "the response", 1);
+      (message.data as { structured: { events: CliEvent[] } }).structured = {
+        events: [
+          { type: "text", data: { text: "the response" } } as never,
+          stub,
+        ],
+        metadata: {},
+      } as never;
+      return message;
+    }
+
+    function seedPage(resident: boolean) {
+      const bash = {
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        timestamp: 1,
+        data: { command: "ls -la", output: FULL_OUTPUT, exitCode: 0 },
+      } as unknown as CliEvent;
+      useRunViewPagesStore.getState().applyRunView({
+        address: ADDRESS,
+        pagedHistory: true,
+        nextSequence: 1,
+        pageTable: [
+          {
+            id: "e0-0@1",
+            kind: RUN_VIEW_PAGE_KINDS.EVENTS,
+            firstOrdinal: 0,
+            lastOrdinal: 0,
+            bodyCount: 1,
+            bytes: 100,
+          },
+        ],
+        initialPages: resident
+          ? { "e0-0@1": { b0: extractPagedEventBody(bash)! } }
+          : undefined,
+      });
+    }
+
+    afterEach(() => useRunViewPagesStore.getState().clear());
+
+    it("copies the filled transcript of a step whose bodies are stubbed", async () => {
+      seedPage(true);
+      render(
+        <TestHarness allMessages={[pagedMessage()]} hiddenTargetKeys={[]} />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Copy Step Transcript" })
+      );
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText.mock.calls[0][0]).toContain("FULL-COMMAND-OUTPUT");
+    });
+
+    it("does not copy stub placeholders when the page cannot load", async () => {
+      // The page table does not know the stub's page: the load is rejected.
+      useRunViewPagesStore.getState().applyRunView({
+        address: ADDRESS,
+        pagedHistory: true,
+        nextSequence: 1,
+        pageTable: [],
+        initialPages: undefined,
+      });
+      render(
+        <TestHarness allMessages={[pagedMessage()]} hiddenTargetKeys={[]} />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Copy Step Transcript" })
+      );
+      await waitFor(() =>
+        expect(
+          vi
+            .mocked(window.vscodeApi!.postMessage)
+            .mock.calls.some(([message]) =>
+              JSON.stringify(message).includes("full output")
+            )
+        ).toBe(true)
+      );
+      expect(writeText).not.toHaveBeenCalled();
+    });
   });
 });

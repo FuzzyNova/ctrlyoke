@@ -11,6 +11,14 @@ import {
 } from "@root/types/DashboardConstants";
 import type { UndoRecord } from "@root/types/OutputHistoryTypes";
 import type { OutputRowPromptUndoMeta } from "@utils/outputRows";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
+import {
+  RUN_VIEW_PAGE_KINDS,
+  type RunViewPages,
+} from "@root/utils/RunViewPagedHistory";
+import { extractPagedEventBody, stubPagedEvent } from "@root/utils/RunViewStub";
+import type { CliEvent } from "@root/types/CliOutputTypes";
+import type { CliOutput } from "@/types/cliEvents";
 
 const RUN_ADDRESS = {
   workflowKey: "workflow-1" as WorkflowKey,
@@ -528,6 +536,148 @@ describe("useOutputUndoActions", () => {
       path: "packages/api/package.json",
       action: "restore-content",
       contentToRestore: "contents of packages/api/package.json",
+    });
+  });
+
+  describe("paged run view", () => {
+    const PATCH = [
+      {
+        oldStart: 1,
+        oldLines: 1,
+        newStart: 1,
+        newLines: 1,
+        lines: ["-old line", "+new line"],
+      },
+    ];
+    const PAGE_ID = "s0-0@1";
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, index: 0 } as const;
+
+    function seedPages(pages: RunViewPages) {
+      useRunViewPagesStore.getState().applyRunView({
+        address: RUN_ADDRESS,
+        pagedHistory: true,
+        nextSequence: 1,
+        pageTable: Object.keys(pages).map((id) => ({
+          id,
+          kind: RUN_VIEW_PAGE_KINDS.EVENTS,
+          firstOrdinal: 0,
+          lastOrdinal: 0,
+          bodyCount: 1,
+          bytes: 100,
+        })),
+        initialPages: pages,
+      });
+    }
+
+    const summary = {
+      total: 1,
+      undoable: 1,
+      undone: 0,
+      blocked: 0,
+      label: "View 1 change",
+      compactLabel: "View 1",
+      title: "1 file changed",
+    };
+
+    afterEach(() => useRunViewPagesStore.getState().clear());
+
+    it("loads a snapshot change's stubbed patch before building the undo dialog", async () => {
+      seedPages({ [PAGE_ID]: { b0: { structuredPatch: PATCH } } });
+      const { result } = renderUndoActions();
+      const promptUndo: OutputRowPromptUndoMeta = {
+        workspacePath: "/repo",
+        allStepOutputs: [],
+        workspaceSnapshot: {
+          capturedAt: 1,
+          strategy: "filesystem",
+          changedFiles: [
+            {
+              path: "src/a.ts",
+              changeType: "modified",
+              structuredPatchBody: { pageId: PAGE_ID, bodyId: "b0", bytes: 10 },
+            },
+          ],
+        },
+        summary,
+      };
+      await act(async () => {
+        await result.current.handlePromptViewMeta(target, promptUndo);
+      });
+      const file =
+        result.current.minimapDialogState?.input?.snapshotOnlyFiles[0];
+      expect(file?.structuredPatch).toEqual(PATCH);
+    });
+
+    it("loads the stubbed edit bodies of a step's outputs before building the dialog", async () => {
+      const edit = {
+        type: "fileEdit",
+        timestamp: 1,
+        data: {
+          path: "src/b.ts",
+          structuredPatch: PATCH,
+          oldContent: "old line\n".repeat(50),
+          newContent: "new line\n".repeat(50),
+          success: true,
+        },
+      } as unknown as CliEvent;
+      const body = extractPagedEventBody(edit)!;
+      const stub = stubPagedEvent(edit, {
+        pageId: "e0-0@1",
+        bodyId: "b0",
+        bytes: 100,
+      });
+      expect(stub.body).toBeDefined();
+      seedPages({ "e0-0@1": { b0: body } });
+      const { result } = renderUndoActions();
+      const output = {
+        structured: { events: [stub], metadata: {} },
+        elapsed: 1,
+        isStreaming: false,
+      } as unknown as CliOutput;
+      const promptUndo: OutputRowPromptUndoMeta = {
+        workspacePath: "/repo",
+        allStepOutputs: [output],
+        workspaceSnapshot: undefined,
+        summary,
+      };
+      await act(async () => {
+        await result.current.handlePromptViewMeta(target, promptUndo);
+      });
+      const input = result.current.minimapDialogState?.input;
+      expect(JSON.stringify(input)).toContain("new line");
+      expect(JSON.stringify(input)).toContain("src/b.ts");
+    });
+
+    it("shows an error and opens nothing when a stubbed page cannot load", async () => {
+      seedPages({});
+      const postMessage = vi.mocked(window.vscodeApi!.postMessage);
+      postMessage.mockClear();
+      const { result } = renderUndoActions();
+      const promptUndo: OutputRowPromptUndoMeta = {
+        workspacePath: "/repo",
+        allStepOutputs: [],
+        workspaceSnapshot: {
+          capturedAt: 1,
+          strategy: "filesystem",
+          changedFiles: [
+            {
+              path: "src/a.ts",
+              changeType: "modified",
+              structuredPatchBody: { pageId: "gone", bodyId: "b0", bytes: 10 },
+            },
+          ],
+        },
+        summary,
+      };
+      await act(async () => {
+        await result.current.handlePromptViewMeta(target, promptUndo);
+      });
+      expect(result.current.minimapDialogState).toBeNull();
+      expect(
+        postMessage.mock.calls.some(([message]) =>
+          JSON.stringify(message).includes("full output")
+        )
+      ).toBe(true);
     });
   });
 });
