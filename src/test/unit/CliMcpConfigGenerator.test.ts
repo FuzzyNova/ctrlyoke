@@ -528,4 +528,35 @@ suite("CliMcpConfigGenerator", () => {
       );
     });
   });
+
+  suite("getConfigFilePath step target", () => {
+    const wf = path.join(os.tmpdir(), "wf.ctrlyoke.json");
+    const root = os.tmpdir();
+
+    test("keeps the run-wide name without a target", () => {
+      assert.strictEqual(
+        CliMcpConfigGenerator.getConfigFilePath(wf, root, "p", undefined),
+        CliMcpConfigGenerator.getConfigFilePath(wf, root, "p")
+      );
+    });
+
+    test("different targets get different filesystem-safe names", () => {
+      const a = CliMcpConfigGenerator.getConfigFilePath(
+        wf,
+        root,
+        "p",
+        "final:1"
+      );
+      const b = CliMcpConfigGenerator.getConfigFilePath(
+        wf,
+        root,
+        "p",
+        "final_1"
+      );
+      const c = CliMcpConfigGenerator.getConfigFilePath(wf, root, "p", "s-1");
+      assert.notStrictEqual(a, b);
+      assert.notStrictEqual(a, c);
+      assert.ok(!path.basename(a).includes(":"));
+    });
+  });
 });

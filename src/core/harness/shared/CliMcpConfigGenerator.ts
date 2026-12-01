@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 import * as path from "path";
 import * as WorkflowPaths from "../../../utils/WorkflowPaths";
 import * as fs from "fs/promises";
@@ -319,6 +320,14 @@ export class CliMcpConfigGenerator {
     return `mcp_servers.${sanitizeCodexConfigKeySegment(serverName)}={${parts.join(",")}}`;
   }
 
+  /** Filesystem-safe, collision-free form of a step target (`final:2`, stepIds). */
+  private static fileSafeStepTarget(stepTarget: string): string {
+    const safe = stepTarget.replace(/[^A-Za-z0-9_-]/gu, "_");
+    return safe === stepTarget
+      ? safe
+      : `${safe}-${crypto.createHash("sha1").update(stepTarget).digest("hex").slice(0, 8)}`;
+  }
+
   /**
    * Compute the path for a file-based MCP config in .ctrlyoke/temp/.
    *
@@ -329,16 +338,22 @@ export class CliMcpConfigGenerator {
    * @param workingFilePath Active working file for this workflow (used as filename suffix)
    * @param workspaceRoot Workspace root directory
    * @param filenamePrefix Harness-specific prefix (e.g., "mcp-config", "mcp-config-claude")
+   * @param stepTarget Step the config is for. Parallel members share a run, so
+   *   each needs its own file; omitted, the run-wide name is kept.
    * @returns Absolute path to the config file
    */
   static getConfigFilePath(
     workingFilePath: string | undefined,
     workspaceRoot: string,
-    filenamePrefix: string
+    filenamePrefix: string,
+    stepTarget?: string
   ): string {
-    const configSuffix = workingFilePath
+    const runSuffix = workingFilePath
       ? WorkflowPaths.runArtifactStem(workingFilePath)
       : "default";
+    const configSuffix = stepTarget
+      ? `${runSuffix}-${CliMcpConfigGenerator.fileSafeStepTarget(stepTarget)}`
+      : runSuffix;
     return path.join(
       workspaceRoot,
       PATH_CONSTANTS.CTRLYOKE_DIR,

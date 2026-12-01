@@ -31,6 +31,7 @@ import {
   type McpSecretConfigOptions,
 } from "./CliMcpConfigGenerator";
 import {
+  CTRLYOKE_ENV_VARS,
   CTRLYOKE_MCP_MODES,
   MCP_SERVER_IDS,
   MCP_TRANSPORTS,
@@ -357,6 +358,15 @@ export class HarnessAdapterUtils {
     return workspaceDirs;
   }
 
+  /** Drop the per-step target from MCP env for a config shared by every step. */
+  static withoutStepTarget(
+    env: Record<string, string> | undefined
+  ): Record<string, string> | undefined {
+    if (!env) return env;
+    const { [CTRLYOKE_ENV_VARS.STEP_TARGET]: _stepTarget, ...rest } = env;
+    return rest;
+  }
+
   static getWorkflowExternalRootsContext(
     workspaceRoot: string,
     workflowContext: HarnessAdapterWorkflowContext
@@ -397,6 +407,7 @@ export class HarnessAdapterUtils {
           filePath?: string;
           resolvedProperties?: ResolvedProperties;
           workingFilePath?: string;
+          stepTarget?: string;
           stateRoot?: string;
           secretEnvironment?: Readonly<Record<string, string>>;
         }
@@ -451,6 +462,13 @@ export class HarnessAdapterUtils {
               Object.assign(env, {
                 CTRLYOKE_HOME: ctrlyokeStateHome(),
                 CTRLYOKE_RUN_HISTORY_LOCATION: getFrozenRunHistoryLocation(),
+              });
+            }
+            if (workflowContext.stepTarget) {
+              // The vendor CLI may hand its MCP server only this config's
+              // `env`, so `workflow_status.self` needs the target here too.
+              Object.assign(env, {
+                [CTRLYOKE_ENV_VARS.STEP_TARGET]: workflowContext.stepTarget,
               });
             }
             return env;

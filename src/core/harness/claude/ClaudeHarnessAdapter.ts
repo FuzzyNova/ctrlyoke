@@ -80,7 +80,10 @@ import {
   type HarnessAdapterPreparation,
   type PreparedMutation,
 } from "../shared/interfaces/PreparedMutation";
-import { type SessionProbeResult } from "../../../types/DashboardConstants";
+import {
+  CTRLYOKE_ENV_VARS,
+  type SessionProbeResult,
+} from "../../../types/DashboardConstants";
 
 const CLAUDE_MCP_FILTERING_CAPABILITY = {
   fidelity: "exact",
@@ -887,7 +890,8 @@ export class ClaudeHarnessAdapter implements IHarnessAdapter {
       // Write to temp directory — use unique name per execution to avoid parallel workflow collisions
       const configPath = this.getMcpConfigFilePath(
         workingFilePath,
-        workspaceRoot
+        workspaceRoot,
+        additionalEnv?.[CTRLYOKE_ENV_VARS.STEP_TARGET]
       )!;
       return {
         cliArgs: ["--mcp-config", configPath],
@@ -912,12 +916,14 @@ export class ClaudeHarnessAdapter implements IHarnessAdapter {
    */
   getMcpConfigFilePath(
     workingFilePath: string | undefined,
-    workspaceRoot: string
+    workspaceRoot: string,
+    stepTarget?: string
   ): string {
     return CliMcpConfigGenerator.getConfigFilePath(
       workingFilePath,
       workspaceRoot,
-      "mcp-config-claude"
+      "mcp-config-claude",
+      stepTarget
     );
   }
 

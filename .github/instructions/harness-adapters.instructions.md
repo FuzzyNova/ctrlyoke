@@ -34,6 +34,10 @@ Harness-specific adapters for CLI execution. Harness directories should contain 
   spawn-per-step launches, `CTRLYOKE_PARALLEL_GROUP_ID`. Their MCP configuration
   also carries `CTRLYOKE_WORKING_FILE` and `CTRLYOKE_EXECUTION_ROOT`, so run
   identity and board scope do not depend on child-process environment inheritance.
+  The per-step harnesses add `CTRLYOKE_STEP_TARGET` too (for `workflow_status.self`),
+  and file configs (Claude, Copilot) put a safe form of it in the filename so
+  parallel members never share a file; Antigravity's shared `.agents/mcp_config.json`
+  cannot carry it and relies on inheritance.
   Claude, Copilot, and Codex use per-invocation config; OpenCode and Qwen use
   process-local inline config; Antigravity uses the workspace-discovered
   `.agents/mcp_config.json`. The final stdio-server environment is owned by each

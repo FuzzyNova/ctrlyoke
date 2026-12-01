@@ -347,7 +347,9 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
           serverPath,
           wsRoot,
           workingFile,
-          additionalEnv,
+          // The workspace-wide config file is shared by every step, so it
+          // cannot carry a per-step value.
+          HarnessAdapterUtils.withoutStepTarget(additionalEnv),
           userServers,
           workflowContext?.stateRoot,
           workflowContext?.secretEnvironment

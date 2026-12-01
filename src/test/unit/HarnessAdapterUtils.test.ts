@@ -8,6 +8,8 @@ import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import { AntigravityHarnessAdapter } from "../../core/harness/antigravity/AntigravityHarnessAdapter";
 import { ClaudeHarnessAdapter } from "../../core/harness/claude/ClaudeHarnessAdapter";
 import { CodexHarnessAdapter } from "../../core/harness/codex/CodexHarnessAdapter";
+import { OpenCodeHarnessAdapter } from "../../core/harness/opencode/OpenCodeHarnessAdapter";
+import { QwenHarnessAdapter } from "../../core/harness/qwen/QwenHarnessAdapter";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
 import { CliMcpConfigGenerator } from "../../core/harness/shared/CliMcpConfigGenerator";
 import { HarnessAdapterUtils } from "../../core/harness/shared/HarnessAdapterUtils";
@@ -363,6 +365,131 @@ suite("HarnessAdapterUtils", () => {
       mode: "substitute",
       resolvedValues: { API_TOKEN: "secret-value" },
       restrictivePermissions: true,
+    });
+  });
+
+  suite("step target in the ctrlyoke MCP server env", () => {
+    const STEP_TARGET = "CTRLYOKE_STEP_TARGET";
+    const workspaceRoot = path.join(os.tmpdir(), "ctrlyoke-step-target-ws");
+    const stepEnv = { [STEP_TARGET]: "step-abc" };
+
+    async function planText(
+      adapter: {
+        planMcpConfigArgs(
+          ...args: Parameters<CodexHarnessAdapter["planMcpConfigArgs"]>
+        ): ReturnType<CodexHarnessAdapter["planMcpConfigArgs"]>;
+      },
+      extra: () => string
+    ): Promise<string> {
+      const preparation = await adapter.planMcpConfigArgs(
+        "mcp-server.js",
+        workspaceRoot,
+        undefined,
+        stepEnv
+      );
+      for (const mutation of preparation.mutations) {
+        if (adapter instanceof OpenCodeHarnessAdapter) await mutation.apply();
+      }
+      return [
+        ...preparation.cliArgs,
+        ...preparation.mutations.map((m) => m.intendedContent ?? ""),
+        extra(),
+      ].join("\n");
+    }
+
+    test("reaches the server env for claude, copilot, codex, opencode and qwen", async () => {
+      const opencode = new OpenCodeHarnessAdapter();
+      const texts = [
+        await planText(new ClaudeHarnessAdapter(), () => ""),
+        await planText(new CopilotHarnessAdapter(), () => ""),
+        await planText(new CodexHarnessAdapter(), () => ""),
+        await planText(new QwenHarnessAdapter(), () => ""),
+        await planText(
+          opencode,
+          () => opencode.getHeadlessSpawnEnv().OPENCODE_CONFIG_CONTENT ?? ""
+        ),
+      ];
+      for (const text of texts) {
+        assert.ok(text.includes(STEP_TARGET), text);
+        assert.ok(text.includes("step-abc"), text);
+      }
+    });
+
+    test("planMcpConfigBlock adds the target only when the context has one", async () => {
+      const seen: Array<Record<string, string> | undefined> = [];
+      const plan = (stepTarget?: string) =>
+        HarnessAdapterUtils.planMcpConfigBlock(
+          {
+            promptIndex: 0,
+            allPrompts: [],
+            stepTarget,
+            resolvedProperties: { mcpServers: ["ctrlyoke"] } as never,
+          },
+          workspaceRoot,
+          "/ext",
+          async (_p, _w, _f, additionalEnv) => {
+            seen.push(additionalEnv);
+            return { cliArgs: [], mutations: [], diagnostics: [] };
+          }
+        );
+      await plan("final:2");
+      await plan(undefined);
+      assert.strictEqual(seen[0]?.[STEP_TARGET], "final:2");
+      assert.ok(seen[1] && !(STEP_TARGET in seen[1]));
+    });
+
+    test("antigravity's shared config file never carries it", () => {
+      assert.deepStrictEqual(
+        HarnessAdapterUtils.withoutStepTarget({ ...stepEnv, KEEP: "1" }),
+        { KEEP: "1" }
+      );
+      assert.strictEqual(
+        HarnessAdapterUtils.withoutStepTarget(undefined),
+        undefined
+      );
+    });
+
+    test("file configs use distinct paths per target and the old path without one", () => {
+      const workingFile = path.join(workspaceRoot, "wf.ctrlyoke.json");
+      for (const adapter of [
+        new ClaudeHarnessAdapter(),
+        new CopilotHarnessAdapter(),
+      ]) {
+        const legacy = adapter.getMcpConfigFilePath(workingFile, workspaceRoot);
+        const a = adapter.getMcpConfigFilePath(
+          workingFile,
+          workspaceRoot,
+          "final:1"
+        );
+        const b = adapter.getMcpConfigFilePath(
+          workingFile,
+          workspaceRoot,
+          "final:2"
+        );
+        assert.notStrictEqual(a, b);
+        assert.notStrictEqual(a, legacy);
+        assert.ok(
+          path
+            .basename(a)
+            .startsWith(path.basename(legacy).replace(/\.json$/, ""))
+        );
+        assert.ok(/^[\w.-]+$/.test(path.basename(a)));
+      }
+    });
+
+    test("the written config path equals the cleanup path", async () => {
+      const workingFile = path.join(workspaceRoot, "wf.ctrlyoke.json");
+      const adapter = new ClaudeHarnessAdapter();
+      const preparation = await adapter.planMcpConfigArgs(
+        "mcp-server.js",
+        workspaceRoot,
+        workingFile,
+        stepEnv
+      );
+      assert.strictEqual(
+        preparation.mutations[0].path,
+        adapter.getMcpConfigFilePath(workingFile, workspaceRoot, "step-abc")
+      );
     });
   });
 });
