@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useUiStore } from "@store/uiStore";
-import type { WorkflowExecutionPreview } from "@root/types/ExecutionPreviewTypes";
+import type {
+  TestRunPlacementPreview,
+  WorkflowExecutionPreview,
+} from "@root/types/ExecutionPreviewTypes";
 import type { HarnessCapabilityRegistrySnapshot } from "@root/types/CompatibilityTypes";
 import {
   CAPABILITY_DOMAINS,
@@ -20,6 +23,8 @@ import {
   PREVIEW_STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   formatSubWorkflowRunsLabel,
+  INLINE_PROJECTION_UI_TEXT,
+  TEST_RUN_PLACEMENT_KINDS,
 } from "@root/types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "@root/types/SubWorkflowTypes";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
@@ -591,6 +596,95 @@ describe("DryRunModal", () => {
     expect(screen.getByText("Sandbox").parentElement).toHaveTextContent(
       `Sandbox${label}`
     );
+  });
+
+  describe("Test run placement (I11)", () => {
+    const withPlacement = (
+      testRunPlacement: TestRunPlacementPreview | undefined
+    ): WorkflowExecutionPreview => ({ ...preview, testRunPlacement });
+
+    it("shows a planned fresh worktree as any worktree is shown, in step scope", () => {
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        withPlacement({
+          kind: TEST_RUN_PLACEMENT_KINDS.ISOLATED,
+          worktree: {
+            mode: WORKTREE_MODES.MANAGED,
+            origin: WORKTREE_CONFIG_ORIGINS.AUTHORED,
+            base: "release/1.2",
+            setupCommand: "npm ci",
+            eligible: true,
+            plannedDirectoryIsExact: false,
+            plannedDirectoryNotice:
+              INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_ISOLATED_NOTE,
+          },
+        })
+      );
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      const section = screen.getByTestId("dry-run-test-run-placement");
+      expect(
+        within(section).getByText(
+          INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_TITLE
+        )
+      ).toBeInTheDocument();
+      expect(within(section).getByText("Worktree")).toBeInTheDocument();
+      expect(within(section).getByText("release/1.2")).toBeInTheDocument();
+      expect(within(section).getByText("npm ci")).toBeInTheDocument();
+      expect(
+        within(section).getByText(
+          INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_ISOLATED_NOTE
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("says the workspace checkout needs confirmation, and why", () => {
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        withPlacement({
+          kind: TEST_RUN_PLACEMENT_KINDS.WORKSPACE,
+          why: "its worktree is false",
+        })
+      );
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      const note = screen.getByTestId("dry-run-test-run-placement-workspace");
+      expect(note).toHaveTextContent(
+        "This Test run would run in the workspace checkout because its worktree is false."
+      );
+      expect(note).toHaveTextContent("confirm");
+    });
+
+    it("names an unresolvable base with the git detail", () => {
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        withPlacement({
+          kind: TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE,
+          base: "no-such-branch",
+          detail: "unknown revision",
+        })
+      );
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      const note = screen.getByTestId(
+        "dry-run-test-run-placement-unresolvable"
+      );
+      expect(note).toHaveTextContent("no-such-branch");
+      expect(note).toHaveTextContent("unknown revision");
+    });
+
+    it("shows nothing for a preview without a placement", () => {
+      openPreview({ kind: "step", stepIndex: 0 }, withPlacement(undefined));
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      expect(
+        screen.queryByTestId("dry-run-test-run-placement")
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("keeps tab order and primary icon shapes stable while showing severity and permission badges", () => {

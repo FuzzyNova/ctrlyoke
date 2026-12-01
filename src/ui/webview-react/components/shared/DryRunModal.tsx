@@ -26,6 +26,9 @@ import {
   SUB_WORKFLOW_DASHBOARD_LABELS,
   INLINE_WORKFLOW_CARD_TEXT,
   STEP_KEY_FORMAT,
+  INLINE_PROJECTION_UI_TEXT,
+  INLINE_TEST_RUN_ICON,
+  TEST_RUN_PLACEMENT_KINDS,
 } from "@root/types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "@root/types/SubWorkflowTypes";
 import type {
@@ -40,6 +43,7 @@ import type {
   ConditionDefinitionPreview,
   StepExecutionPreview,
   InlineChildPreview,
+  TestRunPlacementPreview,
   SubstitutedFieldPreview,
   VariableSubstitutionBlockerPreview,
   WorkflowExecutionPreview,
@@ -509,6 +513,63 @@ function WorktreeSummary({
   );
 }
 
+/**
+ * Where a Test run of the open inline workflow would execute (I11): a planned
+ * fresh worktree (shown as any worktree is), the workspace checkout the test
+ * must ask about, or a base that does not resolve.
+ */
+function TestRunPlacementSection({
+  placement,
+}: {
+  placement: TestRunPlacementPreview;
+}): React.ReactElement {
+  const text = INLINE_PROJECTION_UI_TEXT;
+  return (
+    <div data-testid="dry-run-test-run-placement">
+      <p className="mb-2 flex items-center gap-1 text-xs text-editor-fg">
+        <Icon name={INLINE_TEST_RUN_ICON} className="shrink-0" />
+        {text.TEST_RUN_PLACEMENT_TITLE}
+      </p>
+      {placement.kind === TEST_RUN_PLACEMENT_KINDS.ISOLATED ? (
+        <WorktreeSummary
+          worktree={placement.worktree}
+          substitutions={undefined}
+        />
+      ) : (
+        <div
+          className={`flex items-start gap-1 rounded-sm border px-3 py-2 text-xs ${
+            placement.kind === TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE
+              ? "border-error-fg/40 bg-severity-error-bg text-error-fg"
+              : "border-panel-border text-description-fg"
+          }`}
+          data-testid={`dry-run-test-run-placement-${placement.kind}`}
+        >
+          <Icon
+            name={
+              placement.kind === TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE
+                ? "error"
+                : "info"
+            }
+            className="mt-px shrink-0"
+          />
+          {placement.kind === TEST_RUN_PLACEMENT_KINDS.WORKSPACE ? (
+            <span>
+              {text.TEST_RUN_PLACEMENT_WORKSPACE_NOTE} {placement.why}.{" "}
+              {text.TEST_RUN_PLACEMENT_WORKSPACE_CONFIRM}
+            </span>
+          ) : (
+            <span>
+              {text.TEST_RUN_PLACEMENT_UNRESOLVABLE_NOTE}{" "}
+              <code className="break-all">{placement.base}</code>, which does
+              not resolve ({placement.detail}).
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const TIMELINE_BLOCK_KINDS = {
   ENTRY: "entry",
   RUN_LOCAL_GROUP: "run-local-group",
@@ -820,6 +881,10 @@ function OverviewPanel({
         />
       )}
 
+      {preview.testRunPlacement && (
+        <TestRunPlacementSection placement={preview.testRunPlacement} />
+      )}
+
       <SubstitutionList
         title="Substituted workflow fields"
         substitutions={preview.substitutions}
@@ -943,9 +1008,11 @@ function OverviewPanel({
 
 function SummaryPanel({
   step,
+  testRunPlacement,
   onNavigate,
 }: {
   step: StepExecutionPreview;
+  testRunPlacement: TestRunPlacementPreview | undefined;
   onNavigate: (tab: DryRunTab) => void;
 }): React.ReactElement {
   const properties = step.resolvedProperties;
@@ -1011,6 +1078,10 @@ function SummaryPanel({
           worktree={step.subWorkflow.worktree}
           note={step.subWorkflow.note}
         />
+      )}
+
+      {testRunPlacement && (
+        <TestRunPlacementSection placement={testRunPlacement} />
       )}
 
       <SubstitutionList
@@ -1519,6 +1590,7 @@ function ConditionsPanel({
 function StepDetail({
   step,
   worktree,
+  testRunPlacement,
   activeTab,
   onTabChange,
   onNavigateToTab,
@@ -1529,6 +1601,7 @@ function StepDetail({
 }: {
   step: StepExecutionPreview;
   worktree: WorktreeExecutionPreview | undefined;
+  testRunPlacement: TestRunPlacementPreview | undefined;
   activeTab: DryRunTab;
   onTabChange: (tab: DryRunTab) => void;
   onNavigateToTab: (tab: DryRunTab) => void;
@@ -1615,7 +1688,11 @@ function StepDetail({
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
             {activeTab === DRY_RUN_TABS.SUMMARY && (
-              <SummaryPanel step={step} onNavigate={onNavigateToTab} />
+              <SummaryPanel
+                step={step}
+                testRunPlacement={testRunPlacement}
+                onNavigate={onNavigateToTab}
+              />
             )}
             {activeTab === DRY_RUN_TABS.PAYLOAD && (
               <PayloadPanel
@@ -1721,6 +1798,7 @@ function NestedStepDetail({
       <StepDetail
         step={step}
         worktree={worktree}
+        testRunPlacement={undefined}
         activeTab={tab}
         onTabChange={setTab}
         onNavigateToTab={setTab}
@@ -2063,6 +2141,7 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
               <StepDetail
                 step={activeStep}
                 worktree={preview.worktree}
+                testRunPlacement={preview.testRunPlacement}
                 activeTab={activeTab}
                 onTabChange={(tab) =>
                   setActiveTabs((current) => ({

@@ -3436,6 +3436,18 @@ export const INLINE_PROJECTION_UI_TEXT = {
   TEST_RUN_CONFIRM_PARENT_OUTPUT_NOTE:
     "A Test run has no parent output to read, so a step that asks for it fails.",
   TEST_RUN_CONFIRM_WORKSPACE_TITLE: "Test run in the workspace checkout",
+  /** Dry Run's "Test run checkout" section: where a Test run of the open inline workflow would execute (I11). */
+  TEST_RUN_PLACEMENT_TITLE: "Test run checkout",
+  TEST_RUN_PLACEMENT_ISOLATED_NOTE:
+    "A Test run starts in a fresh worktree that is never merged and is kept afterwards. Nothing is created by this Dry Run.",
+  TEST_RUN_PLACEMENT_HEAD_NOTE:
+    "No base is set, so the worktree would start from the repository's current HEAD.",
+  TEST_RUN_PLACEMENT_WORKSPACE_NOTE:
+    "This Test run would run in the workspace checkout because",
+  TEST_RUN_PLACEMENT_WORKSPACE_CONFIRM:
+    "Test run asks you to confirm before it starts there.",
+  TEST_RUN_PLACEMENT_UNRESOLVABLE_NOTE:
+    "This Test run would be refused: its worktree would start from",
   /** Why the sub-workflow file picker is unavailable inside a projection. */
   BROWSE_UNAVAILABLE_TOOLTIP:
     "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",

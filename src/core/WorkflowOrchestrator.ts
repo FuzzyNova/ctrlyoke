@@ -46,6 +46,8 @@ import {
   InlineTestRunRefusedError,
   type InlineTestRunBase,
 } from "./orchestration/InlineTestRunLauncher";
+import { toTestRunPlacementPreview } from "./orchestration/InlineTestRunPlacement";
+import { redactTestRunPlacement } from "../types/PreviewRedactor";
 import {
   deriveInlineTestRunBadges,
   inlineTestRunBadgesSignature,
@@ -3152,7 +3154,6 @@ export class WorkflowOrchestrator
       }
     }
 
-    // Test run will substitute its isolated placement here once available.
     const workspaceRoot = this.requireWorkspaceRoot();
     const previewSourcePath = sourcePath ?? state?.workingFilePath;
     const outputHistoryManager = this.getOutputHistoryManager();
@@ -3211,10 +3212,24 @@ export class WorkflowOrchestrator
       !!projected &&
         !Object.prototype.hasOwnProperty.call(projected, "worktree")
     );
+    // A Test run of the open inline workflow executes somewhere other than
+    // this preview's checkout; say where, from the committed parent, without
+    // creating anything.
+    const testRunPlacement =
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? await this.createInlineTestRunLauncher().planTestRunPlacement(address)
+        : undefined;
     return {
       address,
       displayedDefinitionRevision: workflow.definitionRevision,
-      preview,
+      preview: testRunPlacement
+        ? {
+            ...preview,
+            testRunPlacement: redactTestRunPlacement(
+              toTestRunPlacementPreview(testRunPlacement)
+            ),
+          }
+        : preview,
     };
   }
 

@@ -14,6 +14,7 @@ import type { CompatibilityDiagnostic } from "./CompatibilityTypes";
 import type { CommandDisplayShell } from "./CommandDisplayFormatter";
 import type { ParallelGroupDefinition } from "./CtrlYokeTypes";
 import type { SUB_WORKFLOW_SOURCE_KINDS } from "./SubWorkflowTypes";
+import type { TEST_RUN_PLACEMENT_KINDS } from "./DashboardConstants";
 
 export type { CommandDisplayShell } from "./CommandDisplayFormatter";
 
@@ -53,7 +54,34 @@ export interface WorkflowExecutionPreview {
    * a step blocker fails that step. Blocked steps have no step preview.
    */
   substitutionBlockers?: VariableSubstitutionBlockerPreview[];
+  /**
+   * Only on a preview of an open inline workflow: where a Test run of it would
+   * execute (I11). Planned from the committed parent without creating a
+   * worktree or branch. Absent when the Test run cannot be planned (the
+   * workflow is not part of its parent yet, or the parent cannot be read).
+   */
+  testRunPlacement?: TestRunPlacementPreview;
 }
+
+/** Where a Test run of an inline workflow would execute. */
+export type TestRunPlacementPreview =
+  /** A fresh, non-merging, kept managed worktree; shown like any worktree. */
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.ISOLATED;
+      worktree: WorktreeExecutionPreview;
+    }
+  /** The workspace checkout; the Test run asks for confirmation first. */
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.WORKSPACE;
+      /** Finishes "This Test run would run in the workspace checkout because …". */
+      why: string;
+    }
+  /** The ref the test's worktree must start from does not resolve; the Test run is refused. */
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE;
+      base: string;
+      detail: string;
+    };
 
 /** One field whose authored placeholders were substituted. */
 export interface SubstitutedFieldPreview {

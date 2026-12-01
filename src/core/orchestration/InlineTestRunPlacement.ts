@@ -1,7 +1,15 @@
-import { TEST_RUN_PLACEMENT_KINDS } from "../../types/DashboardConstants";
+import {
+  INLINE_PROJECTION_UI_TEXT,
+  TEST_RUN_PLACEMENT_KINDS,
+  WORKTREE_CONFIG_ORIGINS,
+  WORKTREE_MODES,
+} from "../../types/DashboardConstants";
+import type { TestRunPlacementPreview } from "../../types/ExecutionPreviewTypes";
+import type { MaterializedInlineChain } from "../InlineChainMaterializer";
 import type {
   ManagedWorktreeConfig,
   PromptFile,
+  WorkingFile,
   WorkingFileWorktreeRuntime,
   WorktreeConfig,
 } from "../../types/CtrlYokeTypes";
@@ -133,5 +141,66 @@ async function isolate(
       { base: base || undefined, setup: source.setup },
       true
     ),
+  };
+}
+
+/** The parent a Test run is opened on, as far as its placement is concerned. */
+export interface InlineTestRunPlacementContext {
+  /** The committed definition of the draft or run the Test run is opened on. */
+  baseDefinition: PromptFile;
+  /** Whether that base is a run (only a run records a worktree branch to start from). */
+  baseIsRun: boolean;
+  defaultWorktree?: WorktreeConfig;
+  /** The top-level parent's checkout root, else the state root's workspace. */
+  checkoutRoot: string;
+}
+
+/**
+ * Where a Test run of `chain` would execute: the one assembly of
+ * {@link resolveTestRunPlacement}'s input, shared by the launcher (which acts
+ * on it) and Dry Run (which only reports it), so the two cannot disagree.
+ * Reads git, writes nothing.
+ */
+export function resolveChainTestRunPlacement(
+  chain: Pick<MaterializedInlineChain, "definition"> & {
+    ancestors: readonly PromptFile[];
+  },
+  context: InlineTestRunPlacementContext
+): Promise<TestRunPlacement> {
+  const parentRunWorktree = context.baseIsRun
+    ? (context.baseDefinition as WorkingFile)._runtime?.worktree
+    : undefined;
+  return resolveTestRunPlacement({
+    definition: chain.definition,
+    ancestors: chain.ancestors,
+    ...(parentRunWorktree ? { parentRunWorktree } : {}),
+    defaultWorktree: context.defaultWorktree,
+    checkoutRoot: context.checkoutRoot,
+  });
+}
+
+/**
+ * A placement as Dry Run reports it. The isolated case is a planned worktree
+ * in the shape Dry Run already renders for any worktree; its directory is not
+ * known because the run ID that names it is assigned only when the test runs.
+ */
+export function toTestRunPlacementPreview(
+  placement: TestRunPlacement
+): TestRunPlacementPreview {
+  if (placement.kind !== TEST_RUN_PLACEMENT_KINDS.ISOLATED) return placement;
+  const { base, setup } = placement.worktree;
+  return {
+    kind: placement.kind,
+    worktree: {
+      mode: WORKTREE_MODES.MANAGED,
+      origin: WORKTREE_CONFIG_ORIGINS.AUTHORED,
+      ...(base ? { base } : {}),
+      ...(setup ? { setupCommand: setup } : {}),
+      eligible: true,
+      plannedDirectoryIsExact: false,
+      plannedDirectoryNotice: base
+        ? INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_ISOLATED_NOTE
+        : `${INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_ISOLATED_NOTE} ${INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_HEAD_NOTE}`,
+    },
   };
 }

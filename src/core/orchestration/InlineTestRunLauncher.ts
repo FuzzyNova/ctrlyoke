@@ -26,6 +26,7 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import { inlinePathKey } from "../../utils/InlinePath";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { Log } from "../../utils/Log";
 import { findParentOutputReads } from "../../utils/ParentOutputReads";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import {
@@ -34,9 +35,16 @@ import {
 } from "../InlineChainMaterializer";
 import { computeReferenceParentScope } from "../SubWorkflowLaunchContext";
 import { ChildLineageBusyError } from "./ChildLineageReservation";
-import { resolveTestRunPlacement } from "./InlineTestRunPlacement";
+import {
+  resolveChainTestRunPlacement,
+  type TestRunPlacement,
+} from "./InlineTestRunPlacement";
 import { waitForRunIdentity } from "./SubWorkflowLauncher";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+
+const isCommittedPath = (path: InlinePath): boolean =>
+  path.length > 0 &&
+  !path.some((segment) => segment.startsWith(STEP_KEY_FORMAT.PENDING_PREFIX));
 
 /** A Test run was refused before it launched anything. */
 export class InlineTestRunRefusedError extends Error {
@@ -262,6 +270,63 @@ export class InlineTestRunLauncher {
     return scope ? { ...runAddress, scope } : undefined;
   }
 
+  private checkoutRootOf(parentDefinition: InlineParentDefinition): string {
+    return parentDefinition.sourceCheckoutRoot ?? this.deps.workspaceRoot;
+  }
+
+  private planPlacement(
+    chain: { definition: PromptFile; ancestors: readonly PromptFile[] },
+    base: WorkflowLineageViewAddress,
+    baseDefinition: PromptFile,
+    parentDefinition: InlineParentDefinition
+  ): Promise<TestRunPlacement> {
+    return resolveChainTestRunPlacement(chain, {
+      baseDefinition,
+      baseIsRun: base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      defaultWorktree: this.deps.defaultWorktree?.(),
+      checkoutRoot: this.checkoutRootOf(parentDefinition),
+    });
+  }
+
+  /**
+   * Where a Test run of the inline workflow at `address` would execute now,
+   * for Dry Run: the same chain and the same resolution as {@link launch}, but
+   * it only reads (the parent, git) and creates nothing. Undefined when no
+   * Test run could be planned: the path is not committed, or the parent, the
+   * wrapper or its descriptor cannot be read, or the step has started.
+   */
+  async planTestRunPlacement(
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>
+  ): Promise<TestRunPlacement | undefined> {
+    const { base, inlinePath } = address;
+    if (!isCommittedPath(inlinePath)) return undefined;
+    try {
+      const { definition, parentDefinition } = await this.deps.readBase(base);
+      const descriptor = await this.deps.lineages.tryReadDescriptor(
+        this.deps.workspaceRoot,
+        base.workflowKey
+      );
+      if (!descriptor || descriptor.testRunOf) return undefined;
+      const chain = materializeInlineChain(
+        definition,
+        inlinePath,
+        descriptor.workflowName
+      );
+      if (hasStarted(chain.levelOneWrapper)) return undefined;
+      return await this.planPlacement(
+        chain,
+        base,
+        definition,
+        parentDefinition
+      );
+    } catch (error) {
+      Log.debug(
+        `[InlineTestRunLauncher] no Test run placement to plan: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
+  }
+
   /**
    * Decide where the test's root runs (I11) and write it onto a copy of the
    * materialized definition, so the test creates its worktree under its own
@@ -274,21 +339,13 @@ export class InlineTestRunLauncher {
     parentDefinition: InlineParentDefinition,
     request: InlineTestRunRequest
   ): Promise<PromptFile> {
-    const checkoutRoot =
-      parentDefinition.sourceCheckoutRoot ?? this.deps.workspaceRoot;
-    const placement = await resolveTestRunPlacement({
-      definition: chain.definition,
-      ancestors: chain.ancestors,
-      ...(base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-      (baseDefinition as WorkingFile)._runtime?.worktree
-        ? {
-            parentRunWorktree: (baseDefinition as WorkingFile)._runtime
-              ?.worktree,
-          }
-        : {}),
-      defaultWorktree: this.deps.defaultWorktree?.(),
-      checkoutRoot,
-    });
+    const checkoutRoot = this.checkoutRootOf(parentDefinition);
+    const placement = await this.planPlacement(
+      chain,
+      base,
+      baseDefinition,
+      parentDefinition
+    );
     if (placement.kind === TEST_RUN_PLACEMENT_KINDS.ISOLATED) {
       return { ...chain.definition, worktree: placement.worktree };
     }
@@ -333,10 +390,7 @@ export class InlineTestRunLauncher {
 
   /** Every segment must name a wrapper the parent holds; a pending one is not there yet. */
   private assertCommittedPath(path: InlinePath): void {
-    if (
-      path.length === 0 ||
-      path.some((segment) => segment.startsWith(STEP_KEY_FORMAT.PENDING_PREFIX))
-    ) {
+    if (!isCommittedPath(path)) {
       throw refusal(
         INLINE_TEST_RUN_REFUSAL_REASONS.UNCOMMITTED,
         "This inline workflow has not been saved to its parent yet. Add a step to it, then run the test."
