@@ -4174,6 +4174,157 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("reordering or replacing steps inside a child definition remaps history only within that parent step's child lineage (I10)", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-lineage-remap-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const lineages = new WorkflowLineageRepository();
+    const write = (text: string) => ({
+      type: "script",
+      script: `node -e "process.stdout.write('${text}')"`,
+    });
+    const lane = (name: string, text: string) => ({
+      type: "workflow",
+      name,
+      workflow: write(text),
+    });
+    try {
+      const childPath = path.join(workspace, "child.ctrlyoke.json");
+      const otherPath = path.join(workspace, "other.ctrlyoke.json");
+      await writeJson(childPath, { steps: [write("s")] });
+      await writeJson(otherPath, {
+        steps: [lane("Other lane", "o"), write("o2")],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          { type: "workflow", workflow: "child.ctrlyoke.json" },
+          { type: "workflow", workflow: "other.ctrlyoke.json" },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+
+      /** Runs the parent once and reads the two nested lineages of step 0. */
+      const runWith = async (
+        childSteps: unknown[]
+      ): Promise<{
+        childKey: WorkflowKey;
+        otherKey: WorkflowKey;
+        otherLaneKey: WorkflowKey;
+        atP2: WorkflowKey;
+        atP3: WorkflowKey;
+      }> => {
+        await writeJson(childPath, { steps: childSteps });
+        await rerunParent(parent);
+        const child = launchedChild(instances, parent, 0);
+        const other = launchedChild(instances, parent, 1);
+        return {
+          childKey: childRunOf(parent, 0).workflowKey,
+          otherKey: childRunOf(parent, 1).workflowKey,
+          otherLaneKey: childRunOf(other, 0).workflowKey,
+          atP2: childRunOf(child, 1).workflowKey,
+          atP3: childRunOf(child, 2).workflowKey,
+        };
+      };
+      const nameOf = async (key: WorkflowKey) =>
+        (await lineages.readDescriptor(workspace, key)).workflowName;
+      /** Every run of `key` names `parentKey` as its parent lineage. */
+      const assertRunsBelongTo = async (
+        key: WorkflowKey,
+        parentKey: WorkflowKey
+      ) => {
+        for (const runRef of await lineages.listRunRefs(workspace, key)) {
+          const manifest = await new TimelineRecorder().readManifest(
+            WorkflowPaths.manifestPath(workspace, key, runRef)
+          );
+          assert.strictEqual(manifest.parentRun?.workflowKey, parentKey);
+        }
+      };
+
+      const first = await runWith([
+        write("s"),
+        lane("Alpha", "a"),
+        lane("Beta", "b"),
+      ]);
+      assert.deepStrictEqual(
+        (await lineages.readDescriptor(workspace, first.childKey))
+          .childLineages,
+        { p2: first.atP2, p3: first.atP3 }
+      );
+      assert.strictEqual(await nameOf(first.atP2), "Alpha");
+      assert.strictEqual(await nameOf(first.atP3), "Beta");
+      const lineageKeys = await lineages.listLineageKeys(workspace);
+
+      // Move: the two lanes swap places.
+      const moved = await runWith([
+        write("s"),
+        lane("Beta", "b"),
+        lane("Alpha", "a"),
+      ]);
+      // Same parent step, same child lineage; the positions keep their
+      // lineages, so history follows the position and not the lane.
+      assert.strictEqual(moved.childKey, first.childKey);
+      assert.strictEqual(moved.otherKey, first.otherKey);
+      assert.strictEqual(moved.atP2, first.atP2);
+      assert.strictEqual(moved.atP3, first.atP3);
+      assert.strictEqual(moved.otherLaneKey, first.otherLaneKey);
+      // The lineage name follows the latest definition, so the remap shows.
+      assert.strictEqual(await nameOf(moved.atP2), "Beta");
+      assert.strictEqual(await nameOf(moved.atP3), "Alpha");
+      assert.deepStrictEqual(await runIdsOf(workspace, moved.atP2), [1, 2]);
+      assert.deepStrictEqual(await runIdsOf(workspace, moved.atP3), [1, 2]);
+
+      // Replace: the lane at p3 is swapped for a different one in place.
+      const replaced = await runWith([
+        write("s"),
+        lane("Beta", "b"),
+        lane("Gamma", "g"),
+      ]);
+      assert.strictEqual(replaced.childKey, first.childKey);
+      assert.strictEqual(replaced.atP2, first.atP2);
+      assert.strictEqual(replaced.atP3, first.atP3);
+      assert.strictEqual(await nameOf(replaced.atP3), "Gamma");
+      assert.deepStrictEqual(
+        await runIdsOf(workspace, replaced.atP2),
+        [1, 2, 3]
+      );
+      assert.deepStrictEqual(
+        await runIdsOf(workspace, replaced.atP3),
+        [1, 2, 3]
+      );
+
+      // Nothing was created or attached elsewhere: no new lineage, each
+      // history stays with its own parent step's lineage, and the other
+      // step's lineages did not change identity or name.
+      assert.deepStrictEqual(
+        await lineages.listLineageKeys(workspace),
+        lineageKeys
+      );
+      assert.deepStrictEqual(
+        (await lineages.readDescriptor(workspace, first.childKey))
+          .childLineages,
+        { p2: first.atP2, p3: first.atP3 }
+      );
+      for (const key of [first.atP2, first.atP3]) {
+        await assertRunsBelongTo(key, first.childKey);
+        assert.deepStrictEqual(
+          (await lineages.readDescriptor(workspace, key)).parentLineage
+            ?.workflowKey,
+          first.childKey
+        );
+      }
+      await assertRunsBelongTo(first.otherLaneKey, first.otherKey);
+      assert.strictEqual(await nameOf(first.otherLaneKey), "Other lane");
+      assert.deepStrictEqual(
+        await runIdsOf(workspace, first.otherLaneKey),
+        [1, 2, 3]
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   /**
    * Run a parent whose first step launches an inline child, then make
    * `occupy` hold that child lineage before the parent's second run reaches
@@ -5496,6 +5647,117 @@ suite("Sub-workflow host end to end", () => {
         "start\nstart\ndone\nsecond\n"
       );
       await assertLineageUnchanged();
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await continuation?.catch(() => undefined);
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a direct continue of an older child run refuses the parent's reattach and a newer launch, and never replaces the newer head", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-direct-race-head-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const lineages = new WorkflowLineageRepository();
+    let continuation: Promise<WorkflowInstance> | undefined;
+    try {
+      const { parent, child: older } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances,
+        "continue"
+      );
+      const stoppedParentRun = parent.promptQueue.getState();
+      const marker = path.join(workspace, "marker");
+
+      // A newer parent run launches the step into the same lineage and
+      // finishes it: the lineage's head is now a newer child run.
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await parent.executeLoadedPromptFile();
+      const newer = childRunOf(parent, 0);
+      assert.strictEqual(newer.workflowKey, older.workflowKey);
+      assert.notStrictEqual(newer.runRef, older.runRef);
+      assert.strictEqual(parent.promptQueue.getState().status, "completed");
+      await fs.rm(path.join(workspace, "sentinel"));
+      const runRefsBefore = await lineages.listRunRefs(
+        workspace,
+        older.workflowKey
+      );
+      // Newest first.
+      assert.deepStrictEqual(runRefsBefore, [newer.runRef, older.runRef]);
+      const newerBytes = await runFileAndManifestBytes(workspace, newer);
+      const markerAtStart = await fs.readFile(marker, "utf8");
+
+      // The older run continues on its own and waits in its interrupted step.
+      continuation = continueChildDirectly(
+        workspace,
+        createInstance,
+        instances,
+        older
+      );
+      let markerText = markerAtStart;
+      await waitFor(
+        "the direct continue of the older run to re-run its interrupted step",
+        () => {
+          void fs.readFile(marker, "utf8").then((text) => {
+            markerText = text;
+          });
+          return markerText === `${markerAtStart}start\n`;
+        },
+        10000,
+        () => JSON.stringify(markerText)
+      );
+
+      const assertHeadUnchanged = async () => {
+        const descriptor = await lineages.readDescriptor(
+          workspace,
+          older.workflowKey
+        );
+        assert.strictEqual(descriptor.latestRunRef, newer.runRef);
+        assert.deepStrictEqual(
+          await lineages.listRunRefs(workspace, older.workflowKey),
+          runRefsBefore
+        );
+        assert.deepStrictEqual(
+          await runFileAndManifestBytes(workspace, newer),
+          newerBytes
+        );
+      };
+      const stepFailure = () =>
+        parent.promptQueue.getState().steps[0]?._runtime?.failureMessage ?? "";
+      await assertHeadUnchanged();
+
+      // The stopped parent run continues and tries to reattach (D6).
+      await parent.executeContinuationAtRun(
+        stoppedParentRun.workflowKey!,
+        stoppedParentRun.runRef!,
+        stoppedParentRun.definitionRevision
+      );
+      // The older run still holds the lineage, so the parent's step is
+      // refused (it reports a start, not a continue, with a newer head).
+      assert.ok(
+        stepFailure().includes("cannot start a new run") &&
+          stepFailure().includes(older.runRef),
+        stepFailure()
+      );
+      await assertHeadUnchanged();
+
+      // Yet another parent run reaches the step.
+      await parent.executeLoadedPromptFile();
+      assert.ok(
+        stepFailure().includes("cannot start a new run") &&
+          stepFailure().includes(older.runRef),
+        stepFailure()
+      );
+      await assertHeadUnchanged();
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      const direct = await continuation;
+      continuation = undefined;
+      assert.strictEqual(direct.promptQueue.getState().status, "completed");
+      assert.strictEqual(direct.promptQueue.getState().runRef, older.runRef);
+      await assertHeadUnchanged();
     } finally {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
