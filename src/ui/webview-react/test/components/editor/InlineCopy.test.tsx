@@ -502,3 +502,67 @@ describe("the copy source the draft carries (I6)", () => {
     ).toBeUndefined();
   });
 });
+
+describe("Refresh from source", () => {
+  const source = {
+    kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+    workflowKey: "other" as never,
+  };
+  function open() {
+    useEditorStore
+      .getState()
+      .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index: 0 }, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: DEFINITION,
+      } as never);
+    render(<SubWorkflowStepFields disabled={false} />);
+    return postMessage.mock.calls
+      .map(([message]) => message)
+      .find(
+        (message) => message.type === MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE
+      );
+  }
+  function answer(request: Record<string, unknown>, exists?: boolean) {
+    act(() =>
+      createMessageHandlers(false)[MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED]({
+        ...request,
+        type: MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED,
+        ...(exists === undefined
+          ? {}
+          : { source: { provenance: source, exists, label: "Other flow" } }),
+      } as never)
+    );
+  }
+  it("hides refresh without a record", () => {
+    const request = open();
+    answer(request);
+    expect(screen.queryByRole("button", { name: /Refresh from/ })).toBeNull();
+  });
+  it("hides refresh when the source is gone", () => {
+    const request = open();
+    answer(request, false);
+    expect(screen.queryByRole("button", { name: /Refresh from/ })).toBeNull();
+  });
+  it("requests the source, confirms replacement and retains provenance", () => {
+    const request = open();
+    answer(request, true);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh from Other flow" })
+    );
+    expect(lastRequest()).toMatchObject({ address: PARENT, source });
+    replyCopied(lastRequest().requestId);
+    expect(
+      screen.getByText(INLINE_WORKFLOW_CARD_TEXT.REFRESH_REPLACES)
+    ).toBeTruthy();
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)!
+    );
+    expect(useEditorStore.getState().subWorkflowInline).toEqual({
+      definition: DEFINITION,
+    });
+    expect(getSubWorkflowInlineCopyChange(useEditorStore.getState())).toEqual({
+      action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+      source,
+    });
+  });
+});

@@ -532,6 +532,11 @@ switches the step to the Inline form. **Save** or **Update** writes it, and
 undo works as for any other edit. A reply that arrives after you have moved to
 another step or workflow is ignored.
 
+A saved copied inline workflow offers **Refresh from <source>** while its source
+still exists. Refresh shows the same copy report and confirms that it replaces
+the inline workflow, including edits since the copy. Confirm adds the replacement
+to the step draft; save or update to keep it.
+
 ## Editing an inline workflow {#editing-an-inline-workflow}
 
 Choose **Inline** in the step editor, then **New inline workflow**, or

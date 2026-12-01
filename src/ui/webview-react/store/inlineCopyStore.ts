@@ -13,6 +13,8 @@ import type {
 import type {
   InlineCopyRequestSource,
   InlineDefinitionCopiedMessage,
+  InlineCopySourceLoadedMessage,
+  InlineWrapperTarget,
 } from "@root/types/WebviewMessageTypes";
 import { sendMessage } from "@messaging/sendMessage";
 import { workflowViewAddressKey } from "@utils/viewAddress";
@@ -30,6 +32,7 @@ interface PendingInlineCopy {
   targetKey: string;
   /** What was asked to be copied; recorded as the step's copy source on Confirm. */
   source: InlineCopyRequestSource;
+  refresh: boolean;
 }
 
 /** What the host answered, held until the user confirms or closes it. */
@@ -39,6 +42,7 @@ export type InlineCopyOutcome =
       definition: AuthoredInlineWorkflowDefinition;
       report: InlineCopyReport;
       source: InlineCopyRequestSource;
+      refresh: boolean;
     }
   | { ok: false; message: string };
 
@@ -76,7 +80,15 @@ interface InlineCopyState {
   outcome: InlineCopyOutcome | null;
 
   /** Ask the host for a copy; false when no workflow is open to copy into. */
-  request: (source: InlineCopyRequestSource) => boolean;
+  request: (source: InlineCopyRequestSource, refresh?: boolean) => boolean;
+  sourceInfo: InlineCopySourceLoadedMessage["source"];
+  sourceRequestId: string | null;
+  loadSource: (
+    address: WorkflowViewAddress,
+    target: InlineWrapperTarget
+  ) => void;
+  resolveSource: (message: InlineCopySourceLoadedMessage) => void;
+  clearSource: () => void;
   /** Take the host's answer unless it is not the awaited one or the editor moved on. */
   resolve: (message: InlineDefinitionCopiedMessage) => void;
   /** Put the confirmed definition into the step draft. */
@@ -88,14 +100,37 @@ interface InlineCopyState {
 export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
   pending: null,
   outcome: null,
+  sourceInfo: undefined,
+  sourceRequestId: null,
+  loadSource: (address, target) => {
+    const requestId = `inline-source-${++requestSequence}`;
+    set({ sourceInfo: undefined, sourceRequestId: requestId });
+    sendMessage(MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE, {
+      requestId,
+      address,
+      target,
+    });
+  },
+  resolveSource: (message) => {
+    if (get().sourceRequestId === message.requestId) {
+      set({ sourceInfo: message.source, sourceRequestId: null });
+    }
+  },
+  clearSource: () => set({ sourceInfo: undefined, sourceRequestId: null }),
 
-  request: (source) => {
+  request: (source, refresh = false) => {
     const address = useUiStore.getState().displayedViewAddress;
     if (!address) return false;
     requestSequence += 1;
     const requestId = `inline-copy-${Date.now()}-${requestSequence}`;
     set({
-      pending: { requestId, address, targetKey: currentTargetKey(), source },
+      pending: {
+        requestId,
+        address,
+        targetKey: currentTargetKey(),
+        source,
+        refresh,
+      },
       outcome: null,
     });
     sendMessage(MESSAGE_TYPES.COPY_INLINE_DEFINITION, {
@@ -129,6 +164,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
             definition: message.definition,
             report: message.report,
             source: pending.source,
+            refresh: pending.refresh,
           }
         : { ok: false, message: message.message },
     });

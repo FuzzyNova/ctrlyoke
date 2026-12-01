@@ -149,6 +149,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const displayedAddress = useUiStore((s) => s.displayedViewAddress);
   const recentWorkflows = useUiStore((s) => s.recentWorkflows);
   const recentWorkflowsLoaded = useUiStore((s) => s.recentWorkflowsLoaded);
+  const copySource = useInlineCopyStore((s) => s.sourceInfo);
   const copyPending = useInlineCopyStore((s) => s.pending !== null);
   const pathError = useEditorStore((s) => s.validationErrors.subWorkflowPath);
   const setSubWorkflowPath = useEditorStore((s) => s.setSubWorkflowPath);
@@ -237,6 +238,33 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   }, [recentWorkflowsLoaded, subWorkflowInline, vscode, wantsCopyList]);
   // An answer for a closed editor must not reopen its confirmation.
   useEffect(() => () => useInlineCopyStore.getState().dismiss(), []);
+
+  const targetKind = selectionTarget.kind;
+  const targetIndex =
+    selectionTarget.kind === FINAL_STEP_PHASES.QUEUE
+      ? selectionTarget.index
+      : undefined;
+  const hasDefinition =
+    subWorkflowInline?.definition !== undefined && subWorkflowInline !== null;
+  useEffect(() => {
+    const store = useInlineCopyStore.getState();
+    if (
+      displayedAddress &&
+      hasDefinition &&
+      (targetKind === FINAL_STEP_PHASES.QUEUE ||
+        targetKind === FINAL_STEP_PHASES.FINAL_STEP)
+    ) {
+      store.loadSource(
+        displayedAddress,
+        targetKind === FINAL_STEP_PHASES.QUEUE
+          ? { phase: FINAL_STEP_PHASES.QUEUE, index: targetIndex! }
+          : { phase: FINAL_STEP_PHASES.FINAL_STEP }
+      );
+    } else {
+      store.clearSource();
+    }
+    return () => store.clearSource();
+  }, [displayedAddress, hasDefinition, targetKind, targetIndex]);
 
   const copyBlockedReason = projectionReadOnly
     ? projectionReadOnly.message
@@ -464,7 +492,26 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         }
         disabledReason={projectionReadOnly?.message}
         started={startedChild ? { onOpenChildRun: openChildRun } : undefined}
-      />
+      >
+        {copySource?.exists && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              useInlineCopyStore.getState().request(copySource.provenance, true)
+            }
+            disabled={
+              disabled ||
+              !!startedChild ||
+              copyPending ||
+              copyBlockedReason !== undefined
+            }
+            title={copyBlockedReason}
+          >
+            {INLINE_WORKFLOW_CARD_TEXT.REFRESH_FROM} {copySource.label}
+          </Button>
+        )}
+      </InlineWorkflowSummaryCard>
     );
 
   return (

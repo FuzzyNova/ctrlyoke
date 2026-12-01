@@ -6301,6 +6301,9 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   INLINE_A_COPY_EMPTY_PATH: "Enter a workflow file first.",
   /** Copy needs an open workflow address to resolve references against. */
   COPY_NO_ADDRESS: "Open a workflow first.",
+  REFRESH_FROM: "Refresh from",
+  REFRESH_REPLACES:
+    "This replaces the inline workflow, including any edits made since it was copied.",
   COPY_CONFIRM_TITLE: "Copy workflow into this step",
   COPY_REFUSED_TITLE: "Could not copy the workflow",
   COPY_CONFIRM: "Copy into step",

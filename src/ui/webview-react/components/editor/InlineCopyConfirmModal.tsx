@@ -153,6 +153,7 @@ export const InlineCopyConfirmModal: React.FC = () => {
       }
     >
       <SourceSection report={report} />
+      {outcome.refresh && <p className={NOTE_CLASS}>{TEXT.REFRESH_REPLACES}</p>}
       {report.droppedFileKeys.length > 0 && (
         <KeyList
           intro={TEXT.COPY_DROPPED_FILE_KEYS}
