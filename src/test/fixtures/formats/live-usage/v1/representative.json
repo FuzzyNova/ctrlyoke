@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "steps": {
+    "step-1a2b3c": {
+      "target": "step-1a2b3c",
+      "attemptIndex": 0,
+      "tokens": {
+        "prompt": 1200,
+        "completion": 300,
+        "total": 1500,
+        "contextWindowUsed": 42000,
+        "contextWindowSize": 200000
+      },
+      "contextWindow": { "usedTokens": 42000, "size": 200000 },
+      "asOf": 1796160000000
+    },
+    "final:1": {
+      "target": "final:1",
+      "attemptIndex": 1,
+      "contextWindow": { "usedTokens": 90000, "size": 200000 },
+      "compactionCount": 1,
+      "asOf": 1796160001000
+    }
+  }
+}

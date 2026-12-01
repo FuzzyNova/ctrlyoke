@@ -31,6 +31,7 @@ it its own history.
 - `run-<timestamp>/workflow.ctrlyoke.json` — that run's live working copy with `_runtime` blocks per step (harness, sessionId, timestamps, terminal status).
 - `run-<timestamp>/events.jsonl` — the run's typed timeline (`TIMELINE_EVENT_TYPES`): CLI output, attempts and retries, script results, runtime transitions, snapshots and undo. It is the only durable record of step output; `responseText` is stripped from `_runtime`. Useful for comparing actual AI output vs. what an end-condition script received, or diagnosing why a retry loop triggered.
 - `run-<timestamp>/manifest.json` — step metadata and run summary.
+- `run-<timestamp>/live-usage.json` — the executing host's latest token/context reading per running attempt (keyed by `stepId` or `final:<pass>`), written throttled by `LiveUsageRecorder`; the only place a mid-turn reading is visible to another process.
 
 User-scoped history under OneDrive or Dropbox is synchronized, but running the same project
 simultaneously on two synced machines is unsupported: PIDs and file locks are machine-local and

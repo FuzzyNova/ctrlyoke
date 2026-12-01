@@ -96,6 +96,7 @@ import {
 import {
   TIMELINE_ATTEMPT_START_REASONS,
   TIMELINE_ATTEMPT_TERMINAL_STATES,
+  TIMELINE_STORAGE_FILES,
   type TimelineAttemptStartReason,
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
@@ -215,6 +216,11 @@ import {
   resolvePromptFileTextWithVariables,
   resolvePromptTextWithVariables,
 } from "./PromptTextResolver";
+import { LiveUsageRecorder } from "./orchestration/LiveUsageRecorder";
+import {
+  finalPassLiveUsageKey,
+  queueLiveUsageKey,
+} from "../utils/LiveUsageFile";
 import { RecordedTargetFailureError } from "./RecordedTargetFailureError";
 import { RETRY_PROMPT_SOURCES, type RetryPromptSource } from "./RetryBudget";
 import { findStepIndexById } from "./StepIdentity";
@@ -4731,6 +4737,73 @@ export class WorkflowExecutor {
     return placeholder;
   }
 
+  /** One recorder per run's `live-usage.json`, keyed by the run's events path. */
+  private readonly liveUsageRecorders = new Map<string, LiveUsageRecorder>();
+
+  /** Seam for tests to inject a fake clock and timers. */
+  protected createLiveUsageRecorder(filePath: string): LiveUsageRecorder {
+    return new LiveUsageRecorder(filePath);
+  }
+
+  /**
+   * Publishes a running attempt's usage to the run's `live-usage.json` so the
+   * MCP server (a separate process) can read it. Best effort: it must never
+   * disturb the step.
+   */
+  private recordLiveUsage(
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    attemptIndex: number,
+    integration: HarnessIntegration,
+    used: number,
+    size: number
+  ): void {
+    if (!context.historyFilePath) {
+      return;
+    }
+    try {
+      const key =
+        target.kind === FINAL_STEP_PHASES.QUEUE
+          ? (() => {
+              const stepId =
+                this.promptQueue.getState().steps[target.stepIndex]?._runtime
+                  ?.stepId;
+              return stepId ? queueLiveUsageKey(stepId) : undefined;
+            })()
+          : finalPassLiveUsageKey(target.loopIndex + 1);
+      if (!key) {
+        return;
+      }
+      let recorder = this.liveUsageRecorders.get(context.historyFilePath);
+      if (!recorder) {
+        recorder = this.createLiveUsageRecorder(
+          path.join(
+            path.dirname(context.historyFilePath),
+            TIMELINE_STORAGE_FILES.LIVE_USAGE
+          )
+        );
+        this.liveUsageRecorders.set(context.historyFilePath, recorder);
+      }
+      const tokens = this.resolveTokenCounts(integration.getLastParsedOutput?.());
+      recorder.record(key, {
+        target: key,
+        attemptIndex,
+        ...(tokens ? { tokens } : {}),
+        contextWindow: { usedTokens: used, size },
+        ...(tokens?.compactionCount !== undefined
+          ? { compactionCount: tokens.compactionCount }
+          : {}),
+        asOf: Date.now(),
+      });
+    } catch (error) {
+      Log.debug(
+        `[WorkflowExecutor] Live usage reading skipped: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+  }
+
   /** Resolves token usage stats from parsed output metadata. */
   protected resolveTokenCounts(
     parsedOutput: ReturnType<HarnessIntegration["getLastParsedOutput"]>
@@ -5900,6 +5973,14 @@ export class WorkflowExecutor {
 
     const contextWindowDisposable = integration.onContextWindowUpdate(
       ({ used, size }) => {
+        this.recordLiveUsage(
+          context,
+          target,
+          attemptIndex,
+          integration,
+          used,
+          size
+        );
         if (
           target.kind === FINAL_STEP_PHASES.QUEUE &&
           signedStepIndex !== undefined
@@ -5926,6 +6007,8 @@ export class WorkflowExecutor {
       structuredStreamingDisposable?.dispose();
       contextWindowDisposable?.dispose();
       promptReadyDisposable?.dispose();
+      // Land the attempt's last reading; never blocks or fails the step.
+      void this.liveUsageRecorders.get(context.historyFilePath)?.flush();
     };
 
     context.beginSessionActivityTargetCapture?.(integration, target);

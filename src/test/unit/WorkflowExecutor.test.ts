@@ -95,6 +95,10 @@ import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { ScriptProcessRunner } from "../../core/orchestration/ScriptProcessRunner";
 import { calculateAttemptCost } from "../../utils/ModelPricing";
 import {
+  LIVE_USAGE_READ_STATUS,
+  readLiveUsageFile,
+} from "../../utils/LiveUsageFile";
+import {
   SnapshotUnavailableError,
   WorkspaceSnapshotService,
   type RawWorkspaceState,
@@ -5833,6 +5837,53 @@ suite("WorkflowExecutor finalStep phase 2", () => {
 
     assert.deepStrictEqual(captured, [[0, 75000, 200000]]);
     assert.deepStrictEqual(forwarded, [[0, 75000, 200000]]);
+  });
+
+  test("writes a running attempt's context window to the run's live-usage.json", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-live-"));
+    try {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      const executor = makeExecutor(queue);
+      integration.onSend = async (prompt) => {
+        (integration as any).contextWindowUpdateEmitter.fire({
+          used: prompt.prompt === "final-live" ? 90000 : 40000,
+          size: 200000,
+        });
+        return { success: true, responseText: "done" };
+      };
+      const context = makeContext(integration);
+      context.historyFilePath = path.join(dir, "events.jsonl");
+      queue.loadPrompts({
+        steps: [{ prompt: "queue-live" }],
+        finalStep: { prompt: "final-live" },
+      });
+      const stepId = queue.getState().steps[0]._runtime?.stepId as string;
+
+      await executor.execute(integration, context);
+      // Attempt completion flushes without blocking the step; wait for it.
+      await Promise.all(
+        [...(executor as any).liveUsageRecorders.values()].map((recorder) =>
+          recorder.flush()
+        )
+      );
+
+      const result = await readLiveUsageFile(path.join(dir, "live-usage.json"));
+      assert.strictEqual(result.status, LIVE_USAGE_READ_STATUS.OK);
+      const steps =
+        result.status === LIVE_USAGE_READ_STATUS.OK ? result.file.steps : {};
+      assert.deepStrictEqual(steps[stepId]?.contextWindow, {
+        usedTokens: 40000,
+        size: 200000,
+      });
+      assert.strictEqual(steps[stepId]?.target, stepId);
+      assert.deepStrictEqual(steps["final:1"]?.contextWindow, {
+        usedTokens: 90000,
+        size: 200000,
+      });
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 
   test("fails the step on process exit by default and persists warning plus PTY tail", async () => {
