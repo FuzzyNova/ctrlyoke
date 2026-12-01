@@ -297,6 +297,54 @@ suite("InlineProjectionService", () => {
     assertNoRuntimeInside(outer);
   });
 
+  test("an undo at depth 2 is one revision-bumped write that restores the nested definition in the parent", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const revision = before.definitionRevision ?? 1;
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    const level2 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      level1,
+      "p2"
+    );
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      level2,
+      revision,
+      0,
+      "deep edited"
+    );
+    assert.strictEqual(
+      (((await readJson(draftPath)).steps![1] as any).workflow.steps[1] as any)
+        .workflow.steps[0].prompt,
+      "deep edited"
+    );
+
+    // The dashboard's undo sends the level's restored steps to the same address.
+    await orchestrator.syncStepsForUndoRedo(
+      mutationFor(level2, revision + 1),
+      [{ prompt: "deep one" } as WorkflowStep],
+      null,
+      CLIENT_A
+    );
+
+    const after = await readJson(draftPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    const outer = (after.steps![1] as any).workflow;
+    assert.deepStrictEqual(outer.steps[0], { prompt: "inner one" });
+    assert.deepStrictEqual(outer.steps[1].workflow, {
+      steps: [{ prompt: "deep one" }],
+    });
+    assertNoRuntimeInside(outer);
+    assert.deepStrictEqual(after.steps![0], before.steps![0]);
+  });
+
   test("the view that follows a commit carries every ancestor level, and no other view does", async () => {
     await bindDraftInstance(orchestrator, draftPath);
     const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);

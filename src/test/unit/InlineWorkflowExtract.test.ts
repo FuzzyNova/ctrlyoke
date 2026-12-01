@@ -575,6 +575,72 @@ suite("InlineWorkflowExtract", () => {
       assert.strictEqual("path" in fromParent && fromParent.path, out);
     });
 
+    test("round trip through a dashboard-only parent: copied in with workspace spellings, extracted back onto the same files", async () => {
+      const source = path.join(ws, "flows", "source.ctrlyoke.yaml");
+      await fs.writeFile(
+        source,
+        [
+          "name: Source",
+          "steps:",
+          '  - prompt: "Read @./notes.md"',
+          "  - prompt: ./prompt.md",
+          "",
+        ].join("\n")
+      );
+      // A null target base is a dashboard-only parent: no file to be relative to.
+      const copy = await buildInlineCopyFromFile(source, null, {
+        workspaceRoot: ws,
+      });
+      assert.ok(copy.ok);
+      assert.deepStrictEqual(
+        (copy.definition as { steps: unknown[] }).steps,
+        [{ prompt: "Read @flows/notes.md" }, { prompt: "./flows/prompt.md" }],
+        "workspace spellings, not paths relative to a file that does not exist"
+      );
+
+      const out = target("out/lane.ctrlyoke.yaml");
+      const { content, report } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          copy.definition,
+          parentOf(root({ _runtime: { settingsDefaultedKeys: [] } }), {
+            sourceDefinitionPath: null,
+          }),
+          out,
+          environment
+        )
+      );
+      assert.deepStrictEqual(report.unresolvableReferences, []);
+      assert.strictEqual(report.workflowReference, "./out/lane.ctrlyoke.yaml");
+
+      await fs.mkdir(path.dirname(out), { recursive: true });
+      await fs.writeFile(out, content);
+      assert.ok(await new PromptFileParser().parsePromptFile(out));
+      const [first, second] = loadYamlDocument<{ steps: { prompt: string }[] }>(
+        content
+      )!.steps.map((step) => step.prompt);
+      assert.deepStrictEqual(
+        parseAllFileReferences(first).map(
+          (reference) =>
+            resolveReferencePath(reference.path, {
+              primaryRoot: ws,
+              namedRoots: [],
+              sourceDefinitionDir: path.dirname(out),
+            }).absolutePath
+        ),
+        [path.join(ws, "flows", "notes.md")]
+      );
+      const prompt = await new PromptFileResolver({
+        workspaceRoot: ws,
+      }).resolvePath(second, out);
+      assert.deepStrictEqual(
+        [prompt.status, "path" in prompt && prompt.path],
+        [
+          PROMPT_FILE_RESOLUTION_STATUSES.RESOLVED,
+          path.join(ws, "flows", "prompt.md"),
+        ]
+      );
+    });
+
     test("a dashboard-only parent: workspace spellings in, `./` workspace reference out", async () => {
       const { document, report } = expectBuilt(
         await buildExtractedWorkflowFile(

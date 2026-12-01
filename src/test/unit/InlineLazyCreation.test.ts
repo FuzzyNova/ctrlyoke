@@ -145,6 +145,99 @@ suite("Inline projection lazy creation", () => {
       assert.deepStrictEqual(await listRunsRoot(workspace), []);
     });
 
+    test("switching workflows discards an untouched chain and leaves no working file or lineage", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      let loaded: unknown;
+      (orchestrator as any).runViewPublisher.loadRunViewForClient = async (
+        address: unknown
+      ) => {
+        loaded = address;
+      };
+      const target: WorkflowViewAddress = {
+        workflowKey: "other-workflow" as WorkflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+
+      await orchestrator.loadRunViewForClient(target, () => undefined, PANEL);
+
+      assert.deepStrictEqual(loaded, target);
+      assert.strictEqual(orchestrator.hasInlineProjectionFrames(PANEL), false);
+      assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+      assert.deepStrictEqual(await listRunsRoot(workspace), []);
+    });
+
+    test("disconnecting discards an untouched chain and leaves no working file or lineage", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+
+      orchestrator.unregisterClient(PANEL);
+
+      assert.strictEqual(orchestrator.hasInlineProjectionFrames(PANEL), false);
+      assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+      assert.deepStrictEqual(await listRunsRoot(workspace), []);
+    });
+
+    test("backing out of an untouched level 3 and editing level 2 creates the draft and one wrapper, never a level-3 wrapper", async () => {
+      const messages = viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(PANEL, null, {
+        wrapperFields: { name: "Level two" },
+        placement: { afterIndex: -1 },
+      });
+      await orchestrator.openPendingInlineProjection(PANEL, null, {
+        wrapperFields: { name: "Level three" },
+        placement: { afterIndex: -1 },
+      });
+      await orchestrator.closeInlineProjection(PANEL, 1);
+      assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+
+      await orchestrator.updateWorkflowName(
+        undefined,
+        "Named level two",
+        PANEL
+      );
+
+      const draft = await readJson(instance.getQueueState().workingFilePath!);
+      assert.strictEqual(draft.steps!.length, 1, "only the level-2 wrapper");
+      const wrapper = draft.steps![0] as SubWorkflowStep;
+      assert.strictEqual(wrapper.name, "Level two");
+      assert.deepStrictEqual(wrapper.workflow, {
+        name: "Named level two",
+        steps: [],
+      });
+      assert.ok(
+        !JSON.stringify(draft).includes("Level three"),
+        "the discarded level-3 wrapper was not written"
+      );
+      assert.deepStrictEqual(
+        committedFrames(messages.get(PANEL)!).frames.map(
+          (frame: any) => frame.depth
+        ),
+        [1]
+      );
+    });
+
     test("a Dry Run of an untouched chain previews the editor's step with a null address and writes nothing", async () => {
       viewAs(orchestrator, [[PANEL, null]]);
       const instance = (orchestrator as any).getInstanceForClient(PANEL);
