@@ -89,6 +89,11 @@ import {
   RunOutputResolver,
 } from "../core/orchestration/RunOutputResolver";
 import {
+  collectLatestAttemptUsage,
+  type AttemptUsageProjection,
+} from "../core/orchestration/AttemptUsageProjection";
+import { finalTargetKey, queueTargetKey } from "../utils/OutputTargetKeys";
+import {
   pageOutputText,
   parseOutputTextPaging,
   type OutputTextPagingWording,
@@ -1235,6 +1240,10 @@ interface HistoryStepRow {
   attempts: number;
   prompt: string;
   next?: true;
+  tokens?: AttemptUsageProjection["tokens"];
+  cost?: AttemptUsageProjection["cost"];
+  contextWindow?: AttemptUsageProjection["contextWindow"];
+  compactionCount?: number;
 }
 
 interface HistoryFinalPassRow {
@@ -1245,6 +1254,10 @@ interface HistoryFinalPassRow {
   startedAt: number | null;
   completedAt: number | null;
   elapsedSeconds: number | null;
+  tokens?: AttemptUsageProjection["tokens"];
+  cost?: AttemptUsageProjection["cost"];
+  contextWindow?: AttemptUsageProjection["contextWindow"];
+  compactionCount?: number;
 }
 
 interface HistoryFinalStepRow {
@@ -1288,6 +1301,13 @@ export async function stepsHistoryCommand(
     resolver,
     WorkflowPaths.manifestPath(workspace.workspaceRoot, workflowKey, runRef)
   );
+  // The last attempt's recorded usage; a second streamed read, because the
+  // lifecycle pre-pass above never parses output payloads.
+  const usage = await collectLatestAttemptUsage(
+    resolver.streamAttempts(
+      WorkflowPaths.manifestPath(workspace.workspaceRoot, workflowKey, runRef)
+    )
+  );
   const currentIndex = definition._runtime?.currentIndex;
   const isNonTerminalRun = !isTerminalExecutionState(
     definition._runtime?.executionState
@@ -1307,9 +1327,10 @@ export async function stepsHistoryCommand(
           ?.attempts ?? 0,
       prompt: formatStepPrompt(step, options.fullPrompts === true),
       ...(isNext ? { next: true as const } : {}),
+      ...usage.get(queueTargetKey(stepIndex)),
     };
   });
-  const passes = historyFinalPassRows(index);
+  const passes = historyFinalPassRows(index, usage);
   const nextPass =
     definition.finalStep &&
     isNonTerminalRun &&
@@ -1393,7 +1414,8 @@ export async function stepsHistoryCommand(
 }
 
 function historyFinalPassRows(
-  index: HistoryAttemptIndex
+  index: HistoryAttemptIndex,
+  usage?: ReadonlyMap<string, AttemptUsageProjection>
 ): HistoryFinalPassRow[] {
   const passes: HistoryFinalPassRow[] = [];
   for (const entry of index.targets.values()) {
@@ -1411,6 +1433,7 @@ function historyFinalPassRows(
       startedAt: entry.firstStartedAt,
       completedAt,
       elapsedSeconds: completedAt === null ? null : entry.elapsedMs / 1000,
+      ...usage?.get(finalTargetKey(entry.target.loopIndex)),
     });
   }
   return passes.sort((a, b) => a.pass - b.pass);

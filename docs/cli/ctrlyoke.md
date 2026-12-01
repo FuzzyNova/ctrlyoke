@@ -740,6 +740,10 @@ non-terminal run also has `next: true`. Absent values are `null`.
 pass, each with its own `selector` (`final:1`, `final:2`, …), `pass`, `state`,
 `attempts`, `startedAt`, `completedAt`, and `elapsedSeconds`. Attempt and pass
 facts come from streamed attempt lifecycle records, not output payloads.
+A step whose last attempt recorded usage also carries `tokens`, `cost`,
+`contextWindow` (`usedTokens`, `size`, `percentUsed`) and `compactionCount`;
+each final-step pass carries the same fields. A field is left out, not zeroed,
+when the attempt did not record it. The text output has no usage column.
 `finalStep.elapsedSeconds` is the sum of finished passes' elapsed time, or
 `null` when none have finished. A pending next final-step pass is reported as
 `finalStep.nextPass` (otherwise `null`); text output marks it as next too.

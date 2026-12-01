@@ -189,6 +189,10 @@ import {
   type ResolvedParallelItem,
 } from "./core/ParallelGroupTopology";
 import { RunOutputResolver } from "./core/orchestration/RunOutputResolver";
+import {
+  projectResolvedAttemptUsage,
+  type AttemptUsageProjection,
+} from "./core/orchestration/AttemptUsageProjection";
 import { buildPriorContextXmlFromItems } from "./core/HarnessIntegration";
 import type { PriorContextItem } from "./core/HarnessIntegration";
 import { getStepOutputText } from "./utils/StepOutputText";
@@ -1631,6 +1635,44 @@ export class CtrlYokeMCPServer {
         );
       })
     );
+    // Token, cost and context-window facts for finished prompt steps: one
+    // streamed read of the timeline, advisory like the metadata above.
+    const finishedStepUsage = new Map<number, AttemptUsageProjection>();
+    const finishedPromptIndices = allSteps
+      .map((step, index) => ({ step, index }))
+      .filter(
+        ({ step, index }) =>
+          isPromptStep(step) &&
+          (stepStatuses[index] === STEP_STATUS.COMPLETED ||
+            stepStatuses[index] === STEP_STATUS.FAILED ||
+            stepStatuses[index] === STEP_STATUS.CANCELLED)
+      )
+      .map(({ index }) => index);
+    if (selected.runRef && finishedPromptIndices.length > 0) {
+      try {
+        const resolved = await new RunOutputResolver().resolveLatestAttempts(
+          WorkflowPaths.manifestPath(
+            this.workspaceRoot,
+            selected.workflowKey,
+            selected.runRef
+          ),
+          finishedPromptIndices.map((stepIndex) => ({
+            kind: "queue" as const,
+            stepIndex,
+          }))
+        );
+        for (const index of finishedPromptIndices) {
+          const usage = projectResolvedAttemptUsage(
+            resolved.get(queueTargetKey(index))
+          );
+          if (usage) {
+            finishedStepUsage.set(index, usage);
+          }
+        }
+      } catch {
+        // Usage is advisory; status stays available if history is missing.
+      }
+    }
     // One row per step, so a long-running orchestrator's status stays small no
     // matter how many steps it has appended. Full prompts and scripts are a
     // read_output call away.
@@ -1663,6 +1705,7 @@ export class CtrlYokeMCPServer {
         harness: effective?.harness,
         executionMode: effective?.executionMode,
         model: effective?.model,
+        ...finishedStepUsage.get(index),
         sessionId: isPromptStep(p) ? (p.sessionId ?? null) : null,
         resumeSession: effective?.resumeSession ?? false,
         ...(liveChildRuns.has(index)

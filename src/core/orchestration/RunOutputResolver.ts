@@ -2076,7 +2076,7 @@ function getStepScriptVerdict(
     : undefined;
 }
 
-function getAttemptKey(attempt: ResolvedRunAttempt): string {
+export function getAttemptKey(attempt: ResolvedRunAttempt): string {
   return outputAttemptKey(
     attempt.target,
     attempt.runIndex,
@@ -2085,7 +2085,7 @@ function getAttemptKey(attempt: ResolvedRunAttempt): string {
   );
 }
 
-function isNewerAttempt(
+export function isNewerAttempt(
   candidate: ResolvedRunAttempt,
   existing: ResolvedRunAttemptValue
 ): boolean {
@@ -2103,7 +2103,7 @@ function isNewerAttempt(
  * are appended to it. The prompt, start metadata, and terminal state exist
  * only on the earlier value; anything else replaces the held value outright.
  */
-function foldSettledAttempt(
+export function foldSettledAttempt(
   existing: ResolvedRunAttemptValue | undefined,
   event: Extract<
     RunOutputResolverAttemptEvent,

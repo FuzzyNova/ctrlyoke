@@ -2089,6 +2089,84 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.ok(!("gitOutcome" in status.steps[2]));
   });
 
+  test("workflow_status reports usage for finished steps only", async () => {
+    const server = await setup();
+    const run = await createRun("step-usage", "2026-01-01T00-00-00-000Z", {
+      stepCount: 3,
+      currentIndex: 1,
+      executionState: EXECUTION_STATES.RUNNING,
+    });
+    const manifestPath = WorkflowPaths.manifestPath(
+      workspaceRoot,
+      run.workflowKey,
+      run.runRef
+    );
+    const usageOutput = (used: number) => ({
+      structured: {
+        events: [{ type: "text", data: { text: "done" } }],
+        metadata: {},
+      },
+      elapsed: 1,
+      isStreaming: false,
+      tokens: {
+        prompt: 100,
+        completion: 20,
+        total: 120,
+        contextWindowUsed: used,
+        contextWindowSize: 1000,
+        compactionCount: 1,
+        cost: { usd: 0.5, source: "registry", confidence: "estimated" },
+      },
+    });
+    await new TimelineRecorder().appendEvents(manifestPath, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 3,
+        target: { kind: "queue", stepIndex: 0 },
+        runIndex: 0,
+        attemptIndex: 1,
+        definitionRevision: 1,
+        responseKind: "ai",
+        payload: { cliOutput: usageOutput(250) },
+      },
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 4,
+        target: { kind: "queue", stepIndex: 1 },
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+        responseKind: "ai",
+        payload: { cliOutput: usageOutput(900) },
+      },
+    ] as never);
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    delete workingFile.steps![1]._runtime?.completedAt;
+    delete workingFile.steps![2]._runtime?.completedAt;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+
+    assert.strictEqual(status.steps[0].status, "completed");
+    assert.notStrictEqual(status.steps[1].status, "completed");
+    assert.strictEqual(status.steps[0].tokens.total, 120);
+    assert.strictEqual(status.steps[0].cost.usd, 0.5);
+    assert.deepStrictEqual(status.steps[0].contextWindow, {
+      usedTokens: 250,
+      size: 1000,
+      percentUsed: 25,
+    });
+    assert.strictEqual(status.steps[0].compactionCount, 1);
+    for (const index of [1, 2]) {
+      for (const field of ["tokens", "cost", "contextWindow"]) {
+        assert.ok(!(field in status.steps[index]), `step ${index} ${field}`);
+      }
+    }
+  });
+
   test("workflow_status reports the latest finalStep child with its pass number", async () => {
     const server = await setup();
     const run = await createRun("final-child", "2026-01-01T00-00-00-000Z", {
