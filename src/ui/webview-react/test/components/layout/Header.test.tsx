@@ -1404,7 +1404,7 @@ describe("Header inside an inline workflow", () => {
     expect(screen.getByRole("button", { name: /^Undo/ })).toBeInTheDocument();
   });
 
-  it("replaces Run, Pause and Stop with a disabled Test run placeholder", () => {
+  it("replaces Run, Pause and Stop with Test run, disabled until the frame is committed", () => {
     openProjection();
     render(<Header />);
 
@@ -1412,14 +1412,15 @@ describe("Header inside an inline workflow", () => {
       name: "Workflow execution controls",
     });
     const buttons = within(group).getAllByRole("button");
-    expect(buttons).toHaveLength(1);
+    // Test run, and the list of this path's Test runs beside it.
+    expect(buttons).toHaveLength(2);
     const testRun = within(group).getByRole("button", {
       name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
     });
     expect(testRun).toBeDisabled();
     expect(testRun).toHaveAttribute(
       "title",
-      INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEHOLDER_TOOLTIP
+      INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_UNCOMMITTED
     );
     postMessage.mockClear();
     fireEvent.click(testRun);

@@ -89,6 +89,7 @@ import {
   registerInlineProjectionHandlers,
   restoreInlineBaseReturn,
 } from "./inlineProjectionMessageHandlers";
+import { registerInlineTestRunHandlers } from "./inlineTestRunMessageHandlers";
 import { drainPanelInboundBuffer } from "./panelInboundBuffer";
 import { createInboundMessageDispatcher } from "./inboundMessageDispatcher";
 import { rememberUndoRedoRuntime } from "@hooks/useUndoRedoKeyHandler";
@@ -3622,6 +3623,7 @@ export function createMessageHandlers(
 
   registerTerminalHandlers(handlers);
   registerInlineProjectionHandlers(handlers, { applyWorkflowChange });
+  registerInlineTestRunHandlers(handlers);
 
   return handlers;
 }

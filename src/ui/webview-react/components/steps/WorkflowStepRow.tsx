@@ -18,6 +18,7 @@ import {
   type SubWorkflowOutput,
 } from "@root/types/CtrlYokeTypes";
 import { useUiStore } from "@store/uiStore";
+import { useInlineTestRunBadge } from "@hooks/useInlineTestRunBadge";
 import type { ExecutionState, StepStatus } from "../../types/messages";
 import {
   WorkflowStepItem,
@@ -187,6 +188,10 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
       return findLatestSubWorkflowSettlement(entries, childRunRef);
     });
     const childSettledStatus = settledChildExecutionState(childSettlement);
+    const testRunBadge = useInlineTestRunBadge(
+      isSubWorkflowStep(step) ? step._runtime?.stepId : undefined,
+      step.name?.trim() || `Step ${slotNumber}`
+    );
     const storedVars = useSettingsStore(
       (state) => state.workflowProperties.vars
     );
@@ -307,6 +312,14 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         }
         childExecutionState={
           childWorkflow?.executionState ?? childSettledStatus
+        }
+        testRunBadge={
+          testRunBadge
+            ? {
+                crumbLabel: testRunBadge.run.crumbLabel,
+                onOpen: testRunBadge.open,
+              }
+            : undefined
         }
         showFailureWarning={
           isSubWorkflowStep(step) &&

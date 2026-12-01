@@ -22,6 +22,8 @@ import { resolveEffectiveContextWindow } from "@utils/tokenUtils";
 import { resolveDisplayedAttemptTokens } from "@root/utils/TokenUsage";
 import { getStepKindIconClass } from "@utils/status";
 import {
+  INLINE_PROJECTION_UI_TEXT,
+  INLINE_TEST_RUN_ICON,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -131,6 +133,8 @@ interface WorkflowStepProps {
   stepType?: StepType;
   workflowRun?: WorkflowRunLink;
   childExecutionState?: string;
+  /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
+  testRunBadge?: { crumbLabel: string; onOpen: () => void };
   showFailureWarning?: boolean;
   /** Workflow steps: true when `workflow` is an inline definition (D13), not a file path. */
   workflowIsInline?: boolean;
@@ -210,6 +214,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   stepType = STEP_TYPES.PROMPT,
   workflowRun,
   childExecutionState,
+  testRunBadge,
   showFailureWarning = false,
   workflowIsInline = false,
   inlineWorkflowTitle,
@@ -462,6 +467,20 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 state={childExecutionState}
                 className="mt-1"
               />
+            )}
+            {testRunBadge && (
+              <button
+                type="button"
+                className="mt-1 mr-2 inline-flex items-center gap-1 text-xxs text-link-fg hover:underline"
+                title={`${INLINE_PROJECTION_UI_TEXT.TEST_RUN_BADGE_TITLE} (${testRunBadge.crumbLabel})`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  testRunBadge.onOpen();
+                }}
+              >
+                <Icon name={INLINE_TEST_RUN_ICON} />
+                {INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL}
+              </button>
             )}
             {workflowRun && (
               <button

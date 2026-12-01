@@ -26,6 +26,9 @@ import { WorkflowControls } from "../workflow/WorkflowControls";
 import { InlineProjectionTestRunButton } from "../workflow/InlineProjectionTestRunButton";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
 import { InlineProjectionBreadcrumb } from "../workflow/InlineProjectionBreadcrumb";
+import { TestRunBreadcrumb } from "../workflow/TestRunBreadcrumb";
+import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
+import { useOpenedTestRun } from "@hooks/useOpenedTestRun";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
 import { SaveWorkflowDialog } from "../workflow/SaveWorkflowDialog";
 import { ExportRunDialog } from "../workflow/ExportRunDialog";
@@ -160,9 +163,13 @@ export const Header: React.FC<{
   const workflowName = useWorkflowStore((s) => s.workflowName);
   // While an inline workflow is open, the breadcrumb takes the switcher's place.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
+  // So does a Test run opened from one: its trail leads back to the tested workflow.
+  const isTestRunOpen = useOpenedTestRun() !== null;
   const titleControl = (className: string): React.ReactNode =>
     isInlineProjectionOpen ? (
       <InlineProjectionBreadcrumb className={className} />
+    ) : isTestRunOpen ? (
+      <TestRunBreadcrumb className={className} />
     ) : (
       <WorkflowSwitcher className={className} />
     );
@@ -624,7 +631,7 @@ export const Header: React.FC<{
   );
 
   // A projection is neither a draft nor a run, so it offers no Run/Pause/Stop:
-  // the host refuses them. A disabled Test run stands in until it ships.
+  // the host refuses them. Test run stands in.
   const runControls = isInlineProjectionOpen ? (
     <InlineProjectionTestRunButton />
   ) : (
@@ -698,6 +705,7 @@ export const Header: React.FC<{
         <ExportRunDialog />
         <ImportRunDialog />
         <DuplicateWorkflowDialog />
+        <InlineTestRunConfirmModal />
 
         {/* Template Modal — controlled by uiStore.newWorkflowModalOpen */}
         <TemplateModal

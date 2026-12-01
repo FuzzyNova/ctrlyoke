@@ -3395,6 +3395,9 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES: Record<
     "This edit could not be saved to the parent workflow.",
 };
 
+/** Codicon of the Test run button, the wrapper-row badge and the run list (`codicon-debug-alt`). */
+export const INLINE_TEST_RUN_ICON = "debug-alt";
+
 /** Wording of the inline-projection dashboard controls and banners. */
 export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
@@ -3402,9 +3405,34 @@ export const INLINE_PROJECTION_UI_TEXT = {
     "That action is not available inside an inline workflow. Go back to its parent workflow to use it.",
   /** The Run control's replacement inside a projection. */
   TEST_RUN_LABEL: "Test run",
-  /** Why the Test run control is disabled until Test run ships. */
-  TEST_RUN_PLACEHOLDER_TOOLTIP:
-    "Test run is not available yet. It will run this inline workflow on its own, in an isolated checkout.",
+  /** The Test run control's tooltip while it can start a run. */
+  TEST_RUN_TOOLTIP:
+    "Runs this inline workflow on its own, isolated from the parent run, without changing it.",
+  /** Why Test run is disabled, by cause. */
+  TEST_RUN_DISABLED_UNCOMMITTED:
+    "Make an edit first: this inline workflow is not part of the parent yet, and Test run runs what the parent has saved.",
+  TEST_RUN_DISABLED_READ_ONLY:
+    "This inline workflow's step has already started, so it can no longer be tested here. Open its child run instead.",
+  TEST_RUN_DISABLED_IN_FLIGHT:
+    "Waiting for the parent to finish saving the latest edit. Test run runs what the parent has saved.",
+  TEST_RUN_DISABLED_STARTING: "Starting the Test run…",
+  /** The Test run list beside the button. */
+  TEST_RUNS_MENU_LABEL: "Test runs of this inline workflow",
+  TEST_RUNS_LOADING: "Loading Test runs…",
+  TEST_RUNS_EMPTY: "No Test runs yet.",
+  /** Breadcrumb stand-in for the frames between the parent and a Test run that the client has no labels for. */
+  TEST_RUN_CRUMB_ELLIPSIS: "…",
+  /** The wrapper-row badge; its tooltip names what clicking does. */
+  TEST_RUN_BADGE_TITLE:
+    "A Test run of this inline workflow is active. Open it.",
+  /** Dialogs asking before a Test run starts. */
+  TEST_RUN_REFUSED_TITLE: "Test run not started",
+  TEST_RUN_CONFIRM_RUN: "Run test",
+  TEST_RUN_CONFIRM_CANCEL: "Cancel",
+  TEST_RUN_CONFIRM_PARENT_OUTPUT_TITLE: "Test run without parent output",
+  TEST_RUN_CONFIRM_PARENT_OUTPUT_NOTE:
+    "A Test run has no parent output to read, so a step that asks for it fails.",
+  TEST_RUN_CONFIRM_WORKSPACE_TITLE: "Test run in the workspace checkout",
   /** Why the sub-workflow file picker is unavailable inside a projection. */
   BROWSE_UNAVAILABLE_TOOLTIP:
     "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",

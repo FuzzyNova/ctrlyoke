@@ -526,8 +526,60 @@ workflow.
   definition. An omitted worktree shows as **Parent's checkout**. Trusted
   external roots are read-only here and show the parent's set.
 - **Not available inside.** Run, Pause and Stop are not offered, and neither is
-  Save. The header shows a disabled **Test run** button, which is not available
-  yet. Browsing for a workflow file is unavailable too, but a typed path is kept.
+  Save. The header shows **Test run** instead (see [Test run](#test-run)).
+  Browsing for a workflow file is unavailable too, but a typed path is kept.
+
+### Test run {#test-run}
+
+**Test run** (the bug icon in the header, where Run would be) runs the open
+inline workflow on its own, isolated from the parent run, without changing it.
+It runs the version the parent has saved, which is every edit you have made, so
+it needs no Save. Hover the button for the reminder.
+
+It is turned off, with a tooltip saying why, when the inline workflow has not
+been added to its parent yet (make a change first), when its step has already
+started (open its child run instead), or while a rejected edit is being reloaded
+or a Test run is starting.
+
+- **What runs.** The inline workflow with the settings it would inherit from
+  each level above it, as a launch from the parent would give them. A Test run is
+  an ordinary run: you can watch it, append or edit its steps, steer it and
+  continue it. Those changes belong to the test run only; the parent's inline
+  definition never changes.
+- **It never locks the parent.** While a Test run is live or paused you can still
+  view, edit, run, continue or Dry Run the parent, and keep editing the inline
+  workflow. Later edits do not affect a test that is already running. Two Test
+  runs of the same inline workflow cannot be live or paused at once. Moving the
+  parent to Recently deleted, **Clear all**, or deleting its last run is refused
+  while one of its Test runs is live.
+- **Isolated checkout.** A Test run never works in the parent's checkout:
+  - An inline workflow with its own managed worktree runs in a fresh managed
+    worktree with the same base and setup, and never merges back. The branch is
+    kept so you can look at the result.
+  - A named worktree is treated the same way: a fresh worktree with the named
+    one's base and setup. The named worktree itself is never reused.
+  - An inline workflow that inherits its parent's checkout runs in a fresh
+    worktree that starts from the parent run's branch tip when that branch still
+    exists, otherwise from the parent's configured base or the default branch,
+    and uses the parent's setup. It never merges.
+  - An inline workflow that works in the workspace checkout needs your
+    confirmation first, which names the checkout. Declining cancels the test.
+  - Everything the test launches inherits this: no descendant uses the workspace
+    checkout, reuses a named worktree, or merges outside the test.
+- **`$parent:` output.** A Test run has no parent run, so a step that reads
+  `$parent:` output or `priorContext: { parent }` fails with the same
+  "Parent output is unavailable" message as a run started without a parent.
+  Before the test starts, a confirmation lists each step that reads the parent
+  and what it reads, and you can still run it.
+- **Where Test runs appear.** Each shows as **Test run** in the list beside the
+  button (the chevron), newest first, and not in the parent's history dropdown.
+  Opening one shows it as a level in the breadcrumb, such as
+  `Release › Verify › Test run #2`; **Back** returns to the inline workflow it
+  tested. While a Test run of an inline workflow, or of one nested inside it, is
+  live or paused, that step shows a **Test run** badge next to its run state. It
+  is visible to every dashboard viewing the parent, and clicking it opens the run.
+  `ctrlyoke history list --include-tests` lists them from the CLI, and
+  `ctrlyoke status` labels an executing one "Test run of …".
 
 ### When the parent changes
 
