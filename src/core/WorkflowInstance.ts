@@ -381,6 +381,12 @@ export interface WorkflowInstanceExecutionOptions {
   prepareParsedWorkflow?: (workflow: PromptFile) => void;
   subWorkflowHost?: SubWorkflowHost;
   ancestorPaths?: readonly string[];
+  /**
+   * The usage guard's quota reader for hosts with no live usage service (the
+   * CLI reads the stored snapshots). Without it the instance answers from
+   * `getHarnessUsageSnapshots`' cache.
+   */
+  readHarnessQuota?: WorkflowExecutionContext["readHarnessQuota"];
 }
 
 export class WorkflowInstance
@@ -2707,6 +2713,21 @@ export class WorkflowInstance
     };
   }
 
+  /**
+   * The usage guard's quota reader: the host's own reader when it supplied
+   * one, else a lookup in the cached snapshots, which never refreshes.
+   */
+  private createHarnessQuotaReader(): WorkflowExecutionContext["readHarnessQuota"] {
+    if (this.executionOptions.readHarnessQuota) {
+      return this.executionOptions.readHarnessQuota;
+    }
+    const getSnapshots = this.getHarnessUsageSnapshots;
+    if (!getSnapshots) return undefined;
+    return async (harnessId) =>
+      getSnapshots().find((snapshot) => snapshot.harnessId === harnessId)
+        ?.quota;
+  }
+
   private createWorkflowStartupContextPort(): WorkflowStartupContextPort {
     const instance = this;
     return {
@@ -2814,6 +2835,7 @@ export class WorkflowInstance
       getScriptProcessRunner: (target) => this.getScriptProcessRunner(target),
       ensureHarnessReady: (harnessId) =>
         this.getHarnessReadinessError(harnessId),
+      readHarnessQuota: this.createHarnessQuotaReader(),
       registerActiveTarget: (target, attemptIndex, subWorkflow) =>
         this.registerActiveTarget(target, attemptIndex, subWorkflow),
       registerTargetPtySession: (target, sessionId) =>

@@ -87,6 +87,7 @@ import type {
   SubWorkflowHost,
 } from "../types/SubWorkflowTypes";
 import { CliEvent, CliOutput } from "../types/WebviewMessageTypes";
+import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
 import {
   WorkflowContext,
   type ExecutionWorkspace,
@@ -167,6 +168,11 @@ import {
   DashboardOutput,
 } from "./harness/shared/CliOutputFormatter";
 import { HARNESS_REPORTED_ERROR } from "./harness/shared/interfaces/INotificationMonitor";
+import {
+  buildUsageGuardPauseReason,
+  findQuotaWindowAtThreshold,
+  isProviderQuotaFresh,
+} from "./harness/shared/usage/UsageSelectionAssist";
 import { HarnessIntegration } from "./HarnessIntegration";
 import type { DashboardHostActions } from "./HostPorts";
 import {
@@ -299,6 +305,14 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
   releaseConflictingAiSession?: WorkflowContext["releaseConflictingAiSession"];
   /** Wait for the detector singleton to prove a required harness ready. */
   ensureHarnessReady?: (harnessId: HarnessId) => Promise<string | undefined>;
+  /**
+   * The cached quota snapshot the usage guard checks before dispatch. It
+   * reads what the host already has and never refreshes providers; absent
+   * means the host has no quota source, and the guard does nothing.
+   */
+  readHarnessQuota?: (
+    harnessId: HarnessId
+  ) => Promise<HarnessQuotaSnapshot | undefined>;
   /** Enables isolated target-keyed integrations for a parallel coordinator. */
   targetKeyedExecution?: boolean;
   registerActiveTarget?: (
@@ -709,6 +723,8 @@ export class WorkflowExecutor {
    * `execute()` must not settle on an earlier execution's pause.
    */
   private pauseConfirmed = false;
+  /** Usage-guard notices already logged this execution, so each logs once. */
+  private readonly usageGuardNotices = new Set<string>();
 
   constructor(
     private readonly promptQueue: PromptQueue,
@@ -851,6 +867,7 @@ export class WorkflowExecutor {
     this.fallbackRunStartView = undefined;
     this.pruneStaleJoinMarks();
     this.pauseConfirmed = false;
+    this.usageGuardNotices.clear();
 
     const runtime = this.promptQueue.getRuntimeStateMachine();
     if (runtime.startExecution()) {
@@ -934,6 +951,24 @@ export class WorkflowExecutor {
               );
             });
             if (group) {
+              // A promoted group's run is already under way beside its anchor.
+              if (
+                this.promotedParallelGroupRun?.groupId !== group.id &&
+                (await this.pauseIfUsageGuardTriggered(
+                  state.steps
+                    .slice(group.startIndex, group.endIndex + 1)
+                    .map((step, offset) => ({
+                      step,
+                      viewIndex: group.startIndex + offset,
+                    }))
+                    .filter(
+                      ({ step }) => step._runtime?.completedAt === undefined
+                    ),
+                  context
+                ))
+              ) {
+                break;
+              }
               const groupOutcome = await this.executeParallelGroup(
                 group,
                 context,
@@ -969,6 +1004,16 @@ export class WorkflowExecutor {
               throw new Error(
                 `Cannot dispatch queue step ${state.currentIndex}: missing stepId`
               );
+            }
+            // Before the claim: claiming marks the step started, and a paused
+            // step must stay unstarted so resuming dispatches it.
+            if (
+              await this.pauseIfUsageGuardTriggered(
+                [{ step: prompt, viewIndex: state.currentIndex }],
+                context
+              )
+            ) {
+              break;
             }
             const claim = await this.claimStepById(
               stepId,
@@ -1035,6 +1080,15 @@ export class WorkflowExecutor {
             phase: FINAL_STEP_PHASES.QUEUE,
             loopCount: 0,
           });
+        }
+
+        if (
+          await this.pauseIfUsageGuardTriggered(
+            [{ step: currentFinalStep, viewIndex: -1 }],
+            context
+          )
+        ) {
+          break;
         }
 
         const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
@@ -4185,6 +4239,133 @@ export class WorkflowExecutor {
   }
 
   /**
+   * The harness a step dispatches to. `harness` is a run-start field, so the
+   * run-start view alone resolves it, the same way dispatch does. Throws for
+   * an invalid value, which dispatch reports on its own.
+   */
+  private resolveRunStartHarness(
+    step: PromptStep,
+    viewIndex: number,
+    context: WorkflowExecutionContext
+  ): HarnessId {
+    return SettingsPropertyResolver.resolve(
+      this.getRunStartView(context).resolveStep(step, viewIndex),
+      this.getRunStartWorkflow(context),
+      { hostCanProvidePty: context.hostCanProvidePty }
+    ).harness;
+  }
+
+  /** The clock the usage guard compares quota freshness and resets against. */
+  protected usageGuardNow(): number {
+    return Date.now();
+  }
+
+  /** Log a usage-guard notice once per execution. */
+  private logUsageGuardNoticeOnce(key: string, message: string): void {
+    if (this.usageGuardNotices.has(key)) return;
+    this.usageGuardNotices.add(key);
+    Log.warn(message);
+  }
+
+  /**
+   * The usage guard's pre-dispatch check. When the run's workflow has a
+   * `usageGuard` and any enabled prompt step in `candidates` would dispatch to
+   * a harness whose quota window is at or over the threshold, pauses the run
+   * at this boundary with a usage-guard reason and returns true; the steps
+   * stay unstarted, so resuming dispatches them. Script and workflow steps
+   * use no quota and are never checked. Missing, stale or unreadable quota,
+   * and usage tracking turned off, never pause (fail open).
+   */
+  private async pauseIfUsageGuardTriggered(
+    candidates: ReadonlyArray<{ step: WorkflowStep; viewIndex: number }>,
+    context: WorkflowExecutionContext
+  ): Promise<boolean> {
+    const guard = this.getRunStartWorkflow(context).usageGuard;
+    if (!guard) return false;
+    const prompts = candidates.flatMap(({ step, viewIndex }) =>
+      isStepEnabled(step) && isPromptStep(step) ? [{ step, viewIndex }] : []
+    );
+    if (prompts.length === 0) return false;
+    if (!ConfigurationUtils.shouldTrackHarnessUsage()) {
+      this.logUsageGuardNoticeOnce(
+        "tracking-off",
+        "[WorkflowExecutor] usageGuard is set, but usageTracking.enabled is off, so the usage guard does nothing this run"
+      );
+      return false;
+    }
+    const readHarnessQuota = context.readHarnessQuota;
+    if (!readHarnessQuota) {
+      this.logUsageGuardNoticeOnce(
+        "no-reader",
+        "[WorkflowExecutor] usageGuard is set, but this host has no quota source, so the usage guard does nothing this run"
+      );
+      return false;
+    }
+
+    const now = this.usageGuardNow();
+    const checked = new Set<HarnessId>();
+    for (const { step, viewIndex } of prompts) {
+      let harnessId: HarnessId;
+      try {
+        harnessId = this.resolveRunStartHarness(step, viewIndex, context);
+      } catch (error) {
+        Log.warn(
+          `[WorkflowExecutor] Usage guard skipped a step whose harness did not resolve: ${getErrorMessage(error)}`
+        );
+        continue;
+      }
+      if (checked.has(harnessId)) continue;
+      checked.add(harnessId);
+
+      let quota: HarnessQuotaSnapshot | undefined;
+      try {
+        quota = await readHarnessQuota(harnessId);
+      } catch (error) {
+        this.logUsageGuardNoticeOnce(
+          `unreadable:${harnessId}`,
+          `[WorkflowExecutor] Usage guard could not read ${harnessId} quota, so it does not pause for it: ${getErrorMessage(error)}`
+        );
+        continue;
+      }
+      if (!quota) {
+        this.logUsageGuardNoticeOnce(
+          `missing:${harnessId}`,
+          `[WorkflowExecutor] Usage guard has no ${harnessId} quota data, so it does not pause for it`
+        );
+        continue;
+      }
+      const window = findQuotaWindowAtThreshold(
+        quota,
+        guard.pauseAtPercentUsed,
+        now
+      );
+      if (!window) {
+        if (!isProviderQuotaFresh(quota, now)) {
+          this.logUsageGuardNoticeOnce(
+            `stale:${harnessId}`,
+            `[WorkflowExecutor] Usage guard's ${harnessId} quota data is stale or unavailable, so it does not pause for it`
+          );
+        }
+        continue;
+      }
+
+      const reason = buildUsageGuardPauseReason(harnessId, window, guard);
+      Log.info(
+        `[WorkflowExecutor] Usage guard pausing before dispatch: ${harnessId} ${window.label} at ${reason.percentUsed}% >= ${guard.pauseAtPercentUsed}%${
+          reason.resumeAt !== undefined
+            ? `, resumeAt ${new Date(reason.resumeAt).toISOString()}`
+            : ""
+        }`
+      );
+      return this.pauseWithReasonAndStop(
+        reason,
+        `[WorkflowExecutor] ${reason.message}`
+      );
+    }
+    return false;
+  }
+
+  /**
    * Pauses the run at a step boundary on ctrlyoke's own initiative and confirms
    * it, recording `reason` on the runtime state. Returns true when the caller
    * should stop execution (the run is now PAUSED).
@@ -6174,13 +6355,10 @@ export class WorkflowExecutor {
     // `harness` is a run-start field, so the run-start view alone resolves
     // it; an invalid value fails at dispatch, not in this log line.
     try {
-      const { harness } = SettingsPropertyResolver.resolve(
-        this.getRunStartView(context).resolveStep(
-          nextStep,
-          nextQueueStep ? state.steps.indexOf(nextQueueStep) : -1
-        ),
-        this.getRunStartWorkflow(context),
-        { hostCanProvidePty: context.hostCanProvidePty }
+      const harness = this.resolveRunStartHarness(
+        nextStep,
+        nextQueueStep ? state.steps.indexOf(nextQueueStep) : -1,
+        context
       );
       return `next harness: ${harness}`;
     } catch (error) {

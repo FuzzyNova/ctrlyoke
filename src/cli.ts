@@ -47,6 +47,7 @@ import type {
   FinalStepRuntimeState,
   RunnerHostIdentity,
 } from "./types/CtrlYokeTypes";
+import { readStoredHarnessQuota } from "./core/harness/shared/usage/HarnessUsageService";
 import {
   getFinalStepPassCount,
   projectWorktreeRuntime,
@@ -1259,6 +1260,8 @@ async function runCommand(
     runnerHostIdentity: cliRunnerHostIdentity,
     workflowSessionIdFromOverride: options.sessionId !== undefined,
     cliVarOverrides: config.vars,
+    readHarnessQuota: (harnessId: HarnessId) =>
+      readStoredHarnessQuota(harnessId),
   };
   let subWorkflowLauncher: SubWorkflowLauncher;
   let registerChildProgressReporter = (

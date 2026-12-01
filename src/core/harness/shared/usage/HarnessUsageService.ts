@@ -561,6 +561,14 @@ export async function readStoredHarnessQuotaSnapshots(
   }
 }
 
+/** One harness's stored quota, read the same way as `readStoredHarnessQuotaSnapshots`. */
+export async function readStoredHarnessQuota(
+  harnessId: HarnessId,
+  filePath: string = providerSnapshotsPath()
+): Promise<HarnessQuotaSnapshot | undefined> {
+  return (await readStoredHarnessQuotaSnapshots(filePath))[harnessId];
+}
+
 /**
  * The persisted snapshots, or `undefined` when absent or unreadable. Throws
  * `NewerSchemaError` for a file a newer ctrlyoke wrote, so the persist path
