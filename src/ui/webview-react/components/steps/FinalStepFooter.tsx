@@ -264,7 +264,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
               {subWorkflowCard.childExecutionState && (
                 <ExecutionStateBadge
                   state={subWorkflowCard.childExecutionState}
-                  className="mt-1"
+                  className="mt-1 mr-2"
                 />
               )}
               {subWorkflowCard.workflowRun && (

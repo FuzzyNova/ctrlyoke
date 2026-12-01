@@ -452,7 +452,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             {childExecutionState && (
               <ExecutionStateBadge
                 state={childExecutionState}
-                className="mt-1"
+                className="mt-1 mr-2"
               />
             )}
             {testRunBadge && (
