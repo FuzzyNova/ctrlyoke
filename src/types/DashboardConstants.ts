@@ -1299,6 +1299,16 @@ export const HOSTED_CONNECTION_LIVENESS = {
   BACKGROUND_REVALIDATE_MS: 30_000,
 } as const;
 
+/**
+ * Diagnostics for the hosted browser page itself (not the socket): the shim
+ * records its own lifecycle in sessionStorage so a reload after an iOS memory
+ * kill can be told apart from a clean reload or a network drop.
+ */
+export const HOSTED_PAGE_LIFECYCLE = {
+  /** Inbound frames at or above this many characters are recorded before parse. */
+  LARGE_INBOUND_MESSAGE_CHARS: 1_000_000,
+} as const;
+
 /** LSP method names shared by the hosted server and its browser protocol proxy. */
 export const LSP_METHODS = {
   INITIALIZE: "initialize",

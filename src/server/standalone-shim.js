@@ -69,6 +69,102 @@
   localStorage.setItem(LAST_TAB_ID_KEY, tabId);
   const STATE_KEY = `fpState-${WORKSPACE_KEY}-${tabId}`;
 
+  // ---- Page lifecycle diagnostics -------------------------------------------
+  // A reload after an iOS memory kill and a reload after a clean unload look the
+  // same to the server. This record in sessionStorage, which survives that
+  // reload, lets the new page say which it was and what the previous page was
+  // doing when it went quiet. Logged as [HostedPageLifecycle].
+  const PAGE_RECORD_KEY = scopedKey("fpPageLifecycle");
+  const PAGE_LOAD_ID = `${Date.now().toString(36)}-${randomId()}`;
+  const LARGE_INBOUND_CHARS =
+    CONNECTION_CONFIG.pageLifecycle.LARGE_INBOUND_MESSAGE_CHARS;
+
+  function readSessionRecord() {
+    try {
+      const parsed = JSON.parse(
+        sessionStorage.getItem(PAGE_RECORD_KEY) || "null"
+      );
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeSessionRecord(record) {
+    try {
+      sessionStorage.setItem(PAGE_RECORD_KEY, JSON.stringify(record));
+    } catch {
+      /* best-effort persistence */
+    }
+  }
+
+  function navigationTypeName() {
+    try {
+      const entry = performance.getEntriesByType("navigation")[0];
+      return entry ? entry.type : "unavailable";
+    } catch {
+      return "unavailable";
+    }
+  }
+
+  function describeStartup(previous) {
+    const prefix = `[HostedPageLifecycle] startup pageLoad=${PAGE_LOAD_ID} navigationType=${navigationTypeName()}`;
+    if (!previous) {
+      return {
+        level: CONNECTION_CONFIG.logLevels.info,
+        message: `${prefix} classification=fresh-navigation`,
+      };
+    }
+    const previousDetails =
+      `previousPageLoad=${previous.pageLoadId} ` +
+      `previousLastAliveAgoMs=${Date.now() - Number(previous.lastAliveAt || 0)} ` +
+      `previousLastLargeInboundChars=${previous.lastLargeInboundChars ?? 0} ` +
+      `previousLargeInboundInProgress=${!!previous.largeInboundInProgress} ` +
+      `previousExitPersisted=${!!previous.exitPersisted}`;
+    if (previous.cleanExit) {
+      return {
+        level: CONNECTION_CONFIG.logLevels.info,
+        message: `${prefix} classification=reload-after-clean-unload ${previousDetails}`,
+      };
+    }
+    // No pagehide/beforeunload and no resume since: the page was killed, not closed.
+    return {
+      level: CONNECTION_CONFIG.logLevels.warn,
+      message: `${prefix} classification=reload-after-page-vanished-without-pagehide ${previousDetails}`,
+    };
+  }
+
+  const previousPage = readSessionRecord();
+  const startupLog = describeStartup(previousPage);
+  const pageRecord = {
+    pageLoadId: PAGE_LOAD_ID,
+    lastAliveAt: Date.now(),
+    cleanExit: false,
+    exitPersisted: false,
+    lastLargeInboundChars: 0,
+    largeInboundInProgress: false,
+  };
+  writeSessionRecord(pageRecord);
+
+  function markPageAlive() {
+    pageRecord.lastAliveAt = Date.now();
+    writeSessionRecord(pageRecord);
+  }
+
+  function markPageResumed() {
+    pageRecord.cleanExit = false;
+    pageRecord.exitPersisted = false;
+    markPageAlive();
+  }
+
+  function recordPageExit(event) {
+    pageRecord.cleanExit = true;
+    pageRecord.exitPersisted = !!(event && event.persisted);
+    markPageAlive();
+  }
+
   function markTabOpen() {
     const tabs = getOpenTabs(Date.now());
     tabs[tabId] = Date.now();
@@ -82,9 +178,14 @@
   }
 
   markTabOpen();
-  setInterval(markTabOpen, HEARTBEAT_MS);
+  setInterval(() => {
+    markTabOpen();
+    markPageAlive();
+  }, HEARTBEAT_MS);
   window.addEventListener("pagehide", markTabClosed);
   window.addEventListener("beforeunload", markTabClosed);
+  window.addEventListener("pagehide", recordPageExit);
+  window.addEventListener("beforeunload", recordPageExit);
 
   let _state = {};
   try {
@@ -296,6 +397,25 @@
   }
 
   function handleInboundMessage(event) {
+    const chars = typeof event.data === "string" ? event.data.length : 0;
+    if (chars < LARGE_INBOUND_CHARS) {
+      routeInboundMessage(event);
+      return;
+    }
+    // Recorded before the parse, so a page killed while parsing or dispatching
+    // this frame leaves its size for the next page to report.
+    pageRecord.lastLargeInboundChars = chars;
+    pageRecord.largeInboundInProgress = true;
+    writeSessionRecord(pageRecord);
+    try {
+      routeInboundMessage(event);
+    } finally {
+      pageRecord.largeInboundInProgress = false;
+      writeSessionRecord(pageRecord);
+    }
+  }
+
+  function routeInboundMessage(event) {
     let msg;
     try {
       msg = JSON.parse(event.data);
@@ -565,7 +685,7 @@
       flushOutbound();
       connectionLog(
         CONNECTION_CONFIG.logLevels.info,
-        `socket opened visibility=${document.visibilityState}`
+        `socket opened pageLoad=${PAGE_LOAD_ID} visibility=${document.visibilityState}`
       );
     });
 
@@ -707,6 +827,7 @@
   }
 
   function resumeAfterPageShow() {
+    markPageResumed();
     pageUnloading = false;
     const hiddenDuration = hiddenAtMs ? Date.now() - hiddenAtMs : 0;
     hiddenAtMs = undefined;
@@ -733,6 +854,7 @@
       );
       return;
     }
+    markPageResumed();
     pageUnloading = false;
     const hiddenDuration = hiddenAtMs ? Date.now() - hiddenAtMs : 0;
     hiddenAtMs = undefined;
@@ -781,6 +903,9 @@
     checkInboundLiveness,
     CONNECTION_CONFIG.CLIENT_WATCHDOG_INTERVAL_MS
   );
+  // Queued in pendingOutbound (no socket yet), so it reaches the server with the
+  // first socket's open, as the classification of this page load.
+  connectionLog(startupLog.level, startupLog.message);
   connect();
 
   window.__ctrlyokeStandalone = true;

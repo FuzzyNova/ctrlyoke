@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   HOSTED_CONNECTION_LIVENESS,
+  HOSTED_PAGE_LIFECYCLE,
   LOG_LEVELS,
   MESSAGE_TYPES,
   STEP_KEY_FORMAT,
@@ -57,6 +58,7 @@ export function renderHostedStandaloneShimScript(
         warn: LOG_LEVELS.WARN,
       },
       ...HOSTED_CONNECTION_LIVENESS,
+      pageLifecycle: HOSTED_PAGE_LIFECYCLE,
     })
   );
 }

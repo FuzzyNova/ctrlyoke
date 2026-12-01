@@ -146,9 +146,25 @@ class FakeWebSocket implements Pick<
   }
 }
 
-function loadShim() {
+interface LoadShimOptions {
+  /** Reuse a clock so two loads share one timeline, as two pages in one tab do. */
+  clock?: FakeClock;
+  /** Reuse a sessionStorage map so a later load sees the earlier page's record. */
+  sessionStore?: Map<string, string>;
+  navigationType?: string;
+}
+
+function storageApiFor(values: Map<string, string>) {
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+}
+
+function loadShim(options: LoadShimOptions = {}) {
   FakeWebSocket.instances = [];
-  const clock = new FakeClock();
+  const clock = options.clock ?? new FakeClock();
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const shimPath = path.join(repoRoot, "src", "server", "standalone-shim.js");
   const source = renderHostedStandaloneShimScript(
@@ -157,12 +173,10 @@ function loadShim() {
   );
   const windowListeners = new Map<string, TimerCallback[]>();
   const documentListeners = new Map<string, TimerCallback[]>();
-  const storage = new Map<string, string>();
-  const storageApi = {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, value),
-    removeItem: (key: string) => storage.delete(key),
-  };
+  const storageApi = storageApiFor(new Map<string, string>());
+  const sessionStorageApi = storageApiFor(
+    options.sessionStore ?? new Map<string, string>()
+  );
   const document = {
     visibilityState: "visible",
     documentElement: { style: { setProperty: () => undefined } },
@@ -202,7 +216,13 @@ function loadShim() {
   const context = {
     console,
     localStorage: storageApi,
-    sessionStorage: storageApi,
+    sessionStorage: sessionStorageApi,
+    performance: {
+      getEntriesByType: (type: string) =>
+        type === "navigation"
+          ? [{ type: options.navigationType ?? "navigate" }]
+          : [],
+    },
     location,
     URLSearchParams,
     encodeURIComponent,
@@ -440,5 +460,183 @@ suite("standalone-shim connection liveness", () => {
     document.visibilityState = "visible";
     dispatchDocument("visibilitychange");
     assert.strictEqual(FakeWebSocket.instances.length, 2);
+  });
+
+  suite("page lifecycle diagnostics", () => {
+    const STARTUP_PREFIX = "[HostedPageLifecycle] startup";
+
+    function logLines(socket: FakeWebSocket): string[] {
+      return socket.sent
+        .filter((message) => message.type === MESSAGE_TYPES.LOG_MESSAGE)
+        .map((message) => String(message.message));
+    }
+
+    function startupLine(socket: FakeWebSocket): string {
+      const lines = logLines(socket).filter((line) =>
+        line.includes(STARTUP_PREFIX)
+      );
+      assert.strictEqual(lines.length, 1, "exactly one startup classification");
+      return lines[0];
+    }
+
+    test("a first load in a tab is classified as a fresh navigation", () => {
+      loadShim({ navigationType: "navigate" });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+
+      const startup = startupLine(socket);
+      assert.ok(startup.includes("classification=fresh-navigation"), startup);
+      assert.ok(startup.includes("navigationType=navigate"), startup);
+    });
+
+    test("a reload after pagehide is classified as a clean unload", () => {
+      const sessionStore = new Map<string, string>();
+      const first = loadShim({ sessionStore });
+      FakeWebSocket.instances[0].open();
+      first.dispatchWindow("pagehide");
+
+      loadShim({ sessionStore, navigationType: "reload" });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+
+      const startup = startupLine(socket);
+      assert.ok(
+        startup.includes("classification=reload-after-clean-unload"),
+        startup
+      );
+      assert.ok(startup.includes("navigationType=reload"), startup);
+      assert.ok(startup.includes("previousExitPersisted=false"), startup);
+    });
+
+    test("a reload whose previous page vanished without pagehide is classified as a kill", () => {
+      // No pagehide and no resume: the page was reclaimed, not closed. Its last
+      // heartbeat was at 20_000; the reload happens at 22_000.
+      const sessionStore = new Map<string, string>();
+      const clock = new FakeClock();
+      loadShim({ clock, sessionStore });
+      FakeWebSocket.instances[0].open();
+      clock.advance(12_000);
+
+      loadShim({ clock, sessionStore, navigationType: "reload" });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+
+      const startup = startupLine(socket);
+      assert.ok(
+        startup.includes(
+          "classification=reload-after-page-vanished-without-pagehide"
+        ),
+        startup
+      );
+      assert.ok(startup.includes("previousLastAliveAgoMs=2000"), startup);
+    });
+
+    test("a page resumed from pagehide is not later mistaken for a clean unload", () => {
+      const sessionStore = new Map<string, string>();
+      const clock = new FakeClock();
+      const first = loadShim({ clock, sessionStore });
+      FakeWebSocket.instances[0].open();
+      first.dispatchWindow("pagehide");
+      first.dispatchWindow("pageshow");
+      clock.advance(12_000);
+
+      loadShim({ clock, sessionStore, navigationType: "back_forward" });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+
+      assert.ok(
+        startupLine(socket).includes(
+          "classification=reload-after-page-vanished-without-pagehide"
+        )
+      );
+    });
+
+    test("a large inbound frame is recorded and reported by the next page", () => {
+      const sessionStore = new Map<string, string>();
+      const clock = new FakeClock();
+      loadShim({ clock, sessionStore });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+
+      const frame = JSON.stringify({
+        type: "someLargeMessage",
+        payload: "x".repeat(1_000_000),
+      });
+      socket.receive(JSON.parse(frame) as Record<string, unknown>);
+
+      loadShim({ clock, sessionStore, navigationType: "reload" });
+      const next = FakeWebSocket.instances[0];
+      next.open();
+
+      const startup = startupLine(next);
+      assert.ok(
+        startup.includes(`previousLastLargeInboundChars=${frame.length}`),
+        startup
+      );
+      assert.ok(
+        startup.includes("previousLargeInboundInProgress=false"),
+        startup
+      );
+    });
+
+    test("a page killed mid-parse reports its frame as still in progress", () => {
+      // Seeds the record a page leaves when it dies between the start and the
+      // end of a large frame.
+      const sessionStore = new Map<string, string>();
+      sessionStore.set(
+        "fpPageLifecycle-test-workspace",
+        JSON.stringify({
+          pageLoadId: "dead-page",
+          lastAliveAt: 0,
+          cleanExit: false,
+          exitPersisted: false,
+          lastLargeInboundChars: 2_000_000,
+          largeInboundInProgress: true,
+        })
+      );
+
+      loadShim({ sessionStore, navigationType: "reload" });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+
+      const startup = startupLine(socket);
+      assert.ok(startup.includes("previousPageLoad=dead-page"), startup);
+      assert.ok(
+        startup.includes("previousLargeInboundInProgress=true"),
+        startup
+      );
+      assert.ok(
+        startup.includes("previousLastLargeInboundChars=2000000"),
+        startup
+      );
+    });
+
+    test("socket open logs carry the page-load id, which survives a reconnect within the page", () => {
+      const { clock } = loadShim();
+      const first = FakeWebSocket.instances[0];
+      first.open();
+
+      const pageLoadId = /\[HostedPageLifecycle\] startup pageLoad=(\S+)/.exec(
+        startupLine(first)
+      )?.[1];
+      assert.ok(pageLoadId, "startup line names this page load");
+      assert.ok(
+        logLines(first).some((line) =>
+          line.includes(`socket opened pageLoad=${pageLoadId} `)
+        )
+      );
+
+      // A network drop reconnects the same page: the new socket's open line
+      // must name the same page load.
+      first.serverClose();
+      clock.advance(250);
+      const replacement = FakeWebSocket.instances[1];
+      replacement.open();
+      assert.ok(
+        logLines(replacement).some((line) =>
+          line.includes(`socket opened pageLoad=${pageLoadId} `)
+        )
+      );
+    });
   });
 });
