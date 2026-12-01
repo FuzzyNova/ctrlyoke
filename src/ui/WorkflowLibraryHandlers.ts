@@ -1,6 +1,5 @@
 import * as path from "path";
 import * as fs from "fs/promises";
-import * as yaml from "js-yaml";
 import {
   MESSAGE_TYPES,
   PANEL_CLIENT_ID,
@@ -8,7 +7,6 @@ import {
   EMPTY_TRASH_CONFIRMATION_PHRASE,
   HISTORY_TRASH_ACTIONS,
   type HistoryTrashAction,
-  WORKFLOW_FILE_FORMATS,
   type WorkflowFileFormat,
   SETTING_SCOPES,
   type SettingWriteScope,
@@ -72,6 +70,7 @@ import {
 import type { SaveWorkflowBundlePreview } from "../types/WebviewMessageTypes";
 import { writeWorkflowBundle } from "../utils/WorkflowBundleWriter";
 import { buildAuthoredWorkflow } from "../core/WorkflowStepSanitizer";
+import { serializeWorkflowDocument } from "../core/WorkflowYamlSchema";
 import type {
   DashboardHostActions,
   KeyValueStore,
@@ -640,17 +639,7 @@ export class WorkflowLibraryHandlers {
         throw new Error(this.getBundleBlockerMessage(analysis.plan.blockers));
       }
 
-      // No `$schema` key or YAML modeline: the extension's bundled
-      // `jsonValidation`/`yamlValidation` associations already cover
-      // `*.ctrlyoke.*`, and an in-document schema URL would override them.
-      const serialized =
-        format === WORKFLOW_FILE_FORMATS.YAML
-          ? yaml.dump(analysis.workflow, {
-              lineWidth: -1,
-              noRefs: true,
-              quoteStyle: "double",
-            })
-          : JSON.stringify(analysis.workflow, null, 2);
+      const serialized = serializeWorkflowDocument(analysis.workflow, format);
 
       // Re-run the exact preflight immediately before the write. The dialog's
       // warning is advisory and may now be stale; this remains the authority.

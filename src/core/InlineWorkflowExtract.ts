@@ -1,0 +1,412 @@
+import * as fs from "fs";
+import * as path from "path";
+import {
+  isMultiStepInlineDefinition,
+  type AuthoredInlineWorkflowDefinition,
+  type InlineExtractReport,
+  type InlineExtractTrust,
+  type PromptFile,
+  type WorkingFile,
+} from "../types/CtrlYokeTypes";
+import {
+  CTRLYOKE_FILE_KINDS,
+  INLINE_EXTRACT_REFUSAL_CODES,
+  INLINE_EXTRACT_TRUST_SCOPES,
+  PROMPT_PROPERTIES,
+  WORKFLOW_FILE_FORMATS,
+  type InlineExtractRefusalCode,
+  type WorkflowFileFormat,
+} from "../types/DashboardConstants";
+import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
+import { INLINE_INHERITED_EXECUTION_KEYS } from "../utils/InlineSubWorkflowMaterializer";
+import { pathsEqual } from "../utils/PathCasing";
+import {
+  isPathWithinDirectory,
+  realpathOrResolved,
+  relativePathEscapes,
+} from "../utils/PathSecurity";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../utils/PersistedSchemaGuard";
+import { getCtrlYokeFileKind } from "../utils/WorkflowFileKind";
+import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { slugifyWorktreeName } from "../utils/WorktreeNameUtils";
+import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
+import {
+  authoredWorkingRoot,
+  computeInlineInheritedLayer,
+} from "./InlineInheritedLayer";
+import {
+  projectInlineDefinition,
+  toAuthoredInlineDefinition,
+} from "./InlineProjection";
+import { PromptFileResolver } from "./PromptFileResolver";
+import {
+  destinationPromptFileReference,
+  rebaseInlineDefinitionPaths,
+} from "./WorkflowStepPathRebaser";
+import { serializeWorkflowDocument } from "./WorkflowYamlSchema";
+
+/**
+ * The root keys Extract writes when the inline root omits them and the
+ * parent supplies them (I12): what {@link computeInlineInheritedLayer} hands
+ * an inline child, minus `vars` (merged by name) and `trustedExternalRoots`
+ * (carried as the file's trust scope).
+ */
+const BAKED_ROOT_KEYS: readonly string[] = [
+  ...INLINE_INHERITED_EXECUTION_KEYS,
+  PROMPT_PROPERTIES.PRIOR_CONTEXT,
+  PROMPT_PROPERTIES.MAX_STEPS,
+];
+
+/** The parent an inline workflow is extracted from. */
+export interface InlineExtractParent {
+  /** The top-level parent's working root as it is on disk, `_runtime` included. */
+  readonly workingRoot: PromptFile;
+  /**
+   * The authored inline definitions between the top-level parent and the
+   * wrapper, outermost first: empty for a top-level wrapper, a projection's
+   * frames for a wrapper inside one.
+   */
+  readonly enclosing?: readonly AuthoredInlineWorkflowDefinition[];
+  /** The top-level parent's authored source file, the base of its `./` references (null: dashboard-only). */
+  readonly sourceDefinitionPath: string | null;
+}
+
+export interface InlineExtractEnvironment {
+  readonly workspaceRoot: string;
+  readonly namedRoots?: readonly ResolverWorkspaceFolder[];
+  readonly trustedRoots?: readonly string[];
+}
+
+/** The parts of the report a host fills in after checking approvals under the new identity. */
+export type InlineExtractBuiltReport = Omit<
+  InlineExtractReport,
+  "pendingExternalRoots" | "unapprovedSecretGrants"
+>;
+
+export type InlineExtractBuildResult =
+  | {
+      readonly ok: true;
+      /** The authored workflow the file holds. */
+      readonly document: Record<string, unknown>;
+      /** `document` serialized in the file's format, exactly as it is written. */
+      readonly content: string;
+      readonly report: InlineExtractBuiltReport;
+    }
+  | {
+      readonly ok: false;
+      readonly code: InlineExtractRefusalCode;
+      readonly message: string;
+    };
+
+function refuse(
+  code: InlineExtractRefusalCode,
+  message: string
+): InlineExtractBuildResult & { ok: false } {
+  return { ok: false, code, message };
+}
+
+/** The file format a target path asks for, or undefined when it is not a workflow file name. */
+export function extractTargetFormat(
+  targetPath: string
+): WorkflowFileFormat | undefined {
+  switch (getCtrlYokeFileKind(targetPath)) {
+    case CTRLYOKE_FILE_KINDS.WORKFLOW_YAML:
+      return WORKFLOW_FILE_FORMATS.YAML;
+    case CTRLYOKE_FILE_KINDS.WORKFLOW_JSON:
+      return WORKFLOW_FILE_FORMATS.JSON;
+    default:
+      return undefined;
+  }
+}
+
+/** `absolutePath` relative to the workspace root, with `/` separators. */
+export function workspaceRelativeTargetPath(
+  absolutePath: string,
+  workspaceRoot: string
+): string {
+  return path
+    .relative(path.resolve(workspaceRoot), absolutePath)
+    .split(path.sep)
+    .join("/");
+}
+
+/**
+ * The parent's external-root scope as the file must carry it, or undefined
+ * when it cannot be carried unchanged: a malformed value, or a root that is
+ * not absolute (roots are compared as absolute paths, so a relative one would
+ * not name the same directory from another file).
+ */
+function carriedTrust(value: unknown): InlineExtractTrust | undefined {
+  if (value === undefined)
+    return { scope: INLINE_EXTRACT_TRUST_SCOPES.INHERIT };
+  if (value === null) return { scope: INLINE_EXTRACT_TRUST_SCOPES.NONE };
+  if (
+    !Array.isArray(value) ||
+    !value.every((root) => typeof root === "string" && path.isAbsolute(root))
+  ) {
+    return undefined;
+  }
+  return {
+    scope: INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED,
+    roots: [...(value as string[])],
+  };
+}
+
+/**
+ * Check a requested target: workspace-relative, a `.ctrlyoke.yaml`/`.yml`/
+ * `.json` name, inside the workspace even after following symlinks, and not
+ * in run storage. Resolves to the absolute path and its format.
+ */
+export async function resolveExtractTargetPath(
+  targetPath: string,
+  workspaceRoot: string
+): Promise<
+  | { ok: true; absolutePath: string; format: WorkflowFileFormat }
+  | (InlineExtractBuildResult & { ok: false })
+> {
+  const invalid = (reason: string) =>
+    refuse(
+      INLINE_EXTRACT_REFUSAL_CODES.INVALID_TARGET,
+      `"${targetPath}" ${reason}.`
+    );
+  const trimmed = targetPath.trim();
+  if (!trimmed || path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed)) {
+    return invalid("is not a workspace-relative path");
+  }
+  const format = extractTargetFormat(trimmed);
+  if (!format) {
+    return invalid(
+      "is not a workflow file name (.ctrlyoke.yaml, .ctrlyoke.yml or .ctrlyoke.json)"
+    );
+  }
+  const root = path.resolve(workspaceRoot);
+  const absolutePath = path.resolve(root, trimmed);
+  if (
+    pathsEqual(absolutePath, root) ||
+    relativePathEscapes(path.relative(root, absolutePath))
+  ) {
+    return invalid("is outside the workspace");
+  }
+  if (isPathWithinDirectory(absolutePath, WorkflowPaths.runsRoot(root))) {
+    return invalid("is inside ctrlyoke's run storage");
+  }
+  // The nearest existing ancestor decides where the write lands.
+  let existing = path.dirname(absolutePath);
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
+    existing = path.dirname(existing);
+  }
+  if (
+    !isPathWithinDirectory(
+      await realpathOrResolved(existing),
+      await realpathOrResolved(root)
+    )
+  ) {
+    return invalid("resolves outside the workspace");
+  }
+  return { ok: true, absolutePath, format };
+}
+
+/**
+ * A free target for a wrapper's extracted workflow: beside the parent's file
+ * when it is in the workspace, else in `.ctrlyoke/`, named from `name`, in
+ * the parent's format (YAML unless the parent is JSON). Workspace-relative.
+ */
+export function proposeExtractTargetPath(
+  workspaceRoot: string,
+  parentSourceDefinitionPath: string | null,
+  name: string | undefined
+): string {
+  const root = path.resolve(workspaceRoot);
+  const parentDir =
+    parentSourceDefinitionPath &&
+    isPathWithinDirectory(path.resolve(parentSourceDefinitionPath), root)
+      ? path.dirname(path.resolve(parentSourceDefinitionPath))
+      : path.join(root, PATH_CONSTANTS.CTRLYOKE_DIR);
+  const extension =
+    parentSourceDefinitionPath &&
+    extractTargetFormat(parentSourceDefinitionPath) ===
+      WORKFLOW_FILE_FORMATS.JSON
+      ? ".ctrlyoke.json"
+      : ".ctrlyoke.yaml";
+  const stem = slugifyWorktreeName(name?.trim() || "extracted-workflow");
+  for (let suffix = 1; ; suffix++) {
+    const candidate = path.join(
+      parentDir,
+      `${stem}${suffix === 1 ? "" : `-${suffix}`}${extension}`
+    );
+    if (!fs.existsSync(candidate)) {
+      return workspaceRelativeTargetPath(candidate, root);
+    }
+  }
+}
+
+/**
+ * Build the workflow file **Extract to file…** writes for an inline
+ * definition (I12), and the report its confirmation shows. Pure apart from
+ * reads: writes nothing.
+ *
+ * The file is the authored inline definition, plus what the inline child
+ * inherited from its parent and a file child would not (D11): each inherited
+ * execution key the inline root omits (explicit `null` clears included), an
+ * addressed `priorContext` and an inherited `maxSteps`, and every inherited
+ * variable the inline root does not override, unpruned. The parent root is
+ * its working root minus the keys settings filled in
+ * (`_runtime.settingsDefaultedKeys`), so host settings are never baked and
+ * nothing is compared against today's settings. The parent's external-root
+ * restriction is carried verbatim (`null` included) and no approval moves
+ * with it; a restriction that cannot be carried unchanged is refused. Paths
+ * are rebased from the parent's definition base (none for a dashboard-only
+ * parent) to the new file's directory. A single-step shorthand is written in
+ * the `steps:` form, which every workflow file accepts.
+ */
+export async function buildExtractedWorkflowFile(
+  definition: AuthoredInlineWorkflowDefinition,
+  parent: InlineExtractParent,
+  targetFilePath: string,
+  environment: InlineExtractEnvironment
+): Promise<InlineExtractBuildResult> {
+  const workspaceRoot = path.resolve(environment.workspaceRoot);
+  const absoluteTarget = path.resolve(workspaceRoot, targetFilePath);
+  const format = extractTargetFormat(absoluteTarget);
+  if (!format) {
+    return refuse(
+      INLINE_EXTRACT_REFUSAL_CODES.INVALID_TARGET,
+      `"${targetFilePath}" is not a workflow file name.`
+    );
+  }
+
+  const runtime = (parent.workingRoot as WorkingFile)._runtime as
+    { settingsDefaultedKeys?: unknown } | undefined;
+  const settingsDefaultsUnrecorded = !Array.isArray(
+    runtime?.settingsDefaultedKeys
+  );
+  const topLevelRoot = authoredWorkingRoot(parent.workingRoot);
+  const trust = carriedTrust(topLevelRoot.trustedExternalRoots);
+  if (!trust) {
+    return refuse(
+      INLINE_EXTRACT_REFUSAL_CODES.TRUST_SCOPE_UNAVAILABLE,
+      "The parent's trusted external roots cannot be carried into a file unchanged, so the extracted workflow would not keep the same access."
+    );
+  }
+
+  const inherited = computeInlineInheritedLayer(topLevelRoot, [
+    ...(parent.enclosing ?? []),
+    definition,
+  ]);
+  const projection = projectInlineDefinition(definition) as Record<
+    string,
+    unknown
+  >;
+  // A shorthand's own step keys are what it runs with; a key it sets needs
+  // no inherited value.
+  const shorthandStep = isMultiStepInlineDefinition(definition)
+    ? undefined
+    : (definition as Record<string, unknown>);
+  const addedKeys: string[] = [];
+  for (const key of BAKED_ROOT_KEYS) {
+    const supplied = inherited[key as keyof typeof inherited];
+    if (
+      !supplied ||
+      projection[key] !== undefined ||
+      shorthandStep?.[key] !== undefined
+    ) {
+      continue;
+    }
+    projection[key] = structuredClone(supplied.value);
+    addedKeys.push(key);
+  }
+  const inheritedVars = (inherited.vars?.value ?? {}) as Record<string, string>;
+  const ownVars = (projection[PROMPT_PROPERTIES.VARS] ?? {}) as Record<
+    string,
+    string
+  >;
+  const addedVars = Object.keys(inheritedVars).filter(
+    (name) => !Object.prototype.hasOwnProperty.call(ownVars, name)
+  );
+  if (addedVars.length > 0) {
+    projection[PROMPT_PROPERTIES.VARS] = {
+      ...ownVars,
+      ...Object.fromEntries(
+        addedVars.map((name) => [name, inheritedVars[name]])
+      ),
+    };
+  }
+
+  // A multi-step "original" keeps the `steps:` form for a shorthand.
+  const authored = toAuthoredInlineDefinition(
+    projection as PromptFile,
+    isMultiStepInlineDefinition(definition) ? definition : { steps: [] }
+  );
+  const { definition: rebased, unresolvable } =
+    await rebaseInlineDefinitionPaths(
+      authored,
+      parent.sourceDefinitionPath ?? undefined,
+      workspaceRoot,
+      {
+        namedRoots: environment.namedRoots,
+        trustedRoots: environment.trustedRoots,
+        targetBaseDir: path.dirname(absoluteTarget),
+      }
+    );
+
+  const { steps, finalStep, ...rootKeys } = rebased as Record<string, unknown>;
+  const document: Record<string, unknown> = {
+    schemaVersion:
+      CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],
+    ...rootKeys,
+    ...(trust.scope === INLINE_EXTRACT_TRUST_SCOPES.NONE && {
+      [PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS]: null,
+    }),
+    ...(trust.scope === INLINE_EXTRACT_TRUST_SCOPES.RESTRICTED && {
+      [PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS]: [...trust.roots],
+    }),
+    ...(steps !== undefined && { steps }),
+    ...(finalStep !== undefined && { finalStep }),
+  };
+
+  const parentDir = parent.sourceDefinitionPath
+    ? path.dirname(path.resolve(parent.sourceDefinitionPath))
+    : undefined;
+  const workflowReference = destinationPromptFileReference(
+    absoluteTarget,
+    workspaceRoot,
+    environment.namedRoots,
+    parentDir
+  );
+  // The parent resolves the reference before any other candidate; anything
+  // else would make the step run a different file than the one written.
+  const firstCandidate = new PromptFileResolver({
+    workspaceRoot,
+    namedRoots: environment.namedRoots,
+    trustedRoots: environment.trustedRoots ?? [workspaceRoot],
+  }).getCandidatePaths(
+    workflowReference,
+    parent.sourceDefinitionPath ?? undefined,
+    false
+  )[0];
+  if (!firstCandidate || !pathsEqual(firstCandidate, absoluteTarget)) {
+    return refuse(
+      INLINE_EXTRACT_REFUSAL_CODES.INVALID_TARGET,
+      `The parent cannot reference "${targetFilePath}" by a path that resolves to it.`
+    );
+  }
+
+  return {
+    ok: true,
+    document,
+    content: serializeWorkflowDocument(document, format),
+    report: {
+      filePath: workspaceRelativeTargetPath(absoluteTarget, workspaceRoot),
+      format,
+      workflowReference,
+      addedKeys,
+      addedVars,
+      settingsDefaultsUnrecorded,
+      trust,
+      unresolvableReferences: unresolvable,
+    },
+  };
+}

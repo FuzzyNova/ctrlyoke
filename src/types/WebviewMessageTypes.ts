@@ -78,6 +78,8 @@ import {
   type InlineTestRunResultStatus,
   type InlineCopyRefusalCode,
   type InlineCopyProvenanceAction,
+  type InlineExtractPhase,
+  type InlineExtractRefusalCode,
 } from "./DashboardConstants";
 import type {
   InlineCopyProvenance,
@@ -112,6 +114,7 @@ import type {
   WorkflowKey,
   AuthoredInlineWorkflowDefinition,
   InlineCopyReport,
+  InlineExtractReport,
   RunRef,
   PromptFile,
   WorkflowLineageViewAddress,
@@ -2811,6 +2814,67 @@ export interface InlineCopySourceLoadedMessage {
     label: string;
   };
 }
+
+/**
+ * Webview → Extension: **Extract to file…** (I12) for the inline workflow of
+ * one wrapper step of the definition the client is viewing (`address`; inside
+ * a projection, its INLINE address). `preview` builds the file and its report
+ * and writes nothing. `commit` writes a new file at `targetPath` (never over
+ * an existing one), then replaces the wrapper's `workflow` with the file's
+ * path through the same revision-checked write as a step save (inside a
+ * projection, the projection commit), so Undo of that edit restores the
+ * inline definition and leaves the file. Answered with exactly one
+ * `INLINE_DEFINITION_EXTRACTED`.
+ */
+export interface ExtractInlineDefinitionMessage {
+  type: typeof MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+  phase: InlineExtractPhase;
+  /**
+   * The new file, workspace-relative (`/` separators), ending in
+   * `.ctrlyoke.yaml`, `.ctrlyoke.yml` or `.ctrlyoke.json`; the extension picks
+   * the format. Optional on `preview`, where the host proposes a free path
+   * beside the parent's file; required on `commit`.
+   */
+  targetPath?: string;
+  /** `commit` only: the revisions of the definition the edit is based on, as a step save sends them. */
+  mutation?: WorkflowDefinitionMutation;
+}
+
+/**
+ * The answer to `EXTRACT_INLINE_DEFINITION`; `requestId`, `address`, `target`
+ * and `phase` echo the request's. On `ok: false` from a `commit` whose file
+ * was already written, `createdFile` says whether it was removed (it was still
+ * exactly what this operation wrote) or left in place (it changed meanwhile).
+ */
+export type InlineDefinitionExtractedMessage = {
+  type: typeof MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+  phase: InlineExtractPhase;
+} & (
+  | {
+      ok: true;
+      /** What the confirmation must tell the user; `report.filePath` is the (proposed) target. */
+      report: InlineExtractReport;
+      /** The file's content, exactly as `commit` writes it. */
+      content: string;
+    }
+  | {
+      ok: false;
+      code: InlineExtractRefusalCode;
+      /** Text for the user. */
+      message: string;
+      createdFile?: {
+        /** Workspace-relative, `/` separators. */
+        path: string;
+        removed: boolean;
+      };
+    }
+);
 
 /** One level of a client's inline-projection stack, as its breadcrumb shows it. */
 export interface InlineProjectionViewFrame {

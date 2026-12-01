@@ -392,6 +392,11 @@ export class InlineProjectionService {
       : undefined;
   }
 
+  /** The client's whole stack, outermost first (empty: none). */
+  frames(clientId: string): readonly InlineProjectionFrame[] {
+    return this.registry.frames(clientId);
+  }
+
   /** The client's innermost frame, if any. */
   topFrame(clientId: string): InlineProjectionFrame | undefined {
     return this.registry.top(clientId);

@@ -46,6 +46,9 @@ import {
   PATH_SELECTION_KINDS,
   PATH_SELECTION_TITLES,
   INLINE_COPY_REFUSAL_CODES,
+  INLINE_EXTRACT_PHASES,
+  INLINE_EXTRACT_REFUSAL_CODES,
+  type InlineExtractPhase,
   INLINE_TEST_RUN_RESULT_STATUSES,
   INLINE_TEST_RUN_REFUSAL_REASONS,
 } from "../types/DashboardConstants";
@@ -146,8 +149,10 @@ import type {
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
   CopyInlineDefinitionMessage,
+  ExtractInlineDefinitionMessage,
   LoadInlineCopySourceMessage,
   RunInlineTestMessage,
+  WorkflowDefinitionMutation,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
@@ -2664,6 +2669,72 @@ export class DashboardMessageRouter {
             code: INLINE_COPY_REFUSAL_CODES.REQUEST_REFUSED,
             message: getErrorMessage(error),
           });
+        }
+      }
+    );
+
+    // Extract to file (I12). Always one INLINE_DEFINITION_EXTRACTED: a refusal
+    // is an answer the webview shows. A commit is a definition write, so the
+    // client gets its new revisions whether it landed or was refused.
+    table.set(
+      MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+      async (message: ExtractInlineDefinitionMessage, ctx) => {
+        const phases: readonly unknown[] = Object.values(INLINE_EXTRACT_PHASES);
+        const phase = phases.includes(message.phase)
+          ? (message.phase as InlineExtractPhase)
+          : undefined;
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          const target = parseInlineWrapperTarget(message.target);
+          if (
+            !address ||
+            !target ||
+            !phase ||
+            (message.targetPath !== undefined &&
+              typeof message.targetPath !== "string")
+          ) {
+            throw new Error(
+              "Extracting needs the open workflow's address, a wrapper step and a phase"
+            );
+          }
+          const mutation =
+            this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+          ctx.emit(
+            await orchestrator.extractInlineDefinition(ctx.clientId, {
+              type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+              requestId: message.requestId,
+              address,
+              target,
+              phase,
+              ...(message.targetPath !== undefined && {
+                targetPath: message.targetPath,
+              }),
+              ...(mutation && {
+                mutation: mutation as WorkflowDefinitionMutation,
+              }),
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline extract] Extract failed", error);
+          ctx.emit({
+            type: MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED,
+            requestId: message.requestId,
+            address: message.address,
+            target: message.target,
+            phase: message.phase,
+            ok: false,
+            code: INLINE_EXTRACT_REFUSAL_CODES.REQUEST_REFUSED,
+            message: getErrorMessage(error),
+          });
+        }
+        if (phase === INLINE_EXTRACT_PHASES.COMMIT) {
+          await this.mutationCoordinator.publishViewIdentity(ctx);
         }
       }
     );

@@ -370,7 +370,13 @@ export async function rebaseInlineDefinitionPaths<
   return { definition: rebased, unresolvable: rebaser.unresolvable };
 }
 
-function destinationPromptFileReference(
+/**
+ * How a definition in `destinationBaseDir` (undefined: one with no file base)
+ * spells a standalone prompt or workflow file path: `./`/`../` from that
+ * directory, else a `./` workspace path, a named-root path, or the absolute
+ * path when no root contains it.
+ */
+export function destinationPromptFileReference(
   absolutePath: string,
   workspaceRoot: string,
   namedRoots: readonly ResolverWorkspaceFolder[] = [],

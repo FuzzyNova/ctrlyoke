@@ -910,6 +910,8 @@ export const MESSAGE_TYPES = {
   INLINE_DEFINITION_COPIED: "inlineDefinitionCopied", // Extension -> Webview: { requestId, address, ok: true, definition, report } | { ok: false, code, message } the answer to COPY_INLINE_DEFINITION
   LOAD_INLINE_COPY_SOURCE: "loadInlineCopySource", // Webview -> Extension: { requestId, address, target } ask where the inline workflow at that step was copied from (I6)
   INLINE_COPY_SOURCE_LOADED: "inlineCopySourceLoaded", // Extension -> Webview: { requestId, address, target, source? } the recorded copy source of that step and whether it still exists
+  EXTRACT_INLINE_DEFINITION: "extractInlineDefinition", // Webview -> Extension: { requestId, address, target, phase: preview | commit, targetPath?, mutation? } write a wrapper step's inline workflow to a new file and point the step at it (I12); preview writes nothing
+  INLINE_DEFINITION_EXTRACTED: "inlineDefinitionExtracted", // Extension -> Webview: { requestId, address, target, phase, ok: true, report, content } | { ok: false, code, message, createdFile? } the answer to EXTRACT_INLINE_DEFINITION
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
 
@@ -3544,6 +3546,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
   [MESSAGE_TYPES.COPY_INLINE_DEFINITION]: IP.SERVED, // read-only: builds a copy for the editor draft and never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE]: IP.SERVED, // read-only: reads the parent lineage's copy-source record
+  [MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION]: IP.SERVED, // its commit edits through the projection commit when the address is INLINE, never through the bound parent
   [MESSAGE_TYPES.LOAD_RUN_VIEW]: IP.SERVED, // lineage addresses only; clears the frames
   [MESSAGE_TYPES.GET_RECENT_WORKFLOWS]: IP.SERVED,
   [MESSAGE_TYPES.GET_WORKFLOWS_LIST]: IP.WORKSPACE_GLOBAL,
@@ -7613,3 +7616,52 @@ export const INLINE_COPY_PROVENANCE_ACTIONS = {
 } as const;
 export type InlineCopyProvenanceAction =
   (typeof INLINE_COPY_PROVENANCE_ACTIONS)[keyof typeof INLINE_COPY_PROVENANCE_ACTIONS];
+
+/** The two phases of an `EXTRACT_INLINE_DEFINITION` request (I12). */
+export const INLINE_EXTRACT_PHASES = {
+  /** Build the file and its report; writes nothing. */
+  PREVIEW: "preview",
+  /** Write the new file, then replace the wrapper's definition with its path. */
+  COMMIT: "commit",
+} as const;
+export type InlineExtractPhase =
+  (typeof INLINE_EXTRACT_PHASES)[keyof typeof INLINE_EXTRACT_PHASES];
+
+/** Why an `EXTRACT_INLINE_DEFINITION` request was refused (`code`). */
+export const INLINE_EXTRACT_REFUSAL_CODES = {
+  /** The request was not for the definition the client is viewing, or names no inline wrapper. */
+  REQUEST_REFUSED: "requestRefused",
+  /** The target is not a workspace-relative `.ctrlyoke.yaml`/`.yml`/`.json` path inside the workspace. */
+  INVALID_TARGET: "invalidTarget",
+  /** A file already exists at the target; Extract never overwrites. */
+  FILE_EXISTS: "fileExists",
+  /** The parent's definition was changed outside ctrlyoke and is not trusted. */
+  DEFINITION_UNTRUSTED: "definitionUntrusted",
+  /** The parent's external-root restriction cannot be carried into a file unchanged. */
+  TRUST_SCOPE_UNAVAILABLE: "trustScopeUnavailable",
+  /** A reference has no valid spelling from the new file (`noSourceBase`, `outsideWorkspace`). */
+  UNRESOLVABLE_REFERENCES: "unresolvableReferences",
+  /** The parent edit was refused (a revision conflict, a started wrapper); the parent is unchanged. */
+  COMMIT_REFUSED: "commitRefused",
+  /** The new file could not be written. */
+  WRITE_FAILED: "writeFailed",
+} as const;
+export type InlineExtractRefusalCode =
+  (typeof INLINE_EXTRACT_REFUSAL_CODES)[keyof typeof INLINE_EXTRACT_REFUSAL_CODES];
+
+/**
+ * The external-root scope an extracted file carries (`report.trust.scope`),
+ * from the parent's effective `trustedExternalRoots`. Approvals are never
+ * transferred: a restricted root needs a decision under the new file's
+ * identity unless it is already approved at user or workspace scope.
+ */
+export const INLINE_EXTRACT_TRUST_SCOPES = {
+  /** The parent declares nothing, so the file omits the key: the approved user and workspace roots. */
+  INHERIT: "inherit",
+  /** The parent declares `null`: no external roots at all. */
+  NONE: "none",
+  /** The parent declares a list, which the file carries verbatim. */
+  RESTRICTED: "restricted",
+} as const;
+export type InlineExtractTrustScope =
+  (typeof INLINE_EXTRACT_TRUST_SCOPES)[keyof typeof INLINE_EXTRACT_TRUST_SCOPES];

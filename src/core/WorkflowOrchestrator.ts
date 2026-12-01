@@ -77,6 +77,7 @@ import {
   type WorkflowRunAddress,
   type WorkflowViewAddress,
   type InlinePendingWrapper,
+  type AuthoredInlineWorkflowDefinition,
   type WorkflowLineageViewAddress,
   type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
@@ -93,6 +94,7 @@ import {
   HARNESS_IDS,
   STEP_KEY_FORMAT,
   FINAL_STEP_PHASES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
   PROMPT_PROPERTIES,
@@ -154,6 +156,8 @@ import type {
   InlineTestRunResultMessage,
   CopyInlineDefinitionMessage,
   InlineDefinitionCopiedMessage,
+  ExtractInlineDefinitionMessage,
+  InlineDefinitionExtractedMessage,
   InlineTestRunsLoadedMessage,
   LoadInlineTestRunsMessage,
   LoadInlineCopySourceMessage,
@@ -168,6 +172,14 @@ import { getErrorMessage } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
 import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
+import {
+  isUntrustedRunDefinition,
+  verifyRunDefinitionFile,
+} from "../utils/RunDefinitionAnchor";
+import {
+  preflightWorkflowSecrets,
+  UnapprovedSecretGrantsError,
+} from "../utils/SecretResolver";
 import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
@@ -252,6 +264,10 @@ import {
 } from "./orchestration/WorktreeManager";
 import { PromptFileParser, inlineForbiddenKeyIssues } from "./PromptFileParser";
 import { InlineCopyService } from "./orchestration/InlineCopyService";
+import {
+  InlineExtractService,
+  type InlineExtractWrapper,
+} from "./orchestration/InlineExtractService";
 import {
   InlineCopyProvenanceService,
   type InlineWrapperIdentity,
@@ -4209,21 +4225,20 @@ export class WorkflowOrchestrator
     );
   }
 
+  /** The working file of a draft or run in this workspace's run storage. */
+  private lineageDefinitionFilePath(base: WorkflowLineageViewAddress): string {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    return base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+      ? WorkflowPaths.draftFilePath(workspaceRoot, base.workflowKey)
+      : WorkflowPaths.runFilePath(workspaceRoot, base.workflowKey, base.runRef);
+  }
+
   /** A draft or run definition as it is on disk, with its revision. */
   private async readLineageDefinition(
     base: WorkflowLineageViewAddress
   ): Promise<{ definition: PromptFile; definitionRevision: number }> {
-    const workspaceRoot = this.requireWorkspaceRoot();
-    const filePath =
-      base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
-        ? WorkflowPaths.draftFilePath(workspaceRoot, base.workflowKey)
-        : WorkflowPaths.runFilePath(
-            workspaceRoot,
-            base.workflowKey,
-            base.runRef
-          );
     const workingFile = JSON.parse(
-      await fs.promises.readFile(filePath, "utf8")
+      await fs.promises.readFile(this.lineageDefinitionFilePath(base), "utf8")
     ) as WorkingFile;
     return {
       definition: workingFile as unknown as PromptFile,
@@ -4769,6 +4784,144 @@ export class WorkflowOrchestrator
       // No feedback sink: a broken `originalFile` falls back without a toast.
       createParser: () => new PromptFileParser(this.platform),
     }).copy(clientId, request);
+  }
+
+  /**
+   * **Extract to file…** (I12) for one wrapper step of the client's view:
+   * `preview` builds the file and its report; `commit` writes the new file
+   * and replaces the wrapper's definition with its path through the step-save
+   * write (the projection commit inside a projection). Never throws for a
+   * refusal; the reply carries it.
+   */
+  async extractInlineDefinition(
+    clientId: string,
+    request: ExtractInlineDefinitionMessage
+  ): Promise<InlineDefinitionExtractedMessage> {
+    return new InlineExtractService({
+      workspaceRoot: () => this.currentWorkspaceFolderPath,
+      getViewAddress: (id) => this.getViewAddress(id),
+      namedRoots: () => this.platform.getNamedWorkspaceRoots(),
+      trustedRoots: () => this.platform.getWorkspaceRoots(),
+      readWrapper: (id, address, target) =>
+        this.readExtractWrapper(id, address, target),
+      pendingExternalRoots: (identityPath, roots) => {
+        const workspaceRoot = this.requireWorkspaceRoot();
+        return ConfigurationUtils.getPendingWorkflowExternalFileRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
+          ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+            workspaceRoot,
+            identityPath
+          ),
+          roots
+        );
+      },
+      unapprovedSecretGrants: async (workflow) => {
+        try {
+          // The check a child run's startup makes, reporting instead of asking.
+          await preflightWorkflowSecrets(
+            workflow,
+            this.platform,
+            this.requireWorkspaceRoot(),
+            process.env,
+            { failOnMissing: false }
+          );
+          return [];
+        } catch (error) {
+          if (error instanceof UnapprovedSecretGrantsError) {
+            return [...error.secretNames];
+          }
+          throw error;
+        }
+      },
+      prepareMutation: (id, mutation) =>
+        this.prepareDefinitionMutation(mutation, id),
+      replaceWrapper: async (id, mutation, target, reference) => {
+        if (target.phase === FINAL_STEP_PHASES.QUEUE) {
+          await this.updatePromptInQueue(
+            mutation,
+            target.index,
+            reference,
+            { type: STEP_TYPES.WORKFLOW },
+            undefined,
+            undefined,
+            id
+          );
+        } else {
+          await this.updateFinalStepInQueue(
+            mutation,
+            { type: STEP_TYPES.WORKFLOW, workflow: reference },
+            undefined,
+            id
+          );
+        }
+        // A file step has no copy source (I6).
+        await this.recordInlineCopySource(id, mutation.address, target, {
+          action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR,
+        });
+      },
+    }).extract(clientId, request);
+  }
+
+  /**
+   * The inline wrapper `target` names in the definition `address` shows, with
+   * what it inherits: a top-level step of the addressed draft or run, or a
+   * step of the client's innermost projection frame (whose stack supplies the
+   * enclosing inline levels). The top-level working root is read with its
+   * definition anchor, so a definition changed outside ctrlyoke is flagged.
+   */
+  private async readExtractWrapper(
+    clientId: string,
+    address: WorkflowViewAddress,
+    target: InlineWrapperTarget
+  ): Promise<InlineExtractWrapper | undefined> {
+    let base: WorkflowLineageViewAddress;
+    let container: PromptFile | undefined;
+    let enclosing: AuthoredInlineWorkflowDefinition[] = [];
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      const frames = this.inlineProjectionService.frames(clientId);
+      const top = frames.at(-1);
+      if (
+        !top?.base ||
+        !top.committed ||
+        !sameViewAddress(inlineFrameAddress(top), address)
+      ) {
+        return undefined;
+      }
+      base = top.base;
+      container =
+        this.inlineProjectionService.projectedDefinition(clientId)?.definition;
+      enclosing = frames.map((frame) => frame.session.authoredBase);
+    } else {
+      base = address;
+    }
+    const verified = await verifyRunDefinitionFile(
+      this.lineageDefinitionFilePath(base)
+    );
+    if (!verified) return undefined;
+    const workingRoot = verified.workingFile as unknown as PromptFile;
+    container ??= workingRoot;
+    const step =
+      target.phase === FINAL_STEP_PHASES.QUEUE
+        ? container.steps?.[target.index]
+        : container.finalStep;
+    if (
+      !step ||
+      !isSubWorkflowStep(step) ||
+      typeof step.workflow !== "object" ||
+      step.workflow === null
+    ) {
+      return undefined;
+    }
+    return {
+      definition: step.workflow,
+      ...(step.name ? { name: step.name } : {}),
+      parent: {
+        workingRoot,
+        enclosing,
+        sourceDefinitionPath: await this.getViewSourceDefinitionPath(clientId),
+      },
+      parentUntrusted: isUntrustedRunDefinition(verified.verdict),
+    };
   }
 
   private inlineCopyProvenanceServiceInstance?: InlineCopyProvenanceService;

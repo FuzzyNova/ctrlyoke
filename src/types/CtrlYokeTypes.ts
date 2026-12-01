@@ -51,6 +51,8 @@ import {
   type InlineCopySourceKind,
   type InlineCopyRequestSourceKind,
   type UnresolvableReferenceReason,
+  type InlineExtractTrustScope,
+  type WorkflowFileFormat,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
 import type { SubWorkflowResult } from "./SubWorkflowTypes";
@@ -781,6 +783,47 @@ export interface InlineCopyReport {
    */
   readonly defaultedKeysInferred: boolean;
   /** Paths left as written because they have no valid spelling in the target. */
+  readonly unresolvableReferences: readonly UnresolvableReference[];
+}
+
+/**
+ * The external-root scope an extracted file carries: the parent's effective
+ * `trustedExternalRoots`, never a broader one (I12).
+ */
+export type InlineExtractTrust =
+  | { readonly scope: Extract<InlineExtractTrustScope, "inherit"> }
+  | { readonly scope: Extract<InlineExtractTrustScope, "none"> }
+  | {
+      readonly scope: Extract<InlineExtractTrustScope, "restricted">;
+      readonly roots: readonly string[];
+    };
+
+/** What the Extract to file confirmation must tell the user (I12). */
+export interface InlineExtractReport {
+  /** The new file, workspace-relative with `/` separators. */
+  readonly filePath: string;
+  readonly format: WorkflowFileFormat;
+  /** The `workflow` value the wrapper step will hold, spelled as the parent resolves it. */
+  readonly workflowReference: string;
+  /**
+   * Root keys written because the inline workflow inherited them from its
+   * parent (execution keys, an addressed `priorContext`, `maxSteps`). Names
+   * only: a value may be sensitive.
+   */
+  readonly addedKeys: readonly string[];
+  /** Inherited variable names written because the inline root did not override them. */
+  readonly addedVars: readonly string[];
+  /**
+   * True when the parent's working file has no `_runtime.settingsDefaultedKeys`
+   * record, so an added key may hold a value settings supplied.
+   */
+  readonly settingsDefaultsUnrecorded: boolean;
+  readonly trust: InlineExtractTrust;
+  /** Restricted roots with no decision under the new file's identity; it fails closed until approved. */
+  readonly pendingExternalRoots: readonly string[];
+  /** Secret grants the file declares that this workspace has not approved. */
+  readonly unapprovedSecretGrants: readonly string[];
+  /** Paths left as written because they have no valid spelling from the new file. */
   readonly unresolvableReferences: readonly UnresolvableReference[];
 }
 

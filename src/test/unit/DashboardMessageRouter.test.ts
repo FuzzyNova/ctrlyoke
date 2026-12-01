@@ -2845,6 +2845,122 @@ suite(
       );
     });
 
+    test("answers an Extract request with its requestId and republishes revisions after a commit", async () => {
+      const calls: unknown[][] = [];
+      let identityPublishes = 0;
+      const router = new DashboardMessageRouter(
+        () => {},
+        {} as any,
+        {} as any,
+        () =>
+          ({
+            extractInlineDefinition: async (clientId: string, request: any) => {
+              calls.push([clientId, request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED,
+                requestId: request.requestId,
+                address: request.address,
+                target: request.target,
+                phase: request.phase,
+                ok: false,
+                code: "fileExists",
+                message: "taken",
+              };
+            },
+            publishViewIdentityToViewers: async () => {
+              identityPublishes++;
+              return undefined;
+            },
+          }) as any,
+        {} as any,
+        {} as any
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const target = { phase: "queue", index: 2 };
+      const mutation = { address, expectedDefinitionRevision: 4 };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:4",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+          requestId: "preview-1",
+          address,
+          target,
+          phase: "preview",
+        },
+        ctx
+      );
+      assert.strictEqual(identityPublishes, 0);
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+          requestId: "commit-1",
+          address,
+          target,
+          phase: "commit",
+          targetPath: "flows/a.ctrlyoke.yaml",
+          mutation,
+        },
+        ctx
+      );
+      assert.strictEqual(identityPublishes, 1);
+      // A malformed target never reaches the host, and is still answered.
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+          requestId: "bad",
+          address,
+          target: { phase: "queue", index: -1 },
+          phase: "preview",
+        },
+        ctx
+      );
+
+      assert.deepStrictEqual(calls, [
+        [
+          "browser:4",
+          {
+            type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+            requestId: "preview-1",
+            address,
+            target,
+            phase: "preview",
+          },
+        ],
+        [
+          "browser:4",
+          {
+            type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+            requestId: "commit-1",
+            address,
+            target,
+            phase: "commit",
+            targetPath: "flows/a.ctrlyoke.yaml",
+            mutation,
+          },
+        ],
+      ]);
+      assert.deepStrictEqual(
+        replies
+          .filter(
+            (reply) => reply.type === MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED
+          )
+          .map((reply) => [reply.requestId, reply.ok, reply.code]),
+        [
+          ["preview-1", false, "fileExists"],
+          ["commit-1", false, "fileExists"],
+          ["bad", false, "requestRefused"],
+        ]
+      );
+    });
+
     test("replies to a failed Test run launch", async () => {
       const router = new DashboardMessageRouter(
         () => {},
@@ -4238,6 +4354,7 @@ suite("DashboardMessageRouter — inline message classification", () => {
       MESSAGE_TYPES.RUN_INLINE_TEST,
       MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
       MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+      MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
     ]) {
       assert.strictEqual(
         INLINE_PROJECTION_MESSAGE_POLICY[type],
