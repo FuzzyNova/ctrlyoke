@@ -1992,6 +1992,27 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     steps. Filed outside this plan: `dev/bugs/backlog/script-steps-shown-with-harness-and-model.md`
     and `dev/bugs/backlog/onboarding-dev-host-blocked-by-worktree-lease.md`.
 
+- **Round 27 — Playwright findings (reviewed pass 28, 2026-12-01; full `npm test` green,
+  9692 + 5323).** All three steps committed (two Claude Sonnet, one Codex terra).
+  - Final-step card (~bf627453a): the queue row's child-run derivation moved into
+    `useSubWorkflowStepCard` (with `useDisplayedStepName` and `OpenChildRunButton`), used by
+    both the queue row and `FinalStepFooter`; a workflow final step is titled by its name and
+    shows its child state and **Open run** in the footer's expanded details. The collapsed
+    bar still reads "Final Step" (accepted, as for other final steps).
+  - Unaddressed Dry Run (~73f8feb63): no code change. The unaddressed chain already resolves
+    exactly like an inline frame opened on a loaded draft (test added); the Playwright
+    difference was the top-level draft's settings-seeded root, which an inline child does
+    not inherit (`authoredWorkingRoot`). **Review found the real gap behind it**: a launched
+    child seeds its own root from settings (`PromptFileLoader.populateSettingsDefaults`,
+    including `toolPermissions`), while the inline preview's defaults
+    (`SettingsPropertyResolver.createDefaults`) leave `toolPermissions` undefined, so every
+    inline preview (addressed or not) shows no permission mode where the child will run
+    with the settings mode. Queued as round 28.
+  - Polish (~d09dfa3e6): disabled **Edit inline workflow →** always has a reason (props
+    require one); `stepOnFail` reads "when the step fails" (`schema:update` run).
+  - **Fixed in review** (pass 28 commit): removed a `### Changed` CHANGELOG bullet for the
+    unreleased inline editor and a description-only wording fix.
+
 ### Next
 
 A forecast in dependency order, re-planned every pass. Each round ends with `npm test` green.
@@ -1999,15 +2020,10 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 27 — Playwright findings (queued).** Sequential; the three steps touch
-   disjoint areas but each runs the full gate.
-   1. `finalStep` sub-workflow card: live child link and step-name label (claude sonnet).
-   2. Unaddressed-chain Dry Run inherits the same permission/sandbox/harness defaults as an
-      addressed preview; failing test first (claude sonnet).
-   3. Polish: a title on the disabled **Edit inline workflow →** for a copied unsaved step;
-      `stepOnFail` description that fits workflow steps (`schema:update`) (codex terra).
-2. **Round 28 — closing review.** Re-check the four findings in the dev host, then mark the
-   plan complete.
+1. **Round 28 — inline preview permission parity (queued).** One step (claude sonnet),
+   failing test first.
+2. **Round 29 — closing review.** Re-check round 27's dashboard fixes and the preview's
+   permission mode in the dev host, then mark the plan complete.
 
 ### Decisions
 
