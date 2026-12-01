@@ -5,11 +5,13 @@ import type {
   WorkingFileWorktreeRuntime,
   RunRef,
   WorkflowKey,
+  WorkflowLineageDescriptor,
 } from "../../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
+  STEP_KEY_FORMAT,
   WORKFLOW_LOCK_LIVENESS,
   type ExecutionState,
 } from "../../types/DashboardConstants";
@@ -52,6 +54,15 @@ export interface GlobalWorkflowStatusRow {
     "mode" | "branchName" | "worktreePath" | "lifecycleState" | "directoryState"
   >;
   worktreeNotice?: string;
+  /**
+   * Set on a test run's row (I4): the root lineage and inline path it tests,
+   * and the label `wording.testRunLabel` built for them.
+   */
+  testRunOf?: {
+    workflowKey: WorkflowKey;
+    inlinePath: string;
+    label: string;
+  };
 }
 
 export interface GlobalWorkflowStatusResult {
@@ -75,6 +86,20 @@ export interface GlobalWorkflowStatusWording {
   runRequiresWorkflow: string;
   /** Sentence telling the caller how to list the workflow keys that exist. */
   listWorkflowsHint: string;
+  /**
+   * Label for a test run's row. `breadcrumb` is the inline path's segments
+   * joined by " › "; the host has no step names for them, so the raw segments
+   * (carried step ids and positional keys) stand in for the dashboard's crumbs.
+   */
+  testRunLabel(rootName: string, breadcrumb: string): string;
+}
+
+/** The shared "Test run of <root name> › <breadcrumb>" wording. */
+export function formatTestRunLabel(
+  rootName: string,
+  breadcrumb: string
+): string {
+  return `Test run of ${rootName}${breadcrumb ? ` › ${breadcrumb}` : ""}`;
 }
 
 /** MCP `global_status` wording; its strings are part of the tool's contract. */
@@ -83,6 +108,7 @@ export const MCP_GLOBAL_STATUS_WORDING: GlobalWorkflowStatusWording = {
   runRequiresWorkflow: "runRef requires workflowKey",
   listWorkflowsHint:
     "Call global_status with no arguments to see the workflow keys that exist.",
+  testRunLabel: formatTestRunLabel,
 };
 
 /** Collects the read-only executing-workflow projection shared by MCP and CLI. */
@@ -92,6 +118,26 @@ export class GlobalWorkflowStatusService {
     private readonly lineageRepository = new WorkflowLineageRepository(),
     private readonly wording: GlobalWorkflowStatusWording = MCP_GLOBAL_STATUS_WORDING
   ) {}
+
+  private async describeTestRun(
+    link: NonNullable<WorkflowLineageDescriptor["testRunOf"]>
+  ): Promise<NonNullable<GlobalWorkflowStatusRow["testRunOf"]>> {
+    const root = await this.lineageRepository.tryReadDescriptor(
+      this.workspaceRoot,
+      link.workflowKey
+    );
+    const breadcrumb = link.inlinePath
+      .split(STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR)
+      .join(" › ");
+    return {
+      workflowKey: link.workflowKey,
+      inlinePath: link.inlinePath,
+      label: this.wording.testRunLabel(
+        root?.workflowName || link.workflowKey,
+        breadcrumb
+      ),
+    };
+  }
 
   async getStatus(
     selector: GlobalWorkflowStatusSelector = {}
@@ -231,6 +277,9 @@ export class GlobalWorkflowStatusService {
               : {}),
             ...(runtime.worktreeNotice
               ? { worktreeNotice: runtime.worktreeNotice }
+              : {}),
+            ...(descriptor.testRunOf
+              ? { testRunOf: await this.describeTestRun(descriptor.testRunOf) }
               : {}),
           };
           return row;

@@ -1,9 +1,12 @@
 import * as assert from "assert";
+import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
+import { projectKey } from "../../utils/ProjectStatePaths";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
 const temporaryRoots: string[] = [];
 
@@ -21,6 +24,70 @@ suite("CLI sub-workflow runs", () => {
         retryDelay: 100,
       });
     }
+  });
+
+  test("rerun of a child resolves from its recorded definition", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-rerun-");
+    const stateHome = path.join(root, "state");
+    const env = { CTRLYOKE_HOME: stateHome };
+    await fs.mkdir(path.join(root, "flows"));
+    await writeWorkflow(root, "flows/leaf.ctrlyoke.json", {
+      steps: [{ type: "script", script: markerScript("leaf") }],
+    });
+    const childPath = await writeWorkflow(root, "flows/child.ctrlyoke.json", {
+      steps: [{ type: "workflow", workflow: "./leaf.ctrlyoke.json" }],
+    });
+    const parentPath = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [{ type: "workflow", workflow: "flows/child.ctrlyoke.json" }],
+    });
+    const initial = await runCli(
+      ["run", parentPath, "--headless", "--json", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stderr);
+    const child = (JSON.parse(initial.stdout) as CliJsonWithChildren)
+      .subWorkflowRuns[0];
+    const stateRoot = path.join(stateHome, "projects", projectKey(root));
+    const lineageRoot = path.join(
+      WorkflowPaths.runsRootForProjectState(stateRoot),
+      child.workflowKey
+    );
+    const descriptorPath = path.join(lineageRoot, "workflow.json");
+    const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+    descriptor.originalFile = path.join(
+      root,
+      "elsewhere",
+      "other.ctrlyoke.json"
+    );
+    await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+    const rerun = await runCli(
+      [
+        "rerun",
+        "--workflow",
+        child.workflowKey,
+        "--from",
+        child.runRef,
+        "--headless",
+        "--json",
+        "--cwd",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(rerun.code, 0, rerun.stderr);
+    const result = JSON.parse(rerun.stdout) as { runRef: string };
+    const manifest = JSON.parse(
+      await fs.readFile(
+        path.join(lineageRoot, result.runRef, "manifest.json"),
+        "utf8"
+      )
+    );
+    assert.strictEqual(manifest.parentRun, undefined);
+    assert.strictEqual(manifest.launchContext.sourceDefinitionPath, childPath);
+    assert.strictEqual(manifest.launchContext.trustIdentityPath, childPath);
   });
 
   test("keeps the root run's progress output unprefixed", async function () {
@@ -236,6 +303,114 @@ suite("CLI sub-workflow runs", () => {
     );
   });
 
+  test("--var beats an inline child's own `vars` default, at depth 1 and 2", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-inline-vars-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    await writeWorkflow(root, "child.ctrlyoke.json", {
+      vars: { name: "child-default" },
+      steps: [
+        { type: "script", script: varScript("child") },
+        {
+          type: "workflow",
+          workflow: {
+            type: "script",
+            script: varScript("deep"),
+            vars: { name: "deep-inline" },
+          },
+        },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      vars: { name: "parent-default" },
+      steps: [
+        { type: "script", script: varScript("parent") },
+        {
+          type: "workflow",
+          workflow: {
+            type: "script",
+            script: varScript("inline"),
+            vars: { name: "inline-default" },
+          },
+        },
+        { type: "workflow", workflow: "child.ctrlyoke.json" },
+      ],
+    });
+
+    const defaults = await runCli(
+      ["run", parent, "--headless", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(defaults.code, 0, defaults.stderr);
+    // An inline default overrides the parent's authored default.
+    assert.deepStrictEqual(varLines(defaults.stdout), [
+      "parent=parent-default",
+      "inline=inline-default",
+      "child=child-default",
+      "deep=deep-inline",
+    ]);
+
+    const overridden = await runCli(
+      ["run", parent, "--headless", "--cwd", root, "--var", "name=cli"],
+      root,
+      env
+    );
+    assert.strictEqual(overridden.code, 0, overridden.stderr);
+    assert.deepStrictEqual(varLines(overridden.stdout), [
+      "parent=cli",
+      "inline=cli",
+      "child=cli",
+      "deep=cli",
+    ]);
+  });
+
+  test("does not warn about a --var referenced only two inline levels down", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-inline-var-warning-");
+    const env = {
+      CTRLYOKE_HOME: path.join(root, "state"),
+      FORCE_COLOR: "0",
+    };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          onFail: "continue",
+          workflow: {
+            type: "workflow",
+            workflow: {
+              type: "script",
+              script: `node -e "console.log('USES:{{deep}}')"`,
+            },
+          },
+        },
+      ],
+    });
+    const run = await runCli(
+      [
+        "run",
+        parent,
+        "--headless",
+        "--cwd",
+        root,
+        "--var",
+        "deep=1",
+        "--var",
+        "nobody=2",
+      ],
+      root,
+      env
+    );
+    const unused = (name: string) =>
+      countMatches(
+        run.stderr,
+        new RegExp(`--var ${name}=\\.\\.\\. is unused`, "g")
+      );
+    assert.strictEqual(unused("deep"), 0, run.stderr);
+    assert.strictEqual(unused("nobody"), 1, run.stderr);
+  });
+
   test("does not warn about a --var only a file child references, however it is reached", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-var-warning-");
@@ -379,6 +554,76 @@ suite("CLI sub-workflow runs", () => {
     }
   });
 
+  test("continuing an interrupted child run directly re-runs the step its stop interrupted (I7)", async function () {
+    // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
+    if (process.platform === "win32") this.skip();
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-continue-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "marker").replace(/\\/gu, "/");
+    const sentinel = path.join(root, "sentinel").replace(/\\/gu, "/");
+    await writeWorkflow(root, "child.ctrlyoke.json", {
+      name: "Child",
+      steps: [
+        {
+          type: "script",
+          script:
+            "node -e \"const fs=require('fs');fs.appendFileSync('" +
+            marker +
+            "','start\\n');const t=setInterval(()=>{if(fs.existsSync('" +
+            sentinel +
+            "')){clearInterval(t);fs.appendFileSync('" +
+            marker +
+            "','done\\n');process.exit(0)}},50)\"",
+        },
+        {
+          type: "script",
+          script:
+            "node -e \"require('fs').appendFileSync('" +
+            marker +
+            "','second\\n')\"",
+        },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      name: "Parent",
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+    });
+
+    const interrupted = await runCliUntilFileThenInterrupt(
+      ["run", parent, "--headless", "--cwd", root],
+      root,
+      env,
+      marker
+    );
+    assert.strictEqual(interrupted.code, 5, interrupted.stderr);
+    assert.strictEqual(await fs.readFile(marker, "utf8"), "start\n");
+
+    const childKey = await findChildLineageKey(path.join(root, "state"));
+    await fs.writeFile(sentinel, "go");
+    const continued = await runCli(
+      [
+        "continue",
+        "--workflow",
+        childKey,
+        "--run",
+        "1",
+        "--headless",
+        "--cwd",
+        root,
+      ],
+      root,
+      env
+    );
+
+    assert.strictEqual(continued.code, 0, continued.stderr);
+    // The old rule moved past the interrupted step: "start\nsecond\n".
+    assert.strictEqual(
+      await fs.readFile(marker, "utf8"),
+      "start\nstart\ndone\nsecond\n"
+    );
+  });
+
   test("reports a child's prompt headers and final-step pass label under its prefix", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-final-");
@@ -476,6 +721,74 @@ const ROOT_GOLDEN_OUTPUT = [
   "Run ID: <run>",
   "",
 ].join("\n");
+
+/**
+ * Spawns the compiled CLI, waits for `file` to appear, then sends SIGINT and
+ * resolves with the exit code once the CLI has shut down.
+ */
+async function runCliUntilFileThenInterrupt(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  file: string
+): Promise<{ code: number | null; stderr: string }> {
+  const cliPath = path.join(__dirname, "..", "..", "cli.js");
+  const child = spawn("node", [cliPath, ...args], {
+    cwd,
+    env: { ...process.env, FORCE_COLOR: "0", ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stdout.resume();
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  let exited = false;
+  const closed = new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", () => {
+      exited = true;
+    });
+    child.once("close", resolve);
+  });
+  closed.catch(() => undefined);
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    if (exited)
+      throw new Error(`CLI exited before ${file} appeared: ${stderr}`);
+    const present = await fs
+      .access(file)
+      .then(() => true)
+      .catch(() => false);
+    if (present) break;
+    if (Date.now() > deadline) {
+      child.kill("SIGKILL");
+      throw new Error(`Timed out waiting for ${file}: ${stderr}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  child.kill("SIGINT");
+  return { code: await closed, stderr };
+}
+
+/** The one lineage under `stateHome` that a parent step launched. */
+async function findChildLineageKey(stateHome: string): Promise<string> {
+  const keys: string[] = [];
+  const projects = path.join(stateHome, "projects");
+  for (const project of await fs.readdir(projects)) {
+    const runs = path.join(projects, project, ".runs");
+    const lineages = await fs.readdir(runs).catch(() => [] as string[]);
+    for (const key of lineages) {
+      const descriptor = await fs
+        .readFile(path.join(runs, key, "workflow.json"), "utf8")
+        .then((text) => JSON.parse(text) as { parentLineage?: unknown })
+        .catch(() => undefined);
+      if (descriptor?.parentLineage) keys.push(key);
+    }
+  }
+  assert.strictEqual(keys.length, 1, `child lineages: ${keys.join(", ")}`);
+  return keys[0];
+}
 
 function passedVerdict(): string[] {
   return [

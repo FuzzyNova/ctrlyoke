@@ -168,6 +168,50 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     await fs.rm(tempWorkspace, { recursive: true, force: true });
   });
 
+  test("resolves the exact parent run and refreshes cached availability", async () => {
+    const parent = await initTestRun(manager, tempWorkspace, "Parent workflow");
+    const child = await initTestRun(manager, tempWorkspace, "Child workflow");
+    const parentRun = {
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      phase: FINAL_STEP_PHASES.QUEUE,
+      stepId: "step-id",
+    };
+    const manifestPath = WorkflowPaths.manifestPath(
+      tempWorkspace,
+      child.workflowKey,
+      child.runRef
+    );
+    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+    await fs.writeFile(
+      manifestPath,
+      JSON.stringify({ ...manifest, parentRun })
+    );
+
+    assert.strictEqual(
+      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
+      "Parent workflow"
+    );
+    await fs.rm(
+      WorkflowPaths.runDir(tempWorkspace, parent.workflowKey, parent.runRef),
+      { recursive: true }
+    );
+    assert.strictEqual(
+      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
+      undefined
+    );
+    await fs.rm(WorkflowPaths.lineageDir(tempWorkspace, parent.workflowKey), {
+      recursive: true,
+    });
+    assert.strictEqual(
+      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
+      undefined
+    );
+    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
+    const rootSummary = (await manager.getRunSummaries(root.workflowKey))[0];
+    assert.strictEqual("parentRunName" in rootSummary, false);
+  });
+
   test("strips wire-only scriptOutput before persisting the CLI aggregate", async () => {
     const { filePath } = await initTestRun(
       manager,
@@ -2478,6 +2522,43 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       const manifest = await recorder.readManifest(historyInit.filePath);
       assert.deepStrictEqual(manifest.stopReason, stopReason);
     }
+  });
+
+  test("recordSubWorkflowSettled commits its definition revision before the settle event that references it", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-settled-revision"
+    );
+    const target = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 0,
+    } as const;
+    const snapshotV2 = { workflowName: "wf", steps: [{ prompt: "appended" }] };
+
+    // A workflow step is its own only output event, so nothing else commits
+    // the revision a mid-pass append produced before this one is written.
+    await manager.recordSubWorkflowSettled(
+      historyInit.filePath,
+      target,
+      0,
+      0,
+      { outcome: { status: "completed" } } as never,
+      { definitionRevision: 2, definition: snapshotV2 }
+    );
+
+    const events = await recorder.readEvents(historyInit.filePath);
+    const committedAt = events.findIndex(
+      (e) => e.eventType === TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED
+    );
+    const settledAt = events.findIndex(
+      (e) => e.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED
+    );
+    assert.ok(settledAt >= 0, "settle event recorded");
+    assert.ok(
+      committedAt >= 0 && committedAt < settledAt,
+      `revision 2 must be committed before its settle event (committed at ${committedAt}, settled at ${settledAt})`
+    );
   });
 
   test("saveExecutionOutput commits a definition revision snapshot only when it advances, and tags output with it", async () => {

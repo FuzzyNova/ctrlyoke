@@ -4,9 +4,12 @@ import {
   EXECUTION_PROPERTY_KEYS,
   type PromptFile,
   type SubWorkflowStep,
+  type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import { SUB_WORKFLOW_WORKTREE_PLACEMENTS } from "../../types/DashboardConstants";
 import {
   INLINE_INHERITED_EXECUTION_KEYS,
+  classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
@@ -50,6 +53,7 @@ suite("InlineSubWorkflowMaterializer", () => {
       inlineStep({ prompt: "{{value}}" }),
       STEP_2
     );
+    // Authored vars only: a host re-applies its overrides to the child.
     assert.strictEqual(definition.harness, "codex-cli");
     assert.strictEqual(definition.model, "parent-model");
     assert.strictEqual(definition.sandbox, true);
@@ -57,7 +61,7 @@ suite("InlineSubWorkflowMaterializer", () => {
     assert.strictEqual(definition.priorContextDetail, "summary");
     assert.deepStrictEqual(definition.toolPermissions, { mode: "allowAll" });
     assert.strictEqual(definition.maxSteps, 7);
-    assert.deepStrictEqual(definition.vars, { value: "cli-override" });
+    assert.deepStrictEqual(definition.vars, { value: "authored" });
   });
 
   test("keeps the inline step's keys on the step and moves only worktree to the root", () => {
@@ -99,6 +103,9 @@ suite("InlineSubWorkflowMaterializer", () => {
       "all",
       [1, 2],
       { previous: 2 },
+      { parent: "previous" },
+      { parent: [1] },
+      { parent: { previous: 2 } },
     ] as PromptFile["priorContext"][]) {
       for (const resumeSession of [true, false]) {
         const { definition } = materializeInlineSubWorkflow(
@@ -239,5 +246,323 @@ suite("InlineSubWorkflowMaterializer", () => {
       getInlineSubWorkflowPosition({ isFinalStep: true, passNumber: 2 }),
       { label: "final step pass 2" }
     );
+  });
+
+  suite("layers", () => {
+    const parent: PromptFile = {
+      harness: "claude-cli",
+      model: "parent-model",
+      sandbox: true,
+      maxSteps: 7,
+      steps: [],
+    };
+    const materialize = (
+      workflow: Record<string, unknown>,
+      root: PromptFile = parent
+    ) =>
+      materializeInlineSubWorkflow(
+        root,
+        {},
+        inlineStep(workflow as SubWorkflowStep["workflow"]),
+        STEP_2
+      ).definition as PromptFile & { steps: WorkflowStep[] };
+
+    test("inline root keys beat the parent root, and a step key beats both", () => {
+      const definition = materialize({
+        model: "inline-model",
+        steps: [{ prompt: "one" }, { prompt: "two", model: "step-model" }],
+      });
+      assert.strictEqual(definition.model, "inline-model");
+      assert.strictEqual(definition.harness, "claude-cli");
+      assert.strictEqual(definition.sandbox, true);
+      assert.deepStrictEqual(
+        definition.steps.map((step) => (step as { model?: string }).model),
+        [undefined, "step-model"]
+      );
+    });
+
+    test("an inline root null clears an inherited value instead of re-inheriting", () => {
+      const definition = materialize({
+        toolPermissions: null,
+        steps: [{ prompt: "one" }],
+      });
+      const root = definition as unknown as Record<string, unknown>;
+      assert.strictEqual(root.toolPermissions, null);
+      assert.strictEqual(
+        materialize(
+          { steps: [{ prompt: "one" }] },
+          { ...parent, toolPermissions: { mode: "allowAll" } }
+        ).toolPermissions?.mode,
+        "allowAll"
+      );
+    });
+
+    test("run-scoped keys are kept inside the definition, never taken from the parent", () => {
+      const runScopedParent: PromptFile = {
+        ...parent,
+        resumeSession: true,
+        priorContext: "previous",
+        sessionId: 1,
+      };
+      // On the parent's root `{ parent }` means the parent's own parent, so a
+      // child that inherited it would read two levels up.
+      assert.strictEqual(
+        materialize(
+          { steps: [{ prompt: "one" }, { prompt: "two" }] },
+          { ...parent, priorContext: { parent: "previous" } }
+        ).priorContext,
+        undefined
+      );
+      assert.deepStrictEqual(
+        materialize(
+          {
+            priorContext: { parent: [1] },
+            steps: [{ prompt: "one" }, { prompt: "two" }],
+          },
+          { ...parent, priorContext: { parent: "all" } }
+        ).priorContext,
+        { parent: [1] }
+      );
+      const inherited = materialize(
+        { steps: [{ prompt: "one" }, { prompt: "two" }] },
+        runScopedParent
+      );
+      assert.strictEqual(inherited.resumeSession, undefined);
+      assert.strictEqual(inherited.priorContext, undefined);
+      assert.strictEqual(inherited.sessionId, undefined);
+      const own = materialize(
+        {
+          resumeSession: false,
+          priorContext: "previous",
+          steps: [{ prompt: "one" }, { prompt: "two", sessionId: 1 }],
+        },
+        runScopedParent
+      );
+      assert.strictEqual(own.resumeSession, false);
+      assert.strictEqual(own.priorContext, "previous");
+      assert.strictEqual((own.steps[1] as { sessionId?: number }).sessionId, 1);
+    });
+
+    test("vars: parent authored, then inline, then host overrides", () => {
+      const withVars: PromptFile = {
+        ...parent,
+        vars: { a: "parent", b: "parent", c: "parent" },
+      };
+      const run = (hostOverrides?: Record<string, string>) =>
+        materializeInlineSubWorkflow(
+          withVars,
+          // The effective vars never become the child's vars.
+          { a: "effective", b: "effective", c: "effective" },
+          inlineStep({ prompt: "x", vars: { b: "inline", d: "inline" } }),
+          STEP_2,
+          undefined,
+          undefined,
+          hostOverrides
+        ).definition.vars;
+      assert.deepStrictEqual(run(), {
+        a: "parent",
+        b: "inline",
+        c: "parent",
+        d: "inline",
+      });
+      assert.deepStrictEqual(run({ b: "cli", e: "cli" }), {
+        a: "parent",
+        b: "cli",
+        c: "parent",
+        d: "inline",
+        e: "cli",
+      });
+    });
+
+    test("maxSteps: the inline value, else the parent's", () => {
+      assert.strictEqual(
+        materialize({ steps: [{ prompt: "one" }] }).maxSteps,
+        7
+      );
+      assert.strictEqual(
+        materialize({ maxSteps: 3, steps: [{ prompt: "one" }] }).maxSteps,
+        3
+      );
+      assert.strictEqual(materialize({ prompt: "x", maxSteps: 2 }).maxSteps, 2);
+      assert.strictEqual(
+        materialize({ prompt: "x" }, { steps: [], maxSteps: "{{n}}" as never })
+          .maxSteps,
+        "{{n}}"
+      );
+    });
+
+    test("trustedExternalRoots is always the parent's", () => {
+      const definition = materialize(
+        { steps: [{ prompt: "one" }] },
+        { ...parent, trustedExternalRoots: ["/approved"] }
+      );
+      assert.deepStrictEqual(definition.trustedExternalRoots, ["/approved"]);
+      assert.ok(
+        !("trustedExternalRoots" in materialize({ steps: [{ prompt: "one" }] }))
+      );
+    });
+
+    test("worktree: omitted stays omitted, false and explicit values are kept", () => {
+      const omitted = materialize(
+        { steps: [{ prompt: "one" }] },
+        {
+          ...parent,
+          worktree: { mode: "managed" },
+        }
+      );
+      assert.ok(!("worktree" in omitted));
+      assert.strictEqual(
+        materialize({ worktree: false, steps: [{ prompt: "one" }] }).worktree,
+        false
+      );
+      assert.strictEqual(
+        materialize({ prompt: "x", worktree: false }).worktree,
+        false
+      );
+      assert.deepStrictEqual(
+        materialize({ prompt: "x", worktree: { mode: "managed" } }).worktree,
+        { mode: "managed" }
+      );
+    });
+
+    test("conditions and worktreePresets are the inline definition's own", () => {
+      const definition = materialize(
+        {
+          conditions: { gate: { script: "true" } },
+          worktreePresets: { lane: { mode: "managed" } },
+          steps: [{ prompt: "one" }],
+        },
+        {
+          ...parent,
+          conditions: { other: { script: "false" } },
+        } as PromptFile
+      );
+      assert.deepStrictEqual(Object.keys(definition.conditions ?? {}), [
+        "gate",
+      ]);
+      assert.deepStrictEqual(Object.keys(definition.worktreePresets ?? {}), [
+        "lane",
+      ]);
+    });
+
+    test("materializes a parallel group, a final-only definition and a nested shorthand", () => {
+      const parallel = materialize({
+        steps: [
+          { prompt: "setup" },
+          { parallel: [{ prompt: "a" }, { prompt: "b" }] },
+        ],
+      });
+      assert.strictEqual(parallel.steps.length, 3);
+      assert.strictEqual(parallel.parallelGroups?.length, 1);
+      const finalOnly = materialize({
+        steps: [],
+        finalStep: { prompt: "end" },
+      });
+      assert.strictEqual(finalOnly.steps.length, 0);
+      assert.strictEqual(
+        (finalOnly.finalStep as { prompt?: string }).prompt,
+        "end"
+      );
+      const nested = materialize({
+        type: "workflow",
+        workflow: { prompt: "inner", worktree: false },
+      });
+      assert.strictEqual(nested.steps.length, 1);
+      assert.strictEqual(
+        (nested.steps[0] as { type?: string }).type,
+        "workflow"
+      );
+    });
+
+    test("names: wrapper, then the inline definition, then the parent label", () => {
+      const named = (
+        workflow: Record<string, unknown>,
+        stepName?: string,
+        substituted?: string
+      ) =>
+        materializeInlineSubWorkflow(
+          { name: "Parent", steps: [] },
+          { who: "core" },
+          inlineStep(workflow as SubWorkflowStep["workflow"], {
+            name: stepName,
+          }),
+          STEP_2,
+          undefined,
+          substituted
+        );
+      assert.strictEqual(
+        named({ name: "Inner", steps: [{ prompt: "x" }] }, "Outer", "Outer")
+          .displayName,
+        "Outer"
+      );
+      const inner = named({ name: "{{who}} lane", steps: [{ prompt: "x" }] });
+      assert.strictEqual(inner.displayName, "core lane");
+      assert.strictEqual(inner.definition.name, "core lane");
+      assert.strictEqual(
+        named({ steps: [{ prompt: "x" }] }).displayName,
+        "Parent · step 2"
+      );
+      // A shorthand name labels the child and stays on its step.
+      const shorthand = named({ prompt: "x", name: "Solo" });
+      assert.strictEqual(shorthand.displayName, "Solo");
+      assert.strictEqual(shorthand.definition.steps?.[0].name, "Solo");
+    });
+  });
+
+  suite("classifyInlineChildWorktree", () => {
+    const classify = (workflow: SubWorkflowStep["workflow"], parent = {}) =>
+      classifyInlineChildWorktree(
+        materializeInlineSubWorkflow(
+          parent as PromptFile,
+          {},
+          inlineStep(workflow),
+          STEP_2
+        ).definition
+      );
+
+    test("an omitted worktree inherits the parent's checkout, even when the parent declares one", () => {
+      for (const workflow of [
+        { prompt: "x" },
+        { steps: [{ prompt: "x" }] },
+        { steps: [], finalStep: { prompt: "x" } },
+      ]) {
+        const result = classify(workflow as SubWorkflowStep["workflow"], {
+          worktree: { mode: "managed" },
+        });
+        assert.strictEqual(result.ownsCheckout, false);
+        assert.strictEqual(
+          result.plan.placement,
+          SUB_WORKFLOW_WORKTREE_PLACEMENTS.INHERITED
+        );
+      }
+    });
+
+    test("an explicit false is the main checkout, not inheritance", () => {
+      for (const workflow of [
+        { prompt: "x", worktree: false },
+        { worktree: false, steps: [{ prompt: "x" }] },
+      ]) {
+        const result = classify(workflow as SubWorkflowStep["workflow"]);
+        assert.strictEqual(result.ownsCheckout, true);
+        assert.strictEqual(
+          result.plan.placement,
+          SUB_WORKFLOW_WORKTREE_PLACEMENTS.MAIN_CHECKOUT
+        );
+      }
+    });
+
+    test("classifies a run-start-resolved selector, not its placeholder", () => {
+      const result = classifyInlineChildWorktree({
+        steps: [{ prompt: "x" }],
+        vars: { branch: "feature/x" },
+        worktree: { mode: "named", branch: "{{branch}}" },
+      } as PromptFile);
+      assert.strictEqual(result.ownsCheckout, true);
+      assert.strictEqual(
+        result.plan.placement,
+        SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED
+      );
+      assert.strictEqual(result.plan.namedBranch, "feature/x");
+    });
   });
 });

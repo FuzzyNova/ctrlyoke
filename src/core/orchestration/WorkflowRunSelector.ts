@@ -51,8 +51,10 @@ export type WorkflowSelectorMatch =
 export function selectorNamesLineage(
   selector: string,
   workflowKey: WorkflowKey,
-  workflowName: string | undefined
+  workflowName: string | undefined,
+  hiddenLink?: Pick<WorkflowLineageDescriptor, "parentLineage" | "testRunOf">
 ): boolean {
+  if (hiddenLink?.parentLineage || hiddenLink?.testRunOf) return false;
   const normalized = selector.toLowerCase();
   return (
     workflowName?.toLowerCase() === normalized ||
@@ -82,7 +84,12 @@ export async function matchWorkflowSelector(
   );
   const matches = descriptors
     .filter(({ workflowKey, descriptor }) =>
-      selectorNamesLineage(selector, workflowKey, descriptor?.workflowName)
+      selectorNamesLineage(
+        selector,
+        workflowKey,
+        descriptor?.workflowName,
+        descriptor
+      )
     )
     .map(({ workflowKey }) => workflowKey);
 

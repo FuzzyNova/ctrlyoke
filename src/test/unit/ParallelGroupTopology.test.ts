@@ -100,6 +100,19 @@ suite("ParallelGroupTopology", () => {
       );
     });
 
+    test("ignores a $parent: step number, which is not a sibling", () => {
+      assert.deepStrictEqual(
+        getParallelSiblingReferenceErrors(
+          [
+            step("Use $parent:step:2 and $parent:step:summary:1"),
+            step("other"),
+          ],
+          groups
+        ),
+        []
+      );
+    });
+
     test("rejects an unmasked sibling reference in the prompt", () => {
       assert.deepStrictEqual(
         getParallelSiblingReferenceErrors(

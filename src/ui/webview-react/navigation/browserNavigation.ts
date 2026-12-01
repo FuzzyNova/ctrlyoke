@@ -17,7 +17,12 @@ import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
-import { applyRoute, isApplyingRoute } from "./applyRoute";
+import {
+  applyRoute,
+  inlineCloseDepth,
+  isApplyingRoute,
+  routeInlineReachable,
+} from "./applyRoute";
 import { useBrowserHistoryCursorStore } from "./browserHistoryCursorStore";
 import { deriveCurrentRoute } from "./navState";
 import { currentWorkflowTitle, routeTitle } from "./navTitle";
@@ -102,6 +107,9 @@ export function setupBrowserNavigation(): () => void {
       implicitRecentAddress = route.workflow;
       hasResolvedImplicitRecentWorkflow = true;
     }
+    // An open inline chain needs its base in the URL, or a reload has no
+    // workflow to reopen it under. Leaving the chain strips it again.
+    if (route.inline) return route;
     if (
       route.workflow?.workflowKey === implicitRecentAddress?.workflowKey &&
       route.workflow?.kind === implicitRecentAddress?.kind &&
@@ -158,7 +166,15 @@ export function setupBrowserNavigation(): () => void {
   };
 
   const handlePopState = (event: PopStateEvent): void => {
-    const route = parseRoute(window.location.search);
+    const parsed = parseRoute(window.location.search);
+    // History reaches an ancestor of the open chain (frames pop) but never
+    // reopens one, so an entry naming a chain the client lacks lands on its base.
+    const route =
+      parsed.inline &&
+      inlineCloseDepth(parsed) === null &&
+      !routeInlineReachable(parsed)
+        ? { ...parsed, inline: undefined }
+        : parsed;
     lastRoute = route;
     pendingPopRoute = route;
     const state = event.state as { idx?: number } | null;

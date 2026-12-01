@@ -1,3 +1,4 @@
+import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import React, {
   useCallback,
   useEffect,
@@ -866,6 +867,7 @@ const WorkflowStepsPanelInner: React.FC<{
     finalStepFooterExpanded,
     toggleFinalStepFooterExpanded,
   } = useUiStore();
+  const isInlineProjection = useIsViewingInlineProjection();
   const {
     isExternallyManaged,
     isLineageReadOnly,
@@ -1904,13 +1906,15 @@ const WorkflowStepsPanelInner: React.FC<{
             <p className="text-xs font-medium text-foreground">
               No workflow steps yet
             </p>
-            <button
-              type="button"
-              className="rounded-sm bg-btn-bg px-3 py-1.5 text-xs font-medium text-btn-fg hover:bg-btn-hover"
-              onClick={() => sendMessage(MESSAGE_TYPES.NEW_WORKFLOW)}
-            >
-              Create from Template
-            </button>
+            {!isInlineProjection && (
+              <button
+                type="button"
+                className="rounded-sm bg-btn-bg px-3 py-1.5 text-xs font-medium text-btn-fg hover:bg-btn-hover"
+                onClick={() => sendMessage(MESSAGE_TYPES.NEW_WORKFLOW)}
+              >
+                Create from Template
+              </button>
+            )}
             <p className="text-xxs text-description-fg">
               Or ask the built-in <code>ctrlyoke-tech-support</code> agent for
               help getting started.

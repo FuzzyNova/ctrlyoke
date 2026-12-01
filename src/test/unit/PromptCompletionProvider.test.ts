@@ -429,7 +429,7 @@ suite("PromptCompletionProvider", () => {
       );
     });
 
-    test("an inline sub-workflow prompt offers script outputs, not parent step outputs", async () => {
+    test("a shorthand inline sub-workflow prompt offers script outputs, not step outputs", async () => {
       const labelsAt = async (text: string, marker: string) =>
         (
           (await completeAt(
@@ -459,6 +459,21 @@ suite("PromptCompletionProvider", () => {
         "use $"
       );
       assert.ok(step.includes("previous"));
+      // A definition with its own queue resolves them against that queue.
+      const queued = await labelsAt(
+        [
+          "steps:",
+          "  - prompt: hi",
+          "  - type: workflow",
+          "    workflow:",
+          "      steps:",
+          "        - prompt: first",
+          "        - prompt: use $",
+        ].join("\n"),
+        "use $"
+      );
+      assert.ok(queued.includes("previous"), queued.join(", "));
+      assert.ok(queued.includes("step:"), queued.join(", "));
     });
 
     test("offers nothing in script text, other YAML values, or comments", async () => {

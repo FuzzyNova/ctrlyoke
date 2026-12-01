@@ -3,6 +3,8 @@ import {
   deriveRoute,
   normalizeRoute,
   parseRoute,
+  routeForAddress,
+  routeViewAddress,
   routesEqual,
   sameNavigation,
   serializeRoute,
@@ -267,5 +269,80 @@ describe("deriveRoute references", () => {
         referenceSelection: { path: "src/c.ts", line: 9 },
       })
     ).toEqual({ viewer: "explorer", file: "src/b.ts", references: ORIGIN });
+  });
+});
+
+describe("inline projection routes", () => {
+  const INLINE_DRAFT = {
+    workflowKey: "demo" as never,
+    kind: "inline" as const,
+    base: DRAFT,
+    inlinePath: ["step-uuid", "p2"],
+  };
+  const INLINE_RUN = { ...INLINE_DRAFT, base: RUN };
+
+  it("serializes the chain below its base and parses it back", () => {
+    const route = routeForAddress(INLINE_RUN);
+    expect(route).toEqual({ workflow: RUN, inline: "step-uuid/p2" });
+
+    const search = serializeRoute(route, "?token=t");
+    const params = new URLSearchParams(search);
+    expect(params.get("workflowKey")).toBe("demo");
+    expect(params.get("runRef")).toBe(RUN.runRef);
+    expect(params.get("inline")).toBe("step-uuid/p2");
+    expect(params.get("token")).toBe("t");
+
+    const parsed = parseRoute(search);
+    expect(parsed).toEqual({ workflow: RUN, inline: "step-uuid/p2" });
+    expect(routeViewAddress(parsed)).toEqual(INLINE_RUN);
+  });
+
+  it("derives the base plus chain from an INLINE displayed address, never flattening a run base to a draft", () => {
+    const source: RouteSourceState = {
+      displayedViewAddress: INLINE_RUN,
+      isOpen: false,
+      activeTab: "explorer",
+      selectedFilePath: null,
+      explorerPath: "",
+      selectedDiffPath: null,
+      diffRef: null,
+    };
+    expect(deriveRoute(source)).toEqual({
+      workflow: RUN,
+      inline: "step-uuid/p2",
+    });
+  });
+
+  it("stops the chain at the last committed frame", () => {
+    const pending = { ...INLINE_DRAFT, inlinePath: ["step-uuid", "pending-2"] };
+    expect(routeForAddress(pending)).toEqual({
+      workflow: DRAFT,
+      inline: "step-uuid",
+    });
+    expect(
+      routeForAddress({ ...INLINE_DRAFT, inlinePath: ["pending-1"] })
+    ).toEqual({ workflow: DRAFT });
+  });
+
+  it("is a distinct navigation from its base", () => {
+    expect(
+      sameNavigation(
+        { workflow: DRAFT, inline: "step-uuid" },
+        { workflow: DRAFT }
+      )
+    ).toBe(false);
+    expect(
+      routesEqual(
+        { workflow: DRAFT, inline: "step-uuid" },
+        { workflow: DRAFT, inline: "step-uuid" }
+      )
+    ).toBe(true);
+  });
+
+  it("ignores an unreadable chain and a chain with no workflow", () => {
+    expect(parseRoute("?workflowKey=demo&inline=a//b")).toEqual({
+      workflow: DRAFT,
+    });
+    expect(normalizeRoute({ inline: "a" } as Route)).toEqual({});
   });
 });

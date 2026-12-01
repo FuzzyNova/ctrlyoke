@@ -1,4 +1,7 @@
-import { PRIOR_CONTEXT_SUMMARY_SEGMENT } from "../types/DashboardConstants";
+import {
+  PRIOR_CONTEXT_PARENT_KEY,
+  PRIOR_CONTEXT_SUMMARY_SEGMENT,
+} from "../types/DashboardConstants";
 import {
   NOT_AFTER_AT_BOUNDARY,
   NOT_AFTER_BOUNDARY,
@@ -34,11 +37,15 @@ export function hasUnquotedAtReferencePathMarker(path: string): boolean {
  * The optional `:summary` detail segment sits right after the kind and before
  * any arguments (`$previous:summary:3`, `$step:summary:1,3-5`). On a bare
  * keyword it must be a whole word, so `$previous:summary2` is `$previous`.
+ *
+ * An optional `parent:` scope sits in front of the kind
+ * (`$parent:step:summary:1-3`). When nothing valid follows it, the match falls
+ * back to the bare word `$parent`, which the body parser rejects.
  */
 export function createInlinePriorContextReferencePattern(): RegExp {
   const summary = PRIOR_CONTEXT_SUMMARY_SEGMENT;
   return new RegExp(
-    `${NOT_AFTER_BOUNDARY}\\$((?:step(?:${summary})?:[A-Za-z0-9,_\\-]*|previous(?:${summary})?:[0-9]+(?![A-Za-z0-9_])|[A-Za-z][A-Za-z0-9_]*(?:${summary}(?![A-Za-z0-9_]))?))`,
+    `${NOT_AFTER_BOUNDARY}\\$((?:${PRIOR_CONTEXT_PARENT_KEY}:)?(?:step(?:${summary})?:[A-Za-z0-9,_\\-]*|previous(?:${summary})?:[0-9]+(?![A-Za-z0-9_])|[A-Za-z][A-Za-z0-9_]*(?:${summary}(?![A-Za-z0-9_]))?))`,
     "gu"
   );
 }

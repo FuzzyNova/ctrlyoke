@@ -1,3 +1,4 @@
+import { inlinePathKey } from "@root/utils/InlinePath";
 /**
  * Stable client view-address comparison.
  *
@@ -12,20 +13,26 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
   left: WorkflowViewAddress | null | undefined,
   right: WorkflowViewAddress | null | undefined
 ): boolean {
-  return (
-    !!left &&
-    !!right &&
-    left.workflowKey === right.workflowKey &&
-    left.kind === right.kind &&
-    (left.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-      right.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-      left.runRef === right.runRef)
-  );
+  return sameViewAddress(left, right);
+}
+
+/**
+ * What Save writes for the view on screen: the view itself, or, inside an
+ * inline workflow, the workflow it belongs to (every inline edit is already
+ * committed there; an inline workflow has no file of its own).
+ */
+export function saveTargetAddress(
+  displayed: WorkflowViewAddress | null
+): WorkflowViewAddress | null {
+  return displayed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    ? displayed.base
+    : displayed;
 }
 
 export type RunViewAddress = Extract<WorkflowViewAddress, { kind: "run" }>;
@@ -48,7 +55,12 @@ export function workflowRunAddress(
 
 /** Return the stable record key for a client's addressed workflow view. */
 export function workflowViewAddressKey(address: WorkflowViewAddress): string {
-  return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-    ? `${address.workflowKey}:run:${address.runRef}`
-    : `${address.workflowKey}:draft`;
+  switch (address.kind) {
+    case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
+      return `${address.workflowKey}:run:${address.runRef}`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
+      return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}`;
+    case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
+      return `${address.workflowKey}:draft`;
+  }
 }

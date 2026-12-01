@@ -26,6 +26,8 @@ import {
   STATUS_BANNER_TONES,
 } from "../shared/StatusBanner";
 import { Icon } from "../shared/Icon";
+import { InlineProjectionBanners } from "./InlineProjectionBanners";
+import { InlineBreadcrumbBar } from "./InlineBreadcrumbBar";
 
 export interface HeaderStatusBannerProps {
   isPausing: boolean;
@@ -90,6 +92,8 @@ export const HeaderStatusBanner: React.FC<HeaderStatusBannerProps> = (
 
   return (
     <>
+      <InlineBreadcrumbBar />
+      <InlineProjectionBanners />
       {props.isViewingDeletedWorkflow && props.viewingDeletedWorkflow && (
         <StatusBanner
           tone={STATUS_BANNER_TONES.ERROR}

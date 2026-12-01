@@ -12,6 +12,8 @@ The preview uses the workflow as it is in the dashboard, including edits you
 haven't saved. If you change the workflow while the Dry Run is open, a banner
 reads **Definition changed** with a **Refresh** button.
 
+For an unstarted inline workflow, expand its preview and choose **Edit inline workflow →** to edit it.
+
 ## Opening a Dry Run
 
 | From                                                                           | Previews                                                                                                           |
@@ -93,7 +95,9 @@ place of a harness icon. The child workflow picks its own harness, model and
 settings when it starts, so the entry has no tabs, payload or command, and the
 Dry Run doesn't list the child's steps. Its timeline entry is the same line.
 
-A workflow step with an
+A full inline workflow appears as a collapsed **Runs Inline workflow** entry with its step count. Expand it to inspect its steps; nested inline workflows expand in the same way. The CLI shows the same nested steps indented.
+
+A workflow step with a single-step
 [inline definition](/workflows/sub-workflow-steps#inline-definitions) is shown
 as the prompt or script step it holds, with the usual tabs, as its child run
 will start it: with this workflow's harness, model and other settings unless
@@ -107,6 +111,18 @@ and the **Child run** section adds a note that the step runs in its own
 worktree, with the worktree's mode, branch, base, setup command and working
 directory; the **Command** tab uses that worktree too. Without one, the step
 runs in this workflow's checkout.
+
+While an inline workflow is open for [editing](/workflows/sub-workflow-steps#editing-an-inline-workflow),
+**Dry Run Step** previews a step inside it, with the settings and variables that
+step inherits from the workflow above. The whole-workflow Dry Run is not
+offered there: right-clicking the workflow name acts on the workflow the inline
+workflow belongs to.
+The preview has no **Run workflow** button, and in the VS Code panel it has no
+**Export** button. Its Summary also has a **Test run checkout** section saying
+where a [Test run](/workflows/sub-workflow-steps#editing-an-inline-workflow) of
+that inline workflow would execute: a fresh worktree that is never merged, the
+workspace checkout (which the Test run asks you to confirm), or a base that does
+not resolve. The Dry Run creates none of these.
 
 ## The footer
 

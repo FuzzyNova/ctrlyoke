@@ -1,3 +1,4 @@
+import { getWorkflowStepDisplayText } from "../../utils/InlineWorkflowSummary";
 import * as path from "path";
 import * as fs from "fs";
 import type {
@@ -9,7 +10,6 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   getStepType,
-  getWorkflowStepText,
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
@@ -231,6 +231,30 @@ export interface RunOutputProjectionOptions {
   approvedExternalRoots?: readonly string[];
 }
 
+/**
+ * A read bounded to what a run looked like at some earlier moment: the parent
+ * view a child was launched with (I9). Events after `maxSequence`, and
+ * definitions past `maxDefinitionRevision`, do not exist for the reader.
+ */
+export interface RunReadCutoff {
+  /** Last timeline sequence number that is visible. */
+  readonly maxSequence?: number;
+  /** Newest definition revision that is visible. */
+  readonly maxDefinitionRevision?: number;
+  /**
+   * Last visible timestamp. Set for runs reached through the cut run's
+   * workflow steps, whose own sequences are unrelated to the cut run's.
+   */
+  readonly maxTimestampMs?: number;
+  /** Final-step passes `[0, n)` that are visible; unset shows every pass. */
+  readonly finalStepPassesVisible?: number;
+}
+
+/** Timestamp of the last event a cutoff let through, filled in while streaming. */
+interface CutoffObservation {
+  timestampMs?: number;
+}
+
 interface OpenAttemptState {
   value: ResolvedRunAttemptValue;
   deltas: StreamingCliOutputAccumulator;
@@ -394,12 +418,20 @@ export class RunOutputResolver {
   }
 
   async *stream(
-    manifestPath: string
+    manifestPath: string,
+    cutoff?: RunReadCutoff,
+    observed?: CutoffObservation
   ): AsyncGenerator<RunOutputResolverEvent, void, undefined> {
     const manifest = await this.recorder.readManifest(manifestPath);
     yield* this.streamFromEvents(
       manifest,
-      this.recorder.streamEvents(manifestPath)
+      cutoff
+        ? applyReadCutoff(
+            this.recorder.streamEvents(manifestPath),
+            cutoff,
+            observed
+          )
+        : this.recorder.streamEvents(manifestPath)
     );
   }
 
@@ -636,12 +668,14 @@ export class RunOutputResolver {
    * fold that value over the earlier one via `foldSettledAttempt()`.
    */
   async *streamAttempts(
-    manifestPath: string
+    manifestPath: string,
+    cutoff?: RunReadCutoff,
+    observed?: CutoffObservation
   ): AsyncGenerator<RunOutputResolverAttemptEvent, void, undefined> {
     const openAttempts = new Map<string, OpenAttemptState>();
     const settledKeys = new Set<string>();
 
-    for await (const event of this.stream(manifestPath)) {
+    for await (const event of this.stream(manifestPath, cutoff, observed)) {
       if (
         event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUNTIME_TRANSITION ||
         event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUN_TERMINATED
@@ -1198,8 +1232,10 @@ export class RunOutputResolver {
     allPrompts: readonly WorkflowStep[],
     groupStartBoundary: number,
     options: RunOutputProjectionOptions,
-    visitedSubWorkflows?: Set<string>
+    visitedSubWorkflows?: Set<string>,
+    cutoff?: RunReadCutoff
   ): Promise<PriorContextItem[]> {
+    const observed: CutoffObservation = {};
     // Steps with no output are skipped when selecting the most recent N, so
     // previous selectors resolve every earlier candidate before selecting.
     const merged = mergePriorContextReferences(contexts, groupStartBoundary);
@@ -1212,7 +1248,7 @@ export class RunOutputResolver {
         stepIndex,
       })),
       ...(merged.includeAllFinalSteps || merged.includePreviousFinalStep
-        ? await this.getFinalStepTargets(manifestPath)
+        ? await this.getFinalStepTargets(manifestPath, cutoff, observed)
         : []),
     ];
     const requested = new Set(targets.map(outputTargetKey));
@@ -1240,7 +1276,11 @@ export class RunOutputResolver {
         attemptCount: number;
       }
     >();
-    for await (const event of this.streamAttempts(manifestPath)) {
+    for await (const event of this.streamAttempts(
+      manifestPath,
+      cutoff,
+      observed
+    )) {
       if (
         event.kind !== RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED ||
         !isStepAttemptKind(event.attempt.kind ?? TIMELINE_ATTEMPT_KINDS.AI)
@@ -1430,7 +1470,7 @@ export class RunOutputResolver {
                 index,
                 name: step.name,
                 stepKind: getStepType(step),
-                prompt: getWorkflowStepText(step),
+                prompt: getWorkflowStepDisplayText(step),
                 detail:
                   merged.detailByQueueIndex.get(index) ?? merged.allQueueDetail,
                 filesChanged:
@@ -1489,7 +1529,12 @@ export class RunOutputResolver {
     for (const item of resolvedQueueItems)
       item.detail = queueDetailForIndex(item.index);
     const finalItems = [...resolved.values()]
-      .filter((value) => value.target.kind === FINAL_STEP_PHASES.FINAL_STEP)
+      .filter(
+        (value) =>
+          value.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+          (cutoff?.finalStepPassesVisible === undefined ||
+            value.target.loopIndex < cutoff.finalStepPassesVisible)
+      )
       .sort(
         (left, right) =>
           (left.target as { loopIndex: number }).loopIndex -
@@ -1555,18 +1600,28 @@ export class RunOutputResolver {
       : merged.includePreviousFinalStep
         ? finalItems.slice(-1)
         : [];
+    // Runs reached through the cut run's workflow steps are bounded by the
+    // moment the cut run was cut, not by their own (unrelated) sequences.
+    const childCutoff: RunReadCutoff | undefined =
+      cutoff && observed.timestampMs !== undefined
+        ? { maxTimestampMs: observed.timestampMs }
+        : cutoff
+          ? { maxTimestampMs: cutoff.maxTimestampMs }
+          : undefined;
     return this.resolveSubWorkflowChildren(
       deduplicatePriorContextItems([...queueItems, ...selectedFinalItems]),
       options,
       visitedSubWorkflows ??
-        new Set([subWorkflowVisitKeyFromManifest(manifestPath)])
+        new Set([subWorkflowVisitKeyFromManifest(manifestPath)]),
+      childCutoff
     );
   }
 
   private async resolveSubWorkflowChildren(
     items: PriorContextItem[],
     options: RunOutputProjectionOptions,
-    visited: Set<string>
+    visited: Set<string>,
+    cutoff?: RunReadCutoff
   ): Promise<PriorContextItem[]> {
     for (const item of items) {
       if (!item.subWorkflow) continue;
@@ -1591,7 +1646,8 @@ export class RunOutputResolver {
           childManifestPath,
           options,
           item.detail,
-          childVisited
+          childVisited,
+          cutoff
         );
         for (const child of item.subWorkflow.children)
           child.containingRun = {
@@ -1618,10 +1674,11 @@ export class RunOutputResolver {
     manifestPath: string,
     options: RunOutputProjectionOptions,
     detail: PriorContextDetail = PRIOR_CONTEXT_DETAILS.FULL,
-    visitedSubWorkflows?: Set<string>
+    visitedSubWorkflows?: Set<string>,
+    cutoff?: RunReadCutoff
   ): Promise<PriorContextItem[]> {
     const queueIndices = new Set<number>();
-    for await (const event of this.stream(manifestPath)) {
+    for await (const event of this.stream(manifestPath, cutoff)) {
       if (
         event.kind !== RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUN_TERMINATED &&
         event.kind !== RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUNTIME_TRANSITION &&
@@ -1644,7 +1701,8 @@ export class RunOutputResolver {
       maxIndex + 1,
       options,
       visitedSubWorkflows ??
-        new Set([subWorkflowVisitKeyFromManifest(manifestPath)])
+        new Set([subWorkflowVisitKeyFromManifest(manifestPath)]),
+      cutoff
     );
   }
 
@@ -1664,10 +1722,12 @@ export class RunOutputResolver {
   }
 
   private async getFinalStepTargets(
-    manifestPath: string
+    manifestPath: string,
+    cutoff?: RunReadCutoff,
+    observed?: CutoffObservation
   ): Promise<OutputExecutionTarget[]> {
     const targets = new Map<string, OutputExecutionTarget>();
-    for await (const event of this.stream(manifestPath)) {
+    for await (const event of this.stream(manifestPath, cutoff, observed)) {
       if (
         event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUN_TERMINATED ||
         event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUNTIME_TRANSITION
@@ -1700,6 +1760,33 @@ export class RunOutputResolver {
           }
         : undefined;
     return { target, runIndex, attemptIndex, phase, definition };
+  }
+}
+
+/** Apply a {@link RunReadCutoff} to an ordered event stream. */
+async function* applyReadCutoff(
+  events: AsyncIterable<WorkflowTimelineEvent>,
+  cutoff: RunReadCutoff,
+  observed?: CutoffObservation
+): AsyncGenerator<WorkflowTimelineEvent, void, undefined> {
+  for await (const event of events) {
+    if (
+      (cutoff.maxSequence !== undefined &&
+        event.sequence > cutoff.maxSequence) ||
+      (cutoff.maxTimestampMs !== undefined &&
+        event.timestampMs > cutoff.maxTimestampMs)
+    ) {
+      return;
+    }
+    if (
+      cutoff.maxDefinitionRevision !== undefined &&
+      event.eventType === TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED &&
+      event.payload.definitionRevision > cutoff.maxDefinitionRevision
+    ) {
+      continue;
+    }
+    if (observed) observed.timestampMs = event.timestampMs;
+    yield event;
   }
 }
 

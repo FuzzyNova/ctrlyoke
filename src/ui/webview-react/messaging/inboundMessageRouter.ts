@@ -21,6 +21,7 @@ import {
   type WorkflowStep,
 } from "@store/workflowStore";
 import {
+  normalizeWorkflowProperties,
   useSettingsStore,
   type WorkflowProperties,
 } from "@store/settingsStore";
@@ -40,7 +41,6 @@ import {
   FINAL_STEP_PHASES,
   OUTPUT_HISTORY_KINDS,
   getExecutionPhaseForScriptOutputSource,
-  WORKFLOW_PROPERTY_KEYS,
   type WorkflowPropertyKey,
   type ExecutionState,
   type StepStatus,
@@ -84,6 +84,13 @@ import { useBatchApprovalStore } from "@store/batchApprovalStore";
 import { useChoiceStore } from "@store/choiceStore";
 import { terminalRegistry } from "../terminalRegistry";
 import { registerTerminalHandlers } from "./terminalMessageHandlers";
+import {
+  deliversWhileInlineProjectionOpen,
+  registerInlineProjectionHandlers,
+  restoreInlineBaseReturn,
+} from "./inlineProjectionMessageHandlers";
+import { registerInlineCopyHandlers } from "./inlineCopyMessageHandlers";
+import { registerInlineTestRunHandlers } from "./inlineTestRunMessageHandlers";
 import { drainPanelInboundBuffer } from "./panelInboundBuffer";
 import { createInboundMessageDispatcher } from "./inboundMessageDispatcher";
 import { rememberUndoRedoRuntime } from "@hooks/useUndoRedoKeyHandler";
@@ -121,14 +128,16 @@ import {
 } from "@root/types/CtrlYokeTypes";
 import { deriveStepStatusesFromRuntime } from "@root/utils/StepStatusDerivation";
 import { autoFocusOutputOnExecution } from "@utils/executionOutputFocus";
+import { mergeSubWorkflowRuntime } from "@utils/subWorkflowRuntimeMerge";
 import { getReadyPreferredViewAddress } from "@/navigation/readyRoute";
 import {
   areWorkflowAddressesEqual,
   workflowViewAddressKey,
+  saveTargetAddress,
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
-import { serializeRoute } from "@/navigation/route";
+import { routeForAddress, serializeRoute } from "@/navigation/route";
 import { notifyUser, showWebviewToast } from "@utils/notifyUser";
 import { notePanelMessage } from "@utils/memorySampler";
 import { sendMessage, captureAndSendThemeVars } from "./sendMessage";
@@ -143,7 +152,7 @@ export type MessageHandlerMap = Record<string, MessageHandler>;
 function openWorkflowAddressInNewTab(address: WorkflowViewAddress): void {
   if (typeof window === "undefined") return;
   const url = `${window.location.pathname}${serializeRoute(
-    { workflow: address },
+    routeForAddress(address),
     window.location.search
   )}`;
   window.open(url, "_blank", "noopener,noreferrer");
@@ -217,16 +226,6 @@ export type WorkflowPropertyKeysAreComplete = AssertNoKeyDrift<
 export type WorkflowPropertyKeysAreReal = AssertNoKeyDrift<
   Exclude<WorkflowPropertyKey, keyof WorkflowProperties>
 >;
-
-function normalizeWorkflowProperties(
-  workflowProperties?: Partial<WorkflowProperties>
-): WorkflowProperties {
-  // Rebuilt from the shared key list rather than a literal, so a property added
-  // to the panel cannot be persisted by the extension yet silently dropped here.
-  return Object.fromEntries(
-    WORKFLOW_PROPERTY_KEYS.map((key) => [key, workflowProperties?.[key]])
-  ) as WorkflowProperties;
-}
 
 function applyWorkflowPropertiesFromMessage(message: {
   workflowProperties?: Partial<WorkflowProperties>;
@@ -1530,6 +1529,17 @@ export function createMessageHandlers(
         message.loopCount ?? 0,
         message.phase ?? null
       );
+    // A workflow finalStep announcing its running child run (a queue step's
+    // arrives as STEP_STATUS_CHANGED details).
+    if (message.details) {
+      mergeSubWorkflowRuntime(
+        {
+          kind: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex: message.loopCount ?? 0,
+        },
+        { ...message.details, startedAt: Date.now() }
+      );
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1666,7 +1676,17 @@ export function createMessageHandlers(
       sequence: message.sequence,
       subWorkflowOutput: message.output,
     };
-    useWorkflowStore.getState().appendLiveEntry(entry);
+    const store = useWorkflowStore.getState();
+    store.appendLiveEntry(entry);
+
+    // The card offers the child run instead of Edit once it knows the child.
+    const { output } = message;
+    mergeSubWorkflowRuntime(message.target, {
+      childWorkflowKey: output.childWorkflowKey,
+      childRunRef: output.childRunRef,
+      startedAt: message.timestampMs,
+      completedAt: message.timestampMs,
+    });
   };
 
   // --------------------------------------------------------------------------
@@ -2009,7 +2029,8 @@ export function createMessageHandlers(
       message.targetKey !==
         editorTargetKey(
           editor.selectionTarget,
-          useWorkflowStore.getState().steps
+          useWorkflowStore.getState().steps,
+          useUiStore.getState().appliedViewAddress
         ) ||
       !isSubWorkflowEditorStepType(editor.stepType) ||
       editor.subWorkflowInline !== null
@@ -2017,6 +2038,21 @@ export function createMessageHandlers(
       return;
     }
     editor.setSubWorkflowPath(message.path);
+  };
+
+  handlers[MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED] = (message) => {
+    if (
+      typeof message.requestId !== "string" ||
+      typeof message.filePath !== "string"
+    )
+      return;
+    useEditorStore
+      .getState()
+      .applySubWorkflowPathValidation(
+        message.requestId,
+        message.filePath,
+        typeof message.error === "string" ? message.error : undefined
+      );
   };
 
   // --------------------------------------------------------------------------
@@ -2323,6 +2359,13 @@ export function createMessageHandlers(
       // Replace rather than merge so cleared overrides from undo/redo actually disappear.
       workflowStore.syncIncomingWorkflowProperties(normalized);
     }
+    // A projection's push carries the layer it inherits; outside one there is
+    // none. A projection push without one keeps the layer the view published.
+    if (data.inheritedLayer) {
+      settingsStore.setInheritedWorkflowProperties(data.inheritedLayer);
+    } else if (useUiStore.getState().inlineFrames.length === 0) {
+      settingsStore.setInheritedWorkflowProperties(null);
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -2372,7 +2415,13 @@ export function createMessageHandlers(
     // If startup completed with no session and no persisted target workflow,
     // auto-create a blank workflow so the user lands on "New Workflow" rather
     // than the "No workflow loaded" empty state.
-    if (!fileName && !activeWorkflowWorkingFilePath) {
+    // A client with a projection open (reconnect) keeps it: the host refuses
+    // CLEAR_WORKFLOW there, and the projection is not an empty session.
+    if (
+      !fileName &&
+      !activeWorkflowWorkingFilePath &&
+      useUiStore.getState().inlineFrames.length === 0
+    ) {
       getVsCodeApi().postMessage({ type: MESSAGE_TYPES.CLEAR_WORKFLOW });
     }
   };
@@ -2897,6 +2946,9 @@ export function createMessageHandlers(
     );
     useSettingsStore.getState().setWorkflowProperties(normalized);
     useWorkflowStore.getState().syncIncomingWorkflowProperties(normalized);
+    // Back out of an inline projection: this is the base the client was sent
+    // to, so the history it had before the first frame opened comes back.
+    restoreInlineBaseReturn(address);
     const ui = useUiStore.getState();
     // workflowStore now genuinely holds this address's content — record it
     // separately from the optimistic displayedViewAddress below so a later
@@ -3128,7 +3180,8 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.SAVE_WORKFLOW_DIALOG_DATA] = (message) => {
     const uiStore = useUiStore.getState();
-    const displayed = uiStore.displayedViewAddress;
+    // Inside an inline workflow Save targets the workflow it belongs to.
+    const displayed = saveTargetAddress(uiStore.displayedViewAddress);
     if (
       !displayed ||
       displayed.workflowKey !== message.address.workflowKey ||
@@ -3375,8 +3428,12 @@ export function createMessageHandlers(
     // If this is the currently active workflow, sync workflowStore so the
     // WorkflowStepsPanel stays in sync during CLI watch mode step advances.
     // WorkflowSummary.currentStep is 0-indexed (matches workflowStore.currentStep).
+    // Inside an inline workflow the active instance is still the parent's, and
+    // its counts and state are the parent's, not the inline workflow's on
+    // screen; the summary above still updates the workflow lists.
     if (
       summary.id === uiStore.activeWorkflowId &&
+      uiStore.inlineFrames.length === 0 &&
       !isDisplayingNonExecutingRun(uiStore)
     ) {
       const workflowStore = useWorkflowStore.getState();
@@ -3594,6 +3651,9 @@ export function createMessageHandlers(
   // ========================================================================
 
   registerTerminalHandlers(handlers);
+  registerInlineProjectionHandlers(handlers, { applyWorkflowChange });
+  registerInlineTestRunHandlers(handlers);
+  registerInlineCopyHandlers(handlers);
 
   return handlers;
 }
@@ -3645,6 +3705,11 @@ export function useInboundMessageRouter(): void {
         message.type !== MESSAGE_TYPES.RUN_VIEW_LOADED &&
         !RUN_VIEW_INDEPENDENT_MESSAGE_TYPES.has(message.type)
       ) {
+        return;
+      }
+      // While inline frames are open the client is still bound to the
+      // parent's instance; its pushes must not overwrite the projection.
+      if (!deliversWhileInlineProjectionOpen(message)) {
         return;
       }
       const handler = handlers[message.type];

@@ -40,7 +40,6 @@ import { Icon } from "../shared/Icon";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
 import {
-  getEditorContentKind,
   isPromptEditorStepType,
   isScriptEditorStepType,
   isSubWorkflowEditorStepType,
@@ -86,7 +85,6 @@ const EditorSectionInner: React.FC = () => {
     replyContext,
     cancelReplyToStep,
     stepType,
-    subWorkflowInline,
     stepEnabled,
     setStepType,
     setStepEnabled,
@@ -227,10 +225,7 @@ const EditorSectionInner: React.FC = () => {
   const isScriptMode = isScriptEditorStepType(stepType);
   const isSubWorkflowMode = isSubWorkflowEditorStepType(stepType);
   const isPromptMode = isPromptEditorStepType(stepType);
-  // An inline workflow step's prompt is edited, and estimated, as a prompt.
-  const isPromptContent = isPromptEditorStepType(
-    getEditorContentKind({ stepType, subWorkflowInline })
-  );
+  const isPromptContent = isPromptEditorStepType(stepType);
 
   // Below EDITOR_HEADER_COMPACT_THRESHOLD the name + token count no longer
   // fit on one line without the token count truncating away, so stack them.

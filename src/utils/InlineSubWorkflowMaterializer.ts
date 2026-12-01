@@ -1,11 +1,11 @@
+import { normalizeInlineWorkflowDefinition } from "../core/InlineWorkflowNormalizer";
 import {
   EXECUTION_PROPERTY_KEYS,
   isPriorContextRunSource,
+  type AuthoredInlineWorkflowDefinition,
   type ExecutionProperties,
-  type InlineSubWorkflowDefinition,
   type PromptFile,
   type SubWorkflowStep,
-  type WorkflowStep,
 } from "../types/CtrlYokeTypes";
 import { PROMPT_PROPERTIES } from "../types/DashboardConstants";
 import {
@@ -14,6 +14,9 @@ import {
 } from "./VarSubstitutor";
 import { VAR_SUBSTITUTION_PHASES } from "./VarSubstitutionPolicy";
 import { formatFinalPassPhrase } from "./FinalStepLabels";
+import { RunStartView } from "./RunStartView";
+import { classifySubWorkflowWorktree } from "./WorktreeConfigShape";
+import type { SubWorkflowWorktreePlan } from "../types/SubWorkflowTypes";
 
 /**
  * Workflow-level execution properties a parent's root never hands to an inline
@@ -91,14 +94,35 @@ export function getInlineSubWorkflowPosition(
 }
 
 /**
- * Build the self-contained child-run definition for an inline workflow step.
+ * Build the self-contained child-run definition for an inline workflow step,
+ * from the normalized inline definition (any form: a single-step shorthand, a
+ * queue with parallel groups, or a final-step-only definition).
+ *
+ * Effective layers, highest first: the inline step's own keys (they stay on
+ * the child's steps), the inline definition's root keys, the parent's root
+ * (`INLINE_INHERITED_EXECUTION_KEYS`), then settings defaults at resolution.
  *
  * `parent` must be the parent's authored definition, not its run-start
- * resolved copy: the child substitutes its own fields with `effectiveVars`, so
- * materializing from resolved values would substitute them twice. The inline
- * step's own keys stay on the child's single step, so they override the
- * inherited root exactly as a step's keys override its workflow; only
- * `worktree`, a workflow-only key, moves to the child's root.
+ * resolved copy: the child substitutes its own fields, so materializing from
+ * resolved values would substitute them twice.
+ *
+ * Variables (I1): the child's vars are the parent's AUTHORED vars overlaid by
+ * the inline `vars`, then `hostOverrides` on top. `effectiveVars` only
+ * substitutes names. A host that has already merged its overrides into the
+ * parent's file (the CLI's `--var`) re-applies them to the child in
+ * `WorkflowInstance.loadFromMemoryOrThrow` (`prepareParsedWorkflow`), so an
+ * inline default never beats them. That also makes depth 2 right with no
+ * extra input: the depth-1 child's root already holds parent ⊕ inline ⊕
+ * host, so `parent.vars` at the next level is the authored-plus-host view.
+ * A caller whose overrides are not in `parent.vars` (a preview's requested
+ * variables) passes them as `hostOverrides`.
+ *
+ * Not inherited from the parent's root: run-scoped keys (`RUN_SCOPED_EXECUTION_KEYS`,
+ * except the `{ workflow, run }` form), `worktree` (omitted means the
+ * child runs in the parent's execution checkout, which is distinct from an
+ * explicit value, `false` included), and `trustedExternalRoots`, which is
+ * always the parent's effective set. `conditions` and `worktreePresets` are
+ * the inline definition's own catalogs.
  */
 export function materializeInlineSubWorkflow(
   parent: PromptFile,
@@ -106,36 +130,16 @@ export function materializeInlineSubWorkflow(
   step: SubWorkflowStep,
   position: InlineSubWorkflowPosition,
   parentName?: string,
-  substitutedStepName?: string
+  substitutedStepName?: string,
+  hostOverrides: Readonly<Record<string, string>> = {}
 ): { definition: PromptFile; displayName: string } {
   if (typeof step.workflow === "string") {
     throw new Error("Cannot materialize a file-backed sub-workflow");
   }
-  const { worktree, ...childStep } =
-    step.workflow as InlineSubWorkflowDefinition;
-  const definition: PromptFile = {
-    steps: [childStep as WorkflowStep],
-    vars: { ...effectiveVars },
-  };
-  const childRoot = definition as Record<string, unknown>;
-  const parentRoot = parent as Record<string, unknown>;
-  for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
-    if (parentRoot[key] !== undefined) childRoot[key] = parentRoot[key];
-  }
-  if (isPriorContextRunSource(parent.priorContext)) {
-    definition.priorContext = parent.priorContext;
-  }
-  // The declared set, null included, is inherited as authored. The child's
-  // trust approvals are keyed to the parent's definition file, so it resolves
-  // the same effective set the parent does.
-  if (parent.trustedExternalRoots !== undefined) {
-    definition.trustedExternalRoots =
-      parent.trustedExternalRoots === null
-        ? null
-        : [...parent.trustedExternalRoots];
-  }
-  if (parent.maxSteps !== undefined) definition.maxSteps = parent.maxSteps;
-  if (worktree !== undefined) definition.worktree = worktree;
+  const inline = step.workflow as AuthoredInlineWorkflowDefinition;
+  const { promptFile: normalized, name: inlineDefinitionName } =
+    normalizeInlineWorkflowDefinition(inline);
+  const definition = layerInlineRoot(parent, normalized, hostOverrides);
 
   const workflowName = parentName?.trim() || parent.name?.trim() || "Workflow";
   // `steps[].name` substitutes at dispatch, so the caller passes the step's
@@ -143,7 +147,73 @@ export function materializeInlineSubWorkflow(
   // to the default label, never to the authored `{{…}}` text.
   const stepName =
     substitutedStepName !== undefined ? substitutedStepName : step.name;
-  const displayName = stepName?.trim() || `${workflowName} · ${position.label}`;
+  const inlineName = inlineDefinitionName
+    ? substituteInlineStepName(
+        { ...step, name: inlineDefinitionName },
+        effectiveVars,
+        0
+      )
+    : undefined;
+  const displayName =
+    stepName?.trim() ||
+    inlineName?.trim() ||
+    `${workflowName} · ${position.label}`;
   definition.name = displayName;
   return { definition, displayName };
+}
+
+/** Apply one inline inheritance boundary without changing either input. */
+export function layerInlineRoot(
+  parent: PromptFile,
+  child: PromptFile,
+  hostOverrides: Readonly<Record<string, string>> = {}
+): PromptFile {
+  const definition: PromptFile = { ...child };
+  const childRoot = definition as Record<string, unknown>;
+  const parentRoot = parent as Record<string, unknown>;
+  for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
+    if (childRoot[key] === undefined && parentRoot[key] !== undefined) {
+      childRoot[key] = parentRoot[key];
+    }
+  }
+  if (
+    definition.priorContext === undefined &&
+    isPriorContextRunSource(parent.priorContext)
+  ) {
+    definition.priorContext = parent.priorContext;
+  }
+  delete definition.trustedExternalRoots;
+  if (parent.trustedExternalRoots !== undefined) {
+    definition.trustedExternalRoots =
+      parent.trustedExternalRoots === null
+        ? null
+        : [...parent.trustedExternalRoots];
+  }
+  if (definition.maxSteps === undefined && parent.maxSteps !== undefined) {
+    definition.maxSteps = parent.maxSteps;
+  }
+  definition.vars = {
+    ...(parent.vars ?? {}),
+    ...(definition.vars ?? {}),
+    ...hostOverrides,
+  };
+  return definition;
+}
+
+/**
+ * Where a materialized inline child runs, from its run-start-resolved
+ * `worktree`: the one value preflight, preview and launch all classify.
+ * `ownsCheckout` is false when the definition omits `worktree` (D4a: the
+ * child runs in the parent's execution checkout, not `defaults.worktree`),
+ * which an explicit `false` is not.
+ */
+export function classifyInlineChildWorktree(definition: PromptFile): {
+  readonly ownsCheckout: boolean;
+  readonly plan: SubWorkflowWorktreePlan;
+} {
+  const { worktree } = RunStartView.resolve(definition, false).workflow;
+  return {
+    ownsCheckout: Object.prototype.hasOwnProperty.call(definition, "worktree"),
+    plan: classifySubWorkflowWorktree(worktree),
+  };
 }

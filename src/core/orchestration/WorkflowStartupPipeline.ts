@@ -39,7 +39,10 @@ import {
 } from "../../utils/OutputTargetKeys";
 import type { DefinitionRevisionContext } from "./OutputHistoryManager";
 import type { WorkspaceWorktreeResolution } from "../../utils/WorktreeResolution";
-import { resolveWorktreeForStart } from "../../utils/WorktreeResolution";
+import {
+  inheritsParentExecutionRoot,
+  resolveWorktreeForStart,
+} from "../../utils/WorktreeResolution";
 import { preflightWorkflowSecrets } from "../../utils/SecretResolver";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { SettingsPropertyResolver } from "../../utils/SettingsPropertyResolver";
@@ -177,6 +180,13 @@ export interface WorkflowStartupExecutionPort {
   readonly getDefinitionRevisionContext: () => DefinitionRevisionContext;
   readonly getParentRun?: () =>
     import("../../types/SubWorkflowTypes").SubWorkflowParentLink | undefined;
+  readonly getLaunchContext?: () =>
+    import("../../types/SubWorkflowTypes").ChildRunLaunchContext | undefined;
+  /**
+   * The RunRef a child launch reserved its lineage's runner lock under, if
+   * any; returned once, for the promotion that consumes it.
+   */
+  readonly takeReservedRunRef?: () => RunRef | undefined;
   readonly getInheritedParentExecution?: () => boolean;
   readonly getResolvedHistoryFilePath: () => string;
   readonly getActiveHistoryFilePath: () => string;
@@ -697,8 +707,10 @@ export class WorkflowStartupPipeline {
     defaultWorktree = ConfigurationUtils.getDefaultWorktree()
   ): Promise<void> {
     if (
-      this.port.execution.getInheritedParentExecution?.() &&
-      !Object.prototype.hasOwnProperty.call(workflow, "worktree")
+      inheritsParentExecutionRoot(
+        workflow,
+        Boolean(this.port.execution.getInheritedParentExecution?.())
+      )
     ) {
       const resolution = await resolveWorktreeForStart(
         false,
@@ -1388,7 +1400,9 @@ export class WorkflowStartupPipeline {
     const promoted = await this.port.queue.promoteToNewRun(
       runWorkspaceRoot,
       startedAt,
-      this.port.execution.getParentRun?.()
+      this.port.execution.getParentRun?.(),
+      this.port.execution.getLaunchContext?.(),
+      this.port.execution.takeReservedRunRef?.()
     );
     if (!promoted) return workingFilePath;
 
@@ -1405,7 +1419,8 @@ export class WorkflowStartupPipeline {
       startedAt,
       [],
       this.port.execution.getDefinitionRevisionContext().definition,
-      this.port.execution.getParentRun?.()
+      this.port.execution.getParentRun?.(),
+      this.port.execution.getLaunchContext?.()
     );
     if (!historyInit.filePath) {
       throw new Error(

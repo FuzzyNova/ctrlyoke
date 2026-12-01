@@ -102,6 +102,10 @@ They are the inline form of the `priorContext` step property
 (`previous`, `{ previous: 3 }`, `all`, `finalStepPrevious`, `finalStepAll`, or an
 array such as `[1, 3]`).
 
+A child workflow can also read the workflow that launched it with the same
+selectors behind a `parent:` scope, such as `$parent:previous` or
+`$parent:step:1,3`. See [Reading the parent's output](/workflows/sub-workflow-steps#reading-parent-output).
+
 Prior output is rendered from the step's structured event history. The full form includes the
 authored prompt, text and thinking, file edits and creations with their diffs, deletions,
 commands with their output, file reads as path and line range, tool calls and results, web search

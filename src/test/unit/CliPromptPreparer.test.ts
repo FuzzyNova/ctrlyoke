@@ -39,6 +39,7 @@ import {
   TEMP_FILE_CATEGORIES,
   INLINE_GENERATED_PROMPT_ROOT_TAG,
   MAX_INLINE_GENERATED_PROMPT_CHARS,
+  PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
 } from "../../types/DashboardConstants";
 
 class SimplePromptTestIntegration extends HarnessIntegration {
@@ -1783,6 +1784,143 @@ suite("CliPromptPreparer", () => {
     assert.ok(result.tempFilePaths.length >= 2);
     assert.ok(result.promptWithInstruction.includes("@C:/repo/src/index.ts"));
     assert.ok(createdFiles.length >= 2);
+  });
+
+  suite("$parent: prior-context reads", () => {
+    function createPreparer(
+      userPromptText: string,
+      excerptContent: string | null = null
+    ) {
+      return new CliPromptPreparer({
+        shouldOmitPreviouslyAttachedAgentsAndSkillsOnResume: () => false,
+        buildPromptSections: async () =>
+          createSections({ userPromptText, excerptContent }),
+        extractLeadingSlashCommand: () => null,
+        isSimplePrompt: () => true,
+        buildPriorContextXmlFromItems: () => "<priorContext />",
+        getWorkspaceRoot: () => process.cwd(),
+        getTempFileSplitConfig: () => undefined,
+        formatDirectFileRef: () => "",
+        formatTempFileRef: (_tempMgr, absolutePath: string) =>
+          `@${absolutePath}`,
+        formatCategorizedReferences: (...refs) => refs.flat().join(" | "),
+      });
+    }
+
+    async function prepare(
+      preparer: CliPromptPreparer,
+      prompt: string,
+      resolvedProperties?: ResolvedProperties
+    ): Promise<number> {
+      let resolutions = 0;
+      await preparer.preparePrompt(
+        { prompt } as PromptStep,
+        {
+          workflowName: "test-workflow",
+          promptIndex: 1,
+          allPrompts: [
+            { prompt: "first" } as PromptStep,
+            { prompt } as PromptStep,
+          ],
+          resolvePriorContextItems: async () => {
+            resolutions++;
+            return [];
+          },
+        } as WorkflowContext,
+        resolvedProperties,
+        undefined
+      );
+      return resolutions;
+    }
+
+    function context(requests: unknown[], failWith?: Error): WorkflowContext {
+      return {
+        workflowName: "test-workflow",
+        promptIndex: 1,
+        allPrompts: [{ prompt: "first" } as PromptStep],
+        resolvePriorContextItems: async (contexts: unknown[]) => {
+          requests.push(...contexts);
+          if (failWith) throw failWith;
+          return [];
+        },
+      } as unknown as WorkflowContext;
+    }
+
+    test("hands parent reads to the resolver as { parent } requests, apart from local ones", async () => {
+      for (const [prompt, expected] of [
+        [
+          "use $parent:previous",
+          [{ context: { parent: "previous" }, detail: "full" }],
+        ],
+        [
+          "use $parent:step:summary:1-2 and $previous",
+          [
+            { context: { parent: [1, 2] }, detail: "summary" },
+            { context: "previous", detail: "full" },
+          ],
+        ],
+        [
+          "again $parent:allFinalStep",
+          [{ context: { parent: "finalStepAll" }, detail: "full" }],
+        ],
+      ] as const) {
+        const requests: unknown[] = [];
+        await createPreparer(prompt).preparePrompt(
+          { prompt } as PromptStep,
+          context(requests),
+          undefined,
+          undefined
+        );
+        assert.deepStrictEqual(requests, expected, prompt);
+      }
+    });
+
+    test("a { parent } priorContext property is requested too", async () => {
+      const requests: unknown[] = [];
+      await createPreparer("no tokens here").preparePrompt(
+        { prompt: "no tokens here" } as PromptStep,
+        context(requests),
+        { priorContext: { parent: [1] } } as ResolvedProperties,
+        undefined
+      );
+      assert.deepStrictEqual(requests, [
+        { context: { parent: [1] }, detail: "full" },
+      ]);
+    });
+
+    test("a resolver failure fails the step rather than injecting nothing", async () => {
+      const failure = new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+      await assert.rejects(
+        createPreparer("use $parent:previous").preparePrompt(
+          { prompt: "use $parent:previous" } as PromptStep,
+          context([], failure),
+          undefined,
+          undefined
+        ),
+        failure
+      );
+    });
+
+    test("literal and attached text is never read as a parent reference", async () => {
+      assert.strictEqual(
+        await prepare(
+          createPreparer("quote `$parent:previous`\n```\n$parent:all\n```"),
+          "quote"
+        ),
+        0
+      );
+      // An attached file's content arrives as excerpt text, never scanned.
+      assert.strictEqual(
+        await prepare(
+          createPreparer(
+            "summarize the notes",
+            "<attachment>Use $parent:previous here</attachment>"
+          ),
+          "summarize the notes"
+        ),
+        0
+      );
+    });
   });
 
   test("should create one prior-context file for inline refs", async () => {

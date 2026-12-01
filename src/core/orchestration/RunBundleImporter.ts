@@ -215,6 +215,7 @@ export class RunBundleImporter {
         startedAt: header.runManifest.startedAt,
         activeExecutionMs: header.runManifest.activeExecutionMs,
         parentRun: header.runManifest.parentRun,
+        launchContext: header.runManifest.launchContext,
         provenance,
         ...(header.manifest.continuation
           ? {

@@ -41,11 +41,12 @@ say what it does.
 
 | Section | Purpose |
 | --- | --- |
+| [Inline workflow definition](#inline-workflow-definition) | Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), and [Sub-workflow step](#sub-workflow-step). |
 | [Workflow file](#workflow-file) | Root fields of a multi-step workflow file. |
 | [Execution properties](#execution-properties) | Shared execution configuration properties used across workflow-level defaults, prompt-level overrides, and runtime metadata |
 | [Prompt step](#prompt-step) | A step that sends a prompt to a harness. |
 | [Script step](#script-step) | A workflow step that runs a shell script/command with no AI interaction. |
-| [Sub-workflow step](#sub-workflow-step) | A step that runs a referenced workflow file or an inline single step as a child run. |
+| [Sub-workflow step](#sub-workflow-step) | A step that runs a referenced workflow file or an authored inline workflow as a child run. |
 | [Parallel group](#parallel-group) | An authored group of prompt, script or workflow steps. |
 | [Pre-condition](#pre-condition) | Script gate that runs before the prompt. |
 | [End condition](#end-condition) | Validation that runs after the prompt completes. |
@@ -63,6 +64,12 @@ say what it does.
 | [Template variable](#template-variable) | One entry in `_templateMeta.variables`. |
 | [Template placeholder](#template-placeholder) | A template variable placeholder such as {harness}. |
 
+## Inline workflow definition {#inline-workflow-definition}
+
+An authored inline workflow: a prompt, script, workflow step, or a queue with an optional final step. File metadata, external trust roots and run bookkeeping belong to the enclosing file and are excluded.
+
+An inline definition uses the fields for its chosen shape: a [workflow file](#workflow-file), [prompt step](#prompt-step), [script step](#script-step), or [sub-workflow step](#sub-workflow-step). Prompt and workflow definitions may also use [execution properties](#execution-properties).
+
 ## Workflow file {#workflow-file}
 
 Properties authored only at the workflow root.
@@ -76,7 +83,6 @@ Optional workflow display name shown in the dashboard heading, recent workflows 
 ### `steps` {#workflow-file-steps}
 
 - **Type:** array of ([Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step) or [Parallel group](#parallel-group))
-- **Required:** yes
 
 The ordered step queue. Each item is a prompt step, a script step, or a parallel group.
 
@@ -295,7 +301,7 @@ Script gate that runs before the prompt. Determines whether to run the prompt, s
 
 ### `priorContext` {#execution-properties-priorcontext}
 
-- **Type:** `"all" | "previous" | "none" | "finalStepAll" | "finalStepPrevious"` or `integer[]` or `{ previous }` or [Run source](#run-source)
+- **Type:** `"all" | "previous" | "none" | "finalStepAll" | "finalStepPrevious"` or `integer[]` or `{ previous }` or [Run source](#run-source) or `{ parent }`
 - **Settings default:** [`defaults.priorContext`](/reference/settings#defaults-priorcontext)
 
 Controls injection of prior prompt outputs into this prompt's text before sending to the AI. 'all' injects all prior queue prompt outputs; 'previous' injects the immediately preceding queue prompt output; 'none' disables injection; 'finalStepAll' injects all previous final-step pass outputs; 'finalStepPrevious' injects the immediately preceding final-step pass output; { previous: N } injects the last N queue outputs before this prompt; an array of integers ([1, 3]) injects specific prompts by 1-based index; or { workflow, run? } imports resolved output from a completed run of another workflow in this workspace. 'workflow' accepts the workflow's name, workflow key, or key without its timestamp suffix; 'run' is an optional run number or stable run reference. When 'run' is omitted, the workflow's latest completed run is used. Addresses never contain local paths. When omitted, no context is injected. Note: combining with resumeSession:true may duplicate context (accepted limitation). Variable substitution: step text accepts <code v-pre>{{name}}</code> and resolves at dispatch; unresolved placeholders fail before execution.
@@ -306,8 +312,24 @@ Accepted forms:
 - `integer[]` — Specific prior prompt numbers to include (1-based, e.g. [1, 3] includes prompts 1 and 3)
 - `{ previous }` — The last N queue prompt outputs before this prompt, oldest first (e.g. { previous: 3 }). Counted relative to the prompt, so it stays correct when steps are inserted or reordered. Like 'previous', steps that produced no output are skipped rather than counted; { previous: 1 } is the same as 'previous'. Inline equivalent: $previous:N.
 - [Run source](#run-source) — Import all resolved queue and final-step output from a completed run of another workflow in this same workspace.
+- `{ parent }` — Output of the workflow that launched this one, as it was when this run was launched: only the parent steps before the launching workflow step (before its parallel group, for a lane), and only final-step passes before the launching one. A run with no parent fails a step that uses it, and a parent step number outside what was visible at launch is an error.
 
 ### `priorContext.previous` {#execution-properties-priorcontext-previous}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 1
+
+How many of the most recent earlier outputs to include
+
+### `priorContext.parent` {#execution-properties-priorcontext-parent}
+
+- **Type:** `"all" | "previous" | "none" | "finalStepAll" | "finalStepPrevious"` or `integer[]` or `{ previous }`
+- **Required:** yes
+
+Which of the parent workflow's outputs to include, chosen like a same-run priorContext: a keyword, step numbers in the parent's own numbering, or { previous: N }. It does not take another run or a nested { parent }.
+
+### `priorContext.parent.previous` {#execution-properties-priorcontext-parent-previous}
 
 - **Type:** `integer`
 - **Required:** yes
@@ -537,11 +559,11 @@ Accepted forms:
 
 - **Type:** `"continue" | "stopWorkflow"` or `string`
 
-What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+What to do when the script fails or its `returns` check does not match. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
 
 Accepted forms:
 
-- `"continue" | "stopWorkflow"` — What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
+- `"continue" | "stopWorkflow"` — What to do when the step fails. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
 
 ### `_runtime` {#script-step-runtime}
@@ -611,7 +633,7 @@ Optional authored identity colour for this step. Not substituted: This structura
 
 ## Sub-workflow step {#sub-workflow-step}
 
-Runs another ctrlyoke workflow file to completion as its own child run, with its own lineage and run history. The child keeps its own harness, vars, and finalStep. If the child file has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.
+Runs another ctrlyoke workflow, a file or an inline definition, to completion as its own child run, with its own lineage and run history. A file child keeps its own harness, vars, and finalStep; an inline child inherits the parent's workflow-level settings and variables. If the child has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.
 
 ### `type` {#sub-workflow-step-type}
 
@@ -622,10 +644,10 @@ Marks this step as a sub-workflow step.
 
 ### `workflow` {#sub-workflow-step-workflow}
 
-- **Type:** `string` or [Sub-workflow step](#sub-workflow-step)
+- **Type:** `string` or [Inline workflow definition](#inline-workflow-definition)
 - **Required:** yes
 
-A workflow file path (not variable-substituted in v1), or an inline single prompt or script step.
+A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows.
 
 ### `onFail` {#sub-workflow-step-onfail}
 
@@ -635,7 +657,7 @@ What to do when the child run fails or cannot start. 'stopWorkflow' fails this s
 
 Accepted forms:
 
-- `"continue" | "stopWorkflow"` — What to do when the script fails or returns is not matched. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
+- `"continue" | "stopWorkflow"` — What to do when the step fails. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
 
 ### `_runtime` {#sub-workflow-step-runtime}

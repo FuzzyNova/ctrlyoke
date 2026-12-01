@@ -1,3 +1,4 @@
+import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import {
   KEYBOARD_KEYS,
   WORKTREE_POSITION_DIRECTIONS,
@@ -24,17 +25,11 @@ import { getStepKindIconClass } from "@utils/status";
 import {
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import {
-  assertNever,
-  type RunRef,
-  type WorkflowKey,
-} from "@root/types/CtrlYokeTypes";
+import { assertNever } from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
-import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { OpenChildRunButton, type WorkflowRunLink } from "./OpenChildRunButton";
 import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
@@ -55,12 +50,6 @@ export interface StepDetails {
   duration?: number;
   endConditionResult?: EndConditionResult;
   message?: string;
-}
-
-interface WorkflowRunLink {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
-  workflowName?: string;
 }
 
 export type StepClickModifiers = { range: boolean; toggle: boolean };
@@ -131,6 +120,8 @@ interface WorkflowStepProps {
   stepType?: StepType;
   workflowRun?: WorkflowRunLink;
   childExecutionState?: string;
+  /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
+  testRunBadge?: { crumbLabel: string; onOpen: () => void };
   showFailureWarning?: boolean;
   /** Workflow steps: true when `workflow` is an inline definition (D13), not a file path. */
   workflowIsInline?: boolean;
@@ -210,6 +201,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   stepType = STEP_TYPES.PROMPT,
   workflowRun,
   childExecutionState,
+  testRunBadge,
   showFailureWarning = false,
   workflowIsInline = false,
   inlineWorkflowTitle,
@@ -460,29 +452,17 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             {childExecutionState && (
               <ExecutionStateBadge
                 state={childExecutionState}
-                className="mt-1"
+                className="mt-1 mr-2"
               />
             )}
-            {workflowRun && (
-              <button
-                type="button"
-                className="mt-1 text-xxs text-link-fg hover:underline"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  navigateToWorkflowAddress(
-                    getVsCodeApi(),
-                    {
-                      workflowKey: workflowRun.workflowKey,
-                      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-                      runRef: workflowRun.runRef,
-                    },
-                    workflowRun.workflowName
-                  );
-                }}
-              >
-                {SUB_WORKFLOW_DASHBOARD_LABELS.openRun}
-              </button>
+            {testRunBadge && (
+              <InlineTestRunBadge
+                crumbLabel={testRunBadge.crumbLabel}
+                onOpen={testRunBadge.onOpen}
+                className="mt-1 mr-2"
+              />
             )}
+            {workflowRun && <OpenChildRunButton run={workflowRun} />}
           </>
         );
       default:

@@ -138,6 +138,17 @@ describe("WorkflowStepRow inline lane variant", () => {
     useWorkflowStore.setState({ liveOrderedEntries: [], historyOutputs: null });
   });
 
+  it("shows the current count when an inner name contains a stale summary", () => {
+    renderWorkflowRow({
+      type: STEP_TYPES.WORKFLOW,
+      workflow: {
+        name: "Inline workflow: 2 steps",
+        steps: [{ prompt: "a" }, { prompt: "b" }, { prompt: "queued" }],
+      },
+    } as never);
+    expect(screen.getByText("Inline workflow: 3 steps")).toBeInTheDocument();
+  });
+
   const lanePrompt = "Implement the lint rules, run the tests, then commit.";
 
   function laneStep(

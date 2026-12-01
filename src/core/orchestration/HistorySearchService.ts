@@ -267,6 +267,17 @@ export class HistorySearchService {
       if (workflow.runs.length === 0) {
         continue;
       }
+      // A Test run (I4) is not found by searching history, as in the index.
+      if (
+        (
+          await this.lineageRepository.tryReadDescriptor(
+            workspaceFolderPath,
+            workflow.workflowKey
+          )
+        )?.testRunOf
+      ) {
+        continue;
+      }
 
       const metadata = await this.readWorkflowMetadata(
         workspaceFolderPath,

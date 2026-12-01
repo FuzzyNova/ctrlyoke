@@ -6,6 +6,7 @@ import { suite, test, afterEach } from "mocha";
 import { PromptFileParser } from "../../core/PromptFileParser";
 import { PromptFileLoader } from "../../core/orchestration/PromptFileLoader";
 import { PromptQueue } from "../../core/PromptQueue";
+import { applyWorkflowPropertyWrites } from "../../core/WorkingFileManager";
 import {
   EXECUTION_MODES,
   HARNESS_IDS,
@@ -403,6 +404,167 @@ suite("PromptFileLoader Tests", () => {
         const workingFile = await queue.readWorkingFile(workingFilePath);
         assert.deepStrictEqual(workingFile.worktree, form.expected);
       }
+    });
+  });
+
+  suite("settings-defaulted keys", () => {
+    test("records backfilled keys and unmarks one the author then writes", async () => {
+      const workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-settings-defaulted-")
+      );
+      tempDirs.push(workspaceRoot);
+      const queue = new PromptQueue();
+      const loader = new PromptFileLoader(new PromptFileParser(), queue);
+      const workingFilePath = await loader.loadFromMemory(
+        { steps: [{ prompt: "prompt" }], harness: HARNESS_IDS.CLAUDE_CLI },
+        "settings-defaulted",
+        workspaceRoot
+      );
+      if (!workingFilePath) throw new Error("working file should be created");
+
+      let workingFile = await queue.readWorkingFile(workingFilePath);
+      const defaulted = workingFile._runtime?.settingsDefaultedKeys ?? [];
+      assert.ok(defaulted.includes("model"), JSON.stringify(defaulted));
+      assert.ok(!defaulted.includes("harness"), "harness was authored");
+      assert.deepStrictEqual(defaulted, [...defaulted].sort());
+
+      await queue.updateWorkingFileProperties({ model: "chosen-model" });
+      workingFile = await queue.readWorkingFile(workingFilePath);
+      assert.ok(
+        !workingFile._runtime?.settingsDefaultedKeys?.includes("model"),
+        "an explicit write makes the key the author's"
+      );
+    });
+
+    test("applyWorkflowPropertyWrites marks only applied settings keys", () => {
+      const target: Record<string, unknown> = {
+        harness: "claude-cli",
+        agent: "settings-agent",
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.IDLE,
+          settingsDefaultedKeys: ["agent"],
+        },
+      };
+      applyWorkflowPropertyWrites(
+        target,
+        { harness: "codex-cli", model: "m", skills: [] },
+        { onlyIfUndefined: true, settingsDefaultedKeys: ["harness", "model"] }
+      );
+      // harness was already set, so nothing was backfilled for it.
+      assert.deepStrictEqual((target._runtime as any).settingsDefaultedKeys, [
+        "agent",
+        "model",
+      ]);
+
+      applyWorkflowPropertyWrites(
+        target,
+        { agent: undefined, model: "m2" },
+        { allowDeletes: true }
+      );
+      assert.strictEqual(
+        (target._runtime as any).settingsDefaultedKeys,
+        undefined
+      );
+    });
+  });
+
+  suite("CLI --var names", () => {
+    async function load(promptFile: PromptFile) {
+      const workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-cli-vars-")
+      );
+      tempDirs.push(workspaceRoot);
+      const queue = new PromptQueue();
+      const loader = new PromptFileLoader(new PromptFileParser(), queue);
+      const workingFilePath = await loader.loadFromMemory(
+        promptFile,
+        "cli-vars",
+        workspaceRoot
+      );
+      if (!workingFilePath) throw new Error("working file should be created");
+      return { queue, workspaceRoot, workingFilePath };
+    }
+
+    test("a file loaded without --var records an empty list, and a new run carries it", async () => {
+      const { queue, workspaceRoot, workingFilePath } = await load({
+        steps: [{ prompt: "p" }],
+        vars: { topic: "authored" },
+      });
+      const draft = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(draft._runtime?.cliVarNames, []);
+
+      const run = await queue.promoteToNewRun(workspaceRoot, Date.now());
+      if (!run) throw new Error("the draft should be promoted");
+      const promoted = await queue.readWorkingFile(run.workingFilePath);
+      assert.deepStrictEqual(promoted._runtime?.cliVarNames, []);
+    });
+
+    test("names merged from --var are recorded and carried to a new run", async () => {
+      const { queue, workspaceRoot, workingFilePath } = await load({
+        steps: [{ prompt: "p" }],
+        vars: { topic: "from-cli", audience: "devs" },
+        _runtime: { cliVarNames: ["topic"] },
+      } as PromptFile);
+      const draft = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(draft._runtime?.cliVarNames, ["topic"]);
+
+      const run = await queue.promoteToNewRun(workspaceRoot, Date.now());
+      if (!run) throw new Error("the draft should be promoted");
+      const promoted = await queue.readWorkingFile(run.workingFilePath);
+      assert.deepStrictEqual(promoted._runtime?.cliVarNames, ["topic"]);
+    });
+
+    test("an explicit write of vars unmarks the names it changes, and only those", async () => {
+      const { queue, workingFilePath } = await load({
+        steps: [{ prompt: "p" }],
+        vars: { topic: "from-cli", region: "from-cli", audience: "devs" },
+        _runtime: { cliVarNames: ["region", "topic"] },
+      } as PromptFile);
+
+      // The dashboard saves the whole map: `topic` is re-authored, `region` is
+      // posted back unchanged, and `extra` is new.
+      await queue.updateWorkingFileProperties({
+        vars: {
+          topic: "mine",
+          region: "from-cli",
+          audience: "devs",
+          extra: "x",
+        },
+      });
+      const written = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(written._runtime?.cliVarNames, ["region"]);
+
+      // Removing the map re-authors everything.
+      await queue.updateWorkingFileProperties(
+        { vars: undefined },
+        { allowDeletes: true }
+      );
+      const cleared = await queue.readWorkingFile(workingFilePath);
+      assert.deepStrictEqual(cleared._runtime?.cliVarNames, []);
+    });
+
+    test("a file with no record stays without one when vars are written", () => {
+      const target: Record<string, unknown> = {
+        vars: { a: "1" },
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.IDLE },
+      };
+      applyWorkflowPropertyWrites(target, { vars: { a: "2" } });
+      assert.strictEqual((target._runtime as any).cliVarNames, undefined);
+    });
+
+    test("a write that does not touch vars leaves the record alone", () => {
+      const target: Record<string, unknown> = {
+        vars: { a: "1" },
+        harness: "claude-cli",
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.IDLE,
+          cliVarNames: ["a"],
+        },
+      };
+      applyWorkflowPropertyWrites(target, { harness: "codex-cli" });
+      assert.deepStrictEqual((target._runtime as any).cliVarNames, ["a"]);
     });
   });
 

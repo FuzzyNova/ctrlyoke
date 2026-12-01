@@ -14,6 +14,11 @@ export interface HistoryTrashItem {
   workflowName: string;
   wholeLineage: boolean;
   runRefs: RunRef[];
+  /**
+   * Set on a hidden child lineage that travelled with this parent's tree. Absent
+   * on entries written before child lineages existed, so those read as before.
+   */
+  parentWorkflowKey?: WorkflowKey;
   /** Display run IDs, parallel to `runRefs` where known. */
   runIds: number[];
 }

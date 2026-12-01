@@ -3,7 +3,10 @@
  * entries get meaningful, shareable labels (VS Code-style).
  */
 import type { Route } from "./route";
-import { WORKSPACE_VIEWER_TABS } from "@root/types/DashboardConstants";
+import {
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  WORKSPACE_VIEWER_TABS,
+} from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
@@ -11,6 +14,7 @@ import {
   viewedRunLabel,
 } from "@utils/runNavigation";
 import { resolveWorkflowDisplayName } from "@utils/workflowDisplayName";
+import { INLINE_PARENT_LABEL, inlineParentName } from "@utils/inlineUndoStash";
 
 const APP_NAME = "ctrlyoke";
 
@@ -29,6 +33,18 @@ export function currentWorkflowTitle(): WorkflowTitle | undefined {
   const ui = useUiStore.getState();
   const address = ui.displayedViewAddress;
   if (!address) return undefined;
+  if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    // The tab names the parent and the frame on screen, as the header does.
+    return {
+      name: inlineParentName() ?? INLINE_PARENT_LABEL,
+      runLabel: viewedRunLabel(
+        address,
+        ui.runSummaries,
+        false,
+        ui.inlineFrames
+      ),
+    };
+  }
   const { workflowName, fileName } = useWorkflowStore.getState();
   const name = resolveWorkflowDisplayName(
     ui.pendingRunViewSwitch?.workflowName,

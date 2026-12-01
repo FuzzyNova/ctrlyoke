@@ -7,9 +7,14 @@ import {
   PromptFile,
   EXECUTION_STATES,
   isPromptStep,
+  cliVarNamesOf,
   type WorkflowValidationWarning,
 } from "../../types/CtrlYokeTypes";
-import type { ParsedPromptFile } from "../../types/CtrlYokeTypes";
+import type {
+  ParsedPromptFile,
+  WorkflowLineageCreationOptions,
+} from "../../types/CtrlYokeTypes";
+import { ChildLineageBusyError } from "./ChildLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
@@ -26,6 +31,17 @@ import { findMissingWorkflowAssetDirectories } from "../../utils/WorkflowAssetWa
 import { StatusMessageReporter } from "./StatusMessageReporter";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import { readRunLaunchContext } from "./RunLaunchContextReader";
+
+/** How a working file is being loaded. */
+export interface WorkingFileLoadOptions {
+  /**
+   * The load is for running the file (continuing or re-running a run), so an
+   * inline workflow with no steps is refused. Without it (opening, restoring
+   * or auto-loading a draft or run) the file loads with a diagnostic.
+   */
+  refuseEmptyInlineWorkflows?: boolean;
+}
 
 /**
  * PromptFileLoader
@@ -77,7 +93,8 @@ export class PromptFileLoader {
   async loadPromptFile(
     filePath: string,
     workspaceFolderPath?: string,
-    parsedPromptFile?: ParsedPromptFile | null
+    parsedPromptFile?: ParsedPromptFile | null,
+    lineageOptions?: WorkflowLineageCreationOptions
   ): Promise<string | undefined> {
     try {
       Log.debug(`[PromptFileLoader] Loading prompt file: ${filePath}`);
@@ -103,9 +120,14 @@ export class PromptFileLoader {
         workspaceFolderPath,
         filePath, // real source file path — stored as originalFile
         promptFile.warnings,
-        promptFile.name
+        promptFile.name,
+        false,
+        undefined,
+        lineageOptions
       );
     } catch (error) {
+      // The parent's step reports a busy child lineage under its onFail.
+      if (error instanceof ChildLineageBusyError) throw error;
       notifyUserFeedback(
         this.userFeedbackSink,
         USER_FEEDBACK_SEVERITY.ERROR,
@@ -161,7 +183,8 @@ export class PromptFileLoader {
     displayName: string,
     workspaceFolderPath?: string,
     lineageName?: string,
-    sourceDefinitionPath?: string
+    sourceDefinitionPath?: string,
+    lineageOptions?: WorkflowLineageCreationOptions
   ): Promise<string | undefined> {
     return this.loadParsedPromptFile(
       promptFile,
@@ -171,7 +194,8 @@ export class PromptFileLoader {
       [],
       lineageName,
       true,
-      sourceDefinitionPath
+      sourceDefinitionPath,
+      lineageOptions
     );
   }
 
@@ -192,7 +216,8 @@ export class PromptFileLoader {
     schemaWarnings: WorkflowValidationWarning[],
     authoredName?: string,
     throwOnFailure = false,
-    assetSourceDefinitionPath?: string
+    assetSourceDefinitionPath?: string,
+    lineageOptions?: WorkflowLineageCreationOptions
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
     if (!promptFile.steps) {
@@ -214,6 +239,7 @@ export class PromptFileLoader {
         finalStep: promptFile.finalStep,
         parallelGroups: promptFile.parallelGroups,
         workflowProperties: promptFile,
+        outerTemplate: promptFile.outerTemplate,
       }
     );
     if (!validation.valid) {
@@ -243,7 +269,7 @@ export class PromptFileLoader {
           promptFile.steps,
           workspaceFolderPath,
           originalFilePath,
-          undefined,
+          lineageOptions,
           promptFile.parallelGroups
         );
 
@@ -253,8 +279,12 @@ export class PromptFileLoader {
           const updates = this.extractWorkflowProperties(promptFile);
 
           if (Object.keys(updates).length > 0) {
-            const result =
-              await this.promptQueue.updateWorkingFileProperties(updates);
+            const result = await this.promptQueue.updateWorkingFileProperties(
+              updates,
+              {
+                cliVarNames: cliVarNamesOf(promptFile),
+              }
+            );
 
             if (result?.appliedKeys.length) {
               for (const key of result.appliedKeys) {
@@ -275,7 +305,9 @@ export class PromptFileLoader {
           const defaults = PromptFileLoader.populateSettingsDefaults(updates);
 
           if (Object.keys(defaults).length > 0) {
-            await this.promptQueue.updateWorkingFileProperties(defaults);
+            await this.promptQueue.updateWorkingFileProperties(defaults, {
+              settingsDefaultedKeys: Object.keys(defaults),
+            });
             Object.assign(promptFile, defaults);
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`
@@ -283,6 +315,9 @@ export class PromptFileLoader {
           }
         }
       } catch (error) {
+        // A child launch without its lineage has no run to report on, so its
+        // failure must reach the launching step rather than fall back.
+        if (lineageOptions?.childLineage) throw error;
         Log.error("[PromptFileLoader] Failed to create working file:", error);
         // Continue without working file (fallback to in-memory queue)
       }
@@ -341,7 +376,8 @@ export class PromptFileLoader {
     workingFilePath: string,
     mode: PromptFileReloadMode = PROMPT_FILE_RELOAD_MODES.AUTO,
     preventRunningAutoStart: boolean = false,
-    workspaceFolderPath?: string
+    workspaceFolderPath?: string,
+    loadOptions: WorkingFileLoadOptions = {}
   ): Promise<void> {
     try {
       // Read working file
@@ -359,7 +395,22 @@ export class PromptFileLoader {
       if (descriptor) {
         this.promptQueue.syncWorkflowName(descriptor.workflowName);
       }
-      const originalFilePath = descriptor?.originalFile;
+      // A child run's own recorded base, not the lineage's latest file.
+      const runLaunchContext =
+        address?.runRef && workspaceFolderPath
+          ? await readRunLaunchContext(
+              workspaceFolderPath,
+              { workflowKey: address.workflowKey, runRef: address.runRef },
+              {
+                imported: Boolean(
+                  descriptor?.importedFrom || workingFile._runtime?.importedFrom
+                ),
+              }
+            )
+          : undefined;
+      const originalFilePath = runLaunchContext
+        ? runLaunchContext.sourceDefinitionPath
+        : descriptor?.originalFile;
 
       // Validate prompts (only if there are prompts to validate)
       if (workingFile.steps?.length) {
@@ -368,6 +419,11 @@ export class PromptFileLoader {
           {
             parallelGroups: workingFile.parallelGroups,
             workflowProperties: workingFile,
+            outerTemplate: workingFile.outerTemplate,
+            // A draft or run may hold an inline workflow that is only named
+            // so far, so a view or restore load accepts it with a diagnostic.
+            // Loading it to run it, and authored loads, still refuse it.
+            workingFile: !loadOptions.refuseEmptyInlineWorkflows,
           }
         );
         if (!validation.valid) {

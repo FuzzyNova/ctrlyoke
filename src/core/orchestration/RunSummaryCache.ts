@@ -78,6 +78,50 @@ interface CacheEntry {
 const MAX_ENTRIES = 500;
 
 const entries = new Map<string, CacheEntry>();
+const parentEntries = new Map<
+  string,
+  { stamp: RunFilesStamp; name?: string }
+>();
+
+/** Resolve the exact parent, validating its descriptor and manifest on every load. */
+export async function resolveParentRunName(
+  descriptorPath: string,
+  manifestPath: string
+): Promise<string | undefined> {
+  const key = cacheKey(manifestPath);
+  // The descriptor stands in for the definition file: both must exist.
+  const stamp = await stampRunFiles(manifestPath, descriptorPath);
+  const cached = parentEntries.get(key);
+  if (
+    cached &&
+    sameStamp(cached.stamp.manifest, stamp.manifest) &&
+    sameStamp(cached.stamp.definition, stamp.definition)
+  ) {
+    parentEntries.delete(key);
+    parentEntries.set(key, cached);
+    return cached.name;
+  }
+  let name: string | undefined;
+  if (stamp.manifest && stamp.definition) {
+    try {
+      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+      if (
+        typeof descriptor.workflowName === "string" &&
+        descriptor.workflowName
+      ) {
+        name = descriptor.workflowName;
+      }
+    } catch {
+      // A missing or unreadable descriptor cannot supply a link label.
+    }
+  }
+  parentEntries.delete(key);
+  parentEntries.set(key, { stamp, name });
+  if (parentEntries.size > MAX_ENTRIES) {
+    parentEntries.delete(parentEntries.keys().next().value!);
+  }
+  return name;
+}
 
 /**
  * Windows paths compare case-insensitively, and these keys arrive from both
@@ -178,6 +222,7 @@ export function invalidateRunSummaryFor(filePath: string): void {
 /** Drops every entry. For host disposal and tests. */
 export function clearRunSummaryCache(): void {
   entries.clear();
+  parentEntries.clear();
 }
 
 /** @internal test seam — the cache is otherwise unobservable. */

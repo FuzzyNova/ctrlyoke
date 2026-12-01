@@ -22,6 +22,7 @@ export interface HistoryRelinkOptions {
 export interface HistoryListOptions {
   cwd?: string;
   all?: boolean;
+  includeTests?: boolean;
   state?: string[];
   since?: string;
   limit?: string;
@@ -156,6 +157,10 @@ export function registerHistoryCommands(
       "Working directory (default: current directory)"
     )
     .option("--all", "Include system-generated lineages")
+    .option(
+      "--include-tests",
+      "Include inline-workflow test runs, nested under the workflow they test"
+    )
     .option(
       "--state <state...>",
       `Restrict to latest run outcomes (valid values: ${Object.values(EXECUTION_STATES).join(", ")})`

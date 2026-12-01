@@ -71,7 +71,10 @@ import type {
   WorkflowTokenTotals,
   WorktreeRunProjection,
 } from "../types/CtrlYokeTypes";
-import type { WorkflowExecutionPreview } from "../types/ExecutionPreviewTypes";
+import type {
+  StepExecutionPreview,
+  WorkflowExecutionPreview,
+} from "../types/ExecutionPreviewTypes";
 import { formatLimitValue } from "../utils/LimitUtils";
 import {
   formatTokenBreakdown,
@@ -88,6 +91,7 @@ import { secretRedactionService } from "../utils/SecretRedactionService";
 import {
   formatFinalPassLabel,
   formatParallelStepsLabel,
+  formatStepTargetLabel,
 } from "../utils/FinalStepLabels";
 import { formatThinkingLabel } from "../utils/ThinkingBlockFormat";
 import { getToolResultText } from "../utils/toolResultText";
@@ -654,6 +658,18 @@ export class CliTerminalFormatter {
     }
 
     writeLine(chalk.bold("Steps"));
+    CliTerminalFormatter.renderPreviewStepList(preview, "", writeLine);
+  }
+
+  /** Renders previewed steps, grouping parallel members under their header. */
+  private static renderPreviewStepList(
+    preview: Pick<
+      WorkflowExecutionPreview,
+      "steps" | "parallelGroups" | "parallelGroupPreflights"
+    >,
+    baseIndent: string,
+    writeLine: (line: string) => void
+  ): void {
     const renderedGroups = new Set<string>();
     for (const step of preview.steps) {
       const group = step.parallelGroupId
@@ -671,96 +687,131 @@ export class CliTerminalFormatter {
           groupPreflight?.executableMemberCount ??
           group.endIndex - group.startIndex + 1;
         writeLine(
-          chalk.bold(
+          `${baseIndent}${chalk.bold(
             `${formatParallelStepsLabel(group)}${group.failFast ? " (failFast)" : ""}`
-          )
+          )}`
         );
         writeLine(
-          chalk.dim(
+          `${baseIndent}${chalk.dim(
             effectiveWidth <= 1
               ? "  runs sequentially"
               : `  ${Math.min(executableMemberCount, effectiveWidth)} of ${executableMemberCount} will run concurrently (width ${effectiveWidth})`
-          )
+          )}`
         );
       }
-      const indent = group ? "  " : "";
-      const name = step.stepName ? ` — ${step.stepName}` : "";
-      writeLine(`${indent}Step ${step.stepIndex + 1}${name} (${step.type})`);
-      if (step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
-        // The child resolves its own harness and settings when it starts.
-        writeLine(
-          `${indent}  ${formatSubWorkflowRunsLabel(step.subWorkflow.workflowPath)}`
+      CliTerminalFormatter.renderPreviewStep(
+        step,
+        `Step ${step.stepIndex + 1}`,
+        `${baseIndent}${group ? "  " : ""}`,
+        writeLine
+      );
+    }
+  }
+
+  /** Renders one previewed step; an inline child nests its own steps under it. */
+  private static renderPreviewStep(
+    step: StepExecutionPreview,
+    label: string,
+    indent: string,
+    writeLine: (line: string) => void
+  ): void {
+    const name = step.stepName ? ` — ${step.stepName}` : "";
+    writeLine(`${indent}${label}${name} (${step.type})`);
+    if (step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+      // The child resolves its own harness and settings when it starts.
+      writeLine(
+        `${indent}  ${formatSubWorkflowRunsLabel(step.subWorkflow.workflowPath)}`
+      );
+      writeLine("");
+      return;
+    }
+    if (step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE) {
+      const worktree = step.subWorkflow.worktree;
+      writeLine(
+        `${indent}  ${SUB_WORKFLOW_DASHBOARD_LABELS.previewChildRun}: ${step.subWorkflow.childName}${worktree ? ` · ${SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle.toLowerCase()} (${worktree.branch ?? worktree.mode})` : ""}`
+      );
+      if (step.subWorkflow.note) {
+        writeLine(`${indent}  ${step.subWorkflow.note}`);
+      }
+      const nested = step.subWorkflow.nested;
+      if (nested) {
+        // The child resolves its own settings per step, so none are shown here.
+        writeLine(`${indent}  ${nested.summary}`);
+        const nestedIndent = `${indent}    `;
+        CliTerminalFormatter.renderPreviewStepList(
+          nested,
+          nestedIndent,
+          writeLine
         );
-        writeLine("");
-        continue;
-      }
-      if (step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE) {
-        const worktree = step.subWorkflow.worktree;
-        writeLine(
-          `${indent}  ${SUB_WORKFLOW_DASHBOARD_LABELS.previewChildRun}: ${step.subWorkflow.childName}${worktree ? ` · ${SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle.toLowerCase()} (${worktree.branch ?? worktree.mode})` : ""}`
-        );
-        if (step.subWorkflow.note) {
-          writeLine(`${indent}  ${step.subWorkflow.note}`);
-        }
-      }
-      writeLine(`${indent}  Harness: ${step.resolvedProperties.harnessId}`);
-      if (step.resolvedProperties.model) {
-        writeLine(`${indent}  Model: ${step.resolvedProperties.model}`);
-      }
-      if (step.command) {
-        writeLine(
-          `${indent}  Command (${COMMAND_DISPLAY_SHELL_LABELS[step.command.displayShell]}): ${step.command.displayCommand}${step.command.promptOnStdin ? " (prompt piped on stdin)" : ""}`
-        );
-      }
-      for (const variable of step.variables) {
-        writeLine(`${indent}  Variable: ${variable.name}=${variable.value}`);
-      }
-      for (const section of step.prompt?.sections ?? []) {
-        const includedBytes = section.body
-          ? Buffer.byteLength(section.body, "utf8")
-          : 0;
-        const lineInfo = section.lineCount === null ? "?" : section.lineCount;
-        writeLine(
-          `${indent}  Payload: ${PREVIEW_PROMPT_CATEGORY_LABELS[section.category]} — ${section.byteCount} bytes, ${lineInfo} lines, chunk ${section.chunkIndex}`
-        );
-        if (section.body) {
-          for (const line of section.body.split("\n")) {
-            writeLine(`${indent}    ${line}`);
-          }
-        }
-        if (section.truncationReason) {
-          const delivery =
-            section.truncationReason === PREVIEW_TRUNCATION_REASONS.REFERENCE
-              ? PREVIEW_TRUNCATION_REASON_COPY[
-                  PREVIEW_TRUNCATION_REASONS.REFERENCE
-                ]
-              : section.truncationReason ===
-                  PREVIEW_TRUNCATION_REASONS.NOT_YET_AVAILABLE
-                ? PREVIEW_TRUNCATION_REASON_COPY[
-                    PREVIEW_TRUNCATION_REASONS.NOT_YET_AVAILABLE
-                  ]
-                : "the full planned payload remains available to the harness";
-          const line = `${indent}    [truncated: showing ${includedBytes} of ${section.byteCount} bytes; reason=${section.truncationReason}; ${delivery}]`;
-          writeLine(
-            section.truncationReason ===
-              PREVIEW_TRUNCATION_REASONS.NOT_YET_AVAILABLE
-              ? line
-              : chalk.yellow(line)
+        if (nested.finalStep) {
+          CliTerminalFormatter.renderPreviewStep(
+            nested.finalStep,
+            formatStepTargetLabel(true, 0),
+            nestedIndent,
+            writeLine
           );
         }
+        writeLine("");
+        return;
       }
-      for (const mutation of step.workspaceMutations) {
-        const mutationPath = mutation.path ? ` ${mutation.path}` : "";
-        const warning =
-          mutation.scope === PREVIEW_MUTATION_SCOPES.SHARED && mutation.warning
-            ? ` — ${mutation.warning}`
-            : "";
+    }
+    writeLine(`${indent}  Harness: ${step.resolvedProperties.harnessId}`);
+    if (step.resolvedProperties.model) {
+      writeLine(`${indent}  Model: ${step.resolvedProperties.model}`);
+    }
+    if (step.command) {
+      writeLine(
+        `${indent}  Command (${COMMAND_DISPLAY_SHELL_LABELS[step.command.displayShell]}): ${step.command.displayCommand}${step.command.promptOnStdin ? " (prompt piped on stdin)" : ""}`
+      );
+    }
+    for (const variable of step.variables) {
+      writeLine(`${indent}  Variable: ${variable.name}=${variable.value}`);
+    }
+    for (const section of step.prompt?.sections ?? []) {
+      const includedBytes = section.body
+        ? Buffer.byteLength(section.body, "utf8")
+        : 0;
+      const lineInfo = section.lineCount === null ? "?" : section.lineCount;
+      writeLine(
+        `${indent}  Payload: ${PREVIEW_PROMPT_CATEGORY_LABELS[section.category]} — ${section.byteCount} bytes, ${lineInfo} lines, chunk ${section.chunkIndex}`
+      );
+      if (section.body) {
+        for (const line of section.body.split("\n")) {
+          writeLine(`${indent}    ${line}`);
+        }
+      }
+      if (section.truncationReason) {
+        const delivery =
+          section.truncationReason === PREVIEW_TRUNCATION_REASONS.REFERENCE
+            ? PREVIEW_TRUNCATION_REASON_COPY[
+                PREVIEW_TRUNCATION_REASONS.REFERENCE
+              ]
+            : section.truncationReason ===
+                PREVIEW_TRUNCATION_REASONS.NOT_YET_AVAILABLE
+              ? PREVIEW_TRUNCATION_REASON_COPY[
+                  PREVIEW_TRUNCATION_REASONS.NOT_YET_AVAILABLE
+                ]
+              : "the full planned payload remains available to the harness";
+        const line = `${indent}    [truncated: showing ${includedBytes} of ${section.byteCount} bytes; reason=${section.truncationReason}; ${delivery}]`;
         writeLine(
-          `${indent}  Mutation: ${mutation.operation}${mutationPath}${warning}`
+          section.truncationReason ===
+            PREVIEW_TRUNCATION_REASONS.NOT_YET_AVAILABLE
+            ? line
+            : chalk.yellow(line)
         );
       }
-      writeLine("");
     }
+    for (const mutation of step.workspaceMutations) {
+      const mutationPath = mutation.path ? ` ${mutation.path}` : "";
+      const warning =
+        mutation.scope === PREVIEW_MUTATION_SCOPES.SHARED && mutation.warning
+          ? ` — ${mutation.warning}`
+          : "";
+      writeLine(
+        `${indent}  Mutation: ${mutation.operation}${mutationPath}${warning}`
+      );
+    }
+    writeLine("");
   }
 
   private static formatPreviewLimit(limit: number | undefined): string {

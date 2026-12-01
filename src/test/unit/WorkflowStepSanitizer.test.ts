@@ -2,6 +2,8 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import { CONDITION_ACTIONS, STEP_TYPES } from "../../types/DashboardConstants";
 import {
+  buildAuthoredWorkflow,
+  copyAuthoredInlineDefinition,
   parseClipboardWorkflowStep,
   sanitizeClipboardWorkflowStep,
   serializeWorkflowStepForClipboard,
@@ -85,13 +87,10 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
   test("names what is missing for null, an empty object and a name-only object", () => {
     const cases: Array<[unknown, RegExp]> = [
       [null, /needs a workflow file path or an inline definition/],
-      [{}, /needs non-empty prompt text, or type: script with a script/],
-      [
-        { name: "x" },
-        /needs non-empty prompt text, or type: script with a script/,
-      ],
-      [{ prompt: "   " }, /needs non-empty prompt text/],
-      [{ type: STEP_TYPES.SCRIPT }, /its script step needs a non-empty script/],
+      [{}, /non-empty prompt text, or type: script with a script/],
+      [{ name: "x" }, /non-empty prompt text, or type: script with a script/],
+      [{ prompt: "   " }, /step with non-empty prompt text/],
+      [{ type: STEP_TYPES.SCRIPT }, /script step needs a non-empty script/],
     ];
     for (const [workflow, message] of cases) {
       assert.throws(
@@ -115,7 +114,7 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
   test("rejects every object that is not an inline definition", () => {
     for (const workflow of [
       { type: "parallel", prompt: "child" },
-      { type: "workflow", workflow: "child.ctrlyoke.yaml" },
+      { type: "workflow", workflow: { type: "parallel", prompt: "child" } },
       ["child.ctrlyoke.yaml"],
       42,
     ]) {
@@ -125,7 +124,7 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
             type: STEP_TYPES.WORKFLOW,
             workflow,
           }),
-        /must be a single prompt or script step/,
+        /cannot be type|needs a workflow file path or an inline definition/,
         JSON.stringify(workflow)
       );
     }
@@ -477,5 +476,125 @@ suite("WorkflowStepSanitizer response-source cutover", () => {
       phase: "finalStep",
       loopCount: 2,
     });
+  });
+});
+
+suite("buildAuthoredWorkflow inline definitions", () => {
+  const runMetadata = { _runtime: { executionStartTime: 1 } };
+
+  test("sanitizes nested inline steps like top-level steps and adds no root-only metadata", () => {
+    const working = {
+      steps: [
+        {
+          type: STEP_TYPES.WORKFLOW,
+          name: "Child",
+          ...runMetadata,
+          workflow: {
+            name: "Inner",
+            vars: { topic: "x" },
+            worktree: true,
+            maxSteps: 4,
+            schemaVersion: 3,
+            trustedExternalRoots: ["/elsewhere"],
+            _templateMeta: { name: "t" },
+            startedAt: 5,
+            ...runMetadata,
+            steps: [
+              {
+                prompt: "one",
+                status: "completed",
+                details: "view",
+                ...runMetadata,
+              },
+              {
+                parallel: [
+                  { prompt: "left", ...runMetadata },
+                  { type: STEP_TYPES.SCRIPT, script: "ls", ...runMetadata },
+                ],
+                failFast: false,
+                stray: true,
+              },
+              {
+                type: STEP_TYPES.WORKFLOW,
+                workflow: { prompt: "deep", schemaVersion: 2, ...runMetadata },
+              },
+            ],
+            finalStep: { prompt: "wrap up", ...runMetadata },
+          },
+        },
+      ],
+    };
+    const before = JSON.stringify(working);
+
+    const authored = buildAuthoredWorkflow(working) as {
+      steps: unknown[];
+    };
+
+    assert.deepStrictEqual(authored.steps, [
+      {
+        type: STEP_TYPES.WORKFLOW,
+        name: "Child",
+        workflow: {
+          name: "Inner",
+          vars: { topic: "x" },
+          worktree: true,
+          maxSteps: 4,
+          steps: [
+            { prompt: "one" },
+            {
+              parallel: [
+                { prompt: "left" },
+                { type: STEP_TYPES.SCRIPT, script: "ls" },
+              ],
+              failFast: false,
+            },
+            { type: STEP_TYPES.WORKFLOW, workflow: { prompt: "deep" } },
+          ],
+          finalStep: { prompt: "wrap up" },
+        },
+      },
+    ]);
+    assert.strictEqual(JSON.stringify(working), before);
+  });
+
+  test("keeps a single-step inline definition's workflow-only keys and drops file-root keys", () => {
+    const definition = {
+      prompt: "Implement",
+      model: "m",
+      worktree: { use: "lane" },
+      vars: { a: "1" },
+      maxSteps: 2,
+      schemaVersion: 3,
+      trustedExternalRoots: [],
+      conditions: { c: {} },
+      ...runMetadata,
+    };
+
+    assert.deepStrictEqual(copyAuthoredInlineDefinition(definition), {
+      prompt: "Implement",
+      model: "m",
+      worktree: { use: "lane" },
+      vars: { a: "1" },
+      maxSteps: 2,
+    });
+    assert.strictEqual(
+      copyAuthoredInlineDefinition("./child.ctrlyoke.yaml"),
+      "./child.ctrlyoke.yaml"
+    );
+  });
+
+  test("keeps a multi-step definition's catalogs and run-scoped execution keys", () => {
+    const definition = {
+      steps: [{ prompt: "go" }],
+      conditions: { c: { script: "true" } },
+      worktreePresets: { lane: { base: "main" } },
+      priorContext: "all",
+      harness: "codex-cli",
+    };
+
+    assert.deepStrictEqual(
+      copyAuthoredInlineDefinition(definition),
+      definition
+    );
   });
 });

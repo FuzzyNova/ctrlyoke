@@ -8,6 +8,7 @@ import {
   GlobalWorkflowStatusService,
   MCP_GLOBAL_STATUS_WORDING,
 } from "../../core/orchestration/GlobalWorkflowStatusService";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
@@ -52,6 +53,7 @@ suite("GlobalWorkflowStatusService", () => {
       surface: "status",
       runRequiresWorkflow: "--run requires --workflow",
       listWorkflowsHint: "List them first.",
+      testRunLabel: (rootName, breadcrumb) => `${rootName}|${breadcrumb}`,
     });
     await assert.rejects(
       service.getStatus({ runRef: "run-2026-01-01T00-00-00-000Z" as RunRef }),
@@ -63,6 +65,49 @@ suite("GlobalWorkflowStatusService", () => {
         error.message.startsWith("status: no workflow 'missing-workflow'") &&
         error.message.endsWith("). List them first.")
     );
+  });
+
+  test("labels an executing test run with its root name and path breadcrumb", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const rootKey = (await repository.createLineage(root, "build", "Build"))
+      .workflowKey;
+    const test = await repository.resolveTestLineage(
+      root,
+      rootKey,
+      "step-1/p2",
+      {
+        nameHint: "test-run",
+        workflowName: "Test run",
+      }
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const runFile = WorkflowPaths.runFilePath(root, test.workflowKey, runRef);
+    await fs.mkdir(path.dirname(runFile), { recursive: true });
+    await fs.writeFile(
+      runFile,
+      JSON.stringify({
+        startedAt: 1_000,
+        steps: [{ prompt: "fixture" }],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      })
+    );
+    await repository.updateDescriptor(root, test.workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+
+    const result = await new GlobalWorkflowStatusService(
+      root,
+      repository
+    ).getStatus();
+
+    assert.strictEqual(result.workflowCount, 1);
+    assert.deepStrictEqual(result.workflows[0].testRunOf, {
+      workflowKey: rootKey,
+      inlinePath: "step-1/p2",
+      label: "Test run of Build › step-1 › p2",
+    });
   });
 
   test("reports the locked older run when latest run is completed", async () => {

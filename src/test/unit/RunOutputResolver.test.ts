@@ -10,6 +10,7 @@ import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { getStepOutputText } from "../../utils/StepOutputText";
 import type { CliEvent } from "../../types/CliOutputTypes";
+import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import {
   EXECUTION_STATES,
   EXECUTION_PHASES,
@@ -201,6 +202,80 @@ suite("RunOutputResolver", () => {
       assert.ok(!("response" in appendedOutput.payload.cliOutput));
       assert.ok(!("prompt" in appendedOutput.payload.cliOutput));
     }
+  });
+
+  test("resolves output for the selected older run when lineage step IDs are carried", async () => {
+    const resolver = new RunOutputResolver(recorder);
+    const snapshot: WorkflowDefinitionSnapshot = {
+      workflowName: "shared lineage",
+      steps: [{ prompt: "same carried step" }],
+    };
+    const olderManifest = await recorder.initializeRunAt(
+      path.join(workspaceRoot, "run-older"),
+      "shared-lineage",
+      2,
+      1,
+      EXECUTION_STATES.COMPLETED,
+      1,
+      snapshot
+    );
+    const newerManifest = await recorder.initializeRunAt(
+      path.join(workspaceRoot, "run-newer"),
+      "shared-lineage",
+      3,
+      2,
+      EXECUTION_STATES.COMPLETED,
+      1,
+      snapshot
+    );
+    const appendOutput = (
+      manifest: string,
+      timestampMs: number,
+      text: string
+    ) =>
+      recorder.appendEvents(manifest, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [{ type: CLI_EVENT_TYPES.TEXT, data: { text } }],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ]);
+    await appendOutput(olderManifest, 10, "run one output");
+    await appendOutput(newerManifest, 20, "run two output");
+
+    const older = await resolver.resolveAttempt(
+      olderManifest,
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      0,
+      0
+    );
+    assert.strictEqual(
+      getStepOutputText(
+        { output: older?.output },
+        StepOutputTextMode.TRANSCRIPT
+      ),
+      "run one output"
+    );
+    assert.ok(
+      !getStepOutputText(
+        { output: older?.output },
+        StepOutputTextMode.TRANSCRIPT
+      ).includes("run two output")
+    );
   });
 
   test("reconstructs runtime response, prior-context, preview, script, retry, resumed, and terminal values", async () => {
@@ -1173,6 +1248,174 @@ suite("RunOutputResolver", () => {
         [2, "full"],
       ]
     );
+  });
+
+  suite("read cutoff", () => {
+    const stepAttempt = (
+      target: OutputExecutionTarget,
+      text: string,
+      timestampMs: number,
+      attemptIndex = 0
+    ): WorkflowTimelineEventDraft[] => {
+      const common = { target, runIndex: 0, attemptIndex };
+      return [
+        {
+          ...common,
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs,
+          definitionRevision: 1,
+          payload: {
+            kind: "ai" as const,
+            startReason: "initial" as const,
+            prompt: text,
+          },
+        },
+        {
+          ...common,
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs,
+          definitionRevision: 1,
+          responseKind: "ai" as const,
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [{ type: "text", data: { text } }],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+        {
+          ...common,
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+          timestampMs,
+          definitionRevision: 1,
+          payload: { terminalState: "completed" as const },
+        },
+      ];
+    };
+    const queue = (stepIndex: number) =>
+      ({ kind: FINAL_STEP_PHASES.QUEUE, stepIndex }) as const;
+    const finalPass = (loopIndex: number) =>
+      ({ kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex }) as const;
+    const steps = [{ prompt: "one" }, { prompt: "two" }, { prompt: "three" }];
+    let cutManifest: string;
+    setup(async () => {
+      cutManifest = await recorder.initializeRunAt(
+        path.join(workspaceRoot, "run-2026-07-22T00-00-00-000Z"),
+        "resolver-workflow",
+        1,
+        1,
+        EXECUTION_STATES.RUNNING,
+        1,
+        { workflowName: "three prompts", steps }
+      );
+    });
+
+    test("hides events, passes and revisions recorded after the cutoff", async () => {
+      const resolver = new RunOutputResolver(recorder);
+      const first = await recorder.appendEvents(cutManifest, [
+        ...stepAttempt(queue(0), "step one", 10),
+        ...stepAttempt(queue(1), "step two", 20),
+        ...stepAttempt(finalPass(0), "pass one", 30),
+      ]);
+      const cutoffSequence = first[first.length - 1].sequence;
+      await recorder.appendEvents(cutManifest, [
+        ...stepAttempt(queue(2), "step three", 40),
+        ...stepAttempt(finalPass(1), "pass two", 50),
+        // A retry of step one finishing after the cutoff.
+        ...stepAttempt(queue(0), "step one retried", 60, 1),
+      ]);
+      const read = (
+        contexts: Parameters<RunOutputResolver["resolvePriorContextItems"]>[1],
+        boundary: number,
+        finalStepPassesVisible?: number
+      ) =>
+        resolver.resolvePriorContextItems(
+          cutManifest,
+          contexts,
+          steps,
+          boundary,
+          { workspaceRoot },
+          undefined,
+          { maxSequence: cutoffSequence, finalStepPassesVisible }
+        );
+
+      const all = await read(["all", "finalStepAll"], 3, 1);
+      assert.deepStrictEqual(
+        all.map((item) => [
+          item.type ?? "queue",
+          item.index,
+          getPriorText(item),
+        ]),
+        [
+          ["queue", 0, "step one"],
+          ["queue", 1, "step two"],
+          ["finalStep", 0, "pass one"],
+        ]
+      );
+      // Without the cutoff everything, including the retry, is visible.
+      const unbounded = await resolver.resolvePriorContextItems(
+        cutManifest,
+        ["all", "finalStepAll"],
+        steps,
+        3,
+        { workspaceRoot }
+      );
+      assert.strictEqual(unbounded.length, 5);
+      assert.strictEqual(getPriorText(unbounded[0]), "step one retried");
+
+      // The queue boundary bounds `previous` and explicit numbers alike.
+      assert.deepStrictEqual(
+        (await read([{ previous: 5 }], 1)).map((item) => item.index),
+        [0]
+      );
+      assert.deepStrictEqual(
+        (await read(["finalStepPrevious"], 3, 1)).map(getPriorText),
+        ["pass one"]
+      );
+      assert.deepStrictEqual(await read(["finalStepAll"], 3, 0), []);
+    });
+
+    test("ignores a definition revision committed after the launch", async () => {
+      const resolver = new RunOutputResolver(recorder);
+      await recorder.commitDefinitionRevisionIfNewer(
+        cutManifest,
+        2,
+        revisionTwo,
+        5
+      );
+      const written = await recorder.appendEvents(cutManifest, [
+        ...stepAttempt(queue(0), "step one", 10),
+      ]);
+      const read = (cutoff?: {
+        maxSequence: number;
+        maxDefinitionRevision: number;
+      }) =>
+        resolver.resolvePriorContextItems(
+          cutManifest,
+          ["previous"],
+          [],
+          1,
+          { workspaceRoot },
+          undefined,
+          cutoff
+        );
+      // Steps are only known through the definition the attempt ran under:
+      // the later revision hides revision 1's attempts unless it is cut off.
+      assert.deepStrictEqual(await read(), []);
+      assert.deepStrictEqual(
+        (
+          await read({
+            maxSequence: written[written.length - 1].sequence,
+            maxDefinitionRevision: 1,
+          })
+        ).map(getPriorText),
+        ["step one"]
+      );
+    });
   });
 
   test("uses only the addressed run and skips an interrupted-only attempt", async () => {

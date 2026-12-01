@@ -135,6 +135,22 @@ export function recordedWorktreeConfigForContinue(
   };
 }
 
+/**
+ * D4a: a child launched by a parent whose definition has no `worktree` key
+ * runs in the parent's execution root, so it never resolves `defaults.worktree`.
+ * Omission is the missing key: an explicit `false` (or any other form) is a
+ * placement of its own. Every load, start and resume path asks this one rule.
+ */
+export function inheritsParentExecutionRoot(
+  workflow: object,
+  hasParentExecution: boolean
+): boolean {
+  return (
+    hasParentExecution &&
+    !Object.prototype.hasOwnProperty.call(workflow, "worktree")
+  );
+}
+
 /** Resolve current settings, preserving the run's named worktree on continuation. */
 export async function resolveWorktreeForStart(
   authored: WorktreeConfig | undefined,

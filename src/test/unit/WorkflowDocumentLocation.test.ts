@@ -7,6 +7,7 @@ import {
   getWorkflowLocation,
   WORKFLOW_TEXT_FIELDS,
 } from "../../completions/WorkflowDocumentLocation";
+import { WORKFLOW_SCHEMA_OUTLINE } from "../../types/generated/WorkflowSchemaOutline";
 import {
   CTRLYOKE_FILE_KINDS,
   WORKFLOW_LOCATION_ROLES as ROLE,
@@ -250,7 +251,7 @@ suite("WorkflowDocumentLocation: YAML", () => {
     assert.strictEqual(json.objectKind, OBJECT.SUB_WORKFLOW_STEP);
   });
 
-  test("a workflow path is a file-path value; an inline definition is a step", () => {
+  test("a workflow path is a file-path value; an inline definition is a workflow", () => {
     const path = locate(
       "steps:\n  - type: workflow\n    workflow: flows/ch§eck.ctrlyoke.yaml\n",
       WORKFLOW_YAML
@@ -268,7 +269,7 @@ suite("WorkflowDocumentLocation: YAML", () => {
       WORKFLOW_YAML
     ).loc;
     assert.strictEqual(prompt.role, ROLE.KEY);
-    assert.strictEqual(prompt.objectKind, OBJECT.PROMPT_STEP);
+    assert.strictEqual(prompt.objectKind, OBJECT.INLINE_WORKFLOW);
     assert.deepStrictEqual(prompt.path, ["steps", 0, "workflow"]);
     assert.strictEqual(prompt.inlineDefinition, true);
 
@@ -283,7 +284,7 @@ suite("WorkflowDocumentLocation: YAML", () => {
       "finalStep:\n  type: workflow\n  workflow:\n    type: script\n    §\n",
       WORKFLOW_YAML
     ).loc;
-    assert.strictEqual(script.objectKind, OBJECT.SCRIPT_STEP);
+    assert.strictEqual(script.objectKind, OBJECT.INLINE_WORKFLOW);
 
     const worktree = locate(
       "steps:\n  - type: workflow\n    workflow:\n      prompt: hi\n      worktree:\n        §\n",
@@ -291,6 +292,109 @@ suite("WorkflowDocumentLocation: YAML", () => {
     ).loc;
     assert.strictEqual(worktree.objectKind, OBJECT.WORKTREE);
     assert.strictEqual(worktree.inlineDefinition, true);
+
+    const vars = locate(
+      "steps:\n  - type: workflow\n    workflow:\n      prompt: hi\n      vars:\n        §\n",
+      WORKFLOW_YAML
+    ).loc;
+    assert.strictEqual(vars.objectKind, OBJECT.VARS);
+
+    const meta = locate(
+      "steps:\n  - type: workflow\n    workflow:\n      prompt: hi\n      _templateMeta:\n        §\n",
+      WORKFLOW_YAML
+    ).loc;
+    assert.strictEqual(meta.objectKind, OBJECT.UNKNOWN);
+  });
+
+  test("an inline definition is a workflow at every depth", () => {
+    const nested = (tail: string) =>
+      [
+        "steps:",
+        "  - type: workflow",
+        "    workflow:",
+        "      steps:",
+        "        - prompt: a",
+        "        - parallel:",
+        "            - prompt: p",
+        "            - type: workflow",
+        "              workflow:",
+        "                steps:",
+        "                  - type: workflow",
+        "                    workflow:",
+        tail,
+      ].join("\n");
+    const at = (marked: string) => locate(marked, WORKFLOW_YAML).loc;
+
+    const queueStep = at(
+      "steps:\n  - type: workflow\n    workflow:\n      steps:\n        - prompt: a\n          §\n"
+    );
+    assert.strictEqual(queueStep.objectKind, OBJECT.PROMPT_STEP);
+    assert.deepStrictEqual(queueStep.path, [
+      "steps",
+      0,
+      "workflow",
+      "steps",
+      0,
+    ]);
+    assert.strictEqual(queueStep.inlineDefinition, true);
+
+    const member = at(
+      "steps:\n  - type: workflow\n    workflow:\n      steps:\n        - parallel:\n            - type: script\n              §\n"
+    );
+    assert.strictEqual(member.objectKind, OBJECT.SCRIPT_STEP);
+
+    const group = at(
+      "steps:\n  - type: workflow\n    workflow:\n      steps:\n        - parallel:\n            - prompt: a\n            - prompt: b\n          §\n"
+    );
+    assert.strictEqual(group.objectKind, OBJECT.PARALLEL_GROUP);
+
+    const finalStep = at(
+      "steps:\n  - type: workflow\n    workflow:\n      finalStep:\n        type: workflow\n        §\n"
+    );
+    assert.strictEqual(finalStep.objectKind, OBJECT.SUB_WORKFLOW_STEP);
+
+    const grandchild = at(`${nested("                      §")}\n`);
+    assert.strictEqual(grandchild.objectKind, OBJECT.INLINE_WORKFLOW);
+    assert.strictEqual(grandchild.inlineDefinition, true);
+    assert.deepStrictEqual(grandchild.path, [
+      "steps",
+      0,
+      "workflow",
+      "steps",
+      1,
+      "parallel",
+      1,
+      "workflow",
+      "steps",
+      0,
+      "workflow",
+    ]);
+
+    const grandchildPrompt = at(
+      `${nested("                      prompt: deep §text")}\n`
+    );
+    assert.strictEqual(grandchildPrompt.role, ROLE.PROMPT_TEXT);
+
+    const endCondition = at(
+      "steps:\n  - type: workflow\n    workflow:\n      steps:\n        - prompt: a\n          endCondition:\n            §\n"
+    );
+    assert.strictEqual(endCondition.objectKind, OBJECT.END_CONDITION);
+
+    // Hover resolves through the same object kind, so a nested key keeps its description.
+    const hover = at(`${nested("                      ste§ps: []")}\n`);
+    assert.strictEqual(hover.role, ROLE.KEY);
+    assert.strictEqual(
+      typeof WORKFLOW_SCHEMA_OUTLINE[hover.objectKind]?.properties[hover.key!]
+        ?.description,
+      "string"
+    );
+
+    const json = locate(
+      '{ "steps": [ { "type": "workflow", "workflow": { "steps": [ { "type": "workflow", "workflow": { § } } ] } } ] }',
+      WORKFLOW_JSON
+    ).loc;
+    assert.strictEqual(json.objectKind, OBJECT.INLINE_WORKFLOW);
+    assert.strictEqual(json.inlineDefinition, true);
   });
 
   test("a workflow key on a step that is not type: workflow is not an inline definition", () => {

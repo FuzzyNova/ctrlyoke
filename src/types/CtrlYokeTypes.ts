@@ -11,6 +11,7 @@ import {
   type PromptTerminalStatus,
   type WorkflowAttemptStatus,
   PRIOR_CONTEXT_KEYWORDS,
+  PRIOR_CONTEXT_PARENT_KEY,
   type ErrorBehaviorAction,
   type ConditionAction,
   type CompareSource,
@@ -47,6 +48,11 @@ import {
   type HeadlessApprovalPolicy,
   type SandboxMode,
   type SandboxRequest,
+  type InlineCopySourceKind,
+  type InlineCopyRequestSourceKind,
+  type UnresolvableReferenceReason,
+  type InlineExtractTrustScope,
+  type WorkflowFileFormat,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
 import type { SubWorkflowResult } from "./SubWorkflowTypes";
@@ -91,6 +97,8 @@ export interface FailureRecord {
  * - PriorContextRunSource: Inject the complete, terminal timeline of a
  *   completed run in this workspace, selected by workflow and run number.
  *   Sources intentionally contain no path.
+ * - ParentPriorContext: Inject output of the workflow that launched this one
+ *   (`{ parent: previous }`), selected with a same-run selector.
  *
  * Context is injected as an XML block before the user's prompt text.
  * Note: When used with resumeSession:true, context may be duplicated — this is accepted behavior.
@@ -99,7 +107,52 @@ export type PriorContext =
   | (typeof PRIOR_CONTEXT_KEYWORDS)[keyof typeof PRIOR_CONTEXT_KEYWORDS]
   | number[]
   | PreviousStepsPriorContext
-  | PriorContextRunSource;
+  | PriorContextRunSource
+  | ParentPriorContext;
+
+/** The same-run selectors a {@link ParentPriorContext} applies to the parent's output. */
+export type ParentPriorContextSelector =
+  | (typeof PRIOR_CONTEXT_KEYWORDS)[keyof typeof PRIOR_CONTEXT_KEYWORDS]
+  | number[]
+  | PreviousStepsPriorContext;
+
+/**
+ * Output of the workflow that launched this one, as `$parent:previous` and
+ * its siblings read it inline. `parent` takes the existing same-run selectors,
+ * numbered in the parent's own steps. It never takes a run address or another
+ * `{ parent }`: each level reads only its immediate parent.
+ */
+export interface ParentPriorContext {
+  parent: ParentPriorContextSelector;
+}
+
+/** True when a prior-context value selects the parent workflow's output. */
+export function isParentPriorContext(
+  value: unknown
+): value is ParentPriorContext {
+  if (!value || Array.isArray(value) || typeof value !== "object") {
+    return false;
+  }
+  const selector = (value as Record<string, unknown>)[PRIOR_CONTEXT_PARENT_KEY];
+  if (typeof selector === "string") {
+    return (Object.values(PRIOR_CONTEXT_KEYWORDS) as string[]).includes(
+      selector
+    );
+  }
+  if (Array.isArray(selector)) {
+    return (
+      selector.length > 0 &&
+      selector.every((entry) => Number.isSafeInteger(entry) && entry >= 1)
+    );
+  }
+  return (
+    typeof selector === "object" &&
+    selector !== null &&
+    isPreviousStepsPriorContext(selector as PriorContext) &&
+    Number.isSafeInteger((selector as PreviousStepsPriorContext).previous) &&
+    (selector as PreviousStepsPriorContext).previous >= 1
+  );
+}
 
 /**
  * A completed run in this workspace, as a person types it: `workflow` is a
@@ -452,6 +505,8 @@ export const EXECUTION_PROPERTY_KEYS = [
 ] as const satisfies readonly (keyof ExecutionProperties)[];
 
 export interface PromptFile extends ExecutionProperties {
+  /** Parser-only indication that the outermost source declared template metadata. */
+  readonly outerTemplate?: boolean;
   /** Workflow definition schema version; omitted on hand-authored legacy files (format 1). */
   schemaVersion?: number;
   /**
@@ -604,13 +659,62 @@ export interface CoordinationScopeSnapshot {
   attestationNotice: string;
 }
 
-/** A client's addressed view into a lineage: either the mutable draft or one promoted run. */
-export type WorkflowViewAddress =
+/**
+ * Where a copied inline workflow came from: a lineage (**Copy from existing…**)
+ * or a workflow file as the step wrote its path (**Inline a copy**).
+ */
+export type InlineCopyProvenance =
+  | {
+      kind: Extract<InlineCopyRequestSourceKind, "lineage">;
+      workflowKey: WorkflowKey;
+    }
+  | {
+      kind: Extract<InlineCopyRequestSourceKind, "file">;
+      /** The step's `workflow` path as written (workspace-relative, `/` separators). */
+      path: string;
+    };
+
+/** The addresses that name a lineage's draft or one of its promoted runs. */
+export type WorkflowLineageViewAddress =
   | { workflowKey: WorkflowKey; kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.DRAFT }
   | {
       workflowKey: WorkflowKey;
       kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.RUN;
       runRef: RunRef;
+    };
+
+/** One segment of an inline path: a carried `stepId` or `finalStep` at level 1, a positional key or `finalStep` below (I10). */
+export type InlinePathSegment = string;
+
+/** Segments from the base definition down to one inline definition (I10). */
+export type InlinePath = readonly InlinePathSegment[];
+
+/**
+ * What the step editor held when **New inline workflow** was pressed: the
+ * wrapper fields and the position the step editor targets. The wrapper is
+ * written only by the first edit inside the new definition (lazy creation).
+ */
+export interface InlinePendingWrapper {
+  wrapperFields: Pick<SubWorkflowStep, "name" | "color" | "enabled" | "onFail">;
+  /** `afterIndex` is -1 for an empty parent queue, as for Add step. */
+  placement:
+    | { afterIndex: number }
+    | { finalStep: true }
+    | { replaceSegment: InlinePathSegment };
+}
+
+/**
+ * A client's addressed view: the lineage's mutable draft, one promoted run, or
+ * an in-memory projection of an inline definition inside either.
+ */
+export type WorkflowViewAddress =
+  | WorkflowLineageViewAddress
+  | {
+      /** Always `base.workflowKey`, so lineage-keyed UI keeps working. */
+      workflowKey: WorkflowKey;
+      kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+      base: WorkflowLineageViewAddress;
+      inlinePath: InlinePath;
     };
 
 /** Addresses exactly one promoted run within a lineage. */
@@ -636,6 +740,105 @@ export interface WorkflowSchedule {
    * its own process zone. Absent on schedules saved before ctrlyoke 0.7.2.
    */
   timeZone?: string;
+}
+
+/** A reference a rebase had to leave as written, with where it sits. */
+export interface UnresolvableReference {
+  /** JSON pointer of the field holding it, from the rebased value's root. */
+  readonly pointer: string;
+  /** The reference token (or prompt/workflow path) exactly as written. */
+  readonly reference: string;
+  readonly reason: UnresolvableReferenceReason;
+}
+
+/** Which definition an inline copy was taken from. */
+export type InlineCopySourceUsed =
+  | {
+      readonly kind: Extract<InlineCopySourceKind, "file">;
+      readonly path: string;
+    }
+  | {
+      readonly kind: Extract<InlineCopySourceKind, "head">;
+      readonly workingFilePath: string;
+      /** Absent when the head is the draft. */
+      readonly runRef?: RunRef;
+    };
+
+/** What a confirmation must tell the user about an inline copy. */
+export interface InlineCopyReport {
+  readonly source: InlineCopySourceUsed;
+  /** The file-level keys inline rejects that the source root held. */
+  readonly droppedFileKeys: readonly string[];
+  /**
+   * The source's own `trustedExternalRoots` (`null`: an explicit "none"),
+   * present only when it declared some. The copy inherits the parent's trust,
+   * so its external references now need the parent's approval.
+   */
+  readonly droppedTrustedExternalRoots?: readonly string[] | null;
+  /** Root keys left out because settings, not the author, supplied them. */
+  readonly droppedDefaultedKeys: readonly string[];
+  /**
+   * True when the head had no `_runtime.settingsDefaultedKeys`, so
+   * `droppedDefaultedKeys` are the keys equal to today's settings.
+   */
+  readonly defaultedKeysInferred: boolean;
+  /** Variable names left out because the CLI's `--var` supplied them (names only, never values). */
+  readonly excludedCliVars: readonly string[];
+  /** Paths left as written because they have no valid spelling in the target. */
+  readonly unresolvableReferences: readonly UnresolvableReference[];
+}
+
+/**
+ * The external-root scope an extracted file carries: the parent's effective
+ * `trustedExternalRoots`, never a broader one (I12).
+ */
+export type InlineExtractTrust =
+  | { readonly scope: Extract<InlineExtractTrustScope, "inherit"> }
+  | { readonly scope: Extract<InlineExtractTrustScope, "none"> }
+  | {
+      readonly scope: Extract<InlineExtractTrustScope, "restricted">;
+      readonly roots: readonly string[];
+    };
+
+/** What the Extract to file confirmation must tell the user (I12). */
+export interface InlineExtractReport {
+  /** The new file, workspace-relative with `/` separators. */
+  readonly filePath: string;
+  readonly format: WorkflowFileFormat;
+  /** The `workflow` value the wrapper step will hold, spelled as the parent resolves it. */
+  readonly workflowReference: string;
+  /**
+   * Root keys written because the inline workflow inherited them from its
+   * parent (execution keys, an addressed `priorContext`, `maxSteps`). Names
+   * only: a value may be sensitive.
+   */
+  readonly addedKeys: readonly string[];
+  /** Inherited variable names written because the inline root did not override them. */
+  readonly addedVars: readonly string[];
+  /** Root keys left out because settings filled them in rather than the parent's author. */
+  readonly droppedDefaultedKeys: readonly string[];
+  /**
+   * True when the parent's working file has no `_runtime.settingsDefaultedKeys`,
+   * so `droppedDefaultedKeys` are the keys equal to what settings supply today:
+   * a guess, as for Copy.
+   */
+  readonly defaultedKeysInferred: boolean;
+  /**
+   * Parent variable names left out because the original file does not declare
+   * them (a working file written before `--var` names were recorded).
+   */
+  readonly droppedVars: readonly string[];
+  /** Parent variable names left out because the CLI's `--var` supplied them (names only, never values). */
+  readonly excludedCliVars: readonly string[];
+  readonly trust: InlineExtractTrust;
+  /** Restricted roots with no decision under the new file's identity; it fails closed until approved. */
+  readonly pendingExternalRoots: readonly string[];
+  /** Secret grants the file declares that this workspace has not approved. */
+  readonly unapprovedSecretGrants: readonly string[];
+  /** False when the secret-grant check could not run, so `unapprovedSecretGrants` says nothing. */
+  readonly secretGrantsChecked: boolean;
+  /** Paths left as written because they have no valid spelling from the new file. */
+  readonly unresolvableReferences: readonly UnresolvableReference[];
 }
 
 /**
@@ -690,6 +893,36 @@ export interface WorkflowLineageDescriptor {
     exportedByVersion: string;
     bundleName: string;
   };
+  /**
+   * Child lineages launched from this lineage's steps, keyed by the parent
+   * step key (`stepKeyOfParentLink`). Written only by
+   * `WorkflowLineageRepository.resolveChildLineage`, under this descriptor's
+   * lock. Optional and additive: no schema bump, older writers spread it along.
+   */
+  childLineages?: { [stepKey: string]: WorkflowKey };
+  /** Back-link on a child lineage: the parent lineage and step it belongs to. */
+  parentLineage?: { workflowKey: WorkflowKey; stepKey: string };
+  /**
+   * Test lineages of this (root) lineage's inline workflows (I4), keyed by
+   * `inlinePathKey`. Written only by `WorkflowLineageRepository.resolveTestLineage`
+   * under this descriptor's lock. Optional and additive, like `childLineages`.
+   */
+  testRunLineages?: { [inlinePathKey: string]: WorkflowKey };
+  /**
+   * Where each inline workflow of this lineage was copied from (I6), keyed by
+   * `inlinePathKey`. Written only by
+   * `WorkflowLineageRepository.setInlineCopySource` under this descriptor's
+   * lock, without a `revision` bump. Optional and additive, like
+   * `testRunLineages`; the source is never written into the authored
+   * definition.
+   */
+  inlineCopySources?: { [inlinePathKey: string]: InlineCopyProvenance };
+  /**
+   * Back-link on a test lineage: the root lineage and the inline path (an
+   * `inlinePathKey`) it tests. Never carries a client or projection identity.
+   * A test lineage has no `parentLineage`: it is not a child run of anything.
+   */
+  testRunOf?: { workflowKey: WorkflowKey; inlinePath: string };
   /** Monotonic; never decremented after deletion. */
   nextRunId: number;
   /**
@@ -712,6 +945,30 @@ export interface WorkflowLineageDescriptor {
 export interface WorkflowLineageCreationOptions {
   existingWorkflowKey?: WorkflowKey;
   isSystemGenerated?: boolean;
+  /**
+   * A parent step's launch of a child (I5): the draft goes into the child
+   * lineage the parent's index names for this step, allocated on first use.
+   */
+  childLineage?: ChildLineageLaunch;
+}
+
+/** Where a launched child's lineage comes from, and how its launch reserves it. */
+export interface ChildLineageLaunch {
+  parentWorkflowKey: WorkflowKey;
+  /** `stepKeyOfParentLink` of the launching step (an `inlinePathKey` for a test run). */
+  stepKey: string;
+  /**
+   * The launch is a Test run (I4): `parentWorkflowKey` is the root lineage and
+   * `stepKey` the inline path key, resolved through the root's
+   * `testRunLineages` instead of `childLineages`.
+   */
+  testRun?: true;
+  /**
+   * Takes the child lineage's start reservation (its runner lock). Called
+   * after the lineage is resolved and before anything in it is touched;
+   * throws when an older run still owns the lineage.
+   */
+  reserve(workspaceRoot: string, workflowKey: WorkflowKey): Promise<void>;
 }
 
 /**
@@ -842,11 +1099,30 @@ export interface WorktreeCompletionResult {
 }
 
 /**
+ * The run bookkeeping a parsed workflow carries before its working file
+ * exists: the CLI's `--var` names, which the loader moves into the working
+ * file's `_runtime`.
+ */
+export interface PromptFileRuntime {
+  cliVarNames?: string[];
+}
+
+/** A parsed workflow a host has tagged with run bookkeeping; never authored. */
+export type PromptFileWithRuntime = PromptFile & {
+  _runtime?: PromptFileRuntime;
+};
+
+/** The `--var` names recorded on a parsed workflow, if a host merged any. */
+export function cliVarNamesOf(workflow: PromptFile): string[] | undefined {
+  return (workflow as PromptFileWithRuntime)._runtime?.cliVarNames;
+}
+
+/**
  * Runtime metadata for working files (optional, not required for user-created files)
  * Tracks workflow execution state only - does NOT include execution properties
  * (those are tracked at workflow root and per-prompt _runtime)
  */
-export interface WorkingFileRuntime {
+export interface WorkingFileRuntime extends PromptFileRuntime {
   /** Run-file format version (`PersistedSchemaGuard`); stamped on every write. */
   schemaVersion?: number;
   /** Latest persisted run activity, including edits such as appending steps. */
@@ -880,6 +1156,19 @@ export interface WorkingFileRuntime {
   worktree?: WorkingFileWorktreeRuntime;
   /** Durable notice when an inherited worktree default degraded to none. */
   worktreeNotice?: string;
+  /**
+   * Root properties whose value was backfilled from settings rather than
+   * written by the author (sorted). An explicit write of a key removes it.
+   * An inline child's inherited-values panel treats these as coming from
+   * settings, not from the parent.
+   */
+  settingsDefaultedKeys?: string[];
+  /**
+   * Names of `vars` whose value came from the CLI's `--var` rather than the
+   * workflow's author (sorted). Run bookkeeping only: never part of an
+   * authored copy or an extracted file.
+   */
+  cliVarNames?: string[];
   /** Provenance chain for a run materialized from an exported run bundle. */
   importedFrom?: {
     provenance: {
@@ -1121,15 +1410,79 @@ export interface ScriptStep extends ScriptProperties, StepDisplayProperties {
 /** A step that executes another workflow as a child run. */
 export interface SubWorkflowStep extends StepDisplayProperties {
   type: typeof STEP_TYPES.WORKFLOW;
-  workflow: string | InlineSubWorkflowDefinition;
+  workflow: string | AuthoredInlineWorkflowDefinition;
   onFail?: ScriptStepAction;
   _runtime?: SubWorkflowRuntimeMetadata;
 }
 
 /** A single prompt or script step authored inline as a child workflow. */
-export type InlineSubWorkflowDefinition = (PromptStep | ScriptStep) & {
+export type SingleStepInlineDefinition = (
+  Omit<PromptStep, "_runtime"> | Omit<ScriptStep, "_runtime">
+) & {
   worktree?: WorktreeConfig;
-};
+} & Pick<PromptFile, "vars" | "maxSteps">;
+
+/**
+ * A workflow step authored as the inline definition itself
+ * (`workflow: { type: workflow, workflow: … }`): the nested value is a file
+ * path or another inline definition.
+ */
+export type WorkflowStepInlineDefinition = Omit<SubWorkflowStep, "_runtime"> & {
+  worktree?: WorktreeConfig;
+} & Pick<PromptFile, "vars" | "maxSteps">;
+
+/** An authored workflow, retaining parallel containers rather than runtime topology. */
+export type MultiStepInlineDefinition = Omit<
+  PromptFile,
+  | "schemaVersion"
+  | "trustedExternalRoots"
+  | "prompt"
+  | "steps"
+  | "parallelGroups"
+  | "finalStep"
+> &
+  (
+    | {
+        steps: import("../core/ParallelGroupTopology").ResolvedParallelItem[];
+        finalStep?: WorkflowStep;
+      }
+    | {
+        steps?: import("../core/ParallelGroupTopology").ResolvedParallelItem[];
+        finalStep: WorkflowStep;
+      }
+  );
+
+export type AuthoredInlineWorkflowDefinition =
+  | SingleStepInlineDefinition
+  | WorkflowStepInlineDefinition
+  | MultiStepInlineDefinition;
+
+/** Compatibility name for existing consumers of the authored definition. */
+export type InlineSubWorkflowDefinition = AuthoredInlineWorkflowDefinition;
+
+export function isMultiStepInlineDefinition(
+  value: InlineSubWorkflowDefinition
+): value is MultiStepInlineDefinition {
+  return "steps" in value || "finalStep" in value;
+}
+
+export function isWorkflowStepInlineDefinition(
+  value: InlineSubWorkflowDefinition
+): value is WorkflowStepInlineDefinition {
+  return (
+    !isMultiStepInlineDefinition(value) && value.type === STEP_TYPES.WORKFLOW
+  );
+}
+
+/** A single prompt or script step, the shapes the step editor can open. */
+export function isSingleStepInlineDefinition(
+  value: InlineSubWorkflowDefinition
+): value is SingleStepInlineDefinition {
+  return (
+    !isMultiStepInlineDefinition(value) &&
+    !isWorkflowStepInlineDefinition(value)
+  );
+}
 
 /** The step kinds an inline sub-workflow definition can wrap (D13). */
 export type InlineSubWorkflowStepKind =
@@ -1149,16 +1502,29 @@ function hasNonEmptyText(value: unknown): boolean {
 /**
  * Why a `workflow` value that is not a path is not an inline sub-workflow
  * definition (D13), or `undefined` when it is one. An inline definition is a
- * prompt step with non-empty `prompt` text or a script step with a non-empty
- * `script`; anything else (`null`, `{}`, `{ name }`) would otherwise fail only
- * when the child loads. The single source of the shape rule and its messages
- * for the parser, the dashboard sanitizer and run continuation.
+ * prompt step with non-empty `prompt` text, a script step with a non-empty
+ * `script`, a workflow step whose own `workflow` is a non-empty path or an
+ * inline definition, or a queue (`steps`/`finalStep`); anything else (`null`,
+ * `{}`, `{ name }`) would otherwise fail only when the child loads. The single
+ * source of the shape rule and its messages for the parser, the dashboard
+ * sanitizer and run continuation.
  */
 export function describeInvalidInlineSubWorkflowDefinition(
   value: unknown
 ): string | undefined {
+  return describeInvalidInlineDefinitionAt(value, new Set());
+}
+
+function describeInvalidInlineDefinitionAt(
+  value: unknown,
+  ancestors: Set<object>
+): string | undefined {
+  // An aliased YAML anchor can make a document cyclic.
+  if (typeof value === "object" && value !== null && ancestors.has(value)) {
+    return "Inline workflow definition cannot contain itself";
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return "A workflow step needs a workflow file path or an inline definition, which must be a single prompt or script step";
+    return "A workflow step needs a workflow file path or an inline definition (a workflow with steps or a finalStep, or a single prompt, script or workflow step)";
   }
   if ("_runtime" in value) {
     return "Inline workflow definition cannot contain _runtime";
@@ -1168,25 +1534,40 @@ export function describeInvalidInlineSubWorkflowDefinition(
     prompt?: unknown;
     script?: unknown;
   };
-  if (
-    candidate.type === STEP_TYPES.WORKFLOW ||
-    "steps" in candidate ||
-    "finalStep" in candidate ||
-    "parallel" in candidate
-  ) {
-    return "Inline workflow definition must be a single prompt or script step; use a workflow file for anything larger";
+  if ("steps" in candidate || "finalStep" in candidate) {
+    return (!("steps" in candidate) || Array.isArray(candidate.steps)) &&
+      (!("finalStep" in candidate) ||
+        (candidate.finalStep !== null &&
+          typeof candidate.finalStep === "object" &&
+          !Array.isArray(candidate.finalStep)))
+      ? undefined
+      : "Inline workflow steps must be an array and finalStep must be an object";
+  }
+  if ("parallel" in candidate) {
+    return "Inline workflow definition cannot be a bare parallel group; put the group inside steps";
+  }
+  if (candidate.type === STEP_TYPES.WORKFLOW) {
+    const nested = (candidate as { workflow?: unknown }).workflow;
+    return typeof nested === "string"
+      ? hasNonEmptyText(nested)
+        ? undefined
+        : "Inline workflow definition's workflow step needs a non-empty workflow path"
+      : describeInvalidInlineDefinitionAt(
+          nested,
+          new Set(ancestors).add(value)
+        );
   }
   if (candidate.type === STEP_TYPES.SCRIPT) {
     return hasNonEmptyText(candidate.script)
       ? undefined
-      : "Inline workflow definition must be a single prompt or script step: its script step needs a non-empty script";
+      : "Inline workflow definition's script step needs a non-empty script";
   }
   if (candidate.type === undefined || candidate.type === STEP_TYPES.PROMPT) {
     return hasNonEmptyText(candidate.prompt)
       ? undefined
-      : "Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text, or type: script with a script";
+      : "Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text, or type: script with a script";
   }
-  return `Inline workflow definition must be a single prompt or script step, not type ${JSON.stringify(candidate.type)}`;
+  return `Inline workflow definition cannot be type ${JSON.stringify(candidate.type)}; use steps or a finalStep, or a prompt, script or workflow step`;
 }
 
 /** Type guard for an inline sub-workflow definition. */
@@ -1305,9 +1686,21 @@ export function getWorkflowStepText(step: WorkflowStep): string {
   if (isPromptStep(step)) return step.prompt;
   if (isScriptStep(step)) return step.script;
   if (typeof step.workflow === "string") return step.workflow;
-  return isPromptStep(step.workflow)
-    ? step.workflow.prompt
-    : step.workflow.script;
+  return getInlineDefinitionText(step.workflow);
+}
+
+function getInlineDefinitionText(
+  definition: InlineSubWorkflowDefinition
+): string {
+  if (isMultiStepInlineDefinition(definition))
+    return definition.name ?? "Inline workflow";
+  if (isWorkflowStepInlineDefinition(definition)) {
+    if (definition.name !== undefined) return definition.name;
+    return typeof definition.workflow === "string"
+      ? definition.workflow
+      : getInlineDefinitionText(definition.workflow);
+  }
+  return isPromptStep(definition) ? definition.prompt : definition.script;
 }
 
 /** Display a child by its authored name, or the inner prompt/script text. */

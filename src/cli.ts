@@ -128,6 +128,7 @@ import {
   RunContinuationService,
 } from "./core/orchestration/RunContinuationService";
 import { WorkflowLineageRepository } from "./core/orchestration/WorkflowLineageRepository";
+import { readRunLaunchContext } from "./core/orchestration/RunLaunchContextReader";
 import { OutputHistoryManager } from "./core/orchestration/OutputHistoryManager";
 import { WorkspaceInitializer } from "./core/orchestration/WorkspaceInitializer";
 import { createPriorContextResolver } from "./core/orchestration/AddressedPriorContextResolver";
@@ -2285,12 +2286,21 @@ async function executeAddressedCliOperation(
       workspaceRoot,
       workflowKey
     );
+    // A child run appends relative to its own recorded base, not the
+    // lineage's latest source file.
+    const runLaunchContext = await readRunLaunchContext(
+      workspaceRoot,
+      { workflowKey, runRef },
+      { imported: Boolean(descriptor.importedFrom) }
+    );
     const tail = await parseAppendTail(
       operation,
       options as AppendOptions,
       platform,
       userFeedbackSink,
-      descriptor.originalFile
+      runLaunchContext
+        ? runLaunchContext.sourceDefinitionPath
+        : descriptor.originalFile
     );
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
@@ -2598,7 +2608,9 @@ async function validateCommand(
       finalStep: result.finalStep,
       parallelGroups: result.parallelGroups,
       workflowProperties: result,
+      outerTemplate: result.outerTemplate,
       globalMaxSteps: ConfigurationUtils.getGlobalMaxSteps(),
+      warnOnParentReferences: true,
     });
     const warnings = [...result.warnings, ...stepValidation.warnings];
 

@@ -1,0 +1,290 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { WorkflowPropertiesPanel } from "@components/layout/WorkflowPropertiesPanel";
+import { useEditorStore } from "@store/editorStore";
+import { useSettingsStore } from "@store/settingsStore";
+import { useUiStore } from "@store/uiStore";
+import { useWorkflowStore } from "@store/workflowStore";
+import { useSecretRegistryStore } from "@store/secretRegistryStore";
+import { DRAWER_PAGES } from "@/types/drawerPages";
+import {
+  INLINE_PROJECTION_READ_ONLY_REASONS,
+  INLINE_PROJECTION_UI_TEXT,
+  MESSAGE_TYPES,
+  WORKFLOW_PROPERTY_KEYS,
+} from "@root/types/DashboardConstants";
+import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
+
+const postMessage = vi.fn();
+
+function frame(depth: number, label: string): InlineProjectionViewFrame {
+  return { depth, address: null, committed: true, label, summary: label };
+}
+
+function openProjection(frames: InlineProjectionViewFrame[]): void {
+  useUiStore.setState({ inlineFrames: frames });
+}
+
+function resetStores(): void {
+  useWorkflowStore.getState().resetWorkflow();
+  useWorkflowStore.temporal.getState().clear();
+  useEditorStore.getState().resetEditor();
+  useSettingsStore.getState().resetSettings();
+  useUiStore.getState().resetUi();
+  useUiStore.setState({
+    settingsCollapsed: false,
+    workflowPropertiesActivePage: DRAWER_PAGES.HARNESS,
+  });
+  useSecretRegistryStore.getState().resetSecretRegistry();
+}
+
+function lastPropertiesUpdate(): Record<string, unknown> | undefined {
+  const updates = postMessage.mock.calls
+    .map(([message]) => message as Record<string, unknown>)
+    .filter(
+      (message) => message.type === MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES
+    );
+  return updates[updates.length - 1];
+}
+
+describe("WorkflowPropertiesPanel inside an inline workflow", () => {
+  beforeAll(() => {
+    if (!Range.prototype.getClientRects) {
+      Object.defineProperty(Range.prototype, "getClientRects", {
+        configurable: true,
+        value: () => [],
+      });
+    }
+  });
+
+  beforeEach(() => {
+    resetStores();
+    postMessage.mockClear();
+    (
+      window.vscodeApi as unknown as { postMessage: typeof postMessage }
+    ).postMessage = postMessage;
+  });
+
+  afterEach(cleanup);
+
+  it("labels an unset value with the parent it comes from", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      harness: { value: "claude-cli", fromDepth: 0 },
+    });
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(screen.getByTestId("inherited-source-harness")).toHaveTextContent(
+      INLINE_PROJECTION_UI_TEXT.INHERITED_FROM_PARENT
+    );
+  });
+
+  it("names the ancestor level that supplies a value two levels up", () => {
+    openProjection([frame(1, "Step 2"), frame(2, "Step 3")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      harness: { value: "claude-cli", fromDepth: 0 },
+      model: { value: "sonnet", fromDepth: 1 },
+    });
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(screen.getByTestId("inherited-source-harness")).toHaveTextContent(
+      "from Parent"
+    );
+    // Level 1 is the immediate parent of the innermost frame.
+    expect(screen.getByTestId("inherited-source-model")).toHaveTextContent(
+      INLINE_PROJECTION_UI_TEXT.INHERITED_FROM_PARENT
+    );
+  });
+
+  it("says 'from settings' when no ancestor supplies the key", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({});
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(screen.getByTestId("inherited-source-harness")).toHaveTextContent(
+      INLINE_PROJECTION_UI_TEXT.INHERITED_FROM_SETTINGS
+    );
+  });
+
+  it("compares an own value with the inherited one, not with settings", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      harness: { value: "claude-cli", fromDepth: 0 },
+      model: { value: "sonnet", fromDepth: 0 },
+    });
+    useSettingsStore.getState().setWorkflowProperties({
+      harness: "claude-cli", // the same as inherited: nothing to flag
+      model: "opus", // differs from inherited
+    });
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(
+      screen.queryByTestId("inherited-source-harness")
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("inherited-source-model")).toHaveTextContent(
+      "overrides parent"
+    );
+  });
+
+  it("offers no Set as Default (the host refuses it) and shows no source note outside a projection", () => {
+    useSettingsStore.getState().setWorkflowProperties({ model: "opus" });
+    const { unmount } = render(<WorkflowPropertiesPanel />);
+    expect(screen.getByText("Set as Default")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("inherited-source-model")
+    ).not.toBeInTheDocument();
+    unmount();
+
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({});
+    render(<WorkflowPropertiesPanel />);
+    expect(screen.queryByText("Set as Default")).not.toBeInTheDocument();
+  });
+
+  it("reads 'Parent's checkout' for an omitted worktree", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({});
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(
+      screen.getAllByText(INLINE_PROJECTION_UI_TEXT.PARENT_CHECKOUT).length
+    ).toBeGreaterThan(0);
+  });
+
+  it("shows trusted external roots as the parent's set, read-only", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
+    });
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      trustedExternalRoots: { value: ["/parent/root"], fromDepth: 0 },
+    });
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ trustedExternalRoots: ["/own/root"] });
+
+    render(<WorkflowPropertiesPanel />);
+
+    const roots = screen.getByTestId("inline-trusted-roots");
+    expect(roots).toHaveTextContent("/parent/root");
+    expect(roots).not.toHaveTextContent("/own/root");
+    expect(roots).toHaveTextContent(
+      INLINE_PROJECTION_UI_TEXT.TRUSTED_ROOTS_PARENT_NOTE
+    );
+    expect(
+      screen.queryByRole("combobox", { name: "Trusted External Roots" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Trusted External Roots" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no roots for a parent that disabled external roots", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
+    });
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      trustedExternalRoots: { value: null, fromDepth: 0 },
+    });
+
+    render(<WorkflowPropertiesPanel />);
+
+    expect(screen.getByTestId("inline-trusted-roots")).toHaveTextContent(
+      "None"
+    );
+  });
+
+  it("clears a variable placeholder by key, never writing the inherited value", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      harness: { value: "claude-cli", fromDepth: 0 },
+    });
+    useSettingsStore.getState().setWorkflowProperties({
+      harness: "{{h}}",
+      vars: { h: "codex-cli" },
+    });
+
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /^Clear \{\{h\}\}/ }));
+
+    const update = lastPropertiesUpdate();
+    expect(update?.clearedProperties).toEqual(["harness"]);
+    expect(update?.properties).not.toHaveProperty("harness", "claude-cli");
+    expect(
+      useSettingsStore.getState().workflowProperties.harness
+    ).toBeUndefined();
+  });
+
+  it("resets every key by clearing it, not by writing the settings values", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      harness: { value: "claude-cli", fromDepth: 0 },
+    });
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ harness: "codex-cli", model: "opus" });
+
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+
+    const update = lastPropertiesUpdate();
+    expect(update?.clearedProperties).toEqual([...WORKFLOW_PROPERTY_KEYS]);
+    expect(
+      Object.values(update?.properties as Record<string, unknown>).every(
+        (value) => value === undefined
+      )
+    ).toBe(true);
+    expect(useSettingsStore.getState().workflowProperties.harness).toBe(
+      undefined
+    );
+  });
+
+  it("still writes the settings defaults on Reset all outside a projection", () => {
+    useSettingsStore.getState().setWorkflowProperties({ model: "opus" });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+
+    const cleared = lastPropertiesUpdate()?.clearedProperties as string[];
+    expect(cleared).not.toContain("harness");
+  });
+
+  it("locks the property controls while the projection is read-only", () => {
+    openProjection([frame(1, "Step 2")]);
+    useUiStore.setState({
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message: "started",
+      },
+    });
+    useSettingsStore.getState().setInheritedWorkflowProperties({});
+
+    const { container } = render(<WorkflowPropertiesPanel />);
+    expect(container.querySelector(".pointer-events-none")).not.toBeNull();
+  });
+
+  it("stays editable while the projection is not read-only", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({});
+
+    const { container } = render(<WorkflowPropertiesPanel />);
+    expect(container.querySelector(".pointer-events-none")).toBeNull();
+  });
+});

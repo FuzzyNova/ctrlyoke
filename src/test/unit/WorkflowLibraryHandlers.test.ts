@@ -2159,6 +2159,53 @@ suite("WorkflowLibraryHandlers", () => {
   });
 
   suite("addressed save framing", () => {
+    test("inside an inline workflow, Save addresses the workflow it belongs to, never the projection", async () => {
+      await withWorkspace("ctrlyoke-save-inline-", async (workspaceRoot) => {
+        const repository = new WorkflowLineageRepository();
+        const lineage = await repository.createLineage(
+          workspaceRoot,
+          "inline-parent",
+          "Inline parent"
+        );
+        await writeDraftWorkingFile(workspaceRoot, lineage.workflowKey, 1_000);
+        const base = {
+          workflowKey: lineage.workflowKey,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        } as WorkflowViewAddress;
+        const projection = {
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+          base,
+          inlinePath: [{ stepId: "s1" }],
+        } as unknown as WorkflowViewAddress;
+        const messages: any[] = [];
+        const serializer = createWorkflowLibraryHandlers(
+          (message) => messages.push(message),
+          {} as any,
+          () =>
+            ({
+              getViewAddress: () => projection,
+              getQueueState: () => ({ workingFilePath: "unused" }),
+            }) as any,
+          () => undefined,
+          fakeWorkspaceState()
+        );
+
+        await serializer.handleSaveWorkflowRequest("save-root", base);
+        const dialog = messages.pop();
+        assert.strictEqual(
+          dialog.type,
+          MESSAGE_TYPES.SAVE_WORKFLOW_DIALOG_DATA
+        );
+        assert.deepStrictEqual(dialog.address, base);
+
+        await serializer.handleSaveWorkflowRequest("save-inline", projection);
+        assert.strictEqual(
+          messages.pop().type,
+          MESSAGE_TYPES.WORKFLOW_SAVE_FAILED
+        );
+      });
+    });
+
     test("frames a pending rewind as an intentional run export", async () => {
       const workspaceRoot = await fs.mkdtemp(
         path.join(os.tmpdir(), "ctrlyoke-save-frame-")

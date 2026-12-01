@@ -193,14 +193,31 @@
     }
   }
 
+  // The inline-projection chain the URL names (`inline=<seg>/<seg>`), mirroring
+  // `parseInlinePathKey`. An unreadable key is ignored, leaving the base.
+  function getUrlInlinePath() {
+    const key = new URLSearchParams(location.search).get("inline");
+    if (!key || !key.trim()) return undefined;
+    const segments = key.split(CONNECTION_CONFIG.inlinePathSeparator);
+    return segments.every((segment) => segment.length > 0)
+      ? segments
+      : undefined;
+  }
+
   function getUrlViewAddress() {
     const params = new URLSearchParams(location.search);
     const workflowKey = params.get("workflowKey");
     const runRef = params.get("runRef");
     if (!workflowKey || !workflowKey.trim()) return undefined;
-    return runRef && runRef.trim()
-      ? { workflowKey, kind: "run", runRef }
-      : { workflowKey, kind: "draft" };
+    const kinds = CONNECTION_CONFIG.viewAddressKinds;
+    const base =
+      runRef && runRef.trim()
+        ? { workflowKey, kind: kinds.RUN, runRef }
+        : { workflowKey, kind: kinds.DRAFT };
+    const inlinePath = getUrlInlinePath();
+    return inlinePath
+      ? { workflowKey, kind: kinds.INLINE, base, inlinePath }
+      : base;
   }
 
   function buildReadyMessage() {

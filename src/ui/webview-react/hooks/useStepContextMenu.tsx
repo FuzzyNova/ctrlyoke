@@ -40,6 +40,7 @@ import {
   postSetStartPositionMutation,
 } from "../utils/workflowMutation";
 import { useSteerTargets } from "@hooks/useSteerTargets";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import {
   findSteerTargetForStep,
   getSteerDraftDisabledReason,
@@ -144,6 +145,7 @@ export function useStepContextMenu({
   const displayedViewAddress = useUiStore((s) => s.displayedViewAddress);
   const activeWorkflowId = useUiStore((s) => s.activeWorkflowId);
   const steerTargets = useSteerTargets(activeWorkflowId);
+  const isInlineProjection = useIsViewingInlineProjection();
   const hiddenOutputTargets = useUiStore((s) => s.hiddenOutputTargets);
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
@@ -527,7 +529,7 @@ export function useStepContextMenu({
         y,
         items: [
           ...selectionMenuItems,
-          { type: "divider" },
+          { type: "divider" as const },
           ...buildStepCopyMenuItems({
             step,
             slotNumber: deleteIndex + 1,
@@ -537,7 +539,7 @@ export function useStepContextMenu({
             isCurrent: isCurrentStep,
             liveContextWindow,
           }),
-          { type: "divider" },
+          { type: "divider" as const },
           buildReplyToStepMenuItem({
             step,
             ...getStepSessionDetails(step, latestOutput, runtimeMeta),
@@ -554,7 +556,7 @@ export function useStepContextMenu({
             }),
             isExternallyManaged,
           }),
-          { type: "divider" },
+          { type: "divider" as const },
           ...buildStepOutputFilterMenuItems({
             hidden: hiddenOutputKeys.includes(targetKey),
             onToggle: () =>
@@ -600,34 +602,41 @@ export function useStepContextMenu({
                 });
             },
           },
-          { type: "divider" },
-          {
-            label: "Set Start Position",
-            icon:
-              direction === WORKTREE_POSITION_DIRECTIONS.REWIND
-                ? "codicon-debug-reverse-continue"
-                : "codicon-debug-step-over",
-            disabled: !canChangeStartPosition || isCurrentStep,
-            disabledTitle: isCurrentStep
-              ? "Already the current start position"
-              : "Cannot change start position while workflow is running",
-            onClick: () => handleSetStartPosition(setPositionTarget),
-          },
-          ...(pendingRewind?.fromStepIndex === deleteIndex
-            ? [
+          // Both reposition or discard the parent's run, which the host refuses
+          // for a projection.
+          ...(isInlineProjection
+            ? []
+            : [
+                { type: "divider" as const },
                 {
-                  label: "Discard Continuation",
-                  icon: "codicon-discard",
-                  disabled: isExternallyManaged,
-                  disabledTitle:
-                    externalReadOnlyLabel ?? "Read-only — external workflow",
-                  onClick: () =>
-                    postRunLifecycleMutation(lifecycleMessageTarget, {
-                      type: MESSAGE_TYPES.DISCARD_CONTINUATION,
-                    }),
+                  label: "Set Start Position",
+                  icon:
+                    direction === WORKTREE_POSITION_DIRECTIONS.REWIND
+                      ? "codicon-debug-reverse-continue"
+                      : "codicon-debug-step-over",
+                  disabled: !canChangeStartPosition || isCurrentStep,
+                  disabledTitle: isCurrentStep
+                    ? "Already the current start position"
+                    : "Cannot change start position while workflow is running",
+                  onClick: () => handleSetStartPosition(setPositionTarget),
                 },
-              ]
-            : []),
+                ...(pendingRewind?.fromStepIndex === deleteIndex
+                  ? [
+                      {
+                        label: "Discard Continuation",
+                        icon: "codicon-discard",
+                        disabled: isExternallyManaged,
+                        disabledTitle:
+                          externalReadOnlyLabel ??
+                          "Read-only — external workflow",
+                        onClick: () =>
+                          postRunLifecycleMutation(lifecycleMessageTarget, {
+                            type: MESSAGE_TYPES.DISCARD_CONTINUATION,
+                          }),
+                      },
+                    ]
+                  : []),
+              ]),
           ...(direction === "forward"
             ? [
                 { type: "divider" as const },
@@ -766,6 +775,7 @@ export function useStepContextMenu({
       getLatestPrompt,
       activeWorkflowId,
       steerTargets,
+      isInlineProjection,
     ]
   );
 

@@ -5,6 +5,8 @@ import {
   RUN_DEFINITION_DECISIONS,
   USER_FEEDBACK_SEVERITY,
   WORKFLOW_PROPERTY_KEYS,
+  INLINE_PROJECTION_NOT_AVAILABLE,
+  FINAL_STEP_PHASES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type WorkflowPropertyKey,
 } from "../types/DashboardConstants";
@@ -30,6 +32,7 @@ import type {
   UpdateStepsMessage,
 } from "../types/WebviewMessageTypes";
 import { Log } from "../utils/Log";
+import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGuards";
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
@@ -59,16 +62,32 @@ export class WorkflowStepHandlers {
     }
 
     const { text, properties, action, promptName } = message;
+    const mutation =
+      this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+    const inlineCopy = parseInlineCopyProvenanceChange(message.inlineCopy);
 
     try {
-      await orchestrator.executeEphemeralPrompt(
-        text,
-        properties,
-        action,
-        promptName,
-        ctx.clientId,
-        this.mutationCoordinator.asWorkflowDefinitionMutation(message)
-      );
+      const append = () =>
+        orchestrator.executeEphemeralPrompt(
+          text,
+          properties,
+          action,
+          promptName,
+          ctx.clientId,
+          mutation
+        );
+      // The new step has no key until the append assigns its `stepId`, so the
+      // copy source is recorded after the write, only if it added a step.
+      if (inlineCopy) {
+        await orchestrator.recordInlineCopySourceOfNewStep(
+          ctx.clientId,
+          mutation?.address,
+          inlineCopy,
+          append
+        );
+      } else {
+        await append();
+      }
       // Queueing a step is a definition mutation with no other back-channel, so
       // without this the following property edit would carry a stale revision.
       await this.mutationCoordinator.publishViewIdentity(ctx);
@@ -241,6 +260,13 @@ export class WorkflowStepHandlers {
           ctx.clientId
         );
       }
+      // Only a save that committed gets here, so a refused one records nothing.
+      await orchestrator.recordInlineCopySource(
+        ctx.clientId,
+        mutation?.address,
+        { phase: FINAL_STEP_PHASES.QUEUE, index },
+        parseInlineCopyProvenanceChange(message.inlineCopy)
+      );
       // Identity-only, not a full RUN_VIEW_LOADED snapshot: the editing
       // client already holds the post-edit content from its own STEPS_EXTENDED
       // broadcast. A full snapshot here arrives with a bumped
@@ -352,6 +378,12 @@ export class WorkflowStepHandlers {
         message.finalStep ?? null,
         message.clearProperties,
         ctx.clientId
+      );
+      await orchestrator.recordInlineCopySource(
+        ctx.clientId,
+        this.mutationCoordinator.asWorkflowDefinitionMutation(message)?.address,
+        { phase: FINAL_STEP_PHASES.FINAL_STEP },
+        parseInlineCopyProvenanceChange(message.inlineCopy)
       );
       // Identity-only — see the comment in handleUpdatePrompt above.
       await this.mutationCoordinator.publishViewIdentity(ctx);
@@ -798,6 +830,8 @@ export class WorkflowStepHandlers {
           message.expectedDescriptorRevision,
           ctx.clientId
         );
+      } else if (message.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+        throw new Error(INLINE_PROJECTION_NOT_AVAILABLE);
       } else {
         await orchestrator.setStartPositionAtRun(
           {

@@ -61,6 +61,12 @@ export interface SubWorkflowLaunchRequest {
         parentDefinition: InlineParentDefinition;
       };
   parent: SubWorkflowParentLink;
+  /**
+   * What the child run records about how it was launched, computed once at
+   * dispatch. Absent when continuing a recorded child (`resumeChildRun`),
+   * whose own manifest value stays untouched.
+   */
+  launchContext?: ChildRunLaunchContext;
   parentExecution: {
     /** Where a child with no `worktree` key runs (D4a). */
     executionRoot: string;
@@ -143,13 +149,96 @@ export interface InlineParentDefinition {
   trustIdentityPath?: string;
 }
 
+/**
+ * What the parent's launching step could see at dispatch (I9). The child's
+ * `$parent:` reads resolve against exactly this, never against the parent's
+ * current file or timeline, so a continuation after the parent was rewound or
+ * extended sees what the original launch saw.
+ */
+export interface ParentLaunchScope {
+  /**
+   * Parent queue steps visible to the launcher (0-based count, so steps
+   * `[0, queueBoundary)`): the launching step's index for a sequential queue
+   * step, the group's start boundary for a parallel member (same admission
+   * boundary the runtime uses, ad-hoc promotion included), and the whole
+   * queue for a final-step child.
+   */
+  readonly queueBoundary: number;
+  /**
+   * Parent final-step passes completed before the launch: a final-step
+   * child sees only passes before its own (`loopIndex`), a queue child the
+   * passes the run had already completed.
+   */
+  readonly finalStepPassesVisible: number;
+  /**
+   * The parent timeline's last sequence number at launch. Output recorded
+   * after it (follow-ups to earlier steps, later passes) is never visible.
+   */
+  readonly timelineCutoff: number;
+  /** The parent run's `definitionRevision` at launch. */
+  readonly definitionRevision: number;
+}
+
+/**
+ * Per-run launch context, recorded on the child's manifest beside `parentRun`
+ * in its first manifest write. Optional everywhere (no schema bump): a run
+ * seeded re-run can retain the source and trust paths without a parent, and an
+ * older manifest without it still reads.
+ * Replay, reattach and direct continue read the run's own value, never the
+ * lineage's latest source.
+ */
+export interface ChildRunLaunchContext {
+  /** Base for `./`/`../` references in the child's definition (not Save's destination). */
+  readonly sourceDefinitionPath?: string;
+  /** Path workflow-scoped trust approvals are keyed by. */
+  readonly trustIdentityPath?: string;
+  /** Checkout the child's definition lives in, and a worktree child branches from (D4b). */
+  readonly sourceCheckoutRoot?: string;
+  /** The parent's execution root a child without its own worktree inherits (D4a). */
+  readonly executionRoot?: string;
+  /**
+   * The Git toplevel of the parent's execution checkout, which an inheriting
+   * child shares (D4a). Absent on runs recorded before it existed; a direct
+   * continue then takes `executionRoot`.
+   */
+  readonly executionCheckoutRoot?: string;
+  /** Workflow files active above the child, root first (D10). */
+  readonly ancestorPaths?: readonly string[];
+  /** What the launching step could see (I9); absent when it could not be established. */
+  readonly parentScope?: ParentLaunchScope;
+  /**
+   * Set on a Test run (I11) and inherited by every descendant launch: no
+   * launch in the tree may switch to the workspace checkout, reuse a named
+   * worktree or merge outside the tree (`src/utils/TestRunPlacement.ts`).
+   */
+  readonly testIsolation?: true;
+  /**
+   * Only on a Test run of a level-1 inline workflow opened from a run (I9 on
+   * I4): the parent run its `$parent:` reads are served from, and what the
+   * wrapper's step could see of it at test launch. It is **not** `parentRun`:
+   * the test is nobody's child, so nothing links the parent run to it.
+   */
+  readonly referenceParent?: {
+    readonly workflowKey: WorkflowKey;
+    readonly runRef: RunRef;
+    readonly scope: ParentLaunchScope;
+  };
+}
+
 /** Load-time inputs a parent hands to the child instance it launches. */
 export interface SubWorkflowLoadOptions {
   parentRun?: SubWorkflowParentLink;
+  /** Recorded on the child's first manifest write. */
+  launchContext?: ChildRunLaunchContext;
   parentExecution?: SubWorkflowLaunchRequest["parentExecution"];
   delegationChain?: readonly string[];
   /** Only for an inline child; see {@link InlineParentDefinition}. */
   parentDefinition?: InlineParentDefinition;
+  /**
+   * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
+   * `inlinePathKey`. A test run has no `parentRun`; this is its only link.
+   */
+  testRun?: { rootWorkflowKey: WorkflowKey; inlinePathKey: string };
 }
 
 /** Durable identity of the parent step requesting the child run. */
@@ -263,11 +352,7 @@ export interface SubWorkflowInstance {
   loadPromptFile(
     filePath: string,
     parsedPromptFile?: ParsedPromptFile | null,
-    options?: {
-      parentRun?: SubWorkflowParentLink;
-      parentExecution?: SubWorkflowLaunchRequest["parentExecution"];
-      delegationChain?: readonly string[];
-    }
+    options?: SubWorkflowLoadOptions
   ): Promise<boolean>;
   loadFromMemoryOrThrow(
     promptFile: PromptFile,
@@ -275,6 +360,11 @@ export interface SubWorkflowInstance {
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined>;
   executeLoadedPromptFile(): Promise<void>;
+  /**
+   * Give back the child lineage reservation a load took (I5) when the launch
+   * fails before a run consumes it. A no-op once a run was promoted.
+   */
+  releaseLaunchReservation?(): Promise<void>;
   executeContinuationAtRun(
     workflowKey: WorkflowKey,
     runRef: RunRef,
@@ -312,7 +402,6 @@ export interface SubWorkflowInstance {
 export interface SubWorkflowInstanceOptions {
   concurrent: boolean;
   ancestorPaths: readonly string[];
-  delegationChain: readonly string[];
 }
 
 export type SubWorkflowInstanceFactory = (

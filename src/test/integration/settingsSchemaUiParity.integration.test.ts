@@ -416,6 +416,10 @@ function schemaEnumValues(node: SchemaNode, document: SchemaNode): string[] {
 }
 
 const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
+  "editor/StepTypePicker.tsx#0":
+    "Selects a workflow step type, not a global setting.",
+  "editor/SubWorkflowStepFields.tsx#0":
+    "Picks an existing workflow to copy into the step (an action list, not a schema enum).",
   "layout/WorkflowPropertiesPanel.tsx#0":
     "Selects the tri-state boolean sandbox override (inherit/on/off).",
   "settings/SecretsSection.tsx#0":

@@ -24,6 +24,11 @@ import {
   formatSubWorkflowRunsLabel,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
+  INLINE_WORKFLOW_CARD_TEXT,
+  STEP_KEY_FORMAT,
+  INLINE_PROJECTION_UI_TEXT,
+  INLINE_TEST_RUN_ICON,
+  TEST_RUN_PLACEMENT_KINDS,
 } from "@root/types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "@root/types/SubWorkflowTypes";
 import type {
@@ -37,6 +42,8 @@ import type {
   CommandPreview,
   ConditionDefinitionPreview,
   StepExecutionPreview,
+  InlineChildPreview,
+  TestRunPlacementPreview,
   SubstitutedFieldPreview,
   VariableSubstitutionBlockerPreview,
   WorkflowExecutionPreview,
@@ -52,6 +59,13 @@ import {
 } from "@root/types/CommandDisplayFormatter";
 import { sendMessage } from "@messaging/sendMessage";
 import { isStandalone } from "@hooks/useVsCodeApi";
+import {
+  useIsViewingInlineProjection,
+  useIsInlineProjectionReadOnly,
+} from "@hooks/useIsViewingInlineProjection";
+import { useWorkflowStore } from "@store/workflowStore";
+import { openInlineWorkflowStep } from "@utils/inlineWrapperEditor";
+import { hasStarted } from "@root/utils/StepStatusDerivation";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { useCompatibilityDiagnostics } from "@hooks/useCompatibilityDiagnostics";
 import {
@@ -163,9 +177,20 @@ function getInlineSubWorkflowWorktree(
     : undefined;
 }
 
+function nestedPreview(
+  step: StepExecutionPreview
+): InlineChildPreview | undefined {
+  return step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE
+    ? step.subWorkflow.nested
+    : undefined;
+}
+
 function stepLabel(step: StepExecutionPreview): string {
   const workflowPath = getFileSubWorkflowPath(step);
   return (
+    (nestedPreview(step)
+      ? `${SUB_WORKFLOW_DASHBOARD_LABELS.previewRuns} ${nestedPreview(step)!.summary}`
+      : undefined) ||
     step.stepName?.trim() ||
     (workflowPath !== undefined
       ? formatSubWorkflowRunsLabel(workflowPath)
@@ -488,6 +513,63 @@ function WorktreeSummary({
   );
 }
 
+/**
+ * Where a Test run of the open inline workflow would execute (I11): a planned
+ * fresh worktree (shown as any worktree is), the workspace checkout the test
+ * must ask about, or a base that does not resolve.
+ */
+function TestRunPlacementSection({
+  placement,
+}: {
+  placement: TestRunPlacementPreview;
+}): React.ReactElement {
+  const text = INLINE_PROJECTION_UI_TEXT;
+  return (
+    <div data-testid="dry-run-test-run-placement">
+      <p className="mb-2 flex items-center gap-1 text-xs text-editor-fg">
+        <Icon name={INLINE_TEST_RUN_ICON} className="shrink-0" />
+        {text.TEST_RUN_PLACEMENT_TITLE}
+      </p>
+      {placement.kind === TEST_RUN_PLACEMENT_KINDS.ISOLATED ? (
+        <WorktreeSummary
+          worktree={placement.worktree}
+          substitutions={undefined}
+        />
+      ) : (
+        <div
+          className={`flex items-start gap-1 rounded-sm border px-3 py-2 text-xs ${
+            placement.kind === TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE
+              ? "border-error-fg/40 bg-severity-error-bg text-error-fg"
+              : "border-panel-border text-description-fg"
+          }`}
+          data-testid={`dry-run-test-run-placement-${placement.kind}`}
+        >
+          <Icon
+            name={
+              placement.kind === TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE
+                ? "error"
+                : "info"
+            }
+            className="mt-px shrink-0"
+          />
+          {placement.kind === TEST_RUN_PLACEMENT_KINDS.WORKSPACE ? (
+            <span>
+              {text.TEST_RUN_PLACEMENT_WORKSPACE_NOTE} {placement.why}.{" "}
+              {text.TEST_RUN_PLACEMENT_WORKSPACE_CONFIRM}
+            </span>
+          ) : (
+            <span>
+              {text.TEST_RUN_PLACEMENT_UNRESOLVABLE_NOTE}{" "}
+              <code className="break-all">{placement.base}</code>, which does
+              not resolve ({placement.detail}).
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const TIMELINE_BLOCK_KINDS = {
   ENTRY: "entry",
   RUN_LOCAL_GROUP: "run-local-group",
@@ -762,7 +844,7 @@ function OverviewPanel({
   const mutations = preview.steps.flatMap((step) => step.workspaceMutations);
   const stepsWithTimeline = preview.steps
     .map((step) => ({ step, entries: buildStepTimeline(step) }))
-    .filter(({ entries }) => entries.length > 0);
+    .filter(({ step, entries }) => entries.length > 0 || nestedPreview(step));
   const renderedGroupIds = new Set<string>();
   return (
     <div className="flex flex-col gap-5 p-4">
@@ -799,6 +881,10 @@ function OverviewPanel({
         />
       )}
 
+      {preview.testRunPlacement && (
+        <TestRunPlacementSection placement={preview.testRunPlacement} />
+      )}
+
       <SubstitutionList
         title="Substituted workflow fields"
         substitutions={preview.substitutions}
@@ -831,13 +917,22 @@ function OverviewPanel({
             if (!group) {
               return [
                 <section key={step.stepIndex} className="flex flex-col gap-2">
-                  <StepTimelineHeading step={step} />
-                  <TimelineSection
-                    entries={entries}
-                    onNavigate={(tab) =>
-                      onNavigateToStepTab(step.stepIndex, tab)
-                    }
-                  />
+                  {!nestedPreview(step) && <StepTimelineHeading step={step} />}
+                  {nestedPreview(step) ? (
+                    <NestedWorkflowPreview
+                      nested={nestedPreview(step)!}
+                      worktree={
+                        getInlineSubWorkflowWorktree(step) ?? preview.worktree
+                      }
+                    />
+                  ) : (
+                    <TimelineSection
+                      entries={entries}
+                      onNavigate={(tab) =>
+                        onNavigateToStepTab(step.stepIndex, tab)
+                      }
+                    />
+                  )}
                 </section>,
               ];
             }
@@ -876,13 +971,25 @@ function OverviewPanel({
                     key={member.step.stepIndex}
                     className="flex flex-col gap-2 border-l border-panel-border pl-2"
                   >
-                    <StepTimelineHeading step={member.step} />
-                    <TimelineSection
-                      entries={member.entries}
-                      onNavigate={(tab) =>
-                        onNavigateToStepTab(member.step.stepIndex, tab)
-                      }
-                    />
+                    {!nestedPreview(member.step) && (
+                      <StepTimelineHeading step={member.step} />
+                    )}
+                    {nestedPreview(member.step) ? (
+                      <NestedWorkflowPreview
+                        nested={nestedPreview(member.step)!}
+                        worktree={
+                          getInlineSubWorkflowWorktree(member.step) ??
+                          preview.worktree
+                        }
+                      />
+                    ) : (
+                      <TimelineSection
+                        entries={member.entries}
+                        onNavigate={(tab) =>
+                          onNavigateToStepTab(member.step.stepIndex, tab)
+                        }
+                      />
+                    )}
                   </div>
                 ))}
               </section>,
@@ -901,9 +1008,11 @@ function OverviewPanel({
 
 function SummaryPanel({
   step,
+  testRunPlacement,
   onNavigate,
 }: {
   step: StepExecutionPreview;
+  testRunPlacement: TestRunPlacementPreview | undefined;
   onNavigate: (tab: DryRunTab) => void;
 }): React.ReactElement {
   const properties = step.resolvedProperties;
@@ -969,6 +1078,10 @@ function SummaryPanel({
           worktree={step.subWorkflow.worktree}
           note={step.subWorkflow.note}
         />
+      )}
+
+      {testRunPlacement && (
+        <TestRunPlacementSection placement={testRunPlacement} />
       )}
 
       <SubstitutionList
@@ -1477,6 +1590,7 @@ function ConditionsPanel({
 function StepDetail({
   step,
   worktree,
+  testRunPlacement,
   activeTab,
   onTabChange,
   onNavigateToTab,
@@ -1487,6 +1601,7 @@ function StepDetail({
 }: {
   step: StepExecutionPreview;
   worktree: WorktreeExecutionPreview | undefined;
+  testRunPlacement: TestRunPlacementPreview | undefined;
   activeTab: DryRunTab;
   onTabChange: (tab: DryRunTab) => void;
   onNavigateToTab: (tab: DryRunTab) => void;
@@ -1549,7 +1664,14 @@ function StepDetail({
           Step {step.stepIndex + 1}
         </span>
       </div>
-      {workflowPath !== undefined ? (
+      {nestedPreview(step) ? (
+        <div className="overflow-y-auto p-4">
+          <NestedWorkflowPreview
+            nested={nestedPreview(step)!}
+            worktree={ownWorktree ?? worktree}
+          />
+        </div>
+      ) : workflowPath !== undefined ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <FileSubWorkflowPanel step={step} workflowPath={workflowPath} />
         </div>
@@ -1566,7 +1688,11 @@ function StepDetail({
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
             {activeTab === DRY_RUN_TABS.SUMMARY && (
-              <SummaryPanel step={step} onNavigate={onNavigateToTab} />
+              <SummaryPanel
+                step={step}
+                testRunPlacement={testRunPlacement}
+                onNavigate={onNavigateToTab}
+              />
             )}
             {activeTab === DRY_RUN_TABS.PAYLOAD && (
               <PayloadPanel
@@ -1589,6 +1715,104 @@ function StepDetail({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+const NestedPreviewDepth = React.createContext(0);
+
+function NestedWorkflowPreview({
+  nested,
+  worktree,
+}: {
+  nested: InlineChildPreview;
+  worktree: WorktreeExecutionPreview | undefined;
+}): React.ReactElement {
+  const depth = React.useContext(NestedPreviewDepth);
+  const readOnly = useIsInlineProjectionReadOnly();
+  const steps = useWorkflowStore((state) => state.steps);
+  const finalStep = useWorkflowStore((state) => state.finalStep);
+  const close = useExecutionPreviewStore((state) => state.close);
+  const wrapper =
+    nested.segment === STEP_KEY_FORMAT.FINAL_STEP
+      ? finalStep
+      : steps.find((step) => step._runtime?.stepId === nested.segment);
+  return (
+    <details className="rounded-sm border border-panel-border p-3">
+      <summary className="cursor-pointer text-xs font-semibold text-foreground">
+        {SUB_WORKFLOW_DASHBOARD_LABELS.previewRuns} {nested.summary}
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">
+        {depth === 0 &&
+          !readOnly &&
+          wrapper &&
+          !hasStarted(wrapper) &&
+          nested.segment && (
+            <button
+              type="button"
+              onClick={() => {
+                openInlineWorkflowStep(
+                  {
+                    postMessage: (message) => {
+                      const { type, ...payload } = message as {
+                        type: string;
+                        [key: string]: unknown;
+                      };
+                      sendMessage(type, payload);
+                    },
+                  },
+                  nested.segment!
+                );
+                close();
+              }}
+            >
+              {INLINE_WORKFLOW_CARD_TEXT.EDIT}{" "}
+              {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
+            </button>
+          )}
+        <NestedPreviewDepth.Provider value={depth + 1}>
+          {[
+            ...nested.steps,
+            ...(nested.finalStep ? [nested.finalStep] : []),
+          ].map((step, index) => (
+            <NestedStepDetail key={index} step={step} worktree={worktree} />
+          ))}
+        </NestedPreviewDepth.Provider>
+      </div>
+    </details>
+  );
+}
+
+function NestedStepDetail({
+  step,
+  worktree,
+}: {
+  step: StepExecutionPreview;
+  worktree: WorktreeExecutionPreview | undefined;
+}): React.ReactElement {
+  const [tab, setTab] = useState<DryRunTab>(DRY_RUN_TABS.SUMMARY);
+  const [chunks, setChunks] = useState<Record<string, boolean>>({});
+  const [shell, setShell] = useState<CommandDisplayShell>();
+  return (
+    <div className="rounded-sm border border-panel-border">
+      <StepDetail
+        step={step}
+        worktree={worktree}
+        testRunPlacement={undefined}
+        activeTab={tab}
+        onTabChange={setTab}
+        onNavigateToTab={setTab}
+        expandedChunks={chunks}
+        onToggleChunk={(index) =>
+          setChunks((current) => ({
+            ...current,
+            [`${step.stepIndex}:${index}`]:
+              !current[`${step.stepIndex}:${index}`],
+          }))
+        }
+        selectedShell={shell}
+        onSelectShell={setShell}
+      />
     </div>
   );
 }
@@ -1661,6 +1885,8 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
   const isStale = useExecutionPreviewStore((state) => state.isStale);
   const open = useExecutionPreviewStore((state) => state.open);
   const close = useExecutionPreviewStore((state) => state.close);
+  // The host refuses Run and the host-side export from a projection.
+  const isInlineProjection = useIsViewingInlineProjection();
   const [selection, setSelection] = useState<RailSelection>(
     scope.kind === PREVIEW_SCOPES.STEP
       ? scope.stepIndex
@@ -1823,26 +2049,30 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
             <span className="sm:hidden">Payload</span>
             <span className="hidden sm:inline">Copy payload</span>
           </button>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-sm text-description-fg transition-colors hover:text-foreground sm:px-3"
-            onClick={handleExport}
-            disabled={!preview}
-            title="Export"
-            aria-label="Export"
-          >
-            <Icon name="cloud-download" />
-            <span className="hidden sm:inline">Export</span>
-          </button>
-          <button
-            type="button"
-            className="ml-auto inline-flex items-center gap-1.5 rounded-sm bg-btn-bg px-2 py-1.5 text-sm text-btn-fg transition-colors hover:bg-btn-hover sm:px-3"
-            onClick={handleRun}
-          >
-            <Icon name="play" />
-            <span className="min-[360px]:hidden">Run</span>
-            <span className="hidden min-[360px]:inline">Run workflow</span>
-          </button>
+          {(!isInlineProjection || isStandalone) && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-sm text-description-fg transition-colors hover:text-foreground sm:px-3"
+              onClick={handleExport}
+              disabled={!preview}
+              title="Export"
+              aria-label="Export"
+            >
+              <Icon name="cloud-download" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
+          )}
+          {!isInlineProjection && (
+            <button
+              type="button"
+              className="ml-auto inline-flex items-center gap-1.5 rounded-sm bg-btn-bg px-2 py-1.5 text-sm text-btn-fg transition-colors hover:bg-btn-hover sm:px-3"
+              onClick={handleRun}
+            >
+              <Icon name="play" />
+              <span className="min-[360px]:hidden">Run</span>
+              <span className="hidden min-[360px]:inline">Run workflow</span>
+            </button>
+          )}
         </>
       }
     >
@@ -1911,6 +2141,7 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
               <StepDetail
                 step={activeStep}
                 worktree={preview.worktree}
+                testRunPlacement={preview.testRunPlacement}
                 activeTab={activeTab}
                 onTabChange={(tab) =>
                   setActiveTabs((current) => ({

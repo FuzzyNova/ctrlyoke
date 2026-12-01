@@ -164,11 +164,14 @@ describe("inline definitions round-trip through the editor", () => {
     });
     const store = useEditorStore.getState();
     store.setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
-    store.setPromptText("Implement the lane");
+    // An Inline form with no definition yet saves no inline workflow.
+    expect(
+      getSubWorkflowStepUpdateFromEditor(useEditorStore.getState())
+    ).toMatchObject({ text: "" });
     expect(
       getSubWorkflowStepUpdateFromEditor(useEditorStore.getState()).properties
         .workflow
-    ).toEqual({ prompt: "Implement the lane" });
+    ).toBeUndefined();
 
     store.setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
     const update = getSubWorkflowStepUpdateFromEditor(

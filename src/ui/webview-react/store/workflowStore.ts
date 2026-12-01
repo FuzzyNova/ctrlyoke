@@ -2300,29 +2300,39 @@ export const useWorkflowStore = create<
       // structure, workflow properties). Runtime-only changes (_runtime, status,
       // details) should never pollute the undo stack — running a workflow must
       // not cause undo to become enabled.
-      equality: (a, b) => {
-        if (
-          a.workflowName !== b.workflowName ||
-          a.steps.length !== b.steps.length ||
-          !deepValueEqual(a.parallelGroups, b.parallelGroups) ||
-          a.finalStep !== b.finalStep ||
-          a.runtimeUndoGeneration !== b.runtimeUndoGeneration ||
-          JSON.stringify(a.undoWorkflowProperties) !==
-            JSON.stringify(b.undoWorkflowProperties)
-        ) {
-          return false;
-        }
-        for (let i = 0; i < a.steps.length; i++) {
-          if (!isStepContentEqual(a.steps[i], b.steps[i])) {
-            return false;
-          }
-        }
-        return true;
-      },
+      equality: undoableStatesEqual,
       limit: 100,
     }
   )
 );
+
+/**
+ * Whether two undo snapshots hold the same user-editable content. The zundo
+ * `equality` option, and the check that decides whether a host-published
+ * projection view is a change worth an undo entry (`inlineProjectionMessageHandlers`).
+ */
+export function undoableStatesEqual(
+  a: UndoableWorkflowState,
+  b: UndoableWorkflowState
+): boolean {
+  if (
+    a.workflowName !== b.workflowName ||
+    a.steps.length !== b.steps.length ||
+    !deepValueEqual(a.parallelGroups, b.parallelGroups) ||
+    a.finalStep !== b.finalStep ||
+    a.runtimeUndoGeneration !== b.runtimeUndoGeneration ||
+    JSON.stringify(a.undoWorkflowProperties) !==
+      JSON.stringify(b.undoWorkflowProperties)
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.steps.length; i++) {
+    if (!isStepContentEqual(a.steps[i], b.steps[i])) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Wraps a state mutation in a temporal pause/resume so it does NOT create an

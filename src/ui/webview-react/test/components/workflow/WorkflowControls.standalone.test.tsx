@@ -125,6 +125,12 @@ describe("WorkflowControls bundle load choice in hosted mode", () => {
   });
 
   it("queues a picked file as a sub-workflow", () => {
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "wf-1" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+    });
     useWorkflowStore.setState({ fileName: "/path/to/workflow.yaml" });
     render(<WorkflowControls />);
     fireEvent.click(
@@ -135,7 +141,7 @@ describe("WorkflowControls bundle load choice in hosted mode", () => {
         name: SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflow,
       })
     );
-    expect(postMessage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
     expect(
       screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.pickerTitle)
     ).toBeInTheDocument();

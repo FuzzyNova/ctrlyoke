@@ -22,62 +22,7 @@ allOf:
         required:
           - _templateMeta
     then:
-      properties:
-        harness:
-          oneOf:
-            - $ref: '#/$defs/harnessId'
-            - $ref: '#/$defs/varPlaceholder'
-          title: Harness
-        steps:
-          type: array
-          items:
-            type: object
-            properties:
-              harness:
-                oneOf:
-                  - $ref: '#/$defs/harnessId'
-                  - $ref: '#/$defs/varPlaceholder'
-                title: Harness
-              _runtime:
-                type: object
-                properties:
-                  harness:
-                    $ref: '#/$defs/harnessId'
-                    title: Harness
-                title: Runtime
-              parallel:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    harness:
-                      $ref: '#/$defs/harnessId'
-                      title: Harness
-                    _runtime:
-                      type: object
-                      properties:
-                        harness:
-                          $ref: '#/$defs/harnessId'
-                          title: Harness
-                      title: Runtime
-                title: Parallel
-          title: Steps
-        finalStep:
-          type: object
-          properties:
-            harness:
-              oneOf:
-                - $ref: '#/$defs/harnessId'
-                - $ref: '#/$defs/varPlaceholder'
-              title: Harness
-            _runtime:
-              type: object
-              properties:
-                harness:
-                  $ref: '#/$defs/harnessId'
-                  title: Harness
-              title: Runtime
-          title: Final Step
+      $ref: '#/$defs/concreteHarnessRules'
 oneOf:
   - title: Single Step
     $ref: '#/$defs/singleStepRoot'
@@ -100,39 +45,12 @@ oneOf:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
   - title: Multiple Steps (or Working File)
+    required:
+      - steps
     allOf:
-      - $ref: '#/$defs/executionProperties'
+      - $ref: '#/$defs/authoredMultiStep'
       - $ref: '#/$defs/workflowOnlyProperties'
       - properties:
-          name:
-            type: string
-            description: >-
-              Optional workflow display name shown in the dashboard heading, recent workflows and
-              history. If omitted, the file name without its extension is used. Renaming the
-              workflow in the dashboard does not edit this file; the next Save writes the current
-              name back here. In a single-step file (a root `prompt` or `script`), `name` labels
-              that step instead. Not substituted: This structural field or identity value stays as
-              authored.
-            title: Name
-          steps:
-            description: >-
-              The ordered step queue. Each item is a prompt step, a script step, or a parallel
-              group.
-            type: array
-            items:
-              oneOf:
-                - $ref: '#/$defs/workflowStep'
-                - $ref: '#/$defs/parallelGroupItem'
-            title: Steps
-          finalStep:
-            $ref: '#/$defs/workflowStep'
-            description: >-
-              A step that always runs after all queued prompts complete. Can be an AI prompt or a
-              script step. If mcpServers includes "ctrlyoke" and the finalStep appends prompts,
-              those prompts run before finalStep executes again. Working files store resolved
-              harness/model/session metadata on finalStep._runtime; workflow phase/status remains in
-              the root _runtime.finalStep block.
-            title: Final Step
           parallelGroups:
             type: array
             description: Normalized working-file topology for authored parallel groups.
@@ -154,8 +72,6 @@ oneOf:
           _runtime:
             $ref: '#/$defs/runtimeMetadata'
             title: Runtime
-        required:
-          - steps
     type: object
     properties:
       $schema:
@@ -535,7 +451,7 @@ $defs:
     oneOf:
       - type: object
         allOf:
-          - $ref: '#/$defs/promptStep'
+          - $ref: '#/$defs/authoredPromptStep'
           - $ref: '#/$defs/workflowOnlyProperties'
         properties:
           $schema:
@@ -604,46 +520,15 @@ $defs:
           Workflow definition format version. Absent means format 1. Not substituted: This
           structural field or identity value stays as authored.
         title: Schema Version
-      type:
-        $ref: '#/$defs/subWorkflowStep/properties/type'
-        title: Type
-      name:
-        $ref: '#/$defs/stepDisplayProperties/properties/name'
-        title: Name
-      enabled:
-        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
-        title: Enabled
-      color:
-        $ref: '#/$defs/stepDisplayProperties/properties/color'
-        title: Color
-      workflow:
-        $ref: '#/$defs/subWorkflowStep/properties/workflow'
-        title: Workflow
-      onFail:
-        $ref: '#/$defs/subWorkflowStep/properties/onFail'
-        title: On Fail
-      _runtime:
-        $ref: '#/$defs/subWorkflowStep/properties/_runtime'
-        title: Runtime
-      worktree:
-        $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
-        title: Worktree
-      vars:
-        $ref: '#/$defs/workflowOnlyProperties/properties/vars'
-        title: Vars
       trustedExternalRoots:
         $ref: '#/$defs/workflowOnlyProperties/properties/trustedExternalRoots'
         title: Trusted External Roots
-      maxSteps:
-        $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
-        title: Max Steps
       _templateMeta:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
-    required:
-      - type
-      - workflow
     unevaluatedProperties: false
+    allOf:
+      - $ref: '#/$defs/authoredWorkflowStep'
   rootScriptStep:
     type: object
     description: A top-level script workflow with workflow-only properties.
@@ -660,82 +545,15 @@ $defs:
           Workflow definition format version. Absent means format 1. Not substituted: This
           structural field or identity value stays as authored.
         title: Schema Version
-      type:
-        $ref: '#/$defs/scriptStep/properties/type'
-        title: Type
-      name:
-        $ref: '#/$defs/stepDisplayProperties/properties/name'
-        title: Name
-      enabled:
-        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
-        title: Enabled
-      color:
-        $ref: '#/$defs/stepDisplayProperties/properties/color'
-        title: Color
-      executionMode:
-        $ref: '#/$defs/scriptStep/properties/executionMode'
-        title: Execution Mode
-      script:
-        $ref: '#/$defs/scriptStep/properties/script'
-        title: Script
-      env:
-        $ref: '#/$defs/scriptStep/properties/env'
-        title: Env
-      compareSource:
-        $ref: '#/$defs/scriptStep/properties/compareSource'
-        title: Compare Source
-      timeoutSec:
-        $ref: '#/$defs/scriptStep/properties/timeoutSec'
-        title: Timeout Sec
-      shell:
-        $ref: '#/$defs/scriptStep/properties/shell'
-        title: Shell
-      errorBehavior:
-        $ref: '#/$defs/scriptStep/properties/errorBehavior'
-        title: Error Behavior
-      secrets:
-        $ref: '#/$defs/scriptStep/properties/secrets'
-        title: Secrets
-      onPass:
-        $ref: '#/$defs/scriptStep/properties/onPass'
-        title: On Pass
-      onFail:
-        $ref: '#/$defs/scriptStep/properties/onFail'
-        title: On Fail
-      _runtime:
-        $ref: '#/$defs/scriptStep/properties/_runtime'
-        title: Runtime
-      worktree:
-        $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
-        title: Worktree
-      vars:
-        $ref: '#/$defs/workflowOnlyProperties/properties/vars'
-        title: Vars
       trustedExternalRoots:
         $ref: '#/$defs/workflowOnlyProperties/properties/trustedExternalRoots'
         title: Trusted External Roots
-      maxSteps:
-        $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
-        title: Max Steps
       _templateMeta:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
-      operator:
-        $ref: '#/$defs/scriptStep/properties/operator'
-        title: Operator
-      expected:
-        $ref: '#/$defs/scriptStep/properties/expected'
-        title: Expected
-      ignoreCase:
-        $ref: '#/$defs/scriptStep/properties/ignoreCase'
-        title: Ignore Case
-      returns:
-        $ref: '#/$defs/scriptStep/properties/returns'
-        title: Returns
-    required:
-      - type
-      - script
     unevaluatedProperties: false
+    allOf:
+      - $ref: '#/$defs/authoredScriptStep'
   priorContextRunSource:
     type: object
     additionalProperties: false
@@ -1323,9 +1141,9 @@ $defs:
       onFail:
         $ref: '#/$defs/stepOnFail'
         description: >-
-          What to do when the script fails or returns is not matched. 'continue': log a warning and
-          advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}}
-          placeholder is coerced and validated before dispatch.
+          What to do when the script fails or its `returns` check does not match. 'continue': log a
+          warning and advance the queue. 'stopWorkflow': halt execution (default). A whole-value
+          {{name}} placeholder is coerced and validated before dispatch.
         title: On Fail
       _runtime:
         $ref: '#/$defs/promptRuntimeMetadata'
@@ -1366,11 +1184,12 @@ $defs:
   subWorkflowStep:
     type: object
     description: >-
-      Runs another ctrlyoke workflow file to completion as its own child run, with its own lineage
-      and run history. The child keeps its own harness, vars, and finalStep. If the child file has
-      no worktree key, it runs in the parent's execution root; otherwise its worktree setting is
-      honoured. The parent step waits until the child run ends. A stopped child always stops the
-      parent; onFail controls failed children.
+      Runs another ctrlyoke workflow, a file or an inline definition, to completion as its own child
+      run, with its own lineage and run history. A file child keeps its own harness, vars, and
+      finalStep; an inline child inherits the parent's workflow-level settings and variables. If the
+      child has no worktree key, it runs in the parent's execution root; otherwise its worktree
+      setting is honoured. The parent step waits until the child run ends. A stopped child always
+      stops the parent; onFail controls failed children.
     allOf:
       - $ref: '#/$defs/stepDisplayProperties'
     properties:
@@ -1381,12 +1200,13 @@ $defs:
         title: Type
       workflow:
         description: >-
-          A workflow file path (not variable-substituted in v1), or an inline single prompt or
-          script step.
+          A workflow file path (not variable-substituted), or an authored inline workflow
+          definition. Inline workflows may contain their own steps, parallel groups, final step and
+          nested workflows.
         oneOf:
           - type: string
             minLength: 1
-          - $ref: '#/$defs/inlineSubWorkflowDefinition'
+          - $ref: '#/$defs/inlineWorkflowDefinition'
         title: Workflow
       onFail:
         $ref: '#/$defs/stepOnFail'
@@ -1404,32 +1224,6 @@ $defs:
     required:
       - type
       - workflow
-  inlineSubWorkflowDefinition:
-    oneOf:
-      - type: object
-        not:
-          required:
-            - _runtime
-        allOf:
-          - $ref: '#/$defs/promptStep'
-          - type: object
-            properties:
-              worktree:
-                $ref: '#/$defs/worktreeConfig'
-                title: Worktree
-        unevaluatedProperties: false
-      - type: object
-        not:
-          required:
-            - _runtime
-        allOf:
-          - $ref: '#/$defs/scriptStep'
-          - type: object
-            properties:
-              worktree:
-                $ref: '#/$defs/worktreeConfig'
-                title: Worktree
-        unevaluatedProperties: false
   subWorkflowRuntimeMetadata:
     type: object
     description: Runtime linkage to the child run this step started (added automatically during execution).
@@ -2289,6 +2083,25 @@ $defs:
         type: string
         description: Durable notice recorded when an inherited worktree default degraded to ordinary execution
         title: Worktree Notice
+      settingsDefaultedKeys:
+        type: array
+        items:
+          type: string
+        uniqueItems: true
+        description: >-
+          Workflow-level properties whose value was filled in from settings rather than written by
+          the author, sorted. Writing one of them explicitly removes it from the list.
+        title: Settings Defaulted Keys
+      cliVarNames:
+        type: array
+        items:
+          type: string
+        uniqueItems: true
+        description: >-
+          Names in vars whose value came from the CLI's --var rather than the workflow's author,
+          sorted; empty when there were none. Writing one of them explicitly removes it from the
+          list. Run bookkeeping: an extracted or copied workflow never carries these values.
+        title: CLI Var Names
       finalStep:
         type: object
         description: >-
@@ -2750,6 +2563,28 @@ $defs:
         description: >-
           Import all resolved queue and final-step output from a completed run of another workflow
           in this same workspace.
+      - $ref: '#/$defs/priorContextParent'
+  priorContextParent:
+    type: object
+    additionalProperties: false
+    required:
+      - parent
+    properties:
+      parent:
+        oneOf:
+          - $ref: '#/$defs/priorContextKeyword'
+          - $ref: '#/$defs/priorContextPromptNumbers'
+          - $ref: '#/$defs/priorContextPreviousCount'
+        description: >-
+          Which of the parent workflow's outputs to include, chosen like a same-run priorContext: a
+          keyword, step numbers in the parent's own numbering, or { previous: N }. It does not take
+          another run or a nested { parent }.
+        title: Parent
+    description: >-
+      Output of the workflow that launched this one, as it was when this run was launched: only the
+      parent steps before the launching workflow step (before its parallel group, for a lane), and
+      only final-step passes before the launching one. A run with no parent fails a step that uses
+      it, and a parent step number outside what was visible at launch is an error.
   priorContextKeyword:
     type: string
     enum:
@@ -2891,13 +2726,13 @@ $defs:
           - stopWorkflow
         default: stopWorkflow
         description: >-
-          What to do when the script fails or returns is not matched. 'continue': log a warning and
-          advance the queue. 'stopWorkflow': halt execution (default).
+          What to do when the step fails. 'continue': log a warning and advance the queue.
+          'stopWorkflow': halt execution (default).
       - $ref: '#/$defs/varPlaceholder'
     description: >-
-      What to do when the script fails or returns is not matched. 'continue': log a warning and
-      advance the queue. 'stopWorkflow': halt execution (default). A whole-value {{name}}
-      placeholder is coerced and validated before dispatch.
+      What to do when the step fails. 'continue': log a warning and advance the queue.
+      'stopWorkflow': halt execution (default). A whole-value {{name}} placeholder is coerced and
+      validated before dispatch.
   managedWorktreeConfig:
     type: object
     description: >-
@@ -3001,3 +2836,298 @@ $defs:
           Whether a failed member remains terminal for its parallel group. False when a per-step
           continue policy resolved the failure.
         title: Terminal Failure
+  authoredMultiStep:
+    description: An authored workflow with a step queue and optional final step.
+    allOf:
+      - $ref: '#/$defs/executionProperties'
+      - type: object
+        properties:
+          name:
+            type: string
+            description: >-
+              Optional workflow display name shown in the dashboard heading, recent workflows and
+              history. If omitted, the file name without its extension is used. Renaming the
+              workflow in the dashboard does not edit this file; the next Save writes the current
+              name back here. In a single-step file (a root `prompt` or `script`), `name` labels
+              that step instead. Not substituted: This structural field or identity value stays as
+              authored.
+            title: Name
+          steps:
+            description: >-
+              The ordered step queue. Each item is a prompt step, a script step, or a parallel
+              group.
+            type: array
+            items:
+              oneOf:
+                - $ref: '#/$defs/workflowStep'
+                - $ref: '#/$defs/parallelGroupItem'
+            title: Steps
+          finalStep:
+            $ref: '#/$defs/workflowStep'
+            description: >-
+              A step that always runs after all queued prompts complete. Can be an AI prompt or a
+              script step. If mcpServers includes "ctrlyoke" and the finalStep appends prompts,
+              those prompts run before finalStep executes again. Working files store resolved
+              harness/model/session metadata on finalStep._runtime; workflow phase/status remains in
+              the root _runtime.finalStep block.
+            title: Final Step
+        anyOf:
+          - required:
+              - steps
+          - required:
+              - finalStep
+  authoredPromptStep:
+    description: A single prompt workflow.
+    allOf:
+      - $ref: '#/$defs/promptStep'
+  authoredScriptStep:
+    type: object
+    description: An authored single-step script definition.
+    properties:
+      type:
+        $ref: '#/$defs/scriptStep/properties/type'
+        title: Type
+      name:
+        $ref: '#/$defs/stepDisplayProperties/properties/name'
+        title: Name
+      enabled:
+        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
+        title: Enabled
+      color:
+        $ref: '#/$defs/stepDisplayProperties/properties/color'
+        title: Color
+      executionMode:
+        $ref: '#/$defs/scriptStep/properties/executionMode'
+        title: Execution Mode
+      script:
+        $ref: '#/$defs/scriptStep/properties/script'
+        title: Script
+      env:
+        $ref: '#/$defs/scriptStep/properties/env'
+        title: Env
+      compareSource:
+        $ref: '#/$defs/scriptStep/properties/compareSource'
+        title: Compare Source
+      timeoutSec:
+        $ref: '#/$defs/scriptStep/properties/timeoutSec'
+        title: Timeout Sec
+      shell:
+        $ref: '#/$defs/scriptStep/properties/shell'
+        title: Shell
+      errorBehavior:
+        $ref: '#/$defs/scriptStep/properties/errorBehavior'
+        title: Error Behavior
+      secrets:
+        $ref: '#/$defs/scriptStep/properties/secrets'
+        title: Secrets
+      onPass:
+        $ref: '#/$defs/scriptStep/properties/onPass'
+        title: On Pass
+      onFail:
+        $ref: '#/$defs/scriptStep/properties/onFail'
+        title: On Fail
+      _runtime:
+        $ref: '#/$defs/scriptStep/properties/_runtime'
+        title: Runtime
+      worktree:
+        $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+        title: Worktree
+      vars:
+        $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+        title: Vars
+      maxSteps:
+        $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+        title: Max Steps
+      operator:
+        $ref: '#/$defs/scriptStep/properties/operator'
+        title: Operator
+      expected:
+        $ref: '#/$defs/scriptStep/properties/expected'
+        title: Expected
+      ignoreCase:
+        $ref: '#/$defs/scriptStep/properties/ignoreCase'
+        title: Ignore Case
+      returns:
+        $ref: '#/$defs/scriptStep/properties/returns'
+        title: Returns
+    required:
+      - type
+      - script
+  authoredWorkflowStep:
+    type: object
+    description: An authored single-step workflow definition.
+    properties:
+      type:
+        $ref: '#/$defs/subWorkflowStep/properties/type'
+        title: Type
+      name:
+        $ref: '#/$defs/stepDisplayProperties/properties/name'
+        title: Name
+      enabled:
+        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
+        title: Enabled
+      color:
+        $ref: '#/$defs/stepDisplayProperties/properties/color'
+        title: Color
+      workflow:
+        $ref: '#/$defs/subWorkflowStep/properties/workflow'
+        title: Workflow
+      onFail:
+        $ref: '#/$defs/subWorkflowStep/properties/onFail'
+        title: On Fail
+      _runtime:
+        $ref: '#/$defs/subWorkflowStep/properties/_runtime'
+        title: Runtime
+      worktree:
+        $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+        title: Worktree
+      vars:
+        $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+        title: Vars
+      maxSteps:
+        $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+        title: Max Steps
+    required:
+      - type
+      - workflow
+  inlineWorkflowDefinition:
+    type: object
+    description: >-
+      An authored inline workflow: a prompt, script, workflow step, or a queue with an optional
+      final step. File metadata, external trust roots and run bookkeeping belong to the enclosing
+      file and are excluded.
+    not:
+      anyOf:
+        - required:
+            - $schema
+        - required:
+            - schemaVersion
+        - required:
+            - _templateMeta
+        - required:
+            - trustedExternalRoots
+        - required:
+            - parallelGroups
+        - required:
+            - startedAt
+        - required:
+            - definitionRevision
+        - required:
+            - _runtime
+    anyOf:
+      - allOf:
+          - $ref: '#/$defs/authoredMultiStep'
+          - properties:
+              worktree:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+                title: Worktree
+              vars:
+                $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+                title: Vars
+              maxSteps:
+                $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+                title: Max Steps
+              conditions:
+                $ref: '#/$defs/workflowOnlyProperties/properties/conditions'
+                title: Conditions
+              worktreePresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktreePresets'
+                title: Worktree Presets
+        unevaluatedProperties: false
+      - allOf:
+          - $ref: '#/$defs/authoredPromptStep'
+          - properties:
+              worktree:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+                title: Worktree
+              vars:
+                $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+                title: Vars
+              maxSteps:
+                $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+                title: Max Steps
+        unevaluatedProperties: false
+      - allOf:
+          - $ref: '#/$defs/authoredScriptStep'
+          - properties:
+              worktree:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+                title: Worktree
+              vars:
+                $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+                title: Vars
+              maxSteps:
+                $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+                title: Max Steps
+        unevaluatedProperties: false
+      - allOf:
+          - $ref: '#/$defs/authoredWorkflowStep'
+          - properties:
+              worktree:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+                title: Worktree
+              vars:
+                $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+                title: Vars
+              maxSteps:
+                $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+                title: Max Steps
+        unevaluatedProperties: false
+  concreteHarnessRules:
+    properties:
+      harness:
+        oneOf:
+          - $ref: '#/$defs/harnessId'
+          - $ref: '#/$defs/varPlaceholder'
+        title: Harness
+      steps:
+        type: array
+        items:
+          type: object
+          properties:
+            harness:
+              oneOf:
+                - $ref: '#/$defs/harnessId'
+                - $ref: '#/$defs/varPlaceholder'
+              title: Harness
+            _runtime:
+              type: object
+              properties:
+                harness:
+                  $ref: '#/$defs/harnessId'
+                  title: Harness
+              title: Runtime
+            parallel:
+              type: array
+              items:
+                type: object
+                properties:
+                  harness:
+                    $ref: '#/$defs/harnessId'
+                    title: Harness
+                  _runtime:
+                    type: object
+                    properties:
+                      harness:
+                        $ref: '#/$defs/harnessId'
+                        title: Harness
+                    title: Runtime
+              title: Parallel
+        title: Steps
+      finalStep:
+        type: object
+        properties:
+          harness:
+            oneOf:
+              - $ref: '#/$defs/harnessId'
+              - $ref: '#/$defs/varPlaceholder'
+            title: Harness
+          _runtime:
+            type: object
+            properties:
+              harness:
+                $ref: '#/$defs/harnessId'
+                title: Harness
+            title: Runtime
+        title: Final Step
+    type: object

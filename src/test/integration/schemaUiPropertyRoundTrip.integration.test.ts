@@ -81,14 +81,10 @@ function propertiesOf(node: SchemaObject): Record<string, SchemaObject> {
 }
 
 /**
- * The workflow-file root branch of the top-level `oneOf` — located by the
- * branch that declares `steps` rather than by index, so reordering the schema's
- * `oneOf` does not silently empty this suite.
+ * The shared authored multi-step branch that declares the root `steps`.
  */
 function workflowRootBranch(): SchemaObject {
-  const branches = (schema.oneOf as SchemaObject[]).flatMap(
-    (branch) => (branch.allOf as SchemaObject[] | undefined) ?? [branch]
-  );
+  const branches = definition("authoredMultiStep").allOf as SchemaObject[];
   const found = branches.find((branch) => "steps" in propertiesOf(branch));
   assert.ok(found, "workflow root branch declaring `steps` not found");
   return found;
@@ -324,31 +320,28 @@ const subWorkflowStepProperties = () =>
   ).sort();
 
 /**
- * The properties an inline sub-workflow definition (D13) of `kind` can hold,
- * read from the schema's `inlineSubWorkflowDefinition` arm for that kind:
- * the wrapped step's own properties plus the inline root's (`worktree`). A
- * key added to either side joins this surface without editing the suite.
+ * The user-authorable properties of a single-step inline workflow definition,
+ * derived from its schema branches so new authored fields join the matrix.
  */
 function inlineSubWorkflowProperties(kind: "promptStep" | "scriptStep") {
-  const arms = definition("inlineSubWorkflowDefinition")
-    .oneOf as SchemaObject[];
-  const arm = arms.find((candidate) =>
+  const branches = definition("inlineWorkflowDefinition")
+    .anyOf as SchemaObject[];
+  const stepRef =
+    kind === "promptStep"
+      ? "#/$defs/authoredPromptStep"
+      : "#/$defs/authoredScriptStep";
+  const branch = branches.find((candidate) =>
     (candidate.allOf as SchemaObject[]).some(
-      (member) => member.$ref === `#/$defs/${kind}`
+      (member) => member.$ref === stepRef
     )
   );
-  assert.ok(arm, `inlineSubWorkflowDefinition arm wrapping ${kind} not found`);
-  const properties = new Set<string>();
-  for (const member of arm.allOf as SchemaObject[]) {
-    if (member.$ref === "#/$defs/promptStep") {
-      promptStepProperties().forEach((key) => properties.add(key));
-    } else if (member.$ref === "#/$defs/scriptStep") {
-      scriptStepProperties().forEach((key) => properties.add(key));
-    } else {
-      assert.ok(
-        member.$ref === undefined,
-        `unexpected arm member ${member.$ref}`
-      );
+  assert.ok(branch, `inlineWorkflowDefinition branch ${stepRef} not found`);
+
+  const properties = new Set(
+    kind === "promptStep" ? promptStepProperties() : scriptStepProperties()
+  );
+  for (const member of branch.allOf as SchemaObject[]) {
+    if (member.$ref === undefined) {
       authorableProperties(member).forEach((key) => properties.add(key));
     }
   }
@@ -363,8 +356,8 @@ const subWorkflowStepSeed = () => ({
 });
 
 /**
- * An inline sub-workflow step surface. Its properties live inside
- * `workflow`, which the editor always sends whole (it is the step's content,
+ * An inline workflow step surface. Its properties live inside `workflow`,
+ * which the editor always sends whole (it is the step's content,
  * like a prompt's text), so a save carries the definition the editor loaded.
  * "Saving without" a property is therefore a save of the step's other fields
  * with the loaded definition unchanged, as the enable toggle and an
@@ -631,7 +624,8 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["trustedExternalRoots", ["settings-trusted-external-roots-mode"]],
   ["vars", ["settings-vars"]],
   // The shared worktree editor, behind the workflow properties panel
-  // (`settings`) and the inline sub-workflow form (`sub-workflow-step`).
+  // (`settings`). An inline workflow's own worktree is edited there too, in
+  // its projection.
   ["worktree", ["${idPrefix}-worktree-mode"]],
 ]);
 
@@ -660,8 +654,9 @@ const CONTENT_CONTROLS: ReadonlyMap<
         "sub-workflow-step-browse",
         "sub-workflow-step-form-file",
         "sub-workflow-step-form-inline",
-        "sub-workflow-step-inline-prompt",
-        "sub-workflow-step-inline-script",
+        "sub-workflow-step-new-inline",
+        "inline-workflow-edit",
+        "inline-workflow-open-child-run",
       ],
       renderSuite: "components/editor/SubWorkflowStepFields.test.tsx",
     },

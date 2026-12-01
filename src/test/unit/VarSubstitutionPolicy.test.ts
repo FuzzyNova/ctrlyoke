@@ -5,7 +5,10 @@ import {
   VarSubstitutionValidationError,
   VarSubstitutor,
 } from "../../utils/VarSubstitutor";
-import { validateWorkflowSchemaValue } from "../../utils/WorkflowSchemaValidation";
+import {
+  describeWorkflowSchemaValue,
+  validateWorkflowSchemaValue,
+} from "../../utils/WorkflowSchemaValidation";
 import type {
   PromptFile,
   PromptStep,
@@ -42,6 +45,95 @@ function isExcludedPolicyField(
 const POLICY_ENTRIES = Object.entries(VAR_SUBSTITUTION_POLICY) as Array<
   [string, VarSubstitutionPolicyEntry]
 >;
+
+type SchemaNode = { [key: string]: any };
+const VAR_PLACEHOLDER_SCHEMA_REF = "#/$defs/varPlaceholder";
+const INLINE_DEFINITION_REF = "#/$defs/inlineWorkflowDefinition";
+/**
+ * How many times one `$ref` may repeat on the path being walked. The inline
+ * workflow definition contains itself, so the walk unrolls it this many times
+ * (the definition and a grandchild) and stops, instead of recursing forever or
+ * dropping a sibling branch the way a global visited set would.
+ */
+const MAX_REF_REPEATS_ON_PATH = 2;
+
+function resolveSchemaRef(schema: SchemaNode, ref: string): SchemaNode {
+  return ref
+    .slice(2)
+    .split("/")
+    .reduce<any>((node, key) => node?.[key], schema);
+}
+
+function acceptsVarPlaceholder(node: SchemaNode): boolean {
+  return (
+    Array.isArray(node.oneOf) &&
+    node.oneOf.some(
+      (choice: SchemaNode) => choice.$ref === VAR_PLACEHOLDER_SCHEMA_REF
+    )
+  );
+}
+
+/**
+ * Every authored property path (`steps[].parallel[].harness`) below `start`
+ * whose schema accepts a `{{var}}` placeholder, followed through `$ref`,
+ * `allOf`/`oneOf`/`anyOf`, `if`/`then` and nested properties/items. A cycle is
+ * cut on the active path only: a `$ref` already `MAX_REF_REPEATS_ON_PATH`
+ * times above the current node is not entered again.
+ */
+function placeholderLocations(
+  schema: SchemaNode,
+  start: SchemaNode,
+  startRef?: string
+): { locations: Set<string>; nodesVisited: number } {
+  const locations = new Set<string>();
+  let nodesVisited = 0;
+  const walk = (
+    node: SchemaNode | undefined,
+    location: string,
+    refsOnPath: readonly string[]
+  ): void => {
+    if (!node || typeof node !== "object") return;
+    nodesVisited++;
+    if (typeof node.$ref === "string") {
+      const repeats = refsOnPath.filter((ref) => ref === node.$ref).length;
+      if (repeats >= MAX_REF_REPEATS_ON_PATH) return;
+      walk(resolveSchemaRef(schema, node.$ref), location, [
+        ...refsOnPath,
+        node.$ref,
+      ]);
+    }
+    if (acceptsVarPlaceholder(node)) locations.add(location);
+    for (const [name, child] of Object.entries(node.properties ?? {})) {
+      walk(
+        child as SchemaNode,
+        location ? `${location}.${name}` : name,
+        refsOnPath
+      );
+    }
+    if (node.items) walk(node.items, `${location}[]`, refsOnPath);
+    for (const keyword of ["allOf", "oneOf", "anyOf", "if", "then", "else"]) {
+      const branches = Array.isArray(node[keyword])
+        ? node[keyword]
+        : node[keyword]
+          ? [node[keyword]]
+          : [];
+      for (const branch of branches) walk(branch, location, refsOnPath);
+    }
+  };
+  walk(start, "", startRef ? [startRef] : []);
+  return { locations, nodesVisited };
+}
+
+/** Locations that belong to the definition itself, not to a nested inline workflow or runtime metadata. */
+function definitionLevel(locations: ReadonlySet<string>): string[] {
+  return [...locations]
+    .filter(
+      (location) =>
+        !/(^|\.)_runtime(\.|$)/.test(location) &&
+        !/(^|\.)workflow(\.|\[|$)/.test(location)
+    )
+    .sort();
+}
 
 suite("VarSubstitutionPolicy documentation", () => {
   test("dispatch text policy substitutes supported step fields on a copy", () => {
@@ -280,7 +372,11 @@ suite("VarSubstitutionPolicy documentation", () => {
     assert.ok(locations.length > 0);
     // The original sub-schema: the one non-placeholder branch, following a
     // $ref to its target (and through it when the target accepts placeholders too).
-    const original = (location: string): string => {
+    const original = (
+      location: string,
+      followed: readonly string[] = []
+    ): string => {
+      assert.ok(!followed.includes(location), `${location} refers to itself`);
       const branches = (at(location).oneOf as Node[])
         .map((choice, index) => ({
           choice,
@@ -291,7 +387,9 @@ suite("VarSubstitutionPolicy documentation", () => {
       const { choice, pointer } = branches[0]!;
       if (typeof choice.$ref !== "string") return pointer;
       const target = choice.$ref.slice(1);
-      return acceptsVar(at(target)) ? original(target) : target;
+      return acceptsVar(at(target))
+        ? original(target, [...followed, location])
+        : target;
     };
     const withoutAnnotations = (node: Node): string =>
       JSON.stringify(node, (key, value) =>
@@ -302,7 +400,9 @@ suite("VarSubstitutionPolicy documentation", () => {
         entry.kind === VAR_SUBSTITUTION_KINDS.VALUE ? [entry.schema] : []
       )
     );
-    const schemaOriginals = new Set(locations.map(original));
+    const schemaOriginals = new Set(
+      locations.map((location) => original(location))
+    );
     for (const location of locations) {
       const pointer = original(location);
       assert.ok(
@@ -330,6 +430,80 @@ suite("VarSubstitutionPolicy documentation", () => {
     assert.ok(
       !acceptsVar(at("/$defs/executionProperties/properties/sandboxMode"))
     );
+  });
+
+  test("walking placeholder locations terminates on the recursive inline definition", () => {
+    const schema = JSON.parse(
+      fs.readFileSync(repoPath("schemas", "workflow-schema.json"), "utf8")
+    ) as SchemaNode;
+    const fromRoot = placeholderLocations(schema, schema);
+    const fromInline = placeholderLocations(
+      schema,
+      schema.$defs.inlineWorkflowDefinition,
+      INLINE_DEFINITION_REF
+    );
+    // Cut on the active path, not globally: a grandchild is still reached.
+    for (const location of [
+      "steps[].workflow.harness",
+      "steps[].workflow.steps[].workflow.harness",
+      "finalStep.workflow.finalStep.harness",
+    ]) {
+      assert.ok(fromRoot.locations.has(location), location);
+    }
+    assert.ok(fromInline.locations.has("steps[].workflow.harness"));
+    // Bounded: a third unrolling of the definition would visit over 4x as many nodes.
+    assert.ok(fromRoot.nodesVisited < 250_000, String(fromRoot.nodesVisited));
+    assert.doesNotMatch(
+      [...fromRoot.locations].join("\n"),
+      /(workflow.*){4}/,
+      "unrolled past the repeat limit"
+    );
+
+    for (const pointer of [
+      "/$defs/subWorkflowStep/properties/workflow",
+      "/$defs/inlineWorkflowDefinition",
+    ]) {
+      assert.strictEqual(typeof describeWorkflowSchemaValue(pointer), "string");
+    }
+  });
+
+  test("an inline definition accepts placeholders at the same places as the workflow root", () => {
+    const schema = JSON.parse(
+      fs.readFileSync(repoPath("schemas", "workflow-schema.json"), "utf8")
+    ) as SchemaNode;
+    const root = placeholderLocations(schema, schema).locations;
+    const inline = placeholderLocations(
+      schema,
+      schema.$defs.inlineWorkflowDefinition,
+      INLINE_DEFINITION_REF
+    ).locations;
+    const rootLevel = definitionLevel(root);
+    assert.ok(rootLevel.length > 20, "the root accepts placeholders");
+    assert.deepStrictEqual(definitionLevel(inline), rootLevel);
+
+    // Seen from the parent, a step's inline workflow is the same set.
+    const nested = new Set(
+      [...root]
+        .filter((location) => location.startsWith("steps[].workflow."))
+        .map((location) => location.slice("steps[].workflow.".length))
+    );
+    assert.deepStrictEqual(definitionLevel(nested), rootLevel);
+
+    // Every value field of the substitution policy lands on a placeholder
+    // location at the root, and therefore inside an inline definition.
+    const valueEntries = POLICY_ENTRIES.filter(
+      ([, entry]) => entry.kind === VAR_SUBSTITUTION_KINDS.VALUE
+    );
+    assert.ok(valueEntries.length > 0);
+    for (const [field, entry] of valueEntries) {
+      const property = entry.path.join(".").replace(/\.\[\]/g, "[]");
+      const places = [property, `steps[].${property}`, `finalStep.${property}`];
+      const matched = places.filter((place) => root.has(place));
+      assert.ok(matched.length > 0, `${field} matches no root placeholder`);
+      for (const place of matched) {
+        assert.ok(inline.has(place), `${field}: ${place} missing in inline`);
+      }
+    }
   });
 
   test("each view path is owned by one entry, and excluded fields have none", () => {

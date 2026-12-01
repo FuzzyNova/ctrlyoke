@@ -1,4 +1,5 @@
 import * as path from "path";
+import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
 import { HarnessIntegration } from "../HarnessIntegration";
 import { IntegrationFactory } from "../IntegrationFactory";
@@ -7,12 +8,16 @@ import {
   type WorkflowInstanceExecutionOptions,
 } from "../WorkflowInstance";
 import { SubWorkflowLauncher } from "./SubWorkflowLauncher";
-import type { SubWorkflowInstance } from "../../types/SubWorkflowTypes";
+import type {
+  SubWorkflowInstance,
+  SubWorkflowInstanceOptions,
+} from "../../types/SubWorkflowTypes";
 import type { PlatformAdapter } from "../../platform/PlatformAdapter";
 import type {
   QueueState,
   PromptFile,
   RunnerHostIdentity,
+  RunRef,
   WorkflowKey,
   WorkflowSummary,
   WorkflowViewAddress,
@@ -138,6 +143,23 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
   readonly syncExecutingRunViews: (instance: WorkflowInstance) => void;
   /** Every instance state change, before a terminal state retires it. */
   readonly observeWorkflowActivity: (summary: WorkflowSummary) => void;
+  /**
+   * A resident instance's queue changed: inline projections open on its draft
+   * (`runRef: null`) or run re-resolve against it (design §3).
+   */
+  readonly refreshInlineProjections?: (match: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef | null;
+  }) => void;
+  /**
+   * A client's view address was set or re-delivered (navigation, refresh or an
+   * inline-projection move). Whatever hangs off the viewed definition, such as
+   * the Test run badges of its wrapper rows, follows it here.
+   */
+  readonly viewAddressUpdated?: (
+    clientId: string,
+    address: WorkflowViewAddress
+  ) => void;
   /** A client navigated to a different instance or run address. */
   readonly acknowledgeWorkflowView: (
     workflowId: string | null,
@@ -162,6 +184,14 @@ export class WorkflowInstanceRegistry
     (message: unknown) => void
   >();
   private readonly lineageBindingClients = new Set<string>();
+  /** Per-client inline-projection stacks; they move the client's view address. */
+  private readonly inlineProjections = new InlineProjectionRegistry({
+    getViewAddress: (clientId) =>
+      this.viewAddressRegistry.get(clientId) ?? null,
+    setViewAddress: (clientId, address) =>
+      this.setViewAddress(clientId, address),
+    getViewedWorkflowId: (clientId) => this.getViewedWorkflowId(clientId),
+  });
   private readonly lineageExecutionOwners = new Map<
     WorkflowKey,
     LineageExecutionClaim
@@ -180,17 +210,26 @@ export class WorkflowInstanceRegistry
   constructor(private readonly host: WorkflowInstanceRegistryHost) {
     this.viewerRegistry.set(this.host.panelClientId, null);
     this.subWorkflowLauncher = new SubWorkflowLauncher(
-      ({ ancestorPaths, delegationChain }) => {
-        const instance = this.createExternalWorkflowInstance({
-          subWorkflowHost: this.subWorkflowLauncher,
-          ancestorPaths,
-          delegationChain,
-        });
-        this.launcherOwnedInstanceIds.add(instance.id);
-        return instance;
-      },
+      (options) => this.createLauncherOwnedInstance(options),
       (instance) => this.releaseLauncherOwnedInstance(instance)
     );
+  }
+
+  /**
+   * An instance for a run that is launched rather than opened by a client (a
+   * sub-workflow child, or an inline workflow's Test run). Its own children
+   * launch through the shared sub-workflow launcher, and the registry leaves
+   * it alone until {@link releaseLauncherOwnedInstance}.
+   */
+  createLauncherOwnedInstance({
+    ancestorPaths,
+  }: SubWorkflowInstanceOptions): WorkflowInstance {
+    const instance = this.createExternalWorkflowInstance({
+      subWorkflowHost: this.subWorkflowLauncher,
+      ancestorPaths,
+    });
+    this.launcherOwnedInstanceIds.add(instance.id);
+    return instance;
   }
 
   /** A sub-workflow launcher still owns this instance; see `launcherOwnedInstanceIds`. */
@@ -206,7 +245,7 @@ export class WorkflowInstanceRegistry
    * one stays for its viewer. Retiring a PAUSED run disposes only the
    * instance: the pause stays on disk and the run stays continuable.
    */
-  private releaseLauncherOwnedInstance(child: SubWorkflowInstance): void {
+  releaseLauncherOwnedInstance(child: SubWorkflowInstance): void {
     if (!this.launcherOwnedInstanceIds.delete(child.id)) return;
     const instance = this.instances.get(child.id);
     if (!instance || instance.isDisposed) return;
@@ -235,6 +274,10 @@ export class WorkflowInstanceRegistry
 
   getViewerRegistry(): Map<string, string | null> {
     return this.viewerRegistry;
+  }
+
+  getInlineProjectionRegistry(): InlineProjectionRegistry {
+    return this.inlineProjections;
   }
 
   getViewAddressRegistry(): Map<string, WorkflowViewAddress | null> {
@@ -551,6 +594,7 @@ export class WorkflowInstanceRegistry
     if (acknowledgeUnchanged || !sameAddress) {
       this.host.acknowledgeWorkflowView(workflowId, address);
     }
+    if (address) this.host.viewAddressUpdated?.(clientId, address);
   }
 
   isWorkflowViewedByAnyClient(workflowId: string): boolean {
@@ -584,6 +628,7 @@ export class WorkflowInstanceRegistry
     this.viewerRegistry.delete(clientId);
     this.viewAddressRegistry.delete(clientId);
     this.viewMessageSinks.delete(clientId);
+    this.inlineProjections.dropClient(clientId);
     if (!workflowId || this.isLauncherOwned(workflowId)) return;
     if (
       this.retiredInstances.has(workflowId) &&
@@ -672,6 +717,12 @@ export class WorkflowInstanceRegistry
       }
       const summary = instance.getSummary();
       host.observeWorkflowActivity(summary);
+      if (state.workflowKey) {
+        host.refreshInlineProjections?.({
+          workflowKey: state.workflowKey,
+          runRef: state.runRef ?? null,
+        });
+      }
       const inRegistry = this.instances.has(instance.id);
       const lineageIdentity = `${state.workflowKey ?? ""}|${state.runRef ?? ""}`;
       if (lineageIdentity !== lastLineageIdentity) {

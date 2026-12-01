@@ -16,6 +16,7 @@ import type {
 } from "../types/DashboardConstants";
 import type {
   CliEvent,
+  FinalStepStatusDetails,
   CliOutput,
   HeadlessControlTargetMessage,
   HeadlessApprovalRequestMessage,
@@ -472,10 +473,17 @@ export class DashboardBroadcastHub
     status: StepStatus | null,
     loopCount: number,
     phase: FinalStepPhase | null,
-    workflowId?: string
+    workflowId?: string,
+    details?: FinalStepStatusDetails
   ): void {
     for (const client of this.clients) {
-      client.updateFinalStepStatus?.(status, loopCount, phase, workflowId);
+      client.updateFinalStepStatus?.(
+        status,
+        loopCount,
+        phase,
+        workflowId,
+        details
+      );
     }
   }
 

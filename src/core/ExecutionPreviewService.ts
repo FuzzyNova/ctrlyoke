@@ -2,6 +2,7 @@ import {
   analyzeCompatibility,
   type CompatibilityExecutionTarget,
 } from "../types/CompatibilityAnalyzer";
+import { withInlineChildSettingsDefaults } from "./InlineChildSettingsDefaults";
 import type {
   CompatibilityDiagnostic,
   HarnessCapabilityRegistrySnapshot,
@@ -21,6 +22,7 @@ import {
   PREVIEW_SCOPES,
   PREVIEW_STEP_TYPES,
   STEP_TYPES,
+  STEP_KEY_FORMAT,
   CAPABILITY_FIDELITIES,
   CAPABILITY_MECHANISMS,
   CAPABILITY_VERIFICATION_STATUSES,
@@ -38,6 +40,7 @@ import {
   SUB_WORKFLOW_DASHBOARD_LABELS,
 } from "../types/DashboardConstants";
 import * as path from "path";
+import { positionalStepIds } from "./StepIdentity";
 import type { PriorContextRequest } from "../utils/PriorContextMerge";
 import type {
   EndCondition,
@@ -60,22 +63,26 @@ import {
   describeInvalidInlineSubWorkflowDefinition,
   getStepType,
   isInlineSubWorkflowDefinition,
+  isMultiStepInlineDefinition,
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
   getWorkflowStepText,
   type DynamicQueueConfig,
+  type MultiStepInlineDefinition,
 } from "../types/CtrlYokeTypes";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
+  classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
 import {
-  classifySubWorkflowWorktree,
-  subWorkflowCreatesWorktree,
-} from "../utils/WorktreeConfigShape";
+  countInlineQueueSteps,
+  summarizeInlineWorkflowDefinition,
+} from "../utils/InlineWorkflowSummary";
+import { subWorkflowCreatesWorktree } from "../utils/WorktreeConfigShape";
 import type {
   ExecutionPropertyDefaults,
   ResolvedExecutionTarget,
@@ -92,6 +99,7 @@ import {
   type McpApplicationPreview,
   type McpServerPreview,
   type PermissionApplicationPreview,
+  type InlineChildPreview,
   type PermissionRulePreview,
   type ParallelGroupPreflightPreview,
   type RetryPreview,
@@ -262,6 +270,11 @@ interface PreviewExecutionCheckout {
 }
 
 const DEFAULT_SCOPE: ExecutionPreviewScope = { kind: PREVIEW_SCOPES.WORKFLOW };
+/** A JSON pointer into a child definition's `steps` or `finalStep`. */
+function isChildStepPointer(pointer: string): boolean {
+  return /^\/(steps|finalStep)(\/|$)/.test(pointer);
+}
+
 /** `stepIndex` that labels a step view as the workflow's `finalStep`. */
 const FINAL_STEP_VIEW_INDEX = -1;
 
@@ -289,9 +302,13 @@ export class ExecutionPreviewService {
   }
 
   async build(
-    request: ExecutionPreviewRequest
+    request: ExecutionPreviewRequest,
+    inheritParentCheckout = false
   ): Promise<WorkflowExecutionPreview> {
-    const preview = await this.buildUnredacted(request);
+    const preview = await this.buildUnredacted(
+      request,
+      inheritParentCheckout ? {} : undefined
+    );
     return redactExecutionPreview(preview);
   }
 
@@ -1065,15 +1082,29 @@ export class ExecutionPreviewService {
       ),
       // The launch names an unnamed parent after its file, as this does.
       this.resolveNamedWorkflow(request),
-      outerName
+      outerName,
+      // Requested variables are host overrides: they beat an inline default.
+      request.variables ?? {}
     );
-    const ownsCheckout = definition.worktree !== undefined;
+    const { ownsCheckout, plan: childWorktreePlan } =
+      classifyInlineChildWorktree(definition);
     // The child's definition was authored in the parent's file, so it
     // resolves references and trust from the parent's paths (D13).
-    const childPreview = await this.buildUnredacted(
+    const inlineDefinition = authored.workflow;
+    const fullDefinition = isMultiStepInlineDefinition(inlineDefinition);
+    // A launched child seeds its root from settings, so its steps resolve
+    // that settings layer, not the bare defaults the parent resolves against.
+    const childService = new ExecutionPreviewService({
+      ...this.options,
+      defaults: withInlineChildSettingsDefaults(this.options.defaults),
+    });
+    const childPreview = await childService.buildUnredacted(
       {
         workflow: definition,
-        scope: { kind: PREVIEW_SCOPES.STEP, stepIndex: 0 },
+        // A full definition previews every step; a single-step one is its step.
+        scope: fullDefinition
+          ? DEFAULT_SCOPE
+          : { kind: PREVIEW_SCOPES.STEP, stepIndex: 0 },
         workflowName: displayName,
         ...(request.variables ? { variables: request.variables } : {}),
         sourcePath: request.sourcePath,
@@ -1090,12 +1121,46 @@ export class ExecutionPreviewService {
       ownsCheckout ? undefined : parentCheckout
     );
     const ownWorktree =
-      ownsCheckout &&
-      subWorkflowCreatesWorktree(
-        classifySubWorkflowWorktree(definition.worktree)
-      )
+      ownsCheckout && subWorkflowCreatesWorktree(childWorktreePlan)
         ? childPreview.worktree
         : undefined;
+    if (fullDefinition) {
+      // Any blocked child field fails the child run, so it blocks this step.
+      const blocker = childPreview.substitutionBlockers?.[0]?.message;
+      if (blocker) return blocker;
+      const nested = this.toInlineChildPreview(
+        inlineDefinition,
+        definition,
+        childPreview,
+        target.isFinalStep
+          ? STEP_KEY_FORMAT.FINAL_STEP
+          : (target.step._runtime?.stepId ??
+              positionalStepIds(
+                workflow.steps?.length ?? 0,
+                workflow.parallelGroups
+              )[target.stepIndex])
+      );
+      return {
+        ...this.buildWorkflowStepEntry(
+          target,
+          workflow,
+          variables,
+          [
+            ...childPreview.diagnostics.map((diagnostic) =>
+              this.toParentDiagnostic(diagnostic, target, true)
+            ),
+            ...parallelDiagnostics,
+          ],
+          {
+            source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+            childName: displayName,
+            ...(ownWorktree ? { worktree: ownWorktree } : {}),
+            nested,
+          }
+        ),
+        stepName: outerName?.trim() || displayName,
+      };
+    }
     const child = childPreview.steps[0];
     if (!child) {
       const blocker = childPreview.substitutionBlockers?.[0]?.message;
@@ -1134,7 +1199,41 @@ export class ExecutionPreviewService {
         source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
         childName: displayName,
         ...(ownWorktree ? { worktree: ownWorktree } : {}),
+        // A shorthand `type: workflow` child wraps an inline grandchild.
+        ...(child.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE &&
+        child.subWorkflow.nested
+          ? { nested: { ...child.subWorkflow.nested, segment: undefined } }
+          : {}),
       },
+    };
+  }
+
+  /**
+   * The nested preview of a full inline definition, split from the child's
+   * own workflow preview: the queue steps, and the final step (the entry
+   * indexed after the queue). The summary and counts come from the shared
+   * inline-definition helpers.
+   */
+  private toInlineChildPreview(
+    authored: MultiStepInlineDefinition,
+    materialized: PromptFile,
+    childPreview: WorkflowExecutionPreview,
+    segment: string | undefined
+  ): InlineChildPreview {
+    const finalStepIndex = materialized.steps?.length ?? 0;
+    const finalStep = materialized.finalStep
+      ? childPreview.steps.find((step) => step.stepIndex === finalStepIndex)
+      : undefined;
+    const queueStepCount = countInlineQueueSteps(authored);
+    return {
+      ...(segment ? { segment } : {}),
+      summary: summarizeInlineWorkflowDefinition(authored),
+      queueStepCount,
+      finalStepOnly: queueStepCount === 0 && finalStep !== undefined,
+      steps: childPreview.steps.filter((step) => step !== finalStep),
+      ...(finalStep ? { finalStep } : {}),
+      parallelGroups: childPreview.parallelGroups,
+      parallelGroupPreflights: childPreview.parallelGroupPreflights,
     };
   }
 
@@ -1181,11 +1280,14 @@ export class ExecutionPreviewService {
    * Re-address an inline child's diagnostic to the parent step it stands
    * for. The child's root properties are the parent's (D13), so a root
    * pointer already names the parent's field; the child's step is the
-   * parent step's `workflow` definition.
+   * parent step's `workflow` definition. A full definition's step pointers
+   * index the flattened queue, which an authored `parallel:` item does not
+   * share, so they name the `workflow` definition as a whole.
    */
   private toParentDiagnostic(
     diagnostic: CompatibilityDiagnostic,
-    target: PreviewStepTarget
+    target: PreviewStepTarget,
+    fullDefinition = false
   ): CompatibilityDiagnostic {
     const childStepPointer = "/steps/0";
     const parentStepPointer = target.isFinalStep
@@ -1201,14 +1303,16 @@ export class ExecutionPreviewService {
               : { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: target.stepIndex },
           }
         : {}),
-      ...(pointer &&
-      (pointer === childStepPointer ||
-        pointer.startsWith(`${childStepPointer}/`))
-        ? {
-            propertyPointer:
-              parentStepPointer + pointer.slice(childStepPointer.length),
-          }
-        : {}),
+      ...(pointer && fullDefinition && isChildStepPointer(pointer)
+        ? { propertyPointer: parentStepPointer }
+        : pointer &&
+            (pointer === childStepPointer ||
+              pointer.startsWith(`${childStepPointer}/`))
+          ? {
+              propertyPointer:
+                parentStepPointer + pointer.slice(childStepPointer.length),
+            }
+          : {}),
     };
   }
 

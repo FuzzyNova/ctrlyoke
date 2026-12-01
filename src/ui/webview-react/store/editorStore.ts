@@ -3,11 +3,12 @@ import type { VsCodeApi } from "../types/vscode";
 import {
   assertNever,
   getStepType,
+  type AuthoredInlineWorkflowDefinition,
   type EndCondition,
   type ErrorBehavior,
-  type InlineSubWorkflowStepKind,
   type SubWorkflowStep,
   type UserHookConfig,
+  type WorkflowViewAddress,
   type WorkflowStepType,
 } from "@root/types/CtrlYokeTypes";
 import type { PromptStep } from "./workflowStore";
@@ -26,6 +27,7 @@ import {
 import {
   DEFAULT_COMPARE_SOURCE,
   DEFAULT_SCRIPT_OPERATOR,
+  INLINE_COPY_PROVENANCE_ACTIONS,
   STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
@@ -36,11 +38,13 @@ import {
   type SandboxMode,
   type SandboxRequest,
 } from "@root/types/DashboardConstants";
-import type { PromptEditorInsertRequest } from "@root/types/WebviewMessageTypes";
+import type {
+  InlineCopyProvenanceChange,
+  PromptEditorInsertRequest,
+} from "@root/types/WebviewMessageTypes";
 import { useUiStore } from "./uiStore";
 import { usePromptHistoryStore } from "./promptHistoryStore";
 import {
-  getEditorContentKind,
   getEditorOnlyDraftKind,
   getStepDraftContent,
   isPromptEditorStepType,
@@ -48,11 +52,8 @@ import {
 import {
   createInlineSubWorkflowShell,
   isInlineSubWorkflowShellEdited,
-  splitInlineSubWorkflowDefinition,
   type InlineSubWorkflowEditorShell,
 } from "@utils/subWorkflowStepProperties";
-import type { WorktreeConfig } from "@root/types/CtrlYokeTypes";
-import { namedWorktreeBranchError } from "@root/utils/WorktreeConfigShape";
 import { isStepContentEqual, type WorkflowStep } from "./workflowStore";
 import { useWorkflowStore } from "./workflowStore";
 import {
@@ -273,8 +274,12 @@ const STEP_ID_TARGET_KEY_PREFIX = "step:";
  */
 export function editorTargetKey(
   target: EditorSelectionTarget,
-  steps: readonly WorkflowStep[]
+  steps: readonly WorkflowStep[],
+  address?: WorkflowViewAddress | null
 ): string {
+  if (address != null) {
+    return JSON.stringify([address, editorTargetKey(target, steps)]);
+  }
   switch (target.kind) {
     case EDITOR_TARGET_KINDS.NEW_PROMPT:
       return EDITOR_TARGET_KINDS.NEW_PROMPT;
@@ -344,19 +349,30 @@ interface EditorState {
   // Sub-workflow (Workflow mode) step content
   /** The file-form `workflow` reference; "" for a new or inline step. */
   subWorkflowPath: string;
+  subWorkflowPathValidationRequest: {
+    requestId: string;
+    filePath: string;
+  } | null;
   subWorkflowOnFail: string;
   /**
-   * The inline definition (D13) being edited, or null for the File form: the
-   * form is read from this, never stored separately. The wrapped step's own
-   * fields live in the prompt or script fields, so Inline reuses their
-   * editors.
+   * The inline definition (D13) the step holds, or null for the File form: the
+   * form is read from this, never stored separately. The definition itself is
+   * edited in its own projection, so the shell only keeps it as authored.
    */
   subWorkflowInline: InlineSubWorkflowEditorShell | null;
   /**
    * The inline shell set aside while the File form is shown, so switching
-   * back to Inline restores its kind and worktree. Never saved.
+   * back to Inline restores its definition. Never saved.
    */
   subWorkflowSetAsideInline: InlineSubWorkflowEditorShell | null;
+  /**
+   * What saving this step tells the host about the inline definition's copy
+   * source (I6): `record` after a confirmed copy or refresh, `clear` for a
+   * New inline workflow, null when the definition is unchanged in kind (edits
+   * inside the projection keep the recorded source). Lost on any later form
+   * switch, like the definition it describes.
+   */
+  subWorkflowInlineCopy: InlineCopyProvenanceChange | null;
 
   // Property values
   properties: PropertyValues;
@@ -398,6 +414,7 @@ const NEW_STEP_DRAFT_FIELDS = [
   "subWorkflowOnFail",
   "subWorkflowInline",
   "subWorkflowSetAsideInline",
+  "subWorkflowInlineCopy",
 ] as const satisfies readonly (keyof EditorState)[];
 
 type NewStepDraftField = (typeof NEW_STEP_DRAFT_FIELDS)[number];
@@ -405,6 +422,37 @@ type NewStepDraftFields = Pick<EditorState, NewStepDraftField>;
 
 /** Saved new-step state for edit-mode switching and VS Code persistence. */
 export type SavedNewStepState = NewStepDraftFields;
+
+/** Editor state that belongs to a workflow view while an inline projection is open. */
+export type InlineEditorDraft = NewStepDraftFields &
+  Pick<
+    EditorState,
+    | "selectionTarget"
+    | "selectedPromptIndex"
+    | "originalPromptData"
+    | "savedNewPromptState"
+    | "pendingEdits"
+    | "isDirty"
+    | "validationErrors"
+  >;
+
+export function captureInlineEditorDraft(): InlineEditorDraft {
+  const state = useEditorStore.getState();
+  return {
+    ...captureNewStepDraft(state),
+    selectionTarget: state.selectionTarget,
+    selectedPromptIndex: state.selectedPromptIndex,
+    originalPromptData: state.originalPromptData,
+    savedNewPromptState: state.savedNewPromptState,
+    pendingEdits: state.pendingEdits,
+    isDirty: state.isDirty,
+    validationErrors: state.validationErrors,
+  };
+}
+
+export function restoreInlineEditorDraft(draft: InlineEditorDraft): void {
+  useEditorStore.setState({ ...draft, subWorkflowPathValidationRequest: null });
+}
 
 /** @deprecated Use SavedNewStepState */
 export type SavedNewPromptState = SavedNewStepState;
@@ -488,22 +536,9 @@ function rememberReplacedPromptDraft(
 
 /** The prompt properties drawer belongs to prompt content alone. */
 function closeDrawerUnlessPromptContent(state: EditorState): void {
-  if (!isPromptEditorStepType(getEditorContentKind(state))) {
+  if (!isPromptEditorStepType(state.stepType)) {
     useUiStore.getState().closePromptPropertiesDrawer();
   }
-}
-
-/**
- * Why the inline child's worktree cannot be saved, or undefined: the same
- * check the workflow-level worktree editor shows.
- */
-export function getInlineWorktreeError(
-  state: Pick<EditorState, "stepType" | "subWorkflowInline">
-): string | undefined {
-  if (state.stepType !== STEP_TYPES.WORKFLOW) return undefined;
-  return state.subWorkflowInline
-    ? namedWorktreeBranchError(state.subWorkflowInline.worktree)
-    : undefined;
 }
 
 /** Drop the reply context once the draft no longer resumes that session. */
@@ -592,18 +627,30 @@ interface EditorActions {
   setScriptExecutionMode: (value: ExecutionMode | undefined) => void;
   setScriptShell: (value: string | undefined) => void;
   setSubWorkflowPath: (value: string) => void;
+  setSubWorkflowPathValidationRequest: (
+    request: { requestId: string; filePath: string } | null
+  ) => void;
+  applySubWorkflowPathValidation: (
+    requestId: string,
+    filePath: string,
+    error?: string
+  ) => void;
   setSubWorkflowOnFail: (value: string) => void;
   /**
    * Switch Workflow mode between a file reference and an inline definition.
-   * The path, the prompt and script fields, and the outer step's name,
-   * colour, enabled state and onFail all carry over; leaving Inline sets its
-   * kind and worktree aside for a switch back.
+   * The path and the outer step's name, colour, enabled state and onFail all
+   * carry over; leaving Inline sets its definition aside for a switch back.
    */
   setSubWorkflowForm: (form: SubWorkflowEditorForm) => void;
-  /** Switch the step an inline definition wraps; its worktree carries over. */
-  setSubWorkflowInlineKind: (kind: InlineSubWorkflowStepKind) => void;
-  /** Set the inline child's worktree; undefined runs it in the parent's checkout. */
-  setSubWorkflowWorktree: (worktree: WorktreeConfig | undefined) => void;
+  /**
+   * Replace the step draft's `workflow` with an inline definition (a confirmed
+   * copy), switching the Source to Inline. Like any draft edit it only marks
+   * the editor dirty; Save writes it through the normal commit path.
+   */
+  setSubWorkflowInlineDefinition: (
+    definition: AuthoredInlineWorkflowDefinition,
+    copy?: InlineCopyProvenanceChange | null
+  ) => void;
 
   // Content updates
   setPromptText: (text: string) => void;
@@ -699,7 +746,8 @@ type StepKindField =
   | "subWorkflowPath"
   | "subWorkflowOnFail"
   | "subWorkflowInline"
-  | "subWorkflowSetAsideInline";
+  | "subWorkflowSetAsideInline"
+  | "subWorkflowInlineCopy";
 
 /**
  * Put the editor in `kind` mode with every kind-specific field at its
@@ -708,7 +756,10 @@ type StepKindField =
  */
 function resetStepKindFields(
   kind: WorkflowStepType
-): Pick<EditorState, "stepType" | StepKindField> {
+): Pick<
+  EditorState,
+  "stepType" | StepKindField | "subWorkflowPathValidationRequest"
+> {
   return {
     stepType: kind,
     scriptCommand: "",
@@ -723,9 +774,11 @@ function resetStepKindFields(
     scriptExecutionMode: undefined,
     scriptShell: undefined,
     subWorkflowPath: "",
+    subWorkflowPathValidationRequest: null,
     subWorkflowOnFail: CONDITION_ACTIONS.STOP_WORKFLOW,
     subWorkflowInline: null,
     subWorkflowSetAsideInline: null,
+    subWorkflowInlineCopy: null,
   };
 }
 
@@ -820,20 +873,16 @@ function loadStepFields(step: WorkflowStep): LoadedStepFields {
           properties: { ...PROPERTY_DEFAULTS, color: subWorkflow.color },
         };
       }
-      // The wrapped step loads into the prompt or script fields exactly as
-      // it would on its own; the outer step keeps its name, colour, enabled
+      // An inline definition is edited in its own projection; the editor
+      // keeps it as authored, with the outer step's name, colour, enabled
       // state and onFail.
-      const { wrapped, shell } = splitInlineSubWorkflowDefinition(
-        subWorkflow.workflow
-      );
-      const inner = loadStepFields(wrapped);
       return {
-        ...inner,
+        ...resetStepKindFields(STEP_TYPES.WORKFLOW),
         ...shared,
-        stepType: STEP_TYPES.WORKFLOW,
-        subWorkflowInline: shell,
+        promptText: "",
+        subWorkflowInline: createInlineSubWorkflowShell(subWorkflow.workflow),
         subWorkflowOnFail,
-        properties: { ...inner.properties, color: subWorkflow.color },
+        properties: { ...PROPERTY_DEFAULTS, color: subWorkflow.color },
       };
     }
     default:
@@ -853,6 +902,7 @@ const initialState: EditorState = {
   replyContext: null,
   hasActiveQueue: false,
   ...resetStepKindFields(STEP_TYPES.PROMPT),
+  subWorkflowPathValidationRequest: null,
   stepEnabled: true,
   promptText: "",
   promptName: "",
@@ -1481,7 +1531,33 @@ export const useEditorStore = create<
     set((state) => {
       const { subWorkflowPath: _cleared, ...validationErrors } =
         state.validationErrors;
-      return { subWorkflowPath: value, isDirty: true, validationErrors };
+      return {
+        subWorkflowPath: value,
+        subWorkflowPathValidationRequest: null,
+        isDirty: true,
+        validationErrors,
+      };
+    }),
+
+  setSubWorkflowPathValidationRequest: (request) =>
+    set({ subWorkflowPathValidationRequest: request }),
+
+  applySubWorkflowPathValidation: (requestId, filePath, error) =>
+    set((state) => {
+      if (
+        state.subWorkflowPath !== filePath ||
+        state.subWorkflowPathValidationRequest?.requestId !== requestId ||
+        state.subWorkflowPathValidationRequest.filePath !== filePath
+      )
+        return state;
+      const { subWorkflowPath: _cleared, ...validationErrors } =
+        state.validationErrors;
+      return {
+        subWorkflowPathValidationRequest: null,
+        validationErrors: error
+          ? { ...validationErrors, subWorkflowPath: error }
+          : validationErrors,
+      };
     }),
 
   setSubWorkflowOnFail: (value) =>
@@ -1498,6 +1574,7 @@ export const useEditorStore = create<
         set({
           subWorkflowInline: null,
           subWorkflowSetAsideInline: state.subWorkflowInline,
+          subWorkflowInlineCopy: null,
           isDirty: true,
           validationErrors: {},
         });
@@ -1508,6 +1585,11 @@ export const useEditorStore = create<
           subWorkflowInline:
             state.subWorkflowSetAsideInline ?? createInlineSubWorkflowShell(),
           subWorkflowSetAsideInline: null,
+          // The set-aside definition is the one the step held, so its record
+          // stands; a fresh shell is a New inline workflow, which replaces it.
+          subWorkflowInlineCopy: state.subWorkflowSetAsideInline
+            ? null
+            : { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR },
           isDirty: true,
           validationErrors: {},
         });
@@ -1518,30 +1600,16 @@ export const useEditorStore = create<
     closeDrawerUnlessPromptContent(get());
   },
 
-  setSubWorkflowInlineKind: (kind) => {
-    const shell = get().subWorkflowInline;
-    if (shell === null || shell.kind === kind) return;
-    // A prompt's explicit `type` belongs to the prompt it was written on.
-    const { type: _type, ...preserved } = shell.preserved;
+  setSubWorkflowInlineDefinition: (definition, copy = null) => {
     set({
-      subWorkflowInline: { ...shell, kind, preserved },
+      subWorkflowInline: createInlineSubWorkflowShell(definition),
+      subWorkflowSetAsideInline: null,
+      subWorkflowInlineCopy: copy,
       isDirty: true,
       validationErrors: {},
     });
     closeDrawerUnlessPromptContent(get());
   },
-
-  setSubWorkflowWorktree: (worktree) =>
-    set((state) => {
-      if (state.subWorkflowInline === null) return {};
-      const { subWorkflowWorktree: _cleared, ...validationErrors } =
-        state.validationErrors;
-      return {
-        subWorkflowInline: { ...state.subWorkflowInline, worktree },
-        isDirty: true,
-        validationErrors,
-      };
-    }),
 
   // ============================================================================
   // CONTENT UPDATES
@@ -1767,17 +1835,8 @@ export const useEditorStore = create<
     // editor is creating a new step or editing an existing one, so the
     // pending insert should land wherever the user is currently editing.
     const state = get();
-    if (!isPromptEditorStepType(getEditorContentKind(state))) {
-      // An inline workflow step (D13) stays a workflow step: only the step
-      // it wraps becomes the prompt, as `convertShellEscapeToScript` does.
-      if (
-        state.stepType === STEP_TYPES.WORKFLOW &&
-        state.subWorkflowInline !== null
-      ) {
-        state.setSubWorkflowInlineKind(STEP_TYPES.PROMPT);
-      } else {
-        state.setStepType(STEP_TYPES.PROMPT);
-      }
+    if (!isPromptEditorStepType(state.stepType)) {
+      state.setStepType(STEP_TYPES.PROMPT);
     }
 
     // Ensure CodeMirrorEditor is mounted and can receive the pending insert.
@@ -1927,13 +1986,11 @@ export const useEditorStore = create<
 
   validateRequired: () => {
     const state = get();
-    // An inline workflow step is checked as the step it wraps.
-    const contentKind = getEditorContentKind(state);
     const errors: Record<string, string> = {};
 
     const content = getStepDraftContent(state);
     if (!content.trim()) {
-      switch (contentKind) {
+      switch (state.stepType) {
         case STEP_TYPES.PROMPT:
           errors.promptText = "Prompt text is required";
           break;
@@ -1941,14 +1998,15 @@ export const useEditorStore = create<
           errors.scriptCommand = "Script command is required";
           break;
         case STEP_TYPES.WORKFLOW:
-          errors.subWorkflowPath = SUB_WORKFLOW_EDITOR_LABELS.fileRequired;
+          errors.subWorkflowPath =
+            state.subWorkflowInline === null
+              ? SUB_WORKFLOW_EDITOR_LABELS.fileRequired
+              : SUB_WORKFLOW_EDITOR_LABELS.inlineRequired;
           break;
         default:
-          assertNever(contentKind);
+          assertNever(state.stepType);
       }
     }
-    const worktreeError = getInlineWorktreeError(state);
-    if (worktreeError) errors.subWorkflowWorktree = worktreeError;
 
     set({ validationErrors: errors });
     return Object.keys(errors).length === 0;

@@ -54,6 +54,80 @@ async function writeDraftLineage(
 }
 
 suite("WorkspaceSessionManager", () => {
+  test("skips indexed children but allows orphans", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-auto-child-")
+    );
+    try {
+      const parent = "parent" as WorkflowKey;
+      const child = "child" as WorkflowKey;
+      await writeDraftLineage(root, parent, "parent", 100, 100);
+      await writeDraftLineage(root, child, "child", 200, 200);
+      const parentPath = WorkflowPaths.descriptorPath(root, parent);
+      const childPath = WorkflowPaths.descriptorPath(root, child);
+      const parentDescriptor = JSON.parse(
+        await fs.readFile(parentPath, "utf8")
+      );
+      const childDescriptor = JSON.parse(await fs.readFile(childPath, "utf8"));
+      parentDescriptor.childLineages = { step: child };
+      childDescriptor.parentLineage = { workflowKey: parent, stepKey: "step" };
+      await fs.writeFile(parentPath, JSON.stringify(parentDescriptor));
+      await fs.writeFile(childPath, JSON.stringify(childDescriptor));
+      const manager = new WorkspaceSessionManager(
+        new PromptFileParser(),
+        {} as any
+      );
+      assert.strictEqual(
+        await manager.getMostRecentWorkingFilePath(root),
+        WorkflowPaths.draftFilePath(root, parent)
+      );
+      parentDescriptor.childLineages = {};
+      await fs.writeFile(parentPath, JSON.stringify(parentDescriptor));
+      assert.strictEqual(
+        await manager.getMostRecentWorkingFilePath(root),
+        WorkflowPaths.draftFilePath(root, child)
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("skips indexed test lineages but allows orphans", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-auto-test-lineage-")
+    );
+    try {
+      const rootKey = "root" as WorkflowKey;
+      const testKey = "test-run" as WorkflowKey;
+      await writeDraftLineage(root, rootKey, "root", 100, 100);
+      await writeDraftLineage(root, testKey, "test-run", 200, 200);
+      const rootPath = WorkflowPaths.descriptorPath(root, rootKey);
+      const testPath = WorkflowPaths.descriptorPath(root, testKey);
+      const rootDescriptor = JSON.parse(await fs.readFile(rootPath, "utf8"));
+      const testDescriptor = JSON.parse(await fs.readFile(testPath, "utf8"));
+      rootDescriptor.testRunLineages = { "step-1": testKey };
+      testDescriptor.testRunOf = { workflowKey: rootKey, inlinePath: "step-1" };
+      await fs.writeFile(rootPath, JSON.stringify(rootDescriptor));
+      await fs.writeFile(testPath, JSON.stringify(testDescriptor));
+      const manager = new WorkspaceSessionManager(
+        new PromptFileParser(),
+        {} as any
+      );
+      assert.strictEqual(
+        await manager.getMostRecentWorkingFilePath(root),
+        WorkflowPaths.draftFilePath(root, rootKey)
+      );
+      rootDescriptor.testRunLineages = {};
+      await fs.writeFile(rootPath, JSON.stringify(rootDescriptor));
+      assert.strictEqual(
+        await manager.getMostRecentWorkingFilePath(root),
+        WorkflowPaths.draftFilePath(root, testKey)
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("uses lastModifiedAt instead of filename order for recent session discovery", async () => {
     const workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-workspace-session-manager-")

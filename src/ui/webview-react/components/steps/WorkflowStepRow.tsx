@@ -4,7 +4,6 @@ import { useSortable } from "@dnd-kit/sortable";
 import {
   EXECUTION_STATES,
   STEP_STATUS,
-  PROMPT_TERMINAL_STATUS,
   STEP_TYPES,
 } from "@root/types/DashboardConstants";
 import {
@@ -12,13 +11,14 @@ import {
   getStepType,
   isPromptStep,
   isSubWorkflowStep,
-  getWorkflowStepText,
-  getSubWorkflowDisplayName,
   type PromptStep,
   type ScriptStep,
-  type SubWorkflowOutput,
 } from "@root/types/CtrlYokeTypes";
-import { useUiStore } from "@store/uiStore";
+import { useInlineTestRunBadge } from "@hooks/useInlineTestRunBadge";
+import {
+  useDisplayedStepName,
+  useSubWorkflowStepCard,
+} from "@hooks/useSubWorkflowStepCard";
 import type { ExecutionState, StepStatus } from "../../types/messages";
 import {
   WorkflowStepItem,
@@ -27,9 +27,7 @@ import {
   type StepClickModifiers,
 } from "./WorkflowStepItem";
 import type { WorkflowStep } from "@store/workflowStore";
-import { useWorkflowStore } from "@store/workflowStore";
-import { useSettingsStore } from "@store/settingsStore";
-import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
+import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import {
   ExecutingStepHighlight,
   PauseBoundary,
@@ -40,12 +38,6 @@ import type { StepColorMode } from "@root/types/DashboardConstants";
 import { resolveStepColor, type StepColorGroupMember } from "@utils/stepColor";
 import { getStepAccentClass } from "@utils/status";
 import { type WorkflowStepDragHandleProps } from "@utils/dndKit";
-import {
-  findLatestSubWorkflowSettlement,
-  getInlineWorktreeDefinedBranch,
-  getSubWorkflowMergeWarning,
-  hasInlineWorktree,
-} from "@utils/subWorkflowDisplay";
 import {
   IN_OUTPUT_VIEW_TITLE,
   InOutputViewBar,
@@ -127,7 +119,7 @@ function getStepText(step: WorkflowStep): string {
     case STEP_TYPES.SCRIPT:
       return (step as ScriptStep).script;
     case STEP_TYPES.WORKFLOW:
-      return isSubWorkflowStep(step) ? getWorkflowStepText(step) : "";
+      return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
     default:
       return assertNever(stepType);
   }
@@ -164,41 +156,12 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
     onSetStartPosition,
     onOpenContextMenu,
   }) => {
-    const childWorkflowKey = isSubWorkflowStep(step)
-      ? step._runtime?.childWorkflowKey
-      : undefined;
-    const childWorkflow = useUiStore((state) =>
-      childWorkflowKey
-        ? state.loadedWorkflows.find(
-            (workflow) => workflow.workflowKey === childWorkflowKey
-          )
-        : undefined
+    const testRunBadge = useInlineTestRunBadge(
+      isSubWorkflowStep(step) ? step._runtime?.stepId : undefined,
+      step.name?.trim() || `Step ${slotNumber}`
     );
-    const isViewingHistory = useUiStore((state) => state.isViewingHistory);
-    const childRunRef = isSubWorkflowStep(step)
-      ? step._runtime?.childRunRef
-      : undefined;
-    const childSettlement = useWorkflowStore((state) => {
-      if (!childRunRef) return undefined;
-      const entries =
-        isViewingHistory && state.historyOutputs
-          ? state.historyOutputs.orderedEntries
-          : state.liveOrderedEntries;
-      return findLatestSubWorkflowSettlement(entries, childRunRef);
-    });
-    const childSettledStatus = settledChildExecutionState(childSettlement);
-    const storedVars = useSettingsStore(
-      (state) => state.workflowProperties.vars
-    );
-    const vars = storedVars ?? EMPTY_WORKFLOW_VARS;
-    const resolvedName = step.name?.replace(
-      /\{\{(\w+)\}\}/g,
-      (match, name: string) =>
-        Object.prototype.hasOwnProperty.call(vars, name) ? vars[name] : match
-    );
-    const displayedName = VAR_SUBSTITUTION_POLICY["steps[].name"]
-      ? resolvedName
-      : step.name;
+    const displayedName = useDisplayedStepName(step);
+    const subWorkflowCard = useSubWorkflowStepCard(step, status, displayedName);
     const harnessModel = getStepHarnessModel(step, status);
     const overrides = getStepOverrides(step);
     const details: StepDetails = {};
@@ -292,72 +255,19 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         dimmed={dimmed}
         dragHandleProps={dragHandleProps}
         stepType={getStepType(step)}
-        workflowRun={
-          isSubWorkflowStep(step) &&
-          step._runtime?.childWorkflowKey &&
-          step._runtime.childRunRef
+        {...subWorkflowCard}
+        testRunBadge={
+          testRunBadge
             ? {
-                workflowKey: step._runtime.childWorkflowKey,
-                runRef: step._runtime.childRunRef,
-                workflowName:
-                  childWorkflow?.workflowName ??
-                  getSubWorkflowDisplayName(step),
+                crumbLabel: testRunBadge.run.crumbLabel,
+                onOpen: testRunBadge.open,
               }
-            : undefined
-        }
-        childExecutionState={
-          childWorkflow?.executionState ?? childSettledStatus
-        }
-        showFailureWarning={
-          isSubWorkflowStep(step) &&
-          status === STEP_STATUS.COMPLETED &&
-          !!step._runtime?.failureMessage
-        }
-        workflowIsInline={
-          isSubWorkflowStep(step) && typeof step.workflow !== "string"
-        }
-        inlineWorkflowTitle={
-          isSubWorkflowStep(step) && typeof step.workflow !== "string"
-            ? getSubWorkflowDisplayName({ ...step, name: displayedName })
-            : undefined
-        }
-        worktreeBadge={
-          isSubWorkflowStep(step) && hasInlineWorktree(step)
-            ? {
-                branchName:
-                  childWorkflow?.worktree?.branchName ??
-                  childSettlement?.worktree?.branchName ??
-                  getInlineWorktreeDefinedBranch(step),
-              }
-            : undefined
-        }
-        mergeWarning={
-          status === STEP_STATUS.COMPLETED
-            ? getSubWorkflowMergeWarning(childSettlement?.worktree)
             : undefined
         }
       />
     );
   }
 );
-
-const EMPTY_WORKFLOW_VARS: Readonly<Record<string, string>> = {};
-
-/** The child's own state, from its settlement, once it is no longer tracked live. */
-function settledChildExecutionState(
-  settlement: SubWorkflowOutput | undefined
-): ExecutionState | undefined {
-  switch (settlement?.outcome.status) {
-    case PROMPT_TERMINAL_STATUS.COMPLETED:
-      return EXECUTION_STATES.COMPLETED;
-    case PROMPT_TERMINAL_STATUS.FAILED:
-      return EXECUTION_STATES.ERROR;
-    case PROMPT_TERMINAL_STATUS.CANCELLED:
-      return EXECUTION_STATES.STOPPED;
-    default:
-      return undefined;
-  }
-}
 
 WorkflowStepRow.displayName = "WorkflowStepRow";
 

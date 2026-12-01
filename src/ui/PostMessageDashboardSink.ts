@@ -10,6 +10,7 @@ import {
 import type { IDashboardSink } from "../types/IDashboardSink";
 import type {
   CliEvent,
+  FinalStepStatusDetails,
   HeadlessControlTargetMessage,
   HeadlessApprovalRequestMessage,
   UndoExecutionTarget,
@@ -449,13 +450,15 @@ export class PostMessageDashboardSink implements IDashboardSink {
     status: StepStatus | null,
     loopCount: number,
     phase: FinalStepPhase | null,
-    workflowId?: string
+    workflowId?: string,
+    details?: FinalStepStatusDetails
   ): void {
     this.send({
       type: MESSAGE_TYPES.FINAL_PROMPT_STATUS_CHANGED,
       status,
       loopCount,
       phase,
+      ...(details !== undefined ? { details } : {}),
       ...(workflowId !== undefined ? { workflowId } : {}),
     });
   }

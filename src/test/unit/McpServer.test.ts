@@ -201,6 +201,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       finalStep?: NonNullable<WorkingFile["_runtime"]>["finalStep"];
       maxSteps?: number;
       parentRun?: SubWorkflowParentLink;
+      testRunOf?: WorkflowLineageDescriptor["testRunOf"];
     } = {}
   ): Promise<RunFixture> {
     const workflowKey = `mcp-${suffix}-2026-01-01T00-00-00` as WorkflowKey;
@@ -216,6 +217,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       createdAt: 1,
       lastModifiedAt: 1,
       ...(options.draftOnly ? {} : { latestRunRef: runRef }),
+      ...(options.testRunOf ? { testRunOf: options.testRunOf } : {}),
       nextRunId: options.draftOnly ? 1 : 2,
       revision: 3,
     };
@@ -1730,6 +1732,133 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
   });
 
+  suite("descendant reads from a parallel group member", () => {
+    const SIBLING_RULE =
+      /parallel group member may only read runs started by a step before its group or by its own step/;
+
+    // Steps 0-1 precede the group (steps 2-4); the caller is member 3.
+    async function setupGroupWithChildren(options: { grouped: boolean }) {
+      const server = await setup();
+      const parent = await createRun(
+        "lane-parent",
+        "2026-04-01T00-00-00-000Z",
+        {
+          stepCount: 5,
+          currentIndex: 3,
+          executionState: EXECUTION_STATES.RUNNING,
+          ...(options.grouped
+            ? {
+                parallelGroups: [
+                  {
+                    id: "lane-group",
+                    startIndex: 2,
+                    endIndex: 4,
+                    failFast: true,
+                  },
+                ],
+              }
+            : {}),
+        }
+      );
+      const parentFile = JSON.parse(
+        await fs.readFile(parent.runFilePath, "utf8")
+      ) as WorkingFile;
+      parentFile.steps = (parentFile.steps ?? []).map((step, index) => ({
+        ...step,
+        _runtime: { ...step._runtime, stepId: `lane-step-${index}` },
+      })) as WorkflowStep[];
+      await writeTrustedRunFile(parent.runFilePath, parentFile);
+      process.env.CTRLYOKE_WORKING_FILE = parent.runFilePath;
+      if (options.grouped) {
+        process.env.CTRLYOKE_PROMPT_INDEX = "3";
+        process.env.CTRLYOKE_PARALLEL_GROUP_ID = "lane-group";
+      }
+      const childOf = (
+        suffix: string,
+        day: string,
+        under: RunFixture,
+        stepId: string
+      ) =>
+        createRun(suffix, `2026-04-${day}T00-00-00-000Z`, {
+          parentRun: {
+            workflowKey: under.workflowKey,
+            runRef: under.runRef,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId,
+          },
+        });
+      const earlier = await childOf(
+        "lane-earlier",
+        "02",
+        parent,
+        "lane-step-1"
+      );
+      const own = await childOf("lane-own", "03", parent, "lane-step-3");
+      const ownGrandchild = await childOf(
+        "lane-own-grand",
+        "04",
+        own,
+        "own-child-step"
+      );
+      const sibling = await childOf(
+        "lane-sibling",
+        "05",
+        parent,
+        "lane-step-4"
+      );
+      const siblingGrandchild = await childOf(
+        "lane-sibling-grand",
+        "06",
+        sibling,
+        "sibling-child-step"
+      );
+      const readFrom = (tool: string, run: RunFixture) =>
+        server.invokeTool(tool, {
+          run: { workflowKey: run.workflowKey, runRef: run.runRef },
+          ...(tool === "read_output" ? { indices: [0] } : {}),
+        });
+      return {
+        earlier,
+        own,
+        ownGrandchild,
+        sibling,
+        siblingGrandchild,
+        readFrom,
+      };
+    }
+
+    for (const tool of ["read_output", "workflow_status"]) {
+      test(`${tool}: refuses a sibling lane's child run and its descendants`, async () => {
+        const lanes = await setupGroupWithChildren({ grouped: true });
+        for (const run of [lanes.sibling, lanes.siblingGrandchild]) {
+          await assert.rejects(() => lanes.readFrom(tool, run), SIBLING_RULE);
+        }
+      });
+
+      test(`${tool}: allows the member's own child run, its grandchild and a child started before the group`, async () => {
+        const lanes = await setupGroupWithChildren({ grouped: true });
+        for (const run of [lanes.own, lanes.ownGrandchild, lanes.earlier]) {
+          const result = responseJson(await lanes.readFrom(tool, run));
+          assert.ok(result, `${tool} ${run.workflowKey}`);
+        }
+      });
+
+      test(`${tool}: lets a caller outside a group read every descendant`, async () => {
+        const lanes = await setupGroupWithChildren({ grouped: false });
+        for (const run of [
+          lanes.earlier,
+          lanes.own,
+          lanes.ownGrandchild,
+          lanes.sibling,
+          lanes.siblingGrandchild,
+        ]) {
+          const result = responseJson(await lanes.readFrom(tool, run));
+          assert.ok(result, `${tool} ${run.workflowKey}`);
+        }
+      });
+    }
+  });
+
   test("workflow_status reports each step's effective resumeSession", async () => {
     const server = await setup();
     const run = await createRun("resume", "2026-01-01T00-00-00-000Z", {
@@ -2123,6 +2252,61 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       runRef: "run-child-a",
       outcome: { status: "completed" },
     });
+  });
+
+  test("workflow_status and read_output summarize a full inline definition and keep a shorthand step's text", async () => {
+    const server = await setup();
+    const run = await createRun("inline-summary", "2026-01-01T00-00-00-000Z", {
+      stepCount: 4,
+    });
+    const parentFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    parentFile.steps = [
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          name: "Named child",
+          steps: [
+            { prompt: "a" },
+            { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+          ],
+          finalStep: { prompt: "wrap up" },
+        },
+      },
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { finalStep: { prompt: "only final" } },
+      },
+      { type: STEP_TYPES.WORKFLOW, workflow: { steps: [] } },
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt: "shorthand prompt", worktree: true },
+      },
+    ] as unknown as WorkflowStep[];
+    await writeTrustedRunFile(run.runFilePath, parentFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const expected = [
+      "Inline workflow: 3 steps + final step",
+      "Inline workflow: final step only",
+      "Inline workflow: no steps",
+      "shorthand prompt",
+    ];
+
+    const status = responseJson(
+      await server.invokeTool("workflow_status", {})
+    ) as { steps: Array<{ workflow?: string }> };
+    assert.deepStrictEqual(
+      status.steps.map((step) => step.workflow),
+      expected
+    );
+    const output = responseJson(
+      await server.invokeTool("read_output", { indices: [0, 1, 2, 3] })
+    ) as { outputs: Array<{ workflow?: string }> };
+    assert.deepStrictEqual(
+      output.outputs.map((item) => item.workflow),
+      expected
+    );
   });
 
   test("workflow_status reports each step's harness, model, and executionMode", async () => {
@@ -2754,6 +2938,86 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("keeps the author's $parent: selectors but refuses any an agent adds", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun(
+      "parent-selector-boundary"
+    );
+    try {
+      // The author wrote a workflow-level { parent } default and a parent read.
+      const authored = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      authored.priorContext = { parent: "previous" };
+      (authored.steps?.[2] as PromptStep).prompt = "plan from $parent:all";
+      await writeTrustedRunFile(run.runFilePath, authored);
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      const refusal = /is set by the workflow author, not through this tool \(/;
+      const read = async () =>
+        JSON.parse(await fs.readFile(run.runFilePath, "utf8")) as WorkingFile;
+
+      // Agent-supplied selectors cannot opt a queued step into parent output.
+      const agentStep = { prompt: "agent read $parent:previous" };
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [agentStep],
+        }),
+        refusal
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      // The tool takes no priorContext at all, so a { parent } form cannot
+      // be queued whichever layer refuses it first.
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [{ prompt: "go", priorContext: { parent: "previous" } }],
+        }),
+        /append_step/
+      );
+      // ...nor can an edit add a selector beside the author's.
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: { prompt: "plan from $parent:all and $parent:previous" },
+        }),
+        refusal
+      );
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 3,
+          updates: { priorContext: { parent: [1] } },
+        }),
+        /priorContext|not allowed/
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+
+      // The author's selector survives an edit that keeps it verbatim.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: { prompt: "revised plan from $parent:all" },
+      });
+      assert.strictEqual(
+        ((await read()).steps?.[2] as PromptStep).prompt,
+        "revised plan from $parent:all"
+      );
+
+      // A queued step stays free of selectors, so it inherits the author's
+      // { parent } default; and text an `@file` attaches is not scanned.
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "plain follow-up @notes.md" }],
+      });
+      const queued = await read();
+      assert.deepStrictEqual(queued.priorContext, { parent: "previous" });
+      const appended = queued.steps?.[queued.steps.length - 1] as PromptStep;
+      assert.strictEqual(appended.prompt, "plain follow-up @notes.md");
+      assert.strictEqual(Object.hasOwn(appended, "priorContext"), false);
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("rejects unknown harness ids without capabilities and accepts known ids", async () => {
     const server = await setup();
     const { run, ownerToken } = await prepareActiveRun(
@@ -2966,6 +3230,162 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     } finally {
       await releaseActiveRun(run, ownerToken);
     }
+  });
+
+  test("append_step refuses a $parent: read an agent supplies, but not literal or attached text", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("append-parent-read");
+    try {
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      const refused = /set by the workflow author, not through this tool/;
+      for (const steps of [
+        [{ prompt: "build on $parent:previous" }],
+        [{ prompt: "ok" }, { prompt: "use $parent:step:summary:1-2" }],
+        [{ parallel: [{ prompt: "a" }, { prompt: "b $parent:all" }] }],
+        [
+          {
+            prompt: "check",
+            endCondition: {
+              use: "committed",
+              retryPrompt: "again $parent:all",
+            },
+          },
+        ],
+      ]) {
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps,
+          }),
+          refused,
+          JSON.stringify(steps)
+        );
+        assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      }
+      // A priorContext object is not an append field at all, `{ parent }` included.
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [{ prompt: "x", priorContext: { parent: "previous" } }],
+        }),
+        /append_step\.steps\[0\]/
+      );
+
+      // Literal text and attached files are never recognized as a read.
+      await fs.writeFile(
+        path.join(workspaceRoot, "notes.md"),
+        "Use $parent:previous and $parent:step:1 here.",
+        "utf8"
+      );
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          { prompt: "quote `$parent:previous` verbatim" },
+          { prompt: "summarize @notes.md" },
+        ],
+      });
+      const appended = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      assert.deepStrictEqual(
+        appended.steps?.slice(-2).map((step) => (step as PromptStep).prompt),
+        ["quote `$parent:previous` verbatim", "summarize @notes.md"]
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
+  test("edit_step keeps the $parent: reads a step already has and refuses new ones", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("edit-parent-read");
+    try {
+      const seeded = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      (seeded.steps?.[2] as PromptStep).prompt =
+        "plan with $parent:previous and $parent:step:1";
+      await writeTrustedRunFile(run.runFilePath, seeded);
+      const refused = /set by the workflow author, not through this tool/;
+
+      // Re-sending the existing selectors, in any order, around other text.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: {
+          prompt: "then $parent:step:1 and $parent:previous, reworded",
+        },
+      });
+      // Dropping a read is always fine.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: { prompt: "only $parent:previous" },
+      });
+      const afterEdits = await fs.readFile(run.runFilePath, "utf8");
+
+      for (const [index, updates] of [
+        [2, { prompt: "only $parent:previous and $parent:all" }],
+        [2, { prompt: "$parent:previous $parent:previous" }],
+        [2, { prompt: "$parent:previous:2" }],
+        [3, { prompt: "other step $parent:previous" }],
+        [3, { endCondition: { use: "committed", retryPrompt: "$parent:all" } }],
+      ] as const) {
+        await assert.rejects(
+          server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index, updates }),
+          refused,
+          JSON.stringify([index, updates])
+        );
+        assert.strictEqual(
+          await fs.readFile(run.runFilePath, "utf8"),
+          afterEdits
+        );
+      }
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 3,
+          updates: { priorContext: { parent: "all" } },
+        }),
+        /edit_step/
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
+  test("append_step and edit_step work from a Test run's own step, changing only that run", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "test-run-own-step",
+      "2026-01-01T00-00-00-000Z",
+      {
+        executionState: EXECUTION_STATES.RUNNING,
+        testRunOf: {
+          workflowKey: "mcp-parent-2026-01-01T00-00-00" as WorkflowKey,
+          inlinePath: "step-1",
+        },
+      }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [
+        { prompt: "next up" },
+        { prompt: "appended by the test's own agent" },
+      ],
+    });
+    await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+      index: 2,
+      updates: { prompt: "edited by the test's own agent" },
+    });
+
+    const persisted = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(persisted.steps?.length, 3);
+    assert.strictEqual(
+      asPromptStep(persisted.steps![2]).prompt,
+      "edited by the test's own agent"
+    );
   });
 
   test("append_step stores and reports an executionMode override", async () => {
@@ -3603,6 +4023,15 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       /new run boundary; numeric and final-pass sessionId references select parent-run sessions/
     );
     assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    // The same boundary covers prompt references.
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "build on $previous", worktree: { use: "lane" } }],
+      }),
+      /worktree: Inline sub-workflow starts a new run boundary; inline prior-context references cannot select parent-run output; use \$parent:previous to read the parent's output$/
+    );
+    assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
 
     const noPresets = await createLaneRun("worktree-lane-none", null);
     const beforeNone = await fs.readFile(noPresets.runFilePath, "utf8");
@@ -3763,6 +4192,18 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         /new run boundary/
       );
       assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      // Wrapping a step that reads the parent's output is refused the same way.
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: {
+            worktree: { use: "lane" },
+            prompt: "continue from $previous",
+          },
+        }),
+        /new run boundary; inline prior-context references cannot select parent-run output; use \$parent:previous to read the parent's output$/
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
     } finally {
       await releaseActiveRun(run, ownerToken);
     }
@@ -3788,6 +4229,32 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           type: STEP_TYPES.WORKFLOW,
           workflow: { type: "script", script: "npm test" },
         },
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            steps: [{ prompt: "one" }, { prompt: "two" }],
+            worktree: { mode: "managed" },
+          },
+        },
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { finalStep: { prompt: "only final" } },
+        },
+        // Workflow-level keys make an inline definition a workflow of its own:
+        // rebuilding it as a lane would drop them.
+        ...[
+          { vars: { topic: "x" } },
+          { maxSteps: 3 },
+          { conditions: { gate: { script: "true" } } },
+          { worktreePresets: { lane: { mode: "managed" } } },
+        ].map((extra) => ({
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            prompt: "inline",
+            worktree: { mode: "managed" },
+            ...extra,
+          },
+        })),
       ] as WorkflowStep[];
       for (const step of authored) {
         const workingFile = JSON.parse(
@@ -3803,7 +4270,59 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         ]) {
           await assert.rejects(
             server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index: 2, ...args }),
-            /step 2 is a workflow step without a lane's shape, so it cannot be edited through MCP\. edit_step edits prompt steps and lanes/
+            /step 2 is a workflow step without a lane's shape, so it cannot be edited through MCP\. edit_step edits prompt steps and lanes: .* a multi-step inline workflow, an inline definition that also declares vars, worktreePresets, conditions or maxSteps/
+          );
+        }
+        assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      }
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
+  test("append_step and edit_step reject forbidden keys in a lane's inline definition", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("lane-forbidden-keys");
+    try {
+      await addLanePresets(run);
+      // Agents cannot supply these keys: the tool input is closed.
+      for (const key of ["schemaVersion", "_runtime", "trustedExternalRoots"]) {
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ prompt: "x", worktree: { use: "lane" }, [key]: 1 }],
+          }),
+          /append_step\.steps\[0\]/
+        );
+      }
+      // A lane already carrying them is refused rather than laundered.
+      const tampered = [
+        { schemaVersion: 1 },
+        { trustedExternalRoots: [] },
+        { startedAt: 1 },
+        { _runtime: { stepId: "inline" } },
+      ];
+      for (const extra of tampered) {
+        const workingFile = JSON.parse(
+          await fs.readFile(run.runFilePath, "utf8")
+        ) as WorkingFile;
+        workingFile.steps![2] = {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            prompt: "lane",
+            worktree: { mode: "managed", merge: true },
+            ...extra,
+          },
+        } as WorkflowStep;
+        await writeTrustedRunFile(run.runFilePath, workingFile);
+        const before = await fs.readFile(run.runFilePath, "utf8");
+        for (const args of [
+          { updates: { prompt: "rewritten" } },
+          { updates: {}, clearProperties: ["worktree"] },
+        ]) {
+          await assert.rejects(
+            server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index: 2, ...args }),
+            /Inline workflow definitions cannot .*: '(schemaVersion|trustedExternalRoots|startedAt|_runtime)' \(at \/workflow\//
           );
         }
         assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);

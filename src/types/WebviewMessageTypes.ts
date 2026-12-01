@@ -71,8 +71,22 @@ import {
   type SandboxMode,
   type SandboxRequest,
   type HeadlessSteerDelivery,
+  type InlineProjectionCommitFailureReason,
+  type InlineProjectionReadOnlyReason,
+  type InlineTestRunConfirmationKind,
+  type InlineTestRunRefusalReason,
+  type InlineTestRunResultStatus,
+  type InlineCopyRefusalCode,
+  type InlineCopyProvenanceAction,
+  type InlineExtractPhase,
+  type InlineExtractRefusalCode,
 } from "./DashboardConstants";
-import type { ScriptRuntimeOutput, SubWorkflowOutput } from "./CtrlYokeTypes";
+import type {
+  InlineCopyProvenance,
+  ScriptRuntimeOutput,
+  SubWorkflowOutput,
+  SubWorkflowRuntimeMetadata,
+} from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
 import type { GitWorkingTreeCounts } from "../utils/GitUtils";
@@ -83,6 +97,7 @@ export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type {
   EndCondition,
   ErrorBehavior,
+  EXECUTION_PROPERTY_KEYS,
   WorkflowSummary,
   WorkspaceWorktreeOwnership,
   McpServerConfig,
@@ -94,8 +109,16 @@ import type {
   ScriptStep,
   QueueState,
   WorkflowViewAddress,
+  InlinePath,
+  InlinePathSegment,
+  InlinePendingWrapper,
   WorkflowKey,
+  AuthoredInlineWorkflowDefinition,
+  InlineCopyReport,
+  InlineExtractReport,
   RunRef,
+  PromptFile,
+  WorkflowLineageViewAddress,
   WorkingFile,
   WorkflowRunNavigationSummary,
   WorkflowRunAddress,
@@ -1058,6 +1081,8 @@ export interface UpdateFinalStepMessage {
   type: typeof MESSAGE_TYPES.UPDATE_FINAL_PROMPT;
   finalStep: WorkflowStep | null;
   workflowId?: string;
+  /** Webview -> extension only: the copy source of the inline workflow this save writes (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
   /**
    * See `ReorderPromptsConfirmedMessage.definitionRevision`. Set only on the
    * extension -> webview direction; the webview's own edits carry a
@@ -1067,6 +1092,15 @@ export interface UpdateFinalStepMessage {
 }
 
 /**
+ * The runtime facts a finalStep status push merges into its `_runtime`: the
+ * child run a workflow step has launched, before that child settles.
+ */
+export type FinalStepStatusDetails = Pick<
+  SubWorkflowRuntimeMetadata,
+  "childWorkflowKey" | "childRunRef"
+>;
+
+/**
  * finalStep runtime status changed message (extension -> webview)
  */
 export interface FinalStepStatusChangedMessage {
@@ -1074,6 +1108,8 @@ export interface FinalStepStatusChangedMessage {
   status: StepStatus | null;
   loopCount: number;
   phase: FinalStepPhase | null;
+  /** Runtime facts to merge into the finalStep's `_runtime` (a workflow step's child run). */
+  details?: FinalStepStatusDetails;
 }
 
 /**
@@ -1235,6 +1271,12 @@ export interface SkillsUpdateMessage {
 export interface WorkflowPropertiesUpdateMessage {
   type: typeof MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE;
   workflowProperties: Record<string, any>;
+  /**
+   * Inside an inline projection: what its root inherits from its ancestors,
+   * the middle layer between its own properties and settings. Absent outside
+   * a projection.
+   */
+  inheritedLayer?: InlineProjectionInheritedLayer;
 }
 
 /** One template as listed to the webview by every template-catalog message. */
@@ -1323,6 +1365,22 @@ export interface RecentWorkflowEntry {
   /** Primary run's pause-aware run time, once its clock has stopped (`frozenActiveExecutionMs`). */
   activeExecutionMs?: number;
   worktree?: Pick<WorktreeRunProjection, "branchName" | "worktreePath">;
+  /**
+   * Set on a child lineage launched from a parent's step, and only while that
+   * parent exists and links back to it. The dropdown nests such a row under
+   * its parent instead of listing it at the top level; a child whose parent
+   * is gone carries no link and so stays reachable at the top level.
+   */
+  parentLineage?: RecentWorkflowParentLink;
+}
+
+/** A child lineage's link to the parent lineage and step it was launched from. */
+export interface RecentWorkflowParentLink {
+  workflowKey: WorkflowKey;
+  /** `stepKeyOfParentLink` of the launching step. */
+  stepKey: string;
+  /** The launching step's name, or its position ("Step 3", "Final Step"). */
+  stepLabel: string;
 }
 
 export interface SetScheduleMessage {
@@ -2465,7 +2523,8 @@ export interface ExecutionPreviewResultMessage {
   type: typeof MESSAGE_TYPES.EXECUTION_PREVIEW_RESULT;
   scope: ExecutionPreviewScope;
   requestToken: number;
-  address: WorkflowViewAddress;
+  /** Null for a preview of an inline chain under a new, unaddressed workflow. */
+  address: WorkflowViewAddress | null;
   displayedDefinitionRevision: number;
   preview: WorkflowExecutionPreview;
 }
@@ -2475,6 +2534,473 @@ export interface WorkflowDefinitionMutation {
   address: WorkflowViewAddress;
   expectedDefinitionRevision: number;
   expectedDescriptorRevision: number;
+}
+
+/**
+ * Push one inline-projection frame for this client (design §1). `from` must be
+ * the client's current address; `segment` names an existing inline workflow
+ * step in the definition `from` shows (its `stepId`, a positional key below
+ * level 1, or `finalStep`). Opening writes nothing.
+ */
+export interface OpenInlineProjectionMessage {
+  type: typeof MESSAGE_TYPES.OPEN_INLINE_PROJECTION;
+  /** The client's current address; null for a new workflow that has none yet. */
+  from: WorkflowViewAddress | null;
+  /** An existing wrapper to open. Exactly one of `segment` and `pending`. */
+  segment?: InlinePathSegment;
+  /**
+   * A step-editor draft to open as a new, empty inline workflow (lazy
+   * creation): nothing is written until the first edit inside it.
+   */
+  pending?: InlinePendingWrapper;
+  requestId?: string;
+}
+
+/** Pop this client's inline-projection frames down to `toDepth` (0 returns to the base). */
+export interface CloseInlineProjectionMessage {
+  type: typeof MESSAGE_TYPES.CLOSE_INLINE_PROJECTION;
+  toDepth: number;
+  requestId?: string;
+}
+
+export interface InlineProjectionActionRefusedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED;
+  action: string;
+  requestId?: string;
+}
+
+/**
+ * An inline-projection edit was not committed to its parent. The projection
+ * has been reloaded from the parent; the client keeps the rejected input
+ * visible and never re-applies it on its own.
+ */
+export interface InlineProjectionCommitFailedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED;
+  requestId?: string;
+  reason: InlineProjectionCommitFailureReason;
+  error: string;
+  /** The frame the edit was made in; null while its chain hangs from an unaddressed workflow. */
+  address: WorkflowViewAddress | null;
+}
+
+/**
+ * A first edit inside uncommitted inline frames wrote their wrappers to the
+ * parent in one mutation. Each newly committed frame, outermost first, has its
+ * real address now; `depth` is 1-based within the client's stack.
+ */
+export interface InlineProjectionFramesCommittedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_FRAMES_COMMITTED;
+  requestId?: string;
+  frames: Array<{
+    depth: number;
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  }>;
+  definitionRevision: number;
+}
+
+/**
+ * Webview → Extension: launch the Test run (I4) of the inline workflow
+ * `address` names. The host tests the version the parent has committed, never
+ * the session: `expectedDefinitionRevision` is the base revision the client
+ * last saw committed, and a mismatch refuses (a commit failed or is in
+ * flight). Answered with exactly one `INLINE_TEST_RUN_RESULT`.
+ *
+ * Two things need the user's yes before anything launches. The host asks the
+ * first through the client's interaction port when it can prompt; otherwise,
+ * and for the second, it answers `needsConfirmation` and the client re-sends
+ * this message with the matching flag set. Both flags only ever widen what the
+ * user already agreed to for this one launch; neither is remembered.
+ */
+export interface RunInlineTestMessage {
+  type: typeof MESSAGE_TYPES.RUN_INLINE_TEST;
+  requestId?: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  expectedDefinitionRevision: number;
+  /** The user agreed to run in the workspace checkout (`WORKSPACE_CHECKOUT`). */
+  confirmWorkspaceCheckout?: boolean;
+  /** The user agreed to run although steps read the parent's output (`PARENT_OUTPUT_READS`). */
+  acknowledgeParentOutputReads?: boolean;
+}
+
+/** A Test run the dashboard can open: its test lineage and run. */
+export interface InlineTestRunRef {
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+}
+
+/** The answer to `RUN_INLINE_TEST`; `requestId` echoes the request's. */
+export type InlineTestRunResultMessage = {
+  type: typeof MESSAGE_TYPES.INLINE_TEST_RUN_RESULT;
+  requestId?: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+} & (
+  | {
+      status: Extract<InlineTestRunResultStatus, "launched">;
+      /** The started run; open it as `{ workflowKey, kind: "run", runRef }`. */
+      testRun: InlineTestRunRef;
+    }
+  | {
+      status: Extract<InlineTestRunResultStatus, "refused">;
+      reason: InlineTestRunRefusalReason;
+      /** Text for the user. */
+      error: string;
+    }
+  | {
+      status: Extract<InlineTestRunResultStatus, "needsConfirmation">;
+      /** Which acknowledgement flag to set when re-sending. */
+      confirmation: InlineTestRunConfirmationKind;
+      /** The question, naming the checkout or the steps involved. */
+      message: string;
+      /** For `parentOutputReads`: each step and the token it reads. */
+      details?: string[];
+    }
+);
+
+/**
+ * Webview → Extension: list the Test runs of one inline path, for the
+ * projection's run panel. Read-only; registers no view and starts nothing.
+ */
+export interface LoadInlineTestRunsMessage {
+  type: typeof MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS;
+  requestId: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+}
+
+/** One Test run in the projection's run panel. */
+export interface InlineTestRunEntry {
+  summary: RunSummary;
+  /** Always "Test run": what the panel shows in place of a run's own name. */
+  label: string;
+  /** Breadcrumb text when the run is opened as a frame: "Test run #N". */
+  crumbLabel: string;
+}
+
+/**
+ * Extension → Webview: the Test runs of one inline path, newest first.
+ * `workflowKey` is absent when the path has never been test-run. Open a run
+ * with `LOAD_RUN_VIEW` on `{ workflowKey, kind: "run", runRef }`; it is an
+ * ordinary run to view, edit and continue.
+ */
+export interface InlineTestRunsLoadedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED;
+  requestId: string;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  workflowKey?: WorkflowKey;
+  descriptorRevision?: number;
+  runs: InlineTestRunEntry[];
+  /** The exact run currently bound to execution, if the test lineage is active. */
+  executionRunRef?: RunRef;
+}
+
+/** A live or paused Test run at or below a wrapper row. */
+export interface InlineTestRunBadgeRun extends InlineTestRunRef {
+  /** The path of the inline workflow the run tests, from the root lineage. */
+  inlinePath: InlinePath;
+  /** Its latest run's state: a live or paused one (`ACTIVE_EXECUTION_STATES`). */
+  executionState: ExecutionState;
+  /** Breadcrumb text when opened as a frame: "Test run #N". */
+  crumbLabel: string;
+}
+
+/** One wrapper row of the viewed definition that has a Test run at or below it. */
+export interface InlineTestRunBadge {
+  /**
+   * The row: the `stepId` of a queue wrapper (or `finalStep`) when viewing a
+   * draft or run, a positional key (or `finalStep`) when viewing an inline
+   * definition. The same segment grammar as `InlinePathSegment`.
+   */
+  segment: InlinePathSegment;
+  /**
+   * Shallowest test first: the badge opens `testRuns[0]`, the test of this
+   * very wrapper when one is active, otherwise the nearest one beneath it.
+   * A grandchild's test appears here on the level-1 wrapper's row.
+   */
+  testRuns: InlineTestRunBadgeRun[];
+}
+
+/**
+ * Extension → Webview: which wrapper rows of `address`'s definition have a
+ * live or paused Test run at or below them. Pushed to every client viewing the
+ * parent: when the client's view address changes (so it follows each run view
+ * or projection view) and whenever a Test run of that lineage starts, pauses
+ * or settles. It replaces the client's previous badges for the same `address`;
+ * an empty list clears them. Ignore it when `address` is not the current view.
+ */
+export interface InlineTestRunBadgesMessage {
+  type: typeof MESSAGE_TYPES.INLINE_TEST_RUN_BADGES;
+  address: WorkflowViewAddress;
+  badges: InlineTestRunBadge[];
+}
+
+/** What a `COPY_INLINE_DEFINITION` copies from (and what Refresh records). */
+export type InlineCopyRequestSource = InlineCopyProvenance;
+
+/**
+ * Webview → Extension: build an inline copy of an existing workflow (**Copy
+ * from existing…**, `source.kind` lineage) or of the workflow file the step
+ * names (**Inline a copy**, `source.kind` file) for the parent `address`
+ * names. `address` must be the view the client has open (a draft, a run, or an
+ * inline workflow's address); the copy's `./`/`../` references are re-spelled
+ * for that parent's top-level source file. Writes nothing: the webview puts
+ * the answer's `definition` into the step editor draft so Save and undo go
+ * through the normal commit path. Answered with exactly one
+ * `INLINE_DEFINITION_COPIED`.
+ */
+export interface CopyInlineDefinitionMessage {
+  type: typeof MESSAGE_TYPES.COPY_INLINE_DEFINITION;
+  requestId: string;
+  address: WorkflowViewAddress;
+  source: InlineCopyRequestSource;
+}
+
+/** The answer to `COPY_INLINE_DEFINITION`; `requestId` and `address` echo the request's. */
+export type InlineDefinitionCopiedMessage = {
+  type: typeof MESSAGE_TYPES.INLINE_DEFINITION_COPIED;
+  requestId: string;
+  address: WorkflowViewAddress;
+} & (
+  | {
+      ok: true;
+      /** The authored inline definition, ready to store as the step's `workflow`. */
+      definition: AuthoredInlineWorkflowDefinition;
+      /** What the confirmation must tell the user (see `InlineCopyReport`). */
+      report: InlineCopyReport;
+    }
+  | {
+      ok: false;
+      code: InlineCopyRefusalCode;
+      /** Text for the user. */
+      message: string;
+    }
+);
+
+/**
+ * The copy source a step save reports for the inline workflow it writes (I6).
+ * `record`: the definition came from a confirmed copy or refresh of `source`.
+ * `clear`: the save replaced the definition without a copy. A save without
+ * the field leaves the recorded source alone (edits inside the projection).
+ */
+export type InlineCopyProvenanceChange =
+  | {
+      action: Extract<InlineCopyProvenanceAction, "record">;
+      source: InlineCopyProvenance;
+    }
+  | { action: Extract<InlineCopyProvenanceAction, "clear"> };
+
+/**
+ * One wrapper step of the definition a client is viewing: a queue step by its
+ * index, or the `finalStep`. The host turns it into the wrapper's inline path
+ * key (I10), so the webview never builds one.
+ */
+export type InlineWrapperTarget =
+  | { phase: Extract<FinalStepPhase, "queue">; index: number }
+  | { phase: Extract<FinalStepPhase, "finalStep"> };
+
+/**
+ * Webview → Extension: where is the inline workflow of this wrapper step
+ * copied from, and does that source still exist? Read-only; answered with
+ * exactly one `INLINE_COPY_SOURCE_LOADED`.
+ */
+export interface LoadInlineCopySourceMessage {
+  type: typeof MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+}
+
+/**
+ * The answer to `LOAD_INLINE_COPY_SOURCE`; `requestId`, `address` and `target`
+ * echo the request's. `source` is absent when nothing is recorded, the step is
+ * not an inline workflow, or the record cannot be verified for this view (an
+ * unaddressed workflow, a stale address).
+ */
+export interface InlineCopySourceLoadedMessage {
+  type: typeof MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+  source?: {
+    provenance: InlineCopyProvenance;
+    /** The lineage's descriptor is present (not trashed) / the file exists. */
+    exists: boolean;
+    /** The source's display name: the lineage's workflow name, or the file path as written. */
+    label: string;
+  };
+}
+
+/**
+ * Webview → Extension: **Extract to file…** (I12) for the inline workflow of
+ * one wrapper step of the definition the client is viewing (`address`; inside
+ * a projection, its INLINE address). `preview` builds the file and its report
+ * and writes nothing. `commit` writes a new file at `targetPath` (never over
+ * an existing one), then replaces the wrapper's `workflow` with the file's
+ * path through the same revision-checked write as a step save (inside a
+ * projection, the projection commit), so Undo of that edit restores the
+ * inline definition and leaves the file. Answered with exactly one
+ * `INLINE_DEFINITION_EXTRACTED`.
+ */
+export interface ExtractInlineDefinitionMessage {
+  type: typeof MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+  phase: InlineExtractPhase;
+  /**
+   * The new file, workspace-relative (`/` separators), ending in
+   * `.ctrlyoke.yaml`, `.ctrlyoke.yml` or `.ctrlyoke.json`; the extension picks
+   * the format. Optional on `preview`, where the host proposes a free path
+   * beside the parent's file; required on `commit`.
+   */
+  targetPath?: string;
+  /** `commit` only: the revisions of the definition the edit is based on, as a step save sends them. */
+  mutation?: WorkflowDefinitionMutation;
+}
+
+/**
+ * The answer to `EXTRACT_INLINE_DEFINITION`; `requestId`, `address`, `target`
+ * and `phase` echo the request's. On `ok: false` from a `commit` whose file
+ * was already written, `createdFile` says whether it was removed (it was still
+ * exactly what this operation wrote) or left in place (it changed meanwhile).
+ */
+export type InlineDefinitionExtractedMessage = {
+  type: typeof MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED;
+  requestId: string;
+  address: WorkflowViewAddress;
+  target: InlineWrapperTarget;
+  phase: InlineExtractPhase;
+} & (
+  | {
+      ok: true;
+      /** What the confirmation must tell the user; `report.filePath` is the (proposed) target. */
+      report: InlineExtractReport;
+      /** The file's content, exactly as `commit` writes it. */
+      content: string;
+    }
+  | {
+      ok: false;
+      code: InlineExtractRefusalCode;
+      /** Text for the user. */
+      message: string;
+      createdFile?: {
+        /** Workspace-relative, `/` separators. */
+        path: string;
+        removed: boolean;
+      };
+    }
+);
+
+/** One level of a client's inline-projection stack, as its breadcrumb shows it. */
+export interface InlineProjectionViewFrame {
+  /** 1-based position in the client's stack. */
+  depth: number;
+  /**
+   * The frame's INLINE address. Null for an uncommitted frame (its wrapper is
+   * not written yet) and for any frame under an unaddressed new workflow.
+   */
+  address: Extract<WorkflowViewAddress, { kind: "inline" }> | null;
+  /** Whether the frame's wrapper exists in the parent. */
+  committed: boolean;
+  /** Set on a frame opened from a step-editor draft that has not been written yet. */
+  pending?: true;
+  /** Breadcrumb text: the wrapper's name, else its position ("Step 3", "Final Step"). */
+  label: string;
+  /** "Inline workflow: 2 steps", for a tooltip or summary card. */
+  summary: string;
+}
+
+/** Why the stack cannot be edited, and the exact run to open instead when one exists. */
+export interface InlineProjectionReadOnlyState {
+  reason: InlineProjectionReadOnlyReason;
+  /** Banner text for `reason`. */
+  message: string;
+  /**
+   * The run that executes the innermost frame's definition, followed from the
+   * level-1 wrapper's child run down the path. Absent when the wrapper never
+   * launched one.
+   */
+  childRun?: { workflowKey: WorkflowKey; runRef: RunRef };
+}
+
+/** A root property an inline workflow inherits, and the ancestor that supplies it. */
+export interface InlineInheritedValue {
+  value: unknown;
+  /**
+   * The level that supplies the value: 0 is the top-level workflow the stack
+   * hangs from, n is the inline workflow of the stack's frame at depth n.
+   * For `vars`, the deepest level that contributes any variable.
+   */
+  fromDepth: number;
+}
+
+/** The root properties an inline workflow can inherit from its ancestors. */
+export type InlineInheritableKey =
+  | (typeof EXECUTION_PROPERTY_KEYS)[number]
+  | "maxSteps"
+  | "vars"
+  | "trustedExternalRoots";
+
+/**
+ * What the innermost frame's inline workflow inherits from its ancestors
+ * (design §3, inherited-values panel): the values a launch would layer under
+ * its own root, before settings. A key absent here falls through to settings,
+ * including a parent value that was itself only backfilled from settings.
+ * `trustedExternalRoots` is always the top-level workflow's own set, and
+ * `worktree` is never inherited (omitted means the parent's checkout).
+ */
+export type InlineProjectionInheritedLayer = Readonly<
+  Partial<Record<InlineInheritableKey, InlineInheritedValue>>
+>;
+
+/**
+ * Extension → Webview: this client's inline-projection stack (design §1). Sent
+ * on open, close, every successful commit and every re-resolution, and only to
+ * the client whose current address is the stack's innermost frame. An empty
+ * `frames` means the client has left the projection.
+ */
+export interface InlineProjectionViewMessage {
+  type: typeof MESSAGE_TYPES.INLINE_PROJECTION_VIEW;
+  requestId?: string;
+  /** Outermost first. */
+  frames: InlineProjectionViewFrame[];
+  /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
+  base: WorkflowLineageViewAddress | null;
+  /** The client's address after this view: the innermost frame's, or the base with no frames. */
+  address: WorkflowViewAddress | null;
+  /** The innermost frame's projected definition (only keys the author wrote). Absent with no frames. */
+  definition?: PromptFile;
+  /** The base's revisions: a projection has none of its own. */
+  definitionRevision?: number;
+  descriptorRevision?: number;
+  readOnly?: InlineProjectionReadOnlyState;
+  /** Set when re-resolution closed frames; says why. */
+  notice?: string;
+  /**
+   * The client is switching to another workflow, whose state follows: drop
+   * the frames without returning to `base`. Always with no frames.
+   */
+  leftForSwitch?: boolean;
+  inheritedLayer?: InlineProjectionInheritedLayer;
+  /**
+   * Set only on the view that follows a successful commit (an edit, or an
+   * undo/redo): what every level above the innermost frame now holds, so the
+   * client can append one undo entry to each ancestor's stashed history
+   * (design §3). Lowest level first; level 0 is the base.
+   */
+  ancestors?: InlineProjectionAncestorDefinition[];
+}
+
+/**
+ * One ancestor level's definition after a commit. The design names the new
+ * wrapper; the whole level is sent instead because a lazily created wrapper
+ * has no step to replace in the client's stashed copy, and inserting it there
+ * would repeat the queue's parallel-group index shifting.
+ */
+export interface InlineProjectionAncestorDefinition {
+  /** 0 is the base definition; n is the inline workflow of the frame at depth n. */
+  level: number;
+  steps: PromptFile["steps"];
+  parallelGroups?: PromptFile["parallelGroups"];
+  finalStep?: PromptFile["finalStep"];
 }
 
 export interface LoadRunViewMessage {
@@ -2734,13 +3260,31 @@ export interface AppendFileMessage {
   type: typeof MESSAGE_TYPES.APPEND_FILE;
   filePath?: string;
   mutation?: WorkflowDefinitionMutation;
-  /** `subWorkflow` queues the file as one workflow step; default `inline`. */
+  /** `subWorkflow` queues the file as one workflow step; default `steps`. */
   appendMode?: AppendMode;
   /**
    * Where the tail goes; default `end`. `parallelWithCurrent` (sub-workflow
    * mode only) runs the file beside the step that is running now.
    */
   position?: QueuePosition;
+}
+
+/**
+ * Webview → Extension: queue one sub-workflow step whose `workflow` is
+ * `definition`, an inline copy of an existing workflow (`COPY_INLINE_DEFINITION`
+ * answers with it). The step is named after the definition and goes where
+ * `AppendFileMessage`'s sub-workflow mode would put a file: `position` end or
+ * next, or `parallelWithCurrent` beside the running step; a `"run"`-kind
+ * `mutation` continues a settled run. The host validates the definition as a
+ * saved inline step is, and a refusal queues nothing and records nothing.
+ */
+export interface AppendInlineSubWorkflowMessage {
+  type: typeof MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW;
+  definition: AuthoredInlineWorkflowDefinition;
+  position: QueuePosition;
+  mutation?: WorkflowDefinitionMutation;
+  /** The copy source, recorded for the new step once the append commits (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
 }
 
 /**
@@ -2768,6 +3312,18 @@ export interface NormalizeSubWorkflowStepFileMessage {
   filePath: string;
   /** Echoed on the reply, as `SelectSubWorkflowStepFileMessage.targetKey`. */
   targetKey?: string;
+  /** When set, check the path without normalizing it into the editor field. */
+  validationOnly?: boolean;
+  /** Correlates advisory validation replies with the current typed value. */
+  requestId?: string;
+}
+
+/** Extension -> Webview: advisory result for a typed workflow path. */
+export interface SubWorkflowStepFileValidatedMessage {
+  type: typeof MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED;
+  requestId: string;
+  filePath: string;
+  error?: string;
 }
 
 /**
@@ -2865,6 +3421,8 @@ export interface UpdatePromptMessage {
   clearProperties?: string[];
   promptName?: string;
   rewindCompletedStep?: boolean;
+  /** The copy source of the inline workflow this save writes (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
   mutation?: WorkflowDefinitionMutation;
 }
 

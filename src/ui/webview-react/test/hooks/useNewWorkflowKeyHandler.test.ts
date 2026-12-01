@@ -6,6 +6,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useNewWorkflowKeyHandler } from "@hooks/useNewWorkflowKeyHandler";
 import { MESSAGE_TYPES } from "@/types/messages";
+import { useUiStore } from "@store/uiStore";
 
 // Dispatching on `window` directly (rather than a focused DOM element)
 // would make `event.target` be `window` itself, which real browsers never
@@ -41,6 +42,33 @@ describe("useNewWorkflowKeyHandler", () => {
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.CLEAR_WORKFLOW,
     });
+  });
+
+  it("does nothing while an inline workflow is open (the host refuses it)", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 2",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    renderHook(() => useNewWorkflowKeyHandler());
+
+    const plain = dispatchKeyDown({ key: "n", ctrlKey: true });
+    const shifted = dispatchKeyDown({
+      key: "n",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(plain.defaultPrevented).toBe(false);
+    expect(shifted.defaultPrevented).toBe(false);
+    useUiStore.setState({ inlineFrames: [] });
   });
 
   it("posts NEW_WORKFLOW on Ctrl+Shift+N", () => {

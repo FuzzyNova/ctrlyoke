@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
+import * as path from "path";
 import type {
   RunRef,
   WorkflowKey,
@@ -12,10 +13,14 @@ import type {
   WorkingFileWorktreeRuntimePatch,
   WorkflowTokenTotals,
   WorkflowLineageCreationOptions,
+  ChildLineageLaunch,
   ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
-import type { SubWorkflowParentLink } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
@@ -24,6 +29,7 @@ import {
   QUEUE_POSITION,
   RUN_DEFINITION_DECISIONS,
   RUN_DEFINITION_INTEGRITY,
+  STEP_KEY_FORMAT,
   WORKTREE_EDIT_KINDS,
   type HarnessId,
   type QueuePosition,
@@ -32,6 +38,7 @@ import {
   type RunDefinitionIntegrity,
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
+import { isRecord } from "../utils/JsonTypeGuards";
 import { pathsEqual } from "../utils/PathCasing";
 import type { ExecutionState } from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
@@ -42,6 +49,7 @@ import { writeFileAtomic } from "../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../utils/RunStateWrites";
 import {
   anchorRunDefinitionOnDisk,
+  launchContextHashFor,
   assertTrustedRewindBase,
   describeRunDefinitionChanges,
   isRunDefinitionChangedError,
@@ -61,8 +69,7 @@ import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   assertBulkWorkflowStepUpdateAllowed,
   buildDefinitionSnapshot,
-  buildFinalStepUpdate,
-  buildClearUpdates,
+  buildMergedFinalStepEdit,
   mergeWorkflowStepUpdate,
   normalizeAgentSelection,
   stripStepRuntime,
@@ -82,6 +89,7 @@ import {
 } from "./orchestration/RevisionPrecondition";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
+import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
   getTerminalFailureRetry,
   reorderMovesProtectedFailure,
@@ -90,6 +98,7 @@ import {
 import {
   ensureStepIds,
   findStepById,
+  findStepIndexById,
   resetStepRuntimeForRewind,
 } from "./StepIdentity";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
@@ -148,11 +157,145 @@ function normalizeWorkflowPropertyValue(key: string, value: unknown): unknown {
  *
  * Shared by the instance-owned path (`updateWorkingFileProperties`) and the
  * addressed-run path (`updatePropertiesAtRun`) so the two cannot drift.
+ *
+ * It also keeps `_runtime.settingsDefaultedKeys` in step: an applied key named
+ * in `options.settingsDefaultedKeys` was backfilled from settings, and any
+ * other applied key is now the author's own value.
  */
-function applyWorkflowPropertyWrites(
+export function applyWorkflowPropertyWrites(
   target: Record<string, unknown>,
   properties: Record<string, unknown>,
-  options: { onlyIfUndefined?: boolean; allowDeletes?: boolean } = {}
+  options: {
+    onlyIfUndefined?: boolean;
+    allowDeletes?: boolean;
+    settingsDefaultedKeys?: readonly string[];
+    cliVarNames?: readonly string[];
+  } = {}
+): string[] {
+  const previousVars = target[PROMPT_PROPERTIES.VARS];
+  const appliedKeys = applyPropertyValues(target, properties, options);
+  recordSettingsDefaultedKeys(
+    target,
+    appliedKeys,
+    options.settingsDefaultedKeys ?? []
+  );
+  // As an explicit write unmarks a settings default, it unmarks a `--var` name.
+  if (appliedKeys.includes(PROMPT_PROPERTIES.VARS)) {
+    unmarkWrittenCliVars(target, previousVars);
+  }
+  if (options.cliVarNames) recordCliVarNames(target, options.cliVarNames);
+  return appliedKeys;
+}
+
+/** What the `cliVarNames` helpers read and write: any working-file shape, typed loosely. */
+export interface CliVarRecordTarget {
+  _runtime?: unknown;
+  vars?: unknown;
+}
+
+function isWorkingFileRuntime(value: unknown): value is WorkingFileRuntime {
+  return isRecord(value);
+}
+
+/** The root `_runtime`, when the target has one. */
+function rootRuntime(
+  target: CliVarRecordTarget
+): WorkingFileRuntime | undefined {
+  return isWorkingFileRuntime(target._runtime) ? target._runtime : undefined;
+}
+
+/**
+ * Add `names` (possibly none) to the root `_runtime.cliVarNames` (sorted, no
+ * duplicates), creating the record when the file has none. A file with no root
+ * `_runtime` records nothing.
+ */
+export function recordCliVarNames(
+  target: CliVarRecordTarget,
+  names: readonly string[]
+): void {
+  const runtime = rootRuntime(target);
+  if (!runtime) return;
+  runtime.cliVarNames = [
+    ...new Set([...(runtime.cliVarNames ?? []), ...names]),
+  ].sort();
+}
+
+/** The names whose value differs between two `vars` maps (added, removed or changed). */
+export function changedVarNames(before: unknown, after: unknown): string[] {
+  const previous = isRecord(before) ? before : {};
+  const next = isRecord(after) ? after : {};
+  return [...new Set([...Object.keys(previous), ...Object.keys(next)])].filter(
+    (name) => !isDeepStrictEqual(previous[name], next[name])
+  );
+}
+
+/**
+ * Remove from the recorded `_runtime.cliVarNames` every name a write of `vars`
+ * changed: it is the author's value now. A file with no record (written before
+ * it existed) stays without one, so a reader still knows it cannot tell.
+ */
+export function unmarkWrittenCliVars(
+  target: CliVarRecordTarget,
+  previousVars: unknown
+): void {
+  const runtime = rootRuntime(target);
+  if (!runtime?.cliVarNames) return;
+  const changed = new Set(changedVarNames(previousVars, target.vars));
+  runtime.cliVarNames = runtime.cliVarNames.filter(
+    (name) => !changed.has(name)
+  );
+}
+
+/**
+ * Mark the applied keys that were backfilled from settings in the root
+ * `_runtime.settingsDefaultedKeys`, and unmark every other applied key. A file
+ * with no root `_runtime` records nothing.
+ */
+export function recordSettingsDefaultedKeys(
+  target: Record<string, unknown>,
+  appliedKeys: readonly string[],
+  settingsDefaultedKeys: readonly string[]
+): void {
+  const runtime = target._runtime as WorkingFileRuntime | undefined;
+  if (!runtime || appliedKeys.length === 0) return;
+  const defaulted = new Set(runtime.settingsDefaultedKeys ?? []);
+  const fromSettings = new Set(settingsDefaultedKeys);
+  for (const key of appliedKeys) {
+    if (fromSettings.has(key) && target[key] !== undefined) defaulted.add(key);
+    else defaulted.delete(key);
+  }
+  if (defaulted.size > 0) runtime.settingsDefaultedKeys = [...defaulted].sort();
+  else delete runtime.settingsDefaultedKeys;
+}
+
+/**
+ * The settings-defaulted keys a new run inherits from the file it is built
+ * from, minus keys the new run sets explicitly.
+ */
+function carriedSettingsDefaultedKeys(
+  source: Pick<WorkingFile, "_runtime"> | undefined,
+  explicitKeys: readonly string[] = []
+): Pick<WorkingFileRuntime, "settingsDefaultedKeys"> {
+  const keys = (source?._runtime?.settingsDefaultedKeys ?? []).filter(
+    (key) => !explicitKeys.includes(key)
+  );
+  return keys.length > 0 ? { settingsDefaultedKeys: keys } : {};
+}
+
+/** The CLI `--var` names a new run inherits with the `vars` it copies from its source. */
+function carriedCliVarNames(
+  source: Pick<WorkingFile, "_runtime"> | undefined
+): Pick<WorkingFileRuntime, "cliVarNames"> {
+  const names = source?._runtime?.cliVarNames;
+  // An empty record is a statement ("no --var"), so it is carried too; only a
+  // source with no record at all (written before it existed) carries none.
+  return names ? { cliVarNames: [...names] } : {};
+}
+
+function applyPropertyValues(
+  target: Record<string, unknown>,
+  properties: Record<string, unknown>,
+  options: { onlyIfUndefined?: boolean; allowDeletes?: boolean }
 ): string[] {
   const appliedKeys: string[] = [];
   for (const [key, value] of Object.entries(properties)) {
@@ -581,6 +724,9 @@ export interface IWorkingFileQueueAccess {
   /** Workflow variables that should be persisted with the current run. */
   getWorkflowVars?(): Record<string, string> | undefined;
 
+  /** The `vars` names the CLI's `--var` supplied (`_runtime.cliVarNames`). */
+  getCliVarNames?(): readonly string[] | undefined;
+
   /** Current normalized parallel-group topology. */
   getParallelGroups?(): ParallelGroupDefinition[];
 
@@ -787,8 +933,11 @@ export class WorkingFileManager {
     return writeWorkingFileAtomicTo(workingFilePath, workingFile);
   }
 
-  /** Applies to the next definition write only; runtime persistence remains unguarded. */
-  public expectDefinitionRevision(revision: number): void {
+  /**
+   * Applies to the next definition write only; runtime persistence remains
+   * unguarded. `undefined` disarms an expectation whose write never happened.
+   */
+  public expectDefinitionRevision(revision: number | undefined): void {
     this.expectedDefinitionRevision = revision;
   }
 
@@ -857,15 +1006,23 @@ export class WorkingFileManager {
       parallelGroups,
     });
     const identifiedSteps = ensureStepIds(topology.steps);
-    const { workflowKey, draftFilePath } =
-      await this.lineageRepository.createLineage(
-        workspaceFolderPath,
-        nameForFile,
-        workflowName,
-        originalFilePath,
-        undefined,
-        options
-      );
+    const { workflowKey, draftFilePath } = options?.childLineage
+      ? await this.createChildLineageDraftTarget(
+          workspaceFolderPath,
+          nameForFile,
+          workflowName,
+          originalFilePath,
+          options.childLineage,
+          options.isSystemGenerated
+        )
+      : await this.lineageRepository.createLineage(
+          workspaceFolderPath,
+          nameForFile,
+          workflowName,
+          originalFilePath,
+          undefined,
+          options
+        );
 
     const workingFile: WorkingFile = {
       startedAt: Date.now(),
@@ -875,6 +1032,9 @@ export class WorkingFileManager {
       _runtime: {
         currentIndex: 0,
         executionState: EXECUTION_STATES.IDLE,
+        // Recorded from the start (as `[]` without `--var`), so a file with no
+        // record can only be one written before the record existed.
+        cliVarNames: [],
       },
     };
 
@@ -885,6 +1045,65 @@ export class WorkingFileManager {
       `[WorkingFileManager] Created draft working file: ${draftFilePath}`
     );
     return { workingFilePath: draftFilePath, workflowKey };
+  }
+
+  /**
+   * The draft target of a parent step's child launch (I5): the child lineage
+   * the parent's index names for that step, allocated on first use, reserved
+   * before anything in it is written. A reused lineage's name and source file
+   * follow the definition being launched now; a refused reservation leaves the
+   * lineage, its runs and its descriptor exactly as they were.
+   */
+  private async createChildLineageDraftTarget(
+    workspaceFolderPath: string,
+    nameForFile: string,
+    workflowName: string,
+    originalFilePath: string | undefined,
+    launch: ChildLineageLaunch,
+    isSystemGenerated: boolean | undefined
+  ): Promise<{ workflowKey: WorkflowKey; draftFilePath: string }> {
+    const resolve = launch.testRun
+      ? this.lineageRepository.resolveTestLineage
+      : this.lineageRepository.resolveChildLineage;
+    const resolved = await resolve.call(
+      this.lineageRepository,
+      workspaceFolderPath,
+      launch.parentWorkflowKey,
+      launch.stepKey,
+      {
+        nameHint: nameForFile,
+        workflowName,
+        originalFile: originalFilePath,
+        isSystemGenerated,
+      }
+    );
+    const workflowKey = resolved.workflowKey;
+    await launch.reserve(workspaceFolderPath, workflowKey);
+    if (
+      !resolved.created &&
+      (resolved.descriptor.workflowName !== workflowName ||
+        resolved.descriptor.originalFile !== originalFilePath)
+    ) {
+      await this.lineageRepository.updateDescriptorMetadata(
+        workspaceFolderPath,
+        workflowKey,
+        ({ originalFile: _previous, ...current }) => ({
+          ...current,
+          workflowName,
+          ...(originalFilePath ? { originalFile: originalFilePath } : {}),
+        })
+      );
+    }
+    await fs.mkdir(WorkflowPaths.draftDir(workspaceFolderPath, workflowKey), {
+      recursive: true,
+    });
+    return {
+      workflowKey,
+      draftFilePath: WorkflowPaths.draftFilePath(
+        workspaceFolderPath,
+        workflowKey
+      ),
+    };
   }
 
   /**
@@ -924,7 +1143,9 @@ export class WorkingFileManager {
     workspaceFolderPath: string,
     workflowKey: WorkflowKey,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink
+    parentRun?: SubWorkflowParentLink,
+    launchContext?: ChildRunLaunchContext,
+    reservedRunRef?: RunRef
   ): Promise<{
     workingFilePath: string;
     runRef: RunRef;
@@ -945,10 +1166,25 @@ export class WorkingFileManager {
         this.queueAccess.getWorkingFilePath()
       );
     }
-    const allocation = await this.lineageRepository.allocateRun(
+    const allocated = await this.lineageRepository.allocateRun(
+      workspaceFolderPath,
+      workflowKey,
+      undefined,
+      reservedRunRef
+    );
+    // A reused child lineage promotes from a draft written beside its earlier
+    // runs; that draft is superseded exactly like a first run's.
+    const draftFilePath = WorkflowPaths.draftFilePath(
       workspaceFolderPath,
       workflowKey
     );
+    const currentPath = this.queueAccess.getWorkingFilePath();
+    const allocation =
+      !allocated.draftFilePathToRemove &&
+      currentPath !== undefined &&
+      pathsEqual(currentPath, draftFilePath)
+        ? { ...allocated, draftFilePathToRemove: draftFilePath }
+        : allocated;
     const descriptor = await this.lineageRepository.readDescriptor(
       workspaceFolderPath,
       workflowKey
@@ -978,6 +1214,8 @@ export class WorkingFileManager {
         executionState: this.queueAccess.getStatus(),
         ...this.getPersistedExecutionTiming(),
         ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
+        ...carriedSettingsDefaultedKeys(head),
+        ...carriedCliVarNames(head),
       },
     };
 
@@ -1000,14 +1238,16 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      parentRun
+      parentRun,
+      launchContext
     );
     await WorkingFileManager.publishAnchoredRun(
       workspaceFolderPath,
       workflowKey,
       allocation,
       workingFile,
-      this.lineageRepository
+      this.lineageRepository,
+      launchContext
     );
     // This queue wrote the run's definition, so it is the live owner of a
     // trusted copy from the start: an outside edit landing before its first
@@ -1091,6 +1331,50 @@ export class WorkingFileManager {
       workspaceFolderPath,
       workflowKey
     );
+    const sourceManifest = await new TimelineRecorder()
+      .readManifest(
+        WorkflowPaths.manifestPath(workspaceFolderPath, workflowKey, fromRunRef)
+      )
+      .catch(() => undefined);
+    const sourceContext = await readRunLaunchContext(
+      workspaceFolderPath,
+      { workflowKey, runRef: fromRunRef },
+      {
+        imported: Boolean(
+          sourceDescriptor.importedFrom || source._runtime?.importedFrom
+        ),
+      }
+    );
+    if (
+      sourceManifest?.parentRun &&
+      !sourceContext &&
+      (sourceDescriptor.importedFrom || source._runtime?.importedFrom)
+    ) {
+      throw new Error(
+        "Cannot re-run an imported child run: its source definition paths belong to another workspace"
+      );
+    }
+    // A child run's context, or a seeded re-run's (which kept only these two
+    // paths), carries over so a re-run of a re-run keeps the same definition.
+    // A Test run's re-run is still a test (its lineage is the test lineage), so
+    // it also keeps the reference parent its `$parent:` reads are served from
+    // and its isolation marker; both come from the verified context.
+    const seededContext: ChildRunLaunchContext | undefined = sourceContext
+      ? {
+          ...(sourceContext.sourceDefinitionPath !== undefined
+            ? { sourceDefinitionPath: sourceContext.sourceDefinitionPath }
+            : {}),
+          ...(sourceContext.trustIdentityPath !== undefined
+            ? { trustIdentityPath: sourceContext.trustIdentityPath }
+            : {}),
+          ...(sourceDescriptor.testRunOf && sourceContext.referenceParent
+            ? { referenceParent: sourceContext.referenceParent }
+            : {}),
+          ...(sourceDescriptor.testRunOf && sourceContext.testIsolation
+            ? { testIsolation: true as const }
+            : {}),
+        }
+      : undefined;
     if (sourceDescriptor.pendingEdit) {
       throw new Error(
         "A draft or continuation is already being prepared for this workflow"
@@ -1119,9 +1403,12 @@ export class WorkingFileManager {
       parallelGroups: source.parallelGroups,
     });
     const identifiedSteps = ensureStepIds(
-      stripStepRuntime(sourceTopology.steps).map(
-        stripViewOnlyWorkflowStepFields
-      )
+      stripStepRuntime(sourceTopology.steps).map((step, index) => {
+        const stepId = sourceTopology.steps[index]._runtime?.stepId;
+        return stripViewOnlyWorkflowStepFields(
+          stepId ? { ...step, _runtime: { stepId } } : step
+        );
+      })
     );
     const finalStep = source.finalStep
       ? stripViewOnlyWorkflowStepFields(stripStepRuntime([source.finalStep])[0])
@@ -1138,6 +1425,13 @@ export class WorkingFileManager {
       _runtime: {
         currentIndex: 0,
         executionState: EXECUTION_STATES.IDLE,
+        ...carriedSettingsDefaultedKeys(
+          source,
+          Object.keys(overrides).filter(
+            (key) => overrides[key as keyof typeof overrides]
+          )
+        ),
+        ...carriedCliVarNames(source),
       },
     };
 
@@ -1156,14 +1450,17 @@ export class WorkingFileManager {
         workingFile.finalStep,
         workingFile.worktree,
         workingFile.parallelGroups
-      )
+      ),
+      undefined,
+      seededContext
     );
     await WorkingFileManager.publishAnchoredRun(
       workspaceFolderPath,
       workflowKey,
       allocation,
       workingFile,
-      lineageRepository
+      lineageRepository,
+      seededContext
     );
 
     Log.info(
@@ -1187,13 +1484,19 @@ export class WorkingFileManager {
    * to, then publishes it. The staging directory has no address to anchor, and
    * anchoring after the rename would leave a window in which an outside edit
    * of the brand-new file would be anchored as trusted on its first write.
+   *
+   * `launchContext` is what the run's first manifest write recorded (callers
+   * pass the value they gave `TimelineRecorder.initializeRunAt`); its hash goes
+   * into the same anchor, so every writer that creates a run's manifest anchors
+   * the context it wrote (see `RunLaunchContextReader`).
    */
   public static async publishAnchoredRun(
     workspaceFolderPath: string,
     workflowKey: WorkflowKey,
     allocation: import("./orchestration/WorkflowLineageRepository").AllocatedRun,
     workingFile: WorkingFile,
-    lineageRepository: WorkflowLineageRepository
+    lineageRepository: WorkflowLineageRepository,
+    launchContext?: ChildRunLaunchContext
   ): Promise<void> {
     await writeAnchoredRunDefinition(
       allocation.runFilePath,
@@ -1205,7 +1508,10 @@ export class WorkingFileManager {
           allocation,
           lineageRepository
         ),
-      { overwriteChangedDefinition: true }
+      {
+        overwriteChangedDefinition: true,
+        launchContextHash: launchContextHashFor(launchContext),
+      }
     );
   }
 
@@ -1277,7 +1583,19 @@ export class WorkingFileManager {
           workingFile._runtime,
           workingFilePath
         );
-        await anchorRunDefinitionOnDisk(workingFilePath);
+        await anchorRunDefinitionOnDisk(workingFilePath, {
+          // Accepting a run ctrlyoke never recorded vouches for its manifest
+          // as it stands; an anchor that already has a record keeps it.
+          ...(verdict.status === RUN_DEFINITION_INTEGRITY.UNRECORDED
+            ? {
+                launchContextHash: launchContextHashFor(
+                  await WorkingFileManager.readManifestLaunchContext(
+                    workingFilePath
+                  )
+                ),
+              }
+            : {}),
+        });
         Log.warn(`[WorkingFileManager] Accepted ${description}`);
         return true;
       }
@@ -1305,6 +1623,22 @@ export class WorkingFileManager {
       );
       return true;
     });
+  }
+
+  /** The launch context the manifest beside a run file claims, if it has one. */
+  private static async readManifestLaunchContext(
+    workingFilePath: string
+  ): Promise<ChildRunLaunchContext | undefined> {
+    try {
+      const manifest = await new TimelineRecorder().readManifest(
+        TimelineRecorder.getManifestPathForRunDirectory(
+          path.dirname(workingFilePath)
+        )
+      );
+      return manifest.launchContext;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Publishes a staged run only after TimelineRecorder created its two artifacts. */
@@ -1747,7 +2081,11 @@ export class WorkingFileManager {
         const nextTopology = insertParallelGroupSteps(
           topology,
           requestedIndex,
-          [ensureStepIds([...topology.steps, step]).at(-1)!]
+          [
+            ensureStepIds([...topology.steps, ...stripStepRuntime([step])]).at(
+              -1
+            )!,
+          ]
         );
         const shiftedReferences = findShiftedStepReferences(
           topology.steps,
@@ -1855,6 +2193,58 @@ export class WorkingFileManager {
     );
   }
 
+  /**
+   * Replace one step addressed by its step key (a queue step's `stepId`, or
+   * `finalStep`) with `build(existing)`. The step is resolved from the run file
+   * read under the write lock, so the replacement can never land on a step that
+   * moved in between; `build` may throw to refuse (for example a started step).
+   * Used by the inline-projection commit, which rewrites one wrapper step.
+   */
+  public static async replaceStepByKeyAtRun(
+    workspaceFolderPath: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    stepKey: string,
+    build: (existing: WorkflowStep | undefined) => WorkflowStep,
+    expectedDefinitionRevision: number,
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+  ): Promise<{
+    workingFile: WorkingFile;
+    definitionRevision: number;
+    descriptorRevision: number;
+  }> {
+    return this.mutateRunDefinition(
+      workspaceFolderPath,
+      workflowKey,
+      runRef,
+      expectedDefinitionRevision,
+      (source) => {
+        if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
+          return {
+            workingFile: { ...source, finalStep: build(source.finalStep) },
+            result: undefined,
+          };
+        }
+        const steps = source.steps ?? [];
+        const index = findStepIndexById(steps, stepKey);
+        const replacement = build(index === -1 ? undefined : steps[index]);
+        const rewindBoundary = source._runtime?.pendingRewind?.fromStepIndex;
+        if (rewindBoundary !== undefined && index < rewindBoundary) {
+          throw new Error(
+            `Cannot update step ${index + 1} before pending rewind boundary ${rewindBoundary + 1}`
+          );
+        }
+        const nextSteps = [...steps];
+        nextSteps[index] = replacement;
+        return {
+          workingFile: { ...source, steps: nextSteps },
+          result: undefined,
+        };
+      },
+      { lineageRepository, allowDuringPendingRewind: true }
+    );
+  }
+
   /** Apply one sparse property patch to several editable steps in one run write. */
   public static async updateStepsAtRun(
     workspaceFolderPath: string,
@@ -1957,17 +2347,11 @@ export class WorkingFileManager {
           return { workingFile, result: undefined };
         }
 
-        const incomingStep = buildFinalStepUpdate(finalStep);
-        workingFile.finalStep = source.finalStep
-          ? mergeWorkflowStepUpdate(
-              source.finalStep,
-              incomingStep,
-              clearProperties
-            )
-          : ({
-              ...incomingStep,
-              ...buildClearUpdates(clearProperties),
-            } as WorkflowStep);
+        workingFile.finalStep = buildMergedFinalStepEdit(
+          source.finalStep,
+          finalStep,
+          clearProperties
+        );
         return { workingFile, result: undefined };
       },
       { lineageRepository, allowDuringPendingRewind: true }
@@ -2807,7 +3191,18 @@ export class WorkingFileManager {
         .map(stripViewOnlyWorkflowStepFields);
       const workflowVars = this.queueAccess.getWorkflowVars?.();
       if (workflowVars !== undefined) {
+        const previousVars = workingFile.vars;
         workingFile.vars = workflowVars;
+        unmarkWrittenCliVars(workingFile, previousVars);
+        // Only a value this write changed can have come from `--var` (the CLI
+        // merges after load); one the disk already held was written by someone else.
+        const changed = changedVarNames(previousVars, workflowVars);
+        recordCliVarNames(
+          workingFile,
+          (this.queueAccess.getCliVarNames?.() ?? []).filter((name) =>
+            changed.includes(name)
+          )
+        );
       }
       workingFile.parallelGroups = normalizeParallelGroupTopology({
         steps: this.queueAccess.getSteps(),
@@ -3054,6 +3449,16 @@ export class WorkingFileManager {
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Keys of `properties` whose values were backfilled from settings. */
+      settingsDefaultedKeys?: readonly string[];
+      /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
+      cliVarNames?: readonly string[];
+      /**
+       * Computes the properties to write from the working file read under the
+       * lock (so a check against it cannot go stale before the write), and may
+       * throw to refuse. Replaces `properties` when set.
+       */
+      resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
     } = {}
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
     const workingFilePath = this.queueAccess.getWorkingFilePath();
@@ -3070,6 +3475,9 @@ export class WorkingFileManager {
       await withFileLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         this.assertExpectedDefinitionRevision(workingFile);
+        const effectiveProperties = options.resolveProperties
+          ? options.resolveProperties(workingFile)
+          : properties;
 
         // Properties aren't part of the restricted prefix/suffix a pending
         // rewind protects (only step topology is, via PromptQueue's own
@@ -3081,28 +3489,38 @@ export class WorkingFileManager {
         appliedKeys.push(
           ...applyWorkflowPropertyWrites(
             workingFile as unknown as Record<string, unknown>,
-            properties,
+            effectiveProperties,
             {
               onlyIfUndefined: options.onlyIfUndefined,
               allowDeletes: options.allowDeletes,
+              settingsDefaultedKeys: options.settingsDefaultedKeys,
+              cliVarNames: options.cliVarNames,
             }
           )
         );
         let modified = appliedKeys.length > 0;
 
         if (options.ensureHarnessAndModel) {
+          const backfilled: string[] = [];
           if (!workingFile.harness) {
             workingFile.harness = ConfigurationUtils.getIntegrationMode();
-            modified = true;
-            appliedKeys.push("harness");
+            backfilled.push(PROMPT_PROPERTIES.HARNESS);
           }
 
           if (!workingFile.model) {
             workingFile.model = ConfigurationUtils.getModelForHarness(
               workingFile.harness
             );
+            backfilled.push(PROMPT_PROPERTIES.MODEL);
+          }
+          if (backfilled.length > 0) {
             modified = true;
-            appliedKeys.push("model");
+            appliedKeys.push(...backfilled);
+            recordSettingsDefaultedKeys(
+              workingFile as unknown as Record<string, unknown>,
+              backfilled,
+              backfilled
+            );
           }
         }
 
@@ -3113,7 +3531,7 @@ export class WorkingFileManager {
             skipLock: true,
             operation: "updateWorkingFileProperties",
             attemptedFields: [
-              ...Object.keys(properties),
+              ...Object.keys(effectiveProperties),
               "harness",
               "model",
               "definitionRevision",

@@ -1,7 +1,9 @@
 # Parallel steps
 
-Use a `parallel` queue item for a flat group of prompt or script steps that may run
-concurrently before the following queue item starts:
+Use a `parallel` queue item for a flat group of prompt, script or workflow steps that
+may run concurrently before the following queue item starts (for workflow-step members
+and lanes, see
+[Parallel sub-workflow steps](/workflows/sub-workflow-steps#parallel-sub-workflow-steps)):
 
 ```yaml
 steps:

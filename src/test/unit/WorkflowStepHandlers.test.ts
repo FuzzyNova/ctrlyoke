@@ -6,6 +6,9 @@ import { WorkflowMutationCoordinator } from "../../ui/WorkflowMutationCoordinato
 import type { DashboardClientContext } from "../../ui/DashboardClientContext";
 import type { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
+  FINAL_STEP_PHASES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   MESSAGE_TYPES,
   STEP_TYPES,
   USER_FEEDBACK_SEVERITY,
@@ -247,6 +250,7 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     const coordinator = new RecordingMutationCoordinator();
     const orchestrator = makeOrchestrator({
       updatePromptInQueue: async () => undefined,
+      recordInlineCopySource: async () => undefined,
     });
     const handlers = new WorkflowStepHandlers(
       () => orchestrator,
@@ -264,6 +268,169 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
       "prepareDefinitionMutation",
       "publishViewIdentity",
     ]);
+  });
+
+  suite("inline copy source (I6)", () => {
+    const SOURCE = {
+      kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+      workflowKey: "source-1",
+    };
+
+    function setup(overrides: Record<string, unknown>) {
+      const recorded: unknown[][] = [];
+      const orchestrator = makeOrchestrator({
+        updatePromptInQueue: async () => undefined,
+        updateFinalStepInQueue: async () => undefined,
+        recordInlineCopySource: async (...args: unknown[]) => {
+          recorded.push(args);
+        },
+        ...overrides,
+      });
+      const handlers = new WorkflowStepHandlers(
+        () => orchestrator,
+        {} as DashboardSettingsSync,
+        new RecordingMutationCoordinator()
+      );
+      return { recorded, handlers };
+    }
+
+    test("a committed queue save records the copy source it carried, against the saved index", async () => {
+      const { recorded, handlers } = setup({});
+      await handlers.handleUpdatePrompt(makeCtx(), {
+        index: 3,
+        text: "child.ctrlyoke.yaml",
+        properties: {},
+        inlineCopy: {
+          action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+          source: { ...SOURCE, ignored: true },
+        },
+      } as any);
+      assert.deepStrictEqual(recorded, [
+        [
+          "panel",
+          undefined,
+          { phase: FINAL_STEP_PHASES.QUEUE, index: 3 },
+          { action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD, source: SOURCE },
+        ],
+      ]);
+    });
+
+    test("a refused or failed save records nothing", async () => {
+      const { recorded, handlers } = setup({
+        updatePromptInQueue: async () => {
+          throw new Error("revision conflict");
+        },
+      });
+      await handlers.handleUpdatePrompt(makeCtx(), {
+        index: 0,
+        text: "x",
+        properties: {},
+        inlineCopy: {
+          action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+          source: SOURCE,
+        },
+      } as any);
+      assert.deepStrictEqual(recorded, []);
+    });
+
+    test("a final-step save carries its change against the finalStep target", async () => {
+      const { recorded, handlers } = setup({});
+      await handlers.handleUpdateFinalStep(makeCtx(), {
+        finalStep: { type: STEP_TYPES.WORKFLOW },
+        inlineCopy: { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR },
+      });
+      assert.deepStrictEqual(recorded, [
+        [
+          "panel",
+          undefined,
+          { phase: FINAL_STEP_PHASES.FINAL_STEP },
+          { action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR },
+        ],
+      ]);
+    });
+
+    test("a save without the field passes no change (the record is kept)", async () => {
+      const { recorded, handlers } = setup({});
+      await handlers.handleUpdatePrompt(makeCtx(), {
+        index: 0,
+        text: "x",
+        properties: {},
+      } as any);
+      assert.strictEqual(recorded[0][3], undefined);
+    });
+
+    suite("a new step (Queue, Run Next)", () => {
+      function setupAppend(appendError?: Error) {
+        const calls: string[] = [];
+        const tracked: unknown[][] = [];
+        const orchestrator = makeOrchestrator({
+          executeEphemeralPrompt: async () => {
+            calls.push("append");
+            if (appendError) throw appendError;
+          },
+          recordInlineCopySourceOfNewStep: async (
+            ...args: unknown[]
+          ): Promise<unknown> => {
+            tracked.push(args.slice(0, 3));
+            return (args[3] as () => Promise<unknown>)();
+          },
+        });
+        const handlers = new WorkflowStepHandlers(
+          () => orchestrator,
+          {} as DashboardSettingsSync,
+          new RecordingMutationCoordinator()
+        );
+        return { calls, tracked, handlers };
+      }
+      const submit = (inlineCopy?: unknown) =>
+        ({
+          text: "child.ctrlyoke.yaml",
+          properties: {},
+          action: "runNext",
+          ...(inlineCopy ? { inlineCopy } : {}),
+        }) as any;
+
+      test("the append runs inside the record, which carries the checked change", async () => {
+        const { calls, tracked, handlers } = setupAppend();
+        await handlers.handleExecutePrompt(
+          makeCtx(),
+          submit({
+            action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+            source: { ...SOURCE, ignored: true },
+          })
+        );
+        assert.deepStrictEqual(calls, ["append"]);
+        assert.deepStrictEqual(tracked, [
+          [
+            "panel",
+            undefined,
+            { action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD, source: SOURCE },
+          ],
+        ]);
+      });
+
+      test("a submission without a copy source appends without touching the record", async () => {
+        const { calls, tracked, handlers } = setupAppend();
+        await handlers.handleExecutePrompt(makeCtx(), submit());
+        assert.deepStrictEqual(calls, ["append"]);
+        assert.deepStrictEqual(tracked, []);
+      });
+
+      test("a failed append reports the failure to the editor", async () => {
+        const { handlers } = setupAppend(new Error("revision conflict"));
+        const emitted: any[] = [];
+        await handlers.handleExecutePrompt(
+          makeCtx((message) => emitted.push(message)),
+          submit({
+            action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+            source: SOURCE,
+          })
+        );
+        assert.ok(
+          emitted.some((m) => m.type === MESSAGE_TYPES.EXECUTE_PROMPT_ERROR)
+        );
+      });
+    });
   });
 
   test("handleInsertWorkflowStep uses publishViewIdentity, not refreshDefinitionMutationView", async () => {

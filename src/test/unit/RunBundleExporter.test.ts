@@ -107,6 +107,44 @@ suite("RunBundleExporter secrets", () => {
     assert.deepStrictEqual(bundle.runManifest.parentRun, parentRun);
   });
 
+  test("exports an inline definition with its authored parallel topology and no run metadata", async () => {
+    const inline = {
+      name: "Fan out",
+      steps: [
+        { prompt: "plan" },
+        {
+          parallel: [{ prompt: "left" }, { type: "script", script: "echo r" }],
+          failFast: false,
+        },
+        { type: "workflow", workflow: { finalStep: { prompt: "deep" } } },
+      ],
+      finalStep: { prompt: "wrap up" },
+    };
+    const { workflowKey, runRef } = await createRun({
+      state: EXECUTION_STATES.COMPLETED,
+      currentIndex: 1,
+      steps: [
+        {
+          type: "workflow",
+          workflow: inline,
+          _runtime: { stepId: "s1", startedAt: 5, childRunRef: "run-x" },
+        },
+      ],
+    });
+    const exported = await exportRunBundle({
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      workflowKey,
+      runRef,
+      bundleDir: path.join(root, "inline-parallel.ctrlyokerun"),
+      exportedByVersion: "test",
+    });
+    const bundle = await readRunBundle(exported.bundleDir, workspace);
+    assert.deepStrictEqual((bundle.definition as { steps: unknown[] }).steps, [
+      { type: "workflow", workflow: inline },
+    ]);
+  });
+
   test("round-trips subWorkflowSettled in a run bundle", async () => {
     const { workflowKey, runRef } = await createRun({
       state: EXECUTION_STATES.COMPLETED,
@@ -810,7 +848,12 @@ suite("RunBundleExporter secrets", () => {
 async function createRun(args: {
   state: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES];
   currentIndex: number;
-  steps: Array<{ prompt: string; _runtime?: Record<string, unknown> }>;
+  steps: Array<
+    { prompt?: string; _runtime?: Record<string, unknown> } & Record<
+      string,
+      unknown
+    >
+  >;
   pendingRewind?: boolean;
   worktree?: {
     mode: string;

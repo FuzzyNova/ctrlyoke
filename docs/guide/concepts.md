@@ -76,7 +76,7 @@ pane, where you can also hide individual steps' output. See
 
 ### Parallel groups
 
-A `parallel` queue item forks a flat group of prompt or script steps and joins
+A `parallel` queue item forks a flat group of prompt, script or workflow steps and joins
 before the next queue item. The group width is bounded by
 `queue.maxParallelSteps`; setting it to `1` keeps the same workflow sequential.
 Members are for independent work and share one workspace, one run timeline,

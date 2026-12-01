@@ -3,14 +3,20 @@ import { executionStepText } from "./helpers/stepAssertions";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
+import * as yaml from "js-yaml";
 import { PromptFileParser } from "../core/PromptFileParser";
+import { buildAuthoredWorkflow } from "../core/WorkflowStepSanitizer";
+import { normalizeInlineWorkflowDefinition } from "../core/InlineWorkflowNormalizer";
 import {
   isSubWorkflowStep,
+  type AuthoredInlineWorkflowDefinition,
+  type PromptFile,
   type PromptStep,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
 import {
   CTRLYOKE_FILE_KINDS,
+  EXECUTION_STATES,
   FINAL_STEP_PHASES,
   PRIOR_CONTEXT_KEYWORDS,
   WORKFLOW_VALIDATION_WARNING_CODES,
@@ -45,6 +51,59 @@ suite("PromptFileParser Tests", () => {
 
   setup(() => {
     parser = new PromptFileParser();
+  });
+
+  test("round-trips authored inline workflow forms", async () => {
+    const filePath = path.join(fixturesPath, "inline-authored.ctrlyoke.json");
+    const authored = JSON.parse(await fs.readFile(filePath, "utf8"));
+    const parsed = await parser.parsePromptFile(filePath);
+    assert.ok(parsed, parser.lastParseError?.message ?? "Parse failed");
+    const saved = buildAuthoredWorkflow(parsed);
+    assert.deepStrictEqual(saved.steps, authored.steps);
+  });
+
+  test("loads each released file root and a template root beside an inline lane", async () => {
+    const lane = { type: "workflow", workflow: { prompt: "lane" } };
+    const roots: Array<[string, Record<string, unknown>]> = [
+      ["prompt root", { prompt: "root prompt", harness: "codex-cli" }],
+      ["script root", { type: "script", script: "echo root" }],
+      ["steps root", { steps: [{ prompt: "one" }, lane] }],
+      ["workflow root", { type: "workflow", workflow: { prompt: "lane" } }],
+      [
+        "template root",
+        {
+          _templateMeta: { name: "Template" },
+          harness: "{harness}",
+          steps: [{ prompt: "one" }, lane],
+        },
+      ],
+    ];
+    for (const [name, document] of roots) {
+      const parsed = await parser.validateAndNormalize(
+        document,
+        "workflow.ctrlyoke.json"
+      );
+      assert.ok(parsed.steps && parsed.steps.length > 0, name);
+      const hasLane = parsed.steps.some(
+        (step) => isSubWorkflowStep(step) && typeof step.workflow === "object"
+      );
+      assert.strictEqual(
+        hasLane,
+        name !== "prompt root" && name !== "script root",
+        name
+      );
+      if (name === "template root") {
+        assert.strictEqual(parsed.harness, "{harness}");
+      }
+    }
+    // A harness placeholder is a template-only root form.
+    await assert.rejects(
+      parser.validateAndNormalize(
+        { harness: "{harness}", steps: [{ prompt: "one" }] },
+        "workflow.ctrlyoke.json"
+      ),
+      /Validation failed/
+    );
   });
 
   suite("run-start variable schema", () => {
@@ -125,6 +184,123 @@ suite("PromptFileParser Tests", () => {
         warnings.map((warning) => warning.propertyPointer).sort(),
         ["/color", "/label"]
       );
+    });
+  });
+
+  suite("inline definition unknown property suggestions", () => {
+    const wrap = (workflow: unknown) => ({
+      steps: [{ type: "workflow", workflow }],
+    });
+    function suggestion(document: unknown, pointer: string): string {
+      const warning = parser
+        .getSchemaWarnings(document)
+        .find((candidate) => candidate.propertyPointer === pointer);
+      assert.ok(warning, `no warning at ${pointer}`);
+      return warning.message;
+    }
+
+    test("suggests the queue keys of an inline queue definition", () => {
+      const message = suggestion(
+        wrap({ steps: [{ prompt: "a" }], finalStp: { prompt: "b" } }),
+        "/steps/0/workflow/finalStp"
+      );
+      assert.ok(message.includes("Did you mean 'finalStep'?"), message);
+      const presets = suggestion(
+        wrap({ steps: [{ prompt: "a" }], worktreePreset: {} }),
+        "/steps/0/workflow/worktreePreset"
+      );
+      assert.ok(presets.includes("Did you mean 'worktreePresets'?"), presets);
+    });
+
+    test("picks the inline arm the authored keys decide", () => {
+      const prompt = suggestion(
+        wrap({ prompt: "a", harnes: "claude-cli", shel: "bash" }),
+        "/steps/0/workflow/harnes"
+      );
+      assert.ok(prompt.includes("Did you mean 'harness'?"), prompt);
+      assert.ok(
+        !suggestion(
+          wrap({ prompt: "a", shel: "bash" }),
+          "/steps/0/workflow/shel"
+        ).includes("Did you mean 'shell'?")
+      );
+      assert.ok(
+        suggestion(
+          wrap({ type: "script", script: "echo", shel: "bash" }),
+          "/steps/0/workflow/shel"
+        ).includes("Did you mean 'shell'?")
+      );
+      assert.ok(
+        suggestion(
+          wrap({ type: "workflow", workflow: "a.ctrlyoke.yaml", onFial: "x" }),
+          "/steps/0/workflow/onFial"
+        ).includes("Did you mean 'onFail'?")
+      );
+    });
+
+    test("suggests step keys in inline queue steps, parallel members and finalStep", () => {
+      const inlineQueue = wrap({
+        steps: [
+          { prompt: "a", harnes: "claude-cli" },
+          {
+            parallel: [
+              { prompt: "b" },
+              { type: "script", script: "echo", shel: "bash" },
+            ],
+          },
+        ],
+        finalStep: { prompt: "c", harnes: "claude-cli" },
+      });
+      for (const [pointer, expected] of [
+        ["/steps/0/workflow/steps/0/harnes", "harness"],
+        ["/steps/0/workflow/steps/1/parallel/1/shel", "shell"],
+        ["/steps/0/workflow/finalStep/harnes", "harness"],
+      ]) {
+        assert.ok(
+          suggestion(inlineQueue, pointer).includes(
+            `Did you mean '${expected}'?`
+          ),
+          pointer
+        );
+      }
+    });
+
+    test("never suggests file-only keys inside an inline definition", () => {
+      const control = parser
+        .getSchemaWarnings({ prompt: "a", schemaVersoin: 1 })
+        .find((warning) => warning.propertyPointer === "/schemaVersoin");
+      assert.ok(control?.message.includes("Did you mean 'schemaVersion'?"));
+
+      for (const [typo, excluded] of [
+        ["schemaVersoin", "schemaVersion"],
+        ["trustedExternalRoot", "trustedExternalRoots"],
+        ["parallelGroup", "parallelGroups"],
+      ]) {
+        for (const workflow of [
+          { prompt: "a", [typo]: 1 },
+          { steps: [{ prompt: "a" }], [typo]: 1 },
+        ]) {
+          const message = suggestion(
+            wrap(workflow),
+            `/steps/0/workflow/${typo}`
+          );
+          assert.ok(!message.includes(`'${excluded}'`), message);
+        }
+      }
+    });
+
+    test("finds keys at any nesting depth without expanding the recursive schema", () => {
+      let workflow: Record<string, unknown> = {
+        prompt: "deep",
+        harnes: "claude-cli",
+      };
+      let pointer = "/harnes";
+      for (let level = 0; level < 6; level++) {
+        workflow = { steps: [{ type: "workflow", workflow }] };
+        pointer = `/steps/0/workflow${pointer}`;
+      }
+      const message = suggestion(wrap(workflow), `/steps/0/workflow${pointer}`);
+      assert.ok(message.includes("Did you mean 'harness'?"), message);
     });
   });
 
@@ -424,9 +600,414 @@ suite("PromptFileParser Tests", () => {
         );
         assert.match(
           result.issues[0].message,
-          /^Step 2: (A workflow step needs a workflow file path|Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text)/
+          /^Step 2: (A workflow step needs a workflow file path|Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text)/
         );
       }
+    });
+
+    suite("forbidden inline definition keys", () => {
+      // One value of a valid type per key the inline definition rejects.
+      const forbiddenRootKeys: Record<string, unknown> = {
+        $schema: "https://example.test/workflow-schema.json",
+        schemaVersion: 1,
+        _templateMeta: { name: "t" },
+        trustedExternalRoots: [],
+        parallelGroups: [],
+        definitionRevision: 1,
+        startedAt: 1,
+        _runtime: {},
+      };
+      const inlineQueue = (extra: Record<string, unknown> = {}) => ({
+        steps: [{ prompt: "child" }],
+        ...extra,
+      });
+      const workflowStep = (workflow: unknown) => ({
+        type: "workflow",
+        workflow,
+      });
+
+      function errorPaths(
+        document: unknown,
+        kind: (typeof CTRLYOKE_FILE_KINDS)[keyof typeof CTRLYOKE_FILE_KINDS] = CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+      ): string[] {
+        const text =
+          kind === CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+            ? JSON.stringify(document)
+            : yaml.dump(document);
+        return parser
+          .validateWorkflowText(text, kind)
+          .issues.filter((issue) => issue.severity === "error")
+          .map((issue) => issue.instancePath);
+      }
+
+      const placements: Array<{
+        name: string;
+        keys: string[];
+        build: (key: string) => unknown;
+        pointer: (key: string) => string;
+      }> = [
+        {
+          name: "inline root",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            steps: [
+              workflowStep(inlineQueue({ [key]: forbiddenRootKeys[key] })),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/${key}`,
+        },
+        {
+          name: "inline single-step root",
+          keys: Object.keys(forbiddenRootKeys).filter(
+            (key) => key !== "_runtime"
+          ),
+          build: (key) => ({
+            steps: [
+              workflowStep({ prompt: "child", [key]: forbiddenRootKeys[key] }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/${key}`,
+        },
+        {
+          name: "inline queue step",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [{ prompt: "a" }, { prompt: "b", _runtime: {} }],
+              }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/steps/1/${key}`,
+        },
+        {
+          name: "inline parallel member",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  {
+                    parallel: [{ prompt: "a" }, { prompt: "b", _runtime: {} }],
+                  },
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/steps/0/parallel/1/${key}`,
+        },
+        {
+          name: "inline finalStep",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({ finalStep: { prompt: "wrap up", _runtime: {} } }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/finalStep/${key}`,
+        },
+        {
+          name: "inline definition two levels deep",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  {
+                    parallel: [
+                      { prompt: "a" },
+                      workflowStep(
+                        inlineQueue({ [key]: forbiddenRootKeys[key] })
+                      ),
+                    ],
+                  },
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) =>
+            `/steps/0/workflow/steps/0/parallel/1/workflow/${key}`,
+        },
+        {
+          name: "nested wrapper step",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  {
+                    ...workflowStep({ steps: [{ prompt: "x" }] }),
+                    _runtime: {},
+                  },
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) => `/steps/0/workflow/steps/0/${key}`,
+        },
+        {
+          name: "nested finalStep two levels deep",
+          keys: ["_runtime"],
+          build: () => ({
+            steps: [
+              workflowStep({
+                steps: [
+                  workflowStep({
+                    steps: [{ prompt: "x" }],
+                    finalStep: { prompt: "y", _runtime: {} },
+                  }),
+                ],
+              }),
+            ],
+          }),
+          pointer: (key) =>
+            `/steps/0/workflow/steps/0/workflow/finalStep/${key}`,
+        },
+        {
+          name: "top-level finalStep inline definition",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            steps: [{ prompt: "a" }],
+            finalStep: workflowStep(
+              inlineQueue({ [key]: forbiddenRootKeys[key] })
+            ),
+          }),
+          pointer: (key) => `/finalStep/workflow/${key}`,
+        },
+        {
+          name: "root workflow step",
+          keys: Object.keys(forbiddenRootKeys),
+          build: (key) => ({
+            ...workflowStep(inlineQueue({ [key]: forbiddenRootKeys[key] })),
+          }),
+          pointer: (key) => `/workflow/${key}`,
+        },
+      ];
+
+      for (const placement of placements) {
+        test(`rejects ${placement.keys.join(", ")} in an ${placement.name}`, async () => {
+          for (const key of placement.keys) {
+            const document = placement.build(key);
+            const expected = placement.pointer(key);
+            // Strict: the document is otherwise valid.
+            const strictPaths = errorPaths(document);
+            assert.ok(
+              strictPaths.includes(expected),
+              `${key}: expected ${expected} in ${JSON.stringify(strictPaths)}`
+            );
+            // Relaxed: an unknown sibling key forces the relaxed validator,
+            // which only warns about closures, yet the key is still an error.
+            const withUnknownKey = {
+              ...(document as Record<string, unknown>),
+              bogusKey: true,
+            };
+            const relaxed = parser
+              .validateWorkflowText(
+                JSON.stringify(withUnknownKey),
+                CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+              )
+              .issues.filter((issue) => issue.instancePath !== "/bogusKey");
+            assert.ok(
+              relaxed.some(
+                (issue) =>
+                  issue.instancePath === expected &&
+                  issue.severity === "error" &&
+                  issue.message.includes(`'${key}'`)
+              ),
+              `${key} (relaxed): ${JSON.stringify(relaxed)}`
+            );
+            assert.ok(
+              errorPaths(document, CTRLYOKE_FILE_KINDS.WORKFLOW_YAML).includes(
+                expected
+              ),
+              `${key} (yaml)`
+            );
+          }
+        });
+      }
+
+      test("fails a normal load of a file with a forbidden inline key", async () => {
+        const tempDir = await fs.mkdtemp(
+          path.join(os.tmpdir(), "ctrlyoke-inline-forbidden-")
+        );
+        try {
+          for (const [name, document] of [
+            [
+              "root",
+              { steps: [workflowStep(inlineQueue({ schemaVersion: 1 }))] },
+            ],
+            [
+              "nested-runtime",
+              {
+                steps: [
+                  workflowStep({
+                    steps: [{ prompt: "a", _runtime: {} }],
+                  }),
+                ],
+              },
+            ],
+            [
+              "with-unknown-key",
+              {
+                bogusKey: true,
+                steps: [
+                  workflowStep({ finalStep: { prompt: "a", _runtime: {} } }),
+                ],
+              },
+            ],
+          ] as const) {
+            const filePath = path.join(tempDir, `${name}.ctrlyoke.json`);
+            await fs.writeFile(filePath, JSON.stringify(document), "utf8");
+            const parsed = await parser.parsePromptFile(filePath);
+            assert.strictEqual(parsed, null, name);
+            assert.match(
+              parser.lastParseError?.message ?? "",
+              /Inline workflow definitions cannot/,
+              name
+            );
+          }
+        } finally {
+          await fs.rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test("validateWorkflowSteps rejects forbidden keys with the source pointer", () => {
+        const step = workflowStep({
+          steps: [{ parallel: [{ prompt: "a", _runtime: {} }] }],
+          trustedExternalRoots: [],
+        }) as WorkflowStep;
+        const validation = parser.validateWorkflowSteps([step], {
+          finalStep: workflowStep({
+            finalStep: { prompt: "z", _runtime: {} },
+          }) as WorkflowStep,
+        });
+        assert.strictEqual(validation.valid, false);
+        for (const expected of [
+          "Step 1: Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys: 'trustedExternalRoots' (at /workflow/trustedExternalRoots)",
+          "Step 1: Inline workflow definitions cannot contain run metadata: '_runtime' (at /workflow/steps/0/parallel/0/_runtime)",
+          "Final step: Inline workflow definitions cannot contain run metadata: '_runtime' (at /workflow/finalStep/_runtime)",
+        ]) {
+          assert.ok(
+            validation.errors.includes(expected),
+            `${expected} in ${JSON.stringify(validation.errors)}`
+          );
+        }
+      });
+
+      test("accepts variables and env named like reserved keys", () => {
+        const document = {
+          steps: [
+            workflowStep({
+              vars: { schemaVersion: "1", trustedExternalRoots: "x" },
+              steps: [
+                { prompt: "a", env: { _runtime: "x", schemaVersion: "2" } },
+                workflowStep({
+                  vars: { definitionRevision: "3" },
+                  steps: [{ prompt: "b" }],
+                }),
+              ],
+            }),
+          ],
+        };
+        const result = parser.validateWorkflowText(
+          JSON.stringify(document),
+          CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+        );
+        assert.deepStrictEqual(
+          result.issues.filter((issue) => issue.severity === "error"),
+          []
+        );
+      });
+
+      test("still loads a run working file whose sub-workflow step carries _runtime", async () => {
+        const tempDir = await fs.mkdtemp(
+          path.join(os.tmpdir(), "ctrlyoke-inline-working-file-")
+        );
+        try {
+          const filePath = path.join(tempDir, "workflow.ctrlyoke.json");
+          const inline = inlineQueue({ vars: { _runtime: "kept" } });
+          await fs.writeFile(
+            filePath,
+            JSON.stringify({
+              definitionRevision: 1,
+              startedAt: 1,
+              _runtime: {
+                currentIndex: 0,
+                executionState: EXECUTION_STATES.RUNNING,
+              },
+              steps: [
+                {
+                  ...workflowStep(inline),
+                  _runtime: {
+                    childWorkflowKey: "child",
+                    childRunRef: "run-1",
+                    stepId: "step-1",
+                  },
+                },
+              ],
+            }),
+            "utf8"
+          );
+          const parsed = await parser.parsePromptFile(filePath);
+          assert.ok(parsed, parser.lastParseError?.message ?? "Parse failed");
+          const step = parsed.steps?.[0];
+          assert.ok(step && isSubWorkflowStep(step));
+          assert.strictEqual(step._runtime?.childRunRef, "run-1");
+          assert.deepStrictEqual(step.workflow, inline);
+        } finally {
+          await fs.rm(tempDir, { recursive: true, force: true });
+        }
+      });
+
+      test("converting a working file to authored content strips inline run metadata", () => {
+        const authored = buildAuthoredWorkflow({
+          _runtime: {},
+          steps: [
+            {
+              ...workflowStep({
+                steps: [{ prompt: "a", _runtime: { stepId: "x" } }],
+                finalStep: workflowStep({
+                  steps: [{ prompt: "b" }],
+                  _runtime: {},
+                }),
+                vars: { _runtime: "kept" },
+              }),
+              _runtime: { childRunRef: "run-1" },
+            },
+          ],
+          finalStep: workflowStep({ prompt: "c", _runtime: {} }),
+        });
+        assert.deepStrictEqual(authored.steps, [
+          workflowStep({
+            steps: [{ prompt: "a" }],
+            finalStep: workflowStep({ steps: [{ prompt: "b" }] }),
+            vars: { _runtime: "kept" },
+          }),
+        ]);
+        assert.deepStrictEqual(
+          authored.finalStep,
+          workflowStep({ prompt: "c" })
+        );
+      });
+
+      test("lists the same forbidden root keys as the working-file arm adds", async () => {
+        const schema = JSON.parse(
+          await fs.readFile(
+            path.join(__dirname, "..", "..", "schemas", "workflow-schema.json"),
+            "utf8"
+          )
+        );
+        const workingFileOnly = Object.keys(
+          schema.oneOf[1].allOf[2].properties
+        );
+        assert.ok(workingFileOnly.includes("definitionRevision"));
+        for (const key of workingFileOnly) {
+          assert.ok(
+            key in forbiddenRootKeys,
+            `${key} is working-file-only but not rejected inline`
+          );
+        }
+      });
     });
 
     test("reports a missing sub-workflow file", async () => {
@@ -906,6 +1487,64 @@ suite("PromptFileParser Tests", () => {
       }
     });
 
+    test("loads a queue file to the same PromptFile the inline normalizer builds", async () => {
+      const authoredQueue = {
+        name: "Queue",
+        harness: "codex-cli",
+        worktree: true,
+        vars: { A: "1" },
+        maxSteps: 7,
+        steps: [
+          { prompt: "before" },
+          {
+            parallel: [
+              { prompt: "left" },
+              { type: "script", script: "echo right" },
+            ],
+            failFast: false,
+          },
+          { prompt: "after" },
+        ],
+        finalStep: { prompt: "wrap up" },
+      };
+      const { tempDir, filePath } = await writeWorkflow(
+        ".ctrlyoke.json",
+        JSON.stringify(authoredQueue)
+      );
+      // Generated group ids and the file's own `schemaVersion` are not normalization output.
+      const withoutIds = ({
+        schemaVersion: _version,
+        ...file
+      }: PromptFile) => ({
+        ...file,
+        parallelGroups: file.parallelGroups?.map(
+          ({ id: _id, ...range }) => range
+        ),
+      });
+
+      try {
+        const loaded = await parser.parsePromptFile(filePath);
+
+        assert.ok(loaded, String(parser.lastParseError));
+        assert.deepStrictEqual(
+          withoutIds(loaded),
+          withoutIds(
+            normalizeInlineWorkflowDefinition(
+              authoredQueue as AuthoredInlineWorkflowDefinition
+            ).promptFile
+          )
+        );
+        assert.deepStrictEqual(withoutIds(loaded).parallelGroups, [
+          { startIndex: 1, endIndex: 2, failFast: false },
+        ]);
+        assert.strictEqual(loaded.name, "Queue");
+        assert.deepStrictEqual(loaded.worktree, { mode: "managed" });
+        assert.deepStrictEqual(loaded.finalStep, { prompt: "wrap up" });
+      } finally {
+        await fs.rm(tempDir, { recursive: true, force: true });
+      }
+    });
+
     test("reports inline boundary errors on a parallel member at its own pointer", () => {
       const result = parser.validateWorkflowText(
         [
@@ -1149,7 +1788,7 @@ suite("PromptFileParser Tests", () => {
         name: "empty inline workflow",
         workflow: { steps: [{ type: "workflow", workflow: {} }] },
         message:
-          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text, or type: script with a script/,
+          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text, or type: script with a script/,
       },
       {
         name: "name-only inline workflow",
@@ -1157,7 +1796,7 @@ suite("PromptFileParser Tests", () => {
           steps: [{ type: "workflow", workflow: { name: "lane" } }],
         },
         message:
-          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition must be a single prompt or script step: it needs non-empty prompt text/,
+          /^Error: Validation failed: \/steps\/0\/workflow: Step 1: Inline workflow definition needs steps or a finalStep, or a step with non-empty prompt text/,
       },
     ];
 

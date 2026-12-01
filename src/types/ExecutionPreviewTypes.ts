@@ -14,6 +14,7 @@ import type { CompatibilityDiagnostic } from "./CompatibilityTypes";
 import type { CommandDisplayShell } from "./CommandDisplayFormatter";
 import type { ParallelGroupDefinition } from "./CtrlYokeTypes";
 import type { SUB_WORKFLOW_SOURCE_KINDS } from "./SubWorkflowTypes";
+import type { TEST_RUN_PLACEMENT_KINDS } from "./DashboardConstants";
 
 export type { CommandDisplayShell } from "./CommandDisplayFormatter";
 
@@ -53,7 +54,34 @@ export interface WorkflowExecutionPreview {
    * a step blocker fails that step. Blocked steps have no step preview.
    */
   substitutionBlockers?: VariableSubstitutionBlockerPreview[];
+  /**
+   * Only on a preview of an open inline workflow: where a Test run of it would
+   * execute (I11). Planned from the committed parent without creating a
+   * worktree or branch. Absent when the Test run cannot be planned (the
+   * workflow is not part of its parent yet, or the parent cannot be read).
+   */
+  testRunPlacement?: TestRunPlacementPreview;
 }
+
+/** Where a Test run of an inline workflow would execute. */
+export type TestRunPlacementPreview =
+  /** A fresh, non-merging, kept managed worktree; shown like any worktree. */
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.ISOLATED;
+      worktree: WorktreeExecutionPreview;
+    }
+  /** The workspace checkout; the Test run asks for confirmation first. */
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.WORKSPACE;
+      /** Finishes "This Test run would run in the workspace checkout because …". */
+      why: string;
+    }
+  /** The ref the test's worktree must start from does not resolve; the Test run is refused. */
+  | {
+      kind: typeof TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE;
+      base: string;
+      detail: string;
+    };
 
 /** One field whose authored placeholders were substituted. */
 export interface SubstitutedFieldPreview {
@@ -139,14 +167,15 @@ export interface StepExecutionPreview {
 }
 
 /**
- * What a `type: workflow` step's preview stands for. The preview never
- * expands a child workflow's steps (v1).
+ * What a `type: workflow` step's preview stands for. A file child is never
+ * expanded; a multi-step inline child expands into {@link InlineChildPreview}.
  *
  * - `file`: the step previews as one `workflow`-type entry, "Runs <file>".
  *   The child resolves its own harness, model and settings when it starts,
  *   so the entry carries no prompt or command, and its `resolvedProperties`
  *   (kept for the DTO's shape) are not the child's; show `workflowPath`.
- * - `inline`: the step previews as the prompt or script step it wraps,
+ * - `inline`: a single-step definition previews as the prompt or script step
+ *   it wraps (a full one as a `workflow`-type entry with `nested`),
  *   materialized as at launch (D13): the parent's workflow-level properties
  *   and effective vars, substituted by the child. `worktree` is the child's
  *   own managed or named worktree; absent when it runs in the parent's
@@ -168,7 +197,39 @@ export type SubWorkflowStepPreview =
        * it and runs nothing, so the entry has no prompt or command to show.
        */
       note?: string;
+      /**
+       * Set when the inline definition is a full workflow (a queue and/or a
+       * `finalStep`): the entry is then a `workflow`-type step with no prompt
+       * or command of its own, and the child's steps are in here. A
+       * single-step inline definition previews as the step it wraps instead.
+       */
+      nested?: InlineChildPreview;
     };
+
+/**
+ * The preview of a full inline workflow definition's own steps, resolved with
+ * the settings it inherits and built by the same per-step preview, so an
+ * inline child nested in it carries its own `subWorkflow.nested` in turn.
+ * `StepExecutionPreview.stepIndex` is local to the child; `parallelGroupId`
+ * refers to {@link InlineChildPreview.parallelGroups}. Disabled steps have no
+ * preview, as at the top level.
+ */
+export interface InlineChildPreview {
+  /** Segment identifying the wrapper in its parent view. */
+  segment?: string;
+  /** The row summary, e.g. "Inline workflow: 3 steps + final step". */
+  summary: string;
+  /** Queue members the definition runs; parallel members count individually. */
+  queueStepCount: number;
+  /** True for a definition with a `finalStep` and no queue steps. */
+  finalStepOnly: boolean;
+  /** The child's queue steps, in order. */
+  steps: StepExecutionPreview[];
+  /** The child's `finalStep`, when it has an enabled one. */
+  finalStep?: StepExecutionPreview;
+  parallelGroups: ParallelGroupDefinition[];
+  parallelGroupPreflights: ParallelGroupPreflightPreview[];
+}
 
 export interface EffectiveSandboxPreview {
   kind: "on" | "off" | "harness";

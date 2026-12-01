@@ -11,10 +11,13 @@ import {
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import {
+  anchorRunDefinitionOnDisk,
   assertTrustedRewindBase,
   describeRunDefinitionChanges,
   isRunDefinitionChangedError,
+  launchContextHashOf,
   readRunDefinitionAnchor,
+  verifyLaunchContextAnchor,
   restoreTrustedRunDefinition,
   runDefinitionHashOf,
   verifyRunDefinitionFile,
@@ -89,6 +92,112 @@ suite("RunDefinitionAnchor", () => {
   async function statusOnDisk(): Promise<string | undefined> {
     return (await verifyRunDefinitionFile(workingFilePath))?.verdict.status;
   }
+
+  test("hashes launch contexts independently of object key order", () => {
+    const first = { sourceDefinitionPath: "flow.yaml", ancestorPaths: ["a"] };
+    const reordered = {
+      ancestorPaths: ["a"],
+      sourceDefinitionPath: "flow.yaml",
+    };
+    assert.strictEqual(
+      launchContextHashOf(first),
+      launchContextHashOf(reordered)
+    );
+    assert.notStrictEqual(
+      launchContextHashOf(first),
+      launchContextHashOf({ ...first, sourceDefinitionPath: "other.yaml" })
+    );
+  });
+
+  test("preserves a launch context hash when a definition is rewritten or accepted", async () => {
+    const original = runFile([
+      { type: "prompt", prompt: "first" } as WorkflowStep,
+    ]);
+    await writeAsCtrlyoke(original);
+    const anchorPath = definitionAnchorPath(workingFilePath)!;
+    const anchor = JSON.parse(await fs.readFile(anchorPath, "utf8"));
+    anchor.launchContextHash = "recorded-hash";
+    await fs.writeFile(anchorPath, JSON.stringify(anchor));
+    await writeAsCtrlyoke(
+      runFile([{ type: "prompt", prompt: "second" } as WorkflowStep])
+    );
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "recorded-hash"
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath);
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "recorded-hash"
+    );
+  });
+
+  test("accepting an unrecorded run vouches for its manifest context only when the anchor has none", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: "vouched",
+    });
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "vouched"
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: "later",
+    });
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      "vouched"
+    );
+  });
+
+  test("an anchor with no recorded hash trusts the manifest's context, with or without a retired baseline flag", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath);
+    const claimed = { sourceDefinitionPath: "flow.yaml" };
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed),
+      { trusted: true }
+    );
+    // An anchor an earlier build of this feature wrote carries the old flag.
+    const anchorPath = definitionAnchorPath(workingFilePath)!;
+    const anchor = JSON.parse(await fs.readFile(anchorPath, "utf8"));
+    await fs.writeFile(
+      anchorPath,
+      JSON.stringify({ ...anchor, launchContextBaseline: true })
+    );
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed),
+      { trusted: true }
+    );
+    await writeAsCtrlyoke(
+      runFile([{ type: "prompt", prompt: "second" } as WorkflowStep])
+    );
+    assert.strictEqual(
+      (await readRunDefinitionAnchor(workingFilePath))?.launchContextHash,
+      undefined
+    );
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed),
+      { trusted: true }
+    );
+  });
+
+  test("an anchor with a hash still rejects a context that does not match it", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: launchContextHashOf({ sourceDefinitionPath: "a" }),
+    });
+    const verdict = await verifyLaunchContextAnchor(workingFilePath, {
+      sourceDefinitionPath: "b",
+    });
+    assert.strictEqual(verdict.trusted, false);
+  });
 
   test("keeps a workspace-mode anchor under the user state home", () => {
     const anchorPath = definitionAnchorPath(workingFilePath);

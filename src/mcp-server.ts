@@ -19,7 +19,7 @@
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
 import { queueTargetKey } from "./utils/OutputTargetKeys";
-import { getWorkflowStepText } from "./types/CtrlYokeTypes";
+import { getWorkflowStepDisplayText } from "./utils/InlineWorkflowSummary";
 ensureMinFsThreadpoolSize(64);
 
 // Use require with CJS paths - package.json has wildcard export "./*" mapping to "./dist/cjs/*"
@@ -81,7 +81,7 @@ function stepOutputContent(step: WorkflowStep) {
       return isPromptStep(step) ? { prompt: step.prompt } : {};
     case STEP_TYPES.WORKFLOW:
       return isSubWorkflowStep(step)
-        ? { workflow: getWorkflowStepText(step) }
+        ? { workflow: getWorkflowStepDisplayText(step) }
         : {};
     default:
       return assertNever(stepType);
@@ -98,7 +98,7 @@ function getWorkflowStatusStepText(step: WorkflowStep): string {
       if (!isPromptStep(step)) return "";
       return step.prompt;
     case STEP_TYPES.WORKFLOW:
-      return isSubWorkflowStep(step) ? getWorkflowStepText(step) : "";
+      return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
     default:
       return assertNever(stepType);
   }
@@ -125,6 +125,7 @@ import {
   type RunHistoryLocation,
 } from "./types/CtrlYokeSettings";
 import { resolveStepHarnessAndModel } from "./types/ExecutionPropertyResolver";
+import type { SubWorkflowParentLink } from "./types/SubWorkflowTypes";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
@@ -273,6 +274,7 @@ import {
 } from "./utils/McpConditionPresetResolver";
 import {
   agentLaneParts,
+  MCP_EDIT_STEP_LANE_GUIDANCE,
   type AgentLaneParts,
   laneOrPromptStep,
   materializeMcpWorktreePreset,
@@ -284,8 +286,11 @@ import {
   resolveCoordinationParticipantKind,
 } from "./utils/CoordinationAttribution";
 import { CTRLYOKE_VERSION } from "./utils/BuildConfig";
+import { assertNoAddedParentReads } from "./utils/ParentReferenceGuard";
 import {
-  inlineRunBoundaryErrors,
+  inlineForbiddenKeyErrors,
+  inlineWorkflowErrors,
+  isTemplateWorkflow,
   PromptFileParser,
 } from "./core/PromptFileParser";
 import { RunMetadataScanner } from "./core/orchestration/RunMetadataScanner";
@@ -616,12 +621,24 @@ function laneEditChange(
   const nextStep = preset
     ? wrapPromptStepAsLane(promptStep, preset)
     : promptStep;
-  if (isSubWorkflowStep(nextStep)) {
-    const boundaryErrors = inlineRunBoundaryErrors(nextStep, "worktree");
-    if (boundaryErrors.length > 0) {
-      throw new Error(boundaryErrors.join("; "));
-    }
-  }
+  // The existing lane is checked for forbidden keys too: taking it apart and
+  // wrapping it again would otherwise carry its run metadata onto the wrapper.
+  const forbiddenKeyErrors = isSubWorkflowStep(existingStep)
+    ? inlineForbiddenKeyErrors(
+        existingStep,
+        "worktree",
+        isTemplateWorkflow(workingFile)
+      )
+    : [];
+  const boundaryErrors = isSubWorkflowStep(nextStep)
+    ? inlineWorkflowErrors(
+        nextStep,
+        "worktree",
+        isTemplateWorkflow(workingFile)
+      )
+    : [];
+  const rejected = [...new Set([...forbiddenKeyErrors, ...boundaryErrors])];
+  if (rejected.length > 0) throw new Error(rejected.join("; "));
   // A kind change replaces the step outright; a same-kind replace merges.
   const removed =
     getStepType(existingStep) === getStepType(nextStep)
@@ -654,7 +671,11 @@ function materializeAppendStep(
     promptStep,
     materializeMcpWorktreePreset(workingFile, worktree)
   );
-  const boundaryErrors = inlineRunBoundaryErrors(lane, "worktree");
+  const boundaryErrors = inlineWorkflowErrors(
+    lane,
+    "worktree",
+    isTemplateWorkflow(workingFile)
+  );
   if (boundaryErrors.length > 0) {
     throw new Error(boundaryErrors.join("; "));
   }
@@ -897,7 +918,7 @@ export class CtrlYokeMCPServer {
     const call = validateMcpToolCall(name, args);
     switch (call.name) {
       case MCP_WORKFLOW_STATUS_TOOL_NAME:
-        return this.handleWorkflowStatus(call.args);
+        return this.handleWorkflowStatus(call.args, callingContext);
       case MCP_APPEND_STEP_TOOL_NAME:
         return this.queueOperation(() => this.handleAppendStep(call.args));
       case MCP_EDIT_STEP_TOOL_NAME:
@@ -1504,10 +1525,14 @@ export class CtrlYokeMCPServer {
    * Handle workflow_status tool invocation
    * Returns queue metadata and a one-row summary per step
    */
-  private async handleWorkflowStatus(args: McpWorkflowStatusArguments) {
+  private async handleWorkflowStatus(
+    args: McpWorkflowStatusArguments,
+    context: McpToolCallingContext
+  ) {
     const selected = await this.resolveSelectedRun(
       MCP_WORKFLOW_STATUS_TOOL_NAME,
-      args.run
+      args.run,
+      context
     );
     const workingFile = selected.filePath;
 
@@ -1763,6 +1788,9 @@ export class CtrlYokeMCPServer {
       throw new Error(
         "Script steps cannot be appended through MCP; append_step only accepts prompt steps."
       );
+    }
+    for (const step of promptSteps) {
+      assertNoAddedParentReads(MCP_APPEND_STEP_TOOL_NAME, step);
     }
     if (
       position !== QUEUE_POSITION.NEXT &&
@@ -2053,6 +2081,13 @@ export class CtrlYokeMCPServer {
       selected.filePath
     );
     const existingStep = workingFile.steps?.[index];
+    if (existingStep) {
+      assertNoAddedParentReads(
+        MCP_EDIT_STEP_TOOL_NAME,
+        updates,
+        laneOrPromptStep(existingStep)
+      );
+    }
     let change: RunStepChange | undefined;
     if (existingStep) {
       if (isScriptStep(existingStep)) {
@@ -2085,7 +2120,7 @@ export class CtrlYokeMCPServer {
       const lane = agentLaneParts(existingStep);
       if (isSubWorkflowStep(existingStep) && !lane) {
         throw new Error(
-          `${MCP_EDIT_STEP_TOOL_NAME}: step ${index} is a workflow step without a lane's shape, so it cannot be edited through MCP. ${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step whose inline prompt step has a managed worktree and no onFail. A file reference, an inline script, a child with onFail or a child without a managed worktree cannot be edited here.`
+          `${MCP_EDIT_STEP_TOOL_NAME}: step ${index} is a workflow step without a lane's shape, so it cannot be edited through MCP. ${MCP_EDIT_STEP_LANE_GUIDANCE}`
         );
       }
       if (clearsWorktree && !lane) {
@@ -2415,7 +2450,8 @@ export class CtrlYokeMCPServer {
   ) {
     const selected = await this.resolveSelectedRun(
       MCP_READ_OUTPUT_TOOL_NAME,
-      args.run
+      args.run,
+      context
     );
     const workingFile = selected.filePath;
 
@@ -2438,8 +2474,8 @@ export class CtrlYokeMCPServer {
     );
 
     const attachedAddress = this.requireRunAddress(MCP_READ_OUTPUT_TOOL_NAME);
-    // Parallel sub-workflow members do not exist yet; rounds 6–7 must restrict
-    // a group member to runs its own step started.
+    // A descendant run's own steps are not group-scoped; `resolveSelectedRun`
+    // already confined a member to descendants on its side of the group.
     const groupBoundary =
       selected.workflowKey === attachedAddress.workflowKey &&
       selected.runRef === attachedAddress.runRef
@@ -2738,15 +2774,22 @@ export class CtrlYokeMCPServer {
     return { workflowKey: address.workflowKey, runRef: address.runRef };
   }
 
-  /** Resolve either the attached run or a verified descendant shared by read tools. */
+  /**
+   * Resolve either the attached run or a verified descendant shared by read
+   * tools. A parallel group member may only reach descendants started by a
+   * step before its group or by its own step, never a sibling lane's.
+   */
   private async resolveSelectedRun(
     operation: string,
-    requestedRun?: { workflowKey: string; runRef: string }
+    requestedRun?: { workflowKey: string; runRef: string },
+    context?: McpToolCallingContext
   ): Promise<Awaited<ReturnType<CtrlYokeMCPServer["resolveRun"]>>> {
     const attached = await this.resolveRun(operation);
     if (!requestedRun) return attached;
 
     const scopeMessage = `${operation}: run must be this workflow or a descendant started by one of its sub-workflow steps`;
+    // The link from the attached run's direct child down to the requested run.
+    let topLevelLink: SubWorkflowParentLink | undefined;
     let workflowKey = requestedRun.workflowKey as WorkflowKey;
     let runRef = requestedRun.runRef as RunRef;
     const addressKey = (key: string, ref: string) => `${key}\0${ref}`;
@@ -2776,6 +2819,14 @@ export class CtrlYokeMCPServer {
         } catch {
           throw new Error(scopeMessage);
         }
+        if (context?.groupStartBoundary !== undefined) {
+          await this.assertGroupMemberMayReadDescendant(
+            operation,
+            attached.filePath,
+            topLevelLink,
+            context
+          );
+        }
         return {
           workflowKey: requestedRun.workflowKey as WorkflowKey,
           runRef: requestedRun.runRef as RunRef,
@@ -2801,10 +2852,46 @@ export class CtrlYokeMCPServer {
       if (manifest.workflowId !== workflowKey || !manifest.parentRun) {
         throw new Error(scopeMessage);
       }
+      topLevelLink = manifest.parentRun;
       workflowKey = manifest.parentRun.workflowKey;
       runRef = manifest.parentRun.runRef;
     }
     throw new Error(scopeMessage);
+  }
+
+  /**
+   * Refuse a descendant that a sibling lane's step started. `topLevelLink` is
+   * the attached run's own step (by stable step id) that started the descendant's
+   * top-level ancestor; a final-step link has no queue position before the
+   * group, so it is refused too.
+   */
+  private async assertGroupMemberMayReadDescendant(
+    operation: string,
+    attachedFilePath: string,
+    topLevelLink: SubWorkflowParentLink | undefined,
+    context: McpToolCallingContext
+  ): Promise<void> {
+    const boundary = context.groupStartBoundary;
+    let startingIndex = -1;
+    if (topLevelLink?.phase === FINAL_STEP_PHASES.QUEUE) {
+      const attachedRun = await this.readAttachedRun(
+        operation,
+        attachedFilePath
+      );
+      startingIndex = (attachedRun.steps ?? []).findIndex(
+        (step) => step._runtime?.stepId === topLevelLink.stepId
+      );
+    }
+    const allowed =
+      boundary !== undefined &&
+      startingIndex >= 0 &&
+      (startingIndex < boundary ||
+        startingIndex === context.address?.stepIndex);
+    if (!allowed) {
+      throw new Error(
+        `${operation}: a parallel group member may only read runs started by a step before its group or by its own step; this run was started by another lane or by a step outside that scope`
+      );
+    }
   }
 
   private async resolveRun(operation: string): Promise<{

@@ -1,8 +1,10 @@
+import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import * as path from "path";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
   MESSAGE_TYPES,
+  STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import {
@@ -11,14 +13,18 @@ import {
   type PromptStep,
   type WorkingFile,
   type WorkflowKey,
+  type WorkflowLineageDescriptor,
   type WorkflowRunNavigationSummary,
   type WorkflowSummary,
   type WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import type {
   RecentWorkflowEntry,
+  RecentWorkflowParentLink,
   RecentWorkflowUpdatedMessage,
 } from "../../types/WebviewMessageTypes";
+import { formatStepTargetLabel } from "../../utils/FinalStepLabels";
+import { findStepIndexById } from "../StepIdentity";
 import { readJsonFile } from "../../utils/FileSystemUtils";
 import {
   getLineageLastModifiedAt,
@@ -31,6 +37,9 @@ import { Log } from "../../utils/Log";
 import { currentScheduleHostId } from "../../utils/WorkflowScheduleHost";
 import type { OutputHistoryManager } from "./OutputHistoryManager";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+
+/** Label of the launching step when a child came from the parent's `finalStep`. */
+const FINAL_STEP_LABEL = "Final Step";
 
 /** Delay that coalesces a burst of state changes into one row rebuild. */
 const RECENT_WORKFLOW_PUBLISH_DELAY_MS = 150;
@@ -213,6 +222,7 @@ export class RecentWorkflowCatalog {
     workspaceRoot: string,
     address: WorkflowViewAddress
   ): string {
+    address = requireLineageViewAddress(address);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
       ? WorkflowPaths.runFilePath(
           workspaceRoot,
@@ -220,6 +230,75 @@ export class RecentWorkflowCatalog {
           address.runRef
         )
       : WorkflowPaths.draftFilePath(workspaceRoot, address.workflowKey);
+  }
+
+  /**
+   * The link that nests a child lineage under its parent, or undefined when
+   * the lineage is not a child or its parent cannot vouch for it. A child
+   * whose parent was trashed outside the cascade, or whose index entry does
+   * not point back, stays a top-level row so it is never unreachable.
+   */
+  private async resolveParentLink(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    descriptor: WorkflowLineageDescriptor
+  ): Promise<RecentWorkflowParentLink | undefined> {
+    const link = descriptor.parentLineage;
+    if (
+      !link ||
+      !(await this.lineageRepository.isIndexedChildLineage(
+        workspaceRoot,
+        workflowKey
+      ))
+    ) {
+      return undefined;
+    }
+    const parent = await this.lineageRepository.tryReadDescriptor(
+      workspaceRoot,
+      link.workflowKey
+    );
+    if (!parent) {
+      return undefined;
+    }
+    return {
+      workflowKey: link.workflowKey,
+      stepKey: link.stepKey,
+      stepLabel: await this.readStepLabel(workspaceRoot, link, parent),
+    };
+  }
+
+  private async readStepLabel(
+    workspaceRoot: string,
+    link: NonNullable<WorkflowLineageDescriptor["parentLineage"]>,
+    parent: WorkflowLineageDescriptor
+  ): Promise<string> {
+    if (link.stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
+      return FINAL_STEP_LABEL;
+    }
+    try {
+      const parentFile = stripLegacyWorkingFileLineageMetadata(
+        (await readJsonFile(
+          parent.latestRunRef
+            ? WorkflowPaths.runFilePath(
+                workspaceRoot,
+                link.workflowKey,
+                parent.latestRunRef
+              )
+            : WorkflowPaths.draftFilePath(workspaceRoot, link.workflowKey)
+        )) as WorkingFile
+      );
+      const steps = Array.isArray(parentFile.steps) ? parentFile.steps : [];
+      const index = findStepIndexById(steps, link.stepKey);
+      if (index !== -1) {
+        return steps[index].name || formatStepTargetLabel(false, index);
+      }
+    } catch (error) {
+      Log.debug(
+        `[RecentWorkflowCatalog] No step label for ${link.workflowKey}/${link.stepKey}:`,
+        error
+      );
+    }
+    return "Sub-workflow step";
   }
 
   private async readEntry(
@@ -246,6 +325,19 @@ export class RecentWorkflowCatalog {
         `[RecentWorkflowCatalog] Failed to read lineage descriptor ${workflowKey}:`,
         error
       );
+      return null;
+    }
+
+    // A test lineage (I4) is reached from its inline workflow's run panel,
+    // never from the dropdown. One its root no longer indexes stays listed so
+    // it is never unreachable.
+    if (
+      descriptor.testRunOf &&
+      (await this.lineageRepository.isIndexedTestLineage(
+        workspaceRoot,
+        workflowKey
+      ))
+    ) {
       return null;
     }
 
@@ -319,6 +411,11 @@ export class RecentWorkflowCatalog {
         }
       }
 
+      const parentLineage = await this.resolveParentLink(
+        workspaceRoot,
+        workflowKey,
+        descriptor
+      );
       const steps = Array.isArray(workingFile.steps) ? workingFile.steps : [];
       const firstAiStepHarness = steps.find((s): s is PromptStep =>
         isPromptStep(s)
@@ -360,6 +457,7 @@ export class RecentWorkflowCatalog {
             }
           : undefined,
         runNav,
+        ...(parentLineage ? { parentLineage } : {}),
       };
     } catch (error) {
       Log.warn(

@@ -92,6 +92,35 @@ describe("setupBrowserNavigation", () => {
     );
   });
 
+  it("writes an inline chain under the implicit recent workflow so a reload can reopen it", () => {
+    window.history.replaceState({}, "", "/?token=t");
+    cleanup = setupBrowserNavigation();
+    const base = {
+      workflowKey: "recent" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    };
+    useUiStore.getState().setDisplayedRunView(base, [], undefined);
+
+    useUiStore.getState().setDisplayedRunView(
+      {
+        workflowKey: "recent" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-uuid" as never, "p2" as never],
+      } as never,
+      [],
+      undefined
+    );
+    let params = new URLSearchParams(window.location.search);
+    expect(params.get("workflowKey")).toBe("recent");
+    expect(params.get("inline")).toBe("step-uuid/p2");
+
+    useUiStore.getState().setDisplayedRunView(base, [], undefined);
+    params = new URLSearchParams(window.location.search);
+    expect(params.get("workflowKey")).toBe(null);
+    expect(params.get("inline")).toBe(null);
+  });
+
   it("keeps an explicit initial workflow URL canonicalized to that workflow", () => {
     window.history.replaceState({}, "", "/?token=t&workflowKey=old");
     cleanup = setupBrowserNavigation();

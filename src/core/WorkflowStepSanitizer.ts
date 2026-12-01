@@ -1,5 +1,11 @@
 import { isRecord } from "../utils/JsonTypeGuards";
 import {
+  INLINE_BOUNDARY_KINDS,
+  stripInlineDefinitionRuntime,
+  visitInlineDefinitionBoundaries,
+  type InlineBoundaryKind,
+} from "../utils/InlineWorkflowDefinitionWalker";
+import {
   STEP_TYPES,
   BULK_EDITABLE_PROMPT_STEP_KEYS,
   PRIOR_CONTEXT_DETAILS,
@@ -22,9 +28,12 @@ import {
   EXECUTION_PROPERTY_KEYS,
   assertNever,
   getStepType,
+  isParentPriorContext,
+  isPreviousStepsPriorContext,
   isPriorContextRunSource,
   describeInvalidInlineSubWorkflowDefinition,
   isInlineSubWorkflowDefinition,
+  isMultiStepInlineDefinition,
   type InlineSubWorkflowDefinition,
   type ErrorBehavior,
   type EndCondition,
@@ -102,16 +111,31 @@ export function normalizeAgentSelection(agent: string | null): string | null {
 }
 
 /**
+ * A step with run metadata removed from inside its inline workflow definition.
+ * The wrapper's own `_runtime` is the run's linkage and is the caller's to keep
+ * or drop; an authored inline definition never holds any.
+ */
+function withoutInlineRuntime<T extends object>(step: T): T {
+  const inline = (step as Record<string, unknown>)[
+    PROMPT_PROPERTIES.WORKFLOW_REF
+  ];
+  const stripped = stripInlineDefinitionRuntime(inline);
+  return stripped === inline
+    ? step
+    : { ...step, [PROMPT_PROPERTIES.WORKFLOW_REF]: stripped };
+}
+
+/**
  * Removes per-step `_runtime` (session/response/attempt metadata) from every step.
  * Used wherever a definition must be recorded or seeded independent of what has
- * already executed: timeline snapshots, and seeding a new run from an existing one.
+ * already executed, such as timeline snapshots and copied steps.
  */
 export function stripStepRuntime(steps: WorkflowStep[]): WorkflowStep[] {
   return steps.map((step) => {
     const { _runtime: _omitted, ...rest } = step as WorkflowStep & {
       _runtime?: unknown;
     };
-    return rest as WorkflowStep;
+    return withoutInlineRuntime(rest) as WorkflowStep;
   });
 }
 
@@ -188,6 +212,95 @@ const AUTHORED_STEP_FIELDS = [
 ] as const;
 
 /**
+ * Keys an inline definition keeps beyond a step's own when it is a single
+ * step: the workflow-only keys its schema arm admits.
+ */
+const INLINE_SINGLE_STEP_EXTRA_FIELDS = [
+  PROMPT_PROPERTIES.WORKTREE,
+  PROMPT_PROPERTIES.VARS,
+  PROMPT_PROPERTIES.MAX_STEPS,
+] as const;
+
+/**
+ * Keys a multi-step inline definition keeps: an authored root minus what
+ * belongs to the enclosing file (`schemaVersion`, `trustedExternalRoots`, the
+ * template metadata). Unlike a file root, an inline one carries its own
+ * `name`, which labels the child run.
+ */
+const INLINE_MULTI_STEP_FIELDS: ReadonlySet<string> = new Set([
+  PROMPT_PROPERTIES.NAME,
+  PROMPT_PROPERTIES.STEPS,
+  PROMPT_PROPERTIES.FINAL_STEP,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  ...WORKFLOW_PROPERTY_KEYS.filter(
+    (key) => key !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+  ),
+]);
+
+const INLINE_SINGLE_STEP_FIELDS: ReadonlySet<string> = new Set([
+  ...AUTHORED_STEP_FIELDS,
+  ...INLINE_SINGLE_STEP_EXTRA_FIELDS,
+]);
+
+const AUTHORED_PARALLEL_GROUP_FIELDS: ReadonlySet<string> = new Set([
+  PROMPT_PROPERTIES.PARALLEL,
+  PROMPT_PROPERTIES.FAIL_FAST,
+]);
+
+const AUTHORED_STEP_FIELD_SET: ReadonlySet<string> = new Set(
+  AUTHORED_STEP_FIELDS
+);
+
+function authoredFieldsAt(
+  node: Record<string, unknown>,
+  kind: InlineBoundaryKind
+): ReadonlySet<string> {
+  if (Array.isArray(node[PROMPT_PROPERTIES.PARALLEL])) {
+    return AUTHORED_PARALLEL_GROUP_FIELDS;
+  }
+  if (kind === INLINE_BOUNDARY_KINDS.STEP) return AUTHORED_STEP_FIELD_SET;
+  return isMultiStepInlineDefinition(node as InlineSubWorkflowDefinition)
+    ? INLINE_MULTI_STEP_FIELDS
+    : INLINE_SINGLE_STEP_FIELDS;
+}
+
+/**
+ * An inline definition reduced to authored content at every definition and
+ * step boundary inside it, by the same allow-lists top-level steps use (so a
+ * nested step never keeps `_runtime` or view-only fields) and without the
+ * root-only metadata of a file. Anything that is not an object, such as a
+ * workflow file path, is returned unchanged.
+ */
+export function copyAuthoredInlineDefinition<T>(definition: T): T {
+  if (!isRecord(definition)) return definition;
+  const clone = structuredClone(definition);
+  visitInlineDefinitionBoundaries(clone, "", ({ node, kind }) => {
+    const allowed = authoredFieldsAt(node, kind);
+    for (const key of Object.keys(node)) {
+      if (!allowed.has(key)) delete node[key];
+    }
+  });
+  return clone;
+}
+
+/** A step's authored fields, with its inline definition reduced likewise. */
+function copyAuthoredStepFields(
+  step: Record<string, unknown>
+): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const field of AUTHORED_STEP_FIELDS) {
+    if (field in step) clean[field] = step[field];
+  }
+  if (isRecord(clean[PROMPT_PROPERTIES.WORKFLOW_REF])) {
+    clean[PROMPT_PROPERTIES.WORKFLOW_REF] = copyAuthoredInlineDefinition(
+      clean[PROMPT_PROPERTIES.WORKFLOW_REF]
+    );
+  }
+  return clean;
+}
+
+/**
  * Strip a working file down to a durable, authored workflow: only
  * `AUTHORED_WORKFLOW_FIELDS`/`AUTHORED_STEP_FIELDS` survive, and parallel
  * groups fold back into `parallel:` blocks. Shared by Save As, save as
@@ -220,26 +333,12 @@ export function buildAuthoredWorkflow(
   }
 
   if (workingFile.finalStep && typeof workingFile.finalStep === "object") {
-    const cleanFinalStep: Record<string, unknown> = {};
-    for (const field of AUTHORED_STEP_FIELDS) {
-      if (field in workingFile.finalStep) {
-        cleanFinalStep[field] = workingFile.finalStep[field];
-      }
-    }
-    clean.finalStep = cleanFinalStep;
+    clean.finalStep = copyAuthoredStepFields(workingFile.finalStep);
   }
 
   if (Array.isArray(workingFile.steps)) {
-    const cleanSteps = workingFile.steps.map(
-      (step: Record<string, unknown>) => {
-        const cleanStep: Record<string, unknown> = {};
-        for (const field of AUTHORED_STEP_FIELDS) {
-          if (field in step) {
-            cleanStep[field] = step[field];
-          }
-        }
-        return cleanStep;
-      }
+    const cleanSteps = workingFile.steps.map((step: Record<string, unknown>) =>
+      copyAuthoredStepFields(step)
     );
     const topology = normalizeParallelGroupTopology({
       steps: workingFile.steps,
@@ -485,6 +584,16 @@ function clonePriorContext(value: unknown): PriorContext | undefined {
     return {
       workflow: value.workflow,
       ...(value.run !== undefined && { run: value.run }),
+    };
+  }
+  if (isParentPriorContext(value)) {
+    const { parent } = value;
+    return {
+      parent: Array.isArray(parent)
+        ? [...parent]
+        : isPreviousStepsPriorContext(parent)
+          ? { previous: parent.previous }
+          : parent,
     };
   }
   if (
@@ -842,6 +951,49 @@ export function mergeWorkflowStepUpdate(
     ...incomingStep,
     ...buildClearUpdates(clearProperties),
   } as WorkflowStep;
+}
+
+/**
+ * The step a dashboard prompt/script edit produces at a slot: built from the
+ * editor's payload, then merged over the step already there (if any). Shared by
+ * the instance-bound edit and the inline-projection edit so both apply the
+ * same rule.
+ */
+export function buildMergedStepEdit(
+  existingStep: WorkflowStep | undefined,
+  text: string,
+  properties: unknown,
+  promptName?: string,
+  clearProperties?: string[]
+): WorkflowStep {
+  const incomingStep = buildWorkflowStepFromProperties(
+    text,
+    properties,
+    promptName
+  );
+  return existingStep
+    ? mergeWorkflowStepUpdate(existingStep, incomingStep, clearProperties)
+    : incomingStep;
+}
+
+/**
+ * The `finalStep` a dashboard final-step edit produces: merged over the
+ * existing final step, or built fresh (with its clears applied) when there is
+ * none. Shared by the instance-bound, run-addressed and inline-projection
+ * edits.
+ */
+export function buildMergedFinalStepEdit(
+  existingFinalStep: WorkflowStep | undefined,
+  finalStep: WorkflowStep,
+  clearProperties?: string[]
+): WorkflowStep {
+  const incomingStep = buildFinalStepUpdate(finalStep);
+  return existingFinalStep
+    ? mergeWorkflowStepUpdate(existingFinalStep, incomingStep, clearProperties)
+    : ({
+        ...incomingStep,
+        ...buildClearUpdates(clearProperties),
+      } as WorkflowStep);
 }
 
 /** Normalize a dashboard final-step payload before applying the shared merge rule. */

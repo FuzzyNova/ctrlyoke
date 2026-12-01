@@ -1,8 +1,25 @@
 # Sub-workflow steps
 
-A sub-workflow step runs another workflow file as a child run and waits for it to
-finish. The child has its own run history and workflow settings, while the parent
+A sub-workflow step runs another workflow as a child run and waits for it to
+finish. The workflow is either a file or an [inline definition](#inline-definitions)
+written inside the step. The child has its own run history and workflow settings, while the parent
 continues with the next step after the child completes.
+
+Each step keeps one child history. When you run the parent again (Run, Re-run or
+Continue), the step's next child run is added to the same child workflow and
+numbered in that history, whether the step runs a file or an inline definition.
+Each member of a parallel group, and the final step, has a history of its own.
+If an earlier child run of the step is still running or paused, the new child
+cannot start, and the step fails under its `onFail` without touching that run.
+
+A step's child history belongs to its parent workflow. Deleting the parent
+workflow, or using Clear all history, moves its child workflows to Recently
+deleted with it, at every depth, as one entry that Undo restores whole. The
+delete is refused, and nothing moves, while any child workflow is running or
+paused. Deleting one parent run does not touch child history, since that
+history also serves the parent's other runs. When `runs.maxRuns` prunes a child
+workflow's runs, it keeps any child run that a paused, stopped or interrupted
+parent run would reattach to when you continue it.
 
 ```yaml
 steps:
@@ -27,7 +44,7 @@ steps:
 | Field      | Purpose                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------ |
 | `type`     | Set to `workflow`.                                                                                           |
-| `workflow` | Path to the workflow file to run.                                                                            |
+| `workflow` | Path to the workflow file to run, or an [inline definition](#inline-definitions).                            |
 | `name`     | Optional label shown for this step.                                                                          |
 | `enabled`  | Set to `false` to skip this step; defaults to enabled.                                                       |
 | `color`    | Optional step color.                                                                                         |
@@ -35,14 +52,19 @@ steps:
 
 ## Inline definitions
 
-Use an inline prompt or script when the child needs its own run or worktree but
-does not need a separate workflow file. The child inherits the parent's
+Use an inline definition when the child needs its own run or worktree but does
+not need a separate workflow file. An inline definition is a full workflow: several
+steps, `parallel` groups, a `finalStep`, and the workflow-level properties of a
+workflow file (`vars`, `maxSteps`, `worktree`, `conditions`, `worktreePresets` and
+so on). It can contain further workflow steps, inline or file, nested to any
+depth. The child inherits the parent's
 workflow-level settings as an ordinary step of the parent would: harness,
 model, execution mode, agent, skills, MCP servers, hooks, secrets, additional
 arguments, tool permissions, sandbox and sandbox mode, prior-context detail,
 error behavior, and the workflow-level pre- and end conditions. It also gets
 the parent's effective variables, including host-provided `--var` values,
-substituted once in the child. Values on the inline step take precedence.
+substituted once in the child. Values on the inline definition and its steps take
+precedence, and host `--var` values still beat every authored default.
 
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
@@ -62,16 +84,44 @@ steps:
         mode: managed
 ```
 
-Inline definitions contain exactly one prompt or script step. Only `worktree`
-is accepted as a workflow-only key; `vars`, `maxSteps`, `trustedExternalRoots`,
-and other workflow defaults come from the parent. The child is materialized at
-launch and its run file is self-contained. It starts a new session, so the
-parent's `sessionId`, `resumeSession`, and relative `priorContext` selectors are
-not inherited; a run-address `priorContext` (`{ workflow, run }`) is.
-For the same reason, references inside an inline definition would address the
-child run, so a numeric or `finalStep` `sessionId`, a numeric or relative
-`priorContext` selector, and `$previous`, `$step:N`, `$all` or `$finalStep` in
-its prompt or retry prompts are a validation error that names the run boundary.
+```yaml
+steps:
+  - prompt: Plan the change.
+  - type: workflow
+    name: implement
+    workflow:
+      worktree:
+        mode: managed
+      steps:
+        - name: code
+          prompt: Implement this plan: $parent:previous
+        - name: test
+          prompt: Run the tests and fix failures.
+          resumeSession: true
+          sessionId: 1
+      finalStep:
+        prompt: Review the result.
+```
+
+An inline definition can also be a single prompt, script or workflow step, as in
+the first example; that shorthand takes the workflow-only keys `worktree`, `vars`
+and `maxSteps`, and needs `steps` when it also declares `conditions` or
+`worktreePresets`. Two things stay with the enclosing file: `trustedExternalRoots`
+(an inline definition always uses the parent's effective set) and file metadata
+(`$schema`, `schemaVersion`, `_templateMeta`) and run bookkeeping, which are
+rejected. The child is materialized at launch and its run file is self-contained.
+
+An inline child starts a new session, so the parent's `sessionId`,
+`resumeSession`, and relative `priorContext` selectors are not inherited; a
+run-address `priorContext` (`{ workflow, run }`) is. Inside the definition,
+step numbers, `sessionId`, `priorContext`, `$previous`, `$step:N`, `$all` and
+`$finalStep` address the definition's own steps, counted from 1 in queue order,
+as in a workflow file. A reference that points at nothing, such as `$previous`
+in its first step, is a validation error. A single-step shorthand has no earlier
+steps, so every such reference in it is an error. To read the parent's output
+instead, use `$parent:` references; see
+[Reading the parent's output](#reading-parent-output). A parent's own `$step:N`
+that names the workflow step receives the child's full output.
 
 The child workflow is named after the step's `name`, or else after the parent
 and its position, such as `Release · step 3` or `Release · final step pass 2`.
@@ -433,6 +483,10 @@ File form shows:
 - **Workflow file**: the path the step runs. Type it (backslashes become
   forward slashes), or use **Browse…** to pick it: VS Code opens its file
   picker, and the browser dashboard lists the workspace's workflow files.
+  A typed path is checked after you pause typing and when you leave the field;
+  a missing or unusable file shows an advisory error below it. This check does
+  not change the path or prevent saving; launch preflight checks it again when
+  the step starts.
   Either way a picked file is written the way **Queue as Sub-workflow** writes
   it: relative to the workspace when it is inside it, else absolute. A file
   the step could not start from, such as one outside the workspace and its
@@ -446,35 +500,207 @@ File form shows:
 
 The Inline form shows:
 
-- A **Prompt** / **Script** switch for the step the definition holds, and the
-  editor for that step: the prompt editor, with its footer pickers and
-  properties drawer, or the script step's fields. They are the same editors as
-  for an ordinary step, and a field left at **Inherit** takes this workflow's
-  value when the child starts, as an ordinary step's would.
-- **Worktree**: where the child runs. **Parent's checkout** (the default)
-  leaves `worktree` out, so the child runs where this workflow runs; **None
-  (main checkout)**, **Managed** and **Named** write the same `worktree` the
-  workflow properties panel does, with the same fields, and a named worktree
-  needs a branch before the step can be saved. See
-  [Execution directory and worktrees](#execution-directory-and-worktrees).
+- **New inline workflow** while the step has no definition. It opens an empty
+  inline workflow; nothing is added to this workflow until you change it.
+- Once the step has a definition, a summary card with its step count, harness,
+  worktree and final step, and **Edit inline workflow →**. A step whose child
+  run has started shows a link to that child run instead; see
+  [Editing an inline workflow](#editing-an-inline-workflow).
 - **On Fail** and the step colour, as in the File form.
 
+The steps, prompts, scripts and settings of an inline workflow are edited inside
+it, not in the step editor.
+
 **Run**, **Queue** and **Update** save the step as
-`{ type: workflow, workflow: <path> }`, or with the Inline form as
-`{ type: workflow, workflow: { …the step, worktree } }`, plus the fields you
-set. A field you set back to its default is removed from the step. The step's
-name, colour and enable toggle in the editor header belong to the workflow
-step, not to the step inside it. The editor does not check the file when you
-save; a file that is missing or does not parse fails the step when it starts,
-under its `onFail`. An inline step that refers to the parent run's sessions or
-earlier steps (see [Inline definitions](#inline-definitions)) fails the same
-way.
+`{ type: workflow, workflow: <path> }`, plus the fields you set. The Inline
+form's definition is saved as you edit it inside the inline workflow, not by
+these buttons. A field you set back to its default is removed from the step.
+The step's name, colour and enable toggle in the editor header belong to the
+workflow step, not to the step inside it. Saving does not require the file check to pass;
+a file that is missing or does not parse fails the step when it starts,
+under its `onFail`. An inline definition with an invalid reference (see
+[Inline definitions](#inline-definitions)) fails the same way.
 
 Switching between **File** and **Inline** keeps what you entered in the other
 form until you leave the step, but only the form shown is saved: saving
 Inline replaces the file path, and saving File replaces the inline step.
 **Move to Editor** is unavailable, as with a script draft, while the new-step
 editor holds an unsaved workflow step.
+
+### Copying a workflow into an inline step {#copying-into-inline}
+
+The dashboard queue actions also offer the project’s workflows. Choose one to
+review and queue an inline copy, or choose **Browse for a file…** to queue a
+workflow file instead.
+
+Instead of starting from nothing, copy a workflow into the step as an inline
+definition:
+
+- **Copy from existing…** (Inline form, while the step has no definition) lists
+  the project's other workflows. The workflow being edited is not offered.
+- **Inline a copy** (File form) copies the workflow file in the **Workflow
+  file** field. It is disabled while the field is empty.
+
+Neither changes anything yet. A confirmation first shows where the copy comes
+from: a workflow file (edits made in the dashboard to that workflow's runs are
+not included), or, for a workflow with no file, its latest run or draft. It also
+lists what the copy leaves out:
+
+- the file-level keys an inline workflow cannot hold (`$schema`,
+  `schemaVersion` and the like);
+- the source's trusted external roots. The copy uses this workflow's trust, so
+  its references to files outside the workspace now need this workflow's
+  approval;
+- settings defaults that were not written by the author, by name. When the
+  source did not record them, the list is marked as a guess;
+- references that cannot be carried over. A path with no valid spelling inside
+  this workflow disables **Copy into step**; a path that already pointed at
+  nothing in the source is listed as a warning and copied as written.
+
+Relative `./` and `../` references are rewritten so they still point at the same
+files from this workflow. A workflow that cannot be copied, such as a file
+that is missing or does not parse, shows the reason and changes nothing.
+
+**Copy into step** puts the definition into the step as an unsaved edit and
+switches the step to the Inline form. **Save** or **Update** writes it, and
+undo works as for any other edit. A reply that arrives after you have moved to
+another step or workflow is ignored.
+
+A saved copied inline workflow offers **Refresh from <source>** while its source
+still exists. Refresh shows the same copy report and confirms that it replaces
+the inline workflow, including edits since the copy. Confirm adds the replacement
+to the step draft; save or update to keep it.
+
+## Editing an inline workflow {#editing-an-inline-workflow}
+
+Choose **Inline** in the step editor, then **New inline workflow**, or
+**Edit inline workflow →** on a defined step's summary card. The inline workflow
+opens in place of its parent. A breadcrumb bar under the header starts with the
+parent workflow's name and adds the inline workflow's label, such as
+`Release › Verify`. The label is the step's name, or the summary the step list
+shows for an unnamed step, such as `Inline workflow: 2 steps`. **Back**, on the
+left of the breadcrumb, returns one level, and clicking a crumb jumps to that
+level. The bar sits above any status banner, so a paused or read-only inline
+workflow shows both. Each level keeps its own step editor:
+a draft you were writing in the level above is still there when you come back.
+
+Editing works as it does in the workflow itself: the steps panel, the step
+editor, **Queue** and the workflow properties panel all act on the inline
+workflow.
+
+- **Changes are written as you make them.** Opening an inline workflow writes
+  nothing, and leaving it without a change discards it silently. Your first
+  change adds the step to the parent workflow, and each later change is written
+  to the parent as soon as you make it. The parent's history records these
+  changes. **Save** in the header saves the whole workflow the inline workflow
+  belongs to, including it, to a file.
+- **Undo** works within the level you are editing. Each change there is one undo
+  step, and it is also one step in each level above, so undoing in a parent level
+  reverts the nested change.
+- **Inherited values.** A value the inline workflow does not set shows where it
+  comes from: `from parent`, `from <ancestor>` for a value supplied further up,
+  or `from settings` when no workflow above it sets it. Clearing a value removes
+  this workflow's override; the inherited value is not written into the
+  definition. An omitted worktree shows as **Parent's checkout**. Trusted
+  external roots are read-only here and show the parent's set.
+- **The rest of the header still works.** The workflow switcher lists your
+  workflows, and choosing one opens it. **New**, **New From Template**, **Load
+  from File** and **Import Run** leave the inline workflow only when the new
+  workflow opens: cancel a picker and you stay where you were. Favorite,
+  schedule, export and duplicate act on the workflow you name without leaving.
+  Right-clicking the workflow name acts on the workflow the inline workflow
+  belongs to. Deleting that workflow from here works as it does from the
+  workflow itself: the inline workflow stays on screen, read-only, under the
+  deleted banner until you restore the workflow or close it.
+- **Run, Pause and Stop act on its Test run.** Run is **Test run** (the bug
+  icon), and Pause, Resume and Stop control the inline workflow's active Test
+  run (see [Test run](#test-run)). **Queue from File**, **Queue as
+  Sub-workflow** and **Duplicate Workflow** in the **New** menu are off.
+  Browsing for a workflow file is unavailable too, but a typed path is kept.
+
+### Test run {#test-run}
+
+**Test run** (the bug icon in the header, where Run would be) runs the open
+inline workflow on its own, isolated from the parent run, without changing it.
+It runs the version the parent has saved, which is every edit you have made, so
+it needs no Save. Hover the button for the reminder.
+
+It is turned off, with a tooltip saying why, when the inline workflow has not
+been added to its parent yet (make a change first), when its step has already
+started (open its child run instead), while a rejected edit is being reloaded or
+a Test run is starting, or while one of its Test runs is active. **Pause**,
+**Resume** and **Stop** beside it control that active Test run without leaving
+the inline workflow.
+
+- **What runs.** The inline workflow with the settings it would inherit from
+  each level above it, as a launch from the parent would give them. A Test run is
+  an ordinary run: you can watch it, append or edit its steps, steer it and
+  continue it. Those changes belong to the test run only; the parent's inline
+  definition never changes.
+- **It never locks the parent.** While a Test run is live or paused you can still
+  view, edit, run, continue or Dry Run the parent, and keep editing the inline
+  workflow. Later edits do not affect a test that is already running. Two Test
+  runs of the same inline workflow cannot be live or paused at once. Moving the
+  parent to Recently deleted, **Clear all**, or deleting its last run is refused
+  while one of its Test runs is live.
+- **Isolated checkout.** A Test run never works in the parent's checkout:
+  - An inline workflow with its own managed worktree runs in a fresh managed
+    worktree with the same base and setup, and never merges back. The branch is
+    kept so you can look at the result.
+  - A named worktree is treated the same way: a fresh worktree with the named
+    one's base and setup. The named worktree itself is never reused.
+  - An inline workflow that inherits its parent's checkout runs in a fresh
+    worktree that starts from the parent run's branch tip when that branch still
+    exists, otherwise from the parent's configured base or the checkout's `HEAD`,
+    and uses the parent's setup. It never merges.
+  - An inline workflow that works in the workspace checkout needs your
+    confirmation first, which names the checkout. Declining cancels the test.
+  - Everything the test launches inherits this: no descendant uses the workspace
+    checkout, reuses a named worktree, or merges outside the test.
+- **`$parent:` output.** When you test a top-level inline workflow opened from a
+  run, `$parent:` and `priorContext: { parent }` read that run's output, as far as
+  the workflow step could see it: the steps before it, as they stand when you
+  press **Test run**. The run is only read; the test is not its child and never
+  changes it. Every other Test run has no parent run to read: one opened from a
+  draft, one opened inside another inline workflow (its parent is not a run), and a
+  `finalStep` workflow while the run is not in its final-step pass. A step in those
+  reading `$parent:` output fails with "this workflow was not started by a parent
+  workflow". Before such a test starts, a confirmation lists each step that reads
+  the parent and what it reads, and you can still run it.
+- **Where Test runs appear.** Each shows as **Test run** in the **Test runs**
+  list at the right of the breadcrumb bar, newest first, and not in the parent's
+  history dropdown.
+  Opening one shows it as a level in the breadcrumb, such as
+  `Release › Verify › Test run #2`; **Back** returns to the inline workflow it
+  tested. A Test run opens as soon as it starts, with the usual **Pause**,
+  **Resume** and **Stop**. While a Test run of an inline workflow, or of one
+  nested inside it, is
+  live or paused, that step shows a **Test run** badge next to its run state. It
+  is visible to every dashboard viewing the parent, and clicking it opens the run.
+  `ctrlyoke history list --include-tests` lists them from the CLI, and
+  `ctrlyoke status` labels an executing one "Test run of …".
+
+### When the parent changes
+
+- **Read-only.** When the step that holds the inline workflow starts in its
+  parent run, the inline workflow is read-only and a banner says so. If its
+  child run exists, the banner links to **Open the child run**. If the step ended
+  before its child run started, the banner says that and has no link.
+- **Edit not saved.** If the parent workflow changed since you opened the inline
+  workflow, or the step has started, your edit is not saved. A banner says so,
+  and your input stays in the field so you can apply it again. Dismiss the banner
+  when you are done with it.
+- **Closed view.** If the parent workflow is deleted, or the step that holds an
+  open inline workflow is removed or moved by another change, the view closes to
+  the deepest level that still exists, with a notice.
+
+### Dry Run inside an inline workflow
+
+**Dry Run Step** on a step inside an inline workflow previews that step as its
+child run will start it, with the settings and variables it inherits. The
+whole-workflow Dry Run is not offered there: right-clicking the workflow name
+acts on the workflow the inline workflow belongs to. The preview has no **Run workflow** button, and in the VS Code panel
+it has no **Export** either.
 
 ## Outcomes, Stop, and Pause
 
@@ -502,6 +728,18 @@ live child state when that child is tracked. Once the child run is created, use
 **Open run →** to view its own output and history. The parent's output shows the
 child outcome and any worktree branch, merge result and conflicting files.
 
+In the workflow dropdown, a step's child workflow has no row of its own. It is
+listed under its parent's row, in an expandable **sub-workflows** group, live
+ones first; each entry names the parent step it came from, and selecting it
+opens that workflow like any other. A child that has children of its own shows
+a group of its own. The group header stays visible when collapsed and shows the
+most urgent state among all the parent's descendants: waiting on a terminal,
+failed, paused, then running. A child that needs attention can therefore be
+found from the parent's row without opening it. Searching the dropdown for a
+child's name or state keeps its parent listed and opens the group. A child whose
+parent is no longer in the project, for instance because it was deleted on its
+own, appears at the top level, so it can always be reached.
+
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model
 it inherits, as an ordinary step in its place would, and is coloured by that
@@ -527,7 +765,7 @@ present in the current project.
 
 In a [Dry Run](/guide/dry-run#workflow-steps), a workflow step that runs a file
 is a single **Runs** _file_ entry: the child's steps, harness and model are not
-previewed, because the child resolves them when it starts. An inline step is
+previewed, because the child resolves them when it starts. A full inline workflow appears as a collapsible entry with its step count in the dashboard; expand it to inspect its steps, including nested inline workflows. The CLI displays these steps indented. A single-step inline definition is
 previewed as the prompt or script it holds, built the way its child run will
 be: with this workflow's settings and variables, substituted once, and with
 `$previous`-style references left to the child run. One with its own managed
@@ -546,6 +784,35 @@ child runs the step its stop interrupted again, unlike continuing a stopped
 workflow on its own, which moves on past that step. Starting an explicit new run
 from the parent definition starts a fresh child. Each `finalStep` pass has its own
 child run; continuing a pass that was stopped reconnects to that pass's child.
+
+### Continuing a child run directly {#continuing-a-child-run-directly}
+
+You can also continue a stopped child run on its own, from its row in the
+workflow dropdown or with `ctrlyoke continue --workflow <child> --run <run>`.
+It continues as its parent's step would: it re-runs the step its stop
+interrupted, then the rest of the child. The child keeps what its launch
+recorded rather than what its parent or its workflow file says now:
+
+- `./` and `../` references resolve from the same folder as when it launched,
+  and trust approvals come from the same workflow file.
+- A child without its own `worktree` runs in the checkout its parent ran in,
+  such as the parent's managed worktree. A child with a worktree reuses it, as
+  described in [Execution directory and worktrees](#execution-directory-and-worktrees).
+- A workflow step inside it still refuses a file already active above it.
+
+The child runs on its own account, not under its parent. The continue is
+refused, and the run is left unchanged, while:
+
+- its parent's step is reconnecting to it, or a newer parent run is starting
+  the step's next child run (that launch is refused in turn while the child
+  runs);
+- another run of the same child history is running or paused;
+- another run works in the checkout the child runs in, for example the parent
+  itself in its managed worktree;
+- that checkout no longer exists.
+
+A child run imported from a run bundle continues as a top-level run does: it
+moves on past the step its stop interrupted.
 
 ## Using child output in later steps
 
@@ -580,6 +847,65 @@ metadata carries the outcome `failed` and the failure message in a `<failure>`
 element, with no `workflowKey` or `runRef` and no child steps. There is no child
 run to read, so it has no `readOutput` hint either.
 
+## Reading the parent's output {#reading-parent-output}
+
+A child can read the output of the workflow that launched it. Put `parent:` in
+front of a [prior output selector](/workflows/context-files#prior-output-references):
+
+| Token                                       | Includes                                                               |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| `$parent:previous`, `$parent:previous:3`    | the parent's last 1 or 3 outputs before this step                      |
+| `$parent:step:1,3,4-5`                      | those parent steps, by the parent's own step numbers                   |
+| `$parent:all`                               | every parent step before this step                                     |
+| `$parent:finalStep`, `$parent:allFinalStep` | the parent's final-step passes that finished before this step launched |
+
+Add `summary` after the kind for a bounded excerpt, as in `$parent:step:summary:1-3`.
+The property form takes the same selectors a step's `priorContext` does: a keyword,
+`{ previous: N }`, or step numbers such as `[1, 3]`.
+
+```yaml
+priorContext: { parent: previous }
+```
+
+"Before this step" means the parent steps that finished before the child was
+launched:
+
+- A queue child sees the parent steps before it. A member of a `parallel` group
+  sees only the steps before its group, so it cannot read a sibling or itself.
+  Authoring validation flags such a reference before the run.
+- A child in the parent's `finalStep` sees every queue step and the final-step
+  passes that finished before it.
+- A stopped child that is continued keeps the view it launched with, even if the
+  parent has gained steps or passes since.
+
+This works for file children and inline children alike. A reference that falls
+outside the visible steps fails the child at dispatch and names the step numbers
+it could not read.
+
+```yaml
+steps:
+  - prompt: Plan the change and list the files it touches.
+
+  - type: workflow
+    name: implement
+    workflow:
+      prompt: |
+        Implement the plan from the parent run:
+        $parent:previous
+        Stay within the files named in the plan:
+        $parent:step:summary:1
+```
+
+Two cases fail rather than read anything. A run that no parent started, such as
+a file you run directly, fails with "this workflow was not started by a parent
+workflow", and `ctrlyoke validate` warns about a `$parent:` reference in a file
+that is not meant to run as a child. A child whose parent view was not recorded,
+such as a run imported without it, fails with "Parent output is unavailable".
+
+An agent working through the MCP tools cannot add a `$parent:` reference or a
+`{ parent }` priorContext. `append_step` refuses them, and `edit_step` refuses
+any new one; the workflow author writes them in the file.
+
 ## Inspecting a child run from an agent
 
 When a step needs more detail than prior context includes, call MCP
@@ -603,3 +929,11 @@ step runs in a managed worktree:
 ```sh
 ctrlyoke history show --workflow <childWorkflowKey> --run <childRunRef> -d <main checkout>
 ```
+
+## Extracting an inline workflow to a file
+
+Use **Extract to file…** on an inline workflow's summary card, enter a workspace-relative workflow file path, and review the preview before confirming. Extract creates a new file and never overwrites an existing one. The wrapper then points to that file.
+
+An inline child inherits its parent's authored execution defaults and variables, while a file child does not. Extract writes missing inherited execution keys and variables into the file to preserve that behavior; the preview lists their names without their values. Paths are rebased, and unresolved references are reported. Settings defaults are not intentionally baked in, and behavior can still differ across settings or checkouts.
+
+The parent's external-root restriction is carried into the file, but approvals do not transfer to its new identity. External roots and secret grants may need approval again. If the same trust scope cannot be preserved, extraction is refused. Undo restores the inline definition in the parent but leaves the created file.

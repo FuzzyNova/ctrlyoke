@@ -177,6 +177,37 @@ suite("getWorkflowPromptDiagnostics", () => {
     assert.strictEqual(context?.stepCount, 1);
   });
 
+  test("completion context lists an inline definition's own earlier steps", () => {
+    const text = [
+      "steps:",
+      "  - name: Parent step",
+      "    prompt: parent",
+      "  - type: workflow",
+      "    workflow:",
+      "      steps:",
+      "        - name: Child one",
+      "          prompt: one",
+      "        - parallel:",
+      "            - prompt: two",
+      "            - name: Child three",
+      "              prompt: three",
+      "        - prompt: use $step:",
+      "",
+    ].join("\n");
+    const context = getWorkflowPromptCompletionContext(
+      text,
+      CTRLYOKE_FILE_KINDS.WORKFLOW_YAML,
+      text.indexOf("$step:") + "$step:".length
+    );
+
+    assert.deepStrictEqual(context?.stepNames, [
+      "Child one",
+      undefined,
+      "Child three",
+    ]);
+    assert.strictEqual(context?.stepCount, 3);
+  });
+
   test("completion context includes a settings default pre-condition", () => {
     const text = 'steps:\n  - prompt: "Check $preC now"\n';
     const offset = text.indexOf("$preC") + "$preC".length;
@@ -223,6 +254,47 @@ suite("getWorkflowPromptDiagnostics", () => {
         {
           code: PROMPT_DIAGNOSTIC_CODES.VARIABLE_UNDEFINED,
           text: "{{missing}}",
+        },
+      ]
+    );
+  });
+
+  test("lints an inline definition's prompts against its own queue and the vars it inherits", async () => {
+    const text = [
+      "vars:",
+      "  outer: x",
+      "steps:",
+      "  - prompt: parent a",
+      "  - prompt: parent b",
+      "  - type: workflow",
+      "    workflow:",
+      "      vars:",
+      "        inner: y",
+      "      steps:",
+      "        - prompt: '$step:1 {{outer}} {{inner}}'",
+      "        - prompt: '$step:2 $step:1 {{nope}}'",
+      "      finalStep:",
+      "        prompt: '$step:2 $step:3'",
+      "",
+    ].join("\n");
+    assert.deepStrictEqual(
+      await diagnose(text, CTRLYOKE_FILE_KINDS.WORKFLOW_YAML),
+      [
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_STEP_MISSING,
+          text: "$step:1",
+        },
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_STEP_MISSING,
+          text: "$step:2",
+        },
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.VARIABLE_UNDEFINED,
+          text: "{{nope}}",
+        },
+        {
+          code: PROMPT_DIAGNOSTIC_CODES.PRIOR_CONTEXT_STEP_MISSING,
+          text: "$step:3",
         },
       ]
     );

@@ -121,6 +121,58 @@ suite("StepReferenceShifts", () => {
     );
   });
 
+  test("ignores $parent: step numbers, which address another workflow's steps", () => {
+    const oldSteps = ensureStepIds([
+      { prompt: "first" },
+      { prompt: "target" },
+      {
+        prompt: "child reads $parent:step:2 and $parent:step:summary:1-2",
+        priorContext: { parent: [2] },
+      },
+    ] as WorkflowStep[]);
+    const inserted = ensureStepIds(
+      [
+        oldSteps[0],
+        { prompt: "new" },
+        oldSteps[1],
+        oldSteps[2],
+      ] as WorkflowStep[],
+      oldSteps
+    );
+    assert.deepStrictEqual(findShiftedStepReferences(oldSteps, inserted), []);
+  });
+
+  test("warns for immediate child parent references, but not grandchild or local references", () => {
+    const child = (prompt: string, priorContext?: unknown) => ({
+      type: "workflow",
+      workflow: {
+        steps: [
+          { prompt, priorContext },
+          { type: "workflow", workflow: { prompt: "$parent:step:2" } },
+        ],
+      },
+    });
+    for (const [prompt, priorContext, expected] of [
+      ["$parent:step:2", undefined, ["Step 3"]],
+      ["local $step:2", { parent: [2] }, ["Step 3"]],
+      ["local $step:2", undefined, []],
+    ] as const) {
+      const old = ensureStepIds([
+        { prompt: "one" },
+        { prompt: "two" },
+        child(prompt, priorContext),
+      ] as WorkflowStep[]);
+      const next = ensureStepIds(
+        [old[0], { prompt: "inserted" }, old[1], old[2]] as WorkflowStep[],
+        old
+      );
+      assert.deepStrictEqual(
+        findShiftedStepReferences(old, next),
+        expected.length ? ["Step 4"] : []
+      );
+    }
+  });
+
   test("never scans the inside of an inline workflow step definition", () => {
     // References inside an inline definition could only address the child
     // run (D13), so a parent topology change never shifts them.
@@ -174,6 +226,61 @@ suite("StepReferenceShifts", () => {
     assert.strictEqual(
       (oldSteps[3] as { workflow: { prompt: string } }).workflow.prompt,
       "child $step:2 and $step:summary:3"
+    );
+  });
+
+  test("stops at a multi-step inline definition's boundary at every depth", () => {
+    // The child numbers its own normalized queue: $step:1 is the child's
+    // first step and parallel members count individually.
+    const child = {
+      type: "workflow",
+      name: "child",
+      workflow: {
+        sessionId: 1,
+        priorContext: [2],
+        steps: [
+          { prompt: "child one" },
+          {
+            parallel: [
+              { prompt: "member $step:1" },
+              { prompt: "member $step:summary:1-2", priorContext: [1] },
+            ],
+          },
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ prompt: "grandchild $step:1" }, { prompt: "$step:1" }],
+              finalStep: { prompt: "grandchild final $step:2", sessionId: 1 },
+            },
+          },
+        ],
+        finalStep: { prompt: "child final $step:1 $step:2", priorContext: [1] },
+      },
+    };
+    const oldSteps = ensureStepIds([
+      { prompt: "first" },
+      { prompt: "second" },
+      child,
+      { prompt: "parent reads $step:1" },
+    ] as WorkflowStep[]);
+
+    const inserted = ensureStepIds(
+      [oldSteps[0], { prompt: "new" }, ...oldSteps.slice(1)] as WorkflowStep[],
+      oldSteps
+    );
+    // Only the parent's own reference is reported, never the child's.
+    assert.deepStrictEqual(findShiftedStepReferences(oldSteps, inserted), []);
+    const removed = oldSteps.filter((_, index) => index !== 0);
+    assert.deepStrictEqual(findShiftedStepReferences(oldSteps, removed), [
+      "Step 3",
+    ]);
+    assert.deepStrictEqual(
+      findShiftedStepReferences(
+        oldSteps,
+        [oldSteps[1], oldSteps[0], oldSteps[2], oldSteps[3]],
+        { finalStep: child as unknown as WorkflowStep }
+      ),
+      ["Step 4"]
     );
   });
 

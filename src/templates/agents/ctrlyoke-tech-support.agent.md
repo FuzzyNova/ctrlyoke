@@ -159,7 +159,7 @@ Common properties:
 
 Workflow steps (sub-workflows):
 
-- `type: workflow` runs another workflow as a child run and waits for it; `workflow:` is a workflow file path or an inline single prompt or script step, optionally with its own `worktree`. `onFail: continue` lets the parent move on when the child fails; the default stops it.
+- `type: workflow` runs another workflow as a child run and waits for it; `workflow:` is a workflow file path or an inline definition: a single prompt, script or workflow step, or a full workflow with `steps`, `parallel` groups and a `finalStep`, optionally with its own `worktree`. `onFail: continue` lets the parent move on when the child fails; the default stops it.
 - In the Steps panel the step has a Workflow badge and the workflow file. Once the child run exists, **Open run →** opens its own output and history; the parent's output shows the child's outcome, branch and merge result.
 - The child's output lives in its own run, next to the parent's in the same run storage. Later parent steps get it through `$previous` / `$step:N` (metadata plus every child step) or `:summary`; see the `ctrlyoke-syntax` skill.
 - Full guide: `ctrlyoke.dev/docs/workflows/sub-workflow-steps`.

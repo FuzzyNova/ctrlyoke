@@ -130,6 +130,127 @@ describe("useAttachmentTokenCount", () => {
     ]);
   });
 
+  it("does not count a $parent: read on a draft, and keeps counting the local ones beside it", () => {
+    renderHook(() =>
+      useAttachmentTokenCount("$parent:all $parent:step:1 $previous:2", 5)
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    const request = (getVsCodeApi().postMessage as ReturnType<typeof vi.fn>)
+      .mock.calls[0][0] as { references: string[] };
+    expect(request.references).toHaveLength(1);
+    expect(
+      parseMergedPriorContextBody(
+        decodePriorContextTokenRef(request.references[0])!.body
+      )
+    ).toEqual([{ context: { previous: 2 }, detail: "full" }]);
+  });
+
+  it("sends no request on a draft for a prompt that only reads the parent", () => {
+    renderHook(() => useAttachmentTokenCount("$parent:previous:3", 5));
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(getVsCodeApi().postMessage).not.toHaveBeenCalled();
+  });
+
+  it("requests and counts $parent: reads when viewing a run, including at step 0, and drops them when returning to a draft", () => {
+    const runAddress = (runRef: string) => ({
+      kind: "run" as const,
+      workflowKey: "child-workflow" as never,
+      runRef: runRef as never,
+    });
+    const draftAddress = {
+      kind: "draft" as const,
+      workflowKey: "child-workflow" as never,
+    };
+    useUiStore.setState({ displayedViewAddress: runAddress("run-1") });
+    const { result } = renderHook(() =>
+      useAttachmentTokenCount("$parent:previous $parent:step:summary:1-2", 0)
+    );
+    const rawOnly = result.current;
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    const request = (getVsCodeApi().postMessage as ReturnType<typeof vi.fn>)
+      .mock.calls[0][0] as { references: string[] };
+    expect(request.references).toHaveLength(1);
+    const decoded = decodePriorContextTokenRef(request.references[0]);
+    expect(decoded).toEqual({
+      stepCount: 0,
+      body: expect.stringMatching(/^merged:/),
+    });
+    expect(parseMergedPriorContextBody(decoded!.body)).toEqual([
+      { context: { parent: "previous" }, detail: "full" },
+      { context: { parent: [1, 2] }, detail: "summary" },
+    ]);
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: MESSAGE_TYPES.ATTACHMENT_TOKEN_COUNTS_RESPONSE,
+            counts: { [request.references[0]]: 85 },
+          },
+        })
+      );
+    });
+    expect(result.current).toBe(rawOnly + 85);
+
+    // Switching back to a draft omits $parent: reads without a new request.
+    (getVsCodeApi().postMessage as ReturnType<typeof vi.fn>).mockClear();
+    act(() => {
+      useUiStore.setState({ displayedViewAddress: draftAddress });
+    });
+    expect(result.current).toBe(rawOnly);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(getVsCodeApi().postMessage).not.toHaveBeenCalled();
+  });
+
+  it("merges local and $parent: reads in one request when viewing a run, and skips $parent: for standalone file previews", () => {
+    useUiStore.setState({
+      displayedViewAddress: {
+        kind: "run" as const,
+        workflowKey: "child-workflow" as never,
+        runRef: "run-2" as never,
+      },
+    });
+    renderHook(() => useAttachmentTokenCount("$parent:all $previous:2", 3));
+    renderHook(() =>
+      useAttachmentTokenCount(
+        "$parent:previous",
+        0,
+        "prompts/standalone.prompt.md"
+      )
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    const calls = (getVsCodeApi().postMessage as ReturnType<typeof vi.fn>).mock
+      .calls;
+    expect(calls).toHaveLength(1);
+    const request = calls[0][0] as { references: string[] };
+    expect(
+      parseMergedPriorContextBody(
+        decodePriorContextTokenRef(request.references[0])!.body
+      )
+    ).toEqual([
+      { context: { previous: 2 }, detail: "full" },
+      { context: { parent: "all" }, detail: "full" },
+    ]);
+  });
+
   // The module cache outlives each test, so every test below uses its own paths.
   const respond = (
     counts: Record<string, number>,

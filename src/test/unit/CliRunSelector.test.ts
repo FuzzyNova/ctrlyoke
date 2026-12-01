@@ -11,6 +11,8 @@ import type { OutputHistoryManager } from "../../core/orchestration/OutputHistor
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import type { RunSummary } from "../../types/WorkflowTimelineTypes";
+import { matchWorkflowSelector } from "../../core/orchestration/WorkflowRunSelector";
+import type { WorkflowLineageDescriptor } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
 const workflowKey = "release-2026-07-20T10-30-00-000" as WorkflowKey;
@@ -42,6 +44,57 @@ function historyWith(summaries: RunSummary[]): OutputHistoryManager {
 }
 
 suite("CliRunSelector", () => {
+  test("child lineages match keys but do not contribute names or slugs", async () => {
+    const parent = "build-2026-07-20T10-30-00-000" as WorkflowKey;
+    const child = "build-2026-07-21T10-30-00-000" as WorkflowKey;
+    const childOnly = "tests-2026-07-21T10-30-00-000" as WorkflowKey;
+    const descriptors = new Map<WorkflowKey, WorkflowLineageDescriptor>([
+      [parent, { workflowName: "Build" } as WorkflowLineageDescriptor],
+      [
+        child,
+        {
+          workflowName: "Build",
+          parentLineage: { workflowKey: parent, stepKey: "build" },
+        } as WorkflowLineageDescriptor,
+      ],
+      [
+        childOnly,
+        {
+          workflowName: "Tests",
+          parentLineage: { workflowKey: parent, stepKey: "tests" },
+        } as WorkflowLineageDescriptor,
+      ],
+    ]);
+    const lookup = {
+      listLineageKeys: async () => [...descriptors.keys()],
+      listRunRefs: async () => [],
+      tryReadDescriptor: async (_root: string, key: WorkflowKey) =>
+        descriptors.get(key),
+    };
+    assert.deepStrictEqual(await matchWorkflowSelector(".", lookup, child), {
+      kind: "key",
+      workflowKey: child,
+    });
+    assert.deepStrictEqual(await matchWorkflowSelector(".", lookup, "build"), {
+      kind: "name",
+      workflowKey: parent,
+    });
+    assert.deepStrictEqual(await matchWorkflowSelector(".", lookup, "tests"), {
+      kind: "notFound",
+    });
+    descriptors.set(childOnly, {
+      workflowName: "Legacy",
+    } as WorkflowLineageDescriptor);
+    assert.deepStrictEqual(await matchWorkflowSelector(".", lookup, "legacy"), {
+      kind: "name",
+      workflowKey: childOnly,
+    });
+    assert.deepStrictEqual(await matchWorkflowSelector(".", lookup, "tests"), {
+      kind: "name",
+      workflowKey: childOnly,
+    });
+  });
+
   test("parses a stable RunRef selector without treating it as a path", async () => {
     const selected = summary(7, 7_000);
     const resolved = await resolveCliRunRef(

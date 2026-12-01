@@ -2,6 +2,7 @@ import type { IDashboardSink } from "../types/IDashboardSink";
 import type { CtrlYokeNotificationEvent } from "./notifications/NotificationEventFactory";
 import type {
   CliEvent,
+  FinalStepStatusDetails,
   HeadlessControlTargetMessage,
   HeadlessApprovalRequestMessage,
   UndoExecutionTarget,
@@ -367,9 +368,17 @@ export class WorkflowTaggedSink implements IDashboardSink {
   updateFinalStepStatus(
     status: StepStatus | null,
     loopCount: number,
-    phase: FinalStepPhase | null
+    phase: FinalStepPhase | null,
+    _workflowId?: string,
+    details?: FinalStepStatusDetails
   ): void {
-    this.inner.updateFinalStepStatus(status, loopCount, phase, this.workflowId);
+    this.inner.updateFinalStepStatus(
+      status,
+      loopCount,
+      phase,
+      this.workflowId,
+      details
+    );
   }
 
   updateFinalStepOutput(

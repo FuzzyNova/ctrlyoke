@@ -25,9 +25,12 @@ import { isWorkflowRelativeReferencePath } from "./promptPathUtils";
 import {
   BUNDLE_MANIFEST_FILE_NAME,
   PROMPT_FILE_RESOLUTION_STATUSES,
+  PROMPT_PROPERTIES,
   NODE_ERROR_CODES,
+  STEP_TYPES,
 } from "../types/DashboardConstants";
 import { isPromptStep, type WorkflowStep } from "../types/CtrlYokeTypes";
+import { visitInlineDefinitionBoundaries } from "./InlineWorkflowDefinitionWalker";
 import { getErrorMessage, hasErrnoCode, getErrnoCode } from "./ErrorUtils";
 
 export { BUNDLE_MANIFEST_FILE_NAME } from "../types/DashboardConstants";
@@ -244,48 +247,99 @@ export async function analyzeWorkflowBundle(
   return { workflow, plan };
 }
 
+/**
+ * Every prompt string a bundle can carry: the file's own steps and the steps of
+ * inline workflow definitions at any depth. An inline definition lives in the
+ * authored file, so its references resolve against the same
+ * `sourceDefinitionPath` and roots as the enclosing step's.
+ */
 function collectPromptFields(workflow: Record<string, unknown>): PromptField[] {
   const fields: PromptField[] = [];
-  if (typeof workflow.prompt === "string") {
-    fields.push({
-      label: "prompt",
-      get: () => workflow.prompt,
-      set: (value) => {
-        workflow.prompt = value;
-      },
-    });
-  }
+  collectStepPromptFields(workflow, "", fields);
 
   if (Array.isArray(workflow.steps)) {
-    workflow.steps.forEach((step, index) => {
-      if (
-        !isRecord(step) ||
-        !isPromptStep(step as unknown as WorkflowStep) ||
-        typeof step.prompt !== "string"
-      ) {
+    workflow.steps.forEach((item, index) => {
+      const pointer = `/${PROMPT_PROPERTIES.STEPS}/${index}`;
+      const members = isRecord(item) ? item[PROMPT_PROPERTIES.PARALLEL] : null;
+      if (!Array.isArray(members)) {
+        collectStepPromptFields(item, pointer, fields);
         return;
       }
-      fields.push({
-        label: `steps[${index}].prompt`,
-        get: () => step.prompt,
-        set: (value) => {
-          step.prompt = value;
-        },
-      });
+      members.forEach((member, memberIndex) =>
+        collectStepPromptFields(
+          member,
+          `${pointer}/${PROMPT_PROPERTIES.PARALLEL}/${memberIndex}`,
+          fields
+        )
+      );
     });
   }
 
-  const finalStep = workflow.finalStep;
-  if (isRecord(finalStep) && typeof finalStep.prompt === "string") {
-    fields.push({
-      label: "finalStep.prompt",
-      get: () => finalStep.prompt,
-      set: (value) => {
-        finalStep.prompt = value;
-      },
-    });
-  }
+  collectStepPromptFields(
+    workflow[PROMPT_PROPERTIES.FINAL_STEP],
+    `/${PROMPT_PROPERTIES.FINAL_STEP}`,
+    fields
+  );
   return fields;
+}
+
+/** The step's own prompt, then the prompts inside its inline definition. */
+function collectStepPromptFields(
+  step: unknown,
+  pointer: string,
+  fields: PromptField[]
+): void {
+  if (!isRecord(step)) return;
+  addPromptField(step, pointer, fields);
+  const inline = step[PROMPT_PROPERTIES.WORKFLOW_REF];
+  if (
+    step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW ||
+    !isRecord(inline)
+  ) {
+    return;
+  }
+  visitInlineDefinitionBoundaries(
+    inline,
+    `${pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+    ({ node, pointer: nodePointer }) =>
+      addPromptField(node, nodePointer, fields)
+  );
+}
+
+function addPromptField(
+  node: Record<string, unknown>,
+  pointer: string,
+  fields: PromptField[]
+): void {
+  if (
+    !isPromptStep(node as unknown as WorkflowStep) ||
+    typeof node[PROMPT_PROPERTIES.PROMPT] !== "string"
+  ) {
+    return;
+  }
+  fields.push({
+    label: pointerToFieldLabel(`${pointer}/${PROMPT_PROPERTIES.PROMPT}`),
+    get: () => node[PROMPT_PROPERTIES.PROMPT],
+    set: (value) => {
+      node[PROMPT_PROPERTIES.PROMPT] = value;
+    },
+  });
+}
+
+/** `/steps/0/workflow/prompt` as `steps[0].workflow.prompt`. */
+function pointerToFieldLabel(pointer: string): string {
+  return pointer
+    .split("/")
+    .filter(Boolean)
+    .reduce(
+      (label, segment) =>
+        /^\d+$/.test(segment)
+          ? `${label}[${segment}]`
+          : label
+            ? `${label}.${segment}`
+            : segment,
+      ""
+    );
 }
 
 async function analyzeLonePromptFile(

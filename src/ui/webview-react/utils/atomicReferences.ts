@@ -21,11 +21,13 @@ import {
   GIT_REFERENCE_ICONS,
   PRIOR_CONTEXT_REFERENCE_KINDS,
   PRIOR_CONTEXT_DETAILS,
+  PRIOR_CONTEXT_PARENT_KEY,
   SCRIPT_OUTPUT_SOURCES,
 } from "../../../types/DashboardConstants";
 import { formatRangeNotation } from "../../../utils/RangeNotationParser";
 import {
   formatInlinePriorContextBody,
+  isParentPriorContextRef,
   type InlinePriorContextRef,
 } from "../../../utils/FileReferenceParser";
 import {
@@ -438,8 +440,15 @@ const PRIOR_CONTEXT_CHIP_LABELS: Record<
   allFinalStep: "all final",
 };
 
-/** Compact chip label for a prior-context ref, e.g. "previous 3", "step 1-3". */
+/** Compact chip label for a prior-context ref, e.g. "previous 3", "step 1-3", "parent step 2". */
 function priorContextChipLabel(ref: InlinePriorContextRef): string {
+  const scope = isParentPriorContextRef(ref)
+    ? `${PRIOR_CONTEXT_PARENT_KEY} `
+    : "";
+  return `${scope}${priorContextSelectorLabel(ref)}`;
+}
+
+function priorContextSelectorLabel(ref: InlinePriorContextRef): string {
   const suffix =
     ref.detail === PRIOR_CONTEXT_DETAILS.SUMMARY ? " · summary" : "";
   switch (ref.kind) {

@@ -25,12 +25,9 @@ import {
   type SubWorkflowHost,
 } from "../../types/SubWorkflowTypes";
 import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { WorkflowInstance } from "../../core/WorkflowInstance";
-import {
-  isScriptStep,
-  type RunRef,
-  type WorkflowKey,
-} from "../../types/CtrlYokeTypes";
+import { isScriptStep, type RunRef } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 class UnusedSubWorkflowHost implements SubWorkflowHost {
@@ -63,7 +60,6 @@ suite("createCliSubWorkflowInstance", () => {
     const host = new UnusedSubWorkflowHost();
     const base = {
       ancestorPaths: ["/root", "/child"],
-      delegationChain: ["lease-root"],
     };
     const concurrent = resolveCliSubWorkflowInstanceConfig(
       makeDependencies(),
@@ -79,14 +75,13 @@ suite("createCliSubWorkflowInstance", () => {
     assert.strictEqual(sequential.dependencies.hostCanProvidePty, true);
   });
 
-  test("passes the same host and the ancestor chain, but not --session-id", () => {
+  test("passes the same host and the ancestor paths, but not --session-id", () => {
     const host = new UnusedSubWorkflowHost();
     const config = resolveCliSubWorkflowInstanceConfig(
       makeDependencies(),
       {
         concurrent: false,
         ancestorPaths: ["/root", "/child"],
-        delegationChain: ["lease-root"],
       },
       host
     );
@@ -94,9 +89,6 @@ suite("createCliSubWorkflowInstance", () => {
     assert.deepStrictEqual(config.executionOptions.ancestorPaths, [
       "/root",
       "/child",
-    ]);
-    assert.deepStrictEqual(config.executionOptions.delegationChain, [
-      "lease-root",
     ]);
     assert.strictEqual(
       config.dependencies.workflowSessionIdFromOverride,
@@ -107,7 +99,7 @@ suite("createCliSubWorkflowInstance", () => {
   test("a file child applies the CLI's --var overrides over its own vars (D11)", () => {
     const config = resolveCliSubWorkflowInstanceConfig(
       { ...makeDependencies(), cliVarOverrides: { name: "x", extra: "y" } },
-      { concurrent: false, ancestorPaths: [], delegationChain: [] },
+      { concurrent: false, ancestorPaths: [] },
       new UnusedSubWorkflowHost()
     );
     const prepare = config.executionOptions.prepareParsedWorkflow;
@@ -123,7 +115,7 @@ suite("createCliSubWorkflowInstance", () => {
       () =>
         resolveCliSubWorkflowInstanceConfig(
           { ...makeDependencies(), cliVarOverrides: { "bad name": "x" } },
-          { concurrent: false, ancestorPaths: [], delegationChain: [] },
+          { concurrent: false, ancestorPaths: [] },
           new UnusedSubWorkflowHost()
         ).executionOptions.prepareParsedWorkflow?.({ steps: [] }),
       /Invalid workflow variables/
@@ -133,7 +125,7 @@ suite("createCliSubWorkflowInstance", () => {
   test("without overrides a file child keeps its own vars untouched", () => {
     const config = resolveCliSubWorkflowInstanceConfig(
       makeDependencies(),
-      { concurrent: false, ancestorPaths: [], delegationChain: [] },
+      { concurrent: false, ancestorPaths: [] },
       new UnusedSubWorkflowHost()
     );
     const workflow = { steps: [] };
@@ -146,6 +138,13 @@ suite("createCliSubWorkflowInstance", () => {
     const children: WorkflowInstance[] = [];
     try {
       const dependencies = makeDependencies(workspace);
+      // A launch files its child under the parent's lineage, so it needs one.
+      const { workflowKey: parentKey } =
+        await new WorkflowLineageRepository().createLineage(
+          workspace,
+          "parent",
+          "Parent"
+        );
       let launcher: SubWorkflowLauncher;
       launcher = new SubWorkflowLauncher((options) => {
         const child = createCliSubWorkflowInstance(
@@ -172,7 +171,7 @@ suite("createCliSubWorkflowInstance", () => {
           parentDefinition: {},
         },
         parent: {
-          workflowKey: "parent-key" as WorkflowKey,
+          workflowKey: parentKey,
           runRef: "run-parent" as RunRef,
           phase: FINAL_STEP_PHASES.QUEUE,
           stepId: "lane",
@@ -211,7 +210,7 @@ suite("createCliSubWorkflowInstance", () => {
   test("builds a real instance from the resolved config", () => {
     const child = createCliSubWorkflowInstance(
       makeDependencies(),
-      { concurrent: true, ancestorPaths: [], delegationChain: [] },
+      { concurrent: true, ancestorPaths: [] },
       new UnusedSubWorkflowHost()
     );
     child.dispose();

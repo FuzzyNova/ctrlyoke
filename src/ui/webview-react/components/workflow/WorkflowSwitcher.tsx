@@ -1,4 +1,3 @@
-import type { SubWorkflowParentLink } from "@root/types/SubWorkflowTypes";
 import React, {
   useState,
   useRef,
@@ -57,6 +56,7 @@ import {
   viewedRunLabel,
 } from "../../utils/runNavigation";
 import { postWorkflowDefinitionMutation } from "../../utils/workflowMutation";
+import { inlineRootLabel } from "@utils/inlineUndoStash";
 import { startNewBlankWorkflow } from "../../utils/newWorkflow";
 import type {
   WorkflowKey,
@@ -109,13 +109,17 @@ import { formatMultiFilterLabel } from "../../utils/filterLabels";
 import { Icon } from "../shared/Icon";
 import { getWorkflowNameFromPath } from "@utils/workflowDisplayName";
 import { upcomingScheduleRunAt } from "@utils/workflowScheduleDisplay";
+import {
+  buildRecentWorkflowTree,
+  collectDescendants,
+} from "@root/utils/RecentWorkflowTree";
 
 interface WorkflowSwitcherProps {
   className?: string;
 }
 
 const WORKFLOW_ROW_SELECTOR =
-  ".running-workflow-item, .workflow-menu-item, .run-panel-row";
+  ".running-workflow-item, .workflow-menu-item:not([data-nested]), .run-panel-row";
 const WORKFLOW_ROW_WIDTH_CSS_VAR = "--workflow-row-usable-width";
 
 interface PendingDelete {
@@ -176,15 +180,6 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const pendingRunViewSwitch = useUiStore((s) => s.pendingRunViewSwitch);
   const recentWorkflows = useUiStore((s) => s.recentWorkflows);
   const recentWorkflowsLoaded = useUiStore((s) => s.recentWorkflowsLoaded);
-  /** "Started by" label target; undefined when the parent lineage is not in this project. */
-  const parentWorkflowNameFor = (
-    parentRun: SubWorkflowParentLink | undefined
-  ): string | undefined =>
-    parentRun
-      ? recentWorkflows.find(
-          (workflow) => workflow.address.workflowKey === parentRun.workflowKey
-        )?.workflowName
-      : undefined;
   const setRecentWorkflows = useUiStore((s) => s.setRecentWorkflows);
   const openDuplicateWorkflowDialog = useUiStore(
     (s) => s.openDuplicateWorkflowDialog
@@ -391,6 +386,20 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     () => sortRecentWorkflows(recentWorkflows),
     [recentWorkflows]
   );
+  // Child lineages (a parent step's sub-workflow runs) are nested under their
+  // parent's row instead of listed at the top level (I13). The host sends them
+  // flat, linked by `parentLineage`, so single-row pushes need no merging.
+  const recentTree = useMemo(
+    () => buildRecentWorkflowTree(sortedRecentWorkflows),
+    [sortedRecentWorkflows]
+  );
+  const nestedLineageKeys = useMemo(() => {
+    const keys = new Set<WorkflowKey>();
+    for (const children of recentTree.childrenOf.values()) {
+      for (const child of children) keys.add(child.address.workflowKey);
+    }
+    return keys;
+  }, [recentTree]);
 
   // Dropdown view state — ephemeral per-open-session, reset on close. Drilling
   // into a lineage swaps the workflow list for its run panel without closing
@@ -1405,16 +1414,23 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const openDisplayedWorkflowContextMenu = useCallback(
     (x: number, y: number, opener: HTMLElement | null = null) => {
       if (!displayedViewAddress) return;
+      // Inside an inline workflow the menu acts on the workflow it belongs to
+      // (an inline workflow has no lineage of its own to favorite, schedule,
+      // duplicate or delete); those actions leave the inline workflow first.
+      const isInline =
+        displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+      const menuAddress = isInline
+        ? displayedViewAddress.base
+        : displayedViewAddress;
       const displayedLineage = recentWorkflows.find(
-        (workflow) =>
-          workflow.address.workflowKey === displayedViewAddress.workflowKey
+        (workflow) => workflow.address.workflowKey === menuAddress.workflowKey
       );
       openWorkflowContextMenu(
         x,
         y,
         {
-          address: displayedViewAddress,
-          workflowName: displayName,
+          address: menuAddress,
+          workflowName: isInline ? inlineRootLabel() : displayName,
           scope: WORKFLOW_DELETE_SCOPES.LINEAGE,
           isFavorite: displayedLineage?.isFavorite,
           schedule: displayedLineage?.schedule,
@@ -1599,8 +1615,25 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     ].some((value) => value?.toLowerCase().includes(normalizedWorkflowSearch));
   };
 
+  // A parent stays listed while any of its nested children matches, so a
+  // search for a child's name or state still leads to it.
+  const lineageMatchesWithDescendants = (
+    workflowKey: WorkflowKey | undefined,
+    selfMatches: boolean
+  ) =>
+    selfMatches ||
+    (workflowKey !== undefined &&
+      collectDescendants(recentTree.childrenOf, workflowKey).some(
+        workflowMatchesSearch
+      ));
   const filteredRunningWorkflows = runningSectionWorkflows.filter(
-    workflowMatchesSearch
+    (workflow) =>
+      // A running child shows under its parent, not as its own running row.
+      !(workflow.workflowKey && nestedLineageKeys.has(workflow.workflowKey)) &&
+      lineageMatchesWithDescendants(
+        workflow.workflowKey,
+        workflowMatchesSearch(workflow)
+      )
   );
   // Each lineage has exactly one row, in the first section it belongs to:
   // Running, then Scheduled, then history. Scheduled holds upcoming schedules
@@ -1608,10 +1641,13 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   // again, and while it runs its Running row carries the clock instead.
   const scheduledWorkflows: RecentWorkflow[] = [];
   const filteredRecentWorkflows: RecentWorkflow[] = [];
-  for (const recentWorkflow of sortedRecentWorkflows) {
+  for (const recentWorkflow of recentTree.topLevel) {
     if (
       runningSectionWorkflowKeys.has(recentWorkflow.address.workflowKey) ||
-      !workflowMatchesSearch(recentWorkflow)
+      !lineageMatchesWithDescendants(
+        recentWorkflow.address.workflowKey,
+        workflowMatchesSearch(recentWorkflow)
+      )
     ) {
       continue;
     }
@@ -1677,7 +1713,6 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
         ...runPanelSummaries.map((summary) => ({
           kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
           summary,
-          parentWorkflowName: parentWorkflowNameFor(summary.parentRun),
         })),
       ]
     : [];
@@ -1702,7 +1737,9 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     drilledWorkflow && isDrilledLineageDisplayed && displayedViewAddress
       ? displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
         ? `draft:${drilledWorkflow.workflowKey}`
-        : `run:${drilledWorkflow.workflowKey}:${displayedViewAddress.runRef}`
+        : displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+          ? `run:${drilledWorkflow.workflowKey}:${displayedViewAddress.runRef}`
+          : null
       : null;
 
   // Badge visibility: the same drillable rule as the list's run indicator.
@@ -1713,13 +1750,14 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
       recentWorkflows,
       runSummaries
     );
-  const displayedParentRun =
+  const displayedParentSummary =
     displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
       ? runSummaries.find(
           (summary) => summary.runRef === displayedViewAddress.runRef
-        )?.parentRun
+        )
       : undefined;
-  const displayedParentWorkflowName = parentWorkflowNameFor(displayedParentRun);
+  const displayedParentRun = displayedParentSummary?.parentRun;
+  const displayedParentWorkflowName = displayedParentSummary?.parentRunName;
 
   const workflowFilterControls = (
     <div className="flex min-w-0 items-start gap-2">
@@ -2029,6 +2067,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
             <WorkflowList
               rows={workflowListRows}
               scheduledWorkflows={scheduledWorkflows}
+              childrenOf={recentTree.childrenOf}
               currentAddress={displayedViewAddress}
               activeWorkflowId={activeWorkflowId}
               runningHasActiveTerminal={workflowHasActiveTerminal}

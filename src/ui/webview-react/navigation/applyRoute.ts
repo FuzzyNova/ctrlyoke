@@ -15,8 +15,10 @@ import { MESSAGE_TYPES } from "@/types/messages";
 import { useUiStore } from "@store/uiStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { areWorkflowAddressesEqual } from "@utils/viewAddress";
+import { inlinePathKey, parseInlinePathKey } from "@root/utils/InlinePath";
 import { openLanguageReferences } from "@utils/languageReferences";
 import {
+  WORKFLOW_VIEW_ADDRESS_KIND,
   WORKSPACE_SEARCH_SCOPES,
   WORKSPACE_VIEWER_TABS,
 } from "@root/types/DashboardConstants";
@@ -43,12 +45,68 @@ export function applyRoute(route: Route, vscode: PostMessageApi): void {
   }
 }
 
+/**
+ * How many inline frames to keep when `route` names an ancestor of the chain
+ * the client has open, so history Back can pop frames (keeping their undo
+ * stash) instead of reloading the base. Null when the route is not on the
+ * open chain, or when it names the chain's own end.
+ */
+export function inlineCloseDepth(route: Route): number | null {
+  const displayed = useUiStore.getState().displayedViewAddress;
+  const target = route.workflow;
+  if (
+    !target ||
+    displayed?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+    !areWorkflowAddressesEqual(target, displayed.base)
+  ) {
+    return null;
+  }
+  const wanted = route.inline ? parseInlinePathKey(route.inline) : [];
+  if (
+    wanted.length >= displayed.inlinePath.length ||
+    wanted.some((segment, index) => segment !== displayed.inlinePath[index])
+  ) {
+    return null;
+  }
+  return wanted.length;
+}
+
+/**
+ * True when applying `route` leaves the client exactly on it: its address, and
+ * its chain. A history entry that names a chain the client does not have open
+ * cannot be reached without reopening frames, which history does not do.
+ */
+export function routeInlineReachable(route: Route): boolean {
+  if (!route.inline) return true;
+  const displayed = useUiStore.getState().displayedViewAddress;
+  return (
+    displayed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+    areWorkflowAddressesEqual(route.workflow, displayed.base) &&
+    inlinePathKey(displayed.inlinePath) === route.inline
+  );
+}
+
 function applyWorkflow(route: Route, vscode: PostMessageApi): void {
   const target = route.workflow;
   if (!target) return;
 
   const ui = useUiStore.getState();
-  if (areWorkflowAddressesEqual(target, ui.displayedViewAddress)) return;
+  const closeTo = inlineCloseDepth(route);
+  if (closeTo !== null) {
+    vscode.postMessage({
+      type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      toDepth: closeTo,
+    });
+    return;
+  }
+  const displayed = ui.displayedViewAddress;
+  // The base the client is already inside (or already on) needs no reload; a
+  // chain it does not have open is not reopened, so the base shows.
+  const onTarget =
+    displayed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? route.inline && routeInlineReachable(route)
+      : areWorkflowAddressesEqual(target, displayed);
+  if (onTarget) return;
 
   // Optimistically record the address so a response for an older browser
   // history entry cannot overwrite this navigation while storage is loading.

@@ -81,18 +81,24 @@ const STRUCTURAL_WORKFLOW_DEFINITIONS = new Set([
   "priorContextKeyword",
   "priorContextPromptNumbers",
   "priorContextPreviousCount",
+  "priorContextParent",
   "secrets",
   "skills",
   "singleStepRoot",
   "toolPermissions",
   "workflowStep",
   "managedWorktreeConfig",
-  "inlineSubWorkflowDefinition",
+  "authoredMultiStep",
+  "authoredPromptStep",
+  "authoredScriptStep",
+  "authoredWorkflowStep",
+  "concreteHarnessRules",
   "stepDisplayProperties",
   "stepOnFail",
 ]);
 
-const WORKFLOW_ROOT_PROPERTIES = "#/oneOf/1/allOf/2/properties";
+const WORKFLOW_ROOT_PROPERTIES = "#/$defs/authoredMultiStep/allOf/1/properties";
+const WORKING_ROOT_PROPERTIES = "#/oneOf/1/allOf/2/properties";
 
 /** Section layout for the two workflow-schema pages, in reading order. */
 const WORKFLOW_PAGES = [
@@ -103,6 +109,13 @@ const WORKFLOW_PAGES = [
       "Every field a ctrlyoke workflow file accepts, generated from schemas/workflow-schema.json.",
     strict: true,
     sections: [
+      {
+        id: "inline-workflow-definition",
+        title: "Inline workflow definition",
+        refs: ["#/$defs/inlineWorkflowDefinition"],
+        summary:
+          "Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), and [Sub-workflow step](#sub-workflow-step).",
+      },
       {
         id: "workflow-file",
         title: "Workflow file",
@@ -148,12 +161,8 @@ const WORKFLOW_PAGES = [
         id: "sub-workflow-step",
         title: "Sub-workflow step",
         summary:
-          "A step that runs a referenced workflow file or an inline single step as a child run.",
-        refs: [
-          "#/$defs/subWorkflowStep",
-          "#/$defs/rootWorkflowStep",
-          "#/$defs/inlineSubWorkflowDefinition",
-        ],
+          "A step that runs a referenced workflow file or an authored inline workflow as a child run.",
+        refs: ["#/$defs/subWorkflowStep", "#/$defs/rootWorkflowStep"],
         properties: [
           { pointer: "#/$defs/subWorkflowStep/properties" },
           { pointer: "#/$defs/stepDisplayProperties/properties" },
@@ -280,7 +289,7 @@ const WORKFLOW_PAGES = [
         summary: "Root fields present only in a run's working copy.",
         properties: [
           {
-            pointer: WORKFLOW_ROOT_PROPERTIES,
+            pointer: WORKING_ROOT_PROPERTIES,
             include: [
               "startedAt",
               "definitionRevision",

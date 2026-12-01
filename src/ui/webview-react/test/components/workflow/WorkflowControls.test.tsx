@@ -177,6 +177,7 @@ describe("WorkflowControls — dropdown options", () => {
         name: SUB_WORKFLOW_QUEUE_LABELS.appendAndContinueAsSubWorkflow,
       })
     );
+    await user.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
     expect(postMessageSpy).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,
       appendMode: APPEND_MODES.SUB_WORKFLOW,

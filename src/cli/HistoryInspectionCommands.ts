@@ -1,3 +1,4 @@
+import { getWorkflowStepDisplayText } from "../utils/InlineWorkflowSummary";
 import {
   isTerminalExecutionState,
   type OutputHistoryManager,
@@ -39,7 +40,6 @@ import {
   getStepType,
   isPromptStep,
   isScriptStep,
-  getWorkflowStepText,
 } from "../types/CtrlYokeTypes";
 import { STEP_TYPES } from "../types/DashboardConstants";
 import {
@@ -200,6 +200,9 @@ export interface HistorySearchCommandService {
 interface HistoryListRow {
   workflowKey: WorkflowKey;
   workflowName: string;
+  parentLineage?: WorkflowLineageDescriptor["parentLineage"];
+  /** Set on a test run's lineage (I4); listed only with `--include-tests`. */
+  testRunOf?: WorkflowLineageDescriptor["testRunOf"];
   isFavorite: boolean;
   createdAt: number | null;
   lastModifiedAt: number | null;
@@ -1936,7 +1939,7 @@ function historyAttemptPrompt(attempt: ResolvedRunAttemptValue): string {
       return isPromptStep(step) ? step.prompt : "";
     case STEP_TYPES.WORKFLOW:
       return "workflow" in step
-        ? getWorkflowStepText(
+        ? getWorkflowStepDisplayText(
             step as import("../types/CtrlYokeTypes").WorkflowStep
           )
         : "";
@@ -2038,6 +2041,9 @@ async function buildHistoryListRows(
       if (descriptor?.isSystemGenerated && !options.all) {
         return undefined;
       }
+      if (descriptor?.testRunOf && !options.includeTests) {
+        return undefined;
+      }
 
       const [workflowName, navigation] = await Promise.all([
         lineageRepository.readWorkflowDisplayName(workspaceRoot, workflowKey),
@@ -2085,6 +2091,10 @@ function createHistoryListRow(
   return {
     workflowKey,
     workflowName,
+    ...(descriptor?.parentLineage
+      ? { parentLineage: descriptor.parentLineage }
+      : {}),
+    ...(descriptor?.testRunOf ? { testRunOf: descriptor.testRunOf } : {}),
     isFavorite: descriptor?.isFavorite ?? false,
     createdAt: descriptor?.createdAt ?? null,
     lastModifiedAt,
@@ -2093,13 +2103,42 @@ function createHistoryListRow(
   };
 }
 
+/** The lineage a row nests under: its parent run's lineage, or the root it tests. */
+function historyListRowParent(row: HistoryListRow): WorkflowKey | undefined {
+  return row.parentLineage?.workflowKey ?? row.testRunOf?.workflowKey;
+}
+
 function renderHistoryList(
   rows: readonly HistoryListRow[],
   io: HistoryInspectionCommandIo
 ): void {
   const headers = ["KEY", "NAME", "RUNS", "LATEST", "STATE"];
-  const values = rows.map((row) => [
-    row.workflowKey,
+  const byParent = new Map<string, HistoryListRow[]>();
+  const keys = new Set(rows.map((row) => row.workflowKey));
+  for (const row of rows) {
+    const parent = historyListRowParent(row);
+    if (parent && parent !== row.workflowKey && keys.has(parent)) {
+      const children = byParent.get(parent) ?? [];
+      children.push(row);
+      byParent.set(parent, children);
+    }
+  }
+  const ordered: Array<{ row: HistoryListRow; depth: number }> = [];
+  const visited = new Set<WorkflowKey>();
+  const visit = (row: HistoryListRow, depth: number): void => {
+    if (visited.has(row.workflowKey)) return;
+    visited.add(row.workflowKey);
+    ordered.push({ row, depth });
+    for (const child of byParent.get(row.workflowKey) ?? [])
+      visit(child, depth + 1);
+  };
+  for (const row of rows) {
+    const parent = historyListRowParent(row);
+    if (!parent || !keys.has(parent)) visit(row, 0);
+  }
+  for (const row of rows) visit(row, 0);
+  const values = ordered.map(({ row, depth }) => [
+    `${"  ".repeat(depth)}${row.workflowKey}`,
     truncateText(row.workflowName, 47),
     String(row.runCount),
     formatDate(row.latestRun?.startedAt),

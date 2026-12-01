@@ -495,6 +495,33 @@ export class DashboardSettingsSync {
     if (!orchestrator) {
       return;
     }
+    // A projection's properties are not on disk under its own address, and the
+    // bound instance is the parent's, so neither candidate below may stand in
+    // for it: serve the projection's own root from memory, or nothing.
+    if (orchestrator.viewsInlineProjection(clientId)) {
+      const view = await orchestrator.getViewDefinition(clientId);
+      const definition = view?.definition as
+        Record<string, unknown> | undefined;
+      this.emitMessage(
+        {
+          type: MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE,
+          workflowProperties: definition
+            ? Object.fromEntries(
+                WORKFLOW_PROPERTY_KEYS.map((key) => [key, definition[key]])
+              )
+            : {},
+          // The middle layer between the projection's own root and settings.
+          ...(view?.inheritedLayer
+            ? { inheritedLayer: view.inheritedLayer }
+            : {}),
+        },
+        postMessage
+      );
+      if (definition) {
+        this.emitMessage({ type: MESSAGE_TYPES.WORKFLOW_LOADED }, postMessage);
+      }
+      return;
+    }
 
     try {
       // The instance path stays as a fallback for the moments the address is
@@ -670,8 +697,17 @@ export class DashboardSettingsSync {
     // instance-owned working file. Seeding one here would create a whole extra
     // lineage for a client whose bound instance happens to be blank — while the
     // property itself still lands on the addressed run.
+    // An inline projection must never seed a working file either: its client
+    // stays bound to the parent's instance, so a seed would create a working
+    // file on the parent for a property meant for the projection. The property
+    // reaches the projection through its own dispatch arm and commits to the
+    // parent's existing wrapper.
     let createdWorkingFile = false;
-    if (mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+    if (
+      mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      mutation?.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+      !orchestrator.viewsInlineProjection(clientId)
+    ) {
       if (!orchestrator.getQueueState(clientId)?.workingFilePath) {
         await orchestrator.ensureEphemeralWorkingFile(
           { initialProperties: properties },

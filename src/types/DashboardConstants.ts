@@ -684,6 +684,7 @@ export const MESSAGE_TYPES = {
   READY: "ready",
   SELECT_FILE: "selectFile",
   APPEND_FILE: "appendFile",
+  APPEND_INLINE_SUB_WORKFLOW: "appendInlineSubWorkflow", // Webview -> Extension: { definition, position, mutation?, inlineCopy? } queue one sub-workflow step whose `workflow` is that inline definition (an existing workflow copied in); answered only by feedback on a refusal
   EDIT_FILE: "editFile",
   CLEAR_WORKFLOW: "clearWorkflow", // Clear current workflow, start blank
   ENABLE_SERVER: "enableServer",
@@ -895,6 +896,23 @@ export const MESSAGE_TYPES = {
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content
   WORKFLOW_VIEW_IDENTITY: "workflowViewIdentity", // Extension -> Webview: Authoritative address + revisions after a definition write
   WORKFLOW_ACTION_FAILED: "workflowActionFailed", // Extension -> Webview: { action, error, requestId? } an addressed view/mutation/run action was rejected
+  OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
+  CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
+  INLINE_PROJECTION_ACTION_REFUSED: "inlineProjectionActionRefused", // Extension -> Webview: action blocked while a projection is open
+  INLINE_PROJECTION_FRAMES_COMMITTED: "inlineProjectionFramesCommitted", // Extension -> Webview: { frames, definitionRevision } a first edit wrote the wrappers of every uncommitted frame; each carries its real address
+  INLINE_PROJECTION_VIEW: "inlineProjectionView", // Extension -> Webview: { frames, address, definition, revisions, readOnly?, notice? } this client's inline-projection stack after an open, close, commit or re-resolution
+  INLINE_PROJECTION_COMMIT_FAILED: "inlineProjectionCommitFailed", // Extension -> Webview: { requestId?, reason, error } an inline-projection edit was not committed to its parent
+  RUN_INLINE_TEST: "runInlineTest", // Webview -> Extension: { address: INLINE, expectedDefinitionRevision, confirmWorkspaceCheckout?, acknowledgeParentOutputReads? } launch the Test run of one inline workflow (I4)
+  INLINE_TEST_RUN_RESULT: "inlineTestRunResult", // Extension -> Webview: { status: launched | refused | needsConfirmation, ... } the answer to RUN_INLINE_TEST
+  LOAD_INLINE_TEST_RUNS: "loadInlineTestRuns", // Webview -> Extension: { requestId, address: INLINE } list the Test runs of that inline path
+  INLINE_TEST_RUNS_LOADED: "inlineTestRunsLoaded", // Extension -> Webview: request-correlated Test run list of one inline path, each labelled "Test run"
+  INLINE_TEST_RUN_BADGES: "inlineTestRunBadges", // Extension -> Webview: { address, badges } wrapper rows of the viewed definition with a live or paused Test run at or below them
+  COPY_INLINE_DEFINITION: "copyInlineDefinition", // Webview -> Extension: { requestId, address, source: { kind: lineage, workflowKey } | { kind: file, path } } build an inline copy of a workflow (writes nothing)
+  INLINE_DEFINITION_COPIED: "inlineDefinitionCopied", // Extension -> Webview: { requestId, address, ok: true, definition, report } | { ok: false, code, message } the answer to COPY_INLINE_DEFINITION
+  LOAD_INLINE_COPY_SOURCE: "loadInlineCopySource", // Webview -> Extension: { requestId, address, target } ask where the inline workflow at that step was copied from (I6)
+  INLINE_COPY_SOURCE_LOADED: "inlineCopySourceLoaded", // Extension -> Webview: { requestId, address, target, source? } the recorded copy source of that step and whether it still exists
+  EXTRACT_INLINE_DEFINITION: "extractInlineDefinition", // Webview -> Extension: { requestId, address, target, phase: preview | commit, targetPath?, mutation? } write a wrapper step's inline workflow to a new file and point the step at it (I12); preview writes nothing
+  INLINE_DEFINITION_EXTRACTED: "inlineDefinitionExtracted", // Extension -> Webview: { requestId, address, target, phase, ok: true, report, content } | { ok: false, code, message, createdFile? } the answer to EXTRACT_INLINE_DEFINITION
   REQUEST_EXECUTION_PREVIEW: "requestExecutionPreview", // Webview -> Extension: compute one addressed dry-run snapshot
   EXECUTION_PREVIEW_RESULT: "executionPreviewResult", // Extension -> Webview: request-correlated redacted dry-run snapshot
 
@@ -914,8 +932,9 @@ export const MESSAGE_TYPES = {
   BROWSE_SAVE_LOCATION: "browseSaveLocation", // Webview -> Extension: Request OS folder picker for the Save As location (VS Code panel only)
   SAVE_LOCATION_SELECTED: "saveLocationSelected", // Extension -> Webview: OS folder picker result { path }
   SELECT_SUB_WORKFLOW_STEP_FILE: "selectSubWorkflowStepFile", // Webview -> Extension: native file picker for the step editor's workflow file (VS Code panel only); { targetKey? } echoed on the reply
-  NORMALIZE_SUB_WORKFLOW_STEP_FILE: "normalizeSubWorkflowStepFile", // Webview -> Extension: { filePath, targetKey? } — a file the hosted WorkflowFilePickerModal picked, to be built and checked as SELECT_SUB_WORKFLOW_STEP_FILE's pick is
+  NORMALIZE_SUB_WORKFLOW_STEP_FILE: "normalizeSubWorkflowStepFile", // Webview -> Extension: { filePath, targetKey?, validationOnly?, requestId? } — a hosted pick to normalize, or a typed path to validate
   SUB_WORKFLOW_STEP_FILE_SELECTED: "subWorkflowStepFileSelected", // Extension -> Webview: { path, targetKey? } — the picked file as a step's `workflow` reference (a refused file replies WORKFLOW_ACTION_FAILED instead)
+  SUB_WORKFLOW_STEP_FILE_VALIDATED: "subWorkflowStepFileValidated", // Extension -> Webview: advisory typed-path result { requestId, filePath, error? }
   REQUEST_RUN_EXPORT_INFO: "requestRunExportInfo",
   RUN_EXPORT_INFO: "runExportInfo",
   EXPORT_RUN: "exportRun",
@@ -1646,6 +1665,8 @@ export const WORKFLOW_EXECUTION_CONTROL_ACTIONS = {
   CANCEL_PAUSE: "cancel-pause",
   RESUME: "resume",
   STOP: "stop",
+  /** Inside an inline workflow: start a Test run of it (the Run slot's stand-in). */
+  TEST_RUN: "test-run",
   NONE: "none",
 } as const;
 
@@ -1709,6 +1730,24 @@ export const STEP_STATUS = {
 export const FINAL_STEP_PHASES = {
   QUEUE: "queue",
   FINAL_STEP: "finalStep",
+} as const;
+
+// ============================================================================
+// STEP KEYS - Durable step identity formats (I10)
+// ============================================================================
+/**
+ * Step-key formats that are not random UUIDs. A launching parent gives its
+ * child's queue steps positional IDs (`p1`, `p2`, a parallel-group member
+ * `p3.2`); the `finalStep` has no per-run ID and is keyed by a constant.
+ */
+export const STEP_KEY_FORMAT = {
+  POSITIONAL_PREFIX: "p",
+  GROUP_MEMBER_SEPARATOR: ".",
+  FINAL_STEP: "finalStep",
+  /** Joins the segments of an inline path into one key; no step ID or positional key contains it. */
+  INLINE_PATH_SEPARATOR: "/",
+  /** Placeholder path segment of an uncommitted inline frame, until its wrapper is written and gets a real key. */
+  PENDING_PREFIX: "pending-",
 } as const;
 
 // ============================================================================
@@ -3239,7 +3278,627 @@ export const WORKTREE_MERGE_LEASE_WAIT_MS = 120_000;
 export const WORKFLOW_VIEW_ADDRESS_KIND = {
   DRAFT: "draft",
   RUN: "run",
+  /** An in-memory per-client projection of one inline definition (never a lineage on disk). */
+  INLINE: "inline",
 } as const;
+
+/** Refusal for a definition mutation addressed to an inline projection that does not support it yet. */
+export const INLINE_PROJECTION_NOT_AVAILABLE =
+  "Editing an inline workflow is not available yet";
+
+/** Why an inline-projection edit was not committed to its parent (`INLINE_PROJECTION_COMMIT_FAILED`). */
+export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
+  /** The parent's definition moved past the revision the edit was based on. */
+  REVISION_CONFLICT: "revisionConflict",
+  /** The wrapper step has started, so its inline definition is no longer editable. */
+  WRAPPER_STARTED: "wrapperStarted",
+  /** The path no longer names an inline workflow step in the parent. */
+  WRAPPER_LOST: "wrapperLost",
+  /** Any other refusal of the parent write. */
+  WRITE_FAILED: "writeFailed",
+} as const;
+export type InlineProjectionCommitFailureReason =
+  (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
+
+/** Why an inline workflow's Test run (I4) was refused before anything was launched. */
+export const INLINE_TEST_RUN_REFUSAL_REASONS = {
+  /** The frame's wrapper is not in the parent yet (its path holds a pending segment). */
+  UNCOMMITTED: "uncommitted",
+  /** The level-1 wrapper has started in its parent run, so the frame is read-only. */
+  READ_ONLY: "readOnly",
+  /** The caller's revision is not the base's current one: a commit failed or is in flight. */
+  STALE_REVISION: "staleRevision",
+  /** The path no longer names an inline workflow step in the parent. */
+  WRAPPER_MISSING: "wrapperMissing",
+  /** The parent could not be read, or is itself a test lineage. */
+  BASE_UNAVAILABLE: "baseUnavailable",
+  /** A live or paused Test run of the same path still owns its lineage. */
+  ALREADY_RUNNING: "alreadyRunning",
+  /** The branch or ref the test's worktree would start from does not resolve. */
+  BASE_UNRESOLVABLE: "baseUnresolvable",
+  /** The test would run in the workspace checkout and that was not confirmed. */
+  CHECKOUT_NOT_CONFIRMED: "checkoutNotConfirmed",
+  /** The message did not name the open inline workflow, or the launch itself failed. */
+  FAILED: "failed",
+} as const;
+export type InlineTestRunRefusalReason =
+  (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];
+
+/** Placement of an inline workflow Test run. */
+export const TEST_RUN_PLACEMENT_KINDS = {
+  ISOLATED: "isolated",
+  WORKSPACE: "workspace",
+  UNRESOLVABLE: "unresolvable",
+} as const;
+export type TestRunPlacementKind =
+  (typeof TEST_RUN_PLACEMENT_KINDS)[keyof typeof TEST_RUN_PLACEMENT_KINDS];
+
+/** The answer to `RUN_INLINE_TEST` (`INLINE_TEST_RUN_RESULT.status`). */
+export const INLINE_TEST_RUN_RESULT_STATUSES = {
+  /** The Test run started. */
+  LAUNCHED: "launched",
+  /** Nothing was launched; `reason` says why (`INLINE_TEST_RUN_REFUSAL_REASONS`). */
+  REFUSED: "refused",
+  /**
+   * Nothing was launched yet: the user must confirm something first. Send
+   * `RUN_INLINE_TEST` again with the matching acknowledgement set.
+   */
+  NEEDS_CONFIRMATION: "needsConfirmation",
+} as const;
+export type InlineTestRunResultStatus =
+  (typeof INLINE_TEST_RUN_RESULT_STATUSES)[keyof typeof INLINE_TEST_RUN_RESULT_STATUSES];
+
+/** What a Test run asks the user to confirm before it launches. */
+export const INLINE_TEST_RUN_CONFIRMATION_KINDS = {
+  /** Steps read the parent's output, which a Test run does not have. */
+  PARENT_OUTPUT_READS: "parentOutputReads",
+  /** The test would run in the workspace checkout (I11). */
+  WORKSPACE_CHECKOUT: "workspaceCheckout",
+} as const;
+export type InlineTestRunConfirmationKind =
+  (typeof INLINE_TEST_RUN_CONFIRMATION_KINDS)[keyof typeof INLINE_TEST_RUN_CONFIRMATION_KINDS];
+
+/** Why a client's inline-projection stack is read-only (`INLINE_PROJECTION_VIEW.readOnly`). */
+export const INLINE_PROJECTION_READ_ONLY_REASONS = {
+  /** The level-1 wrapper step has started in its parent run. */
+  STEP_STARTED: "stepStarted",
+  /** The wrapper failed or was skipped before its child run was launched. */
+  ENDED_BEFORE_CHILD_RUN: "endedBeforeChildRun",
+} as const;
+export type InlineProjectionReadOnlyReason =
+  (typeof INLINE_PROJECTION_READ_ONLY_REASONS)[keyof typeof INLINE_PROJECTION_READ_ONLY_REASONS];
+
+/** The banner text for each {@link INLINE_PROJECTION_READ_ONLY_REASONS} value. */
+export const INLINE_PROJECTION_READ_ONLY_MESSAGES: Record<
+  InlineProjectionReadOnlyReason,
+  string
+> = {
+  [INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED]:
+    "This step has started in its parent run, so its inline workflow can no longer be edited here.",
+  [INLINE_PROJECTION_READ_ONLY_REASONS.ENDED_BEFORE_CHILD_RUN]:
+    "This step ended before its child run started, so its inline workflow can no longer be edited here.",
+};
+
+/** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
+export const INLINE_PROJECTION_NOTICES = {
+  /** The base draft or run was deleted or moved to Recently deleted. */
+  BASE_REMOVED:
+    "The workflow this inline workflow belongs to was deleted, so it was closed.",
+  /** A path segment no longer names an inline workflow step. */
+  WRAPPER_REMOVED:
+    "An inline workflow you had open is no longer a step of its parent, so it was closed.",
+  /** Another client inserted, removed or reordered steps ahead of an open inline workflow. */
+  WRAPPER_MOVED:
+    "The steps around an inline workflow you had open were rearranged, so it was closed.",
+} as const;
+
+/** The banner text for each {@link INLINE_PROJECTION_COMMIT_FAILURE_REASONS} value. */
+export const INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES: Record<
+  InlineProjectionCommitFailureReason,
+  string
+> = {
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT]:
+    "The parent workflow changed, so this edit was not saved. Your input is still in the field; apply it again if you still want it.",
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED]:
+    "This step has started in its parent run, so this edit was not saved.",
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_LOST]:
+    "This inline workflow is no longer a step of its parent, so this edit was not saved.",
+  [INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED]:
+    "This edit could not be saved to the parent workflow.",
+};
+
+/** Codicon of the Test run button, the wrapper-row badge and the run list (`codicon-debug-alt`). */
+export const INLINE_TEST_RUN_ICON = "debug-alt";
+
+/** Wording of the inline-projection dashboard controls and banners. */
+export const INLINE_PROJECTION_UI_TEXT = {
+  /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
+  ACTION_REFUSED:
+    "That action is not available inside an inline workflow. Go back to its parent workflow to use it.",
+  /** The Run control's replacement inside a projection. */
+  TEST_RUN_LABEL: "Test run",
+  /** The Test run control's tooltip while it can start a run. */
+  TEST_RUN_TOOLTIP:
+    "Runs this inline workflow on its own, isolated from the parent run, without changing it.",
+  /** Why Test run is disabled, by cause. */
+  TEST_RUN_DISABLED_UNCOMMITTED:
+    "Make an edit first: this inline workflow is not part of the parent yet, and Test run runs what the parent has saved.",
+  TEST_RUN_DISABLED_READ_ONLY:
+    "This inline workflow's step has already started, so it can no longer be tested here. Open its child run instead.",
+  TEST_RUN_DISABLED_IN_FLIGHT:
+    "Waiting for the parent to finish saving the latest edit. Test run runs what the parent has saved.",
+  TEST_RUN_DISABLED_STARTING: "Starting the Test run…",
+  TEST_RUN_DISABLED_DELETED:
+    "The workflow this inline workflow belongs to has been deleted. Restore it to test it.",
+  TEST_RUN_DISABLED_LIVE:
+    "A Test run of this inline workflow is already active. Pause or stop it here, or open it from Test runs.",
+  /** Pause and Stop with no Test run of this inline workflow active. */
+  TEST_RUN_NONE_ACTIVE: "No Test run of this inline workflow is active",
+  /** What Pause, Resume and Stop act on inside an inline workflow. */
+  TEST_RUN_TARGET: "the Test run",
+  /** The Test run list in the breadcrumb bar. */
+  TEST_RUNS_BUTTON: "Test runs",
+  TEST_RUNS_MENU_LABEL: "Test runs of this inline workflow",
+  TEST_RUNS_LOADING: "Loading Test runs…",
+  TEST_RUNS_EMPTY: "No Test runs yet.",
+  /** Breadcrumb stand-in for the frames between the parent and a Test run that the client has no labels for. */
+  TEST_RUN_CRUMB_ELLIPSIS: "…",
+  /** The wrapper-row badge; its tooltip names what clicking does. */
+  TEST_RUN_BADGE_TITLE:
+    "A Test run of this inline workflow is active. Open it.",
+  /** Dialogs asking before a Test run starts. */
+  TEST_RUN_REFUSED_TITLE: "Test run not started",
+  TEST_RUN_CONFIRM_RUN: "Run test",
+  TEST_RUN_CONFIRM_CANCEL: "Cancel",
+  TEST_RUN_CONFIRM_PARENT_OUTPUT_TITLE: "Test run without parent output",
+  TEST_RUN_CONFIRM_PARENT_OUTPUT_NOTE:
+    "A Test run has no parent output to read, so a step that asks for it fails.",
+  TEST_RUN_CONFIRM_WORKSPACE_TITLE: "Test run in the workspace checkout",
+  /** Dry Run's "Test run checkout" section: where a Test run of the open inline workflow would execute (I11). */
+  TEST_RUN_PLACEMENT_TITLE: "Test run checkout",
+  TEST_RUN_PLACEMENT_ISOLATED_NOTE:
+    "A Test run starts in a fresh worktree that is never merged and is kept afterwards. Nothing is created by this Dry Run.",
+  TEST_RUN_PLACEMENT_HEAD_NOTE:
+    "No base is set, so the worktree would start from the repository's current HEAD.",
+  TEST_RUN_PLACEMENT_WORKSPACE_NOTE:
+    "This Test run would run in the workspace checkout because",
+  TEST_RUN_PLACEMENT_WORKSPACE_CONFIRM:
+    "Test run asks you to confirm before it starts there.",
+  TEST_RUN_PLACEMENT_UNRESOLVABLE_NOTE:
+    "This Test run would be refused: its worktree would start from",
+  /** Why the sub-workflow file picker is unavailable inside a projection. */
+  BROWSE_UNAVAILABLE_TOOLTIP:
+    "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",
+  READ_ONLY_CHILD_RUN_LINK: "Open the child run",
+  COMMIT_FAILURE_DISMISS: "Dismiss",
+  /** Source labels beside an inherited value. */
+  INHERITED_FROM_PARENT: "from parent",
+  INHERITED_FROM_SETTINGS: "from settings",
+  /** Shown for an omitted worktree: the child runs in its parent's checkout. */
+  PARENT_CHECKOUT: "Parent's checkout",
+  TRUSTED_ROOTS_PARENT_NOTE:
+    "Inherited from the parent workflow and read-only here.",
+  /** Save inside an inline workflow saves the workflow it belongs to. */
+  SAVE_ROOT_TOOLTIP:
+    "Save the whole workflow, including this inline workflow, to a file",
+  /** Header actions that act on the open workflow's own queue or lineage. */
+  HEADER_ACTION_UNAVAILABLE:
+    "Not available inside an inline workflow. Go back to the workflow first.",
+  BREADCRUMB_BAR_LABEL: "Inline workflow location",
+} as const;
+
+/**
+ * How a client-to-host message is treated while the client has inline frames.
+ * The client's bound executor and working file stay the parent's, so the
+ * question for every message is whether its handler could touch either.
+ */
+export const INLINE_PROJECTION_POLICY = {
+  /** Reads or edits the projection itself (definition edits reach an inline dispatch arm). */
+  SERVED: "served",
+  /**
+   * Workspace- or user-global: settings, registries, theme, logging, terminals
+   * and other messages that never touch the bound executor or the parent's
+   * definition. Workflow-scoped settings go through the projection's property
+   * messages instead.
+   */
+  WORKSPACE_GLOBAL: "workspaceGlobal",
+  /** Allowed only when the payload passes `isInlineProjectionConditionMet`. */
+  CONDITIONAL: "conditional",
+  /**
+   * Moves the client to another workflow (New, a template, Load from File,
+   * another loaded workflow, an imported or prepared run). The host leaves the
+   * projection at the moment it switches (`InlineProjectionService.leaveForSwitch`,
+   * or `loadRunViewForClient`), never before: a picker cancelled on the way
+   * leaves the projection open, and the parent is never reloaded in between.
+   */
+  SWITCHES: "switches",
+  /**
+   * Acts on a lineage or run named in the payload (save, pause/stop, favorite,
+   * schedule, export, duplicate, delete) and never on the bound executor.
+   */
+  ADDRESSED: "addressed",
+  /** Runs, switches or mutates the bound parent (or its history). */
+  REFUSED: "refused",
+} as const;
+
+export type InlineProjectionPolicy =
+  (typeof INLINE_PROJECTION_POLICY)[keyof typeof INLINE_PROJECTION_POLICY];
+
+const IP = INLINE_PROJECTION_POLICY;
+
+/**
+ * The verdict for every message type the dashboard router handles. The router's
+ * dispatch table is keyed by `ClientMessageType`, so registering a handler for
+ * a type missing here fails typecheck: a new message cannot silently fall
+ * through the inline gate. Anything absent at runtime (an unknown type) is
+ * refused.
+ */
+export const INLINE_PROJECTION_MESSAGE_POLICY = {
+  // ── Lifecycle and transport ──────────────────────────────────────────────
+  [MESSAGE_TYPES.READY]: IP.SERVED, // the host reopens its own preferred chain
+  [MESSAGE_TYPES.LOG_MESSAGE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.HOSTED_CONNECTION_HEARTBEAT_ACK]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.THEME_VARS_CAPTURED]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.LAYOUT_TIP_DISMISSED]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SHOW_NATIVE_FEEDBACK]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.BATCH_APPROVAL_RESPONSE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CHOICE_RESPONSE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.INITIALIZE_WORKSPACE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_WORKSPACE_FOLDER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.RELOAD_WINDOW]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.EXECUTE_VSCODE_COMMAND]: IP.WORKSPACE_GLOBAL,
+
+  // ── Dev tooling ──────────────────────────────────────────────────────────
+  [MESSAGE_TYPES.DEV_BUILD_EXTENSION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_BUILD_WEBVIEW]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_BUILD_ALL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_RELOAD_WINDOW]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_RESTART_EXTENSION_HOST]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_BUILD_EXTENSION_AND_RELOAD]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_BUILD_WEBVIEW_AND_RELOAD]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_BUILD_ALL_AND_RELOAD]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_RUN_TESTS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_SEND_TEST_NOTIFICATION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEV_REQUEST_STATUS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UX_SNAPSHOT_CAPTURE]: IP.WORKSPACE_GLOBAL,
+
+  // ── License ──────────────────────────────────────────────────────────────
+  [MESSAGE_TYPES.ACTIVATE_LICENSE_KEY]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.IMPORT_LICENSE_FILE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEACTIVATE_LICENSE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_LICENSE_MACHINES]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_LICENSE_SEAT_USAGE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DEACTIVATE_LICENSE_MACHINE]: IP.WORKSPACE_GLOBAL,
+
+  // ── Navigation and the projection itself ─────────────────────────────────
+  [MESSAGE_TYPES.OPEN_INLINE_PROJECTION]: IP.SERVED,
+  [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
+  [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
+  [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
+  [MESSAGE_TYPES.COPY_INLINE_DEFINITION]: IP.SERVED, // read-only: builds a copy for the editor draft and never touches the bound parent
+  [MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE]: IP.SERVED, // read-only: reads the parent lineage's copy-source record
+  [MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION]: IP.SERVED, // its commit edits through the projection commit when the address is INLINE, never through the bound parent
+  [MESSAGE_TYPES.LOAD_RUN_VIEW]: IP.SERVED, // lineage addresses only; clears the frames
+  [MESSAGE_TYPES.GET_RECENT_WORKFLOWS]: IP.SERVED,
+  [MESSAGE_TYPES.GET_WORKFLOWS_LIST]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT]: IP.SERVED, // echoes the index back to this client
+
+  // ── Definition edits (an inline dispatch arm commits each one) ───────────
+  [MESSAGE_TYPES.UPDATE_PROMPT]: IP.SERVED,
+  [MESSAGE_TYPES.UPDATE_STEP_COLOR]: IP.SERVED,
+  [MESSAGE_TYPES.UPDATE_STEPS]: IP.SERVED,
+  [MESSAGE_TYPES.INSERT_WORKFLOW_STEP]: IP.SERVED,
+  [MESSAGE_TYPES.UPDATE_FINAL_PROMPT]: IP.SERVED,
+  [MESSAGE_TYPES.DELETE_PROMPT]: IP.SERVED,
+  [MESSAGE_TYPES.REORDER_PROMPTS]: IP.SERVED,
+  [MESSAGE_TYPES.UNDO_REDO_SYNC]: IP.SERVED,
+  [MESSAGE_TYPES.UPDATE_WORKFLOW_NAME]: IP.SERVED,
+  [MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY]: IP.SERVED,
+  [MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES]: IP.SERVED,
+  // Queue actions append to the projection; every other action runs the parent.
+  [MESSAGE_TYPES.EXECUTE_PROMPT]: IP.CONDITIONAL,
+
+  // ── Editor support (reads the projection or nothing, never the parent) ───
+  [MESSAGE_TYPES.REQUEST_COMPLETIONS]: IP.SERVED,
+  [MESSAGE_TYPES.SCRIPT_COMPLETIONS_REQUEST]: IP.SERVED,
+  [MESSAGE_TYPES.HARNESS_FLAG_COMPLETIONS_REQUEST]: IP.SERVED,
+  [MESSAGE_TYPES.PERMISSION_COMPLETIONS_REQUEST]: IP.SERVED,
+  [MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW]: IP.SERVED,
+  [MESSAGE_TYPES.REQUEST_ATTACHMENT_TOKEN_COUNTS]: IP.SERVED,
+  [MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW]: IP.SERVED,
+  [MESSAGE_TYPES.OPEN_PRIOR_CONTEXT]: IP.SERVED,
+  [MESSAGE_TYPES.VALIDATE_FILE_REF]: IP.SERVED,
+  [MESSAGE_TYPES.VALIDATE_CONTEXT_REFS]: IP.SERVED,
+  [MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT]: IP.SERVED,
+  [MESSAGE_TYPES.BRANCH_LIST_REQUEST]: IP.SERVED,
+  [MESSAGE_TYPES.WORKTREE_DIRECTORY_LIST_REQUEST]: IP.SERVED,
+  // Read-only reference building for a typed sub-workflow path.
+  [MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE]: IP.SERVED,
+  [MESSAGE_TYPES.OPEN_FILE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_PROMPT_FILE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SAVE_PASTED_IMAGE]: IP.WORKSPACE_GLOBAL, // writes only the temp attachments directory
+  [MESSAGE_TYPES.CREATE_END_CONDITION_SCRIPT]: IP.WORKSPACE_GLOBAL, // writes a sample script file only
+  [MESSAGE_TYPES.OPEN_SETTINGS_FILE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_SKILL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_GIT_CHANGE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SPELLING_ADD_WORD]: IP.WORKSPACE_GLOBAL,
+
+  // ── Settings: global and workspace scope only ────────────────────────────
+  [MESSAGE_TYPES.OPEN_SETTINGS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_GLOBAL_SETTING]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.GET_CONFIG]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_CONFIG]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SET_AS_DEFAULT]: IP.WORKSPACE_GLOBAL, // writes the user's default, not the definition
+  [MESSAGE_TYPES.CHANGE_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CHANGE_MODEL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CHANGE_AGENT]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CHANGE_RESUME_SESSION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CHANGE_MCP_SERVERS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.RETRY_HARNESS_DETECTION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DISABLE_STATUS_LINE_TRACKING]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SET_STATUS_LINE_FORMAT_MODE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_CONFIRM_DELETE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_CONFIRM_RESET]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_CONFIRM_CONTINUATION_DISCARD]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_CONFIRM_RERUN]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_EXTERNAL_ROOT_DECISION]: IP.WORKSPACE_GLOBAL, // workspace trust store only
+  // Adds to `permissions.trustedExternalRoots`, or, with `workflowIdentity`,
+  // to the bound workflow's own list: the parent's.
+  [MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT]: IP.CONDITIONAL,
+  [MESSAGE_TYPES.ENABLE_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DISABLE_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REGENERATE_SERVER_TOKEN]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.GENERATE_SERVER_CERT]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DOWNLOAD_SERVER_CERT]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_HARNESS_USAGE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REFRESH_HARNESS_USAGE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_WORKSPACE_STATS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REFRESH_WORKSPACE_STATS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_VSCODE_MCP_BROWSER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.EXIT_IDLE_TERMINALS]: IP.WORKSPACE_GLOBAL,
+
+  // ── Worktree management (workspace-wide, guarded by worktree leases) ─────
+  [MESSAGE_TYPES.REQUEST_WORKTREE_MANAGEMENT_STATE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.WORKTREE_MANAGEMENT_ACTION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SYNC_NAMED_WORKTREE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UPDATE_NAMED_WORKTREE_FROM_SOURCE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_WORKTREE_OWNER]: IP.WORKSPACE_GLOBAL,
+
+  // ── Registries ───────────────────────────────────────────────────────────
+  [MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SAVE_MCP_REGISTRY_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DELETE_MCP_REGISTRY_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_MCP_LOCAL_SCAN]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SEARCH]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.EXPORT_MCP_TO_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DELETE_MCP_FROM_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_MCP_CONFIG_PREVIEW]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_LSP_SERVERS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.CLOSE_LSP_MANAGER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_LSP_LOCAL_SCAN]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.EXPORT_LSP_DEFINITION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SAVE_LSP_DEFINITION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DELETE_LSP_DEFINITION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.INSTALL_LSP_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.RESTART_LSP_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_LSP_APPROVAL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.STOP_LSP_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_SECRET_REGISTRY]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SET_SECRET]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DELETE_SECRET]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_HARNESS_FILES]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.EXPORT_TO_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.IMPORT_TO_CTRLYOKE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DELETE_FROM_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SYNC_ALL_TO_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.DELETE_ALL_FROM_HARNESS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.OPEN_HARNESS_DIR]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_SEARCH]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_AUDITS]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_REGISTRY_SKILL_LOCATION]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.INSTALL_REGISTRY_SKILL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_UPDATE_CHECK]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TEMPLATE_CATALOG_REQUEST]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_COMMUNITY_TEMPLATE_INDEX]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.INSTALL_COMMUNITY_TEMPLATE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.UNINSTALL_COMMUNITY_TEMPLATE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SET_DEFAULT_TEMPLATE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SET_TEMPLATE_VARIABLE_DEFAULTS]: IP.WORKSPACE_GLOBAL,
+
+  // ── History reads (the run panel lists test runs through these) ──────────
+  [MESSAGE_TYPES.LOAD_RUN_SUMMARIES]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SEARCH_HISTORY]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.HISTORY_TRASH_LIST_REQUEST]: IP.WORKSPACE_GLOBAL,
+
+  // ── Terminals (addressed by session id; a shell is not the bound run) ────
+  [MESSAGE_TYPES.TERMINAL_INPUT]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_RESIZE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_VIEWPORT_HINT]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_SPAWN_SHELL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_RESTART_SHELL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_CLOSE_SHELL]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_CLOSE_AI_CLI]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TERMINAL_CLAIM_CONTROL]: IP.WORKSPACE_GLOBAL,
+
+  // ── Switching to another workflow (leaves the projection at the switch) ──
+  [MESSAGE_TYPES.CLEAR_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.CREATE_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.SELECT_FILE]: IP.SWITCHES, // the dialog first; it switches only on a pick
+  [MESSAGE_TYPES.LOAD_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.SWITCH_WORKFLOW]: IP.SWITCHES,
+  [MESSAGE_TYPES.IMPORT_RUN]: IP.SWITCHES,
+  [MESSAGE_TYPES.IMPORT_RUN_AND_CONTINUE]: IP.SWITCHES,
+  [MESSAGE_TYPES.OPEN_IMPORTED_RUN]: IP.SWITCHES,
+  [MESSAGE_TYPES.PREPARE_NEW_RUN]: IP.SWITCHES,
+  // Pickers and previews on the way to a switch: they change nothing.
+  [MESSAGE_TYPES.NEW_WORKFLOW]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.TEMPLATE_SELECTED]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.SELECT_RUN_BUNDLE]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.REQUEST_RUN_IMPORT_PREVIEW]: IP.WORKSPACE_GLOBAL,
+
+  // ── Acting on a workflow named in the payload ────────────────────────────
+  // Save reads the addressed lineage's working file (every inline edit is
+  // already committed there) and writes only the chosen file or template.
+  [MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST]: IP.ADDRESSED,
+  [MESSAGE_TYPES.CHECK_SAVE_PATH]: IP.ADDRESSED,
+  [MESSAGE_TYPES.SAVE_WORKFLOW]: IP.ADDRESSED,
+  [MESSAGE_TYPES.SAVE_WORKFLOW_AS_TEMPLATE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.BROWSE_SAVE_LOCATION]: IP.WORKSPACE_GLOBAL,
+  // Pausing, resuming or stopping a named run (a Test run, or a switcher row);
+  // never the client's bound executor.
+  [MESSAGE_TYPES.PAUSE_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.RESUME_RUN]: IP.ADDRESSED, // the header's Resume for a paused Test run
+  [MESSAGE_TYPES.CANCEL_PAUSE_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.STOP_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.SET_SCHEDULE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.CLEAR_SCHEDULE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.REQUEST_RUN_EXPORT_INFO]: IP.ADDRESSED,
+  [MESSAGE_TYPES.EXPORT_RUN]: IP.ADDRESSED,
+  [MESSAGE_TYPES.CREATE_WORKFLOW_VARIANT]: IP.ADDRESSED,
+  // Deleting the projection's own root works as it does from the root: the
+  // view stays, read-only, under the deleted banner (it carries the root's key).
+  [MESSAGE_TYPES.DELETE_RUN_HISTORY]: IP.ADDRESSED,
+  [MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY]: IP.ADDRESSED,
+  // Recently deleted entries: Undo restores the workflow under an open inline
+  // workflow, which then re-resolves against it as before.
+  [MESSAGE_TYPES.HISTORY_TRASH_RESTORE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.HISTORY_TRASH_PURGE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.HISTORY_TRASH_EMPTY]: IP.ADDRESSED,
+
+  // ── Refused: run, continue or rewrite the bound parent ─────────────────────
+  [MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE]: IP.REFUSED, // BROWSE_UNAVAILABLE_TOOLTIP
+  [MESSAGE_TYPES.APPEND_FILE]: IP.REFUSED,
+  [MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW]: IP.REFUSED,
+  [MESSAGE_TYPES.EDIT_FILE]: IP.REFUSED,
+  [MESSAGE_TYPES.RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.PAUSE]: IP.REFUSED,
+  [MESSAGE_TYPES.RESUME]: IP.REFUSED,
+  [MESSAGE_TYPES.STOP]: IP.REFUSED,
+  [MESSAGE_TYPES.SHOW_OUTPUT]: IP.REFUSED,
+  [MESSAGE_TYPES.EXPORT_OUTPUT]: IP.REFUSED,
+  [MESSAGE_TYPES.SEND_STEER_MESSAGE]: IP.REFUSED,
+  [MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN]: IP.REFUSED,
+  [MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL]: IP.REFUSED,
+  [MESSAGE_TYPES.RUN_IN_NEW_WORKFLOW]: IP.REFUSED,
+  [MESSAGE_TYPES.SET_START_POSITION]: IP.REFUSED,
+  [MESSAGE_TYPES.DISCARD_CONTINUATION]: IP.REFUSED,
+  [MESSAGE_TYPES.RESOLVE_RUN_DEFINITION_CHANGE]: IP.REFUSED,
+  [MESSAGE_TYPES.OPEN_WORKTREE]: IP.REFUSED,
+  [MESSAGE_TYPES.VIEW_WORKTREE_DIFF]: IP.REFUSED,
+  [MESSAGE_TYPES.MERGE_WORKTREE]: IP.REFUSED,
+  [MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW]: IP.REFUSED,
+  [MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE]: IP.REFUSED,
+  [MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT]: IP.REFUSED,
+  [MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT]: IP.REFUSED,
+  [MESSAGE_TYPES.WORKFLOW_VARIANT_CREATED]: IP.REFUSED,
+  [MESSAGE_TYPES.WORKFLOW_VARIANT_FAILED]: IP.REFUSED,
+  [MESSAGE_TYPES.CREATE_CUSTOM_TEMPLATE]: IP.REFUSED,
+  [MESSAGE_TYPES.BROWSE_TEMPLATE_FILE]: IP.REFUSED,
+  [MESSAGE_TYPES.CLEAR_WORKFLOW_HISTORY]: IP.REFUSED,
+  [MESSAGE_TYPES.HISTORY_CLEAR_PREVIEW_REQUEST]: IP.REFUSED,
+  [MESSAGE_TYPES.EXECUTE_DRAFT]: IP.REFUSED,
+  [MESSAGE_TYPES.SEED_NEW_RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.START_NEW_RUN_INSTEAD]: IP.REFUSED,
+  [MESSAGE_TYPES.CONTINUE_RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.STOP_CLI_RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
+  [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
+  [MESSAGE_TYPES.REDO_PROMPT_CHANGES]: IP.REFUSED,
+  [MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES]: IP.REFUSED,
+  [MESSAGE_TYPES.REDO_WORKFLOW_CHANGES]: IP.REFUSED,
+} as const satisfies Partial<Record<MessageType, InlineProjectionPolicy>>;
+
+/** A client-to-host message type the inline gate classifies. */
+export type ClientMessageType = keyof typeof INLINE_PROJECTION_MESSAGE_POLICY;
+
+/** Whether a message type is one the inline gate classifies. */
+export function isClientMessageType(type: unknown): type is ClientMessageType {
+  return (
+    typeof type === "string" &&
+    Object.prototype.hasOwnProperty.call(INLINE_PROJECTION_MESSAGE_POLICY, type)
+  );
+}
+
+/**
+ * The `EXECUTE_PROMPT` actions a projection serves. Queueing appends a step to
+ * the projection's definition; every other action runs or continues the
+ * client's bound executor, which is the parent's.
+ */
+export const INLINE_PROJECTION_QUEUE_ACTIONS: ReadonlySet<ActionType> =
+  new Set<ActionType>([ACTION_TYPES.QUEUE, ACTION_TYPES.QUEUE_NEXT]);
+
+/** Whether an `EXECUTE_PROMPT` action only appends a step (never runs one). */
+export function isInlineProjectionQueueAction(action: unknown): boolean {
+  return INLINE_PROJECTION_QUEUE_ACTIONS.has(action as ActionType);
+}
+
+/**
+ * Payload rule for a `CONDITIONAL` type. `EXECUTE_PROMPT` is served only for
+ * its queue actions; `BROWSE_AND_ADD_EXTERNAL_ROOT` only without a
+ * `workflowIdentity`, since that form edits the bound parent's own roots.
+ */
+function isInlineProjectionConditionMet(
+  type: ClientMessageType,
+  message: { action?: unknown; workflowIdentity?: unknown }
+): boolean {
+  switch (type) {
+    case MESSAGE_TYPES.EXECUTE_PROMPT:
+      return isInlineProjectionQueueAction(message.action);
+    case MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT:
+      return message.workflowIdentity === undefined;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The one gate for a client with inline frames. Served, workspace-global,
+ * switching and addressed types pass, a conditional type passes when its payload rule does, and
+ * everything else (refused or unknown) is refused.
+ */
+export function isInlineProjectionAllowedRequest(message: unknown): boolean {
+  const request = (message ?? {}) as {
+    type?: unknown;
+    action?: unknown;
+    workflowIdentity?: unknown;
+  };
+  if (!isClientMessageType(request.type)) {
+    return false;
+  }
+  switch (INLINE_PROJECTION_MESSAGE_POLICY[request.type]) {
+    case INLINE_PROJECTION_POLICY.SERVED:
+    case INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL:
+    case INLINE_PROJECTION_POLICY.SWITCHES:
+    case INLINE_PROJECTION_POLICY.ADDRESSED:
+      return true;
+    case INLINE_PROJECTION_POLICY.CONDITIONAL:
+      return isInlineProjectionConditionMet(request.type, request);
+    default:
+      return false;
+  }
+}
+
+/** The queue position an `EXECUTE_PROMPT` action appends at. */
+export function queuePositionForAction(action: ActionType): QueuePosition {
+  switch (action) {
+    case ACTION_TYPES.RUN_NEXT:
+    case ACTION_TYPES.QUEUE_NEXT:
+      return QUEUE_POSITION.NEXT;
+    case ACTION_TYPES.RUN_BEFORE_CURRENT:
+      return QUEUE_POSITION.BEFORE_CURRENT;
+    case ACTION_TYPES.RUN_PARALLEL:
+      return QUEUE_POSITION.PARALLEL_WITH_CURRENT;
+    case ACTION_TYPES.RUN:
+    case ACTION_TYPES.QUEUE:
+      return QUEUE_POSITION.END;
+  }
+}
 
 // ============================================================================
 // RUN DEFINITION INTEGRITY - run files checked against their user-home anchor
@@ -3612,12 +4271,12 @@ export function isQueuePosition(value: unknown): value is QueuePosition {
 }
 
 /**
- * How "Queue from File" adds a workflow file to a run: `inline` splices the
+ * How "Queue from File" adds a workflow file to a run: `steps` splices the
  * file's steps into the run, `subWorkflow` appends one workflow step that
  * runs the file as a child run.
  */
 export const APPEND_MODES = {
-  INLINE: "inline",
+  STEPS: "steps",
   SUB_WORKFLOW: "subWorkflow",
 } as const;
 
@@ -3629,10 +4288,10 @@ export function isAppendMode(value: unknown): value is AppendMode {
 }
 
 /**
- * Why an `inline` append cannot take `parallelWithCurrent`: only one
- * workflow step can join the running step, and inline splices many.
+ * Why a steps append cannot take `parallelWithCurrent`: only one workflow
+ * step can join the running step, and a steps append splices many.
  */
-export const INLINE_PARALLEL_APPEND_REFUSAL =
+export const STEPS_PARALLEL_APPEND_REFUSAL =
   "Only a workflow queued as a sub-workflow can run alongside the current step; nothing was queued.";
 
 /**
@@ -4245,6 +4904,57 @@ export const PRIOR_CONTEXT_REFERENCE_KINDS = {
 export type PriorContextReferenceKind =
   (typeof PRIOR_CONTEXT_REFERENCE_KINDS)[keyof typeof PRIOR_CONTEXT_REFERENCE_KINDS];
 
+/**
+ * Whose output a prior-context reference reads. `parent:` in front of a kind
+ * (`$parent:previous`) addresses the workflow that launched this one; every
+ * unscoped reference reads this run's own steps.
+ */
+export const PRIOR_CONTEXT_SCOPES = {
+  LOCAL: "local",
+  PARENT: "parent",
+} as const;
+
+export type PriorContextScope =
+  (typeof PRIOR_CONTEXT_SCOPES)[keyof typeof PRIOR_CONTEXT_SCOPES];
+
+/** The token segment (`$parent:previous`) and `priorContext` key (`{ parent: … }`) of the parent scope. */
+export const PRIOR_CONTEXT_PARENT_KEY = "parent";
+
+/**
+ * Raised at dispatch when a step reads its parent's output (`$parent:…` or
+ * `priorContext: { parent }`) but this run has no verifiable record of what
+ * its parent looked like at launch: an imported run with only a `parentRun`
+ * backlink, a run launched before launch contexts existed, or a parent run
+ * that no longer exists. Never falls back to the parent's latest run.
+ */
+export const PARENT_OUTPUT_UNAVAILABLE_MESSAGE =
+  "Parent output is unavailable: this run has no recorded view of its parent workflow at launch, or the parent run no longer exists";
+
+/** Raised at dispatch when a run with no parent reads `$parent:…` or `priorContext: { parent }`. */
+export const PARENT_OUTPUT_PARENTLESS_MESSAGE =
+  "this workflow was not started by a parent workflow";
+
+/** Test lineages are not available as addressed prior-context sources. */
+export const PRIOR_CONTEXT_TEST_LINEAGE_MESSAGE =
+  "A Test run cannot be used as a prior-context workflow source";
+
+/**
+ * Raised at dispatch when an explicit parent step number is outside what the
+ * launching step could see (zero, beyond the parent's earlier steps, or a
+ * step in the launcher's own parallel group). `{numbers}` lists the offending
+ * 1-based numbers and `{visible}` how many parent steps were visible.
+ */
+export const PARENT_OUTPUT_INDEX_ERROR_TEMPLATE =
+  "Parent step {numbers} is not visible to this workflow: only parent steps 1-{visible} finished before it was launched";
+
+/** Same, when no parent step finished before the launch. */
+export const PARENT_OUTPUT_INDEX_ERROR_NONE_TEMPLATE =
+  "Parent step {numbers} is not visible to this workflow: no parent step finished before it was launched";
+
+/** Shown in place of a preview for a `$parent:` token, whose output exists only in the parent run. */
+export const PARENT_OUTPUT_PREVIEW_NOTE =
+  "resolved from the parent run when it runs";
+
 /** Detail segment that follows the kind: `$previous:summary`, `$step:summary:1,3`. */
 export const PRIOR_CONTEXT_SUMMARY_SEGMENT = ":summary";
 export const PRIOR_CONTEXT_DETAILS = {
@@ -4259,6 +4969,8 @@ export const PRIOR_CONTEXT_SELECTION_MODES = {
   PREVIOUS_COUNT: "previousCount",
   RUN: "run",
   CUSTOM: "custom",
+  /** `{ parent: … }` — the launching workflow's output, edited in the file. */
+  PARENT: PRIOR_CONTEXT_PARENT_KEY,
 } as const;
 
 export type PriorContextSelectionMode =
@@ -4720,6 +5432,18 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
   SCRIPT_COMPARISON_INCOMPLETE: "script-comparison-incomplete",
   /** The authored queue already exceeds its workflow-level `maxSteps`. */
   STEP_LIMIT_EXCEEDED: "step-limit-exceeded",
+  /**
+   * A root file reads its parent's output (`$parent:…` or
+   * `priorContext: { parent }`), which only exists when the file runs as a
+   * child step.
+   */
+  PARENT_REFERENCE_IN_ROOT_FILE: "parent-reference-in-root-file",
+  /**
+   * A step's inline workflow has no steps yet. A working file (draft or run)
+   * loads with this diagnostic, because a name-only first edit inside a new
+   * inline workflow is a valid draft; an authored file and a launch refuse it.
+   */
+  EMPTY_INLINE_WORKFLOW: "empty-inline-workflow",
 } as const;
 
 // ============================================================================
@@ -4877,10 +5601,12 @@ export const PROMPT_PROPERTIES = {
   NAME: "name",
   ENABLED: "enabled",
   COLOR: "color",
+  RUNTIME: "_runtime",
 
   // Workflow-level properties (multi-step format)
   STEPS: "steps",
   PARALLEL: "parallel",
+  FAIL_FAST: "failFast",
   FINAL_STEP: "finalStep",
   VARS: "vars",
   CONDITIONS: "conditions",
@@ -4977,8 +5703,14 @@ export const WORKFLOW_OBJECT_KINDS = {
   WORKFLOW_ROOT: "workflowRoot",
   PROMPT_STEP: "promptStep",
   SCRIPT_STEP: "scriptStep",
-  /** A `type: workflow` step. Its inline `workflow` object is a prompt or script step. */
+  /** A `type: workflow` step. Its inline `workflow` object is an {@link INLINE_WORKFLOW}. */
   SUB_WORKFLOW_STEP: "subWorkflowStep",
+  /**
+   * A sub-workflow step's inline `workflow` object, at any depth: an authored
+   * workflow definition (queue, final step, single-step shorthand) without the
+   * file-only keys.
+   */
+  INLINE_WORKFLOW: "inlineWorkflow",
   PARALLEL_GROUP: "parallelGroup",
   END_CONDITION: "endCondition",
   PRE_CONDITION: "preCondition",
@@ -5581,12 +6313,121 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
   formFileTitle: "Run a workflow file as the child run",
   formInline: "Inline",
   formInlineTitle:
-    "Define the child run here as one prompt or script step. It inherits this workflow's settings and vars, as an ordinary step would.",
-  inlineKind: "Inline step",
-  worktree: "Worktree",
-  worktreeTitle:
-    "Where the inline child runs. Parent's checkout runs it where this workflow runs; None runs it in the main checkout; Managed and Named give it its own worktree, branched from this workflow's checkout.",
+    "Define the child run inside this workflow. It inherits this workflow's settings and vars, as an ordinary step would.",
+  inlineRequired: "Create the inline workflow first",
 } as const;
+
+/**
+ * The step editor's inline-workflow controls (design §6): the empty form's
+ * New button and the defined form's summary card.
+ */
+export const INLINE_WORKFLOW_CARD_TEXT = {
+  EXTRACT: "Extract to file…",
+  EXTRACT_TITLE: "Extract inline workflow to a file",
+  EXTRACT_PATH: "New workspace-relative workflow file path",
+  EXTRACT_PREVIEW: "Preview",
+  EXTRACT_CONFIRM: "Extract",
+  EXTRACT_KEYS: "Inherited keys added:",
+  EXTRACT_VARS: "Inherited variable names added:",
+  EXTRACT_REFERENCES: "Unresolvable references:",
+  EXTRACT_TRUST: "External-root trust scope:",
+  /** Display text for each `INLINE_EXTRACT_TRUST_SCOPES` value. */
+  EXTRACT_TRUST_SCOPE_LABELS: {
+    inherit: "inherited from your approved user and workspace roots",
+    none: "no external roots",
+    restricted: "only these roots:",
+  } satisfies Record<InlineExtractTrustScope, string>,
+  EXTRACT_PENDING_ROOTS: "External roots requiring approval:",
+  EXTRACT_SECRETS: "Secret grants requiring approval:",
+  EXTRACT_APPROVALS: "Approvals do not transfer to the new file.",
+  EXTRACT_DEFAULTS:
+    "The parent did not record settings defaults; omitted keys were inferred from current settings.",
+  EXTRACT_SAVE_FIRST: "Save this step before extracting it.",
+  EXTRACT_MOVED: "The workflow or step changed. Close and open Extract again.",
+  EXTRACT_DROPPED_KEYS: "Settings defaults omitted:",
+  EXTRACT_DROPPED_VARS: "Unattributed variables omitted:",
+  EXTRACT_CLI_VARS: "Variables supplied by --var omitted:",
+  EXTRACT_SECRETS_UNCHECKED: "Secret grants could not be checked.",
+  EXTRACT_KEPT: "The created file was kept:",
+  NEW: "New inline workflow",
+  NEW_HINT:
+    "Open an empty inline workflow. Nothing is added to this workflow until you change it.",
+  EDIT: "Edit inline workflow",
+  EDIT_SAVE_FIRST: "Save this step before editing its inline workflow.",
+  EDIT_MANAGED: "This workflow is externally managed and cannot be edited.",
+  EDIT_ARROW: "→",
+  TITLE: "Inline workflow",
+  STEPS_LABEL: "Steps",
+  HARNESS_LABEL: "Harness",
+  WORKTREE_LABEL: "Worktree",
+  FINAL_STEP_LABEL: "Final step",
+  FINAL_STEP_YES: "Yes",
+  FINAL_STEP_NO: "None",
+  HARNESS_INHERITED: "Inherited",
+  /** Shown beside a started wrapper whose child run exists. */
+  OPEN_CHILD_RUN: "Open the child run",
+  /** Shown for a started wrapper that ended before a child run was created. */
+  NO_CHILD_RUN: "This step ended before its child run started.",
+  STARTED_TITLE: "This step has started and can no longer be edited.",
+  /** Shown beside a started wrapper that is still running before its child run has started. */
+  CHILD_RUN_PENDING:
+    "This step is running. Its child run link appears once the child run starts.",
+  /** The Copy from existing… dropdown's closed label. */
+  COPY_FROM_EXISTING: "Copy from existing…",
+  COPY_FROM_EXISTING_TITLE:
+    "Copy another workflow into this step as an inline workflow. Nothing changes until you confirm.",
+  COPY_FROM_EXISTING_NONE: "No other workflows to copy",
+  /** The File form's button. */
+  INLINE_A_COPY: "Inline a copy",
+  INLINE_A_COPY_TITLE:
+    "Copy this step's workflow file into the step as an inline workflow. Nothing changes until you confirm.",
+  INLINE_A_COPY_EMPTY_PATH: "Enter a workflow file first.",
+  /** Copy needs an open workflow address to resolve references against. */
+  COPY_NO_ADDRESS: "Open a workflow first.",
+  REFRESH_FROM: "Refresh from",
+  REFRESH_REPLACES:
+    "This replaces the inline workflow, including any edits made since it was copied.",
+  COPY_CONFIRM_TITLE: "Copy workflow into this step",
+  COPY_REFUSED_TITLE: "Could not copy the workflow",
+  COPY_CONFIRM: "Copy into step",
+  COPY_CANCEL: "Cancel",
+  COPY_CLOSE: "Close",
+  COPY_SOURCE_FILE:
+    "Copied from the workflow file below. Edits made in the dashboard to that workflow's runs are not included.",
+  COPY_SOURCE_HEAD_RUN:
+    "Copied from the workflow's latest run, as the dashboard last saved it.",
+  COPY_SOURCE_HEAD_DRAFT:
+    "Copied from the workflow's draft, as the dashboard last saved it.",
+  COPY_DROPPED_FILE_KEYS:
+    "Left out because an inline workflow cannot hold them:",
+  COPY_DROPPED_TRUST_ROOTS:
+    "Trusted external roots left out. The copy's references to files outside the workspace now need this workflow's trust:",
+  COPY_DROPPED_TRUST_ROOTS_NONE:
+    "The source trusted no external roots. The copy's references to files outside the workspace now need this workflow's trust.",
+  COPY_DROPPED_DEFAULTED_KEYS:
+    "Settings defaults left out, so the copy follows this workflow's settings:",
+  COPY_EXCLUDED_CLI_VARS:
+    "Variables supplied by --var left out, so the copy holds only the author's values:",
+  COPY_DEFAULTED_KEYS_INFERRED:
+    "These were guessed: the source did not record which values came from settings, so keys equal to today's settings were left out.",
+  COPY_UNRESOLVABLE_BLOCKING:
+    "These references have no valid spelling inside this workflow, so the copy cannot be made:",
+  COPY_UNRESOLVABLE_WARNING:
+    "These paths did not resolve in the source either, and are copied as written:",
+  COPY_UNRESOLVABLE_REASONS: {
+    noSourceBase: "needs a saved workflow file to resolve from",
+    outsideWorkspace: "is outside the workspace",
+    notFound: "was not found",
+  } satisfies Record<UnresolvableReferenceReason, string>,
+} as const;
+
+/** Worktree summary text by where an inline definition's `worktree` places it. */
+export const INLINE_WORKFLOW_CARD_WORKTREE_LABELS = {
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.INHERITED]: "Parent's checkout",
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.MAIN_CHECKOUT]: "Main checkout",
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.MANAGED]: "Managed worktree",
+  [SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED]: "Named worktree",
+} as const satisfies Record<SubWorkflowWorktreePlacement, string>;
 
 /**
  * The step editor's Workflow-mode forms: a workflow file reference or an
@@ -5607,6 +6448,7 @@ export type SubWorkflowEditorForm =
  * menu, the New split button and the workspace viewer's file menus.
  */
 export const SUB_WORKFLOW_QUEUE_LABELS = {
+  loading: "Loading workflows…",
   queueNext: "Queue Workflow to Run Next…",
   queueNextTitle:
     "Pick a workflow file to run as a child run after this run's queued steps",
@@ -5623,6 +6465,8 @@ export const SUB_WORKFLOW_QUEUE_LABELS = {
   appendAndContinueFileAsSubWorkflow: "Append and Continue as Sub-workflow",
   queueFileAsSubWorkflowTitle:
     "Add one step that runs this file as a child run, instead of copying its steps",
+  chooserTitle: "Choose a Workflow",
+  browseFile: "Browse for a file…",
   pickerTitle: "Queue Workflow File as Sub-workflow",
   pickerAlongsideTitle: "Run Workflow File Alongside Current Step",
   pickerAction: "Queue Sub-workflow",
@@ -6725,3 +7569,192 @@ export const VSCODE_CONTEXT_KEYS = {
   // Getting Started walkthrough's "verify a harness" step.
   HARNESS_DETECTED: "ctrlyoke.harnessDetected",
 } as const;
+/**
+ * Rejection messages for keys an inline workflow definition may not carry; each
+ * is followed by the key. Run metadata is forbidden at every definition and
+ * step boundary, the other keys (trust, file and run bookkeeping) only at a
+ * definition's root.
+ */
+export const INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES = {
+  RUNTIME: "Inline workflow definitions cannot contain run metadata",
+  FILE_LEVEL:
+    "Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys",
+} as const;
+
+export const INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR =
+  "Inline harness template placeholders require _templateMeta on the outermost file";
+
+/**
+ * Pointer to the way a definition reads its parent's output, appended to the
+ * messages that tell an author their local reference has nothing to read.
+ */
+export const INLINE_WORKFLOW_PARENT_HINT =
+  "use $parent:previous to read the parent's output";
+
+/**
+ * A single-step inline definition has no earlier step, so any local reference
+ * to prior output addresses the parent run. Each message follows the prefix.
+ */
+export const INLINE_WORKFLOW_BOUNDARY_MESSAGES = {
+  PREFIX: "Inline sub-workflow starts a new run boundary",
+  SESSION_ID:
+    "numeric and final-pass sessionId references select parent-run sessions",
+  PRIOR_CONTEXT:
+    "numeric or relative priorContext selectors cannot cross into the child run",
+  PROMPT_REFERENCES: `inline prior-context references cannot select parent-run output; ${INLINE_WORKFLOW_PARENT_HINT}`,
+} as const;
+
+/**
+ * A multi-step inline definition is its own run, so a reference is judged
+ * against the steps before it in that definition. Each message follows the
+ * reference it names (`$step:5`, `sessionId: 2`).
+ */
+export const INLINE_WORKFLOW_REFERENCE_MESSAGES = {
+  NO_EARLIER_STEP: `has no earlier step in this inline workflow to read; ${INLINE_WORKFLOW_PARENT_HINT}`,
+  STEP_NOT_EARLIER: "does not refer to an earlier step of this inline workflow",
+  FINAL_PASS_ONLY:
+    "refers to a final-step pass, which only the inline workflow's final step has before it",
+  ONLY_STEP_BEFORE: "only step 1 comes before this step",
+  STEPS_BEFORE: "steps 1-{count} come before this step",
+} as const;
+
+/**
+ * `$parent:step:N` and `priorContext: { parent: [N] }` name a step of the
+ * workflow that launches the inline definition, which is known when it is
+ * authored. Each message follows the reference it names.
+ */
+export const INLINE_WORKFLOW_PARENT_REFERENCE_MESSAGES = {
+  STEP_NOT_EARLIER: "does not refer to an earlier step of the parent workflow",
+  IN_OWN_GROUP:
+    "refers to a step in the parent's parallel group that launches this inline workflow, which has not finished when it starts",
+  NO_EARLIER_STEP: "the parent has no step before this inline workflow",
+  ONLY_STEP_BEFORE: "only parent step 1 comes before this inline workflow",
+  STEPS_BEFORE: "parent steps 1-{count} come before this inline workflow",
+} as const;
+
+/**
+ * Why a path could not be carried into a copied inline definition
+ * (`rebaseInlineDefinitionPaths`). The reference is left as written and
+ * listed, so a confirmation can show it before anything is saved.
+ */
+export const UNRESOLVABLE_REFERENCE_REASONS = {
+  /** A `./`/`../` reference whose source definition has no trusted file location. */
+  NO_SOURCE_BASE: "noSourceBase",
+  /** The target has no file base and the path is outside every workspace root. */
+  OUTSIDE_WORKSPACE: "outsideWorkspace",
+  /** A standalone prompt or workflow file path that does not resolve. */
+  NOT_FOUND: "notFound",
+} as const;
+
+export type UnresolvableReferenceReason =
+  (typeof UNRESOLVABLE_REFERENCE_REASONS)[keyof typeof UNRESOLVABLE_REFERENCE_REASONS];
+
+/** Where `buildInlineCopy` took the definition it copied from. */
+export const INLINE_COPY_SOURCE_KINDS = {
+  /** The lineage's `originalFile`, which still exists and parses. */
+  FILE: "file",
+  /** The lineage's head working file (`latestRunRef` run, else the draft). */
+  HEAD: "head",
+} as const;
+
+export type InlineCopySourceKind =
+  (typeof INLINE_COPY_SOURCE_KINDS)[keyof typeof INLINE_COPY_SOURCE_KINDS];
+
+/** Why `buildInlineCopy` refused to copy a lineage. */
+export const INLINE_COPY_REFUSAL_CODES = {
+  LINEAGE_NOT_FOUND: "lineageNotFound",
+  DEFINITION_NOT_FOUND: "definitionNotFound",
+  /** The head working file was changed outside ctrlyoke and is not trusted. */
+  DEFINITION_UNTRUSTED: "definitionUntrusted",
+  /** A file source does not exist, is not a file, or lies outside every trusted root. */
+  FILE_NOT_FOUND: "fileNotFound",
+  /** A file source exists but is not a workflow definition that parses. */
+  FILE_UNPARSEABLE: "fileUnparseable",
+  /** The request was not for the definition the client is viewing, or the host could not build it. */
+  REQUEST_REFUSED: "requestRefused",
+} as const;
+
+export type InlineCopyRefusalCode =
+  (typeof INLINE_COPY_REFUSAL_CODES)[keyof typeof INLINE_COPY_REFUSAL_CODES];
+
+/** What a `COPY_INLINE_DEFINITION` request copies from (`source.kind`). */
+export const INLINE_COPY_REQUEST_SOURCE_KINDS = {
+  /** An existing workflow's lineage (Copy from existing…). */
+  LINEAGE: "lineage",
+  /** The workflow file the step names (Inline a copy). */
+  FILE: "file",
+} as const;
+export type InlineCopyRequestSourceKind =
+  (typeof INLINE_COPY_REQUEST_SOURCE_KINDS)[keyof typeof INLINE_COPY_REQUEST_SOURCE_KINDS];
+
+/**
+ * What a step save says about the copy source of the inline workflow it
+ * writes (`inlineCopy.action`). A save without the field keeps the recorded
+ * source: edits made inside the projection are the "local edits" Refresh
+ * replaces.
+ */
+export const INLINE_COPY_PROVENANCE_ACTIONS = {
+  /** The definition came from a confirmed copy or refresh of `source`. */
+  RECORD: "record",
+  /** The save replaced the definition without a copy (a File step, New inline workflow). */
+  CLEAR: "clear",
+} as const;
+export type InlineCopyProvenanceAction =
+  (typeof INLINE_COPY_PROVENANCE_ACTIONS)[keyof typeof INLINE_COPY_PROVENANCE_ACTIONS];
+
+/** Which dashboard copy flow a copy request belongs to: the step editor's, or a queue action's. */
+export const INLINE_COPY_TARGETS = {
+  EDITOR: "editor",
+  QUEUE: "queue",
+} as const;
+export type InlineCopyTarget =
+  (typeof INLINE_COPY_TARGETS)[keyof typeof INLINE_COPY_TARGETS];
+
+/** The two phases of an `EXTRACT_INLINE_DEFINITION` request (I12). */
+export const INLINE_EXTRACT_PHASES = {
+  /** Build the file and its report; writes nothing. */
+  PREVIEW: "preview",
+  /** Write the new file, then replace the wrapper's definition with its path. */
+  COMMIT: "commit",
+} as const;
+export type InlineExtractPhase =
+  (typeof INLINE_EXTRACT_PHASES)[keyof typeof INLINE_EXTRACT_PHASES];
+
+/** Why an `EXTRACT_INLINE_DEFINITION` request was refused (`code`). */
+export const INLINE_EXTRACT_REFUSAL_CODES = {
+  /** The request was not for the definition the client is viewing, or names no inline wrapper. */
+  REQUEST_REFUSED: "requestRefused",
+  /** The target is not a workspace-relative `.ctrlyoke.yaml`/`.yml`/`.json` path inside the workspace. */
+  INVALID_TARGET: "invalidTarget",
+  /** A file already exists at the target; Extract never overwrites. */
+  FILE_EXISTS: "fileExists",
+  /** The parent's definition was changed outside ctrlyoke and is not trusted. */
+  DEFINITION_UNTRUSTED: "definitionUntrusted",
+  /** The parent's external-root restriction cannot be carried into a file unchanged. */
+  TRUST_SCOPE_UNAVAILABLE: "trustScopeUnavailable",
+  /** A reference has no valid spelling from the new file (`noSourceBase`, `outsideWorkspace`). */
+  UNRESOLVABLE_REFERENCES: "unresolvableReferences",
+  /** The parent edit was refused (a revision conflict, a started wrapper); the parent is unchanged. */
+  COMMIT_REFUSED: "commitRefused",
+  /** The new file could not be written. */
+  WRITE_FAILED: "writeFailed",
+} as const;
+export type InlineExtractRefusalCode =
+  (typeof INLINE_EXTRACT_REFUSAL_CODES)[keyof typeof INLINE_EXTRACT_REFUSAL_CODES];
+
+/**
+ * The external-root scope an extracted file carries (`report.trust.scope`),
+ * from the parent's effective `trustedExternalRoots`. Approvals are never
+ * transferred: a restricted root needs a decision under the new file's
+ * identity unless it is already approved at user or workspace scope.
+ */
+export const INLINE_EXTRACT_TRUST_SCOPES = {
+  /** The parent declares nothing, so the file omits the key: the approved user and workspace roots. */
+  INHERIT: "inherit",
+  /** The parent declares `null`: no external roots at all. */
+  NONE: "none",
+  /** The parent declares a list, which the file carries verbatim. */
+  RESTRICTED: "restricted",
+} as const;
+export type InlineExtractTrustScope =
+  (typeof INLINE_EXTRACT_TRUST_SCOPES)[keyof typeof INLINE_EXTRACT_TRUST_SCOPES];

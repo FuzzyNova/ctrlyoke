@@ -159,6 +159,36 @@ describe("useStepContextMenu", () => {
     ).toBeDisabled();
   });
 
+  it("omits Set Start Position inside an inline projection, which the host refuses", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 2",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    try {
+      render(<TestHarness step={{ prompt: "Original prompt" }} />);
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+      const labels = screen
+        .getAllByRole("menuitem")
+        .map((button) => button.textContent?.trim());
+      expect(labels).not.toContain("Set Start Position");
+      expect(labels).not.toContain("Discard Continuation");
+      // Editing the definition stays available.
+      expect(labels).toContain("Paste Step");
+      expect(labels).toContain("Move Up");
+      expect(labels).toContain("Delete");
+    } finally {
+      useUiStore.setState({ inlineFrames: [] });
+    }
+  });
+
   it("offers selection actions and preserves the current selection when opening on another row", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "test.prompt.md",
@@ -787,10 +817,12 @@ describe("useStepContextMenu", () => {
 
       expect(useEditorStore.getState()).toMatchObject({
         stepType: STEP_TYPES.WORKFLOW,
-        promptText: "Implement the lane",
+        promptText: "",
         subWorkflowInline: {
-          kind: STEP_TYPES.PROMPT,
-          worktree: { mode: "managed" },
+          definition: {
+            prompt: "Implement the lane",
+            worktree: { mode: "managed" },
+          },
         },
         selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
       });

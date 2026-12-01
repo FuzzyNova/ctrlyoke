@@ -13,9 +13,12 @@
  * Dependency-free so the webview can import it through `@root/utils`.
  */
 
+/** Caption for the final step itself, independent of any pass. */
+export const FINAL_STEP_LABEL = "Final Step";
+
 /** Title-case caption for one final-step pass, e.g. "Final Step Pass 2". */
 export function formatFinalPassLabel(passNumber: number): string {
-  return `Final Step Pass ${passNumber}`;
+  return `${FINAL_STEP_LABEL} Pass ${passNumber}`;
 }
 
 /**

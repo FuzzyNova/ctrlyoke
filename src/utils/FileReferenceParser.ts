@@ -20,10 +20,13 @@
 
 import {
   GIT_CHANGE_KINDS,
+  PRIOR_CONTEXT_PARENT_KEY,
   PRIOR_CONTEXT_REFERENCE_KINDS,
+  PRIOR_CONTEXT_SCOPES,
   PRIOR_CONTEXT_SUMMARY_SEGMENT,
   PRIOR_CONTEXT_DETAILS,
   type PriorContextDetail,
+  type PriorContextScope,
   SCRIPT_OUTPUT_SOURCES,
   type GitChangeKind,
 } from "../types/DashboardConstants";
@@ -653,7 +656,7 @@ export interface FileReference {
   endOffset?: number;
 }
 
-export type InlinePriorContextRef =
+type InlinePriorContextSelectorRef =
   /** `$previous` (no count) or `$previous:N` (the last N outputs). */
   | {
       kind: typeof PRIOR_CONTEXT_REFERENCE_KINDS.PREVIOUS;
@@ -677,6 +680,26 @@ export type InlinePriorContextRef =
       indices: number[];
       detail?: PriorContextDetail;
     };
+
+/**
+ * A parsed `$…` prior-context token. `scope` says whose steps it reads: a
+ * local reference addresses this run, a parent one (`$parent:previous`) the
+ * workflow that launched it. Anything that resolves or bounds step numbers
+ * against this run must skip parent refs, see {@link isLocalPriorContextRef}.
+ */
+export type InlinePriorContextRef = InlinePriorContextSelectorRef & {
+  scope: PriorContextScope;
+};
+
+/** True for a reference to this run's own steps (not `$parent:…`). */
+export function isLocalPriorContextRef(ref: InlinePriorContextRef): boolean {
+  return ref.scope === PRIOR_CONTEXT_SCOPES.LOCAL;
+}
+
+/** True for a `$parent:…` reference. */
+export function isParentPriorContextRef(ref: InlinePriorContextRef): boolean {
+  return ref.scope === PRIOR_CONTEXT_SCOPES.PARENT;
+}
 
 export interface InlinePriorContextMatch {
   ref: InlinePriorContextRef;
@@ -921,6 +944,28 @@ export function parseDirectoryReferences(prompt: string): FileReference[] {
 export function parseInlinePriorContextBody(
   body: string
 ): { ref: InlinePriorContextRef; length: number } | null {
+  const parentPrefix = `${PRIOR_CONTEXT_PARENT_KEY}:`;
+  const isParent = body.startsWith(parentPrefix);
+  const parsed = parsePriorContextSelectorBody(
+    isParent ? body.slice(parentPrefix.length) : body
+  );
+  if (!parsed) {
+    return null;
+  }
+  return {
+    ref: {
+      ...parsed.ref,
+      scope: isParent
+        ? PRIOR_CONTEXT_SCOPES.PARENT
+        : PRIOR_CONTEXT_SCOPES.LOCAL,
+    },
+    length: parsed.length + (isParent ? parentPrefix.length : 0),
+  };
+}
+
+function parsePriorContextSelectorBody(
+  body: string
+): { ref: InlinePriorContextSelectorRef; length: number } | null {
   // The detail segment follows the kind: "previous:summary:3" → "previous:3".
   const colon = body.indexOf(":");
   const kindEnd = colon < 0 ? body.length : colon;
@@ -984,7 +1029,7 @@ export function parseInlinePriorContextBody(
 export function formatInlinePriorContextBody(
   ref: InlinePriorContextRef
 ): string {
-  const head = `${ref.kind}${
+  const head = `${ref.scope === PRIOR_CONTEXT_SCOPES.PARENT ? `${PRIOR_CONTEXT_PARENT_KEY}:` : ""}${ref.kind}${
     ref.detail === PRIOR_CONTEXT_DETAILS.SUMMARY
       ? PRIOR_CONTEXT_SUMMARY_SEGMENT
       : ""
@@ -1006,7 +1051,8 @@ export function formatInlinePriorContextBody(
  * editor, which works on viewport slices).
  *
  * Recognized tokens: $previous, $previous:N, $all, $finalStep, $allFinalStep,
- * $step:N,M,A-B, each with an optional `:summary` after the kind. Unknown
+ * $step:N,M,A-B, each with an optional `:summary` after the kind and an
+ * optional `parent:` scope in front (`$parent:step:summary:1-3`). Unknown
  * $tokens are ignored so future syntaxes can pass through unchanged.
  */
 export function scanInlinePriorContextRefs(

@@ -2670,6 +2670,18 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(ids[0], originalId);
     });
 
+    test("copied steps receive fresh identities and no execution runtime", async () => {
+      queue.loadPrompts(createPromptFile([{ prompt: "original" }]));
+      const original = queue.getState().steps[0];
+      await queue.insertStepAfterIndex(0, original);
+      await queue.appendSteps([original], "copy");
+      const steps = queue.getState().steps;
+      const ids = steps.map((step) => step._runtime?.stepId);
+      assert.strictEqual(new Set(ids).size, 3);
+      assert.deepStrictEqual(Object.keys(steps[1]._runtime ?? {}), ["stepId"]);
+      assert.deepStrictEqual(Object.keys(steps[2]._runtime ?? {}), ["stepId"]);
+    });
+
     test("should shift currentIndex and completedIndices when inserting before the current prompt", async () => {
       const steps: PromptStep[] = [
         { prompt: "p0" },

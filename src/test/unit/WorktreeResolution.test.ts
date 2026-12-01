@@ -13,6 +13,7 @@ import {
   resolveWorktreeSelection,
   recordedWorktreeConfigForContinue,
   resolveWorktreeForStart,
+  inheritsParentExecutionRoot,
 } from "../../utils/WorktreeResolution";
 
 suite("WorktreeResolution", () => {
@@ -326,5 +327,28 @@ suite("WorktreeResolution", () => {
     assert.ok(named);
     assert.ok(named.properties && "directory" in named.properties);
     assert.ok(managed.properties && !("directory" in managed.properties));
+  });
+
+  suite("inheritsParentExecutionRoot", () => {
+    test("is the omission of `worktree` under a parent execution", () => {
+      assert.strictEqual(inheritsParentExecutionRoot({}, true), true);
+      assert.strictEqual(
+        inheritsParentExecutionRoot({ steps: [] }, true),
+        true
+      );
+    });
+
+    test("treats an explicit placement, `false` included, as its own", () => {
+      for (const worktree of [false, true, "branch", { mode: "managed" }]) {
+        assert.strictEqual(
+          inheritsParentExecutionRoot({ worktree }, true),
+          false
+        );
+      }
+    });
+
+    test("never inherits without a parent execution", () => {
+      assert.strictEqual(inheritsParentExecutionRoot({}, false), false);
+    });
   });
 });

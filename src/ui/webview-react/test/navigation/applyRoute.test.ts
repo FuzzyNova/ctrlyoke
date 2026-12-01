@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { applyRoute, isApplyingRoute } from "@/navigation/applyRoute";
+import {
+  applyRoute,
+  inlineCloseDepth,
+  isApplyingRoute,
+  routeInlineReachable,
+} from "@/navigation/applyRoute";
 import { MESSAGE_TYPES } from "@/types/messages";
 import { useUiStore } from "@store/uiStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
@@ -116,5 +121,61 @@ describe("applyRoute", () => {
       .showLanguageReferences({ path: "src/a.ts", line: 3, character: 4 });
     applyRoute({ viewer: "explorer", file: "src/a.ts" }, fakeVsCode());
     expect(useWorkspaceViewerStore.getState().languageReferences).toBeNull();
+  });
+});
+
+describe("applyRoute inside an inline projection", () => {
+  const BASE = { workflowKey: "demo" as never, kind: "draft" as const };
+  const AT = (...inlinePath: string[]) => ({
+    workflowKey: "demo" as never,
+    kind: "inline" as const,
+    base: BASE,
+    inlinePath,
+  });
+
+  it("history Back to the base pops every frame instead of reloading it", () => {
+    useUiStore.setState({ displayedViewAddress: AT("a", "p2") });
+    const api = fakeVsCode();
+    applyRoute({ workflow: BASE }, api);
+    expect(api.postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      toDepth: 0,
+    });
+  });
+
+  it("history Back to an ancestor frame pops to its depth", () => {
+    useUiStore.setState({ displayedViewAddress: AT("a", "p2", "p3") });
+    const route = { workflow: BASE, inline: "a" };
+    expect(inlineCloseDepth(route)).toBe(1);
+    const api = fakeVsCode();
+    applyRoute(route, api);
+    expect(api.postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      toDepth: 1,
+    });
+  });
+
+  it("does nothing for the chain already open, and cannot reach one that is not", () => {
+    useUiStore.setState({ displayedViewAddress: AT("a") });
+    const api = fakeVsCode();
+    applyRoute({ workflow: BASE, inline: "a" }, api);
+    expect(api.postMessage).not.toHaveBeenCalled();
+    expect(routeInlineReachable({ workflow: BASE, inline: "a" })).toBe(true);
+    expect(routeInlineReachable({ workflow: BASE, inline: "a/p2" })).toBe(
+      false
+    );
+    expect(inlineCloseDepth({ workflow: BASE, inline: "a/p2" })).toBeNull();
+  });
+
+  it("another workflow loads normally", () => {
+    useUiStore.setState({ displayedViewAddress: AT("a") });
+    const api = fakeVsCode();
+    applyRoute({ workflow: RUN }, api);
+    expect(api.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.LOAD_RUN_VIEW,
+        address: RUN,
+      })
+    );
   });
 });

@@ -1,24 +1,27 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { loadCompiledWorkflowSchema } from "../utils/WorkflowSchemaValidation";
+import {
+  getWorkflowSchemaNode,
+  loadCompiledWorkflowSchema,
+} from "../utils/WorkflowSchemaValidation";
+import {
+  INLINE_BOUNDARY_KINDS,
+  visitInlineDefinitionBoundaries,
+} from "../utils/InlineWorkflowDefinitionWalker";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
-  ExecutionProperties,
   ParallelGroupDefinition,
   PromptFile,
   ParsedPromptFile,
-  PromptStep,
   InlineSubWorkflowDefinition,
+  isMultiStepInlineDefinition,
   describeInvalidInlineSubWorkflowDefinition,
-  isParentRunPriorContext,
-  isParentRunSessionId,
+  type AuthoredInlineWorkflowDefinition,
   WorkflowStep,
-  ScriptStep,
   SubWorkflowStep,
-  StepDisplayProperties,
-  EXECUTION_PROPERTY_KEYS,
   isScriptStep,
   isPromptStep,
+  isParentPriorContext,
   isSubWorkflowStep,
   getStepType,
   assertNever,
@@ -39,6 +42,7 @@ import {
   splitMarkdownFrontmatter,
 } from "../utils/MarkdownFrontmatter";
 import { getVariableKeyErrors } from "../utils/KeyValueKeyKinds";
+import { stepParentOutputReads } from "../utils/ParentOutputReads";
 import type { PlatformAdapter } from "../platform/PlatformAdapter";
 import {
   emitUserFeedback,
@@ -48,15 +52,13 @@ import {
 import {
   STEP_TYPES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
+  INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
   PROMPT_PROPERTIES,
-  WORKFLOW_PROPERTY_KEYS,
   WORKFLOW_VALIDATION_WARNING_CODES,
   type WorkflowDocumentIssueSeverity,
   USER_FEEDBACK_ACTIONS,
   USER_FEEDBACK_SEVERITY,
-  WORKTREE_MODES,
-  SCRIPT_STEP_COPY_FIELDS,
-  SUB_WORKFLOW_STEP_COPY_FIELDS,
   PROMPT_FILE_RESOLUTION_STATUSES,
 } from "../types/DashboardConstants";
 import {
@@ -73,13 +75,36 @@ import {
   resolveEffectiveMaxSteps,
 } from "../utils/QueueLimitUtils";
 import { buildQueueSizeLimitStopReason } from "../utils/GuardrailStopMessages";
+import {
+  locateWorkflowPath,
+  workflowPathFromInstancePath,
+} from "../utils/WorkflowDefinitionPath";
 import { PromptFileResolver } from "./PromptFileResolver";
 import {
-  flattenParallelItems,
-  getParallelSiblingReferenceErrors,
+  getParallelSiblingReferenceIssues,
   normalizeParallelGroupTopology,
+  ParallelSiblingReferenceError,
+  type ParallelSiblingReferenceIssue,
   type ResolvedParallelItem,
 } from "./ParallelGroupTopology";
+import { normalizeInlineWorkflowDefinition } from "./InlineWorkflowNormalizer";
+import {
+  getInlineReferenceBoundIssues,
+  inlineFinalParentPosition,
+  inlineParentPositionAt,
+  type InlineParentPosition,
+} from "./InlineWorkflowReferenceBounds";
+import {
+  buildMultiStepPromptFile,
+  buildPromptStepFromSource,
+  buildScriptStepFromSource,
+  buildSubWorkflowStepFromSource,
+  copyWorkflowLevelProperties,
+  isParallelItemSource,
+  normalizeQueueItems,
+  readParallelItem,
+  type ParallelValidationProperties,
+} from "./WorkflowRootNormalization";
 import {
   CURRENT_SCHEMA_VERSIONS,
   assertWritableSchema,
@@ -90,15 +115,6 @@ import {
 import { migrateToCurrent } from "../utils/FormatMigrations";
 import { loadYamlDocument, WORKFLOW_YAML_SCHEMA } from "./WorkflowYamlSchema";
 import { getErrorMessage } from "../utils/ErrorUtils";
-import {
-  getPromptReferenceTexts,
-  parseInlinePriorContextRefs,
-} from "../utils/FileReferenceParser";
-
-type ParallelValidationProperties = Pick<
-  PromptFile,
-  "priorContext" | "sessionId" | "maxSteps"
->;
 
 export interface WorkflowTextValidationIssue {
   instancePath: string;
@@ -124,47 +140,315 @@ function hasOwn(value: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key);
 }
 
-/** References that would address the parent run cannot be used by a child run. */
-export function inlineRunBoundaryErrors(
-  step: SubWorkflowStep,
-  label: string
-): string[] {
-  const inline = step.workflow;
-  if (typeof inline === "string") return [];
-  const invalid = describeInvalidInlineSubWorkflowDefinition(inline);
-  if (invalid) return [`${label}: ${invalid}`];
-  const errors: string[] = [];
-  const boundary = `${label}: Inline sub-workflow starts a new run boundary`;
-  if ("sessionId" in inline && isParentRunSessionId(inline.sessionId)) {
-    errors.push(
-      `${boundary}; numeric and final-pass sessionId references select parent-run sessions`
+/** Where the schema lists the root keys an inline definition rejects. */
+const INLINE_FORBIDDEN_KEYS_SCHEMA_POINTER =
+  "/$defs/inlineWorkflowDefinition/not/anyOf";
+let forbiddenInlineRootKeys: readonly string[] | undefined;
+
+/**
+ * Root keys an inline definition rejects (file metadata, trust roots and the
+ * run bookkeeping of a working file), read from the schema's
+ * `inlineWorkflowDefinition` so the parser keeps no second list.
+ */
+function getForbiddenInlineRootKeys(): readonly string[] {
+  if (forbiddenInlineRootKeys) return forbiddenInlineRootKeys;
+  const arms = getWorkflowSchemaNode(INLINE_FORBIDDEN_KEYS_SCHEMA_POINTER);
+  const keys = (Array.isArray(arms) ? arms : []).flatMap((arm) =>
+    isObject(arm) && Array.isArray(arm.required)
+      ? arm.required.filter((key): key is string => typeof key === "string")
+      : []
+  );
+  // Without the list every forbidden key would silently be accepted.
+  if (keys.length === 0) {
+    throw new Error(
+      `The workflow schema lists no forbidden inline keys at ${INLINE_FORBIDDEN_KEYS_SCHEMA_POINTER}`
     );
   }
-  if ("_runtime" in inline) {
-    errors.push(
-      `${boundary}; inline definitions cannot author child runtime metadata`
-    );
-  }
-  const priorContext =
-    "priorContext" in inline ? inline.priorContext : undefined;
-  if (isParentRunPriorContext(priorContext)) {
-    errors.push(
-      `${boundary}; numeric or relative priorContext selectors cannot cross into the child run`
-    );
-  }
-  // A script step has no prompt text, so only a prompt step can carry one.
-  const hasRunLocalReferences =
-    isPromptStep(inline) &&
-    getPromptReferenceTexts(inline).some(
-      (text) => parseInlinePriorContextRefs(text).length > 0
-    );
-  if (hasRunLocalReferences) {
-    errors.push(
-      `${boundary}; inline prior-context references cannot select parent-run output`
-    );
-  }
-  return errors;
+  forbiddenInlineRootKeys = keys;
+  return keys;
 }
+
+export interface InlineForbiddenKeyIssue {
+  readonly pointer: string;
+  readonly message: string;
+}
+
+/**
+ * Forbidden keys inside a step's inline definition, at any depth: the trust,
+ * file and run-bookkeeping keys at each definition root, and `_runtime` at
+ * every definition and step boundary, including `finalStep`, parallel members
+ * and nested inline workflows. Only workflow structure is searched, so a
+ * variable named `_runtime` or `schemaVersion` is fine. `_runtime` on the
+ * wrapper step itself is the run's own linkage and is allowed.
+ *
+ * @param stepPointer JSON pointer of the wrapper step; each issue points at
+ *   the offending key beneath it.
+ */
+export function inlineForbiddenKeyIssues(
+  step: SubWorkflowStep,
+  stepPointer = "",
+  outerTemplate = false
+): InlineForbiddenKeyIssue[] {
+  const issues: InlineForbiddenKeyIssue[] = [];
+  if (typeof step.workflow === "string") return issues;
+  const rootKeys = getForbiddenInlineRootKeys();
+  visitInlineDefinitionBoundaries(
+    step.workflow,
+    `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+    ({ node, kind, pointer }) => {
+      const harness = node[PROMPT_PROPERTIES.HARNESS];
+      const pattern = getWorkflowSchemaNode(
+        "/$defs/templatePlaceholder/pattern"
+      );
+      if (
+        !outerTemplate &&
+        typeof harness === "string" &&
+        typeof pattern === "string" &&
+        new RegExp(pattern).test(harness)
+      ) {
+        issues.push({
+          pointer: `${pointer}/harness`,
+          message: INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
+        });
+      }
+      const keys =
+        kind === INLINE_BOUNDARY_KINDS.DEFINITION
+          ? rootKeys
+          : [PROMPT_PROPERTIES.RUNTIME];
+      for (const key of keys) {
+        if (!hasOwn(node, key)) continue;
+        const prefix =
+          key === PROMPT_PROPERTIES.RUNTIME
+            ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
+            : INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.FILE_LEVEL;
+        issues.push({
+          pointer: `${pointer}/${key}`,
+          message: `${prefix}: '${key}'`,
+        });
+      }
+    }
+  );
+  return issues;
+}
+
+/** `inlineForbiddenKeyIssues` as labelled messages, for callers without pointers. */
+export function inlineForbiddenKeyErrors(
+  step: SubWorkflowStep,
+  label: string,
+  outerTemplate = false
+): string[] {
+  return inlineForbiddenKeyIssues(step, "", outerTemplate).map(
+    ({ pointer, message }) => `${label}: ${message} (at ${pointer})`
+  );
+}
+
+/** One finding about an inline definition, with the JSON pointer it belongs to. */
+export interface InlineWorkflowIssue {
+  readonly pointer: string;
+  readonly message: string;
+  /**
+   * True for a malformed definition or a forbidden key. Editors report those
+   * ahead of the schema's own noise, which they usually cause.
+   */
+  readonly shape: boolean;
+}
+
+export interface InlineWorkflowValidationOptions {
+  /** JSON pointer of the wrapper step, for pointers in a parsed document. */
+  readonly stepPointer?: string;
+  /** The outermost file has `_templateMeta`, so an inline harness placeholder may stay. */
+  readonly outerTemplate?: boolean;
+  /** Where the wrapper step sits in its parent, when known: bounds `$parent:step:N`. */
+  readonly parentPosition?: InlineParentPosition;
+  /**
+   * A working file is being loaded: a definition with no steps is a draft, not
+   * an error (see `WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW`).
+   * Authored loads, `ctrlyoke validate` and launch never set this.
+   */
+  readonly allowEmptyDefinitions?: boolean;
+}
+
+/** Controls whether a working-file path may carry an empty inline draft. */
+export interface PromptFileParseOptions {
+  /** Used when parsing a draft or run for execution instead of viewing it. */
+  refuseEmptyInlineWorkflows?: boolean;
+}
+
+/** A finding in the frame of the definition it was raised in. */
+interface InlineDefinitionIssue extends InlineWorkflowIssue {
+  /** True when the message already names a step of that definition. */
+  readonly stepScoped: boolean;
+}
+
+/**
+ * Carry a finding from an inline definition up to the step that holds it:
+ * `Step 3: <about the definition>` or `Step 3 → inline Step 2: <about a step>`.
+ */
+function scopeInlineIssue(
+  locator: string,
+  issue: InlineDefinitionIssue
+): InlineDefinitionIssue {
+  return {
+    ...issue,
+    message: issue.stepScoped
+      ? `${locator} → inline ${issue.message}`
+      : `${locator}: ${issue.message}`,
+    stepScoped: true,
+  };
+}
+
+/** One finding of `collectStepValidation`; `stepIndex` is the 0-based flat step it belongs to. */
+interface StepValidationIssue {
+  readonly message: string;
+  readonly stepIndex?: number;
+}
+
+interface StepValidationOptions {
+  finalStep?: WorkflowStep | null;
+  parallelGroups?: ParallelGroupDefinition[];
+  workflowProperties?: ParallelValidationProperties;
+  globalMaxSteps?: number;
+  outerTemplate?: boolean;
+  /** False when the caller validates nested inline definitions itself. Default true. */
+  inlineDefinitions?: boolean;
+  /** `ctrlyoke validate`: warn on `$parent:` reads in the file's own steps. */
+  warnOnParentReferences?: boolean;
+  /**
+   * The steps come from a working file (draft or run), so an inline workflow
+   * with no steps loads with a diagnostic instead of failing. The file's own
+   * emptiness check is unaffected.
+   */
+  workingFile?: boolean;
+  /** Set only for a nested inline definition validated in a working file. */
+  allowEmptyInline?: boolean;
+}
+
+/** Where each flat step of an authored inline definition sits in its document. */
+interface InlineStepSite {
+  readonly node: unknown;
+  readonly pointer: string;
+  /** Where the step sits in its own definition, which is the parent of anything it launches. */
+  readonly position: InlineParentPosition;
+}
+
+interface InlineStepSites {
+  readonly steps: readonly InlineStepSite[];
+  readonly finalStep: InlineStepSite;
+}
+
+/**
+ * The authored node and pointer of each step the normalizer produces, in the
+ * same order: queue steps with `parallel:` members expanded, then `finalStep`.
+ * A single-step definition is its own step.
+ */
+function inlineStepSites(
+  definition: AuthoredInlineWorkflowDefinition,
+  pointer: string
+): InlineStepSites {
+  const finalStep = {
+    node: undefined as unknown,
+    pointer: `${pointer}/${PROMPT_PROPERTIES.FINAL_STEP}`,
+    position: inlineFinalParentPosition(0),
+  };
+  if (!isMultiStepInlineDefinition(definition)) {
+    return {
+      steps: [
+        { node: definition, pointer, position: inlineParentPositionAt(0) },
+      ],
+      finalStep,
+    };
+  }
+  const steps: Array<{ node: unknown; pointer: string }> = [];
+  const groups: Array<{ startIndex: number; endIndex: number }> = [];
+  (Array.isArray(definition.steps) ? definition.steps : []).forEach(
+    (item, index) => {
+      const itemPointer = `${pointer}/${PROMPT_PROPERTIES.STEPS}/${index}`;
+      if (!isParallelItemSource(item)) {
+        steps.push({ node: item, pointer: itemPointer });
+        return;
+      }
+      const members = Array.isArray(item.parallel) ? item.parallel : [];
+      if (members.length > 0) {
+        groups.push({
+          startIndex: steps.length,
+          endIndex: steps.length + members.length - 1,
+        });
+      }
+      members.forEach((member, memberIndex) =>
+        steps.push({
+          node: member,
+          pointer: `${itemPointer}/${PROMPT_PROPERTIES.PARALLEL}/${memberIndex}`,
+        })
+      );
+    }
+  );
+  finalStep.node = definition.finalStep;
+  finalStep.position = inlineFinalParentPosition(steps.length);
+  return {
+    steps: steps.map((step, index) => ({
+      node: step.node,
+      pointer: step.pointer,
+      position: inlineParentPositionAt(index, groups),
+    })),
+    finalStep,
+  };
+}
+
+/**
+ * Validate the inline definition of a workflow step, as a workflow in its own
+ * right: step numbers are local to it, so a reference may only name steps
+ * before it, and its first step has none. Recurses into nested definitions
+ * (queue, parallel members, `finalStep` and a shorthand `type: workflow`
+ * root) and includes `inlineForbiddenKeyIssues`, so a caller makes one call.
+ *
+ * Messages are labelled with `label` (`Step 3`, `Final step`) and, for a
+ * nested finding, the path down to it (`Step 3 → inline Step 2: ...`). A file
+ * path is not an inline definition and has nothing to validate here.
+ */
+export function inlineWorkflowIssues(
+  step: SubWorkflowStep,
+  label: string,
+  options: InlineWorkflowValidationOptions = {}
+): InlineWorkflowIssue[] {
+  inlineValidationParser ??= new PromptFileParser();
+  return inlineValidationParser.validateInlineWorkflow(step, label, options);
+}
+
+/**
+ * Whether a workflow root is a template (it carries `_templateMeta`): its
+ * `{placeholder}` values are filled in when it is instantiated, so inline
+ * definitions inside it are validated as a template's (`outerTemplate`).
+ */
+export function isTemplateWorkflow(root: object): boolean {
+  return Object.prototype.hasOwnProperty.call(
+    root,
+    PROMPT_PROPERTIES.TEMPLATE_META
+  );
+}
+
+/** `inlineWorkflowIssues` as messages that carry their pointer, for callers without one. */
+export function inlineWorkflowErrors(
+  step: SubWorkflowStep,
+  label: string,
+  outerTemplate = false
+): string[] {
+  return formatInlineIssuesAsErrors(
+    inlineWorkflowIssues(step, label, { outerTemplate })
+  );
+}
+
+/** The step's own definition pointer needs no suffix; a deeper finding names its place. */
+function formatInlineIssuesAsErrors(
+  issues: readonly InlineWorkflowIssue[]
+): string[] {
+  const definitionPointer = `/${PROMPT_PROPERTIES.WORKFLOW_REF}`;
+  return issues.map(({ pointer, message }) =>
+    pointer === definitionPointer ? message : `${message} (at ${pointer})`
+  );
+}
+
+/** Stateless; created on first use so free functions need no parser from a caller. */
+let inlineValidationParser: PromptFileParser | undefined;
 
 /** A step's `name` is capped at this length by the workflow schema. */
 const DISPLAY_NAME_MAX_LENGTH = 100;
@@ -234,7 +518,10 @@ export class PromptFileParser {
    * Parse and validate a prompt file
    * Supports .ctrlyoke.yaml/.yml, .ctrlyoke.json, and .prompt.md files
    */
-  async parsePromptFile(filePath: string): Promise<ParsedPromptFile | null> {
+  async parsePromptFile(
+    filePath: string,
+    options: PromptFileParseOptions = {}
+  ): Promise<ParsedPromptFile | null> {
     this.lastNewerSchemaError = undefined;
     this.lastParseError = undefined;
     try {
@@ -281,8 +568,18 @@ export class PromptFileParser {
       }
 
       const { workflow, warnings } =
-        await this.validateAndNormalizeWithWarnings(parsed, filePath);
-      return PromptFileParser.withWarnings(workflow, warnings);
+        await this.validateAndNormalizeWithWarnings(
+          parsed,
+          filePath,
+          !options.refuseEmptyInlineWorkflows &&
+            WorkflowPaths.parseWorkingFileAddressFromPath(filePath) !==
+              undefined
+        );
+      return PromptFileParser.withWarnings(
+        workflow,
+        warnings,
+        isObject(parsed) && hasOwn(parsed, "_templateMeta")
+      );
     } catch (error) {
       if (isNewerSchemaError(error)) {
         this.lastNewerSchemaError = error;
@@ -322,7 +619,11 @@ export class PromptFileParser {
       parsed,
       contentPath
     );
-    return PromptFileParser.withWarnings(workflow, warnings);
+    return PromptFileParser.withWarnings(
+      workflow,
+      warnings,
+      isObject(parsed) && hasOwn(parsed, "_templateMeta")
+    );
   }
 
   /** Return non-blocking schema warnings without running workflow normalization. */
@@ -458,12 +759,20 @@ export class PromptFileParser {
 
   private async validateAndNormalizeWithWarnings(
     parsed: any,
-    contentPath: string
+    contentPath: string,
+    allowEmptyInlineWorkflows = WorkflowPaths.parseWorkingFileAddressFromPath(
+      contentPath
+    ) !== undefined
   ): Promise<{ workflow: PromptFile; warnings: WorkflowValidationWarning[] }> {
+    // A draft or run file under run storage is a working file: an inline
+    // workflow with no steps yet is a draft there, not a load failure.
+    const workingFile = allowEmptyInlineWorkflows;
     const validation = this.validateWorkflowBeforeNormalization(
       parsed,
       contentPath,
-      path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML"
+      path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML",
+      false,
+      workingFile
     );
     const errors = validation.issues.filter(
       (issue) => issue.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
@@ -490,7 +799,8 @@ export class PromptFileParser {
     source: unknown,
     contentPath: string,
     format: string,
-    markdownFrontmatter = false
+    markdownFrontmatter = false,
+    workingFile = false
   ): {
     parsed: unknown;
     issues: WorkflowTextValidationIssue[];
@@ -593,9 +903,14 @@ export class PromptFileParser {
     if (isObject(parsed)) {
       const inlineCandidates: Array<{
         step: Record<string, unknown>;
-        pointer: string;
+        stepPointer: string;
         label: string;
+        /** The wrapper's place in the root queue, or undefined when it is not a queue step. */
+        flatIndex?: number;
       }> = [];
+      const parallelRanges: Array<{ startIndex: number; endIndex: number }> =
+        [];
+      let queueLength = 0;
       if (Array.isArray(parsed.steps)) {
         // Flattened numbering, as the loaded queue and its messages use.
         let stepNumber = 0;
@@ -604,20 +919,28 @@ export class PromptFileParser {
             isObject(step) && Array.isArray(step.parallel)
               ? step.parallel.map((member, memberIndex) => ({
                   member,
-                  pointer: `/steps/${index}/parallel/${memberIndex}/workflow`,
+                  stepPointer: `/steps/${index}/parallel/${memberIndex}`,
                 }))
-              : [{ member: step, pointer: `/steps/${index}/workflow` }];
-          for (const { member, pointer } of members) {
+              : [{ member: step, stepPointer: `/steps/${index}` }];
+          if (isObject(step) && Array.isArray(step.parallel)) {
+            parallelRanges.push({
+              startIndex: stepNumber,
+              endIndex: stepNumber + members.length - 1,
+            });
+          }
+          for (const { member, stepPointer } of members) {
             stepNumber += 1;
             if (isObject(member) && member.type === STEP_TYPES.WORKFLOW) {
               inlineCandidates.push({
                 step: member,
-                pointer,
+                stepPointer,
                 label: `Step ${stepNumber}`,
+                flatIndex: stepNumber - 1,
               });
             }
           }
         });
+        queueLength = stepNumber;
       }
       if (
         isObject(parsed.finalStep) &&
@@ -625,14 +948,14 @@ export class PromptFileParser {
       ) {
         inlineCandidates.push({
           step: parsed.finalStep,
-          pointer: "/finalStep/workflow",
+          stepPointer: "/finalStep",
           label: "Final step",
         });
       }
       if (parsed.type === STEP_TYPES.WORKFLOW) {
         inlineCandidates.push({
           step: parsed,
-          pointer: "/workflow",
+          stepPointer: "",
           label: "Root workflow step",
         });
       }
@@ -640,15 +963,26 @@ export class PromptFileParser {
       // so its own message goes ahead of that noise.
       const shapeIssues: WorkflowTextValidationIssue[] = [];
       for (const candidate of inlineCandidates) {
-        const step = candidate.step as unknown as SubWorkflowStep;
-        const shapeInvalid =
-          typeof step.workflow !== "string" &&
-          describeInvalidInlineSubWorkflowDefinition(step.workflow) !==
-            undefined;
-        for (const message of inlineRunBoundaryErrors(step, candidate.label)) {
-          (shapeInvalid ? shapeIssues : issues).push({
-            instancePath: candidate.pointer,
-            message,
+        // Closure only warns about unknown keys, so forbidden keys are errors
+        // of their own, reported by the same call.
+        for (const issue of this.validateInlineWorkflow(
+          candidate.step as unknown as SubWorkflowStep,
+          candidate.label,
+          {
+            stepPointer: candidate.stepPointer,
+            outerTemplate: hasOwn(parsed, "_templateMeta"),
+            allowEmptyDefinitions: workingFile,
+            parentPosition:
+              candidate.flatIndex !== undefined
+                ? inlineParentPositionAt(candidate.flatIndex, parallelRanges)
+                : candidate.stepPointer === "/finalStep"
+                  ? inlineFinalParentPosition(queueLength)
+                  : undefined,
+          }
+        )) {
+          (issue.shape ? shapeIssues : issues).push({
+            instancePath: issue.pointer,
+            message: issue.message,
             severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR,
           });
         }
@@ -659,10 +993,19 @@ export class PromptFileParser {
     for (const issue of issues) {
       uniqueIssues.set(`${issue.instancePath}\0${issue.message}`, issue);
     }
+    const emptyInlineWarnings =
+      workingFile && isObject(parsed) && Array.isArray(parsed.steps)
+        ? PromptFileParser.emptyInlineWorkflowWarnings(
+            parsed.steps as WorkflowStep[],
+            isObject(parsed.finalStep)
+              ? (parsed.finalStep as unknown as WorkflowStep)
+              : undefined
+          )
+        : [];
     return {
       parsed,
       issues: [...uniqueIssues.values()],
-      warnings: validation.warnings,
+      warnings: [...validation.warnings, ...emptyInlineWarnings],
     };
   }
 
@@ -819,6 +1162,8 @@ export class PromptFileParser {
       schemas = [defs.endCondition];
     } else if (instancePointer.endsWith("/preCondition")) {
       schemas = [defs.preCondition];
+    } else if (this.isInlineDefinitionPointer(original, instancePointer)) {
+      schemas = this.inlineDefinitionSchemas(target, suggestionCandidatesOnly);
     } else if (isObject(target) && Array.isArray(target.parallel)) {
       schemas = [defs.parallelGroupItem];
     } else {
@@ -835,10 +1180,12 @@ export class PromptFileParser {
     }
 
     const propertySchemas = new Map<string, unknown[]>();
-    const visited = new Set<unknown>();
+    // Only the schemas on the current composition path are guarded, so a
+    // schema reached twice by different siblings still contributes both times.
+    const activePath = new Set<unknown>();
     const visit = (schema: unknown): void => {
-      if (!isObject(schema) || visited.has(schema)) return;
-      visited.add(schema);
+      if (!isObject(schema) || activePath.has(schema)) return;
+      activePath.add(schema);
       const referenced = this.resolveLocalSchemaRef(schema.$ref);
       if (referenced !== undefined) visit(referenced);
       if (isObject(schema.properties)) {
@@ -854,6 +1201,7 @@ export class PromptFileParser {
         const alternatives = schema[key];
         if (Array.isArray(alternatives)) alternatives.forEach(visit);
       }
+      activePath.delete(schema);
     };
     schemas.forEach(visit);
 
@@ -881,6 +1229,52 @@ export class PromptFileParser {
           )
       )
       .map(([name]) => name);
+  }
+
+  /**
+   * True when the pointer addresses an inline sub-workflow definition (the
+   * `workflow` object of a `type: workflow` step or definition) at any depth.
+   * It is decided on the real instance path, so the recursive schema is never
+   * expanded to find it.
+   */
+  private isInlineDefinitionPointer(
+    original: unknown,
+    instancePointer: string
+  ): boolean {
+    const target = workflowPathFromInstancePath(instancePointer, original);
+    const { definitions } = locateWorkflowPath(target, original);
+    return (
+      definitions.length > 1 &&
+      definitions[definitions.length - 1].length === target.length
+    );
+  }
+
+  /**
+   * The schemas that define the keys of an inline definition. An inline
+   * definition is any authored workflow shape, so suggestions use the arm the
+   * authored keys decide (a queue, a prompt, a script, a workflow step) and an
+   * undecided object offers every arm.
+   */
+  private inlineDefinitionSchemas(
+    target: unknown,
+    suggestionCandidatesOnly: boolean
+  ): unknown[] {
+    const definition = this.promptSchema?.$defs?.inlineWorkflowDefinition;
+    const arms: unknown[] = Array.isArray(definition?.anyOf)
+      ? definition.anyOf
+      : [];
+    const armRefs = isObject(target)
+      ? inlineDefinitionArmRefs(target)
+      : undefined;
+    if (!suggestionCandidatesOnly || armRefs === undefined) return [definition];
+    const selected = arms.filter(
+      (arm) =>
+        isObject(arm) &&
+        Array.isArray(arm.allOf) &&
+        isObject(arm.allOf[0]) &&
+        armRefs.includes(String(arm.allOf[0].$ref))
+    );
+    return selected.length > 0 ? selected : [definition];
   }
 
   /** The schema a local `#/...` `$ref` points at, or `undefined` for any other value. */
@@ -1067,11 +1461,16 @@ export class PromptFileParser {
 
   private static withWarnings(
     workflow: PromptFile,
-    warnings: WorkflowValidationWarning[]
+    warnings: WorkflowValidationWarning[],
+    outerTemplate = false
   ): ParsedPromptFile {
     const parsedFile = { ...workflow } as ParsedPromptFile;
     // Parser diagnostics are part of the parse result, not workflow data. Keep
     // them accessible to callers without letting object spreads persist them.
+    Object.defineProperty(parsedFile, "outerTemplate", {
+      value: outerTemplate,
+      enumerable: false,
+    });
     Object.defineProperty(parsedFile, "warnings", {
       value: warnings,
       enumerable: false,
@@ -1103,48 +1502,6 @@ export class PromptFileParser {
   }
 
   /**
-   * Build a ScriptStep from a parsed source object
-   * @param source The source object (parsed JSON/YAML)
-   * @returns ScriptStep with only defined properties
-   */
-  private buildScriptStep(source: any): ScriptStep {
-    const step: ScriptStep = { type: STEP_TYPES.SCRIPT, script: source.script };
-    this.copyStepDisplayProperties(source, step);
-    for (const field of SCRIPT_STEP_COPY_FIELDS) {
-      if (source[field] !== undefined) {
-        Object.assign(step, { [field]: source[field] });
-      }
-    }
-    return step;
-  }
-
-  /**
-   * Build a PromptStep with only explicitly set properties
-   * @param promptText The authored prompt text, retained verbatim
-   * @param source The source object (parsed JSON/YAML)
-   * @returns PromptStep with only defined properties
-   */
-  private buildPromptStep(promptText: string, source: any): PromptStep {
-    const promptStep: PromptStep = { prompt: promptText };
-
-    // Only include properties that are explicitly set
-    if (source.type !== undefined) promptStep.type = source.type;
-    this.copyStepDisplayProperties(source, promptStep);
-    this.copyExecutionProperties(source, promptStep);
-
-    return promptStep;
-  }
-
-  private copyStepDisplayProperties(
-    source: Record<string, unknown>,
-    step: StepDisplayProperties
-  ): void {
-    if (source.name !== undefined) step.name = source.name as string;
-    if (source.enabled !== undefined) step.enabled = source.enabled as boolean;
-    if (source.color !== undefined) step.color = source.color as string;
-  }
-
-  /**
    * Normalize prompt file to consistent format
    * Resolves any prompt values that are file paths to their content
    *
@@ -1160,9 +1517,9 @@ export class PromptFileParser {
       case STEP_TYPES.SCRIPT: {
         if (typeof parsed.script !== "string") break;
         const promptFile: PromptFile = {
-          steps: [this.buildScriptStep(parsed)],
+          steps: [buildScriptStepFromSource(parsed)],
         };
-        this.copyWorkflowLevelProperties(parsed, promptFile);
+        copyWorkflowLevelProperties(parsed, promptFile);
         return promptFile;
       }
       case STEP_TYPES.PROMPT:
@@ -1170,7 +1527,7 @@ export class PromptFileParser {
       case STEP_TYPES.WORKFLOW: {
         const step = await this.buildSubWorkflowStep(parsed, promptFilePath);
         const promptFile: PromptFile = { steps: [step] };
-        this.copyWorkflowLevelProperties(parsed, promptFile);
+        copyWorkflowLevelProperties(parsed, promptFile);
         return promptFile;
       }
       default:
@@ -1186,11 +1543,11 @@ export class PromptFileParser {
 
       // Build PromptFile with workflow-level properties and single prompt
       const promptFile: PromptFile = {
-        steps: [this.buildPromptStep(promptValue, parsed)],
+        steps: [buildPromptStepFromSource(promptValue, parsed)],
       };
 
       // Copy workflow-level properties (if present)
-      this.copyWorkflowLevelProperties(parsed, promptFile);
+      copyWorkflowLevelProperties(parsed, promptFile);
 
       return promptFile;
     }
@@ -1199,18 +1556,15 @@ export class PromptFileParser {
     if (parsed.steps && Array.isArray(parsed.steps)) {
       const resolvedItems: ResolvedParallelItem[] = [];
       let resolvedStepCount = 0;
-      let hasAuthoredParallelGroups = false;
 
       for (const item of parsed.steps) {
-        if (isObject(item) && hasOwn(item, "parallel")) {
-          const failFast = item.failFast;
-          if (failFast !== undefined && typeof failFast !== "boolean") {
-            throw new Error(
-              `Step ${resolvedStepCount + 1}: parallel failFast must be a boolean`
-            );
-          }
+        if (isParallelItemSource(item)) {
+          const { members, failFast } = readParallelItem(
+            item,
+            resolvedStepCount + 1
+          );
           const resolvedMembers: WorkflowStep[] = await Promise.all(
-            (item.parallel as any[]).map((member) =>
+            members.map((member) =>
               this.buildNormalizedStep(member, promptFilePath)
             )
           );
@@ -1219,7 +1573,6 @@ export class PromptFileParser {
             failFast,
           });
           resolvedStepCount += resolvedMembers.length;
-          hasAuthoredParallelGroups = true;
           continue;
         }
 
@@ -1229,56 +1582,15 @@ export class PromptFileParser {
         resolvedStepCount += 1;
       }
 
-      const hasParallelGroups =
-        hasAuthoredParallelGroups || parsed.parallelGroups !== undefined;
-      // Flatten first so both branches agree on step order. Root
-      // `parallelGroups` and authored `parallel:` items are mutually exclusive
-      // (`validateAuthoredParallelStructure` rejects a file carrying both), so
-      // in the root branch flattening is the identity over a flat array.
-      const flattened = flattenParallelItems(resolvedItems);
-      const normalizedTopology =
-        parsed.parallelGroups !== undefined
-          ? normalizeParallelGroupTopology({
-              steps: flattened.topology.steps,
-              parallelGroups: parsed.parallelGroups,
-            })
-          : flattened.topology;
-      const resolvedPrompts = normalizedTopology.steps;
-      if (hasParallelGroups) {
-        this.throwOnParallelReferenceErrors(
-          resolvedPrompts,
-          normalizedTopology.parallelGroups,
-          parsed
-        );
-      }
-
-      // Build PromptFile with workflow-level properties and prompts array.
-      // Only this multi-step form has a workflow `name`; in the single-step
-      // forms above a root `name` belongs to the step.
-      const promptFile: PromptFile = {
-        steps: resolvedPrompts,
-      };
-      const workflowName =
-        typeof parsed.name === "string" ? parsed.name.trim() : "";
-      if (workflowName) {
-        promptFile.name = workflowName;
-      }
-      if (hasParallelGroups) {
-        promptFile.parallelGroups = normalizedTopology.parallelGroups;
-      }
-
+      // Root `parallelGroups` and authored `parallel:` items are mutually
+      // exclusive (`validateAuthoredParallelStructure` rejects a file carrying
+      // both).
+      const queue = normalizeQueueItems(parsed, resolvedItems);
       const rawFinalStep = parsed.finalStep;
-      if (rawFinalStep) {
-        promptFile.finalStep = await this.buildNormalizedStep(
-          rawFinalStep,
-          promptFilePath
-        );
-      }
-
-      // Copy workflow-level properties (if present)
-      this.copyWorkflowLevelProperties(parsed, promptFile);
-
-      return promptFile;
+      const finalStep = rawFinalStep
+        ? await this.buildNormalizedStep(rawFinalStep, promptFilePath)
+        : undefined;
+      return buildMultiStepPromptFile(parsed, queue, finalStep);
     }
 
     throw new Error("Invalid prompt file format");
@@ -1389,7 +1701,7 @@ export class PromptFileParser {
     const sourceType = getStepType(source);
     switch (sourceType) {
       case STEP_TYPES.SCRIPT:
-        return this.buildScriptStep(source);
+        return buildScriptStepFromSource(source);
       case STEP_TYPES.WORKFLOW:
         return this.buildSubWorkflowStep(source, promptFilePath);
       case STEP_TYPES.PROMPT: {
@@ -1397,7 +1709,7 @@ export class PromptFileParser {
           source.prompt,
           promptFilePath
         );
-        return this.buildPromptStep(promptValue, source);
+        return buildPromptStepFromSource(promptValue, source);
       }
       default:
         return assertNever(sourceType);
@@ -1416,20 +1728,13 @@ export class PromptFileParser {
         throw new Error(invalid);
       }
       const inlineStep = source.workflow as InlineSubWorkflowDefinition;
-      if (isPromptStep(inlineStep)) {
+      if (
+        !isMultiStepInlineDefinition(inlineStep) &&
+        isPromptStep(inlineStep)
+      ) {
         await this.validatePromptReference(inlineStep.prompt, promptFilePath);
       }
-      const step = {
-        type: STEP_TYPES.WORKFLOW,
-        workflow: source.workflow,
-      } as Extract<WorkflowStep, { type: typeof STEP_TYPES.WORKFLOW }>;
-      for (const key of SUB_WORKFLOW_STEP_COPY_FIELDS) {
-        const value = source[key];
-        if (value !== undefined) Object.assign(step, { [key]: value });
-      }
-      if (source._runtime !== undefined)
-        step._runtime = source._runtime as typeof step._runtime;
-      return step;
+      return buildSubWorkflowStepFromSource(source);
     }
     if (source.workflow.trim() === "") {
       throw new Error("Sub-workflow step requires a non-empty workflow path");
@@ -1453,84 +1758,19 @@ export class PromptFileParser {
         `Sub-workflow file reference "${source.workflow}" ${reason}`
       );
     }
-    const step = {
-      type: STEP_TYPES.WORKFLOW,
-      workflow: source.workflow,
-    } as Extract<WorkflowStep, { type: typeof STEP_TYPES.WORKFLOW }>;
-    for (const key of SUB_WORKFLOW_STEP_COPY_FIELDS) {
-      const value = source[key];
-      if (value !== undefined) Object.assign(step, { [key]: value });
-    }
-    if (source._runtime !== undefined)
-      step._runtime = source._runtime as typeof step._runtime;
-    return step;
+    return buildSubWorkflowStepFromSource(source);
   }
 
-  private getParallelReferenceErrors(
+  private getParallelReferenceIssues(
     items: WorkflowStep[],
     parallelGroups: ParallelGroupDefinition[],
     workflowProperties?: ParallelValidationProperties
-  ): string[] {
-    return getParallelSiblingReferenceErrors(
+  ): ParallelSiblingReferenceIssue[] {
+    return getParallelSiblingReferenceIssues(
       items,
       parallelGroups,
       workflowProperties
     );
-  }
-
-  private throwOnParallelReferenceErrors(
-    items: WorkflowStep[],
-    parallelGroups: ParallelGroupDefinition[],
-    workflowProperties?: ParallelValidationProperties
-  ): void {
-    const errors = this.getParallelReferenceErrors(
-      items,
-      parallelGroups,
-      workflowProperties
-    );
-    if (errors.length > 0) {
-      throw new Error(errors.join("; "));
-    }
-  }
-
-  /**
-   * Copy workflow-level properties from parsed source to PromptFile.
-   * Centralizes the property copying to avoid duplication between
-   * single-prompt and multi-prompt normalization paths.
-   */
-  private copyWorkflowLevelProperties(
-    parsed: any,
-    promptFile: PromptFile
-  ): void {
-    for (const key of WORKFLOW_PROPERTY_KEYS) {
-      const value = parsed[key];
-      if (value !== undefined) {
-        Object.assign(promptFile, {
-          [key]:
-            key === PROMPT_PROPERTIES.WORKTREE && value === true
-              ? { mode: WORKTREE_MODES.MANAGED }
-              : value,
-        });
-      }
-    }
-    if (parsed.vars !== undefined) promptFile.vars = parsed.vars;
-    if (parsed.conditions !== undefined)
-      promptFile.conditions = parsed.conditions;
-    if (parsed.worktreePresets !== undefined)
-      promptFile.worktreePresets = parsed.worktreePresets;
-  }
-
-  /** Copy every schema-backed execution property while preserving null values. */
-  private copyExecutionProperties(
-    source: Record<string, unknown>,
-    target: ExecutionProperties
-  ): void {
-    for (const key of EXECUTION_PROPERTY_KEYS) {
-      const value = source[key];
-      if (value !== undefined) {
-        Object.assign(target, { [key]: value });
-      }
-    }
   }
 
   /**
@@ -1639,6 +1879,39 @@ export class PromptFileParser {
   }
 
   /**
+   * Non-blocking findings for `$parent:` reads in a root file. The file may
+   * only ever run as a child step, so this is a warning, not an error.
+   * Definitions inline in a step own their `$parent:` references and are not
+   * scanned.
+   */
+  private static parentReferenceWarnings(
+    items: readonly WorkflowStep[],
+    finalStep: WorkflowStep | null | undefined,
+    workflowPriorContext: unknown
+  ): WorkflowValidationWarning[] {
+    const warnings: WorkflowValidationWarning[] = [];
+    const warn = (label: string, pointer: string, reads: string[]) => {
+      if (reads.length === 0) return;
+      warnings.push({
+        code: WORKFLOW_VALIDATION_WARNING_CODES.PARENT_REFERENCE_IN_ROOT_FILE,
+        message: `${label}: ${reads.join(", ")} read${reads.length === 1 ? "s" : ""} the parent workflow's output, which only exists when this file runs as a child step`,
+        propertyPointer: pointer,
+      });
+    };
+    const reads = stepParentOutputReads;
+    if (isParentPriorContext(workflowPriorContext)) {
+      warn("Workflow", "/priorContext", [
+        `priorContext: ${JSON.stringify(workflowPriorContext)}`,
+      ]);
+    }
+    items.forEach((item, index) =>
+      warn(`Step ${index + 1}`, `/steps/${index}`, reads(item))
+    );
+    if (finalStep) warn("Final step", "/finalStep", reads(finalStep));
+    return warnings;
+  }
+
+  /**
    * Validate workflow steps for execution.
    *
    * `finalStep` participates in the emptiness check only: a final-step-only
@@ -1648,18 +1921,186 @@ export class PromptFileParser {
    */
   validateWorkflowSteps(
     items: WorkflowStep[],
-    options?: {
-      finalStep?: WorkflowStep | null;
-      parallelGroups?: ParallelGroupDefinition[];
-      workflowProperties?: ParallelValidationProperties;
-      globalMaxSteps?: number;
-    }
+    options?: StepValidationOptions
   ): WorkflowValidationResult {
-    const errors: string[] = [];
-    const warnings: WorkflowValidationWarning[] = [];
+    const { issues, warnings } = this.collectStepValidation(items, options);
+    const errors = issues.map((issue) => issue.message);
+    return {
+      valid: errors.length === 0,
+      errors,
+      warnings,
+    };
+  }
 
-    if (!hasExecutableSteps({ steps: items, finalStep: options?.finalStep })) {
-      errors.push("No steps found");
+  /**
+   * Validate the inline definition of a workflow step. See
+   * {@link inlineWorkflowIssues}, which wraps this for callers without a parser.
+   */
+  validateInlineWorkflow(
+    step: SubWorkflowStep,
+    label: string,
+    options: InlineWorkflowValidationOptions = {}
+  ): InlineWorkflowIssue[] {
+    if (typeof step.workflow === "string") return [];
+    const stepPointer = options.stepPointer ?? "";
+    const forbiddenKeys = inlineForbiddenKeyIssues(
+      step,
+      stepPointer,
+      options.outerTemplate
+    ).map(({ pointer, message }) => ({
+      pointer,
+      message: `${label}: ${message}`,
+      shape: true,
+    }));
+    const definitionIssues = this.inlineDefinitionIssues(
+      step.workflow,
+      `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+      new Set(),
+      options.parentPosition,
+      options.allowEmptyDefinitions
+    ).map((issue) => {
+      const { pointer, message, shape } = scopeInlineIssue(label, issue);
+      return { pointer, message, shape };
+    });
+    return [...definitionIssues, ...forbiddenKeys];
+  }
+
+  /**
+   * The findings for one inline definition and, below it, every nested one,
+   * each in the frame of the definition it was raised in. Forbidden keys are
+   * the caller's, because their walker already covers the whole tree.
+   */
+  private inlineDefinitionIssues(
+    definition: unknown,
+    pointer: string,
+    ancestors: Set<object>,
+    parentPosition?: InlineParentPosition,
+    allowEmpty?: boolean
+  ): InlineDefinitionIssue[] {
+    const malformed = (message: string): InlineDefinitionIssue[] => [
+      { pointer, message, shape: true, stepScoped: false },
+    ];
+    const invalid = describeInvalidInlineSubWorkflowDefinition(definition);
+    if (invalid) return malformed(invalid);
+    if (!isObject(definition) || ancestors.has(definition)) {
+      return malformed("Inline workflow definition cannot contain itself");
+    }
+    const authored = definition as unknown as AuthoredInlineWorkflowDefinition;
+    const sites = inlineStepSites(authored, pointer);
+    const singleStep = !isMultiStepInlineDefinition(authored);
+
+    // Nested definitions first: a malformed one is reported where it sits,
+    // not as a failure of the definition that normalizes around it.
+    const nestedIssues: InlineDefinitionIssue[] = [];
+    ancestors.add(definition);
+    const visitNested = (site: InlineStepSite, locator: string) => {
+      if (
+        !isObject(site.node) ||
+        site.node.type !== STEP_TYPES.WORKFLOW ||
+        typeof site.node.workflow === "string"
+      ) {
+        return;
+      }
+      for (const issue of this.inlineDefinitionIssues(
+        site.node.workflow,
+        `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+        ancestors,
+        site.position,
+        allowEmpty
+      )) {
+        nestedIssues.push(scopeInlineIssue(locator, issue));
+      }
+    };
+    sites.steps.forEach((site, index) =>
+      visitNested(site, `Step ${index + 1}`)
+    );
+    visitNested(sites.finalStep, "Final step");
+    ancestors.delete(definition);
+    if (nestedIssues.some((issue) => issue.shape)) return nestedIssues;
+
+    let promptFile;
+    try {
+      promptFile = normalizeInlineWorkflowDefinition(authored).promptFile;
+    } catch (error) {
+      if (error instanceof ParallelSiblingReferenceError) {
+        return [
+          ...error.issues.map(({ stepIndex, message }) => ({
+            pointer: sites.steps[stepIndex]?.pointer ?? pointer,
+            message,
+            shape: false,
+            stepScoped: true,
+          })),
+          ...nestedIssues,
+        ];
+      }
+      return malformed(getErrorMessage(error));
+    }
+    const issues: InlineDefinitionIssue[] = [];
+    // A lone step was never checked for content here; only its references.
+    if (!singleStep) {
+      const content = this.collectStepValidation(promptFile.steps, {
+        finalStep: promptFile.finalStep,
+        parallelGroups: promptFile.parallelGroups,
+        workflowProperties: promptFile,
+        inlineDefinitions: false,
+        allowEmptyInline: allowEmpty,
+      });
+      for (const { message, stepIndex } of content.issues) {
+        issues.push({
+          pointer:
+            stepIndex === undefined
+              ? pointer
+              : (sites.steps[stepIndex]?.pointer ?? pointer),
+          message,
+          shape: false,
+          stepScoped: stepIndex !== undefined,
+        });
+      }
+    }
+    issues.push(
+      ...getInlineReferenceBoundIssues({
+        steps: promptFile.steps,
+        finalStep: promptFile.finalStep,
+        parallelGroups: promptFile.parallelGroups,
+        stepPointers: sites.steps.map((site) => site.pointer),
+        finalStepPointer: sites.finalStep.pointer,
+        singleStep,
+        parentPosition,
+      }).map(({ pointer: issuePointer, message, stepScoped }) => ({
+        pointer: issuePointer,
+        message,
+        shape: false,
+        stepScoped,
+      })),
+      ...nestedIssues
+    );
+    return issues;
+  }
+
+  private collectStepValidation(
+    items: WorkflowStep[],
+    options?: StepValidationOptions
+  ): { issues: StepValidationIssue[]; warnings: WorkflowValidationWarning[] } {
+    const errors: StepValidationIssue[] = [];
+    const warnings: WorkflowValidationWarning[] = [];
+    const checkInline = options?.inlineDefinitions !== false;
+    const rejectStep = (stepIndex: number, message: string) =>
+      errors.push({ stepIndex, message });
+
+    if (
+      !options?.allowEmptyInline &&
+      !hasExecutableSteps({ steps: items, finalStep: options?.finalStep })
+    ) {
+      errors.push({ message: "No steps found" });
+    }
+
+    if (options?.workingFile) {
+      warnings.push(
+        ...PromptFileParser.emptyInlineWorkflowWarnings(
+          items ?? [],
+          options.finalStep
+        )
+      );
     }
 
     const stepLimitWarning = this.getStepLimitWarning(
@@ -1668,6 +2109,15 @@ export class PromptFileParser {
       options?.globalMaxSteps
     );
     if (stepLimitWarning) warnings.push(stepLimitWarning);
+    if (options?.warnOnParentReferences) {
+      warnings.push(
+        ...PromptFileParser.parentReferenceWarnings(
+          items ?? [],
+          options.finalStep,
+          options.workflowProperties?.priorContext
+        )
+      );
+    }
 
     if (options?.parallelGroups !== undefined) {
       try {
@@ -1676,10 +2126,10 @@ export class PromptFileParser {
           parallelGroups: options.parallelGroups,
         });
       } catch (error) {
-        errors.push(getErrorMessage(error));
+        errors.push({ message: getErrorMessage(error) });
       }
       errors.push(
-        ...this.getParallelReferenceErrors(
+        ...this.getParallelReferenceIssues(
           items,
           options.parallelGroups,
           options.workflowProperties
@@ -1697,14 +2147,27 @@ export class PromptFileParser {
       );
 
       if (isSubWorkflowStep(item) && typeof item.workflow !== "string") {
-        errors.push(...inlineRunBoundaryErrors(item, `Step ${index + 1}`));
+        if (checkInline) {
+          errors.push(
+            ...formatInlineIssuesAsErrors(
+              this.validateInlineWorkflow(item, `Step ${index + 1}`, {
+                outerTemplate: options?.outerTemplate,
+                allowEmptyDefinitions: options?.workingFile,
+                parentPosition: inlineParentPositionAt(
+                  index,
+                  options?.parallelGroups
+                ),
+              })
+            ).map((message) => ({ stepIndex: index, message }))
+          );
+        }
         return;
       }
 
       // Script steps only require a non-empty script field
       if (isScriptStep(item)) {
         if (!item.script || item.script.trim().length === 0) {
-          errors.push(`Step ${index + 1}: Empty script command`);
+          rejectStep(index, `Step ${index + 1}: Empty script command`);
         }
         return;
       }
@@ -1712,18 +2175,22 @@ export class PromptFileParser {
       if (!isPromptStep(item)) return;
 
       if (!item.prompt || item.prompt.trim().length === 0) {
-        errors.push(`Prompt ${index + 1}: Empty prompt text`);
+        rejectStep(index, `Prompt ${index + 1}: Empty prompt text`);
       }
 
       if (item.endCondition) {
         if (!item.endCondition.script) {
-          errors.push(`Prompt ${index + 1}: End condition missing script path`);
+          rejectStep(
+            index,
+            `Prompt ${index + 1}: End condition missing script path`
+          );
         }
         // `expected` is optional — omitting it means "pass when the script
         // exits 0". A leftover `returns` is named explicitly so the rename is
         // obvious rather than silently dropping the author's comparison.
         if ("returns" in item.endCondition) {
-          errors.push(
+          rejectStep(
+            index,
             `Prompt ${index + 1}: End condition \`returns\` was renamed to \`expected\`; omit it entirely to pass on exit code 0`
           );
         }
@@ -1739,20 +2206,75 @@ export class PromptFileParser {
         )
       );
       if (
+        checkInline &&
         isSubWorkflowStep(options.finalStep) &&
         typeof options.finalStep.workflow !== "string"
       ) {
         errors.push(
-          ...inlineRunBoundaryErrors(options.finalStep, "Final step")
+          ...formatInlineIssuesAsErrors(
+            this.validateInlineWorkflow(options.finalStep, "Final step", {
+              outerTemplate: options.outerTemplate,
+              allowEmptyDefinitions: options.workingFile,
+              parentPosition: inlineFinalParentPosition(items.length),
+            })
+          ).map((message) => ({ message }))
         );
       }
     }
 
-    return {
-      valid: errors.length === 0,
-      errors,
-      warnings,
+    return { issues: errors, warnings };
+  }
+
+  /**
+   * One warning per inline workflow, at any depth, that has no steps yet. A
+   * working file may hold one (a draft the author has only named so far); the
+   * parent cannot launch until a step is added.
+   */
+  private static emptyInlineWorkflowWarnings(
+    items: readonly WorkflowStep[],
+    finalStep: WorkflowStep | null | undefined
+  ): WorkflowValidationWarning[] {
+    const warnings: WorkflowValidationWarning[] = [];
+    const visit = (step: unknown, label: string, pointer: string): void => {
+      const candidate = step as WorkflowStep | null | undefined;
+      if (!candidate || !isObject(candidate) || !isSubWorkflowStep(candidate)) {
+        return;
+      }
+      const definition = candidate.workflow;
+      if (typeof definition === "string" || !isObject(definition)) return;
+      const authored =
+        definition as unknown as AuthoredInlineWorkflowDefinition;
+      if (!isMultiStepInlineDefinition(authored)) return;
+      const members: unknown[] = (authored.steps ?? []).flatMap((entry) =>
+        isObject(entry) && Array.isArray(entry.parallel)
+          ? entry.parallel
+          : [entry]
+      );
+      if (members.length === 0 && !authored.finalStep) {
+        warnings.push({
+          code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW,
+          message: `${label}: the inline workflow has no steps yet, so this workflow cannot run until one is added`,
+          propertyPointer: `${pointer}/workflow`,
+        });
+      }
+      members.forEach((member, index) =>
+        visit(
+          member,
+          `${label} → inline Step ${index + 1}`,
+          `${pointer}/workflow/steps/${index}`
+        )
+      );
+      visit(
+        authored.finalStep,
+        `${label} → inline Final step`,
+        `${pointer}/workflow/finalStep`
+      );
     };
+    items.forEach((item, index) =>
+      visit(item, `Step ${index + 1}`, `/steps/${index}`)
+    );
+    visit(finalStep, "Final step", "/finalStep");
+    return warnings;
   }
 
   private getStepLimitWarning(
@@ -1778,6 +2300,47 @@ export class PromptFileParser {
       propertyPointer: workflowMaxSteps === undefined ? "/steps" : "/maxSteps",
     };
   }
+}
+
+const INLINE_DEFINITION_ARM_REFS = {
+  QUEUE: ["#/$defs/authoredMultiStep"],
+  PROMPT: ["#/$defs/authoredPromptStep"],
+  SCRIPT: ["#/$defs/authoredScriptStep", "#/$defs/legacyInlineScript"],
+  WORKFLOW: ["#/$defs/authoredWorkflowStep"],
+} as const;
+
+/**
+ * The inline-definition arms (named by the `$ref` each arm composes) that the
+ * authored keys select, or `undefined` while the object has not decided a shape.
+ */
+function inlineDefinitionArmRefs(
+  definition: Record<string, unknown>
+): readonly string[] | undefined {
+  if (
+    hasOwn(definition, PROMPT_PROPERTIES.STEPS) ||
+    hasOwn(definition, PROMPT_PROPERTIES.FINAL_STEP)
+  ) {
+    return INLINE_DEFINITION_ARM_REFS.QUEUE;
+  }
+  const stepType = definition[PROMPT_PROPERTIES.STEP_TYPE];
+  if (stepType === STEP_TYPES.WORKFLOW) {
+    return INLINE_DEFINITION_ARM_REFS.WORKFLOW;
+  }
+  if (
+    stepType === STEP_TYPES.SCRIPT ||
+    (stepType === undefined &&
+      hasOwn(definition, PROMPT_PROPERTIES.SCRIPT) &&
+      !hasOwn(definition, PROMPT_PROPERTIES.PROMPT))
+  ) {
+    return INLINE_DEFINITION_ARM_REFS.SCRIPT;
+  }
+  if (
+    stepType === STEP_TYPES.PROMPT ||
+    hasOwn(definition, PROMPT_PROPERTIES.PROMPT)
+  ) {
+    return INLINE_DEFINITION_ARM_REFS.PROMPT;
+  }
+  return undefined;
 }
 
 /** Index of a step kind in the schema's prompt/script single-step union. */

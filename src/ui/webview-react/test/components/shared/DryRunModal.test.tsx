@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { WorkflowExecutionPreview } from "@root/types/ExecutionPreviewTypes";
+import { useUiStore } from "@store/uiStore";
+import type {
+  TestRunPlacementPreview,
+  WorkflowExecutionPreview,
+} from "@root/types/ExecutionPreviewTypes";
 import type { HarnessCapabilityRegistrySnapshot } from "@root/types/CompatibilityTypes";
 import {
   CAPABILITY_DOMAINS,
@@ -19,6 +23,8 @@ import {
   PREVIEW_STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   formatSubWorkflowRunsLabel,
+  INLINE_PROJECTION_UI_TEXT,
+  TEST_RUN_PLACEMENT_KINDS,
 } from "@root/types/DashboardConstants";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "@root/types/SubWorkflowTypes";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
@@ -249,6 +255,7 @@ function makeCapabilitySnapshot(): HarnessCapabilityRegistrySnapshot {
 describe("DryRunModal", () => {
   beforeEach(() => {
     useExecutionPreviewStore.getState().reset();
+    useUiStore.setState({ inlineFrames: [] });
     useWorkflowStore.getState().resetWorkflow();
     useSettingsStore.getState().resetSettings();
     useHarnessCapabilityStore.getState().resetCapabilitySnapshot();
@@ -262,6 +269,116 @@ describe("DryRunModal", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("opens an editable inline wrapper from its preview and hides the action when frozen", async () => {
+    const user = userEvent.setup();
+    const address = {
+      workflowKey: "workflow-a" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    };
+    const wrapper = {
+      type: "workflow",
+      workflow: { steps: [{ prompt: "hello" }] },
+      _runtime: { stepId: "wrapper" },
+    } as any;
+    const nested = {
+      summary: "Inline workflow: 1 step",
+      segment: "wrapper",
+      queueStepCount: 1,
+      finalStepOnly: false,
+      steps: [],
+      parallelGroups: [],
+      parallelGroupPreflights: [],
+    };
+    const entry = {
+      ...preview.steps[0],
+      subWorkflow: {
+        source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        childName: "Child",
+        nested,
+      },
+    } as WorkflowExecutionPreview["steps"][number];
+    useUiStore.setState({
+      displayedViewAddress: address,
+      inlineProjectionReadOnly: null,
+    });
+    useWorkflowStore.setState({ steps: [wrapper] });
+    openPreview({ kind: "workflow" }, { ...preview, steps: [entry] });
+    const { rerender } = render(<DryRunModal scope={{ kind: "workflow" }} />);
+    await user.click(screen.getByText("Runs Inline workflow: 1 step"));
+    const edit = screen.getByRole("button", { name: /Edit inline workflow/ });
+    act(() =>
+      useWorkflowStore.setState({
+        steps: [
+          { ...wrapper, _runtime: { ...wrapper._runtime, startedAt: 1 } },
+        ],
+      })
+    );
+    expect(
+      screen.queryByRole("button", { name: /Edit inline workflow/ })
+    ).not.toBeInTheDocument();
+    act(() => useWorkflowStore.setState({ steps: [wrapper] }));
+    act(() =>
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step",
+            summary: "Inline",
+          },
+        ],
+        inlineProjectionReadOnly: { reason: "started" } as any,
+      })
+    );
+    expect(
+      screen.queryByRole("button", { name: /Edit inline workflow/ })
+    ).not.toBeInTheDocument();
+    act(() =>
+      useUiStore.setState({ inlineFrames: [], inlineProjectionReadOnly: null })
+    );
+    rerender(<DryRunModal scope={{ kind: "workflow" }} />);
+    await user.click(
+      screen.getByRole("button", { name: /Edit inline workflow/ })
+    );
+    expect(sendMessage).toHaveBeenCalledWith("openInlineProjection", {
+      from: address,
+      segment: "wrapper",
+    });
+    expect(useExecutionPreviewStore.getState().status).not.toBe("ready");
+    void edit;
+  });
+
+  it("hides Run workflow and the host-side export inside an inline projection", () => {
+    openPreview({ kind: "workflow" }, preview);
+    const { rerender } = render(<DryRunModal scope={{ kind: "workflow" }} />);
+    expect(screen.getByText("Run workflow")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+
+    act(() => {
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step 2",
+            summary: "Inline workflow",
+          },
+        ],
+      });
+    });
+    rerender(<DryRunModal scope={{ kind: "workflow" }} />);
+    expect(screen.queryByText("Run workflow")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Export" })
+    ).not.toBeInTheDocument();
+    // Copying the preview stays: it sends nothing to the host.
+    expect(
+      screen.getByRole("button", { name: "Copy payload" })
+    ).toBeInTheDocument();
   });
 
   it("shows named directory switch, create, and blocker details", () => {
@@ -479,6 +596,95 @@ describe("DryRunModal", () => {
     expect(screen.getByText("Sandbox").parentElement).toHaveTextContent(
       `Sandbox${label}`
     );
+  });
+
+  describe("Test run placement (I11)", () => {
+    const withPlacement = (
+      testRunPlacement: TestRunPlacementPreview | undefined
+    ): WorkflowExecutionPreview => ({ ...preview, testRunPlacement });
+
+    it("shows a planned fresh worktree as any worktree is shown, in step scope", () => {
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        withPlacement({
+          kind: TEST_RUN_PLACEMENT_KINDS.ISOLATED,
+          worktree: {
+            mode: WORKTREE_MODES.MANAGED,
+            origin: WORKTREE_CONFIG_ORIGINS.AUTHORED,
+            base: "release/1.2",
+            setupCommand: "npm ci",
+            eligible: true,
+            plannedDirectoryIsExact: false,
+            plannedDirectoryNotice:
+              INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_ISOLATED_NOTE,
+          },
+        })
+      );
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      const section = screen.getByTestId("dry-run-test-run-placement");
+      expect(
+        within(section).getByText(
+          INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_TITLE
+        )
+      ).toBeInTheDocument();
+      expect(within(section).getByText("Worktree")).toBeInTheDocument();
+      expect(within(section).getByText("release/1.2")).toBeInTheDocument();
+      expect(within(section).getByText("npm ci")).toBeInTheDocument();
+      expect(
+        within(section).getByText(
+          INLINE_PROJECTION_UI_TEXT.TEST_RUN_PLACEMENT_ISOLATED_NOTE
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("says the workspace checkout needs confirmation, and why", () => {
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        withPlacement({
+          kind: TEST_RUN_PLACEMENT_KINDS.WORKSPACE,
+          why: "its worktree is false",
+        })
+      );
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      const note = screen.getByTestId("dry-run-test-run-placement-workspace");
+      expect(note).toHaveTextContent(
+        "This Test run would run in the workspace checkout because its worktree is false."
+      );
+      expect(note).toHaveTextContent("confirm");
+    });
+
+    it("names an unresolvable base with the git detail", () => {
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        withPlacement({
+          kind: TEST_RUN_PLACEMENT_KINDS.UNRESOLVABLE,
+          base: "no-such-branch",
+          detail: "unknown revision",
+        })
+      );
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      const note = screen.getByTestId(
+        "dry-run-test-run-placement-unresolvable"
+      );
+      expect(note).toHaveTextContent("no-such-branch");
+      expect(note).toHaveTextContent("unknown revision");
+    });
+
+    it("shows nothing for a preview without a placement", () => {
+      openPreview({ kind: "step", stepIndex: 0 }, withPlacement(undefined));
+
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 0 }} />);
+
+      expect(
+        screen.queryByTestId("dry-run-test-run-placement")
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("keeps tab order and primary icon shapes stable while showing severity and permission badges", () => {
@@ -1287,6 +1493,66 @@ describe("DryRunModal", () => {
       ...preview,
       steps: [...preview.steps, fileChild, inlineLane],
     };
+
+    it("expands nested inline workflows recursively, including a final-only child", async () => {
+      const user = userEvent.setup();
+      const finalChild: WorkflowExecutionPreview["steps"][number] = {
+        ...inlineLane,
+        stepName: "Inner workflow",
+        type: PREVIEW_STEP_TYPES.WORKFLOW,
+        subWorkflow: {
+          source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          childName: "Inner workflow",
+          nested: {
+            summary: "Inline workflow: final step only",
+            queueStepCount: 0,
+            finalStepOnly: true,
+            steps: [],
+            finalStep: { ...preview.steps[1], stepName: "Final child" },
+            parallelGroups: [],
+            parallelGroupPreflights: [],
+          },
+        },
+      };
+      const parent: WorkflowExecutionPreview["steps"][number] = {
+        ...inlineLane,
+        type: PREVIEW_STEP_TYPES.WORKFLOW,
+        subWorkflow: {
+          source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          childName: "Outer workflow",
+          nested: {
+            summary: "Inline workflow: 2 steps",
+            queueStepCount: 2,
+            finalStepOnly: false,
+            steps: [
+              { ...preview.steps[0], stepName: "First child" },
+              finalChild,
+            ],
+            parallelGroups: [],
+            parallelGroupPreflights: [],
+          },
+        },
+      } as const;
+      openPreview(
+        { kind: "step", stepIndex: 3 },
+        { ...preview, steps: [parent] }
+      );
+      render(<DryRunModal scope={{ kind: "step", stepIndex: 3 }} />);
+
+      const outer = screen.getByText("Runs Inline workflow: 2 steps", {
+        selector: "summary",
+      });
+      expect(outer.parentElement).not.toHaveAttribute("open");
+      expect(screen.queryByText("First child")).not.toBeVisible();
+      await user.click(outer);
+      expect(screen.getByText("First child")).toBeVisible();
+      const inner = screen.getByText("Runs Inline workflow: final step only", {
+        selector: "summary",
+      });
+      expect(inner.parentElement).not.toHaveAttribute("open");
+      await user.click(inner);
+      expect(screen.getByText("Final child")).toBeVisible();
+    });
 
     it("lists a file child as 'Runs <file>' in the rail and the timeline", () => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({

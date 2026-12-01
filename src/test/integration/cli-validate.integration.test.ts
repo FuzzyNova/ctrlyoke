@@ -116,6 +116,83 @@ suite("ctrlyoke validate compatibility command", () => {
     assert.match(roots.stdout, /No pending workflow external file roots/u);
   });
 
+  test("rejects forbidden keys inside an inline workflow definition", async function () {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-validate-inline-")
+    );
+    temporaryRoots.push(root);
+    const workflow = path.join(root, "inline.ctrlyoke.yaml");
+    await fs.writeFile(
+      workflow,
+      [
+        "steps:",
+        "  - type: workflow",
+        "    workflow:",
+        "      steps:",
+        "        - prompt: child",
+        "      finalStep:",
+        "        prompt: wrap up",
+        "        _runtime: {}",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const human = await runCli(["validate", workflow], root);
+    assert.notStrictEqual(human.code, 0);
+    assert.match(
+      human.stderr,
+      /\/steps\/0\/workflow\/finalStep\/_runtime: Step 1: Inline workflow definitions cannot contain run metadata: '_runtime'/u
+    );
+  });
+
+  test("rejects an inline workflow reference that crosses its own step bounds", async function () {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-validate-inline-bounds-")
+    );
+    temporaryRoots.push(root);
+    const workflow = path.join(root, "inline-bounds.ctrlyoke.yaml");
+    await fs.writeFile(
+      workflow,
+      [
+        "steps:",
+        "  - prompt: parent step",
+        "  - type: workflow",
+        "    workflow:",
+        "      steps:",
+        "        - prompt: child one",
+        "        - prompt: child two reads $step:1 and then $step:5",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const human = await runCli(["validate", workflow], root);
+    assert.notStrictEqual(human.code, 0);
+    assert.match(
+      human.stderr,
+      /\/steps\/1\/workflow\/steps\/1\/prompt: Step 2 → inline Step 2: \$step:5 does not refer to an earlier step of this inline workflow \(only step 1 comes before this step\)/u
+    );
+    assert.doesNotMatch(human.stderr, /\$step:1 /u);
+
+    await fs.writeFile(
+      workflow,
+      [
+        "steps:",
+        "  - prompt: parent step",
+        "  - type: workflow",
+        "    workflow:",
+        "      steps:",
+        "        - prompt: child one",
+        "        - prompt: child two reads $step:1",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+    const valid = await runCli(["validate", workflow], root);
+    assert.strictEqual(valid.code, 0, valid.stderr);
+  });
+
   test("refuses newer workflow formats with exit 2 and a distinct JSON code", async function () {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-validate-newer-")

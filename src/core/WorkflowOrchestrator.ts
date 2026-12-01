@@ -12,17 +12,54 @@ import {
   ExecutionPreviewService,
   type ExecutionPreviewHarness,
 } from "./ExecutionPreviewService";
-import { WorkingFileManager } from "./WorkingFileManager";
+import {
+  WorkingFileManager,
+  applyWorkflowPropertyWrites,
+} from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
   buildEphemeralWorkflowStep,
+  buildMergedFinalStepEdit,
+  buildMergedStepEdit,
   buildPromptStepProperties,
   buildWorkflowStepFromProperties,
   sanitizeClipboardWorkflowStep,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
+import { replaceInlineWrapper } from "./InlineProjection";
+import { isRecord } from "../utils/JsonTypeGuards";
+import { assertStepMutable, positionalStepIds } from "./StepIdentity";
+import {
+  InlineProjectionCommitError,
+  InlineProjectionService,
+  type InlineBaseMatch,
+  inlineWrapperLost,
+  type InlineNewWrapperCommit,
+  type InlineNewWrapperResult,
+  type InlineWrapperCommit,
+} from "./orchestration/InlineProjectionService";
+import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
+import {
+  InlineTestRunLauncher,
+  InlineTestRunNeedsConfirmationError,
+  InlineTestRunRefusedError,
+  type InlineTestRunBase,
+} from "./orchestration/InlineTestRunLauncher";
+import { toTestRunPlacementPreview } from "./orchestration/InlineTestRunPlacement";
+import { redactTestRunPlacement } from "../types/PreviewRedactor";
+import {
+  deriveInlineTestRunBadges,
+  inlineTestRunBadgesSignature,
+  listInlineTestRuns,
+  readTestRunLiveness,
+  type InlineTestRunViewsDeps,
+} from "./orchestration/InlineTestRunViews";
+import type {
+  ViewDefinition,
+  ViewDefinitionSource,
+} from "./orchestration/ViewDefinitionSource";
 import { PromptQueue } from "./PromptQueue";
 import {
   QueueState,
@@ -33,12 +70,18 @@ import {
   type PromptFile,
   type ParsedPromptFile,
   type SubWorkflowStep,
+  type WorktreeConfig,
   type WorkflowStep,
   type WorkflowKey,
   hasExecutableSteps,
+  isSubWorkflowStep,
   type RunRef,
   type WorkflowRunAddress,
   type WorkflowViewAddress,
+  type InlinePendingWrapper,
+  type AuthoredInlineWorkflowDefinition,
+  type WorkflowLineageViewAddress,
+  type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
   type WorktreeRunProjection,
   type WorkspaceWorktreeOwnership,
@@ -47,9 +90,17 @@ import {
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import {
   ACTION_TYPES,
+  isInlineProjectionQueueAction,
+  queuePositionForAction,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
+  STEP_KEY_FORMAT,
+  FINAL_STEP_PHASES,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
+  PROMPT_PROPERTIES,
+  STEP_TYPES,
   getHarnessDisplayName,
   MESSAGE_TYPES,
   PANEL_CLIENT_ID,
@@ -70,8 +121,13 @@ import {
   type RunDefinitionDecision,
   ACTIVE_EXECUTION_STATES,
   APPEND_MODES,
-  INLINE_PARALLEL_APPEND_REFUSAL,
+  DEFAULT_WORKFLOW_NAME,
+  NODE_ERROR_CODES,
+  STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
+  INLINE_TEST_RUN_CONFIRMATION_KINDS,
+  INLINE_TEST_RUN_REFUSAL_REASONS,
+  INLINE_TEST_RUN_RESULT_STATUSES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
@@ -101,22 +157,45 @@ import type {
   WorkflowDefinitionMutation,
   WorkflowViewIdentityMessage,
   ExecutionPreviewScope,
+  InlineTestRunResultMessage,
+  CopyInlineDefinitionMessage,
+  InlineDefinitionCopiedMessage,
+  ExtractInlineDefinitionMessage,
+  InlineDefinitionExtractedMessage,
+  InlineTestRunsLoadedMessage,
+  LoadInlineTestRunsMessage,
+  LoadInlineCopySourceMessage,
+  InlineCopySourceLoadedMessage,
+  InlineCopyProvenanceChange,
+  InlineWrapperTarget,
+  RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
-import { getErrorMessage } from "../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
 import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
+import {
+  isUntrustedRunDefinition,
+  verifyRunDefinitionFile,
+} from "../utils/RunDefinitionAnchor";
+import {
+  preflightWorkflowSecrets,
+  UnapprovedSecretGrantsError,
+} from "../utils/SecretResolver";
 import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
   isSelfOwnedLock,
+  readWorkflowLockInspection,
   readWorkflowLockOwnershipInspection,
 } from "../utils/WorkflowLockInspector";
+import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   WorkflowScheduler,
@@ -172,7 +251,11 @@ import {
   type DefinitionRollbackInvalidation,
   type StepColorInvalidation,
 } from "./orchestration/RunViewPublisher";
-import { sameViewAddress } from "../utils/WorkflowViewAddress";
+import {
+  inlineProjectionRefusal,
+  sameViewAddress,
+} from "../utils/WorkflowViewAddress";
+import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
 import {
   RunLifecycleService,
   type RunLifecycleViewPort,
@@ -183,7 +266,23 @@ import {
   type WorktreeManagementState,
   type WorktreeSyncResult,
 } from "./orchestration/WorktreeManager";
-import { PromptFileParser } from "./PromptFileParser";
+import {
+  PromptFileParser,
+  inlineForbiddenKeyIssues,
+  inlineWorkflowErrors,
+  isTemplateWorkflow,
+} from "./PromptFileParser";
+import { InlineCopyService } from "./orchestration/InlineCopyService";
+import {
+  InlineExtractService,
+  type InlineExtractWrapper,
+} from "./orchestration/InlineExtractService";
+import {
+  InlineCopyProvenanceService,
+  type InlineWrapperIdentity,
+  type QueueSnapshot,
+} from "./orchestration/InlineCopyProvenanceService";
+import { inlinePathKey } from "../utils/InlinePath";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import {
   createNoWorktreeExecutionWorkspace,
@@ -192,6 +291,8 @@ import {
 import { mapExecutionPathToSourceCheckout } from "../platform/WorkspaceRootResolver";
 import type { SubWorkflowQueueTarget } from "../platform/QueueAsSubWorkflowCommand";
 import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
+import type { ExecutionPropertyDefaults } from "../types/ExecutionPropertyResolver";
+import { withInlineChildSettingsDefaults } from "./InlineChildSettingsDefaults";
 import type { UserFeedbackSink } from "./UserFeedbackSink";
 import { notifyUserFeedback } from "./UserFeedbackSink";
 import {
@@ -200,6 +301,7 @@ import {
 } from "../ui/DashboardBroadcastHub";
 import { promptBatchApprovalForPendingWorkspaceSecretGrants } from "../ui/SecretGrantsTrustPrompt";
 import { promptBatchApprovalForPendingWorkflowExternalRoots } from "../ui/ExternalRootsApproval";
+import type { PromptEditorOrchestratorPort } from "../ui/PromptEditorSupportService";
 import {
   NullUserInteractionPort,
   type UserInteractionPort,
@@ -240,6 +342,26 @@ const PANEL_READY_IN_FLIGHT_MAX_WAIT_MS = 30_000;
  * misses on Windows, so a LOAD_WORKFLOW carrying a route-normalized path would
  * fail to match the live running instance and build a fresh STOPPED duplicate.
  */
+/**
+ * The `inline` arm of a method that must never act on an inline projection:
+ * it refuses before anything is written.
+ */
+function refuseInline(operation: string): () => Promise<never> {
+  return async () => {
+    throw inlineProjectionRefusal(operation);
+  };
+}
+
+/** Refuse a non-dispatched mutation path that would otherwise read INLINE as "no run address". */
+function assertNotInlineMutation(
+  mutation: WorkflowDefinitionMutation | undefined,
+  operation: string
+): void {
+  if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    throw inlineProjectionRefusal(operation);
+  }
+}
+
 function sameWorkingFilePath(
   a: string | null | undefined,
   b: string | null | undefined
@@ -328,7 +450,78 @@ const snapshotContentRequests = new Map<
   >
 >();
 
-export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
+/** The label an inline definition queued as a sub-workflow step is validated under. */
+const INLINE_QUEUE_STEP_LABEL = "Step";
+
+/**
+ * What differs between queueing a workflow file and an inline definition as
+ * one sub-workflow step; `appendSubWorkflowForClient` does the routing.
+ */
+interface SubWorkflowAppendSource {
+  /** Fail fast on a child that cannot run; returns its `worktree` key. */
+  validate(): Promise<WorktreeConfig | undefined>;
+  /** The step to queue, built against the instance whose launch will resolve it. */
+  stepFor(target: WorkflowInstance | undefined): Promise<SubWorkflowStep>;
+  /** Append `step` to a resident instance's queue. */
+  appendToInstance(
+    target: WorkflowInstance,
+    position: QueuePosition,
+    step: SubWorkflowStep
+  ): Promise<void>;
+}
+
+/** A queue as the inline copy source record sees it (I6). */
+interface InlineWrapperScope {
+  definition: PromptFile;
+  /** The inline path of the queue's owner: empty for a lineage's own queue. */
+  parentPath: readonly string[];
+  workflowKey: WorkflowKey;
+  /** The step key (I10) of each queue step, by index; undefined without an identity. */
+  stepKeys: readonly (string | undefined)[];
+  /** Whether the queue is an inline projection's, whose step ids are re-keyed by position after each commit. */
+  isProjection: boolean;
+}
+
+function queueSnapshot(scope: InlineWrapperScope): QueueSnapshot {
+  const steps = scope.definition.steps ?? [];
+  return {
+    stepIds: new Set(
+      steps.flatMap((step) =>
+        step._runtime?.stepId ? [step._runtime.stepId] : []
+      )
+    ),
+    stepContents: steps.map((step) => {
+      const { _runtime: _stepRuntime, ...authored } = step;
+      void _stepRuntime;
+      return JSON.stringify(authored);
+    }),
+  };
+}
+
+/**
+ * Where one step was inserted: the index at which `after` is `before` with one
+ * extra entry. Undefined unless it is exactly that. Of several equal
+ * neighbours the first is named, and the steps are then indistinguishable.
+ */
+export function insertedStepIndex(
+  before: readonly string[],
+  after: readonly string[]
+): number | undefined {
+  if (after.length !== before.length + 1) return undefined;
+  let index = 0;
+  while (index < before.length && before[index] === after[index]) index += 1;
+  for (let rest = index; rest < before.length; rest += 1) {
+    if (before[rest] !== after[rest + 1]) return undefined;
+  }
+  return index;
+}
+
+export class WorkflowOrchestrator
+  implements
+    SubWorkflowQueueTarget,
+    PromptEditorOrchestratorPort,
+    ViewDefinitionSource
+{
   // ─────────────────────────────────────────────────────────────────────────
   // Instance registry
   // ─────────────────────────────────────────────────────────────────────────
@@ -340,6 +533,60 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
   }
   private set workflowInstanceRegistry(value: WorkflowInstanceRegistry) {
     this.workflowInstanceRegistryInstance = value;
+  }
+
+  private inlineProjectionServiceInstance?: InlineProjectionService;
+  /** Sessions and commits behind every client's inline-projection frames. */
+  private get inlineProjectionService(): InlineProjectionService {
+    return (this.inlineProjectionServiceInstance ??=
+      new InlineProjectionService(
+        this.workflowInstanceRegistry.getInlineProjectionRegistry(),
+        {
+          getViewAddress: (clientId) => this.getViewAddress(clientId),
+          readBaseDefinition: (base) => this.readLineageDefinition(base),
+          commitWrapper: (commit) => this.commitInlineWrapper(commit),
+          commitNewWrapper: (commit) => this.commitInlineNewWrapper(commit),
+          sendToClient: (clientId, message) =>
+            this.viewMessageSinks.get(clientId)?.(message),
+          readBaseRevisions: async (base) => {
+            const [{ definitionRevision }, descriptor] = await Promise.all([
+              this.readLineageDefinition(base),
+              this.lineageRepository.readDescriptor(
+                this.requireWorkspaceRoot(),
+                base.workflowKey
+              ),
+            ]);
+            return {
+              definitionRevision,
+              descriptorRevision: descriptor.revision,
+            };
+          },
+          readChildLineages: async (workflowKey) =>
+            (
+              await this.lineageRepository.readDescriptor(
+                this.requireWorkspaceRoot(),
+                workflowKey
+              )
+            ).childLineages,
+          readRunDefinition: async (workflowKey, runRef) =>
+            (
+              await this.readLineageDefinition({
+                workflowKey,
+                kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+                runRef,
+              })
+            ).definition,
+        }
+      ));
+  }
+
+  /**
+   * Re-resolve the inline projections open on a base after its definition
+   * changed outside them (design §3): a parent edit, a run's progress, another
+   * client's commit. Cheap when no projection hangs from it.
+   */
+  private refreshInlineProjections(match: InlineBaseMatch): void {
+    this.inlineProjectionServiceInstance?.refreshLinkedViewers(match);
   }
 
   private runViewPublisherInstance?: RunViewPublisher;
@@ -445,6 +692,17 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       syncExecutingRunViews: (instance) => this.syncExecutingRunViews(instance),
       observeWorkflowActivity: (summary) =>
         this.observeWorkflowActivity(summary),
+      refreshInlineProjections: (match) => this.refreshInlineProjections(match),
+      viewAddressUpdated: (clientId) => {
+        // The client's badges describe the address it just left; send them
+        // again for the one it is on now.
+        this.publishInlineTestRunBadges(clientId, true).catch(
+          (error: unknown) =>
+            Log.debug(
+              `[WorkflowOrchestrator] Test run badges for ${clientId} not published: ${getErrorMessage(error)}`
+            )
+        );
+      },
       acknowledgeWorkflowView: (workflowId, address) =>
         this.acknowledgeWorkflowView(workflowId, address),
     });
@@ -2197,7 +2455,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     filePath: string,
     clientId: string,
     position?: QueuePosition,
-    appendMode: AppendMode = APPEND_MODES.INLINE
+    appendMode: AppendMode = APPEND_MODES.STEPS
   ): Promise<void> {
     if (appendMode === APPEND_MODES.SUB_WORKFLOW) {
       return this.appendSubWorkflowFromFileForClient(
@@ -2208,8 +2466,9 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       );
     }
     if (position === QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
-      throw new Error(INLINE_PARALLEL_APPEND_REFUSAL);
+      throw new Error(STEPS_PARALLEL_APPEND_REFUSAL);
     }
+    assertNotInlineMutation(mutation, "appendFromFileForClient");
     if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       return this.getInstanceForClient(clientId).appendFromFile(
         filePath,
@@ -2221,14 +2480,23 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       throw new Error("No steps found in file");
     }
     const workspaceRoot = this.currentWorkspaceFolderPath;
-    const destinationDefinitionPath = workspaceRoot
-      ? (
-          await this.lineageRepository.readDescriptor(
-            workspaceRoot,
-            mutation.address.workflowKey
-          )
-        ).originalFile
+    const destinationDescriptor = workspaceRoot
+      ? await this.lineageRepository.readDescriptor(
+          workspaceRoot,
+          mutation.address.workflowKey
+        )
       : undefined;
+    const destinationContext =
+      workspaceRoot && destinationDescriptor
+        ? await this.readAddressedLaunchContext(
+            workspaceRoot,
+            mutation.address,
+            destinationDescriptor
+          )
+        : undefined;
+    const destinationDefinitionPath = destinationContext
+      ? destinationContext.sourceDefinitionPath
+      : destinationDescriptor?.originalFile;
     const steps = workspaceRoot
       ? await rebaseWorkflowStepPaths(parsed.steps, filePath, workspaceRoot, {
           namedRoots: this.platform.getNamedWorkspaceRoots(),
@@ -2268,20 +2536,139 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     );
   }
 
-  /**
-   * Queue a workflow file as one sub-workflow step, routed by the target's
-   * state: a run executing here (RUNNING/PAUSING/PAUSED) appends in memory and
-   * picks the step up at its next boundary; a settled addressed run
-   * (COMPLETED/STOPPED/ERROR) appends and continues; an unaddressed draft
-   * appends to its queue. `parallelWithCurrent` joins the step that is
-   * running now instead.
-   */
-  private async appendSubWorkflowFromFileForClient(
+  /** A queued file as one sub-workflow step: the file append's half of `appendSubWorkflowForClient`. */
+  private appendSubWorkflowFromFileForClient(
     mutation: WorkflowDefinitionMutation | undefined,
     filePath: string,
     clientId: string,
     position: QueuePosition = QUEUE_POSITION.END
   ): Promise<void> {
+    return this.appendSubWorkflowForClient(
+      mutation,
+      clientId,
+      position,
+      this.fileSubWorkflowSource(filePath)
+    );
+  }
+
+  /**
+   * The inline sub-workflow append: an existing workflow, copied into
+   * `definition`, queued as one step named after it. It takes the file append's
+   * routes, validation, revision checks and refusals, and records `inlineCopy`
+   * for the new step's key once the append has committed (none on a refusal).
+   */
+  async appendInlineSubWorkflowForClient(
+    mutation: WorkflowDefinitionMutation | undefined,
+    definition: AuthoredInlineWorkflowDefinition,
+    clientId: string,
+    position: QueuePosition = QUEUE_POSITION.END,
+    inlineCopy?: InlineCopyProvenanceChange
+  ): Promise<void> {
+    // A message from a client is not typed: a string would pass validation as
+    // a file reference and be queued unparsed.
+    if (!isRecord(definition)) {
+      throw new Error(
+        "Cannot queue the workflow: the definition must be an object; nothing was queued."
+      );
+    }
+    const source = this.inlineSubWorkflowSource(
+      definition,
+      await this.isTemplateParent(clientId, mutation?.address)
+    );
+    await this.recordInlineCopySourceOfNewStep(
+      clientId,
+      mutation?.address,
+      inlineCopy,
+      () =>
+        this.appendSubWorkflowForClient(mutation, clientId, position, source)
+    );
+  }
+
+  /**
+   * Whether the definition the step lands in is a template, so `{placeholder}`
+   * values in an inline definition are valid there (as for MCP `append_step`).
+   * A draft with nothing on disk yet is not.
+   */
+  private async isTemplateParent(
+    clientId: string,
+    address: WorkflowViewAddress | null | undefined
+  ): Promise<boolean> {
+    const viewed = address ?? this.getViewAddress(clientId);
+    if (!viewed || viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      return false;
+    }
+    try {
+      return isTemplateWorkflow(
+        (await this.readLineageDefinition(viewed)).definition
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /** A workflow file queued as a sub-workflow step: parsed (and checked) before it is referenced. */
+  private fileSubWorkflowSource(filePath: string): SubWorkflowAppendSource {
+    return {
+      validate: async () =>
+        (await this.parseSubWorkflowChildFile(filePath)).worktree,
+      stepFor: (target) => this.subWorkflowReferenceStepFor(filePath, target),
+      // The instance parses the file and reports a failure as feedback.
+      appendToInstance: (target, position, step) =>
+        target.appendFromFile(filePath, position, step),
+    };
+  }
+
+  /**
+   * An inline definition queued as a sub-workflow step. It is validated here,
+   * once, exactly as a saved inline step is, before any route can write.
+   */
+  private inlineSubWorkflowSource(
+    definition: AuthoredInlineWorkflowDefinition,
+    outerTemplate: boolean
+  ): SubWorkflowAppendSource {
+    const step: SubWorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: definition,
+      ...(definition.name ? { name: definition.name } : {}),
+    };
+    const errors = inlineWorkflowErrors(
+      step,
+      INLINE_QUEUE_STEP_LABEL,
+      outerTemplate
+    );
+    if (errors.length > 0) {
+      throw new Error(
+        `Cannot queue the workflow: ${errors.join("; ")}; nothing was queued.`
+      );
+    }
+    return {
+      validate: async () => definition.worktree,
+      stepFor: async () => step,
+      appendToInstance: (target, position, queued) =>
+        target.appendSubWorkflowStep(
+          queued,
+          position,
+          definition.name ?? DEFAULT_WORKFLOW_NAME
+        ),
+    };
+  }
+
+  /**
+   * Queue one sub-workflow step, routed by the target's state: a run
+   * executing here (RUNNING/PAUSING/PAUSED) appends in memory and picks the
+   * step up at its next boundary; a settled addressed run
+   * (COMPLETED/STOPPED/ERROR) appends and continues; an unaddressed draft
+   * appends to its queue. `parallelWithCurrent` joins the step that is
+   * running now instead. `source` supplies what differs between a file and an
+   * inline definition; the routing is the same.
+   */
+  private async appendSubWorkflowForClient(
+    mutation: WorkflowDefinitionMutation | undefined,
+    clientId: string,
+    position: QueuePosition,
+    source: SubWorkflowAppendSource
+  ): Promise<void> {
+    assertNotInlineMutation(mutation, "appendSubWorkflowForClient");
     const runAddress =
       mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? {
@@ -2292,7 +2679,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     if (position === QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
       await this.runSubWorkflowAlongsideCurrentStep(
         runAddress,
-        filePath,
+        source,
         clientId
       );
       return;
@@ -2302,22 +2689,20 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       : undefined;
     if (!runAddress || live) {
       const target = live ?? this.getInstanceForClient(clientId);
-      // The instance parses the file and reports a failure as feedback.
-      await target.appendFromFile(
-        filePath,
+      await source.appendToInstance(
+        target,
         position,
-        await this.subWorkflowReferenceStepFor(filePath, target)
+        await source.stepFor(target)
       );
       return;
     }
-    await this.parseSubWorkflowChildFile(filePath);
+    await source.validate();
     // A settled run's continuation launches from the instance that holds
     // it, when one is resident; otherwise from a fresh one.
     await this.appendAndContinueAtRun(
       runAddress,
       [
-        await this.subWorkflowReferenceStepFor(
-          filePath,
+        await source.stepFor(
           this.findResidentInstanceForRun(
             runAddress.workflowKey,
             runAddress.runRef
@@ -2331,7 +2716,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
   }
 
   /**
-   * "Run workflow alongside current step": join the file, as one sub-workflow
+   * "Run workflow alongside current step": join the file or inline definition, as one sub-workflow
    * step, to the group running now, or promote the running step into a new
    * group, through the same cross-process transaction MCP `append_step` uses.
    * The run must be RUNNING, outside its final step, with
@@ -2343,7 +2728,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
    */
   private async runSubWorkflowAlongsideCurrentStep(
     runAddress: { workflowKey: WorkflowKey; runRef: RunRef } | undefined,
-    filePath: string,
+    source: SubWorkflowAppendSource,
     clientId: string
   ): Promise<void> {
     const workspaceRoot = this.requireWorkspaceRoot();
@@ -2360,7 +2745,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
         "Running a workflow alongside the current step needs a running workflow; nothing was queued."
       );
     }
-    const parsed = await this.parseSubWorkflowChildFile(filePath);
+    const worktree = await source.validate();
     const resident =
       this.findLiveInstanceForRun(address) ??
       this.findResidentInstanceForRun(address.workflowKey, address.runRef);
@@ -2375,14 +2760,14 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
         workspaceRoot,
         address.workflowKey,
         address.runRef,
-        [await this.subWorkflowReferenceStepFor(filePath, resident)],
+        [await source.stepFor(resident)],
         definitionRevision,
         ConfigurationUtils.getGlobalMaxSteps(),
         this.lineageRepository,
         QUEUE_POSITION.PARALLEL_WITH_CURRENT,
         ConfigurationUtils.getDynamicQueueConfig().maxParallelSteps,
         resident?.getExecutionRoot(),
-        [classifySubWorkflowWorktree(parsed.worktree)]
+        [classifySubWorkflowWorktree(worktree)]
       );
     // As `appendAndContinueAtRun` does: the join wrote a new definition
     // revision, so the acting client is recorded as its author (a stale
@@ -2664,6 +3049,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<void> {
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
   }
@@ -2680,6 +3066,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<WorkflowInstance> {
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadFromTemplate(promptFile, displayName);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
@@ -2702,6 +3089,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clientId: string,
     interactionPort?: UserInteractionPort
   ): Promise<WorkflowInstance> {
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadPromptFile(filePath);
     const pendingRoots =
@@ -2774,7 +3162,15 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     }
 
     if (options?.preferredViewAddress && restoresStartupView) {
-      const preferredAddress = options.preferredViewAddress;
+      // A remembered projection reloads its base like any view, then reopens
+      // its committed chain frame by frame below.
+      const inlineRestore =
+        options.preferredViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+          ? options.preferredViewAddress
+          : undefined;
+      const preferredAddress = inlineRestore
+        ? inlineRestore.base
+        : options.preferredViewAddress;
       const preferredRunExists =
         preferredAddress.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
         (await this.runLifecycleService.runAddressExists(preferredAddress));
@@ -2792,6 +3188,13 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
             undefined,
             true
           );
+          if (inlineRestore) {
+            await this.inlineProjectionService.restoreChain(
+              clientId,
+              inlineRestore,
+              send
+            );
+          }
           // Record the replayed workflowId after the first successful panel startup replay.
           if (
             !skipPanelStartupReplay &&
@@ -2870,6 +3273,17 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     });
   }
 
+  /**
+   * Settings defaults for a Dry Run. An open inline projection previews a
+   * child that launches seeded from settings, so it gets the same layer.
+   */
+  private previewDefaults(inlineChild: boolean): ExecutionPropertyDefaults {
+    const defaults = SettingsPropertyResolver.createContext({
+      hostCanProvidePty: true,
+    }).defaults;
+    return inlineChild ? withInlineChildSettingsDefaults(defaults) : defaults;
+  }
+
   getQueueState(clientId: string): QueueState {
     return this.getInstanceForClient(clientId).getQueueState();
   }
@@ -2884,7 +3298,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     scope: ExecutionPreviewScope,
     editorSnapshot?: import("../types/WebviewMessageTypes").ExecutionPreviewEditorSnapshot
   ): Promise<{
-    address: WorkflowViewAddress;
+    address: WorkflowViewAddress | null;
     displayedDefinitionRevision: number;
     preview: import("../types/ExecutionPreviewTypes").WorkflowExecutionPreview;
   }> {
@@ -2892,19 +3306,41 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       clientId === this.PANEL_CLIENT_ID
         ? this.getActiveInstance()
         : this.getBoundInstance(clientId);
-    const state = instance?.getQueueState();
-    const address = this.getViewAddress(clientId) ?? lineageAddressOf(state);
-    if (!address) {
+    const projected =
+      await this.inlineProjectionService.materializedPreviewDefinition(
+        clientId
+      );
+    const viewAddress = this.getViewAddress(clientId);
+    // A chain under a new, unaddressed workflow has no address, and the
+    // instance (if any) is not that chain's parent. The projection holds the
+    // whole definition, so the preview is built from it alone: nothing is
+    // created, and the result carries a null address.
+    const isUnaddressedChain = !viewAddress && !!projected;
+    const state = isUnaddressedChain ? undefined : instance?.getQueueState();
+    const address = isUnaddressedChain
+      ? null
+      : (viewAddress ?? lineageAddressOf(state));
+    if (!address && !isUnaddressedChain) {
       throw new Error("No workflow is loaded");
     }
 
-    const sourcePath = this.getViewFilePath(clientId);
+    const sourcePath = isUnaddressedChain
+      ? null
+      : this.getViewFilePath(clientId);
     const instanceAddress = lineageAddressOf(state);
     const canUseCurrentInstanceState =
+      !isUnaddressedChain &&
       !!instance &&
       (sourcePath === null || sameViewAddress(address, instanceAddress));
-    let workflow: WorkingFile | undefined;
-    if (sourcePath) {
+    let workflow: WorkingFile | undefined = projected
+      ? {
+          ...projected,
+          startedAt: 0,
+          definitionRevision:
+            (await this.getViewDefinition(clientId))?.definitionRevision ?? 1,
+        }
+      : undefined;
+    if (!workflow && sourcePath) {
       try {
         workflow = JSON.parse(
           await fs.promises.readFile(sourcePath, "utf8")
@@ -2931,7 +3367,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     // Queue edits are the in-memory editor state. Overlay them only when the
     // instance owns this exact addressed lineage; a client browsing an older
     // run must remain sourced from that run's working file.
-    if (canUseCurrentInstanceState && instance && state) {
+    if (!projected && canUseCurrentInstanceState && instance && state) {
       workflow = {
         ...workflow,
         ...instance.promptQueue.getWorkflowFile(),
@@ -2971,16 +3407,14 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     const previewSourcePath = sourcePath ?? state?.workingFilePath;
     const outputHistoryManager = this.getOutputHistoryManager();
     const historyFilePath =
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+      address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? outputHistoryManager.getHistoryFilePath(
             address.workflowKey,
             address.runRef
           )
         : "";
     const service = new ExecutionPreviewService({
-      defaults: SettingsPropertyResolver.createContext({
-        hostCanProvidePty: true,
-      }).defaults,
+      defaults: this.previewDefaults(!!projected),
       capabilities: await this.compatibilityRegistry.getSnapshot(),
       getHarness: (harnessId, executionWorkspace) =>
         this.getExecutionPreviewHarness(harnessId, executionWorkspace),
@@ -3011,20 +3445,38 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       clientId,
       instance
     );
-    const preview = await service.build({
-      workflow,
-      scope,
-      workflowName: state?.workflowName ?? "",
-      sourcePath: previewSourcePath,
-      sourceDefinitionPath: definitionSources.sourceDefinitionPath,
-      workflowTrustSourcePath: definitionSources.workflowTrustSourcePath,
-      workingFilePath: previewSourcePath,
-      definitionRevision: workflow.definitionRevision,
-    });
+    const preview = await service.build(
+      {
+        workflow,
+        scope,
+        workflowName: state?.workflowName ?? "",
+        sourcePath: previewSourcePath,
+        sourceDefinitionPath: definitionSources.sourceDefinitionPath,
+        workflowTrustSourcePath: definitionSources.workflowTrustSourcePath,
+        workingFilePath: previewSourcePath,
+        definitionRevision: workflow.definitionRevision,
+      },
+      !!projected &&
+        !Object.prototype.hasOwnProperty.call(projected, "worktree")
+    );
+    // A Test run of the open inline workflow executes somewhere other than
+    // this preview's checkout; say where, from the committed parent, without
+    // creating anything.
+    const testRunPlacement =
+      address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? await this.createInlineTestRunLauncher().planTestRunPlacement(address)
+        : undefined;
     return {
       address,
       displayedDefinitionRevision: workflow.definitionRevision,
-      preview,
+      preview: testRunPlacement
+        ? {
+            ...preview,
+            testRunPlacement: redactTestRunPlacement(
+              toTestRunPlacementPreview(testRunPlacement)
+            ),
+          }
+        : preview,
     };
   }
 
@@ -3069,12 +3521,122 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
   }
 
   /**
+   * The launch context the addressed run recorded for itself (a child run's
+   * reference base and trust identity, also retained by a seeded re-run).
+   * Drafts, older runs and imported runs have none to resolve against.
+   */
+  private async readAddressedLaunchContext(
+    workspaceRoot: string,
+    address: WorkflowViewAddress,
+    descriptor: Pick<WorkflowLineageDescriptor, "importedFrom">
+  ): Promise<ChildRunLaunchContext | undefined> {
+    if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
+    return readRunLaunchContext(workspaceRoot, address, {
+      imported: Boolean(descriptor.importedFrom),
+    });
+  }
+
+  /**
+   * The draft or run a client's view hangs from: its own address, or for an
+   * inline projection the base the chain was opened under (null for a chain
+   * under an unaddressed new workflow).
+   */
+  private getViewBaseAddress(
+    clientId: string
+  ): WorkflowLineageViewAddress | null {
+    const viewed = this.getViewAddress(clientId);
+    if (!viewed) {
+      return this.inlineProjectionService.topFrame(clientId)?.base ?? null;
+    }
+    return viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? viewed.base
+      : viewed;
+  }
+
+  viewsInlineProjection(clientId: string): boolean {
+    return (
+      this.getViewAddress(clientId)?.kind ===
+        WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+      this.inlineProjectionService.hasFrames(clientId)
+    );
+  }
+
+  /**
+   * The definition a client is viewing (see {@link ViewDefinitionSource}). A
+   * projection is served from its session in memory with its base's revision
+   * and its top-level parent's reference and trust paths; a draft or run is
+   * read from its file as the surfaces always did. Neither case falls back to
+   * the bound instance's queue.
+   */
+  async getViewDefinition(clientId: string): Promise<ViewDefinition | null> {
+    const projected =
+      this.inlineProjectionService.projectedDefinition(clientId);
+    if (projected) {
+      const { frame, definition } = projected;
+      const instance =
+        clientId === this.PANEL_CLIENT_ID
+          ? this.getActiveInstance()
+          : this.getBoundInstance(clientId);
+      const sources = await this.getViewDefinitionSources(clientId, instance);
+      let definitionRevision = frame.session.baseRevision || 1;
+      if (frame.base) {
+        try {
+          definitionRevision = (await this.readLineageDefinition(frame.base))
+            .definitionRevision;
+        } catch (error) {
+          Log.debug(
+            `[WorkflowOrchestrator] Could not read base revision for ${clientId}: ${getErrorMessage(error)}`
+          );
+        }
+      }
+      const inheritedLayer =
+        await this.inlineProjectionService.inheritedLayer(clientId);
+      return {
+        definition,
+        address: inlineFrameAddress(frame),
+        definitionRevision,
+        ...(inheritedLayer ? { inheritedLayer } : {}),
+        ...(sources.sourceDefinitionPath
+          ? { sourceDefinitionPath: sources.sourceDefinitionPath }
+          : {}),
+        ...(sources.workflowTrustSourcePath
+          ? { trustIdentityPath: sources.workflowTrustSourcePath }
+          : {}),
+      };
+    }
+    // An INLINE address whose frames are gone is a stale view, not its parent.
+    if (this.viewsInlineProjection(clientId)) return null;
+    const filePath = this.getViewFilePath(clientId);
+    if (!filePath) return null;
+    try {
+      const definition = JSON.parse(
+        await fs.promises.readFile(filePath, "utf8")
+      ) as WorkingFile;
+      return {
+        definition,
+        address: this.getViewAddress(clientId),
+        definitionRevision: definition.definitionRevision ?? 1,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Return the authored source definition for a client's addressed lineage.
    * This deliberately reads the lineage descriptor rather than deriving a
    * semantic base from the draft/run working-copy path in run storage.
    */
   async getViewSourceDefinitionPath(clientId: string): Promise<string | null> {
-    const address = this.getViewAddress(clientId);
+    return this.getLineageSourceDefinitionPath(
+      this.getViewBaseAddress(clientId)
+    );
+  }
+
+  /** {@link getViewSourceDefinitionPath} for an explicit draft or run. */
+  private async getLineageSourceDefinitionPath(
+    address: WorkflowLineageViewAddress | null
+  ): Promise<string | null> {
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!address || !workspaceRoot) {
       return null;
@@ -3085,10 +3647,19 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
         workspaceRoot,
         address.workflowKey
       );
-      return descriptor.originalFile ?? null;
+      const launchContext = await this.readAddressedLaunchContext(
+        workspaceRoot,
+        address,
+        descriptor
+      );
+      // A child run's own recorded base wins over the lineage's latest file,
+      // even when that base is "none" (an inline child of a fileless parent).
+      return launchContext
+        ? (launchContext.sourceDefinitionPath ?? null)
+        : (descriptor.originalFile ?? null);
     } catch (error) {
       Log.debug(
-        `[WorkflowOrchestrator] Could not read source definition for ${clientId}: ${getErrorMessage(error)}`
+        `[WorkflowOrchestrator] Could not read source definition for ${address.workflowKey}: ${getErrorMessage(error)}`
       );
       return null;
     }
@@ -3113,9 +3684,26 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     sourceDefinitionPath?: string;
     workflowTrustSourcePath?: string;
   }> {
+    // A projection resolves references and trust as its top-level parent does.
+    return this.getLineageDefinitionSources(
+      this.getViewBaseAddress(clientId),
+      instance,
+      () => this.getViewSourceDefinitionPath(clientId)
+    );
+  }
+
+  /** {@link getViewDefinitionSources} for an explicit draft or run (null: none addressed). */
+  private async getLineageDefinitionSources(
+    address: WorkflowLineageViewAddress | null,
+    instance: WorkflowInstance | null | undefined,
+    readSourceDefinitionPath: () => Promise<string | null> = () =>
+      this.getLineageSourceDefinitionPath(address)
+  ): Promise<{
+    sourceDefinitionPath?: string;
+    workflowTrustSourcePath?: string;
+  }> {
     // The same gate as the dry run's in-memory overlay: an older run of the
     // lineage the instance is executing is read from storage, not from it.
-    const address = this.getViewAddress(clientId);
     if (
       instance &&
       (!address ||
@@ -3126,9 +3714,26 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
         workflowTrustSourcePath: instance.getWorkflowTrustSourcePath(),
       };
     }
+    const sourceDefinitionPath =
+      (await readSourceDefinitionPath()) ?? undefined;
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    const launchContext =
+      address && workspaceRoot
+        ? await this.readAddressedLaunchContext(
+            workspaceRoot,
+            address,
+            (await this.lineageRepository.tryReadDescriptor(
+              workspaceRoot,
+              address.workflowKey
+            )) ?? {}
+          )
+        : undefined;
     return {
-      sourceDefinitionPath:
-        (await this.getViewSourceDefinitionPath(clientId)) ?? undefined,
+      sourceDefinitionPath,
+      // A non-resident child run is trusted by the identity it launched with.
+      ...(launchContext?.trustIdentityPath
+        ? { workflowTrustSourcePath: launchContext.trustIdentityPath }
+        : {}),
     };
   }
 
@@ -3218,6 +3823,11 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clientId: string,
     roots: readonly string[]
   ): Promise<void> {
+    // The bound instance is a projection's parent, and trusted roots are the
+    // parent's (I2): approving from inside a projection must not write them.
+    if (this.viewsInlineProjection(clientId)) {
+      throw inlineProjectionRefusal("updateWorkflowTrustedExternalRoots");
+    }
     const instance =
       clientId === this.PANEL_CLIENT_ID
         ? this.getActiveInstance()
@@ -3304,6 +3914,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       workflowKey,
       runRef
     );
+    this.refreshInlineProjections({ workflowKey, runRef });
   }
 
   async publishViewIdentityToViewers(
@@ -3488,6 +4099,10 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     announceReplayBoundary = false,
     skipTerminalReplay = false
   ): Promise<void> {
+    // Loading a draft or run view is switching workflows: any inline
+    // projection this client had open is left (design §1). Its edits are
+    // already committed, so nothing is lost.
+    this.inlineProjectionService.clear(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,
       send,
@@ -3657,6 +4272,16 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clientId: string
   ): Promise<void> {
     const viewed = this.getViewAddress(clientId);
+    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      this.prepareInlineMutation(mutation, mutation.address, clientId, viewed);
+      return;
+    }
+    // A client inside a projection edits only the projection: a lineage
+    // addressed mutation from it is stale, and an unaddressed one would edit
+    // the parent through its still-bound instance.
+    if (viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      throw inlineProjectionRefusal("prepareDefinitionMutation");
+    }
     // A brand-new, as-yet-unaddressed editor still uses the ephemeral workflow
     // path. Once a client is viewing a persisted draft/run, revision context is
     // mandatory so a stale UI cannot silently alter a promoted definition.
@@ -3693,74 +4318,1298 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     );
     mutation.expectedDefinitionRevision = reconciled.expectedDefinitionRevision;
     mutation.expectedDescriptorRevision = reconciled.expectedDescriptorRevision;
-    const workspaceRoot = this.currentWorkspaceFolderPath;
-    if (!workspaceRoot) {
-      throw new Error("No workspace folder is open");
-    }
 
     if (mutation.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      // Editing a run whose resident instance owns the lineage lock is done in
-      // place against its live queue. This includes active execution and a
-      // completed named-worktree run retaining an injectable PTY. Both must
-      // bypass the cross-process validator, which correctly rejects a lock held
-      // by anyone except the local resident owner.
-      const resident = this.findResidentInstanceForRun(
-        mutation.address.workflowKey,
-        mutation.address.runRef
+      await this.assertRunMutationPreconditions(
+        mutation.address,
+        mutation.expectedDefinitionRevision
       );
-      const isLocallyOwnedRun =
-        resident !== undefined &&
-        (this.findExecutionRunRef(mutation.address.workflowKey) ===
-          mutation.address.runRef ||
-          resident.ownsRunnerLock());
-      if (isLocallyOwnedRun) {
-        const liveRevision = resident.getQueueState().definitionRevision;
-        assertDefinitionRevision(
-          mutation.expectedDefinitionRevision,
-          liveRevision
-        );
-        // No descriptor check here: this run's own definition head is what's
-        // being edited, and the lineage descriptor is not touched by that
-        // write. Checking it would spuriously reject this edit whenever
-        // unrelated lineage activity (another run's rewind, a favorite
-        // toggle, a second run being promoted) bumps the shared descriptor
-        // revision. See `core.instructions.md`.
-        resident.expectDefinitionRevision(mutation.expectedDefinitionRevision);
-        return;
-      }
-
-      const target = await RunContinuationService.validateContinuationTarget(
-        workspaceRoot,
-        mutation.address.workflowKey,
-        mutation.address.runRef,
-        this.lineageRepository,
-        "edit"
-      );
-      assertDefinitionRevision(
-        mutation.expectedDefinitionRevision,
-        target.definitionRevision
-      );
-      // No descriptor-revision check: see the executing-run branch above.
-      // If a live instance already owns this exact run (executing/paused, or
-      // simply loaded), prime its next definition write with the client's
-      // observed revision — mirroring the draft-instance carve-out below.
-      this.findResidentInstanceForRun(
-        mutation.address.workflowKey,
-        mutation.address.runRef
-      )?.expectDefinitionRevision(mutation.expectedDefinitionRevision);
       return;
     }
-
-    await readDraftAtRevisions(
-      this.lineageRepository,
-      workspaceRoot,
+    await this.assertDraftMutationPreconditions(
       mutation.address.workflowKey,
+      mutation.expectedDefinitionRevision,
+      mutation.expectedDescriptorRevision,
+      clientId
+    );
+  }
+
+  /**
+   * An inline projection's mutation must name the client's innermost frame,
+   * and its revisions are the base's (a projection has none of its own). The
+   * base's on-disk checks run inside the commit, which is the only write.
+   */
+  private prepareInlineMutation(
+    mutation: WorkflowDefinitionMutation,
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>,
+    clientId: string,
+    viewed: WorkflowViewAddress | null
+  ): void {
+    const frame = this.inlineProjectionService.topFrame(clientId);
+    if (
+      !frame ||
+      !sameViewAddress(inlineFrameAddress(frame), address) ||
+      !sameViewAddress(viewed, address)
+    ) {
+      throw new Error(
+        "Definition mutation no longer targets this client's open inline workflow " +
+          `(targeted: ${WorkflowOrchestrator.describeViewAddress(address)}, ` +
+          `viewing: ${WorkflowOrchestrator.describeViewAddress(viewed)})`
+      );
+    }
+    const reconciled = this.reconcileExpectedRevisions(
+      address.base,
+      clientId,
       mutation.expectedDefinitionRevision,
       mutation.expectedDescriptorRevision
     );
-    this.getInstanceForClient(clientId).expectDefinitionRevision(
-      mutation.expectedDefinitionRevision
+    mutation.expectedDefinitionRevision = reconciled.expectedDefinitionRevision;
+    mutation.expectedDescriptorRevision = reconciled.expectedDescriptorRevision;
+  }
+
+  /**
+   * The revision and ownership checks a run-addressed definition write needs
+   * before it is applied, priming a resident owner's one-shot write guard.
+   */
+  private async assertRunMutationPreconditions(
+    runAddress: WorkflowRunAddress,
+    expectedDefinitionRevision: number
+  ): Promise<void> {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    // Editing a run whose resident instance owns the lineage lock is done in
+    // place against its live queue. This includes active execution and a
+    // completed named-worktree run retaining an injectable PTY. Both must
+    // bypass the cross-process validator, which correctly rejects a lock held
+    // by anyone except the local resident owner.
+    const resident = this.findResidentInstanceForRun(
+      runAddress.workflowKey,
+      runAddress.runRef
     );
+    const isLocallyOwnedRun =
+      resident !== undefined &&
+      (this.findExecutionRunRef(runAddress.workflowKey) === runAddress.runRef ||
+        resident.ownsRunnerLock());
+    if (isLocallyOwnedRun) {
+      const liveRevision = resident.getQueueState().definitionRevision;
+      assertDefinitionRevision(expectedDefinitionRevision, liveRevision);
+      // No descriptor check here: this run's own definition head is what's
+      // being edited, and the lineage descriptor is not touched by that
+      // write. Checking it would spuriously reject this edit whenever
+      // unrelated lineage activity (another run's rewind, a favorite
+      // toggle, a second run being promoted) bumps the shared descriptor
+      // revision. See `core.instructions.md`.
+      resident.expectDefinitionRevision(expectedDefinitionRevision);
+      return;
+    }
+
+    const target = await RunContinuationService.validateContinuationTarget(
+      workspaceRoot,
+      runAddress.workflowKey,
+      runAddress.runRef,
+      this.lineageRepository,
+      "edit"
+    );
+    assertDefinitionRevision(
+      expectedDefinitionRevision,
+      target.definitionRevision
+    );
+    // No descriptor-revision check: see the executing-run branch above.
+    // If a live instance already owns this exact run (executing/paused, or
+    // simply loaded), prime its next definition write with the client's
+    // observed revision — mirroring the draft-instance carve-out below.
+    this.findResidentInstanceForRun(
+      runAddress.workflowKey,
+      runAddress.runRef
+    )?.expectDefinitionRevision(expectedDefinitionRevision);
+  }
+
+  /** The draft counterpart of {@link assertRunMutationPreconditions}. */
+  private async assertDraftMutationPreconditions(
+    workflowKey: WorkflowKey,
+    expectedDefinitionRevision: number,
+    expectedDescriptorRevision: number,
+    clientId: string
+  ): Promise<void> {
+    await readDraftAtRevisions(
+      this.lineageRepository,
+      this.requireWorkspaceRoot(),
+      workflowKey,
+      expectedDefinitionRevision,
+      expectedDescriptorRevision
+    );
+    this.getInstanceForClient(clientId).expectDefinitionRevision(
+      expectedDefinitionRevision
+    );
+  }
+
+  /** The working file of a draft or run in this workspace's run storage. */
+  private lineageDefinitionFilePath(base: WorkflowLineageViewAddress): string {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    return base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
+      ? WorkflowPaths.draftFilePath(workspaceRoot, base.workflowKey)
+      : WorkflowPaths.runFilePath(workspaceRoot, base.workflowKey, base.runRef);
+  }
+
+  /** A draft or run definition as it is on disk, with its revision. */
+  private async readLineageDefinition(
+    base: WorkflowLineageViewAddress
+  ): Promise<{ definition: PromptFile; definitionRevision: number }> {
+    const workingFile = JSON.parse(
+      await fs.promises.readFile(this.lineageDefinitionFilePath(base), "utf8")
+    ) as WorkingFile;
+    return {
+      definition: workingFile as unknown as PromptFile,
+      definitionRevision: workingFile.definitionRevision ?? 1,
+    };
+  }
+
+  /**
+   * The one authoritative inline-projection commit (design §2 steps 3-4):
+   * replace the level-1 wrapper at the base, through the draft route (the
+   * client's bound parent instance) or the run route
+   * ({@link applyRunAddressedMutation}). The wrapper is re-resolved by its
+   * step key and checked mutable inside the write, against the definition
+   * about to be persisted. Resolves to the base's new definition revision.
+   */
+  private async commitInlineWrapper(
+    commit: InlineWrapperCommit,
+    newWrapper?: SubWorkflowStep
+  ): Promise<number> {
+    const { base, clientId } = commit;
+    // Reconciled here as well as in prepare: one client message can commit
+    // several times (undo/redo syncs steps, then the name, then properties),
+    // and each later commit still carries the revision the message started at.
+    const { expectedDefinitionRevision, expectedDescriptorRevision } =
+      this.reconcileExpectedRevisions(
+        base,
+        clientId,
+        commit.expectedDefinitionRevision,
+        commit.expectedDescriptorRevision
+      );
+    const [segment, ...deeper] = commit.inlinePath;
+    const build = (existing: WorkflowStep | undefined): WorkflowStep => {
+      if (
+        !existing ||
+        (!newWrapper &&
+          (existing.type !== STEP_TYPES.WORKFLOW ||
+            typeof existing.workflow === "string"))
+      ) {
+        throw inlineWrapperLost(segment);
+      }
+      try {
+        assertStepMutable(existing, "edit");
+      } catch (error) {
+        throw new InlineProjectionCommitError(
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED,
+          getErrorMessage(error)
+        );
+      }
+      let replacement: SubWorkflowStep;
+      try {
+        replacement =
+          (newWrapper
+            ? { ...newWrapper, _runtime: existing._runtime }
+            : undefined) ??
+          replaceInlineWrapper(
+            existing as SubWorkflowStep,
+            deeper,
+            commit.authored
+          );
+      } catch {
+        throw inlineWrapperLost(segment);
+      }
+      const forbidden = inlineForbiddenKeyIssues(replacement);
+      if (forbidden.length > 0) {
+        throw new InlineProjectionCommitError(
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+          forbidden.map((issue) => issue.message).join("; ")
+        );
+      }
+      return replacement;
+    };
+
+    if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      let definitionRevision: number | undefined;
+      try {
+        await this.assertRunMutationPreconditions(
+          base,
+          expectedDefinitionRevision
+        );
+        await this.applyRunAddressedMutation(
+          base,
+          clientId,
+          expectedDefinitionRevision,
+          async (instance) => {
+            await instance.replaceStepByKey(segment, build);
+            definitionRevision = instance.getQueueState().definitionRevision;
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.replaceStepByKeyAtRun(
+              workspaceRoot,
+              base.workflowKey,
+              base.runRef,
+              segment,
+              build,
+              expectedDefinitionRevision,
+              this.lineageRepository
+            );
+            definitionRevision = written.definitionRevision;
+            return written.definitionRevision;
+          }
+        );
+      } catch (error) {
+        // A refused write never consumed the guard the preconditions armed.
+        this.findResidentInstanceForRun(
+          base.workflowKey,
+          base.runRef
+        )?.expectDefinitionRevision(undefined);
+        throw error;
+      }
+      return definitionRevision ?? expectedDefinitionRevision;
+    }
+
+    const instance = this.getInstanceForClient(clientId);
+    const draftPath = WorkflowPaths.draftFilePath(
+      this.requireWorkspaceRoot(),
+      base.workflowKey
+    );
+    if (
+      !sameWorkingFilePath(instance.getQueueState().workingFilePath, draftPath)
+    ) {
+      throw new Error(
+        "This client's workflow no longer holds the draft the inline workflow belongs to"
+      );
+    }
+    try {
+      await this.assertDraftMutationPreconditions(
+        base.workflowKey,
+        expectedDefinitionRevision,
+        expectedDescriptorRevision,
+        clientId
+      );
+      await instance.replaceStepByKey(segment, build);
+    } catch (error) {
+      instance.expectDefinitionRevision(undefined);
+      throw error;
+    }
+    const definitionRevision = instance.getQueueState().definitionRevision;
+    await this.recordDefinitionWrite(
+      base,
+      clientId,
+      definitionRevision,
+      expectedDefinitionRevision
+    );
+    return definitionRevision;
+  }
+
+  /**
+   * The first-edit write of lazy creation (design §2 step 3, "New wrapper"):
+   * insert the outermost uncommitted frame's wrapper into the top-level
+   * definition as one parent mutation, through the same draft/run split and
+   * revision checks as {@link commitInlineWrapper}. A new workflow with no
+   * working file gets one first (the existing ephemeral path), and its fresh
+   * DRAFT becomes the base. The wrapper's real key is read back from the
+   * written definition, since the queue mints the step ID.
+   */
+  private async commitInlineNewWrapper(
+    commit: InlineNewWrapperCommit
+  ): Promise<InlineNewWrapperResult> {
+    const { clientId, wrapper, placement } = commit;
+    let base = commit.base;
+    let expectedDefinitionRevision = commit.expectedDefinitionRevision;
+    let expectedDescriptorRevision = commit.expectedDescriptorRevision;
+    let freshDraft = false;
+    if (!base) {
+      await this.ensureEphemeralWorkingFile({}, clientId);
+      const { workflowKey, workingFilePath } =
+        this.getInstanceForClient(clientId).getQueueState();
+      if (!workflowKey || !workingFilePath) {
+        throw new Error(
+          "The new workflow could not be saved, so its inline workflow was not created"
+        );
+      }
+      base = { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT };
+      freshDraft = true;
+    } else {
+      ({ expectedDefinitionRevision, expectedDescriptorRevision } =
+        this.reconcileExpectedRevisions(
+          base,
+          clientId,
+          expectedDefinitionRevision,
+          expectedDescriptorRevision
+        ));
+    }
+    const forbidden = inlineForbiddenKeyIssues(wrapper);
+    if (forbidden.length > 0) {
+      throw new InlineProjectionCommitError(
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+        forbidden.map((issue) => issue.message).join("; ")
+      );
+    }
+    if ("replaceSegment" in placement) {
+      const definitionRevision = await this.commitInlineWrapper(
+        {
+          clientId,
+          base,
+          inlinePath: [placement.replaceSegment],
+          authored: wrapper.workflow as InlineWrapperCommit["authored"],
+          expectedDefinitionRevision,
+          expectedDescriptorRevision,
+        },
+        wrapper
+      );
+      return { base, segment: placement.replaceSegment, definitionRevision };
+    }
+    const before = await this.readLineageDefinition(base);
+    if ("finalStep" in placement && before.definition.finalStep) {
+      throw new InlineProjectionCommitError(
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+        "This workflow already has a final step"
+      );
+    }
+    if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT) {
+      const draftPath = WorkflowPaths.draftFilePath(
+        this.requireWorkspaceRoot(),
+        base.workflowKey
+      );
+      if (
+        !sameWorkingFilePath(
+          this.getInstanceForClient(clientId).getQueueState().workingFilePath,
+          draftPath
+        )
+      ) {
+        throw new Error(
+          "This client's workflow no longer holds the draft the inline workflow belongs to"
+        );
+      }
+    }
+    // The mutation names the base, not the projection: the write is the
+    // parent's own insert, so it takes the parent's ordinary route.
+    const mutation: WorkflowDefinitionMutation = {
+      address: base,
+      expectedDefinitionRevision,
+      expectedDescriptorRevision,
+    };
+    const write = () =>
+      "finalStep" in placement
+        ? this.updateFinalStepInQueue(mutation, wrapper, undefined, clientId)
+        : this.insertWorkflowStepAfterIndex(
+            mutation,
+            placement.afterIndex,
+            wrapper,
+            clientId
+          ).then(() => undefined);
+    try {
+      if (!freshDraft) {
+        if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+          await this.assertRunMutationPreconditions(
+            base,
+            expectedDefinitionRevision
+          );
+        } else {
+          await this.assertDraftMutationPreconditions(
+            base.workflowKey,
+            expectedDefinitionRevision,
+            expectedDescriptorRevision,
+            clientId
+          );
+        }
+      }
+      await write();
+    } catch (error) {
+      if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+        this.findResidentInstanceForRun(
+          base.workflowKey,
+          base.runRef
+        )?.expectDefinitionRevision(undefined);
+      } else {
+        this.getInstanceForClient(clientId).expectDefinitionRevision(undefined);
+      }
+      throw error;
+    }
+    const after = await this.readLineageDefinition(base);
+    let segment: string = STEP_KEY_FORMAT.FINAL_STEP;
+    if (!("finalStep" in placement)) {
+      const known = new Set(
+        (before.definition.steps ?? []).map((step) => step._runtime?.stepId)
+      );
+      const written = (after.definition.steps ?? []).find(
+        (step) => !known.has(step._runtime?.stepId)
+      );
+      if (!written?._runtime?.stepId) {
+        throw new Error(
+          "The new inline workflow step was not found after the write"
+        );
+      }
+      segment = written._runtime.stepId;
+    }
+    return { base, definitionRevision: after.definitionRevision, segment };
+  }
+
+  /**
+   * Open an existing inline workflow step one level below `from`, which must
+   * be this client's current address. Writes nothing; the client's view
+   * address becomes the new frame's INLINE address.
+   */
+  async openInlineProjection(
+    clientId: string,
+    from: WorkflowViewAddress,
+    segment: string,
+    reply?: (message: unknown) => void
+  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }>> {
+    return this.inlineProjectionService.open(clientId, from, segment, reply);
+  }
+
+  /**
+   * Open a new, empty inline workflow the step editor is drafting. Writes
+   * nothing, and works from an unaddressed new workflow (`from` null).
+   */
+  async openPendingInlineProjection(
+    clientId: string,
+    from: WorkflowViewAddress | null,
+    pending: InlinePendingWrapper,
+    reply?: (message: unknown) => void
+  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }> | null> {
+    return this.inlineProjectionService.openPending(
+      clientId,
+      from,
+      pending,
+      reply
+    );
+  }
+
+  // ── Inline workflow Test run (I4) ─────────────────────────────────────────
+
+  /** Test lineage → the root lineage it tests, for the ones this process has seen. */
+  private readonly knownTestLineages = new Map<WorkflowKey, WorkflowKey>();
+  /** Last execution state seen per known test lineage, so only transitions push badges. */
+  private readonly testLineageStates = new Map<WorkflowKey, ExecutionState>();
+  /** What each client was last sent as badges: its view address and the badges' signature. */
+  private readonly sentTestRunBadges = new Map<string, string>();
+  /** The newest badge derivation started per client; an older one that finishes later is dropped. */
+  private readonly testRunBadgeSequence = new Map<string, number>();
+  /**
+   * Drawn from one counter for every client, so a derivation that outlived its
+   * client's disconnect can never match the sequence of a later client with
+   * the same ID.
+   */
+  private lastTestRunBadgeSequence = 0;
+  /** Clients owed a forced send that a newer derivation took over. */
+  private readonly forcedTestRunBadgeClients = new Set<string>();
+  /**
+   * Lineages seen executing that are not test lineages. Held only while they
+   * stay active, so the set is bounded by what is running, and each run start
+   * reads its descriptor once.
+   */
+  private readonly activeNonTestLineages = new Set<WorkflowKey>();
+
+  private inlineTestRunViewsDeps(): InlineTestRunViewsDeps {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    return {
+      tryReadDescriptor: (workflowKey) =>
+        this.lineageRepository.tryReadDescriptor(workspaceRoot, workflowKey),
+      getRunSummaries: (workflowKey) =>
+        new OutputHistoryManager(workspaceRoot).getRunSummaries(workflowKey),
+      holdsRunnerLock: async (workflowKey) =>
+        isActiveLock(
+          await readWorkflowLockInspection(workspaceRoot, workflowKey)
+        ),
+    };
+  }
+
+  /**
+   * The launcher with the real host behind it. It reads the committed draft or
+   * run (never a projection session) and builds instances the same way a
+   * sub-workflow launch does, so the test's own children launch through the
+   * shared sub-workflow launcher.
+   */
+  private createInlineTestRunLauncher(): InlineTestRunLauncher {
+    const registry = this.workflowInstanceRegistry;
+    const workspaceRoot = this.requireWorkspaceRoot();
+    return new InlineTestRunLauncher({
+      workspaceRoot,
+      lineages: this.lineageRepository,
+      readBase: (base) => this.readInlineTestRunBase(base),
+      readRunNextSequence: async (address) =>
+        (
+          await new TimelineRecorder().readManifest(
+            WorkflowPaths.manifestPath(
+              workspaceRoot,
+              address.workflowKey,
+              address.runRef
+            )
+          )
+        ).nextSequence,
+      defaultWorktree: () => ConfigurationUtils.getDefaultWorktree(),
+      createInstance: (options) =>
+        registry.createLauncherOwnedInstance(options),
+      releaseInstance: (instance) =>
+        registry.releaseLauncherOwnedInstance(instance),
+    });
+  }
+
+  /**
+   * The draft or run a Test run is opened on: its definition and revision as
+   * committed on disk, and the top-level parent's reference, trust and checkout
+   * paths. A resident instance of that exact draft or run knows them as it
+   * executes with them; otherwise the descriptor and the run's recorded launch
+   * context do, as for any non-resident view.
+   */
+  private async readInlineTestRunBase(
+    base: WorkflowLineageViewAddress
+  ): Promise<InlineTestRunBase> {
+    const { definition, definitionRevision } =
+      await this.readLineageDefinition(base);
+    const resident = [...this.workflowInstanceRegistry.getInstances().values()]
+      .filter((instance) => !instance.isDisposed)
+      .find((instance) =>
+        sameViewAddress(base, lineageAddressOf(instance.getQueueState()))
+      );
+    const sources = await this.getLineageDefinitionSources(base, resident);
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    const launchContext = workspaceRoot
+      ? await this.readAddressedLaunchContext(
+          workspaceRoot,
+          base,
+          (await this.lineageRepository.tryReadDescriptor(
+            workspaceRoot,
+            base.workflowKey
+          )) ?? {}
+        )
+      : undefined;
+    return {
+      definition,
+      definitionRevision,
+      parentDefinition: {
+        ...(sources.sourceDefinitionPath
+          ? { sourceDefinitionPath: sources.sourceDefinitionPath }
+          : {}),
+        ...(sources.workflowTrustSourcePath
+          ? { trustIdentityPath: sources.workflowTrustSourcePath }
+          : {}),
+        ...(launchContext?.sourceCheckoutRoot
+          ? { sourceCheckoutRoot: launchContext.sourceCheckoutRoot }
+          : {}),
+      },
+    };
+  }
+
+  /**
+   * Launch the Test run of the inline workflow `request.address` names, for the
+   * client that pressed it. Always answers with the message to send back:
+   * launched, refused (a typed reason), or needing the user's confirmation, in
+   * which case the client asks and re-sends with the matching flag set.
+   */
+  async runInlineTest(
+    clientId: string,
+    request: RunInlineTestMessage
+  ): Promise<InlineTestRunResultMessage> {
+    const reply = {
+      type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+      ...(request.requestId ? { requestId: request.requestId } : {}),
+      address: request.address,
+    } as const;
+    try {
+      // A stale message after Back, or another client's address, tests nothing.
+      if (!sameViewAddress(this.getViewAddress(clientId), request.address)) {
+        throw new InlineTestRunRefusedError(
+          INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
+          "This inline workflow is no longer the one open here. Open it again, then run the test."
+        );
+      }
+      const handle = await this.createInlineTestRunLauncher().launch({
+        address: request.address,
+        expectedDefinitionRevision: request.expectedDefinitionRevision,
+        acknowledgeParentOutputReads: request.acknowledgeParentOutputReads,
+        confirmWorkspaceCheckout: (checkout) =>
+          this.confirmTestRunWorkspaceCheckout(
+            checkout,
+            request.confirmWorkspaceCheckout === true
+          ),
+      });
+      const rootKey = request.address.base.workflowKey;
+      this.knownTestLineages.set(handle.workflowKey, rootKey);
+      void this.publishInlineTestRunBadgesForRoot(rootKey);
+      // Settling is also a transition the badge must follow, and the last one.
+      const settled = () =>
+        void this.retireTestLineageIfSettled(handle.workflowKey, rootKey);
+      handle.done.then(settled, settled);
+      return {
+        ...reply,
+        status: INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED,
+        testRun: { workflowKey: handle.workflowKey, runRef: handle.runRef },
+      };
+    } catch (error) {
+      if (error instanceof InlineTestRunNeedsConfirmationError) {
+        return {
+          ...reply,
+          status: INLINE_TEST_RUN_RESULT_STATUSES.NEEDS_CONFIRMATION,
+          confirmation: error.confirmation,
+          message: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        };
+      }
+      if (!(error instanceof InlineTestRunRefusedError)) {
+        Log.warn(
+          `[WorkflowOrchestrator] Test run failed to launch: ${getErrorMessage(error)}`
+        );
+      }
+      return {
+        ...reply,
+        status: INLINE_TEST_RUN_RESULT_STATUSES.REFUSED,
+        reason:
+          error instanceof InlineTestRunRefusedError
+            ? error.reason
+            : INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
+        error: getErrorMessage(error),
+      };
+    }
+  }
+
+  /**
+   * The workspace-checkout question: already agreed in the request, else handed
+   * back for the dashboard's own modal to ask. Never a native prompt: this runs
+   * inside the router's serialized queue, where waiting on a person would hold
+   * every client's messages.
+   */
+  private async confirmTestRunWorkspaceCheckout(
+    checkout: { checkoutRoot: string; why: string },
+    confirmedInRequest: boolean
+  ): Promise<boolean> {
+    if (confirmedInRequest) return true;
+    throw new InlineTestRunNeedsConfirmationError(
+      INLINE_TEST_RUN_CONFIRMATION_KINDS.WORKSPACE_CHECKOUT,
+      `This Test run would run in the workspace checkout (${checkout.checkoutRoot}) because ${checkout.why}. It can change files there.`
+    );
+  }
+
+  /**
+   * The copy of a workflow (or of the step's workflow file) as an inline
+   * definition, for the parent `request.address` names (the client's open
+   * view). Reads only: the webview stores the answer in its step editor draft.
+   */
+  async copyInlineDefinition(
+    clientId: string,
+    request: CopyInlineDefinitionMessage
+  ): Promise<InlineDefinitionCopiedMessage> {
+    return new InlineCopyService({
+      workspaceRoot: () => this.currentWorkspaceFolderPath,
+      getViewAddress: (id) => this.getViewAddress(id),
+      getViewSourceDefinitionPath: (id) => this.getViewSourceDefinitionPath(id),
+      namedRoots: () => this.platform.getNamedWorkspaceRoots(),
+      trustedRoots: () => this.platform.getWorkspaceRoots(),
+      // No feedback sink: a broken `originalFile` falls back without a toast.
+      createParser: () => new PromptFileParser(this.platform),
+    }).copy(clientId, request);
+  }
+
+  /**
+   * **Extract to file…** (I12) for one wrapper step of the client's view:
+   * `preview` builds the file and its report; `commit` writes the new file
+   * and replaces the wrapper's definition with its path through the step-save
+   * write (the projection commit inside a projection). Never throws for a
+   * refusal; the reply carries it.
+   */
+  async extractInlineDefinition(
+    clientId: string,
+    request: ExtractInlineDefinitionMessage
+  ): Promise<InlineDefinitionExtractedMessage> {
+    return new InlineExtractService({
+      workspaceRoot: () => this.currentWorkspaceFolderPath,
+      getViewAddress: (id) => this.getViewAddress(id),
+      namedRoots: () => this.platform.getNamedWorkspaceRoots(),
+      trustedRoots: () => this.platform.getWorkspaceRoots(),
+      readWrapper: (id, address, target) =>
+        this.readExtractWrapper(id, address, target),
+      inheritedExternalRoots: () =>
+        ConfigurationUtils.getTrustedExternalRoots(),
+      pendingExternalRoots: (identityPath, roots) => {
+        const workspaceRoot = this.requireWorkspaceRoot();
+        return ConfigurationUtils.getPendingWorkflowExternalFileRoots(
+          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot),
+          ExternalRootsTrustStore.canonicalizeWorkflowIdentity(
+            workspaceRoot,
+            identityPath
+          ),
+          roots
+        );
+      },
+      unapprovedSecretGrants: async (workflow) => {
+        try {
+          // The check a child run's startup makes, reporting instead of asking.
+          await preflightWorkflowSecrets(
+            workflow,
+            this.platform,
+            this.requireWorkspaceRoot(),
+            process.env,
+            { failOnMissing: false }
+          );
+          return [];
+        } catch (error) {
+          if (error instanceof UnapprovedSecretGrantsError) {
+            return [...error.secretNames];
+          }
+          throw error;
+        }
+      },
+      prepareMutation: (id, mutation) =>
+        this.prepareDefinitionMutation(mutation, id),
+      replaceWrapper: async (id, mutation, target, reference) => {
+        if (target.phase === FINAL_STEP_PHASES.QUEUE) {
+          await this.updatePromptInQueue(
+            mutation,
+            target.index,
+            reference,
+            { type: STEP_TYPES.WORKFLOW },
+            undefined,
+            undefined,
+            id
+          );
+        } else {
+          await this.updateFinalStepInQueue(
+            mutation,
+            { type: STEP_TYPES.WORKFLOW, workflow: reference },
+            undefined,
+            id
+          );
+        }
+        // A file step has no copy source (I6).
+        await this.recordInlineCopySource(id, mutation.address, target, {
+          action: INLINE_COPY_PROVENANCE_ACTIONS.CLEAR,
+        });
+      },
+    }).extract(clientId, request);
+  }
+
+  /**
+   * The inline wrapper `target` names in the definition `address` shows, with
+   * what it inherits: a top-level step of the addressed draft or run, or a
+   * step of the client's innermost projection frame (whose stack supplies the
+   * enclosing inline levels). The top-level working root is read with its
+   * definition anchor, so a definition changed outside ctrlyoke is flagged.
+   */
+  private async readExtractWrapper(
+    clientId: string,
+    address: WorkflowViewAddress,
+    target: InlineWrapperTarget
+  ): Promise<InlineExtractWrapper | undefined> {
+    let base: WorkflowLineageViewAddress;
+    let container: PromptFile | undefined;
+    let enclosing: AuthoredInlineWorkflowDefinition[] = [];
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      const frames = this.inlineProjectionService.frames(clientId);
+      const top = frames.at(-1);
+      if (
+        !top?.base ||
+        !top.committed ||
+        !sameViewAddress(inlineFrameAddress(top), address)
+      ) {
+        return undefined;
+      }
+      base = top.base;
+      container =
+        this.inlineProjectionService.projectedDefinition(clientId)?.definition;
+      enclosing = frames.map((frame) => frame.session.authoredBase);
+    } else {
+      base = address;
+    }
+    const verified = await verifyRunDefinitionFile(
+      this.lineageDefinitionFilePath(base)
+    );
+    if (!verified) return undefined;
+    const workingRoot = verified.workingFile;
+    container ??= workingRoot;
+    const step =
+      target.phase === FINAL_STEP_PHASES.QUEUE
+        ? container.steps?.[target.index]
+        : container.finalStep;
+    if (
+      !step ||
+      !isSubWorkflowStep(step) ||
+      typeof step.workflow !== "object" ||
+      step.workflow === null
+    ) {
+      return undefined;
+    }
+    return {
+      definition: step.workflow,
+      ...(step.name ? { name: step.name } : {}),
+      parent: {
+        workingRoot,
+        enclosing,
+        sourceDefinitionPath: await this.getViewSourceDefinitionPath(clientId),
+      },
+      parentUntrusted: isUntrustedRunDefinition(verified.verdict),
+    };
+  }
+
+  private inlineCopyProvenanceServiceInstance?: InlineCopyProvenanceService;
+  private get inlineCopyProvenance(): InlineCopyProvenanceService {
+    return (this.inlineCopyProvenanceServiceInstance ??=
+      new InlineCopyProvenanceService(
+        {
+          workspaceRoot: () => this.currentWorkspaceFolderPath,
+          getViewAddress: (id) => this.getViewAddress(id),
+          getViewSourceDefinitionPath: (id) =>
+            this.getViewSourceDefinitionPath(id),
+          namedRoots: () => this.platform.getNamedWorkspaceRoots(),
+          trustedRoots: () => this.platform.getWorkspaceRoots(),
+          resolveWrapper: (clientId, address, target) =>
+            this.resolveInlineWrapper(clientId, address, target),
+          snapshotQueue: (clientId, address) =>
+            this.snapshotInlineQueue(clientId, address),
+          resolveNewWrapper: (clientId, address, known) =>
+            this.resolveNewInlineWrapper(clientId, address, known),
+        },
+        this.lineageRepository
+      ));
+  }
+
+  /**
+   * Record what a committed step save said about the copy source of the inline
+   * workflow it wrote (I6). `address` is the save's mutation address, else the
+   * client's view. Called after the write succeeded; never throws.
+   */
+  async recordInlineCopySource(
+    clientId: string,
+    address: WorkflowViewAddress | null | undefined,
+    target: InlineWrapperTarget,
+    change: InlineCopyProvenanceChange | undefined
+  ): Promise<void> {
+    await this.inlineCopyProvenance.applySaved(
+      clientId,
+      address ?? this.getViewAddress(clientId),
+      target,
+      change
+    );
+  }
+
+  /**
+   * Run `write`, which appends or inserts one new step, and record the copy
+   * source its inline workflow came from under the step's new key (I6). The
+   * record follows the write and never throws; `address` is the mutation's,
+   * else the client's view.
+   */
+  async recordInlineCopySourceOfNewStep<T>(
+    clientId: string,
+    address: WorkflowViewAddress | null | undefined,
+    change: InlineCopyProvenanceChange | undefined,
+    write: () => Promise<T>
+  ): Promise<T> {
+    return this.inlineCopyProvenance.recordNewStep(
+      clientId,
+      address ?? this.getViewAddress(clientId),
+      change,
+      write
+    );
+  }
+
+  /** Where the inline workflow of one wrapper step was copied from, and whether that still exists. */
+  async loadInlineCopySource(
+    clientId: string,
+    request: LoadInlineCopySourceMessage
+  ): Promise<InlineCopySourceLoadedMessage> {
+    return this.inlineCopyProvenance.load(clientId, request);
+  }
+
+  /**
+   * The queue of the definition `address` shows, with the step key (I10) each
+   * step has in it: a top-level step is keyed by its carried `stepId`, a step
+   * inside a projection by the frame's inline path plus its positional key
+   * (the projection queue's own ids are run-local, so they never name one).
+   */
+  private async readInlineWrapperScope(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): Promise<InlineWrapperScope | undefined> {
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      const projected =
+        this.inlineProjectionService.projectedDefinition(clientId);
+      const frame = projected?.frame;
+      if (
+        !projected ||
+        !frame?.base ||
+        !frame.committed ||
+        !sameViewAddress(inlineFrameAddress(frame), address)
+      ) {
+        return undefined;
+      }
+      const steps = projected.definition.steps ?? [];
+      return {
+        definition: projected.definition,
+        parentPath: frame.inlinePath,
+        workflowKey: frame.base.workflowKey,
+        stepKeys: positionalStepIds(
+          steps.length,
+          projected.definition.parallelGroups
+        ),
+        isProjection: true,
+      };
+    }
+    const { definition } = await this.readLineageDefinition(address);
+    return {
+      definition,
+      parentPath: [],
+      workflowKey: address.workflowKey,
+      stepKeys: (definition.steps ?? []).map((step) => step._runtime?.stepId),
+      isProjection: false,
+    };
+  }
+
+  private inlineWrapperIdentity(
+    scope: InlineWrapperScope,
+    step: WorkflowStep | undefined,
+    segment: string | undefined
+  ): InlineWrapperIdentity | undefined {
+    if (!step || !segment) return undefined;
+    return {
+      workflowKey: scope.workflowKey,
+      pathKey: inlinePathKey([...scope.parentPath, segment]),
+      isInline:
+        isSubWorkflowStep(step) &&
+        typeof step.workflow === "object" &&
+        step.workflow !== null,
+    };
+  }
+
+  /** The wrapper step `target` names under `address`, keyed as I10 keys it. */
+  private async resolveInlineWrapper(
+    clientId: string,
+    address: WorkflowViewAddress,
+    target: InlineWrapperTarget
+  ): Promise<InlineWrapperIdentity | undefined> {
+    const scope = await this.readInlineWrapperScope(clientId, address);
+    if (!scope) return undefined;
+    if (target.phase === FINAL_STEP_PHASES.QUEUE) {
+      return this.inlineWrapperIdentity(
+        scope,
+        scope.definition.steps?.[target.index],
+        scope.stepKeys[target.index]
+      );
+    }
+    return this.inlineWrapperIdentity(
+      scope,
+      scope.definition.finalStep,
+      STEP_KEY_FORMAT.FINAL_STEP
+    );
+  }
+
+  /** The queue of `address` as it stands now, to tell a step added after this apart. */
+  private async snapshotInlineQueue(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): Promise<QueueSnapshot | undefined> {
+    const scope = await this.readInlineWrapperScope(clientId, address);
+    return scope && queueSnapshot(scope);
+  }
+
+  /**
+   * The queue the new step landed in: `address`'s. A Run on an idle draft
+   * promotes it, so the draft file is gone and the step is in the lineage's
+   * new latest run (same `workflowKey`, same step ids).
+   */
+  private async readNewStepScope(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): Promise<InlineWrapperScope | undefined> {
+    try {
+      return await this.readInlineWrapperScope(clientId, address);
+    } catch (error) {
+      if (
+        address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
+        !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)
+      ) {
+        throw error;
+      }
+    }
+    const descriptor = await this.lineageRepository.readDescriptor(
+      this.requireWorkspaceRoot(),
+      address.workflowKey
+    );
+    if (!descriptor.latestRunRef) return undefined;
+    return this.readInlineWrapperScope(clientId, {
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      workflowKey: address.workflowKey,
+      runRef: descriptor.latestRunRef,
+    });
+  }
+
+  /**
+   * The one queue step of `address` that the write added. A lineage queue's
+   * steps are told apart by `stepId`. An inline projection re-keys its ids by
+   * position after every commit, so a step inserted mid-queue (Queue Next)
+   * is found by where its content sits in the queue instead. Undefined
+   * unless exactly one step is new, which is also how a refused append
+   * (nothing added) records nothing.
+   */
+  private async resolveNewInlineWrapper(
+    clientId: string,
+    address: WorkflowViewAddress,
+    known: QueueSnapshot
+  ): Promise<InlineWrapperIdentity | undefined> {
+    const scope = await this.readNewStepScope(clientId, address);
+    if (!scope) return undefined;
+    const steps = scope.definition.steps ?? [];
+    let added: number | undefined;
+    if (scope.isProjection) {
+      added = insertedStepIndex(
+        known.stepContents,
+        queueSnapshot(scope).stepContents
+      );
+    } else {
+      const indexes = steps.flatMap((step, index) => {
+        const stepId = step._runtime?.stepId;
+        return stepId && !known.stepIds.has(stepId) ? [index] : [];
+      });
+      added = indexes.length === 1 ? indexes[0] : undefined;
+    }
+    if (added === undefined) return undefined;
+    return this.inlineWrapperIdentity(
+      scope,
+      steps[added],
+      scope.stepKeys[added]
+    );
+  }
+
+  /** The Test runs of one inline path, for the projection's run panel. */
+  async loadInlineTestRuns(
+    request: LoadInlineTestRunsMessage
+  ): Promise<InlineTestRunsLoadedMessage> {
+    const listed = await listInlineTestRuns(
+      this.inlineTestRunViewsDeps(),
+      request.address
+    );
+    // A settled test has no more transitions to follow, so listing it does not
+    // start tracking it; a live one (or one this process executes) is tracked.
+    const executionRunRef = listed.workflowKey
+      ? this.findExecutionRunRef(listed.workflowKey)
+      : undefined;
+    if (
+      listed.workflowKey &&
+      (executionRunRef ||
+        (listed.runs[0] &&
+          ACTIVE_EXECUTION_STATES.has(listed.runs[0].summary.executionState)))
+    ) {
+      this.knownTestLineages.set(
+        listed.workflowKey,
+        request.address.base.workflowKey
+      );
+    }
+    return {
+      type: MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED,
+      requestId: request.requestId,
+      address: request.address,
+      ...(listed.workflowKey
+        ? {
+            workflowKey: listed.workflowKey,
+            descriptorRevision: listed.descriptorRevision,
+            executionRunRef,
+          }
+        : {}),
+      runs: listed.runs,
+    };
+  }
+
+  /**
+   * Send `clientId` the wrapper rows of its viewed definition that have a live
+   * or paused Test run at or below them. `force` re-sends an unchanged list
+   * (the client just navigated and its previous badges no longer apply).
+   */
+  async publishInlineTestRunBadges(
+    clientId: string,
+    force = false
+  ): Promise<void> {
+    const address = this.getViewAddress(clientId);
+    const sink = this.viewMessageSinks.get(clientId);
+    if (!address || !sink || !this.currentWorkspaceFolderPath) return;
+    // The derivation is async, so two calls can finish out of order. Only the
+    // newest one may send or record a signature. A forced call it supersedes
+    // hands its force on, or a navigation's re-send could be lost to an
+    // unchanged signature.
+    const sequence = ++this.lastTestRunBadgeSequence;
+    this.testRunBadgeSequence.set(clientId, sequence);
+    if (force) this.forcedTestRunBadgeClients.add(clientId);
+    const badges = await deriveInlineTestRunBadges(
+      this.inlineTestRunViewsDeps(),
+      address
+    );
+    if (this.testRunBadgeSequence.get(clientId) !== sequence) return;
+    const forced = this.forcedTestRunBadgeClients.delete(clientId);
+    for (const badge of badges) {
+      for (const run of badge.testRuns) {
+        this.knownTestLineages.set(
+          run.workflowKey,
+          (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+            ? address.base
+            : address
+          ).workflowKey
+        );
+      }
+    }
+    const signature = `${JSON.stringify(address)}|${inlineTestRunBadgesSignature(badges)}`;
+    if (!forced && this.sentTestRunBadges.get(clientId) === signature) return;
+    this.sentTestRunBadges.set(clientId, signature);
+    sink({
+      type: MESSAGE_TYPES.INLINE_TEST_RUN_BADGES,
+      address,
+      badges,
+    });
+  }
+
+  /** {@link publishInlineTestRunBadges} for every client viewing `rootKey` or an inline workflow of it. */
+  private async publishInlineTestRunBadgesForRoot(
+    rootKey: WorkflowKey
+  ): Promise<void> {
+    const viewers = [...this.viewAddressRegistry.entries()]
+      .filter(
+        ([, address]) =>
+          address !== null &&
+          (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+            ? address.base.workflowKey
+            : address.workflowKey) === rootKey
+      )
+      .map(([clientId]) => clientId);
+    await Promise.all(
+      viewers.map((clientId) =>
+        this.publishInlineTestRunBadges(clientId).catch((error: unknown) =>
+          Log.debug(
+            `[WorkflowOrchestrator] Test run badges for ${clientId} not published: ${getErrorMessage(error)}`
+          )
+        )
+      )
+    );
+  }
+
+  /** A test lineage's execution state changed: its root's viewers see the badge follow. */
+  private observeTestRunState(summary: WorkflowSummary): void {
+    const key = summary.workflowKey;
+    if (!key) return;
+    const root = this.knownTestLineages.get(key);
+    if (!root) {
+      this.adoptTestLineageIfExecuting(key, summary.executionState);
+      return;
+    }
+    if (this.testLineageStates.get(key) === summary.executionState) return;
+    this.testLineageStates.set(key, summary.executionState);
+    if (
+      ACTIVE_EXECUTION_STATES.has(summary.executionState) ||
+      summary.executionState === EXECUTION_STATES.IDLE
+    ) {
+      void this.publishInlineTestRunBadgesForRoot(root);
+      return;
+    }
+    void this.retireTestLineageIfSettled(key, root);
+  }
+
+  /**
+   * An untracked lineage started executing: if it is a test lineage (one
+   * retired after it settled and then continued from its own run panel, or one
+   * this process never launched), follow it again so its root's viewers see
+   * the badge. Each run start costs one descriptor read.
+   */
+  private adoptTestLineageIfExecuting(
+    key: WorkflowKey,
+    state: ExecutionState
+  ): void {
+    if (!ACTIVE_EXECUTION_STATES.has(state)) {
+      this.activeNonTestLineages.delete(key);
+      return;
+    }
+    if (this.activeNonTestLineages.has(key)) return;
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    if (!workspaceRoot) return;
+    // Marked before the read so further updates of the same run wait for it.
+    // The read runs inside the chain: activity observation must never throw.
+    this.activeNonTestLineages.add(key);
+    void Promise.resolve()
+      .then(() => this.lineageRepository.tryReadDescriptor(workspaceRoot, key))
+      .then((descriptor) => {
+        const rootKey = descriptor?.testRunOf?.workflowKey;
+        if (!rootKey) return;
+        this.activeNonTestLineages.delete(key);
+        this.knownTestLineages.set(key, rootKey);
+        this.testLineageStates.set(key, state);
+        return this.publishInlineTestRunBadgesForRoot(rootKey);
+      })
+      .catch((error: unknown) =>
+        Log.debug(
+          `[WorkflowOrchestrator] Lineage ${key} not checked for a Test run: ${getErrorMessage(error)}`
+        )
+      );
+  }
+
+  /**
+   * Push the badges one last time for a test lineage that stopped, then stop
+   * tracking it unless it is live again (a relaunch re-registers itself).
+   */
+  private async retireTestLineageIfSettled(
+    key: WorkflowKey,
+    root: WorkflowKey
+  ): Promise<void> {
+    try {
+      await this.publishInlineTestRunBadgesForRoot(root);
+      const liveness = await readTestRunLiveness(
+        this.inlineTestRunViewsDeps(),
+        key
+      );
+      if (liveness?.live) return;
+    } catch (error) {
+      Log.debug(
+        `[WorkflowOrchestrator] Test lineage ${key} kept after a failed settle check: ${getErrorMessage(error)}`
+      );
+      return;
+    }
+    this.knownTestLineages.delete(key);
+    this.testLineageStates.delete(key);
+  }
+
+  /** A trashed lineage is no test (or tested parent) to follow any more. */
+  private forgetTestLineage(workflowKey: WorkflowKey): void {
+    this.knownTestLineages.delete(workflowKey);
+    this.testLineageStates.delete(workflowKey);
+    for (const [testKey, root] of [...this.knownTestLineages]) {
+      if (root !== workflowKey) continue;
+      this.knownTestLineages.delete(testKey);
+      this.testLineageStates.delete(testKey);
+    }
+  }
+
+  /**
+   * Pop this client's projection frames to `toDepth` (0 returns to the base).
+   * The client's new `INLINE_PROJECTION_VIEW` goes to `reply` when given.
+   */
+  async closeInlineProjection(
+    clientId: string,
+    toDepth: number,
+    reply?: (message: unknown) => void
+  ): Promise<WorkflowViewAddress | null> {
+    return this.inlineProjectionService.close(clientId, toDepth, reply);
+  }
+
+  /** Settle every queued inline commit and re-resolution (tests). */
+  async whenInlineProjectionsIdle(): Promise<void> {
+    await this.inlineProjectionServiceInstance?.whenIdle();
+  }
+
+  hasInlineProjectionFrames(clientId: string): boolean {
+    return this.inlineProjectionService.hasFrames(clientId);
+  }
+
+  /**
+   * The client is switching to another workflow: leave any inline projection
+   * it has open, without reloading the projection's parent first. Run views
+   * do the same in {@link loadRunViewForClient}.
+   */
+  leaveInlineProjectionForSwitch(
+    clientId: string,
+    send: (message: unknown) => void
+  ): void {
+    this.inlineProjectionService.leaveForSwitch(clientId, send);
+  }
+
+  /** The lineage the client's open inline projection belongs to, if any. */
+  inlineProjectionBaseWorkflowKey(clientId: string): WorkflowKey | null {
+    return this.inlineProjectionService.baseWorkflowKey(clientId);
   }
 
   /**
@@ -3904,6 +5753,54 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     return this.getBoundInstance(clientId)?.promptQueue ?? null;
   }
 
+  /** Whether a definition mutation edits the client's inline projection. */
+  private targetsInlineProjection(
+    mutation: WorkflowDefinitionMutation | undefined,
+    clientId: string
+  ): boolean {
+    return (
+      mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+      (!mutation && this.inlineProjectionService.hasFrames(clientId))
+    );
+  }
+
+  /**
+   * Route one definition mutation by the address it targets, so a method that
+   * edits a definition cannot forget a kind: an unaddressed or DRAFT mutation
+   * edits the client's bound instance, a RUN mutation goes through the run
+   * addressed seam, and an INLINE projection edit has its own arm. Every arm is
+   * required; a method that must never act on a projection passes
+   * {@link refuseInline}.
+   */
+  private async dispatchDefinitionMutation<T>(
+    mutation: WorkflowDefinitionMutation | undefined,
+    clientId: string,
+    arms: {
+      draft: (instance: WorkflowInstance) => Promise<T>;
+      run: (
+        runAddress: Extract<WorkflowViewAddress, { kind: "run" }>,
+        mutation: WorkflowDefinitionMutation
+      ) => Promise<T>;
+      /** The edit, applied to the projection's in-memory queue; the service commits it. */
+      inline: (queue: PromptQueue) => Promise<T>;
+    }
+  ): Promise<T> {
+    // A chain hanging from an unaddressed new workflow has no address to
+    // name, so its edits arrive without a mutation. They must never fall to the
+    // draft arm: the bound instance is the parent's.
+    if (this.targetsInlineProjection(mutation, clientId)) {
+      return this.inlineProjectionService.applyEdit(
+        clientId,
+        mutation,
+        arms.inline
+      );
+    }
+    if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      return arms.run(mutation.address, mutation);
+    }
+    return arms.draft(this.getInstanceForClient(clientId));
+  }
+
   async updateWorkflowName(
     mutation: WorkflowDefinitionMutation | undefined,
     workflowName: string,
@@ -3911,70 +5808,79 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
   ): Promise<
     { definitionRevision: number; descriptorRevision: number } | undefined
   > {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const instance = this.getInstanceForClient(clientId);
-      await instance.updateWorkflowName(workflowName);
-      const { workflowKey } = instance.promptQueue.getState();
-      if (workflowKey) {
-        await this.persistLineageWorkflowName(workflowKey, workflowName);
-      }
-      return undefined;
-    }
-    const runAddress = mutation.address;
-    let latest:
-      { definitionRevision: number; descriptorRevision: number } | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      // The name lives on the lineage descriptor, never in the run file, so
-      // the instance's in-memory rename alone is lost on the next reload.
-      async (instance) => {
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
         await instance.updateWorkflowName(workflowName);
-        await this.persistLineageWorkflowName(
-          runAddress.workflowKey,
-          workflowName
-        );
+        const { workflowKey } = instance.promptQueue.getState();
+        if (workflowKey) {
+          await this.persistLineageWorkflowName(workflowKey, workflowName);
+        }
+        return undefined;
       },
-      async (workspaceRoot) => {
-        const written = await WorkingFileManager.updateWorkflowNameAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          workflowName,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
+      run: async (runAddress, runMutation) => {
+        let latest:
+          | { definitionRevision: number; descriptorRevision: number }
+          | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          // The name lives on the lineage descriptor, never in the run file, so
+          // the instance's in-memory rename alone is lost on the next reload.
+          async (instance) => {
+            await instance.updateWorkflowName(workflowName);
+            await this.persistLineageWorkflowName(
+              runAddress.workflowKey,
+              workflowName
+            );
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.updateWorkflowNameAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              workflowName,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            );
+            latest = {
+              definitionRevision: runMutation.expectedDefinitionRevision,
+              descriptorRevision: written.descriptorRevision,
+            };
+            return runMutation.expectedDefinitionRevision;
+          },
+          // A rename leaves steps/output untouched — same as any other property
+          // write — so viewers only need the lightweight properties push, not a
+          // full RUN_VIEW_LOADED snapshot. The live branch above already tells
+          // every viewer the new name via the WORKFLOW_NAME_UPDATED broadcast
+          // (WorkflowInstance.updateWorkflowName → onQueueStateChanged →
+          // dashboardSink.updateWorkflowName); a "snapshot" invalidation here was
+          // redundant for that and actively harmful for the acting client, whose
+          // own bumped definitionRevision always makes RUN_VIEW_LOADED look like
+          // a genuine new view and clear its entire zundo undo/redo history —
+          // right after the WORKFLOW_NAME_UPDATED broadcast had just made the
+          // rename undoable.
+          "properties"
         );
-        latest = {
-          definitionRevision: mutation.expectedDefinitionRevision,
-          descriptorRevision: written.descriptorRevision,
-        };
-        return mutation.expectedDefinitionRevision;
+        // The static branch has no instance to broadcast WORKFLOW_NAME_UPDATED,
+        // and the name lives on the descriptor, so the properties push above
+        // cannot carry it either — without this the header stays stale until
+        // the view is reloaded.
+        if (latest) {
+          this.runViewPublisher.notifyLineageWorkflowName(
+            runAddress.workflowKey,
+            workflowName
+          );
+        }
+        return latest;
       },
-      // A rename leaves steps/output untouched — same as any other property
-      // write — so viewers only need the lightweight properties push, not a
-      // full RUN_VIEW_LOADED snapshot. The live branch above already tells
-      // every viewer the new name via the WORKFLOW_NAME_UPDATED broadcast
-      // (WorkflowInstance.updateWorkflowName → onQueueStateChanged →
-      // dashboardSink.updateWorkflowName); a "snapshot" invalidation here was
-      // redundant for that and actively harmful for the acting client, whose
-      // own bumped definitionRevision always makes RUN_VIEW_LOADED look like
-      // a genuine new view and clear its entire zundo undo/redo history —
-      // right after the WORKFLOW_NAME_UPDATED broadcast had just made the
-      // rename undoable.
-      "properties"
-    );
-    // The static branch has no instance to broadcast WORKFLOW_NAME_UPDATED,
-    // and the name lives on the descriptor, so the properties push above
-    // cannot carry it either — without this the header stays stale until
-    // the view is reloaded.
-    if (latest) {
-      this.runViewPublisher.notifyLineageWorkflowName(
-        runAddress.workflowKey,
-        workflowName
-      );
-    }
-    return latest;
+      // An inline definition's name is its own root `name`; it has no
+      // descriptor.
+      inline: async (queue) => {
+        queue.updateWorkflowProperty(PROMPT_PROPERTIES.NAME, workflowName);
+        return undefined;
+      },
+    });
   }
 
   private async persistLineageWorkflowName(
@@ -4294,55 +6200,81 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     } = {},
     clientId: string
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const result = await this.getInstanceForClient(
-        clientId
-      ).updateWorkingFileProperties(properties, options);
-      if (result && result.appliedKeys.length > 0) {
-        await this.recordDefinitionWrite(
-          undefined,
-          clientId,
-          result.workingFile.definitionRevision
-        );
-      }
-      return result;
-    }
-    const runAddress = mutation.address;
-    let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
-      null;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        result = await instance.updateWorkingFileProperties(
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const result = await instance.updateWorkingFileProperties(
           properties,
           options
         );
+        if (result && result.appliedKeys.length > 0) {
+          await this.recordDefinitionWrite(
+            undefined,
+            clientId,
+            result.workingFile.definitionRevision
+          );
+        }
+        return result;
       },
-      async (workspaceRoot) => {
-        const written = await WorkingFileManager.updatePropertiesAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          properties,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
-          { allowDeletes: options.allowDeletes }
+      run: async (runAddress, runMutation) => {
+        let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
+          null;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            result = await instance.updateWorkingFileProperties(
+              properties,
+              options
+            );
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.updatePropertiesAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              properties,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository,
+              { allowDeletes: options.allowDeletes }
+            );
+            result = {
+              workingFile: written.workingFile,
+              appliedKeys: written.appliedKeys,
+            };
+            return written.appliedKeys.length > 0
+              ? written.definitionRevision
+              : undefined;
+          },
+          // Property-only writes leave steps and output untouched, so viewers get
+          // a lightweight properties push instead of a full snapshot replay.
+          "properties"
         );
-        result = {
-          workingFile: written.workingFile,
-          appliedKeys: written.appliedKeys,
-        };
-        return written.appliedKeys.length > 0
-          ? written.definitionRevision
-          : undefined;
+        return result;
       },
-      // Property-only writes leave steps and output untouched, so viewers get
-      // a lightweight properties push instead of a full snapshot replay.
-      "properties"
-    );
-    return result;
+      // Only what the author set is written: `ensureHarnessAndModel` would
+      // bake settings defaults into the inline definition, so it is ignored.
+      inline: async (queue) => {
+        const definition = {
+          ...queue.getWorkflowFile(),
+        } as unknown as Record<string, unknown>;
+        const appliedKeys = applyWorkflowPropertyWrites(
+          definition,
+          properties,
+          {
+            onlyIfUndefined: options.onlyIfUndefined,
+            allowDeletes: options.allowDeletes,
+          }
+        );
+        for (const key of appliedKeys) {
+          queue.updateWorkflowProperty(key, definition[key]);
+        }
+        return {
+          workingFile: definition as unknown as WorkingFile,
+          appliedKeys,
+        };
+      },
+    });
   }
 
   async updatePromptInQueue(
@@ -4354,41 +6286,60 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updatePromptInQueue(
-        index,
-        text,
-        properties,
-        promptName,
-        clearProperties
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) =>
-        instance.updatePromptInQueue(
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updatePromptInQueue(
           index,
           text,
           properties,
           promptName,
           clearProperties
-        ),
-      (workspaceRoot) =>
-        WorkingFileManager.updateStepAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
+        );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.updatePromptInQueue(
+              index,
+              text,
+              properties,
+              promptName,
+              clearProperties
+            ),
+          (workspaceRoot) =>
+            WorkingFileManager.updateStepAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              index,
+              buildPromptStepChange(
+                text,
+                properties,
+                promptName,
+                clearProperties
+              ),
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => written.definitionRevision)
+        );
+      },
+      inline: (queue) =>
+        queue.replaceStep(
           index,
-          buildPromptStepChange(text, properties, promptName, clearProperties),
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => written.definitionRevision)
-    );
+          buildMergedStepEdit(
+            queue.getState().steps[index],
+            text,
+            properties,
+            promptName,
+            clearProperties
+          )
+        ),
+    });
   }
 
   async updateStepColorInQueue(
@@ -4397,33 +6348,33 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     color: string | null,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updateStepColorInQueue(
-        indices,
-        color
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) => instance.updateStepColorInQueue(indices, color),
-      (workspaceRoot) =>
-        WorkingFileManager.updateStepColorsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          indices,
-          color,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => written.definitionRevision),
-      { kind: "stepColor", indices }
-    );
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updateStepColorInQueue(indices, color);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) => instance.updateStepColorInQueue(indices, color),
+          (workspaceRoot) =>
+            WorkingFileManager.updateStepColorsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              indices,
+              color,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => written.definitionRevision),
+          { kind: "stepColor", indices }
+        );
+      },
+      inline: (queue) => queue.updatePromptColors(indices, color),
+    });
   }
 
   async updateStepsInQueue(
@@ -4439,34 +6390,43 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       undefined,
       clearProperties
     ).replace as unknown as Record<string, unknown>;
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updateStepsInQueue(
-        indices,
-        updateProperties,
-        clearProperties
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) =>
-        instance.updateStepsInQueue(indices, updateProperties, clearProperties),
-      (workspaceRoot) =>
-        WorkingFileManager.updateStepsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updateStepsInQueue(
           indices,
-          updateProperties as Partial<WorkflowStep>,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
+          updateProperties,
           clearProperties
-        ).then((written) => written.definitionRevision)
-    );
+        );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.updateStepsInQueue(
+              indices,
+              updateProperties,
+              clearProperties
+            ),
+          (workspaceRoot) =>
+            WorkingFileManager.updateStepsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              indices,
+              updateProperties as Partial<WorkflowStep>,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository,
+              clearProperties
+            ).then((written) => written.definitionRevision)
+        );
+      },
+      inline: (queue) =>
+        queue.updateSteps(indices, updateProperties, clearProperties),
+    });
   }
 
   /**
@@ -4485,6 +6445,7 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
+    assertNotInlineMutation(mutation, "updateCompletedPromptInQueue");
     if (
       mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
       index <= 0
@@ -4567,37 +6528,50 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     step: WorkflowStep,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<string | undefined> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const warning = await this.getInstanceForClient(
-        clientId
-      ).insertWorkflowStepAfterIndex(afterIndex, step);
-      await this.recordDefinitionWrite(undefined, clientId);
-      return warning;
-    }
-    const runAddress = mutation.address;
-    let warning: string | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        warning = await instance.insertWorkflowStepAfterIndex(afterIndex, step);
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const warning = await instance.insertWorkflowStepAfterIndex(
+          afterIndex,
+          step
+        );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return warning;
       },
-      (workspaceRoot) =>
-        WorkingFileManager.insertStepAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
+      run: async (runAddress, runMutation) => {
+        let warning: string | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            warning = await instance.insertWorkflowStepAfterIndex(
+              afterIndex,
+              step
+            );
+          },
+          (workspaceRoot) =>
+            WorkingFileManager.insertStepAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              afterIndex,
+              sanitizeClipboardWorkflowStep(step),
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => {
+              warning = written.warning;
+              return written.definitionRevision;
+            })
+        );
+        return warning;
+      },
+      inline: (queue) =>
+        queue.insertStepAfterIndex(
           afterIndex,
           sanitizeClipboardWorkflowStep(step),
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => {
-          warning = written.warning;
-          return written.definitionRevision;
-        })
-    );
-    return warning;
+          "Clipboard paste"
+        ),
+    });
   }
 
   async updateFinalStepInQueue(
@@ -4606,31 +6580,44 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).updateFinalStepInQueue(
-        finalStep,
-        clearProperties
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return;
-    }
-    const runAddress = mutation.address;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) => instance.updateFinalStepInQueue(finalStep, clearProperties),
-      (workspaceRoot) =>
-        WorkingFileManager.updateFinalStepAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          finalStep,
-          clearProperties,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => written.definitionRevision)
-    );
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.updateFinalStepInQueue(finalStep, clearProperties);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return;
+      },
+      run: async (runAddress, runMutation) => {
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.updateFinalStepInQueue(finalStep, clearProperties),
+          (workspaceRoot) =>
+            WorkingFileManager.updateFinalStepAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              finalStep,
+              clearProperties,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => written.definitionRevision)
+        );
+      },
+      inline: async (queue) => {
+        queue.updateWorkflowProperty(
+          PROMPT_PROPERTIES.FINAL_STEP,
+          finalStep
+            ? buildMergedFinalStepEdit(
+                queue.getWorkflowFile().finalStep,
+                finalStep,
+                clearProperties
+              )
+            : undefined
+        );
+      },
+    });
   }
 
   async ensureEphemeralWorkingFile(
@@ -4651,37 +6638,38 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     indices: number[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<string | undefined> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const warning =
-        await this.getInstanceForClient(clientId).deletePromptFromQueue(
-          indices
-        );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return warning;
-    }
-    const runAddress = mutation.address;
-    let warning: string | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        warning = await instance.deletePromptFromQueue(indices);
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const warning = await instance.deletePromptFromQueue(indices);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return warning;
       },
-      (workspaceRoot) =>
-        RunContinuationService.removeStepsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          indices,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository
-        ).then((written) => {
-          warning = written.warning;
-          return written.definitionRevision;
-        })
-    );
-    return warning;
+      run: async (runAddress, runMutation) => {
+        let warning: string | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            warning = await instance.deletePromptFromQueue(indices);
+          },
+          (workspaceRoot) =>
+            RunContinuationService.removeStepsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              indices,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            ).then((written) => {
+              warning = written.warning;
+              return written.definitionRevision;
+            })
+        );
+        return warning;
+      },
+      inline: (queue) => queue.deletePrompts(indices),
+    });
   }
 
   /** @returns A warning naming steps whose references the reorder shifted. */
@@ -4691,40 +6679,46 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     clientId: string = this.PANEL_CLIENT_ID,
     pendingGroups?: PendingParallelGroupRange[]
   ): Promise<string | undefined> {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const warning = await this.getInstanceForClient(
-        clientId
-      ).reorderPendingPrompts(newPendingOrder, pendingGroups);
-      await this.recordDefinitionWrite(undefined, clientId);
-      return warning;
-    }
-    const runAddress = mutation.address;
-    let warning: string | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      async (instance) => {
-        warning = await instance.reorderPendingPrompts(
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const warning = await instance.reorderPendingPrompts(
           newPendingOrder,
           pendingGroups
         );
+        await this.recordDefinitionWrite(undefined, clientId);
+        return warning;
       },
-      (workspaceRoot) =>
-        WorkingFileManager.reorderStepsAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          newPendingOrder,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
-          pendingGroups
-        ).then((written) => {
-          warning = written.warning;
-          return written.definitionRevision;
-        })
-    );
-    return warning;
+      run: async (runAddress, runMutation) => {
+        let warning: string | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            warning = await instance.reorderPendingPrompts(
+              newPendingOrder,
+              pendingGroups
+            );
+          },
+          (workspaceRoot) =>
+            WorkingFileManager.reorderStepsAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              newPendingOrder,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository,
+              pendingGroups
+            ).then((written) => {
+              warning = written.warning;
+              return written.definitionRevision;
+            })
+        );
+        return warning;
+      },
+      inline: (queue) =>
+        queue.reorderPendingPrompts(newPendingOrder, pendingGroups),
+    });
   }
 
   /**
@@ -4749,60 +6743,74 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
   ): Promise<
     { definitionRevision: number; descriptorRevision: number } | undefined
   > {
-    if (!mutation || mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      await this.getInstanceForClient(clientId).syncStepsForUndoRedo(
-        steps,
-        finalStep,
-        parallelGroups
-      );
-      await this.recordDefinitionWrite(undefined, clientId);
-      return undefined;
-    }
-    const runAddress = mutation.address;
-    let latest:
-      { definitionRevision: number; descriptorRevision: number } | undefined;
-    await this.applyRunAddressedMutation(
-      runAddress,
-      clientId,
-      mutation.expectedDefinitionRevision,
-      (instance) =>
-        instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups),
-      async (workspaceRoot) => {
-        const stepsResult = await WorkingFileManager.syncStepsForUndoRedoAtRun(
-          workspaceRoot,
-          runAddress.workflowKey,
-          runAddress.runRef,
-          steps,
-          mutation.expectedDefinitionRevision,
-          this.lineageRepository,
-          parallelGroups
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        await instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups);
+        await this.recordDefinitionWrite(undefined, clientId);
+        return undefined;
+      },
+      run: async (runAddress, runMutation) => {
+        let latest:
+          | { definitionRevision: number; descriptorRevision: number }
+          | undefined;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          (instance) =>
+            instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups),
+          async (workspaceRoot) => {
+            const stepsResult =
+              await WorkingFileManager.syncStepsForUndoRedoAtRun(
+                workspaceRoot,
+                runAddress.workflowKey,
+                runAddress.runRef,
+                steps,
+                runMutation.expectedDefinitionRevision,
+                this.lineageRepository,
+                parallelGroups
+              );
+            latest = {
+              definitionRevision: stepsResult.definitionRevision,
+              descriptorRevision: stepsResult.descriptorRevision,
+            };
+            if (finalStep !== null) {
+              const persistableFinalStep =
+                stripViewOnlyWorkflowStepFields(finalStep);
+              const finalStepResult =
+                await WorkingFileManager.updatePropertiesAtRun(
+                  workspaceRoot,
+                  runAddress.workflowKey,
+                  runAddress.runRef,
+                  { finalStep: persistableFinalStep },
+                  stepsResult.definitionRevision,
+                  this.lineageRepository
+                );
+              latest = {
+                definitionRevision: finalStepResult.definitionRevision,
+                descriptorRevision: finalStepResult.descriptorRevision,
+              };
+              return finalStepResult.definitionRevision;
+            }
+            return stepsResult.definitionRevision;
+          }
         );
-        latest = {
-          definitionRevision: stepsResult.definitionRevision,
-          descriptorRevision: stepsResult.descriptorRevision,
-        };
-        if (finalStep !== null) {
-          const persistableFinalStep =
-            stripViewOnlyWorkflowStepFields(finalStep);
-          const finalStepResult =
-            await WorkingFileManager.updatePropertiesAtRun(
-              workspaceRoot,
-              runAddress.workflowKey,
-              runAddress.runRef,
-              { finalStep: persistableFinalStep },
-              stepsResult.definitionRevision,
-              this.lineageRepository
-            );
-          latest = {
-            definitionRevision: finalStepResult.definitionRevision,
-            descriptorRevision: finalStepResult.descriptorRevision,
-          };
-          return finalStepResult.definitionRevision;
-        }
-        return stepsResult.definitionRevision;
-      }
-    );
-    return latest;
+        return latest;
+      },
+      inline: async (queue) => {
+        await queue.syncStepsForUndoRedo(
+          steps,
+          parallelGroups ?? queue.getState().parallelGroups
+        );
+        queue.updateWorkflowProperty(
+          PROMPT_PROPERTIES.FINAL_STEP,
+          finalStep === null
+            ? undefined
+            : stripViewOnlyWorkflowStepFields(finalStep)
+        );
+        return undefined;
+      },
+    });
   }
 
   /**
@@ -5213,10 +7221,12 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
       runRef,
       definitionRollback
     );
+    this.refreshInlineProjections({ workflowKey, runRef });
   }
 
   private async invalidateDraftViews(workflowKey: WorkflowKey): Promise<void> {
     await this.runViewPublisher.invalidateDraftViews(workflowKey);
+    this.refreshInlineProjections({ workflowKey, runRef: null });
   }
 
   async deleteRunAtAddress(
@@ -5358,6 +7368,53 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     promptName?: string,
     clientId: string = this.PANEL_CLIENT_ID,
     mutation?: WorkflowDefinitionMutation
+  ): Promise<void> {
+    // A projection serves the queue actions only: a run action would execute
+    // the client's bound instance, which is the parent's.
+    if (
+      this.targetsInlineProjection(mutation, clientId) &&
+      !isInlineProjectionQueueAction(action)
+    ) {
+      throw inlineProjectionRefusal(`executeEphemeralPrompt(${action})`);
+    }
+    const onBoundExecutor = () =>
+      this.executeEphemeralPromptOnBoundExecutor(
+        text,
+        properties,
+        action,
+        promptName,
+        clientId,
+        mutation
+      );
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: onBoundExecutor,
+      // The bound-executor path routes a run-addressed mutation itself.
+      run: onBoundExecutor,
+      // The step the draft path builds, appended to the projection's queue.
+      inline: async (queue) => {
+        const warning = await queue.appendSteps(
+          [buildEphemeralWorkflowStep(text, properties, promptName)],
+          "Dashboard editor",
+          queuePositionForAction(action)
+        );
+        if (warning) {
+          notifyUserFeedback(
+            this.userFeedbackSink,
+            USER_FEEDBACK_SEVERITY.WARNING,
+            warning
+          );
+        }
+      },
+    });
+  }
+
+  private async executeEphemeralPromptOnBoundExecutor(
+    text: string,
+    properties: unknown,
+    action: ActionType,
+    promptName: string | undefined,
+    clientId: string,
+    mutation: WorkflowDefinitionMutation | undefined
   ): Promise<void> {
     const instance = this.getInstanceForClient(clientId);
 
@@ -5882,6 +7939,10 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
   }
 
   unregisterClient(clientId: string): void {
+    // Dropping the sequence also voids a badge derivation still in flight.
+    this.sentTestRunBadges.delete(clientId);
+    this.testRunBadgeSequence.delete(clientId);
+    this.forcedTestRunBadgeClients.delete(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
 
@@ -6034,9 +8095,25 @@ export class WorkflowOrchestrator implements SubWorkflowQueueTarget {
     if (this.getWorkflowActivityTracker().forgetRun(workflowKey, runRef)) {
       this.updateStatusBar();
     }
+    if (!runRef) {
+      // A whole deleted workflow keeps its viewers where they are, under the
+      // deleted banner (keyed by the lineage, which an inline address carries
+      // too), read-only and restorable. An inline projection open on it stays
+      // open in the same way, as its parent's view would.
+      this.forgetTestLineage(workflowKey);
+      this.inlineProjectionServiceInstance?.keepForRemovedLineage(workflowKey);
+      return;
+    }
+    // A single deleted run moves its viewers to another run, so an inline
+    // projection hanging from it closes first.
+    this.inlineProjectionServiceInstance?.closeForRemovedBase({
+      workflowKey,
+      runRef,
+    });
   }
 
   private observeWorkflowActivity(summary: WorkflowSummary): void {
+    this.observeTestRunState(summary);
     if (this.getWorkflowActivityTracker().observe(summary)) {
       this.updateStatusBar();
     }

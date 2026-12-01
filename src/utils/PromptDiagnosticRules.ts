@@ -13,6 +13,7 @@
 
 import {
   PRIOR_CONTEXT_REFERENCE_KINDS,
+  PRIOR_CONTEXT_PARENT_KEY,
   PRIOR_CONTEXT_DETAILS,
   PROMPT_DIAGNOSTIC_CODES,
   PROMPT_DIAGNOSTIC_FIELDS,
@@ -40,6 +41,7 @@ import {
 } from "./ReferencePatterns";
 import {
   formatInlinePriorContextBody,
+  isParentPriorContextRef,
   parseInlinePriorContextBody,
 } from "./FileReferenceParser";
 import {
@@ -207,6 +209,17 @@ export function checkPriorContextRefs(
     if (isInCodeRange(ref.from, ref.to, codeRanges)) continue;
 
     const parsed = ref.ref;
+    // The parent's steps are unknown here, so a `$parent:` reference is
+    // checked where its position is known: dispatch and inline validation.
+    if (isParentPriorContextRef(parsed)) {
+      checks.push({
+        from: ref.from,
+        to: ref.to,
+        token: ref.token,
+        valid: true,
+      });
+      continue;
+    }
     let message: string | undefined;
     let code: PromptDiagnosticCode | undefined;
     // A partially satisfiable ref warns without marking the chip invalid.
@@ -273,7 +286,11 @@ export function checkPriorContextRefs(
 }
 
 /** True for a known argument-taking selector with a non-empty argument. */
-function hasKnownPriorContextArgument(body: string): boolean {
+function hasKnownPriorContextArgument(scopedBody: string): boolean {
+  const parentPrefix = `${PRIOR_CONTEXT_PARENT_KEY}:`;
+  const body = scopedBody.startsWith(parentPrefix)
+    ? scopedBody.slice(parentPrefix.length)
+    : scopedBody;
   return [
     PRIOR_CONTEXT_REFERENCE_KINDS.STEP,
     PRIOR_CONTEXT_REFERENCE_KINDS.PREVIOUS,

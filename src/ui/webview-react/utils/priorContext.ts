@@ -5,6 +5,7 @@ import {
   type PriorContextDetail,
 } from "@root/types/DashboardConstants";
 import {
+  isParentPriorContext,
   isPreviousStepsPriorContext,
   isPriorContextRunSource,
   type PriorContext,
@@ -18,6 +19,7 @@ function getMode(value: PriorContext): PriorContextMode {
   if (isPreviousStepsPriorContext(value))
     return PRIOR_CONTEXT_SELECTION_MODES.PREVIOUS_COUNT;
   if (isPriorContextRunSource(value)) return PRIOR_CONTEXT_SELECTION_MODES.RUN;
+  if (isParentPriorContext(value)) return PRIOR_CONTEXT_SELECTION_MODES.PARENT;
   return value as PriorContextMode;
 }
 

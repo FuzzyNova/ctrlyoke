@@ -76,10 +76,16 @@ function makeOrchestrator(
   workingFilePath: string | undefined,
   viewFilePath: string | null = null
 ) {
-  return {
+  const orchestrator: any = {
+    getViewAddress: (_clientId: string) => null,
     getViewFilePath: (_clientId: string) => viewFilePath,
     getQueueState: (_clientId: string) => ({ workingFilePath }),
-  } as any;
+    viewsInlineProjection: (clientId: string) =>
+      orchestrator.getViewAddress(clientId)?.kind ===
+      WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+    getViewDefinition: async () => null,
+  };
+  return orchestrator;
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -1698,6 +1704,141 @@ suite("DashboardSettingsSync", () => {
         0,
         "No messages should be sent when working file path is missing"
       );
+    });
+
+    test("pushes the projection's own properties, never the parent's, to a client viewing an inline projection", async () => {
+      const instancePath = tempFile("inline-parent");
+      await fs.writeFile(
+        instancePath,
+        JSON.stringify({ harness: "claude-cli", model: "parent-model" }),
+        "utf-8"
+      );
+      const messages: any[] = [];
+      const postMessage = (msg: any) => messages.push(msg);
+      const orchestrator = makeOrchestrator(instancePath, instancePath);
+      orchestrator.getViewAddress = () => ({
+        workflowKey: "parent",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: { workflowKey: "parent", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+        inlinePath: ["step-1"],
+      });
+      orchestrator.getViewFilePath = () => {
+        throw new Error("a projection must not read a file");
+      };
+      orchestrator.getQueueState = () => {
+        throw new Error("a projection must not read the bound queue");
+      };
+      const inheritedLayer = {
+        model: { value: "parent-model", fromDepth: 0 },
+      };
+      orchestrator.getViewDefinition = async () => ({
+        definition: { steps: [{ prompt: "x" }], harness: "codex-cli" },
+        definitionRevision: 1,
+        inheritedLayer,
+      });
+      const sync = new DashboardSettingsSync(postMessage, () => orchestrator);
+
+      await sync.sendWorkflowPropertiesToSettings(postMessage, "panel");
+
+      const update = messages.find(
+        (m) => m.type === MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE
+      );
+      const props = update?.workflowProperties;
+      assert.strictEqual(props.harness, "codex-cli");
+      // The projection wrote no model, so none is shown (not the parent's)...
+      assert.strictEqual(props.model, undefined);
+      // ...the parent's rides beside it as the inherited middle layer.
+      assert.deepStrictEqual(update.inheritedLayer, inheritedLayer);
+      assert.ok(messages.some((m) => m.type === MESSAGE_TYPES.WORKFLOW_LOADED));
+    });
+
+    test("frames under an unaddressed workflow never fall back to the bound instance's file", async () => {
+      const instancePath = tempFile("inline-unaddressed-parent");
+      await fs.writeFile(
+        instancePath,
+        JSON.stringify({ harness: "claude-cli" }),
+        "utf-8"
+      );
+      const messages: any[] = [];
+      const postMessage = (msg: any) => messages.push(msg);
+      const orchestrator = makeOrchestrator(instancePath, instancePath);
+      orchestrator.viewsInlineProjection = () => true;
+      orchestrator.getViewDefinition = async () => null;
+      const sync = new DashboardSettingsSync(postMessage, () => orchestrator);
+
+      await sync.sendWorkflowPropertiesToSettings(postMessage, "panel");
+
+      assert.deepStrictEqual(messages, [
+        {
+          type: MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE,
+          workflowProperties: {},
+        },
+      ]);
+    });
+
+    test("an inline projection's property write never seeds a working file on the parent's instance", async () => {
+      const calls: string[] = [];
+      const orchestrator = makeOrchestrator(undefined);
+      orchestrator.ensureEphemeralWorkingFile = async () => {
+        calls.push("ensure");
+      };
+      orchestrator.updateWorkingFileProperties = async () => {
+        calls.push("update");
+        return null;
+      };
+      const sync = new DashboardSettingsSync(
+        () => {},
+        () => orchestrator
+      );
+      const base = {
+        workflowKey: "parent",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      } as const;
+
+      const created = await sync.handleUpdateWorkflowProperties(
+        {
+          address: {
+            workflowKey: "parent" as never,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+            base: base as never,
+            inlinePath: ["step-1"],
+          },
+          expectedDefinitionRevision: 2,
+          expectedDescriptorRevision: 1,
+        },
+        { model: "inline-model" },
+        () => {},
+        "panel"
+      );
+
+      assert.strictEqual(created, false);
+      assert.deepStrictEqual(calls, ["update"]);
+    });
+
+    test("an unaddressed inline property write does not seed the parent", async () => {
+      const calls: string[] = [];
+      const orchestrator = makeOrchestrator(undefined);
+      orchestrator.viewsInlineProjection = () => true;
+      orchestrator.ensureEphemeralWorkingFile = async () => {
+        calls.push("seed");
+      };
+      orchestrator.updateWorkingFileProperties = async (
+        _mutation: unknown,
+        properties: unknown
+      ) => {
+        calls.push(JSON.stringify(properties));
+      };
+      const sync = new DashboardSettingsSync(
+        () => {},
+        () => orchestrator
+      );
+      await sync.handleUpdateWorkflowProperties(
+        undefined,
+        { model: "inline-model" },
+        () => {},
+        "panel"
+      );
+      assert.deepStrictEqual(calls, ['{"model":"inline-model"}']);
     });
 
     test("should send no messages when orchestrator is unavailable", async () => {

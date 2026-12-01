@@ -100,7 +100,6 @@ export function resolveCliSubWorkflowInstanceConfig(
         mergeCliVarsIntoWorkflow(workflow, cliVarOverrides),
       subWorkflowHost,
       ancestorPaths: options.ancestorPaths,
-      delegationChain: options.delegationChain,
     },
   };
 }

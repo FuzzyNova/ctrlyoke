@@ -1,6 +1,13 @@
 // The dashboard bundles this module, so it uses the global Web Crypto
 // `crypto.randomUUID()` (Node 22+ and browsers) rather than importing "crypto".
-import type { WorkflowStep } from "../types/CtrlYokeTypes";
+import type {
+  ParallelGroupDefinition,
+  WorkflowStep,
+} from "../types/CtrlYokeTypes";
+import {
+  FINAL_STEP_PHASES,
+  STEP_KEY_FORMAT,
+} from "../types/DashboardConstants";
 import { hasStarted } from "../utils/StepStatusDerivation";
 
 /** Shared mutation diagnostics so every workflow mutation path reports the same policy. */
@@ -62,7 +69,7 @@ export function assertStartedStepPositionsPreserved(
   }
 }
 
-/** Generate a run-local step identity that is not already in the supplied set. */
+/** Generate a step identity that is not already in the supplied set. */
 function generateStepId(existingIds: ReadonlySet<string> = new Set()): string {
   let stepId = crypto.randomUUID();
   while (existingIds.has(stepId)) {
@@ -127,7 +134,92 @@ export function ensureStepIds(
   return identified;
 }
 
-/** Resolve a run-scoped step identity to its current array position. */
+/**
+ * Positional IDs for a definition's queue steps: `p<n>` for the n-th queue
+ * position (1-based; a parallel group is one position) and `p<n>.<m>` for the
+ * m-th member of the group at position n. They depend only on the definition,
+ * so the same definition gets the same IDs on every launch, and they can never
+ * equal a minted UUID.
+ */
+export function positionalStepIds(
+  stepCount: number,
+  parallelGroups: readonly Pick<
+    ParallelGroupDefinition,
+    "startIndex" | "endIndex"
+  >[] = []
+): string[] {
+  const { POSITIONAL_PREFIX: prefix, GROUP_MEMBER_SEPARATOR: separator } =
+    STEP_KEY_FORMAT;
+  const ids: string[] = [];
+  const groups = [...parallelGroups].sort(
+    (a, b) => a.startIndex - b.startIndex
+  );
+  let position = 0;
+  for (let index = 0; index < stepCount; index++) {
+    const group = groups.find(
+      (candidate) =>
+        index >= candidate.startIndex && index <= candidate.endIndex
+    );
+    if (!group) {
+      position += 1;
+      ids.push(`${prefix}${position}`);
+      continue;
+    }
+    if (index === group.startIndex) position += 1;
+    ids.push(`${prefix}${position}${separator}${index - group.startIndex + 1}`);
+  }
+  return ids;
+}
+
+/**
+ * `file` with its queue steps carrying positional IDs (see
+ * {@link positionalStepIds}). Returns a copy; the input, which a group
+ * preflight may share between launches, is left alone. A step that already has
+ * an ID keeps it.
+ */
+export function withPositionalStepIds<
+  T extends {
+    steps?: WorkflowStep[];
+    parallelGroups?: ParallelGroupDefinition[];
+  },
+>(file: T): T {
+  const steps = file.steps;
+  if (!steps?.length) return file;
+  const ids = positionalStepIds(steps.length, file.parallelGroups);
+  // Copy the property descriptors, not the enumerable values: the parser
+  // attaches `warnings` and `outerTemplate` as non-enumerable properties,
+  // which a spread would silently drop.
+  const copy = Object.defineProperties(
+    {},
+    Object.getOwnPropertyDescriptors(file)
+  ) as T;
+  copy.steps = steps.map((step, index) =>
+    step._runtime?.stepId
+      ? step
+      : ({
+          ...step,
+          _runtime: { ...step._runtime, stepId: ids[index] },
+        } as WorkflowStep)
+  );
+  return copy;
+}
+
+/**
+ * The step key of the parent step a child run was launched from (I10): the
+ * queue step's `stepId`, or the constant `finalStep`. Passes of the final step
+ * share the key and are told apart by the link's `loopIndex`.
+ */
+export function stepKeyOfParentLink(
+  link:
+    | { phase: typeof FINAL_STEP_PHASES.QUEUE; stepId: string }
+    | { phase: typeof FINAL_STEP_PHASES.FINAL_STEP }
+): string {
+  return link.phase === FINAL_STEP_PHASES.FINAL_STEP
+    ? STEP_KEY_FORMAT.FINAL_STEP
+    : link.stepId;
+}
+
+/** Resolve a step identity within a run to its current array position. */
 export function findStepIndexById(
   steps: readonly WorkflowStep[],
   stepId: string
@@ -188,3 +280,5 @@ export function carryQueueSlotRuntime(
     _runtime: { ...replacement._runtime, ...carried },
   } as WorkflowStep;
 }
+
+export { inlinePathKey, parseInlinePathKey } from "../utils/InlinePath";

@@ -25,6 +25,8 @@ import {
   type ExecutionState,
 } from "@/types/messages";
 import {
+  INLINE_PROJECTION_READ_ONLY_REASONS,
+  INLINE_PROJECTION_UI_TEXT,
   RERUN_CONFIRMATION_MODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type RerunConfirmationMode,
@@ -1280,5 +1282,207 @@ describe("Header deleted-workflow banner", () => {
     expect(
       within(actionGroup).getByRole("button", { name: "Save workflow" })
     ).toBeEnabled();
+  });
+});
+
+describe("Header inline projection breadcrumb", () => {
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.getState().resetUi();
+    useExecutionPreviewStore.getState().reset();
+    postMessage.mockReset();
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(), setState: vi.fn() },
+    });
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.json",
+      workflowName: "Outer workflow",
+      steps: [{ prompt: "first" }],
+      executionState: EXECUTION_STATES.IDLE,
+    });
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "workflow-a" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+    });
+  });
+
+  afterEach(cleanup);
+
+  it("replaces the workflow title while frames are open", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 3",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    render(<Header />);
+
+    expect(
+      screen.getByRole("navigation", { name: "Inline workflow breadcrumb" })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Parent" }));
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      toDepth: 0,
+    });
+  });
+
+  it("shows no breadcrumb outside a projection", () => {
+    render(<Header />);
+    expect(
+      screen.queryByRole("navigation", { name: "Inline workflow breadcrumb" })
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Header inside an inline workflow", () => {
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.getState().resetUi();
+    useExecutionPreviewStore.getState().reset();
+    postMessage.mockReset();
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(), setState: vi.fn() },
+    });
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.json",
+      workflowName: "Outer workflow",
+      steps: [{ prompt: "first" }],
+      executionState: EXECUTION_STATES.IDLE,
+    });
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "workflow-a" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+    });
+  });
+
+  afterEach(cleanup);
+
+  function openProjection(): void {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 3",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+  }
+
+  it("keeps New, Save, the workflow switcher and Undo/Redo, with the trail in its own bar", () => {
+    openProjection();
+    render(<Header />);
+
+    expect(screen.getByTitle("Create new workflow")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Open workflow menu/i })
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Show workflows/i })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeInTheDocument();
+    // The trail sits in its own bar below the header, beside the switcher.
+    const bar = screen.getByRole("region", {
+      name: INLINE_PROJECTION_UI_TEXT.BREADCRUMB_BAR_LABEL,
+    });
+    expect(within(bar).getByText("Step 3")).toBeInTheDocument();
+  });
+
+  it("saves the workflow the inline workflow belongs to", () => {
+    const base = {
+      workflowKey: "workflow-a" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    } as const;
+    openProjection();
+    useUiStore.setState({
+      displayedViewAddress: {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: [],
+      } as never,
+    });
+    render(<Header />);
+
+    const save = screen.getByRole("button", { name: "Save workflow" });
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.SAVE_ROOT_TOOLTIP
+    );
+    postMessage.mockClear();
+    fireEvent.click(save);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
+        address: base,
+      })
+    );
+  });
+
+  it("disables Save inside an inline workflow of a never-saved workflow", () => {
+    openProjection();
+    useUiStore.setState({ displayedViewAddress: null });
+    render(<Header />);
+    expect(
+      screen.getByRole("button", { name: "Save workflow" })
+    ).toBeDisabled();
+  });
+
+  it("keeps the standard Run / Pause / Stop group, Run starting a Test run, with no dropdown", () => {
+    openProjection();
+    render(<Header />);
+
+    const group = screen.getByRole("group", {
+      name: "Workflow execution controls",
+    });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
+      "Pause",
+      "Stop",
+    ]);
+    expect(
+      within(group).queryByRole("button", { expanded: false })
+    ).not.toBeInTheDocument();
+    const testRun = buttons[0];
+    expect(testRun.querySelector(".codicon-debug-alt")).not.toBeNull();
+    // No visible label: an icon button like Run.
+    expect(testRun).toHaveTextContent("");
+    expect(testRun).toHaveAttribute("aria-disabled", "true");
+    expect(testRun).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_UNCOMMITTED
+    );
+    postMessage.mockClear();
+    fireEvent.click(testRun);
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.RUN_INLINE_TEST })
+    );
+  });
+
+  it("locks Undo/Redo while the projection is read-only", () => {
+    openProjection();
+    useUiStore.setState({
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message: "started",
+      },
+    });
+    render(<Header />);
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeDisabled();
   });
 });

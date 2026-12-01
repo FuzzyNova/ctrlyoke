@@ -143,3 +143,28 @@ describe("currentWorkflowTitle", () => {
     });
   });
 });
+
+describe("currentWorkflowTitle for an inline projection", () => {
+  it("names the frame on screen with the breadcrumb, not Draft", () => {
+    const base = { workflowKey: "demo" as WorkflowKey, kind: "draft" as const };
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: base.workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["a"],
+      },
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step 3",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    expect(currentWorkflowTitle()?.runLabel).toBe("Step 3");
+    useUiStore.getState().clearInlineProjection();
+  });
+});

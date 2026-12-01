@@ -28,6 +28,9 @@ import {
   COMPARE_SOURCES,
   TOAST_LEVEL_MODES,
   SETTING_SCOPES,
+  PROMPT_PROPERTIES,
+  WORKFLOW_PROPERTY_KEYS,
+  WORKTREE_MODE_SELECTIONS,
   type EditorFontSize,
   type SettingWriteScope,
   type StepColorMode,
@@ -43,6 +46,7 @@ import type {
   DiscoveredFileLocationInfo,
   ExternalFileRootsByScope,
   FullGlobalSettings,
+  InlineProjectionInheritedLayer,
   PreCondition,
   TerminalSettings,
   WorktreeManagementState,
@@ -238,6 +242,14 @@ interface SettingsState {
   // Workflow-level properties (can override global settings)
   workflowProperties: WorkflowProperties;
 
+  /**
+   * Inside an inline projection only: what its root inherits from its
+   * ancestors (design §3), the middle layer every `getEffective*` resolver
+   * reads between `workflowProperties` and `globalSettings`. Null outside a
+   * projection, where resolution is workflow → settings as before.
+   */
+  inheritedWorkflowProperties: InlineProjectionInheritedLayer | null;
+
   // Whether workflow is loaded (enables settings panel)
   workflowLoaded: boolean;
   workflowExternalRootsApprovalRequired: boolean;
@@ -341,6 +353,9 @@ interface SettingsActions {
 
   // Workflow properties
   setWorkflowProperties: (properties: WorkflowProperties) => void;
+  setInheritedWorkflowProperties: (
+    layer: InlineProjectionInheritedLayer | null
+  ) => void;
   updateWorkflowProperty: <K extends keyof WorkflowProperties>(
     key: K,
     value: WorkflowProperties[K]
@@ -418,7 +433,19 @@ interface SettingsActions {
    */
   getEffectiveModel: (stepHarness?: HarnessId) => string;
   getEffectiveExecutionMode: () => ExecutionMode;
-  getEffectiveWorktree: () => WorktreeObjectConfig | false;
+  /**
+   * Inside an inline projection an omitted `worktree` is not the settings
+   * default: the child runs in its parent's checkout, reported as
+   * `WORKTREE_MODE_SELECTIONS.INHERIT`.
+   */
+  getEffectiveWorktree: () =>
+    WorktreeObjectConfig | false | typeof WORKTREE_MODE_SELECTIONS.INHERIT;
+  /**
+   * The workflow's trusted external roots. Inside an inline projection this is
+   * always the parent's set (I2), whatever the projection's own root says;
+   * undefined means the settings-level roots apply.
+   */
+  getEffectiveTrustedExternalRoots: () => string[] | null | undefined;
   getEffectiveAgent: () => string;
   getEffectiveResumeSession: () => boolean;
   getEffectiveMcpServers: () => (string | object)[] | null;
@@ -536,6 +563,7 @@ const initialState: SettingsState = {
   harnessStatus: initialHarnessStatus,
   globalSettings: initialGlobalSettings,
   workflowProperties: {},
+  inheritedWorkflowProperties: null,
   workflowLoaded: false,
   workflowExternalRootsApprovalRequired: false,
   fullGlobalSettings: null,
@@ -568,6 +596,44 @@ const initialState: SettingsState = {
   worktreeManagement: null,
   worktreeActionResults: {},
 };
+
+/**
+ * The workflow properties as the effective-value resolvers read them: the
+ * workflow's own values, with an inline projection's inherited layer filling
+ * every key the projection leaves undefined. Outside a projection this is
+ * `workflowProperties` itself. `trustedExternalRoots` is never filled here
+ * (see `getEffectiveTrustedExternalRoots`), and the layer never carries
+ * `worktree`.
+ */
+export function layeredWorkflowProperties(
+  state: Pick<
+    SettingsState,
+    "workflowProperties" | "inheritedWorkflowProperties"
+  >
+): WorkflowProperties {
+  const { workflowProperties, inheritedWorkflowProperties } = state;
+  if (!inheritedWorkflowProperties) return workflowProperties;
+  const layered: Record<string, unknown> = { ...workflowProperties };
+  for (const [key, inherited] of Object.entries(inheritedWorkflowProperties)) {
+    if (key === PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS || !inherited)
+      continue;
+    if (layered[key] === undefined) layered[key] = inherited.value;
+  }
+  return layered as WorkflowProperties;
+}
+
+/**
+ * The full workflow-property record from a message's (possibly partial)
+ * properties: every shared key present, so a property the extension persisted
+ * cannot be dropped on the way into the stores.
+ */
+export function normalizeWorkflowProperties(
+  workflowProperties?: Partial<WorkflowProperties>
+): WorkflowProperties {
+  return Object.fromEntries(
+    WORKFLOW_PROPERTY_KEYS.map((key) => [key, workflowProperties?.[key]])
+  ) as WorkflowProperties;
+}
 
 export const useSettingsStore = create<SettingsState & SettingsActions>(
   (set, get) => ({
@@ -603,14 +669,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     setAvailableSkills: (skills) => set({ availableSkills: skills }),
 
     getEffectiveSkills: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.skills === undefined
         ? (globalSettings.skills ?? [])
         : (workflowProperties.skills ?? []);
     },
 
     getEffectiveSecrets: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.secrets === undefined
         ? (globalSettings.secrets ?? [])
         : (workflowProperties.secrets ?? []);
@@ -658,6 +726,9 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
 
     setWorkflowProperties: (properties) =>
       set({ workflowProperties: properties }),
+
+    setInheritedWorkflowProperties: (layer) =>
+      set({ inheritedWorkflowProperties: layer }),
 
     updateWorkflowProperty: (key, value) =>
       set((state) => ({
@@ -776,14 +847,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     // ============================================================================
 
     getEffectiveHarness: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return (
         (workflowProperties.harness as HarnessId) ?? globalSettings.harness
       );
     },
 
     getEffectiveModel: (stepHarness) => {
-      const { workflowProperties, globalSettings, getEffectiveHarness } = get();
+      const { globalSettings, getEffectiveHarness } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       const workflowHarness = getEffectiveHarness();
       if (
         stepHarness !== undefined &&
@@ -799,12 +872,25 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     },
 
     getEffectiveExecutionMode: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.executionMode ?? globalSettings.executionMode;
     },
 
     getEffectiveWorktree: () => {
-      const { workflowProperties, globalSettings } = get();
+      const {
+        workflowProperties,
+        globalSettings,
+        inheritedWorkflowProperties,
+      } = get();
+      // Never inherited and never the settings default inside a projection:
+      // an omitted worktree runs in the parent's execution checkout.
+      if (
+        inheritedWorkflowProperties &&
+        workflowProperties.worktree === undefined
+      ) {
+        return WORKTREE_MODE_SELECTIONS.INHERIT;
+      }
       return effectiveWorktreeObjectConfig(
         workflowProperties.worktree,
         globalSettings.worktree
@@ -812,33 +898,38 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     },
 
     getEffectiveAgent: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.agent === undefined
         ? globalSettings.agent
         : (workflowProperties.agent ?? "");
     },
 
     getEffectiveResumeSession: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.resumeSession ?? globalSettings.resumeSession;
     },
 
     getEffectiveMcpServers: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.mcpServers !== undefined
         ? workflowProperties.mcpServers
         : globalSettings.mcpServers;
     },
 
     getEffectiveHooks: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return workflowProperties.hooks !== undefined
         ? workflowProperties.hooks
         : globalSettings.hooks;
     },
 
     getEffectivePriorContext: () => {
-      const { workflowProperties, globalSettings } = get();
+      const { globalSettings } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       return (
         (workflowProperties.priorContext as PriorContext) ??
         (globalSettings.priorContext as PriorContext)
@@ -846,7 +937,8 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     },
 
     getEffectiveAdditionalArgs: (stepHarness) => {
-      const { workflowProperties, globalSettings, getEffectiveHarness } = get();
+      const { globalSettings, getEffectiveHarness } = get();
+      const workflowProperties = layeredWorkflowProperties(get());
       const workflowHarness = getEffectiveHarness();
       const harness = stepHarness ?? workflowHarness;
       if (
@@ -859,8 +951,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     },
 
     getEffectiveToolPermissions: () => {
-      const { workflowProperties } = get();
-      return workflowProperties.toolPermissions;
+      return layeredWorkflowProperties(get()).toolPermissions;
+    },
+
+    getEffectiveTrustedExternalRoots: () => {
+      const { workflowProperties, inheritedWorkflowProperties } = get();
+      if (inheritedWorkflowProperties) {
+        return inheritedWorkflowProperties.trustedExternalRoots?.value as
+          string[] | null | undefined;
+      }
+      return workflowProperties.trustedExternalRoots;
     },
 
     // ============================================================================
@@ -870,6 +970,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     resetSettings: () =>
       set({
         workflowProperties: {},
+        inheritedWorkflowProperties: null,
         workflowLoaded: false,
         // Keep model options, agents, and harness status (they're global)
       }),

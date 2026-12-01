@@ -9,12 +9,14 @@ import type {
   McpServerPreview,
   RedactionSpan,
   StepExecutionPreview,
+  TestRunPlacementPreview,
   SubstitutedFieldPreview,
   VariableResolutionPreview,
   WorkflowExecutionPreview,
   WorktreeExecutionPreview,
 } from "./ExecutionPreviewTypes";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "./SubWorkflowTypes";
+import { TEST_RUN_PLACEMENT_KINDS } from "./DashboardConstants";
 
 export interface RedactionRule {
   id: string;
@@ -281,12 +283,36 @@ function redactStep(
         }
       : {}),
     ...(redactedCommand ? { command: redactedCommand } : {}),
-    ...(step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE &&
-    step.subWorkflow.worktree
+    ...(step.subWorkflow?.source === SUB_WORKFLOW_SOURCE_KINDS.INLINE
       ? {
           subWorkflow: {
             ...step.subWorkflow,
-            worktree: redactWorktree(step.subWorkflow.worktree, exactSecrets),
+            ...(step.subWorkflow.worktree
+              ? {
+                  worktree: redactWorktree(
+                    step.subWorkflow.worktree,
+                    exactSecrets
+                  ),
+                }
+              : {}),
+            ...(step.subWorkflow.nested
+              ? {
+                  nested: {
+                    ...step.subWorkflow.nested,
+                    steps: step.subWorkflow.nested.steps.map((nestedStep) =>
+                      redactStep(nestedStep, exactSecrets)
+                    ),
+                    ...(step.subWorkflow.nested.finalStep
+                      ? {
+                          finalStep: redactStep(
+                            step.subWorkflow.nested.finalStep,
+                            exactSecrets
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -323,7 +349,28 @@ export function redactExecutionPreview(
     ...(preview.worktree
       ? { worktree: redactWorktree(preview.worktree, exactSecrets) }
       : {}),
+    ...(preview.testRunPlacement
+      ? {
+          testRunPlacement: redactTestRunPlacement(
+            preview.testRunPlacement,
+            exactSecrets
+          ),
+        }
+      : {}),
   };
+}
+
+/** A planned Test run placement, redacted as the preview it joins is. */
+export function redactTestRunPlacement(
+  placement: TestRunPlacementPreview,
+  exactSecrets: readonly string[] = []
+): TestRunPlacementPreview {
+  return placement.kind === TEST_RUN_PLACEMENT_KINDS.ISOLATED
+    ? {
+        ...placement,
+        worktree: redactWorktree(placement.worktree, exactSecrets),
+      }
+    : placement;
 }
 
 function redactWorktree(

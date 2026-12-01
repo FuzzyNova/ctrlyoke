@@ -6,8 +6,11 @@ import {
 } from "./RunContinuationService";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import { assertChildRunContinuable } from "./ChildLineageReservation";
+import { readRunChildLaunch } from "./RunLaunchContextReader";
 import {
   HistoryTrashRepository,
+  LiveLineageDeleteError,
   toHistoryTrashedMessage,
 } from "./HistoryTrashRepository";
 import {
@@ -43,6 +46,11 @@ import {
 import type { DefinitionRollbackInvalidation } from "./RunViewPublisher";
 import { notifyUserFeedback, type UserFeedbackSink } from "../UserFeedbackSink";
 import { buildDefinitionSnapshot } from "../WorkflowStepSanitizer";
+import {
+  describeViewAddress,
+  requireLineageViewAddress,
+  sameViewAddress,
+} from "../../utils/WorkflowViewAddress";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
@@ -719,10 +727,7 @@ export class RunLifecycleService {
   static describeViewAddress(
     address: WorkflowViewAddress | null | undefined
   ): string {
-    if (!address) return "(none)";
-    return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-      ? `${address.workflowKey}/${address.runRef}`
-      : `${address.workflowKey}/draft`;
+    return describeViewAddress(address);
   }
 
   private assertViewedRunAddress(
@@ -771,6 +776,12 @@ export class RunLifecycleService {
       expectedDefinitionRevision,
       expectedDescriptorRevision
     );
+    const resident =
+      activeInstance ??
+      this.findResidentInstanceForRun(address.workflowKey, address.runRef);
+    // A child run's continuation claims its lineage's runner lock, and a
+    // refused claim must not leave the appended steps behind.
+    await this.assertChildRunClaimable(workspaceRoot, address, resident);
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
       address.workflowKey,
@@ -781,10 +792,7 @@ export class RunLifecycleService {
       this.host.getLineageRepository(),
       allowInterruptedRun
     );
-    const instance =
-      activeInstance ??
-      this.findResidentInstanceForRun(address.workflowKey, address.runRef) ??
-      this.host.buildWorkflowInstance();
+    const instance = resident ?? this.host.buildWorkflowInstance();
     getPtyProcessManager()?.setPendingController(instance.id, clientId);
     await instance.executeContinuationAtRun(
       address.workflowKey,
@@ -842,6 +850,37 @@ export class RunLifecycleService {
     await this.host.views.invalidateRunViews(
       address.workflowKey,
       address.runRef
+    );
+  }
+
+  /**
+   * Refuse, before anything is written, a continuation that
+   * `executeContinuationAtRun` would refuse when it claims a child run's
+   * lineage. A resident that already owns the lock is the claim's owner.
+   * Top-level and imported runs take no claim. The claim itself stays
+   * authoritative; this only keeps a refusal from following an append.
+   */
+  private async assertChildRunClaimable(
+    workspaceRoot: string,
+    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    resident: RunLifecycleInstancePort | undefined
+  ): Promise<void> {
+    if (resident?.ownsRunnerLock()) return;
+    const descriptor = await this.host
+      .getLineageRepository()
+      .tryReadDescriptor(workspaceRoot, address.workflowKey);
+    const target = await this.readRunFile(workspaceRoot, address);
+    const launch = await readRunChildLaunch(workspaceRoot, address, {
+      imported: Boolean(
+        descriptor?.importedFrom || target._runtime?.importedFrom
+      ),
+    });
+    if (!launch) return;
+    await assertChildRunContinuable(
+      workspaceRoot,
+      address.workflowKey,
+      address.runRef,
+      this.host.getLineageRepository()
     );
   }
 
@@ -1057,10 +1096,11 @@ export class RunLifecycleService {
    * its own and picks up an accepted one at its next merge.
    */
   async resolveDefinitionChangeAtAddress(
-    address: WorkflowViewAddress,
+    viewAddress: WorkflowViewAddress,
     decision: RunDefinitionDecision
   ): Promise<void> {
     const workspaceRoot = this.requireWorkspaceRoot();
+    const address = requireLineageViewAddress(viewAddress);
     const filePath =
       address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? WorkflowPaths.runFilePath(
@@ -1157,15 +1197,20 @@ export class RunLifecycleService {
       address.workflowKey,
       remaining
     );
+    let kept = false;
     if (!fallback) {
-      await trash.moveLineageDir(address.workflowKey);
       remaining = [];
+      kept = !(await this.moveEmptiedLineageAndCommitOnFailure(
+        trash,
+        address.workflowKey,
+        send
+      ));
     }
     const trashed = await trash.commit();
     if (trashed) send(toHistoryTrashedMessage(trashed));
     this.host.forgetRunActivity(address.workflowKey, address.runRef);
     if (!fallback) {
-      this.unloadLineageViewers(address.workflowKey, clientId, send);
+      if (!kept) this.unloadLineageViewers(address.workflowKey, clientId, send);
       return;
     }
     const targets = [
@@ -1239,8 +1284,13 @@ export class RunLifecycleService {
       workflowKey,
       remaining
     );
+    let kept = false;
     if (!fallback && executionRunRef === undefined) {
-      await trash.moveLineageDir(workflowKey);
+      kept = !(await this.moveEmptiedLineageAndCommitOnFailure(
+        trash,
+        workflowKey,
+        send
+      ));
       remaining = [];
     }
     const trashed = await trash.commit();
@@ -1255,7 +1305,7 @@ export class RunLifecycleService {
       }
     }
     if (!fallback) {
-      this.unloadLineageViewers(workflowKey, clientId, send);
+      if (!kept) this.unloadLineageViewers(workflowKey, clientId, send);
       return;
     }
     try {
@@ -1273,6 +1323,44 @@ export class RunLifecycleService {
       Log.warn(
         `[RunLifecycleService] could not refresh views after deleting runs for ${workflowKey}: ${getErrorMessage(error)}`
       );
+    }
+  }
+
+  /**
+   * A lineage left with no runs and no draft goes to Recently deleted with
+   * its hidden child lineages. A live descendant keeps the (empty) lineage
+   * instead: the runs already in the batch stay deleted and nothing else moves.
+   */
+  private async moveEmptiedLineage(
+    trash: ReturnType<HistoryTrashRepository["begin"]>,
+    workflowKey: WorkflowKey
+  ): Promise<boolean> {
+    try {
+      await trash.moveLineageTree(
+        workflowKey,
+        (key) => this.findExecutionRunRef(key) !== undefined
+      );
+      return true;
+    } catch (error) {
+      if (!(error instanceof LiveLineageDeleteError)) throw error;
+      Log.warn(
+        `[RunLifecycleService] kept ${workflowKey}: ${getErrorMessage(error)}`
+      );
+      return false;
+    }
+  }
+
+  private async moveEmptiedLineageAndCommitOnFailure(
+    trash: ReturnType<HistoryTrashRepository["begin"]>,
+    workflowKey: WorkflowKey,
+    send: (message: unknown) => void
+  ): Promise<boolean> {
+    try {
+      return await this.moveEmptiedLineage(trash, workflowKey);
+    } catch (error) {
+      const trashed = await trash.commit();
+      if (trashed) send(toHistoryTrashedMessage(trashed));
+      throw error;
     }
   }
 
@@ -1342,9 +1430,22 @@ export class RunLifecycleService {
       await Promise.all(
         targets.map(async ([targetClientId, currentAddress]) => {
           if (!currentAddress) return;
+          // An inline projection is never reloaded as a run view: its stack
+          // re-resolves against its base on its own (design §3). It moves only
+          // when its base itself is replaced, which leaves the projection.
+          const lineageAddress =
+            currentAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+              ? currentAddress.base
+              : currentAddress;
           const targetAddress = resolveAddress
-            ? resolveAddress(currentAddress, latestRunRef)
-            : currentAddress;
+            ? resolveAddress(lineageAddress, latestRunRef)
+            : lineageAddress;
+          if (
+            currentAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+            sameViewAddress(targetAddress, lineageAddress)
+          ) {
+            return;
+          }
           const targetSend =
             targetClientId === clientId
               ? send

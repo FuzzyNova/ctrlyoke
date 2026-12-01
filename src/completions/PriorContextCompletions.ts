@@ -1,5 +1,6 @@
 import {
   COMPLETION_ITEM_KINDS,
+  PRIOR_CONTEXT_PARENT_KEY,
   RETRY_PROMPT_PLACEHOLDERS,
   SCRIPT_OUTPUT_SOURCES,
 } from "../types/DashboardConstants";
@@ -9,9 +10,9 @@ import type { PlainCompletionItem } from "./CompletionCore";
 export interface PriorContextCompletionOptions {
   /**
    * Offer the step-output selectors (`$previous`, `$step:`, `$all`,
-   * `$finalStep`, ...). Off inside an inline sub-workflow definition, whose
-   * prompt runs as the first step of a new child run (D13); the script-output
-   * placeholders are still offered there.
+   * `$finalStep`, ...). Off inside a shorthand inline definition, which is the
+   * only step of a new child run and has no earlier output to select; the
+   * script-output placeholders are still offered there.
    */
   readonly stepOutputs?: boolean;
 }
@@ -49,8 +50,28 @@ export function getPriorContextCompletionItems(
       icon: "book",
     })),
   ];
+  const parentPrefix = `${PRIOR_CONTEXT_PARENT_KEY}:`;
+  // The parent forms mirror every step-output selector, so they derive from
+  // that list. Only the `parent:` stub is offered until it is typed, which
+  // keeps a bare `$` from doubling the list.
+  const parentKeywords = [
+    {
+      label: parentPrefix,
+      detail:
+        "Output of the workflow that launched this one, e.g. $parent:previous",
+      icon: "book",
+    },
+    ...(filterText.startsWith(parentPrefix)
+      ? stepOutputKeywords.map((keyword) => ({
+          ...keyword,
+          label: `${parentPrefix}${keyword.label}`,
+          detail: `Parent workflow: ${keyword.detail.split("$").join(`$${parentPrefix}`)}`,
+        }))
+      : []),
+  ];
   const keywords = [
     ...(options.stepOutputs === false ? [] : stepOutputKeywords),
+    ...parentKeywords,
     ...[
       SCRIPT_OUTPUT_SOURCES.PRE_CONDITION,
       SCRIPT_OUTPUT_SOURCES.END_CONDITION,

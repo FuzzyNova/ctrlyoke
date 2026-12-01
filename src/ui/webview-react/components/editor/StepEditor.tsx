@@ -6,6 +6,12 @@ import React, {
   useState,
 } from "react";
 import { useEditorStore } from "../../store/editorStore";
+import { registerInlineEditorDraftHandlers } from "@utils/inlineUndoStash";
+import {
+  captureInlineEditorStash,
+  restoreInlineEditorStash,
+  type InlineEditorStash,
+} from "@utils/inlineWrapperEditor";
 import type { PropertyValues } from "../../store/editorStore";
 import {
   useWorkflowStore,
@@ -17,6 +23,7 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
+import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { sendEditorDraftAsSteer } from "../../utils/sendEditorSteer";
 import { clearEditorAfterDispatch } from "@utils/editorDraftDispatch";
 import type { RecentPromptsMenuOptions } from "@utils/editorEditMenuItems";
@@ -36,7 +43,6 @@ import { EditorFooter } from "./EditorFooter";
 import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import { ScriptConditionEditor } from "../shared/ScriptConditionEditor";
 import {
-  getEditorContentKind,
   getStepDraftContent,
   isPromptEditorStepType,
   isScriptEditorStepType,
@@ -98,9 +104,10 @@ import { buildPropertyUpdateValues } from "@utils/promptPropertyValues";
 import { getScriptStepUpdateFromEditor } from "@utils/scriptStepProperties";
 import {
   getSubWorkflowEditorWorkflow,
+  getSubWorkflowInlineCopyChange,
+  getSubWorkflowNewStepInlineCopy,
   getSubWorkflowStepUpdateFromEditor,
 } from "@utils/subWorkflowStepProperties";
-import { getInlineWorktreeError } from "@store/editorStore";
 import {
   SubWorkflowFormBar,
   SubWorkflowStepFields,
@@ -198,6 +205,16 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   onPromptFileActionChange,
   onPromptFileContentChange,
 }) => {
+  useEffect(() => {
+    registerInlineEditorDraftHandlers({
+      capture: captureInlineEditorStash,
+      restore: (stash) => {
+        if (stash) restoreInlineEditorStash(stash as InlineEditorStash);
+      },
+    });
+    return () => registerInlineEditorDraftHandlers(null);
+  }, []);
+
   const {
     selectionTarget,
     multiSelection,
@@ -265,6 +282,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   useSettingsStore(); // Keep store initialized for reactive updates
   const { globalSettings, workflowProperties } = useSettingsStore();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
+  const isInlineProjection = useIsViewingInlineProjection();
 
   // ── Drawer tab state (lifted from PromptPropertiesDrawer for footer tab bar) ─────
   // Persisted in uiStore so reopening the drawer restores the last-viewed tab.
@@ -354,21 +372,11 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       : isFinalStep
         ? finalStep?._runtime?.stepId
         : undefined;
-  // An inline workflow step (D13) is edited in the prompt or script editor of
-  // the step it wraps, so those modes follow the content kind; every save and
-  // dispatch path checks Workflow mode first.
-  const contentKind = getEditorContentKind({ stepType, subWorkflowInline });
+  // An inline workflow step (D13) is not edited here: its definition opens in
+  // its own projection, so Workflow mode never shows the prompt or script editor.
   const isSubWorkflowMode = isSubWorkflowEditorStepType(stepType);
-  const isScriptMode = isScriptEditorStepType(contentKind);
-  const isPromptMode = isPromptEditorStepType(contentKind);
-  // A prompt step's own text can move to a prompt file. An inline workflow
-  // step's wrapped prompt cannot: its save would be an `UPDATE_PROMPT` with no
-  // `type`, which replaces the workflow step with a plain prompt step.
-  const canUsePromptFile = isPromptMode && !isSubWorkflowMode;
-  const inlineWorktreeError = getInlineWorktreeError({
-    stepType,
-    subWorkflowInline,
-  });
+  const isScriptMode = isScriptEditorStepType(stepType);
+  const isPromptMode = isPromptEditorStepType(stepType);
   const inheritedScriptSecrets =
     workflowProperties.secrets !== undefined
       ? (workflowProperties.secrets ?? [])
@@ -701,7 +709,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   const persistPromptFileReference = useCallback(
     (reference: string) => {
       if (selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT) return;
-      if (!canUsePromptFile) return;
+      if (!isPromptMode) return;
 
       const { properties: propertyValues, clearProperties } =
         getPropertyValues(true);
@@ -731,7 +739,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       }
     },
     [
-      canUsePromptFile,
+      isPromptMode,
       getPropertyValues,
       isPromptCompleted,
       promptName,
@@ -757,7 +765,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   const convertPromptToFile = useCallback(() => {
     if (
-      !canUsePromptFile ||
+      !isPromptMode ||
       isFileRef ||
       isExternallyManaged ||
       isPromptExecutionLocked ||
@@ -789,7 +797,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       ...(promptName.trim() ? { suggestedName: promptName.trim() } : {}),
     });
   }, [
-    canUsePromptFile,
+    isPromptMode,
     isExternallyManaged,
     isFileRef,
     isPromptExecutionLocked,
@@ -829,7 +837,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
       // A step that became a workflow step meanwhile keeps its text: its
       // wrapped prompt cannot be written as a prompt-file step.
-      if (canUsePromptFile && promptTextRef.current === request.originalText) {
+      if (isPromptMode && promptTextRef.current === request.originalText) {
         setPromptText(message.reference);
         persistPromptFileReference(message.reference);
       } else {
@@ -845,7 +853,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     };
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [canUsePromptFile, persistPromptFileReference, setPromptText, vscode]);
+  }, [isPromptMode, persistPromptFileReference, setPromptText, vscode]);
 
   useEffect(() => {
     const conversionRequests = conversionRequestsRef.current;
@@ -859,7 +867,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   }, []);
 
   const promptFileAction = useMemo<PromptFileAction | null>(() => {
-    if (!canUsePromptFile) return null;
+    if (!isPromptMode) return null;
     if (isFileRef) {
       return {
         icon: "go-to-file",
@@ -882,7 +890,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       onClick: convertPromptToFile,
     };
   }, [
-    canUsePromptFile,
+    isPromptMode,
     convertPromptToFile,
     fileRefValidation,
     fileRefValidationPending,
@@ -1010,15 +1018,19 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
       if (isSubWorkflowMode) {
         const update = buildSubWorkflowUpdate();
-        if (!update.text || inlineWorktreeError) return;
+        if (!update.text) return;
 
         lastSubmittedTextRef.current = update.text;
+        const inlineCopy = getSubWorkflowNewStepInlineCopy(
+          useEditorStore.getState()
+        );
         postWorkflowDefinitionMutation(vscode, {
           type: MESSAGE_TYPES.EXECUTE_PROMPT,
           text: update.text,
           properties: update.properties,
           action: finalAction,
           promptName: promptName.trim(),
+          ...(inlineCopy && { inlineCopy }),
         });
         clearEditorAfterDispatch();
         return;
@@ -1061,7 +1073,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     [
       isScriptMode,
       isSubWorkflowMode,
-      inlineWorktreeError,
       scriptCommand,
       buildScriptUpdate,
       buildSubWorkflowUpdate,
@@ -1099,7 +1110,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     if (isSubWorkflowMode) {
       const update = buildSubWorkflowUpdate();
       text = update.text;
-      if (!text || inlineWorktreeError) return;
+      if (!text) return;
 
       propertyValues = update.properties;
     } else if (isScriptMode) {
@@ -1127,15 +1138,12 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       properties: propertyValues,
       promptName: promptName.trim(),
     });
-    clearEditorAfterDispatch(
-      isPromptMode && !isSubWorkflowMode ? text : undefined
-    );
+    clearEditorAfterDispatch(isPromptMode ? text : undefined);
   }, [
     buildScriptUpdate,
     buildSubWorkflowUpdate,
     fileName,
     getPropertyValues,
-    inlineWorktreeError,
     isPromptMode,
     isScriptMode,
     isSubWorkflowMode,
@@ -1205,9 +1213,11 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           return {
             ...update,
             contentKey: PROMPT_PROPERTIES.WORKFLOW_REF,
-            // A worktree the editor refuses is not saved.
-            text: inlineWorktreeError ? "" : update.text,
+            text: update.text,
             content: getSubWorkflowEditorWorkflow(useEditorStore.getState()),
+            inlineCopy: getSubWorkflowInlineCopyChange(
+              useEditorStore.getState()
+            ),
           };
         })()
       : isScriptMode
@@ -1226,6 +1236,10 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         properties: kindProperties,
         clearProperties,
       } = nonPromptUpdate;
+      const inlineCopy =
+        "inlineCopy" in nonPromptUpdate
+          ? nonPromptUpdate.inlineCopy
+          : undefined;
       if (!content) return;
       const stepContent =
         typeof nonPromptUpdate.content === "string"
@@ -1248,6 +1262,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           clearProperties,
           promptName: promptName.trim(),
           ...(isPromptCompleted && { rewindCompletedStep: true }),
+          ...(inlineCopy && { inlineCopy }),
         });
       } else if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP) {
         postWorkflowDefinitionMutation(vscode, {
@@ -1259,6 +1274,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             ...(!stepEnabled && { enabled: false }),
           },
           clearProperties,
+          ...(inlineCopy && { inlineCopy }),
         });
       } else {
         return;
@@ -1316,7 +1332,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     canBulkUpdate,
     isScriptMode,
     isSubWorkflowMode,
-    inlineWorktreeError,
     buildSubWorkflowUpdate,
     buildScriptUpdate,
     scriptCommand,
@@ -1392,10 +1407,22 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   // Keyboard shortcut handlers for CodeMirror — mirror the footer button disabled states
   const handleEditorRun = useCallback(() => {
-    if (!isEditMode && !isExternallyManaged && promptText.trim().length > 0) {
+    // The host refuses Run in an inline projection, where the footer hides it.
+    if (
+      !isEditMode &&
+      !isExternallyManaged &&
+      !isInlineProjection &&
+      promptText.trim().length > 0
+    ) {
       executePrompt(ACTION_TYPES.RUN);
     }
-  }, [isEditMode, isExternallyManaged, promptText, executePrompt]);
+  }, [
+    isEditMode,
+    isExternallyManaged,
+    isInlineProjection,
+    promptText,
+    executePrompt,
+  ]);
 
   const handleEditorQueue = useCallback(() => {
     if (!isEditMode && !isExternallyManaged && promptText.trim().length > 0) {
@@ -1413,15 +1440,10 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   const convertShellEscapeToScript = useCallback(
     (command: string) => {
-      // In an inline workflow step the wrapped step becomes the script.
-      if (isSubWorkflowMode) {
-        useEditorStore.getState().setSubWorkflowInlineKind(STEP_TYPES.SCRIPT);
-      } else {
-        setStepType(STEP_TYPES.SCRIPT);
-      }
+      setStepType(STEP_TYPES.SCRIPT);
       setScriptCommand(command);
     },
-    [isSubWorkflowMode, setScriptCommand, setStepType]
+    [setScriptCommand, setStepType]
   );
 
   // Sync ScriptConditionEditor value to individual script store fields
@@ -1529,6 +1551,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                 ? undefined
                 : JSON.stringify([
                     activeWorkflowId,
+                    useUiStore.getState().appliedViewAddress,
                     activeStepId ?? selectionTarget,
                   ])
             }
@@ -1652,13 +1675,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
       {/* Sub-workflow step fields (Workflow mode only) */}
       {isSubWorkflowMode && (
-        <div
-          className={
-            subWorkflowInline === null
-              ? "flex flex-col flex-1 min-h-0 overflow-auto px-3 py-3 bg-editor-bg"
-              : "flex flex-col shrink-0 max-h-[45%] overflow-auto border-t border-panel-border px-3 py-3 bg-editor-bg"
-          }
-        >
+        <div className="flex flex-col flex-1 min-h-0 overflow-auto px-3 py-3 bg-editor-bg">
           {!isBulkMode && (
             <SubWorkflowStepFields disabled={isExternallyManaged} />
           )}
@@ -1732,7 +1749,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             scriptCommand,
             subWorkflowPath,
             subWorkflowInline,
-          }).trim().length > 0 && inlineWorktreeError === undefined
+          }).trim().length > 0
         }
         hasPendingPrompts={hasPendingPrompts()}
         runButtonText={getRunButtonText()}

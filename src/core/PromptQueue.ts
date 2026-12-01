@@ -1,5 +1,5 @@
 import { extractWorkflowName } from "../utils/WorkflowName";
-import { getWorkflowStepText } from "../types/CtrlYokeTypes";
+import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
 import { TypedEmitter } from "../utils/TypedEmitter";
 import { isDeepStrictEqual } from "util";
 import { isUnlimited } from "../utils/LimitUtils";
@@ -29,7 +29,10 @@ import {
   type WorkflowLineageCreationOptions,
 } from "../types/CtrlYokeTypes";
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
-import type { SubWorkflowParentLink } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  SubWorkflowParentLink,
+} from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -198,6 +201,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       getTokenTotals: () => this.state.tokenTotals,
       getWorkflowName: () => this.state.workflowName,
       getWorkflowVars: () => this.workflowFile?.vars,
+      getCliVarNames: () =>
+        this.workflowFile ? cliVarNamesOf(this.workflowFile) : undefined,
       getParallelGroups: () => this.state.parallelGroups,
       getActiveParallelGroupRuntime: () =>
         this.activeParallelGroupRuntime
@@ -2248,7 +2253,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       );
       const identifiedSteps = ensureStepIds([
         ...this.state.steps,
-        ...steps,
+        ...stripStepRuntime(steps),
       ]).slice(this.state.steps.length);
       const placement = resolveParallelGroupInsertIndex(
         {
@@ -2543,7 +2548,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // Validate the resolved destination: a request inside a live parallel
       // group is relocated after the group before it can shift started steps.
       this.assertEditableDuringExecution(insertIndex, "insert");
-      const identifiedStep = ensureStepIds([...this.state.steps, step]).at(-1)!;
+      const identifiedStep = ensureStepIds([
+        ...this.state.steps,
+        ...stripStepRuntime([step]),
+      ]).at(-1)!;
       const nextTopology = insertParallelGroupSteps(topology, requestedIndex, [
         identifiedStep,
       ]);
@@ -2677,7 +2685,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public async promoteToNewRun(
     workspaceFolderPath: string,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink
+    parentRun?: SubWorkflowParentLink,
+    launchContext?: ChildRunLaunchContext,
+    /** A RunRef this instance already holds the lineage's runner lock under. */
+    reservedRunRef?: RunRef
   ): Promise<{
     workingFilePath: string;
     runRef: RunRef;
@@ -2703,7 +2714,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workspaceFolderPath,
       workflowKey,
       startedAt,
-      parentRun
+      parentRun,
+      launchContext,
+      reservedRunRef
     );
 
     this.state.workingFilePath = result.workingFilePath;
@@ -2873,6 +2886,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Keys of `properties` whose values were backfilled from settings. */
+      settingsDefaultedKeys?: readonly string[];
+      /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
+      cliVarNames?: readonly string[];
+      resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
     } = {}
   ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
     return this.workingFileManager.updateWorkingFileProperties(
@@ -2882,7 +2900,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   }
 
   /** Guard the next definition write against a stale addressed client snapshot. */
-  public expectDefinitionRevision(revision: number): void {
+  public expectDefinitionRevision(revision: number | undefined): void {
     this.workingFileManager.expectDefinitionRevision(revision);
   }
 
@@ -3114,45 +3132,72 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     await this.rewindFailureTargetedBy([index]);
     // Mutation and write run as one serialized operation, so no other
     // queued write can persist (or disk-merge away) the half-applied state.
+    await this.workingFileManager.runInQueue(() =>
+      this.replaceStepInOperation(index, step)
+    );
+  }
+
+  /**
+   * Replace the queue step whose `stepId` is `stepId` with `build(existing)`.
+   * The step is resolved inside the queue's serialized operation, against the
+   * definition the write is about to persist, so a concurrent insert or
+   * reorder cannot redirect the replacement to another position. `build` may
+   * throw to refuse (for example when the step has started).
+   */
+  public async replaceStepById(
+    stepId: string,
+    build: (existing: WorkflowStep) => WorkflowStep
+  ): Promise<void> {
     await this.workingFileManager.runInQueue(async () => {
-      if (index < 0 || index >= this.state.steps.length) {
-        throw new Error(`Invalid prompt index: ${index}`);
+      const index = findStepIndexById(this.state.steps, stepId);
+      if (index === -1) {
+        throw new Error(`Step ${stepId} is no longer in this workflow`);
       }
-      this.assertPendingRewindSuffixIndex(index, "replace");
-      this.assertEditableDuringExecution(index, "replace");
-      const existingStepId = this.state.steps[index]._runtime?.stepId;
-      const replacement: WorkflowStep =
-        existingStepId === undefined
-          ? step
-          : { ...step, _runtime: { stepId: existingStepId } };
-      const nextTopology = replaceParallelGroupStep(
-        {
-          steps: this.state.steps,
-          parallelGroups: this.state.parallelGroups,
-        },
-        index,
-        replacement
-      );
-      assertNoParallelSiblingReferences(nextTopology, this.workflowFile);
-      assertStartedStepPositionsPreserved(
-        this.state.steps,
-        nextTopology.steps,
-        "replace"
-      );
-      this.state.steps = nextTopology.steps;
-      this.state.parallelGroups = nextTopology.parallelGroups;
-      this.workflowFile = this.workflowFile
-        ? {
-            ...this.workflowFile,
-            steps: [...this.state.steps],
-            parallelGroups: this.state.parallelGroups,
-          }
-        : this.workflowFile;
-      const baseDefinitionRevision = this.bumpDefinitionRevision();
-      await this.persistDefinitionMutation(baseDefinitionRevision);
-      this.emitStateChange();
-      Log.debug(`[PromptQueue] Replaced step at index ${index}`);
+      await this.replaceStepInOperation(index, build(this.state.steps[index]));
     });
+  }
+
+  private async replaceStepInOperation(
+    index: number,
+    step: WorkflowStep
+  ): Promise<void> {
+    if (index < 0 || index >= this.state.steps.length) {
+      throw new Error(`Invalid prompt index: ${index}`);
+    }
+    this.assertPendingRewindSuffixIndex(index, "replace");
+    this.assertEditableDuringExecution(index, "replace");
+    const existingStepId = this.state.steps[index]._runtime?.stepId;
+    const replacement: WorkflowStep =
+      existingStepId === undefined
+        ? step
+        : { ...step, _runtime: { stepId: existingStepId } };
+    const nextTopology = replaceParallelGroupStep(
+      {
+        steps: this.state.steps,
+        parallelGroups: this.state.parallelGroups,
+      },
+      index,
+      replacement
+    );
+    assertNoParallelSiblingReferences(nextTopology, this.workflowFile);
+    assertStartedStepPositionsPreserved(
+      this.state.steps,
+      nextTopology.steps,
+      "replace"
+    );
+    this.state.steps = nextTopology.steps;
+    this.state.parallelGroups = nextTopology.parallelGroups;
+    this.workflowFile = this.workflowFile
+      ? {
+          ...this.workflowFile,
+          steps: [...this.state.steps],
+          parallelGroups: this.state.parallelGroups,
+        }
+      : this.workflowFile;
+    const baseDefinitionRevision = this.bumpDefinitionRevision();
+    await this.persistDefinitionMutation(baseDefinitionRevision);
+    this.emitStateChange();
+    Log.debug(`[PromptQueue] Replaced step at index ${index}`);
   }
 
   /**

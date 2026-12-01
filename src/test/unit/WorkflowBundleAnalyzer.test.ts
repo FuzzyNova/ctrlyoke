@@ -1065,4 +1065,102 @@ suite("WorkflowBundleAnalyzer", () => {
       await fs.rm(workspace, { recursive: true, force: true });
     }
   });
+
+  test("bundles references inside inline definitions at any depth", async () => {
+    const workspace = await makeWorkspace("ctrlyoke-bundle-inline-");
+    try {
+      await fs.writeFile(
+        path.join(workspace, ".ctrlyoke", "prompts", "lane.prompt.md"),
+        "lane body",
+        "utf8"
+      );
+      await fs.writeFile(
+        path.join(workspace, ".ctrlyoke", "attachments", "shot.txt"),
+        "attachment",
+        "utf8"
+      );
+      const input = {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                {
+                  parallel: [
+                    { prompt: "member @.ctrlyoke/attachments/shot.txt" },
+                    {
+                      type: "workflow",
+                      workflow: {
+                        prompt: "./.ctrlyoke/prompts/lane.prompt.md",
+                      },
+                    },
+                  ],
+                },
+              ],
+              finalStep: { prompt: "last @.ctrlyoke/attachments/shot.txt" },
+            },
+          },
+          {
+            type: "workflow",
+            workflow: { prompt: "single @.ctrlyoke/attachments/shot.txt" },
+          },
+        ],
+      };
+      const before = JSON.stringify(input);
+      const result = await analyze(workspace, input, {
+        sourceDefinitionPath: path.join(workspace, "authored", "source.yaml"),
+      });
+
+      const first = (result.workflow.steps as any[])[0].workflow;
+      const member = first.steps[0].parallel;
+      assert.strictEqual(
+        member[0].prompt,
+        "member @./fix-tests.assets/shot.txt"
+      );
+      assert.strictEqual(member[1].workflow.prompt, "lane body");
+      assert.strictEqual(
+        first.finalStep.prompt,
+        "last @./fix-tests.assets/shot.txt"
+      );
+      assert.strictEqual(
+        (result.workflow.steps as any[])[1].workflow.prompt,
+        "single @./fix-tests.assets/shot.txt"
+      );
+      assert.deepStrictEqual(
+        result.plan.inlines.map((item) => item.fieldPath),
+        ["steps[0].workflow.steps[0].parallel[1].workflow.prompt"]
+      );
+      assert.strictEqual(result.plan.copies.length, 1);
+      assert.strictEqual(result.plan.copies[0].references.length, 3);
+      assert.strictEqual(JSON.stringify(input), before);
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("blocks an unportable reference inside an inline definition by field path", async () => {
+    const workspace = await makeWorkspace("ctrlyoke-bundle-inline-block-");
+    try {
+      const result = await analyze(workspace, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ prompt: "@.ctrlyoke/prompts/missing.prompt.md" }],
+            },
+          },
+        ],
+      });
+
+      assert.ok(
+        result.plan.blockers.some(
+          (item) =>
+            item.code === "missing-generated-reference" &&
+            item.fieldPath === "steps[0].workflow.steps[0].prompt"
+        )
+      );
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

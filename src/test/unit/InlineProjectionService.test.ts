@@ -1,0 +1,1473 @@
+import { suite, test, setup, teardown } from "mocha";
+import * as assert from "assert";
+import * as fs from "fs/promises";
+import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
+import { WorkflowInstance } from "../../core/WorkflowInstance";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { PromptQueue } from "../../core/PromptQueue";
+import { assertStepMutable } from "../../core/StepIdentity";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import {
+  InlineProjectionCommitError,
+  classifyCommitFailure,
+} from "../../core/orchestration/InlineProjectionService";
+import {
+  DefinitionRevisionConflictError,
+  DescriptorRevisionConflictError,
+  assertDefinitionRevision,
+  assertDescriptorRevision,
+} from "../../core/orchestration/RevisionPrecondition";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowStep,
+  WorkflowViewAddress,
+} from "../../types/CtrlYokeTypes";
+import {
+  EXECUTION_STATES,
+  INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  MESSAGE_TYPES,
+  STEP_KEY_FORMAT,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "../../types/DashboardConstants";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
+import { RUN_DEFINITION_INTEGRITY } from "../../types/DashboardConstants";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import {
+  createInlineTestOrchestrator,
+  inlineMutation,
+  readWorkingFile,
+  viewClientsAs,
+} from "../helpers/inlineProjectionHarness";
+
+type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
+
+const CLIENT_A = "browser:inline-a";
+const CLIENT_B = "browser:inline-b";
+
+/** The parent definition: a plain step, a wrapper holding a nested wrapper, and a final-step wrapper. */
+const PARENT_STEPS: WorkflowStep[] = [
+  { prompt: "first" } as WorkflowStep,
+  {
+    type: "workflow",
+    name: "Outer",
+    workflow: {
+      name: "Outer definition",
+      steps: [
+        { prompt: "inner one" },
+        {
+          type: "workflow",
+          workflow: { steps: [{ prompt: "deep one" }] },
+        },
+      ],
+    },
+  } as WorkflowStep,
+];
+const FINAL_STEP_WRAPPER = {
+  type: "workflow",
+  workflow: { prompt: "final inline" },
+} as WorkflowStep;
+
+const createOrchestrator = (workspace: string): WorkflowOrchestrator =>
+  createInlineTestOrchestrator(workspace, "inline-projection-test");
+const readJson = readWorkingFile;
+const viewAs = viewClientsAs;
+const mutationFor = inlineMutation;
+
+async function createParentDraft(
+  workspace: string
+): Promise<{ workflowKey: WorkflowKey; wrapperId: string }> {
+  const manager = new WorkingFileManager({
+    getWorkingFilePath: () => undefined,
+    getSteps: () => PARENT_STEPS,
+    getCurrentIndex: () => 0,
+    getStatus: () => EXECUTION_STATES.IDLE,
+    getDefinitionRevision: () => 1,
+    setDefinitionRevision: () => undefined,
+    getWorkflowName: () => "Parent",
+    mergeDiskSteps: () => [],
+    emitStateChange: () => undefined,
+    getFinalStepRuntime: () => undefined,
+    updateWorkflowProperty: () => undefined,
+  });
+  const { workflowKey, workingFilePath } = await manager.createWorkingFile(
+    "parent",
+    structuredClone(PARENT_STEPS),
+    workspace,
+    "Parent"
+  );
+  const draft = await readJson(workingFilePath);
+  draft.finalStep = structuredClone(FINAL_STEP_WRAPPER);
+  await writeTrustedRunFile(workingFilePath, draft);
+  return { workflowKey, wrapperId: draft.steps![1]._runtime!.stepId! };
+}
+
+/**
+ * The client's bound parent instance: a real `PromptQueue` restored from the
+ * draft, driven through the production `WorkflowInstance.replaceStepByKey`.
+ */
+async function bindDraftInstance(
+  orchestrator: WorkflowOrchestrator,
+  draftPath: string
+): Promise<PromptQueue> {
+  const queue = new PromptQueue();
+  await queue.restoreFromWorkingFile(draftPath);
+  const instance = {
+    promptQueue: queue,
+    currentPromptFile: undefined,
+    dashboardSink: undefined,
+    getQueueState: () => queue.getState(),
+    expectDefinitionRevision: (revision: number | undefined) =>
+      queue.expectDefinitionRevision(revision),
+    replaceStepByKey: (
+      key: string,
+      build: (existing: WorkflowStep | undefined) => WorkflowStep
+    ) => WorkflowInstance.prototype.replaceStepByKey.call(instance, key, build),
+  };
+  (orchestrator as any).getInstanceForClient = () => instance;
+  return queue;
+}
+
+function assertNoRuntimeInside(definition: unknown): void {
+  assert.ok(
+    !JSON.stringify(definition).includes("_runtime"),
+    `inline definition carries _runtime: ${JSON.stringify(definition)}`
+  );
+}
+
+async function editPrompt(
+  orchestrator: WorkflowOrchestrator,
+  clientId: string,
+  address: WorkflowViewAddress,
+  revision: number,
+  index: number,
+  text: string
+): Promise<void> {
+  const mutation = mutationFor(address, revision);
+  await orchestrator.prepareDefinitionMutation(mutation, clientId);
+  await orchestrator.updatePromptInQueue(
+    mutation,
+    index,
+    text,
+    {},
+    undefined,
+    undefined,
+    clientId
+  );
+}
+
+suite("InlineProjectionService", () => {
+  let workspace: string;
+  let orchestrator: WorkflowOrchestrator;
+  let workflowKey: WorkflowKey;
+  let wrapperId: string;
+  let draftPath: string;
+  let draftAddress: WorkflowViewAddress;
+
+  setup(async () => {
+    workspace = await makeTempDir("ctrlyoke-inline-projection-");
+    ({ workflowKey, wrapperId } = await createParentDraft(workspace));
+    draftPath = WorkflowPaths.draftFilePath(workspace, workflowKey);
+    draftAddress = { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT };
+    orchestrator = createOrchestrator(workspace);
+  });
+
+  teardown(async () => {
+    await removeTempDir(workspace);
+  });
+
+  async function promoteToRun(): Promise<{
+    runAddress: WorkflowViewAddress & { runRef: RunRef };
+    runPath: string;
+  }> {
+    const draft = await readJson(draftPath);
+    const manager = new WorkingFileManager({
+      getWorkingFilePath: () => undefined,
+      getSteps: () => draft.steps ?? [],
+      getCurrentIndex: () => 0,
+      getStatus: () => EXECUTION_STATES.IDLE,
+      getDefinitionRevision: () => draft.definitionRevision ?? 1,
+      setDefinitionRevision: () => undefined,
+      getWorkflowName: () => "Parent",
+      mergeDiskSteps: () => [],
+      emitStateChange: () => undefined,
+      getFinalStepRuntime: () => undefined,
+      updateWorkflowProperty: () => undefined,
+    });
+    const promoted = await manager.promoteToNewRun(
+      workspace,
+      workflowKey,
+      Date.now()
+    );
+    const internal = orchestrator as any;
+    internal.instances = new Map();
+    internal.retiredInstances = new Map();
+    return {
+      runAddress: {
+        workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: promoted.runRef,
+      },
+      runPath: promoted.workingFilePath,
+    };
+  }
+
+  test("an edit at depth 1 on a draft commits one wrapper replacement in authored form", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), address);
+    assert.deepStrictEqual(address.inlinePath, [wrapperId]);
+    // Opening writes nothing.
+    assert.deepStrictEqual(await readJson(draftPath), before);
+
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      address,
+      before.definitionRevision ?? 1,
+      0,
+      "inner edited"
+    );
+
+    const after = await readJson(draftPath);
+    assert.strictEqual(
+      after.definitionRevision,
+      (before.definitionRevision ?? 1) + 1
+    );
+    const wrapper = after.steps![1] as any;
+    assert.strictEqual(wrapper._runtime.stepId, wrapperId);
+    assert.strictEqual(wrapper.name, "Outer");
+    assert.deepStrictEqual(wrapper.workflow, {
+      name: "Outer definition",
+      steps: [
+        { prompt: "inner edited" },
+        { type: "workflow", workflow: { steps: [{ prompt: "deep one" }] } },
+      ],
+    });
+    assertNoRuntimeInside(wrapper.workflow);
+    assert.deepStrictEqual(after.steps![0], before.steps![0]);
+    assert.deepStrictEqual(after.finalStep, before.finalStep);
+  });
+
+  test("an edit at depth 2 on a draft rewrites only the nested definition", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    const level2 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      level1,
+      "p2"
+    );
+    assert.deepStrictEqual(level2.inlinePath, [wrapperId, "p2"]);
+
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      level2,
+      before.definitionRevision ?? 1,
+      0,
+      "deep edited"
+    );
+
+    const after = await readJson(draftPath);
+    assert.strictEqual(
+      after.definitionRevision,
+      (before.definitionRevision ?? 1) + 1
+    );
+    const outer = (after.steps![1] as any).workflow;
+    assert.deepStrictEqual(outer.steps[0], { prompt: "inner one" });
+    assert.deepStrictEqual(outer.steps[1], {
+      type: "workflow",
+      workflow: { steps: [{ prompt: "deep edited" }] },
+    });
+    assertNoRuntimeInside(outer);
+  });
+
+  test("an undo at depth 2 is one revision-bumped write that restores the nested definition in the parent", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const revision = before.definitionRevision ?? 1;
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    const level2 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      level1,
+      "p2"
+    );
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      level2,
+      revision,
+      0,
+      "deep edited"
+    );
+    assert.strictEqual(
+      (((await readJson(draftPath)).steps![1] as any).workflow.steps[1] as any)
+        .workflow.steps[0].prompt,
+      "deep edited"
+    );
+
+    // The dashboard's undo sends the level's restored steps to the same address.
+    await orchestrator.syncStepsForUndoRedo(
+      mutationFor(level2, revision + 1),
+      [{ prompt: "deep one" } as WorkflowStep],
+      null,
+      CLIENT_A
+    );
+
+    const after = await readJson(draftPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    const outer = (after.steps![1] as any).workflow;
+    assert.deepStrictEqual(outer.steps[0], { prompt: "inner one" });
+    assert.deepStrictEqual(outer.steps[1].workflow, {
+      steps: [{ prompt: "deep one" }],
+    });
+    assertNoRuntimeInside(outer);
+    assert.deepStrictEqual(after.steps![0], before.steps![0]);
+  });
+
+  test("the view that follows a commit carries every ancestor level, and no other view does", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    const level2 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      level1,
+      "p2"
+    );
+    const opened = messages
+      .get(CLIENT_A)!
+      .filter((m: any) => m.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW);
+    assert.ok(opened.every((view: any) => view.ancestors === undefined));
+
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      level2,
+      before.definitionRevision ?? 1,
+      0,
+      "deep edited"
+    );
+
+    const committed = lastView(messages, CLIENT_A);
+    assert.strictEqual(committed.frames.length, 2);
+    assert.deepStrictEqual(
+      committed.ancestors.map((ancestor: any) => ancestor.level),
+      [0, 1]
+    );
+    // Level 0 is the base's flat steps; level 1 is the outer wrapper's, with
+    // the nested wrapper now holding the edit.
+    assert.strictEqual(committed.ancestors[0].steps.length, 2);
+    assert.deepStrictEqual(committed.ancestors[1].steps[0], {
+      prompt: "inner one",
+      _runtime: { stepId: "p1" },
+    });
+    assert.deepStrictEqual(committed.ancestors[1].steps[1].workflow, {
+      steps: [{ prompt: "deep edited" }],
+    });
+  });
+
+  suite("READY restore", () => {
+    const inlineAt = (...inlinePath: string[]): InlineAddress => ({
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: draftAddress as InlineAddress["base"],
+      inlinePath,
+    });
+
+    async function readyWith(preferred: WorkflowViewAddress): Promise<any[]> {
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const internal = orchestrator as any;
+      // The base's own reload is exercised elsewhere; here the client simply lands on it.
+      internal.loadRunViewForClient = async () => undefined;
+      internal.getWorkflowSummaries = () => [];
+      const sent: any[] = [];
+      await orchestrator.handleClientReady(
+        CLIENT_A,
+        (message) => sent.push(message),
+        { preferredViewAddress: preferred }
+      );
+      void messages;
+      return sent;
+    }
+
+    test("reopens the committed chain from its base, one frame at a time", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const chain = inlineAt(wrapperId, "p2");
+      const before = await readJson(draftPath);
+
+      const sent = await readyWith(chain);
+
+      const views = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+      );
+      assert.deepStrictEqual(
+        views.map((view) => view.frames.length),
+        [1, 2]
+      );
+      assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), chain);
+      assert.deepStrictEqual(views[1].address, chain);
+      assert.strictEqual(views[1].frames[1].committed, true);
+      // Restoring writes nothing.
+      assert.deepStrictEqual(await readJson(draftPath), before);
+    });
+
+    test("falls back to the base when the path no longer resolves", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+
+      const sent = await readyWith(inlineAt(wrapperId, "p9"));
+
+      assert.strictEqual(
+        sent.filter((m) => m.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW)
+          .length,
+        0
+      );
+      assert.deepStrictEqual(
+        orchestrator.getViewAddress(CLIENT_A),
+        draftAddress
+      );
+      assert.strictEqual(
+        orchestrator.hasInlineProjectionFrames(CLIENT_A),
+        false
+      );
+    });
+
+    test("falls back to the base for a step that is not an inline workflow", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const firstId = (await readJson(draftPath)).steps![0]._runtime!.stepId!;
+
+      await readyWith(inlineAt(firstId));
+
+      assert.deepStrictEqual(
+        orchestrator.getViewAddress(CLIENT_A),
+        draftAddress
+      );
+    });
+  });
+
+  test("a final-step wrapper keeps its shorthand form", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      STEP_KEY_FORMAT.FINAL_STEP
+    );
+
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      address,
+      before.definitionRevision ?? 1,
+      0,
+      "final edited"
+    );
+
+    const after = await readJson(draftPath);
+    assert.deepStrictEqual(after.finalStep, {
+      type: "workflow",
+      workflow: { prompt: "final edited" },
+    });
+    assert.strictEqual(
+      after.definitionRevision,
+      (before.definitionRevision ?? 1) + 1
+    );
+  });
+
+  test("edits at depth 1 and 2 on a run go through the run route and keep the run trusted", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const before = await readJson(runPath);
+    const revision = before.definitionRevision ?? 1;
+
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    await editPrompt(orchestrator, CLIENT_A, level1, revision, 0, "run inner");
+    const afterFirst = await readJson(runPath);
+    assert.strictEqual(afterFirst.definitionRevision, revision + 1);
+    assert.strictEqual(
+      (afterFirst.steps![1] as any).workflow.steps[0].prompt,
+      "run inner"
+    );
+    assert.strictEqual(
+      (await verifyRunDefinitionFile(runPath))?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.TRUSTED
+    );
+
+    const level2 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      level1,
+      "p2"
+    );
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      level2,
+      revision + 1,
+      0,
+      "run deep"
+    );
+    const afterSecond = await readJson(runPath);
+    assert.strictEqual(afterSecond.definitionRevision, revision + 2);
+    const outer = (afterSecond.steps![1] as any).workflow;
+    assert.deepStrictEqual(outer.steps[0], { prompt: "run inner" });
+    assert.deepStrictEqual(outer.steps[1].workflow, {
+      steps: [{ prompt: "run deep" }],
+    });
+    assertNoRuntimeInside(outer);
+    assert.strictEqual(
+      (afterSecond.steps![1] as any)._runtime.stepId,
+      wrapperId
+    );
+    assert.strictEqual(
+      (await verifyRunDefinitionFile(runPath))?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.TRUSTED
+    );
+  });
+
+  test("an insert, a property and a rename each commit once", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+
+    await orchestrator.insertWorkflowStepAfterIndex(
+      mutationFor(address, revision),
+      0,
+      { prompt: "inserted" } as WorkflowStep,
+      CLIENT_A
+    );
+    await orchestrator.updateWorkingFileProperties(
+      mutationFor(address, revision + 1),
+      { model: "inline-model" },
+      {},
+      CLIENT_A
+    );
+    await orchestrator.updateWorkflowName(
+      mutationFor(address, revision + 2),
+      "Renamed inline",
+      CLIENT_A
+    );
+
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 3);
+    const definition = (after.steps![1] as any).workflow;
+    assert.strictEqual(definition.name, "Renamed inline");
+    assert.strictEqual(definition.model, "inline-model");
+    assert.deepStrictEqual(
+      definition.steps.map((step: any) => step.prompt ?? step.type),
+      ["inner one", "inserted", "workflow"]
+    );
+    assertNoRuntimeInside(definition);
+    // The parent's own root is untouched by the inline property.
+    assert.strictEqual(after.model, undefined);
+  });
+
+  test("a revision conflict is refused, reported, and the projection reloaded from the parent", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    const messages = viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    // Another writer moves the parent after the projection was opened.
+    const moved = await WorkingFileManager.updateStepAtRun(
+      workspace,
+      workflowKey,
+      runAddress.runRef,
+      0,
+      { updates: { prompt: "first, edited elsewhere" } as WorkflowStep },
+      revision,
+      new WorkflowLineageRepository()
+    );
+
+    await assert.rejects(
+      orchestrator.updatePromptInQueue(
+        mutationFor(address, revision),
+        0,
+        "lost edit",
+        {},
+        undefined,
+        undefined,
+        CLIENT_A
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof InlineProjectionCommitError);
+        assert.strictEqual(
+          error.reason,
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+        );
+        return true;
+      }
+    );
+
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, moved.definitionRevision);
+    assert.strictEqual(
+      (after.steps![1] as any).workflow.steps[0].prompt,
+      "inner one"
+    );
+    const failure = messages
+      .get(CLIENT_A)!
+      .find(
+        (message: any) =>
+          message.type === MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED
+      ) as any;
+    assert.ok(failure, "the client is told the edit was not saved");
+    assert.strictEqual(
+      failure.reason,
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+    );
+    assert.deepStrictEqual(failure.address, address);
+
+    // The reloaded projection holds the parent's content, not the rejected
+    // edit, and a retry at the current revision succeeds.
+    await editPrompt(
+      orchestrator,
+      CLIENT_A,
+      address,
+      moved.definitionRevision,
+      0,
+      "retried"
+    );
+    const retried = await readJson(runPath);
+    assert.strictEqual(
+      retried.definitionRevision,
+      moved.definitionRevision + 1
+    );
+    assert.deepStrictEqual(
+      (retried.steps![1] as any).workflow.steps.map((s: any) => s.prompt),
+      ["retried", undefined]
+    );
+  });
+
+  test("a started wrapper refuses the edit", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    const run = await readJson(runPath);
+    (run.steps![1] as any)._runtime = {
+      ...(run.steps![1] as any)._runtime,
+      startedAt: 1,
+      completedAt: 2,
+    };
+    (run.steps![0] as any)._runtime = {
+      ...(run.steps![0] as any)._runtime,
+      startedAt: 1,
+      completedAt: 2,
+    };
+    await writeTrustedRunFile(runPath, run);
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+
+    await assert.rejects(
+      orchestrator.updatePromptInQueue(
+        mutationFor(address, run.definitionRevision ?? 1),
+        0,
+        "too late",
+        {},
+        undefined,
+        undefined,
+        CLIENT_A
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof InlineProjectionCommitError);
+        assert.strictEqual(
+          error.reason,
+          INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED
+        );
+        return true;
+      }
+    );
+    assert.deepStrictEqual(await readJson(runPath), run);
+  });
+
+  test("an INLINE mutation sent after Close is refused as stale", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await readJson(draftPath);
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+
+    const back = await orchestrator.closeInlineProjection(CLIENT_A, 0);
+    assert.deepStrictEqual(back, draftAddress);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), draftAddress);
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
+
+    const stale = mutationFor(address, before.definitionRevision ?? 1);
+    await assert.rejects(
+      orchestrator.prepareDefinitionMutation(stale, CLIENT_A),
+      /no longer targets this client's open inline workflow/
+    );
+    await assert.rejects(
+      orchestrator.updatePromptInQueue(
+        stale,
+        0,
+        "stale",
+        {},
+        undefined,
+        undefined,
+        CLIENT_A
+      ),
+      /no longer targets this client's open inline workflow/
+    );
+    assert.deepStrictEqual(await readJson(draftPath), before);
+  });
+
+  test("opening refuses a stale origin and a step that is not an inline workflow", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const first = (await readJson(draftPath)).steps![0]._runtime!.stepId!;
+
+    await assert.rejects(
+      orchestrator.openInlineProjection(CLIENT_A, draftAddress, first),
+      /is not an inline workflow step/
+    );
+    const level1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    // `from` must be the client's current address, which is now the projection.
+    await assert.rejects(
+      orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId),
+      /Cannot open an inline workflow/
+    );
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), level1);
+  });
+
+  function sessionPrompts(clientId: string): Array<string | undefined> {
+    const registry = (
+      orchestrator as any
+    ).workflowInstanceRegistry.getInlineProjectionRegistry();
+    return registry
+      .top(clientId)
+      .session.queue.getState()
+      .steps.map((step: any) => step.prompt);
+  }
+
+  /** The last INLINE_PROJECTION_VIEW a client received. */
+  function lastView(messages: Map<string, unknown[]>, clientId: string): any {
+    const views = messages
+      .get(clientId)!
+      .filter(
+        (message: any) => message.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+      );
+    assert.ok(views.length > 0, `${clientId} received no inline view`);
+    return views[views.length - 1];
+  }
+
+  /**
+   * Another process (the CLI, a second window) rewrites the outer wrapper's
+   * first prompt: a write this host never hears about, so nothing
+   * re-resolves the open sessions.
+   */
+  async function rewriteOuterFirstPromptOutOfProcess(
+    runRef: RunRef,
+    revision: number
+  ): Promise<void> {
+    await WorkingFileManager.replaceStepByKeyAtRun(
+      workspace,
+      workflowKey,
+      runRef,
+      wrapperId,
+      (existing: any) => ({
+        ...existing,
+        workflow: {
+          ...existing.workflow,
+          steps: [{ prompt: "from A" }, existing.workflow.steps[1]],
+        },
+      }),
+      revision,
+      new WorkflowLineageRepository()
+    );
+  }
+
+  async function assertConflictRefused(
+    attempt: Promise<unknown>
+  ): Promise<void> {
+    await assert.rejects(attempt, (error: unknown) => {
+      assert.ok(error instanceof InlineProjectionCommitError);
+      assert.strictEqual(
+        error.reason,
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+      );
+      return true;
+    });
+  }
+
+  test("two sessions on one wrapper keep separate stacks and see each other's commits", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    const messages = viewAs(orchestrator, [
+      [CLIENT_A, runAddress],
+      [CLIENT_B, runAddress],
+    ]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const a1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const b1 = await orchestrator.openInlineProjection(
+      CLIENT_B,
+      runAddress,
+      wrapperId
+    );
+
+    await editPrompt(orchestrator, CLIENT_A, a1, revision, 0, "from A");
+    await orchestrator.whenInlineProjectionsIdle();
+    // B's session was re-projected from the parent and B was sent the change.
+    assert.deepStrictEqual(sessionPrompts(CLIENT_B), ["from A", undefined]);
+    const bView = lastView(messages, CLIENT_B);
+    assert.deepStrictEqual(bView.address, b1);
+    assert.strictEqual(bView.definition.steps[0].prompt, "from A");
+    assert.strictEqual(bView.definitionRevision, revision + 1);
+
+    // B's own edit commits on top of A's, and A sees it the same way.
+    await orchestrator.insertWorkflowStepAfterIndex(
+      mutationFor(b1, revision + 1),
+      1,
+      { prompt: "from B" } as WorkflowStep,
+      CLIENT_B
+    );
+    await orchestrator.whenInlineProjectionsIdle();
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    assert.deepStrictEqual(
+      (after.steps![1] as any).workflow.steps.map((s: any) => s.prompt),
+      ["from A", undefined, "from B"]
+    );
+    assert.deepStrictEqual(sessionPrompts(CLIENT_A), [
+      "from A",
+      undefined,
+      "from B",
+    ]);
+    assert.deepStrictEqual(
+      lastView(messages, CLIENT_A).definition.steps.map((s: any) => s.prompt),
+      ["from A", undefined, "from B"]
+    );
+    assert.ok(
+      !messages
+        .get(CLIENT_B)!
+        .some(
+          (message: any) =>
+            message.type === MESSAGE_TYPES.INLINE_PROJECTION_COMMIT_FAILED
+        ),
+      "neither commit was refused"
+    );
+
+    // Each client's stack is its own: B's Back never touches A's view.
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), a1);
+    await orchestrator.closeInlineProjection(CLIENT_B, 0);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_B), runAddress);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), a1);
+  });
+
+  test("a depth-2 session whose ancestor was rewritten out of process is refused instead of overwriting it", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [
+      [CLIENT_A, runAddress],
+      [CLIENT_B, runAddress],
+    ]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const a1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const b1 = await orchestrator.openInlineProjection(
+      CLIENT_B,
+      runAddress,
+      wrapperId
+    );
+    const b2 = await orchestrator.openInlineProjection(CLIENT_B, b1, "p2");
+    void a1;
+
+    await rewriteOuterFirstPromptOutOfProcess(runAddress.runRef, revision);
+    const staleEdit = mutationFor(b2, revision + 1);
+    await orchestrator.prepareDefinitionMutation(staleEdit, CLIENT_B);
+    await assertConflictRefused(
+      orchestrator.updatePromptInQueue(
+        staleEdit,
+        0,
+        "from B",
+        {},
+        undefined,
+        undefined,
+        CLIENT_B
+      )
+    );
+    const refused = await readJson(runPath);
+    assert.strictEqual(refused.definitionRevision, revision + 1);
+    const refusedOuter = (refused.steps![1] as any).workflow;
+    assert.strictEqual(refusedOuter.steps[0].prompt, "from A");
+    assert.strictEqual(
+      refusedOuter.steps[1].workflow.steps[0].prompt,
+      "deep one"
+    );
+
+    // The re-projected level-2 session retries on top of A's edit.
+    await orchestrator.updatePromptInQueue(
+      mutationFor(b2, revision + 1),
+      0,
+      "from B",
+      {},
+      undefined,
+      undefined,
+      CLIENT_B
+    );
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    const outer = (after.steps![1] as any).workflow;
+    assert.strictEqual(outer.steps[0].prompt, "from A");
+    assert.strictEqual(outer.steps[1].workflow.steps[0].prompt, "from B");
+  });
+
+  test("a stale ancestor session refuses the first edit of a new inline workflow under it, and every committed frame is re-projected", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [
+      [CLIENT_A, runAddress],
+      [CLIENT_B, runAddress],
+    ]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const a1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const b1 = await orchestrator.openInlineProjection(
+      CLIENT_B,
+      runAddress,
+      wrapperId
+    );
+    const pending = (await orchestrator.openPendingInlineProjection(
+      CLIENT_B,
+      b1,
+      { wrapperFields: { name: "New" }, placement: { afterIndex: 0 } }
+    )) as InlineAddress;
+    void a1;
+    await rewriteOuterFirstPromptOutOfProcess(runAddress.runRef, revision);
+
+    const staleInsert = mutationFor(pending, revision + 1);
+    await assertConflictRefused(
+      orchestrator.insertWorkflowStepAfterIndex(
+        staleInsert,
+        -1,
+        { prompt: "fresh" } as WorkflowStep,
+        CLIENT_B
+      )
+    );
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    assert.strictEqual(
+      (after.steps![1] as any).workflow.steps[0].prompt,
+      "from A"
+    );
+    assert.strictEqual((after.steps![1] as any).workflow.steps.length, 2);
+    const registry = (
+      orchestrator as any
+    ).workflowInstanceRegistry.getInlineProjectionRegistry();
+    assert.strictEqual(
+      registry.frames(CLIENT_B)[0].session.baseRevision,
+      revision + 1
+    );
+  });
+
+  test("unregistering a client drops its frames", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), true);
+
+    orchestrator.unregisterClient(CLIENT_A);
+
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
+    const registry = (orchestrator as any).workflowInstanceRegistry;
+    assert.deepStrictEqual(
+      registry.getInlineProjectionRegistry().frames(CLIENT_A),
+      []
+    );
+  });
+
+  test("loading a draft or run view (switching workflows) clears the client's frames", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+    const internal = orchestrator as any;
+    let loaded: unknown;
+    internal.runViewPublisher.loadRunViewForClient = async (
+      address: unknown
+    ) => {
+      loaded = address;
+    };
+
+    await orchestrator.loadRunViewForClient(
+      draftAddress,
+      () => undefined,
+      CLIENT_A
+    );
+
+    assert.deepStrictEqual(loaded, draftAddress);
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
+  });
+
+  test("New leaves the projection at the switch, telling the client not to return to the parent", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
+    assert.strictEqual(
+      orchestrator.inlineProjectionBaseWorkflowKey(CLIENT_A),
+      draftAddress.workflowKey
+    );
+    const sent: any[] = [];
+
+    await orchestrator.createWorkflowForClient(
+      (message) => sent.push(message),
+      CLIENT_A
+    );
+
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
+    assert.strictEqual(
+      orchestrator.inlineProjectionBaseWorkflowKey(CLIENT_A),
+      null
+    );
+    // The leave comes first on the client's channel, then the new workflow.
+    assert.deepStrictEqual(sent[0], {
+      type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+      frames: [],
+      base: draftAddress,
+      address: null,
+      leftForSwitch: true,
+    });
+    assert.ok(sent.length > 1, "the new workflow's state follows");
+    assert.ok(
+      !sent
+        .slice(1)
+        .some(
+          (message) => message.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+        ),
+      "the parent is never re-published in between"
+    );
+  });
+
+  test("a switch from a client with no projection sends no leave", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const sent: any[] = [];
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+      sent.push(message)
+    );
+    assert.deepStrictEqual(sent, []);
+  });
+
+  test("a client whose view moves elsewhere loses its frames", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const address: InlineAddress = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    (orchestrator as any).workflowInstanceRegistry.setViewAddress(CLIENT_A, {
+      workflowKey: "other" as WorkflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    });
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
+    await assert.rejects(
+      orchestrator.updatePromptInQueue(
+        mutationFor(address, 1),
+        0,
+        "x",
+        {},
+        undefined,
+        undefined,
+        CLIENT_A
+      ),
+      /no longer targets this client's open inline workflow/
+    );
+  });
+
+  test("commit failures are classified by error type, never by message text", () => {
+    const conflict = new DefinitionRevisionConflictError(2, 3);
+    assert.strictEqual(
+      conflict.message,
+      "Definition revision conflict: expected 2, found 3"
+    );
+    assert.throws(() => assertDefinitionRevision(2, 3), conflict.constructor);
+    assert.throws(
+      () => assertDescriptorRevision(1, 2),
+      (error: unknown) =>
+        error instanceof DescriptorRevisionConflictError &&
+        error.message === "Descriptor revision conflict: expected 1, found 2"
+    );
+    for (const typed of [conflict, new DescriptorRevisionConflictError(1, 2)]) {
+      assert.strictEqual(
+        classifyCommitFailure(typed).reason,
+        INLINE_PROJECTION_COMMIT_FAILURE_REASONS.REVISION_CONFLICT
+      );
+    }
+    // The same words from an unrelated failure are not a revision conflict.
+    assert.strictEqual(
+      classifyCommitFailure(
+        new Error("Definition revision conflict: expected 1, found 2")
+      ).reason,
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED
+    );
+    const lost = new InlineProjectionCommitError(
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRAPPER_STARTED,
+      "revision conflict"
+    );
+    assert.strictEqual(classifyCommitFailure(lost), lost);
+  });
+
+  test("a finalStep wrapper that starts while the write waits for the queue lock is refused and not overwritten", async () => {
+    const queue = await bindDraftInstance(orchestrator, draftPath);
+    const instance = (orchestrator as any).getInstanceForClient(CLIENT_A);
+    const before = await readJson(draftPath);
+
+    // Hold the queue's operation lock, schedule the replacement behind it, and
+    // start the final step on disk before the lock is released.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const holding = (queue as any).workingFileManager.runInQueue(() => held);
+    let built = 0;
+    const replacing = instance.replaceStepByKey(
+      STEP_KEY_FORMAT.FINAL_STEP,
+      (existing: WorkflowStep | undefined) => {
+        built++;
+        assertStepMutable(existing, "edit");
+        return {
+          ...existing,
+          workflow: { prompt: "overwritten" },
+        } as WorkflowStep;
+      }
+    );
+    const started = structuredClone(before);
+    started.finalStep = {
+      ...started.finalStep,
+      _runtime: { ...(started.finalStep as any)._runtime, startedAt: 1 },
+    } as WorkflowStep;
+    await writeTrustedRunFile(draftPath, started);
+    release();
+    await holding;
+
+    await assert.rejects(replacing, /started|completed/i);
+    assert.strictEqual(built, 1);
+    assert.deepStrictEqual(await readJson(draftPath), started);
+  });
+
+  /** Gives the lineage a source definition so a projection's paths are checkable. */
+  function stubOriginalFile(originalFile: string): void {
+    const repo = (orchestrator as any).lineageRepository;
+    const readDescriptor = repo.readDescriptor.bind(repo);
+    repo.readDescriptor = async (...args: unknown[]) => ({
+      ...(await readDescriptor(...args)),
+      originalFile,
+    });
+  }
+
+  function promptsOf(definition: { steps?: WorkflowStep[] }): string[] {
+    return (definition.steps ?? []).map((step) => (step as any).prompt);
+  }
+
+  for (const baseKind of ["draft", "run"] as const) {
+    test(`getViewDefinition serves the projection at depth 1 and 2 on a ${baseKind} base, never the parent's`, async () => {
+      let base: WorkflowViewAddress = draftAddress;
+      let basePath = draftPath;
+      if (baseKind === "run") {
+        const promoted = await promoteToRun();
+        base = promoted.runAddress;
+        basePath = promoted.runPath;
+      } else {
+        await bindDraftInstance(orchestrator, draftPath);
+      }
+      stubOriginalFile("/parent/source.ctrlyoke.json");
+      viewAs(orchestrator, [[CLIENT_A, base]]);
+      const parent = await readJson(basePath);
+
+      // Not projecting yet: the base is read from its file as before.
+      const baseView = await orchestrator.getViewDefinition(CLIENT_A);
+      assert.deepStrictEqual(promptsOf(baseView!.definition), [
+        "first",
+        undefined,
+      ]);
+      assert.deepStrictEqual(baseView!.address, base);
+
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        base,
+        wrapperId
+      );
+      const view1 = (await orchestrator.getViewDefinition(CLIENT_A))!;
+      assert.deepStrictEqual(view1.address, level1);
+      assert.deepStrictEqual(promptsOf(view1.definition), [
+        "inner one",
+        undefined,
+      ]);
+      assert.strictEqual(view1.definition.name, "Outer definition");
+      assert.strictEqual(
+        view1.definitionRevision,
+        parent.definitionRevision ?? 1
+      );
+      assert.strictEqual(
+        view1.sourceDefinitionPath,
+        "/parent/source.ctrlyoke.json"
+      );
+      // Never settings-backfilled: only what the author wrote.
+      assert.ok(!("harness" in view1.definition));
+      assert.ok(!("maxSteps" in view1.definition));
+      assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
+      assert.strictEqual(orchestrator.getViewFilePath(CLIENT_A), null);
+
+      const level2 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        level1,
+        "p2"
+      );
+      const view2 = (await orchestrator.getViewDefinition(CLIENT_A))!;
+      assert.deepStrictEqual(view2.address, level2);
+      assert.deepStrictEqual(promptsOf(view2.definition), ["deep one"]);
+      assert.strictEqual(
+        view2.sourceDefinitionPath,
+        "/parent/source.ctrlyoke.json"
+      );
+
+      // The revision follows the base after an edit commits, and the view
+      // shows the edit.
+      await editPrompt(
+        orchestrator,
+        CLIENT_A,
+        level2,
+        parent.definitionRevision ?? 1,
+        0,
+        "deep edited"
+      );
+      const edited = (await orchestrator.getViewDefinition(CLIENT_A))!;
+      assert.deepStrictEqual(promptsOf(edited.definition), ["deep edited"]);
+      assert.strictEqual(
+        edited.definitionRevision,
+        (parent.definitionRevision ?? 1) + 1
+      );
+    });
+  }
+
+  test("frames under an unaddressed new workflow are served from the session, not the parent's queue", async () => {
+    // The client's bound instance holds the full parent draft.
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, []);
+    await orchestrator.openPendingInlineProjection(CLIENT_A, null, {
+      wrapperFields: { name: "New inline" },
+      placement: { afterIndex: 0 },
+    } as any);
+
+    assert.strictEqual(orchestrator.getViewAddress(CLIENT_A), null);
+    assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
+    const view = (await orchestrator.getViewDefinition(CLIENT_A))!;
+    assert.deepStrictEqual(view.definition.steps, []);
+    assert.strictEqual(view.address, null);
+    assert.strictEqual(orchestrator.getViewFilePath(CLIENT_A), null);
+
+    // Closing returns to the plain (empty) new-workflow view.
+    await orchestrator.closeInlineProjection(CLIENT_A, 0);
+    assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), false);
+  });
+
+  test("Dry Run previews the projected definition at two depths", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const outer = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    const first = await orchestrator.buildExecutionPreviewForClient(CLIENT_A, {
+      kind: "workflow",
+    });
+    assert.strictEqual(first.preview.steps.length, 2);
+    const nested = first.preview.steps[1].subWorkflow;
+    assert.ok(nested && nested.source === "inline");
+    assert.strictEqual(nested.nested?.segment, "p2");
+    await orchestrator.openInlineProjection(CLIENT_A, outer, "p2");
+    const second = await orchestrator.buildExecutionPreviewForClient(CLIENT_A, {
+      kind: "workflow",
+    });
+    assert.strictEqual(second.preview.steps.length, 1);
+  });
+
+  test("Dry Run inherits root settings at both projection depths without creating a checkout", async () => {
+    const draft = await readJson(draftPath);
+    draft.harness = "claude-cli";
+    draft.model = "parent-model";
+    draft.vars = { target: "inherited-value" };
+    const outerDefinition = (draft.steps![1] as any).workflow;
+    outerDefinition.steps[0].prompt = "outer {{target}}";
+    outerDefinition.steps[1].workflow.steps[0].prompt = "inner {{target}}";
+    await writeTrustedRunFile(draftPath, draft);
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const before = await fs.readdir(workspace);
+    const outer = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    for (const depth of [1, 2]) {
+      if (depth === 2)
+        await orchestrator.openInlineProjection(CLIENT_A, outer, "p2");
+      const { preview } = await orchestrator.buildExecutionPreviewForClient(
+        CLIENT_A,
+        { kind: "workflow" }
+      );
+      const step = preview.steps[0];
+      assert.strictEqual(step.resolvedProperties.harnessId, "claude-cli");
+      assert.strictEqual(step.resolvedProperties.model, "parent-model");
+      assert.ok(
+        step.variables.some(
+          (item) => item.name === "target" && item.value === "inherited-value"
+        )
+      );
+      assert.strictEqual(preview.worktree, undefined);
+    }
+    assert.deepStrictEqual(await fs.readdir(workspace), before);
+  });
+
+  test("an INLINE address whose frames are gone has no definition and no parent fallback", async () => {
+    await bindDraftInstance(orchestrator, draftPath);
+    viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+    const stale = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      draftAddress,
+      wrapperId
+    );
+    (orchestrator as any).inlineProjectionService.clear(CLIENT_A);
+    // Simulate a malformed external address update after cleanup.
+    (orchestrator as any).viewAddressRegistry.set(CLIENT_A, stale);
+
+    assert.strictEqual(orchestrator.viewsInlineProjection(CLIENT_A), true);
+    assert.strictEqual(await orchestrator.getViewDefinition(CLIENT_A), null);
+    await assert.rejects(
+      orchestrator.updateWorkflowTrustedExternalRootsForClient(CLIENT_A, [
+        "/x",
+      ]),
+      /inline/i
+    );
+  });
+  suite("inherited layer", () => {
+    /**
+     * The parent root: the author wrote harness, vars, trustedExternalRoots
+     * and a step-scoped priorContext; model was only backfilled from settings.
+     * The outer inline definition adds its own agent and a variable.
+     */
+    async function seedInheritableRoots(): Promise<void> {
+      const draft = await readJson(draftPath);
+      Object.assign(draft, {
+        harness: "claude-cli",
+        model: "settings-model",
+        vars: { region: "eu" },
+        trustedExternalRoots: ["/shared"],
+        priorContext: "previous",
+      });
+      draft._runtime = {
+        ...draft._runtime!,
+        settingsDefaultedKeys: ["model"],
+      };
+      const outer = draft.steps![1] as any;
+      outer.workflow = {
+        ...outer.workflow,
+        agent: "outer-agent",
+        vars: { tier: "gold" },
+        trustedExternalRoots: ["/ignored"],
+      };
+      await writeTrustedRunFile(draftPath, draft);
+    }
+
+    test("depth 1 inherits the parent's authored root, not its settings backfill", async () => {
+      await seedInheritableRoots();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      const expected = {
+        harness: { value: "claude-cli", fromDepth: 0 },
+        vars: { value: { region: "eu" }, fromDepth: 0 },
+        trustedExternalRoots: { value: ["/shared"], fromDepth: 0 },
+      };
+      // `model` comes from settings and `priorContext: previous` addresses
+      // the parent run, so neither is inherited; the level's own agent is
+      // its own value, not an inherited one.
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).inheritedLayer,
+        expected
+      );
+      assert.deepStrictEqual(
+        (await orchestrator.getViewDefinition(CLIENT_A))?.inheritedLayer,
+        expected
+      );
+    });
+
+    test("depth 2 layers through the enclosing inline definition", async () => {
+      await seedInheritableRoots();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      await orchestrator.openInlineProjection(CLIENT_A, level1, "p2");
+
+      assert.deepStrictEqual(lastView(messages, CLIENT_A).inheritedLayer, {
+        harness: { value: "claude-cli", fromDepth: 0 },
+        agent: { value: "outer-agent", fromDepth: 1 },
+        vars: { value: { region: "eu", tier: "gold" }, fromDepth: 1 },
+        // Always the top-level workflow's own set (I2).
+        trustedExternalRoots: { value: ["/shared"], fromDepth: 0 },
+      });
+    });
+  });
+});

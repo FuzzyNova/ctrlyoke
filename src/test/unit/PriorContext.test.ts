@@ -11,12 +11,16 @@ import {
   PRIOR_CONTEXT_ITEM_TYPES,
   PRIOR_CONTEXT_TRANSCRIPT_ENTRY_KINDS,
   PRIOR_CONTEXT_LIMITS,
+  PRIOR_CONTEXT_SCOPES,
   SCRIPT_OPERATORS,
   SCRIPT_VERDICT_OUTCOMES,
   STEP_TYPES,
   USER_STEER_ATTRIBUTIONS,
 } from "../../types/DashboardConstants";
-import { inlinePriorContextRefToPriorContext } from "../../utils/PriorContextMerge";
+import {
+  inlinePriorContextRefToPriorContext,
+  mergePriorContextReferences,
+} from "../../utils/PriorContextMerge";
 
 suite("prior-context XML", () => {
   test("formats queue, script, and final-loop values supplied by the resolver", () => {
@@ -735,23 +739,59 @@ suite("prior-context XML", () => {
   });
 
   test("maps inline references to the resolver's canonical context selectors", () => {
+    const local = PRIOR_CONTEXT_SCOPES.LOCAL;
     assert.strictEqual(
-      inlinePriorContextRefToPriorContext({ kind: "previous" }),
+      inlinePriorContextRefToPriorContext({ kind: "previous", scope: local }),
       "previous"
     );
     assert.deepStrictEqual(
-      inlinePriorContextRefToPriorContext({ kind: "previous", count: 3 }),
+      inlinePriorContextRefToPriorContext({
+        kind: "previous",
+        count: 3,
+        scope: local,
+      }),
       {
         previous: 3,
       }
     );
     assert.strictEqual(
-      inlinePriorContextRefToPriorContext({ kind: "finalStep" }),
+      inlinePriorContextRefToPriorContext({ kind: "finalStep", scope: local }),
       "finalStepPrevious"
     );
     assert.deepStrictEqual(
-      inlinePriorContextRefToPriorContext({ kind: "step", indices: [1, 3] }),
+      inlinePriorContextRefToPriorContext({
+        kind: "step",
+        indices: [1, 3],
+        scope: local,
+      }),
       [1, 3]
     );
+  });
+
+  test("maps a parent-scoped reference to { parent } so no local selector reads it", () => {
+    const parent = PRIOR_CONTEXT_SCOPES.PARENT;
+    assert.deepStrictEqual(
+      inlinePriorContextRefToPriorContext({ kind: "previous", scope: parent }),
+      { parent: "previous" }
+    );
+    assert.deepStrictEqual(
+      inlinePriorContextRefToPriorContext({
+        kind: "step",
+        indices: [2],
+        scope: parent,
+      }),
+      { parent: [2] }
+    );
+    const merged = mergePriorContextReferences(
+      [
+        inlinePriorContextRefToPriorContext({
+          kind: "all",
+          scope: parent,
+        }),
+      ],
+      5
+    );
+    assert.deepStrictEqual(merged.queueIndices, []);
+    assert.deepStrictEqual(merged.contexts, []);
   });
 });

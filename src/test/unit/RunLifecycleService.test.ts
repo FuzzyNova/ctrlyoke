@@ -12,6 +12,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  FINAL_STEP_PHASES,
   WORKTREE_EDIT_KINDS,
   type HarnessId,
 } from "../../types/DashboardConstants";
@@ -24,9 +25,13 @@ import {
   type RunLifecycleViewPort,
 } from "../../core/orchestration/RunLifecycleService";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { ChildLineageBusyError } from "../../core/orchestration/ChildLineageReservation";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import type { SubWorkflowParentLink } from "../../types/SubWorkflowTypes";
 import type {
   UserFeedback,
   UserFeedbackSink,
@@ -702,6 +707,227 @@ suite("RunLifecycleService delete schema guard", () => {
         WorkflowPaths.runDir(workspace, created.workflowKey, targetRunRef)
       );
       assert.deepStrictEqual(sent, []);
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
+suite("RunLifecycleService last-run deletion", () => {
+  test("commits the deleted run when moving its child lineage fails", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-trash-child-fail-")
+    );
+    const originalBegin = HistoryTrashRepository.prototype.begin;
+    try {
+      const lineages = new WorkflowLineageRepository();
+      const parent = (
+        await lineages.createLineage(workspace, "parent", "parent")
+      ).workflowKey;
+      const child = (
+        await lineages.resolveChildLineage(workspace, parent, "a", {
+          nameHint: "child",
+          workflowName: "child",
+        })
+      ).workflowKey;
+      const ref = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1));
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(workspace, parent, ref),
+        parent,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await lineages.updateDescriptor(workspace, parent, (d) => ({
+        ...d,
+        latestRunRef: ref,
+      }));
+      HistoryTrashRepository.prototype.begin = function (...args) {
+        const batch = originalBegin.apply(this, args);
+        const move = batch.moveLineageDir.bind(batch);
+        batch.moveLineageDir = async (key) => {
+          if (key === child) throw new Error("simulated EPERM");
+          await move(key);
+        };
+        return batch;
+      };
+      const registry = new FakeRegistry();
+      const sent: unknown[] = [];
+      const service = new RunLifecycleService({
+        ...createHost(registry, new FakeViews(), lineages),
+        getWorkspaceRoot: () => workspace,
+      });
+
+      await assert.rejects(
+        service.deleteRunAtAddress(
+          { workflowKey: parent, runRef: ref },
+          (message) => sent.push(message)
+        ),
+        /simulated EPERM/
+      );
+
+      const entries = await new HistoryTrashRepository(workspace).list(30);
+      assert.strictEqual(entries.length, 1);
+      assert.ok(entries[0].items.some((item) => item.runRefs.includes(ref)));
+      assert.strictEqual(sent.length, 1, "the trashed message is sent");
+      await fs.access(WorkflowPaths.lineageDir(workspace, parent));
+      await fs.access(WorkflowPaths.lineageDir(workspace, child));
+    } finally {
+      HistoryTrashRepository.prototype.begin = originalBegin;
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps viewers when a live child keeps the emptied lineage", async () => {
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-kept-view-"));
+    try {
+      const lineages = new WorkflowLineageRepository();
+      const parent = (
+        await lineages.createLineage(workspace, "parent", "parent")
+      ).workflowKey;
+      const child = (
+        await lineages.resolveChildLineage(workspace, parent, "a", {
+          nameHint: "child",
+          workflowName: "child",
+        })
+      ).workflowKey;
+      const ref = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1));
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(workspace, parent, ref),
+        parent,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await lineages.updateDescriptor(workspace, parent, (d) => ({
+        ...d,
+        latestRunRef: ref,
+      }));
+      const registry = new FakeRegistry();
+      registry.viewAddresses.set("panel", {
+        workflowKey: parent,
+        kind: "run",
+        runRef: ref,
+      });
+      const views = new FakeViews();
+      const base = createHost(registry, views, lineages);
+      const service = new RunLifecycleService({
+        ...base,
+        getWorkspaceRoot: () => workspace,
+        getExternalExecutionRunRef: (key) => (key === child ? ref : undefined),
+      });
+      await service.deleteRunAtAddress(
+        { workflowKey: parent, runRef: ref },
+        () => {},
+        "panel"
+      );
+      assert.strictEqual(
+        registry.viewAddresses.get("panel")?.workflowKey,
+        parent
+      );
+      await fs.access(WorkflowPaths.lineageDir(workspace, parent));
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
+suite("RunLifecycleService append-and-continue of a child run", () => {
+  test("a refused child claim leaves the run's steps unappended", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-append-child-claim-")
+    );
+    try {
+      const lineages = new WorkflowLineageRepository();
+      const recorder = new TimelineRecorder();
+      const parent = (await lineages.createLineage(workspace, "p", "p"))
+        .workflowKey;
+      const child = (
+        await lineages.resolveChildLineage(workspace, parent, "a", {
+          nameHint: "child-a",
+          workflowName: "child a",
+        })
+      ).workflowKey;
+      const parentRun: SubWorkflowParentLink = {
+        workflowKey: parent,
+        runRef: WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1)),
+        phase: FINAL_STEP_PHASES.QUEUE,
+        stepId: "step-1",
+      };
+      const addChildRun = async (
+        runId: number,
+        state: QueueState["status"]
+      ): Promise<RunRef> => {
+        const startedAt = Date.UTC(2026, 0, 2) + runId * 1000;
+        const ref = WorkflowPaths.formatRunRef(startedAt);
+        await recorder.initializeRunAt(
+          WorkflowPaths.runDir(workspace, child, ref),
+          child,
+          runId,
+          startedAt,
+          state,
+          1,
+          undefined,
+          parentRun,
+          { ancestorPaths: [] }
+        );
+        await writeTrustedRunFile(
+          WorkflowPaths.runFilePath(workspace, child, ref),
+          {
+            steps: [{ type: "script", script: "echo x" }],
+            definitionRevision: 1,
+            _runtime: { executionState: state },
+          },
+          { launchContext: { ancestorPaths: [] } }
+        );
+        await lineages.updateDescriptor(workspace, child, (d) => ({
+          ...d,
+          latestRunRef: ref,
+          nextRunId: runId + 1,
+        }));
+        return ref;
+      };
+      const older = await addChildRun(1, EXECUTION_STATES.STOPPED);
+      // A paused newer run holds no lock but owns the lineage.
+      await addChildRun(2, EXECUTION_STATES.PAUSED);
+      const descriptorRevision = (
+        await lineages.readDescriptor(workspace, child)
+      ).revision;
+
+      const registry = new FakeRegistry();
+      const views = new FakeViews();
+      views.address = { workflowKey: child, kind: "run", runRef: older };
+      const instance = new FakeInstance(queueState(EXECUTION_STATES.IDLE));
+      registry.viewedInstance = instance;
+      let continued = 0;
+      instance.executeContinuationAtRun = async () => {
+        continued++;
+      };
+      const service = new RunLifecycleService({
+        ...createHost(registry, views, lineages),
+        getWorkspaceRoot: () => workspace,
+        buildWorkflowInstance: () => instance,
+      });
+
+      await assert.rejects(
+        service.appendAndContinueAtRun(
+          { workflowKey: child, runRef: older },
+          [{ prompt: "appended" }],
+          1,
+          descriptorRevision,
+          "panel"
+        ),
+        ChildLineageBusyError
+      );
+
+      const file = JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runFilePath(workspace, child, older),
+          "utf8"
+        )
+      );
+      assert.strictEqual(file.steps.length, 1, "nothing was appended");
+      assert.strictEqual(continued, 0);
     } finally {
       await fs.rm(workspace, { recursive: true, force: true });
     }

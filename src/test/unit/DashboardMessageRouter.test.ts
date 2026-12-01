@@ -36,9 +36,16 @@ import {
   EXECUTION_STATES,
   WORKTREE_MERGE_OUTCOMES,
   APPEND_MODES,
-  INLINE_PARALLEL_APPEND_REFUSAL,
+  INLINE_COPY_PROVENANCE_ACTIONS,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
+  STEPS_PARALLEL_APPEND_REFUSAL,
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
+  CTRLYOKE_FILE_KINDS,
+  ACTION_TYPES,
+  INLINE_PROJECTION_MESSAGE_POLICY,
+  INLINE_PROJECTION_POLICY,
+  isInlineProjectionAllowedRequest,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -489,6 +496,62 @@ suite("DashboardMessageRouter — sub-workflow step file picker", () => {
         path: "flows/typed.ctrlyoke.yaml",
       },
     ]);
+  });
+
+  test("validates typed paths without normalizing the editor value or raising an action failure", async () => {
+    const emitted: unknown[] = [];
+    const orchestrator = new RecordingReferenceBuilder((filePath) =>
+      filePath.endsWith("missing.yaml")
+        ? { ok: false, message: "Workflow file is missing" }
+        : { ok: true, workflow: "flows/normalized.yaml" }
+    );
+    const router = pickerRouter(orchestrator, undefined);
+    const context = {
+      clientTag: "browser:hosted",
+      postMessage: (message: unknown) => emitted.push(message),
+    };
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+        filePath: "flows/valid.yaml",
+        validationOnly: true,
+        requestId: "validation-1",
+      },
+      context
+    );
+    await router.route(
+      {
+        type: MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+        filePath: "flows/missing.yaml",
+        validationOnly: true,
+        requestId: "validation-2",
+      },
+      context
+    );
+
+    assert.deepStrictEqual(emitted, [
+      {
+        type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,
+        requestId: "validation-1",
+        filePath: "flows/valid.yaml",
+      },
+      {
+        type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,
+        requestId: "validation-2",
+        filePath: "flows/missing.yaml",
+        error: "Workflow file is missing",
+      },
+    ]);
+    assert.deepStrictEqual(
+      emitted.some(
+        (message) =>
+          (message as { type?: string }).type ===
+          MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      ),
+      false
+    );
+    assert.strictEqual(orchestrator.calls.length, 2);
   });
 
   test("refuses an empty hosted pick without asking the orchestrator", async () => {
@@ -1612,7 +1675,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
           QUEUE_POSITION.PARALLEL_WITH_CURRENT,
           APPEND_MODES.SUB_WORKFLOW,
         ],
-        [undefined, QUEUE_POSITION.END, APPEND_MODES.INLINE],
+        [undefined, QUEUE_POSITION.END, APPEND_MODES.STEPS],
       ]
     );
   });
@@ -1646,7 +1709,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
         QUEUE_POSITION.NEXT,
         APPEND_MODES.SUB_WORKFLOW,
       ],
-      // The inline picker path keeps its original instance-bound call.
+      // The steps-mode picker path keeps its original instance-bound call.
       [undefined, picked, PANEL_CLIENT_ID, QUEUE_POSITION.END, undefined],
     ]);
   });
@@ -1679,7 +1742,81 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
     assert.match(failure.error ?? "", /Parallel width is 1/);
   });
 
-  test("APPEND_FILE refuses inline parallelWithCurrent on both branches, before the picker opens", async () => {
+  test("APPEND_INLINE_SUB_WORKFLOW forwards the definition, position, mutation and a checked copy source", async () => {
+    const calls: unknown[][] = [];
+    const router = buildRouter({
+      appendInlineSubWorkflowForClient: async (...args: unknown[]) => {
+        calls.push(args);
+      },
+    });
+    const mutation = {
+      address: {
+        workflowKey: "wf",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      },
+      expectedDefinitionRevision: 3,
+      expectedDescriptorRevision: 4,
+    };
+    const definition = { name: "Copied", steps: [{ prompt: "a" }] };
+    const inlineCopy = {
+      action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "wf-source",
+      },
+    };
+
+    await router.route({
+      type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      definition,
+      position: QUEUE_POSITION.NEXT,
+      mutation,
+      inlineCopy,
+    });
+    // A malformed copy source is dropped, never a reason to refuse.
+    await router.route({
+      type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      definition,
+      position: QUEUE_POSITION.END,
+      inlineCopy: { action: "record", source: { kind: "nope" } },
+    });
+
+    assert.deepStrictEqual(calls, [
+      [mutation, definition, PANEL_CLIENT_ID, QUEUE_POSITION.NEXT, inlineCopy],
+      [undefined, definition, PANEL_CLIENT_ID, QUEUE_POSITION.END, undefined],
+    ]);
+  });
+
+  test("APPEND_INLINE_SUB_WORKFLOW reports a refusal to the client instead of throwing", async () => {
+    const replies: { type?: string; action?: string; error?: string }[] = [];
+    const router = buildRouter({
+      appendInlineSubWorkflowForClient: async () => {
+        throw new Error("Cannot queue the workflow: nothing was queued.");
+      },
+    });
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+        definition: { steps: [] },
+        position: QUEUE_POSITION.PARALLEL_WITH_CURRENT,
+      },
+      { clientTag: "browser:3", postMessage: (reply) => replies.push(reply) }
+    );
+
+    const failure = replies.find(
+      (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+    );
+    assert.ok(failure, "the refusal must reach the client");
+    assert.strictEqual(
+      failure.action,
+      "run the workflow alongside the current step"
+    );
+    assert.match(failure.error ?? "", /nothing was queued/);
+  });
+
+  test("APPEND_FILE refuses steps parallelWithCurrent on both branches, before the picker opens", async () => {
     const calls: AppendCall[] = [];
     const replies: { type?: string; action?: string; error?: string }[] = [];
     let picked = 0;
@@ -1698,7 +1835,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
       await router.route(
         {
           type: MESSAGE_TYPES.APPEND_FILE,
-          appendMode: APPEND_MODES.INLINE,
+          appendMode: APPEND_MODES.STEPS,
           position: QUEUE_POSITION.PARALLEL_WITH_CURRENT,
           ...extra,
         },
@@ -1717,7 +1854,7 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
         failure.action,
         "run the workflow alongside the current step"
       );
-      assert.strictEqual(failure.error, INLINE_PARALLEL_APPEND_REFUSAL);
+      assert.strictEqual(failure.error, STEPS_PARALLEL_APPEND_REFUSAL);
     }
   });
 
@@ -2342,6 +2479,609 @@ suite(
       assert.strictEqual(loadCount, 1);
     });
 
+    test("refuses an INLINE address from a client before any handler reads it", async () => {
+      let loadCount = 0;
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            loadRunViewForClient: async () => {
+              loadCount++;
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const replies: any[] = [];
+      await router.route(
+        {
+          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
+          address: {
+            workflowKey: "workflow-a",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+            base,
+            inlinePath: ["p1"],
+          },
+          requestId: "inline-load",
+        },
+        { clientTag: "browser:1", postMessage: (m: unknown) => replies.push(m) }
+      );
+      assert.strictEqual(loadCount, 0);
+      const failure = replies.find(
+        (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      );
+      assert.ok(failure, "the client is told the load was refused");
+      assert.strictEqual(failure.requestId, "inline-load");
+    });
+
+    test("passes an allow-listed definition edit naming an INLINE address to its handler", async () => {
+      const renames: unknown[] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            updateWorkflowName: async (mutation: unknown, name: string) => {
+              renames.push({ mutation, name });
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: {
+          workflowKey: "workflow-a",
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        },
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      await router.route(
+        {
+          type: MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+          workflowName: "Inline name",
+          mutation: {
+            address,
+            expectedDefinitionRevision: 3,
+            expectedDescriptorRevision: 1,
+          },
+        },
+        { clientTag: "browser:1", postMessage: (m: unknown) => replies.push(m) }
+      );
+      assert.strictEqual(renames.length, 1);
+      assert.ok(
+        !replies.some(
+          (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+        )
+      );
+    });
+
+    test("READY passes an INLINE preferred view to the host, and drops a malformed one", async () => {
+      const preferred: unknown[] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        {
+          sendInitialState: async () => {},
+          sendWorkflowPropertiesToSettings: async () => {},
+          sendStartupComplete: () => {},
+        } as any,
+        {} as any,
+        () =>
+          ({
+            handleClientReady: async (
+              _clientId: string,
+              _send: unknown,
+              options: { preferredViewAddress?: unknown }
+            ) => {
+              preferred.push(options.preferredViewAddress);
+            },
+            getActivationWorktreeOwnership: () => undefined,
+            awaitStartupAutoLoad: async () => null,
+            hasViewedWorkflow: () => true,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      };
+      const inline = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-1", "p2"],
+      };
+      const ctx = { clientTag: "browser:7", postMessage: () => {} };
+
+      await router.route(
+        { type: MESSAGE_TYPES.READY, preferredViewAddress: inline },
+        ctx
+      );
+      await router.route(
+        {
+          type: MESSAGE_TYPES.READY,
+          preferredViewAddress: { ...inline, inlinePath: [] },
+        },
+        ctx
+      );
+      await router.route(
+        { type: MESSAGE_TYPES.READY, preferredViewAddress: base },
+        ctx
+      );
+
+      assert.deepStrictEqual(preferred, [inline, undefined, base]);
+    });
+
+    test("opens and closes an inline projection for the sending client only", async () => {
+      const calls: unknown[][] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            // The view is answered through the request's own reply channel.
+            openInlineProjection: async (...args: unknown[]) => {
+              const reply = args.pop() as (message: unknown) => void;
+              calls.push(["open", ...args]);
+              reply({
+                type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+                opened: true,
+              });
+            },
+            closeInlineProjection: async (...args: unknown[]) => {
+              const reply = args.pop() as (message: unknown) => void;
+              calls.push(["close", ...args]);
+              reply({
+                type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
+                closed: true,
+              });
+              return null;
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      };
+      const from = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:2",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+      await router.route(
+        { type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION, from, segment: "p2" },
+        ctx
+      );
+      await router.route(
+        { type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION, toDepth: 0 },
+        ctx
+      );
+      assert.deepStrictEqual(calls, [
+        ["open", "browser:2", from, "p2"],
+        ["close", "browser:2", 0],
+      ]);
+      assert.deepStrictEqual(
+        replies.filter(
+          (reply) => reply.type === MESSAGE_TYPES.INLINE_PROJECTION_VIEW
+        ),
+        [
+          { type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW, opened: true },
+          { type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW, closed: true },
+        ]
+      );
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+          from: { ...from, inlinePath: [] },
+          segment: "p2",
+          requestId: "bad-open",
+        },
+        ctx
+      );
+      assert.strictEqual(calls.length, 2, "a malformed origin is not opened");
+      const failure = replies.find(
+        (reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED
+      );
+      assert.ok(failure);
+      assert.strictEqual(failure.requestId, "bad-open");
+    });
+
+    test("runs and lists an inline workflow's Test runs for the sending client only", async () => {
+      const calls: unknown[][] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        { sendWorkflowPropertiesToSettings: async () => {} } as any,
+        {} as any,
+        () =>
+          ({
+            runInlineTest: async (clientId: string, request: any) => {
+              calls.push(["run", clientId, request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+                requestId: request.requestId,
+                address: request.address,
+                status: "refused",
+                reason: "staleRevision",
+                error: "stale",
+              };
+            },
+            loadInlineTestRuns: async (request: any) => {
+              calls.push(["list", request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED,
+                requestId: request.requestId,
+                address: request.address,
+                runs: [],
+              };
+            },
+            publishViewIdentityToViewers: async () => undefined,
+          }) as any,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+      const base = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-1",
+      };
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base,
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:3",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "run-1",
+          address,
+          expectedDefinitionRevision: 4,
+          confirmWorkspaceCheckout: true,
+        },
+        ctx
+      );
+      await router.route(
+        {
+          type: MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+          requestId: "list-1",
+          address,
+        },
+        ctx
+      );
+
+      const [run, list] = calls;
+      assert.strictEqual(run[1], "browser:3");
+      assert.deepStrictEqual(run[2], {
+        type: MESSAGE_TYPES.RUN_INLINE_TEST,
+        requestId: "run-1",
+        address,
+        expectedDefinitionRevision: 4,
+        confirmWorkspaceCheckout: true,
+        acknowledgeParentOutputReads: false,
+      });
+      assert.strictEqual(
+        run.length,
+        3,
+        "no native prompt port: the dashboard modal asks, never the host"
+      );
+      assert.strictEqual((list[1] as any).requestId, "list-1");
+      assert.deepStrictEqual(
+        replies.map((reply) => [reply.type, reply.requestId]),
+        [
+          [MESSAGE_TYPES.INLINE_TEST_RUN_RESULT, "run-1"],
+          [MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED, "list-1"],
+        ]
+      );
+
+      // Not an inline address, or no revision to check: reported, never launched.
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "bad-1",
+          address: base,
+          expectedDefinitionRevision: 4,
+        },
+        ctx
+      );
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "bad-2",
+          address,
+        },
+        ctx
+      );
+      assert.strictEqual(calls.length, 2);
+      assert.deepStrictEqual(
+        replies
+          .filter(
+            (reply) =>
+              reply.type === MESSAGE_TYPES.INLINE_TEST_RUN_RESULT &&
+              reply.reason === "failed"
+          )
+          .map((reply) => reply.requestId),
+        ["bad-1", "bad-2"]
+      );
+    });
+
+    test("answers an inline copy request for the sending client with its requestId", async () => {
+      const calls: unknown[][] = [];
+      const router = new DashboardMessageRouter(
+        () => {},
+        {} as any,
+        {} as any,
+        () =>
+          ({
+            copyInlineDefinition: async (clientId: string, request: any) => {
+              calls.push([clientId, request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+                requestId: request.requestId,
+                address: request.address,
+                ok: false,
+                code: "fileNotFound",
+                message: "gone",
+              };
+            },
+          }) as any,
+        {} as any,
+        {} as any
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const source = { kind: "file", path: "flows/a.yaml" };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:3",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+          requestId: "copy-1",
+          address,
+          source,
+        },
+        ctx
+      );
+      // A malformed source never reaches the host, and is still answered.
+      await router.route(
+        {
+          type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+          requestId: "copy-bad",
+          address,
+          source: { kind: "lineage" },
+        },
+        ctx
+      );
+
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0][0], "browser:3");
+      assert.deepStrictEqual(calls[0][1], {
+        type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+        requestId: "copy-1",
+        address,
+        source,
+      });
+      assert.deepStrictEqual(
+        replies.map((reply) => [
+          reply.type,
+          reply.requestId,
+          reply.ok,
+          reply.code,
+        ]),
+        [
+          [
+            MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+            "copy-1",
+            false,
+            "fileNotFound",
+          ],
+          [
+            MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+            "copy-bad",
+            false,
+            "requestRefused",
+          ],
+        ]
+      );
+    });
+
+    test("answers an Extract request with its requestId and republishes revisions after a commit", async () => {
+      const calls: unknown[][] = [];
+      let identityPublishes = 0;
+      const router = new DashboardMessageRouter(
+        () => {},
+        {} as any,
+        {} as any,
+        () =>
+          ({
+            extractInlineDefinition: async (clientId: string, request: any) => {
+              calls.push([clientId, request]);
+              return {
+                type: MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED,
+                requestId: request.requestId,
+                address: request.address,
+                target: request.target,
+                phase: request.phase,
+                ok: false,
+                code: "fileExists",
+                message: "taken",
+              };
+            },
+            publishViewIdentityToViewers: async () => {
+              identityPublishes++;
+              return undefined;
+            },
+          }) as any,
+        {} as any,
+        {} as any
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const target = { phase: "queue", index: 2 };
+      const mutation = { address, expectedDefinitionRevision: 4 };
+      const replies: any[] = [];
+      const ctx = {
+        clientTag: "browser:4",
+        postMessage: (m: unknown) => replies.push(m),
+      };
+
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+          requestId: "preview-1",
+          address,
+          target,
+          phase: "preview",
+        },
+        ctx
+      );
+      assert.strictEqual(identityPublishes, 0);
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+          requestId: "commit-1",
+          address,
+          target,
+          phase: "commit",
+          targetPath: "flows/a.ctrlyoke.yaml",
+          mutation,
+        },
+        ctx
+      );
+      assert.strictEqual(identityPublishes, 1);
+      // A malformed target never reaches the host, and is still answered.
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+          requestId: "bad",
+          address,
+          target: { phase: "queue", index: -1 },
+          phase: "preview",
+        },
+        ctx
+      );
+
+      assert.deepStrictEqual(calls, [
+        [
+          "browser:4",
+          {
+            type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+            requestId: "preview-1",
+            address,
+            target,
+            phase: "preview",
+          },
+        ],
+        [
+          "browser:4",
+          {
+            type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+            requestId: "commit-1",
+            address,
+            target,
+            phase: "commit",
+            targetPath: "flows/a.ctrlyoke.yaml",
+            mutation,
+          },
+        ],
+      ]);
+      assert.deepStrictEqual(
+        replies
+          .filter(
+            (reply) => reply.type === MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED
+          )
+          .map((reply) => [reply.requestId, reply.ok, reply.code]),
+        [
+          ["preview-1", false, "fileExists"],
+          ["commit-1", false, "fileExists"],
+          ["bad", false, "requestRefused"],
+        ]
+      );
+    });
+
+    test("replies to a failed Test run launch", async () => {
+      const router = new DashboardMessageRouter(
+        () => {},
+        {} as any,
+        {} as any,
+        () =>
+          ({
+            runInlineTest: async () => {
+              throw new Error("launch broke");
+            },
+          }) as any,
+        {} as any,
+        {} as any
+      );
+      const address = {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: {
+          workflowKey: "workflow-a",
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        },
+        inlinePath: ["step-1"],
+      };
+      const replies: any[] = [];
+      await router.route(
+        {
+          type: MESSAGE_TYPES.RUN_INLINE_TEST,
+          requestId: "failed-launch",
+          address,
+          expectedDefinitionRevision: 4,
+        },
+        { clientTag: "browser:3", postMessage: (m: unknown) => replies.push(m) }
+      );
+      assert.deepStrictEqual(replies, [
+        {
+          type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+          requestId: "failed-launch",
+          address,
+          status: "refused",
+          reason: "failed",
+          error: "launch broke",
+        },
+      ]);
+    });
+
     test("loads again after reconnect so later output uses the new connection", async () => {
       const loadGates = [deferred<void>(), deferred<void>()];
       let loadCount = 0;
@@ -2490,6 +3230,7 @@ suite("DashboardMessageRouter — execution preview transport", () => {
       {} as any,
       () =>
         ({
+          viewsInlineProjection: () => false,
           buildExecutionPreviewForClient: async () => ({
             address: {
               workflowKey: "workflow-a",
@@ -3377,5 +4118,538 @@ suite("DashboardMessageRouter — license actions", () => {
         restore();
       }
     });
+  });
+});
+
+suite("DashboardMessageRouter — inline action gate", () => {
+  test("inside an inline workflow, deleting its own parent goes through, as it does from the parent", async () => {
+    const removed: string[] = [];
+    const replies: any[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {
+        handleRemoveWorkflowHistory: async (address: {
+          workflowKey: string;
+        }) => {
+          removed.push(address.workflowKey);
+          return false;
+        },
+      } as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          inlineProjectionBaseWorkflowKey: () => "parent",
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const ctx = {
+      clientTag: "browser:delete",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    const draft = (workflowKey: string) => ({
+      type: MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY,
+      address: { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+    });
+
+    await router.route(draft("other"), ctx);
+    await router.route(draft("parent"), ctx);
+    assert.deepStrictEqual(removed, ["other", "parent"]);
+    assert.deepStrictEqual(replies, []);
+  });
+
+  test("refuses unaddressed Run and Save until the client closes its projection", async () => {
+    let open = true;
+    let runs = 0;
+    const replies: any[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => open,
+          closeInlineProjection: async () => {
+            open = false;
+            return null;
+          },
+          executeLoadedPromptFile: () => {
+            runs++;
+          },
+          publishViewIdentityToViewers: async () => undefined,
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const ctx = {
+      clientTag: "browser:gate",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route({ type: MESSAGE_TYPES.RUN, requestId: "run" }, ctx);
+    await router.route(
+      { type: MESSAGE_TYPES.EXECUTE_DRAFT, requestId: "draft" },
+      ctx
+    );
+    assert.deepStrictEqual(
+      replies.map((reply) => [reply.type, reply.action, reply.requestId]),
+      [
+        [
+          MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          MESSAGE_TYPES.RUN,
+          "run",
+        ],
+        [
+          MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          MESSAGE_TYPES.EXECUTE_DRAFT,
+          "draft",
+        ],
+      ]
+    );
+    assert.strictEqual(runs, 0);
+    await router.route(
+      { type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION, toDepth: 0 },
+      ctx
+    );
+    await router.route({ type: MESSAGE_TYPES.RUN }, ctx);
+    assert.strictEqual(runs, 1);
+  });
+});
+
+suite("DashboardMessageRouter — inline queue action gate", () => {
+  function makeRouter(submitted: Array<{ text: string; action: unknown }>) {
+    return new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          executeEphemeralPrompt: async (
+            text: string,
+            _p: unknown,
+            action: unknown
+          ) => {
+            submitted.push({ text, action });
+          },
+          publishViewIdentityToViewers: async () => undefined,
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+  }
+
+  test("the request predicate admits EXECUTE_PROMPT only for its queue actions", () => {
+    for (const action of [ACTION_TYPES.QUEUE, ACTION_TYPES.QUEUE_NEXT]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          action,
+        }),
+        true,
+        action
+      );
+    }
+    for (const action of [
+      ACTION_TYPES.RUN,
+      ACTION_TYPES.RUN_NEXT,
+      ACTION_TYPES.RUN_BEFORE_CURRENT,
+      ACTION_TYPES.RUN_PARALLEL,
+      undefined,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          action,
+        }),
+        false,
+        String(action)
+      );
+    }
+    // Every other message keeps its per-type verdict, whatever its action.
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.UPDATE_PROMPT,
+        action: ACTION_TYPES.RUN,
+      }),
+      true
+    );
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.RUN,
+        action: ACTION_TYPES.QUEUE,
+      }),
+      false
+    );
+    assert.strictEqual(isInlineProjectionAllowedRequest(undefined), false);
+  });
+
+  test("serves a queue submission and refuses every run action before its handler", async () => {
+    const submitted: Array<{ text: string; action: unknown }> = [];
+    const replies: any[] = [];
+    const router = makeRouter(submitted);
+    const ctx = {
+      clientTag: "browser:queue-gate",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.EXECUTE_PROMPT,
+        text: "queued",
+        properties: {},
+        action: ACTION_TYPES.QUEUE,
+      },
+      ctx
+    );
+    assert.deepStrictEqual(submitted, [
+      { text: "queued", action: ACTION_TYPES.QUEUE },
+    ]);
+
+    for (const action of [
+      ACTION_TYPES.RUN,
+      ACTION_TYPES.RUN_NEXT,
+      ACTION_TYPES.RUN_BEFORE_CURRENT,
+      ACTION_TYPES.RUN_PARALLEL,
+    ]) {
+      replies.length = 0;
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          text: "run it",
+          properties: {},
+          action,
+        },
+        ctx
+      );
+      assert.deepStrictEqual(
+        replies.map((reply) => [reply.type, reply.action]),
+        [
+          [
+            MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+            MESSAGE_TYPES.EXECUTE_PROMPT,
+          ],
+        ],
+        action
+      );
+    }
+    assert.strictEqual(
+      submitted.length,
+      1,
+      "no run action reached the handler"
+    );
+  });
+});
+
+suite("DashboardMessageRouter — inline read-only editor support", () => {
+  const inlineAddress = {
+    workflowKey: "wf",
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+    base: { workflowKey: "wf", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+    inlinePath: ["s1"],
+  };
+
+  function makeRouter(calls: string[]) {
+    return new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          viewsInlineProjection: () => true,
+          buildExecutionPreviewForClient: async () => {
+            calls.push("preview");
+            throw new Error("must not preview the parent");
+          },
+          executeLoadedPromptFile: () => {
+            calls.push("run");
+          },
+          publishViewIdentityToViewers: async () => undefined,
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+  }
+
+  test("allows the read-only editor-support messages and still refuses Run, Save and the rest", () => {
+    for (const type of [
+      MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+      MESSAGE_TYPES.REQUEST_ATTACHMENT_TOKEN_COUNTS,
+      MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW,
+      MESSAGE_TYPES.VALIDATE_FILE_REF,
+      MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
+      MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+      MESSAGE_TYPES.BRANCH_LIST_REQUEST,
+      MESSAGE_TYPES.WORKTREE_DIRECTORY_LIST_REQUEST,
+      MESSAGE_TYPES.OPEN_FILE,
+      MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+    }
+    for (const type of [
+      MESSAGE_TYPES.RUN,
+      MESSAGE_TYPES.EXECUTE_DRAFT,
+      MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE,
+      MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
+      MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
+    }
+  });
+
+  test("a message naming an INLINE address passes the gate when allow-listed", async () => {
+    const calls: string[] = [];
+    const replies: any[] = [];
+    const router = makeRouter(calls);
+    await router.route(
+      {
+        type: MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+        seq: 1,
+        text: "steps: []",
+        kind: CTRLYOKE_FILE_KINDS.WORKFLOW_YAML,
+        address: inlineAddress,
+      },
+      {
+        clientTag: "browser:inline-editor",
+        postMessage: (message: unknown) => replies.push(message),
+      }
+    );
+    assert.deepStrictEqual(
+      replies.map((reply) => reply.type),
+      [MESSAGE_TYPES.WORKFLOW_DOCUMENT_DIAGNOSTICS]
+    );
+
+    // A message that is not allow-listed is still refused for the address.
+    replies.length = 0;
+    await router.route(
+      { type: MESSAGE_TYPES.RUN, requestId: "run", address: inlineAddress },
+      {
+        clientTag: "browser:inline-editor",
+        postMessage: (message: unknown) => replies.push(message),
+      }
+    );
+    assert.deepStrictEqual(
+      replies.map((reply) => reply.type),
+      [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED]
+    );
+    assert.deepStrictEqual(calls, []);
+  });
+});
+
+suite("DashboardMessageRouter — inline message classification", () => {
+  test("every classified type carries a known policy, and an unknown type is refused", () => {
+    const policies = new Set<string>(Object.values(INLINE_PROJECTION_POLICY));
+    const messageTypes = new Set<string>(Object.values(MESSAGE_TYPES));
+    for (const [type, policy] of Object.entries(
+      INLINE_PROJECTION_MESSAGE_POLICY
+    )) {
+      assert.ok(policies.has(policy), `${type} policy`);
+      assert.ok(messageTypes.has(type), `${type} is a message type`);
+    }
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({ type: "notARealMessage" }),
+      false
+    );
+    assert.strictEqual(isInlineProjectionAllowedRequest({}), false);
+  });
+
+  test("workflow switches, pickers and addressed actions pass the gate; the bound parent's own run stays refused", () => {
+    const expected: Array<[string, string]> = [
+      [MESSAGE_TYPES.CLEAR_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.CREATE_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.SELECT_FILE, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.LOAD_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.SWITCH_WORKFLOW, INLINE_PROJECTION_POLICY.SWITCHES],
+      [MESSAGE_TYPES.NEW_WORKFLOW, INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL],
+      [
+        MESSAGE_TYPES.TEMPLATE_SELECTED,
+        INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL,
+      ],
+      [MESSAGE_TYPES.SAVE_WORKFLOW, INLINE_PROJECTION_POLICY.ADDRESSED],
+      [MESSAGE_TYPES.STOP_RUN, INLINE_PROJECTION_POLICY.ADDRESSED],
+      [
+        MESSAGE_TYPES.TOGGLE_WORKFLOW_FAVORITE,
+        INLINE_PROJECTION_POLICY.ADDRESSED,
+      ],
+      [
+        MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY,
+        INLINE_PROJECTION_POLICY.ADDRESSED,
+      ],
+    ];
+    for (const [type, policy] of expected) {
+      assert.strictEqual(
+        INLINE_PROJECTION_MESSAGE_POLICY[
+          type as keyof typeof INLINE_PROJECTION_MESSAGE_POLICY
+        ],
+        policy,
+        type
+      );
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+    }
+    for (const type of [MESSAGE_TYPES.RUN, MESSAGE_TYPES.CONTINUE_RUN]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
+    }
+  });
+
+  test("Test run messages are served from a projection while ordinary Run stays refused", () => {
+    for (const type of [
+      MESSAGE_TYPES.RUN_INLINE_TEST,
+      MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+      MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+      MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+    ]) {
+      assert.strictEqual(
+        INLINE_PROJECTION_MESSAGE_POLICY[type],
+        INLINE_PROJECTION_POLICY.SERVED,
+        type
+      );
+      assert.strictEqual(isInlineProjectionAllowedRequest({ type }), true);
+    }
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.EXECUTE_PROMPT,
+        action: ACTION_TYPES.RUN,
+      }),
+      false
+    );
+  });
+
+  test("global settings and registries are allowed; run, parent-scoped roots and history deletion are not", () => {
+    for (const type of [
+      MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST,
+      MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+      MESSAGE_TYPES.UPDATE_CONFIG,
+      MESSAGE_TYPES.REQUEST_MCP_REGISTRY_SERVERS,
+      MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_SEARCH,
+      MESSAGE_TYPES.REQUEST_LSP_SERVERS,
+      MESSAGE_TYPES.THEME_VARS_CAPTURED,
+      MESSAGE_TYPES.LOAD_RUN_SUMMARIES,
+      MESSAGE_TYPES.TERMINAL_VIEWPORT_HINT,
+      MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+    }
+    for (const type of [
+      MESSAGE_TYPES.RUN,
+      MESSAGE_TYPES.CONTINUE_RUN,
+      MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
+    ]) {
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
+    }
+    // The workflow-scoped form edits the bound parent's own roots.
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        scope: "workspace",
+      }),
+      true
+    );
+    assert.strictEqual(
+      isInlineProjectionAllowedRequest({
+        type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        scope: "workflow",
+        workflowIdentity: { workspaceRoot: "/w" },
+      }),
+      false
+    );
+  });
+
+  test("with frames open, settings messages reach their handlers and a parent-scoped root write is refused", async () => {
+    const calls: string[] = [];
+    const replies: any[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      {
+        sendWorkflowPropertiesToSettings: async () => {},
+        handleGlobalSettingsLoadRequest: () => {
+          calls.push("load");
+        },
+        handleUpdateGlobalSetting: async () => {
+          calls.push("update");
+        },
+        handleBrowseAndAddExternalRoot: async () => {
+          calls.push("browse-root");
+        },
+      } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => true,
+          executeLoadedPromptFile: () => {
+            calls.push("run");
+          },
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const ctx = {
+      clientTag: "browser:settings-gate",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route(
+      { type: MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST },
+      ctx
+    );
+    await router.route(
+      {
+        type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+        path: "ui.showCostEstimates",
+        value: true,
+        scope: "workspace",
+      },
+      ctx
+    );
+    await router.route(
+      { type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT, scope: "workspace" },
+      ctx
+    );
+    assert.deepStrictEqual(calls, ["load", "update", "browse-root"]);
+    assert.strictEqual(replies.length, 0);
+
+    await router.route(
+      {
+        type: MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        scope: "workflow",
+        workflowIdentity: { workspaceRoot: "/w" },
+      },
+      ctx
+    );
+    await router.route({ type: MESSAGE_TYPES.RUN }, ctx);
+    assert.deepStrictEqual(calls, ["load", "update", "browse-root"]);
+    assert.deepStrictEqual(
+      replies.map((reply) => [reply.type, reply.action]),
+      [
+        [
+          MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT,
+        ],
+        [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED, MESSAGE_TYPES.RUN],
+      ]
+    );
   });
 });

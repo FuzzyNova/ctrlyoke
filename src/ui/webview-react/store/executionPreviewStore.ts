@@ -106,6 +106,18 @@ export const useExecutionPreviewStore = create<
     ) {
       return;
     }
+    if (!message.address) {
+      // An unaddressed chain has no lineage whose revision head could move,
+      // so its snapshot is never stale-tracked.
+      set({
+        preview: message.preview,
+        status: PREVIEW_STATUSES.READY,
+        displayedDefinitionRevision: message.displayedDefinitionRevision,
+        displayedAddress: null,
+        isStale: false,
+      });
+      return;
+    }
     const key = workflowViewAddressKey(message.address);
     // A push that overtook this response may already have moved the head
     // past the previewed revision. Only authoritative view pushes lower it

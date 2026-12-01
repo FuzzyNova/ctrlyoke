@@ -1,0 +1,42 @@
+{
+  "steps": [
+    {
+      "type": "workflow",
+      "workflow": {
+        "prompt": "Legacy prompt",
+        "harness": "codex-cli",
+        "worktree": true
+      }
+    },
+    {
+      "type": "workflow",
+      "workflow": {
+        "type": "script",
+        "script": "echo legacy",
+        "ignoreCase": true,
+        "errorBehavior": { "onError": "continue" }
+      }
+    },
+    {
+      "type": "workflow",
+      "workflow": { "prompt": "MCP lane", "worktree": { "mode": "managed" } }
+    },
+    {
+      "type": "workflow",
+      "workflow": {
+        "name": "Nested",
+        "steps": [
+          {
+            "parallel": [{ "prompt": "one" }, { "prompt": "two" }],
+            "failFast": true
+          }
+        ],
+        "finalStep": { "prompt": "finish" }
+      }
+    },
+    {
+      "type": "workflow",
+      "workflow": { "finalStep": { "prompt": "finish only" } }
+    }
+  ]
+}

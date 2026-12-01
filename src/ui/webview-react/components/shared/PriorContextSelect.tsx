@@ -24,6 +24,7 @@ import { DropdownPortal } from "./DropdownPortal";
 import type { PriorContext } from "@/types/messages";
 import {
   isPreviousStepsPriorContext,
+  isParentPriorContext,
   isPriorContextRunSource,
   type RunRef,
 } from "@root/types/CtrlYokeTypes";
@@ -73,6 +74,7 @@ function getMode(value: PriorContext | undefined): KeywordMode {
   if (isPreviousStepsPriorContext(value))
     return PRIOR_CONTEXT_SELECTION_MODES.PREVIOUS_COUNT;
   if (isPriorContextRunSource(value)) return PRIOR_CONTEXT_SELECTION_MODES.RUN;
+  if (isParentPriorContext(value)) return PRIOR_CONTEXT_SELECTION_MODES.PARENT;
   return value as KeywordMode;
 }
 
@@ -206,6 +208,11 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
       setWantsCustom(false);
       setWantsRun(true);
       runSelectionPendingRef.current = true;
+      setIsOpen(false);
+      return;
+    }
+    if (k === PRIOR_CONTEXT_SELECTION_MODES.PARENT) {
+      // Shown for an authored `{ parent }`; it is written in the file, not picked here.
       setIsOpen(false);
       return;
     }

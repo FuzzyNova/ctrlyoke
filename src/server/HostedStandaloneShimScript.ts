@@ -4,10 +4,12 @@ import {
   HOSTED_CONNECTION_LIVENESS,
   LOG_LEVELS,
   MESSAGE_TYPES,
+  STEP_KEY_FORMAT,
   THEME_KINDS,
   THEME_KIND_BODY_CLASSES,
   THEME_KIND_CSS_VAR,
   VSCODE_THEME_BODY_CLASSES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../types/DashboardConstants";
 
 const CONNECTION_CONFIG_PLACEHOLDER = "__CTRLYOKE_HOSTED_CONNECTION_CONFIG__";
@@ -47,6 +49,8 @@ export function renderHostedStandaloneShimScript(
       fallbackThemeBodyClasses: THEME_KIND_BODY_CLASSES[THEME_KINDS.LIGHT],
       allThemeBodyClasses: Object.values(VSCODE_THEME_BODY_CLASSES),
       workspaceKey,
+      viewAddressKinds: WORKFLOW_VIEW_ADDRESS_KIND,
+      inlinePathSeparator: STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR,
       logLevels: {
         debug: LOG_LEVELS.DEBUG,
         info: LOG_LEVELS.INFO,

@@ -1,6 +1,5 @@
 import * as path from "path";
 import * as fs from "fs/promises";
-import * as yaml from "js-yaml";
 import {
   MESSAGE_TYPES,
   PANEL_CLIENT_ID,
@@ -8,7 +7,6 @@ import {
   EMPTY_TRASH_CONFIRMATION_PHRASE,
   HISTORY_TRASH_ACTIONS,
   type HistoryTrashAction,
-  WORKFLOW_FILE_FORMATS,
   type WorkflowFileFormat,
   SETTING_SCOPES,
   type SettingWriteScope,
@@ -17,6 +15,10 @@ import {
   DASHBOARD_ACTION_RESULT_STATUSES,
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
+import {
+  isLineageViewAddress,
+  sameViewAddress,
+} from "../utils/WorkflowViewAddress";
 import {
   ConfigurationUtils,
   PATH_CONSTANTS,
@@ -68,6 +70,7 @@ import {
 import type { SaveWorkflowBundlePreview } from "../types/WebviewMessageTypes";
 import { writeWorkflowBundle } from "../utils/WorkflowBundleWriter";
 import { buildAuthoredWorkflow } from "../core/WorkflowStepSanitizer";
+import { serializeWorkflowDocument } from "../core/WorkflowYamlSchema";
 import type {
   DashboardHostActions,
   KeyValueStore,
@@ -161,13 +164,7 @@ export class WorkflowLibraryHandlers {
     left: WorkflowViewAddress,
     right: WorkflowViewAddress
   ): boolean {
-    return (
-      left.workflowKey === right.workflowKey &&
-      left.kind === right.kind &&
-      (left.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
-        (right.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-          left.runRef === right.runRef))
-    );
+    return sameViewAddress(left, right);
   }
 
   /** Resolve the caller's displayed address, never the lineage's mutable/latest run. */
@@ -176,10 +173,17 @@ export class WorkflowLibraryHandlers {
     expectedAddress?: WorkflowViewAddress
   ): string | undefined {
     const manager = this.getManager();
-    const viewedAddress =
+    const registeredAddress =
       typeof manager?.getViewAddress === "function"
         ? manager.getViewAddress(clientId)
         : null;
+    // Inside an inline projection the caller addresses the workflow the
+    // projection belongs to (Save); every inline edit is already committed to
+    // that lineage's working file. The projection itself has no file.
+    const viewedAddress =
+      registeredAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? registeredAddress.base
+        : registeredAddress;
     if (
       expectedAddress &&
       (!viewedAddress ||
@@ -187,8 +191,11 @@ export class WorkflowLibraryHandlers {
     ) {
       return undefined;
     }
-    const address = expectedAddress ?? viewedAddress;
+    // Unaddressed callers mean the view itself, which a projection never is.
+    const address = expectedAddress ?? registeredAddress;
     const workspaceRoot = this.workspaceRoot;
+    // An inline projection has no file of its own and must never read as its base.
+    if (address && !isLineageViewAddress(address)) return undefined;
     if (address && workspaceRoot) {
       return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
         ? WorkflowPaths.draftFilePath(workspaceRoot, address.workflowKey)
@@ -640,17 +647,7 @@ export class WorkflowLibraryHandlers {
         throw new Error(this.getBundleBlockerMessage(analysis.plan.blockers));
       }
 
-      // No `$schema` key or YAML modeline: the extension's bundled
-      // `jsonValidation`/`yamlValidation` associations already cover
-      // `*.ctrlyoke.*`, and an in-document schema URL would override them.
-      const serialized =
-        format === WORKFLOW_FILE_FORMATS.YAML
-          ? yaml.dump(analysis.workflow, {
-              lineWidth: -1,
-              noRefs: true,
-              quoteStyle: "double",
-            })
-          : JSON.stringify(analysis.workflow, null, 2);
+      const serialized = serializeWorkflowDocument(analysis.workflow, format);
 
       // Re-run the exact preflight immediately before the write. The dialog's
       // warning is advisory and may now be stale; this remains the authority.

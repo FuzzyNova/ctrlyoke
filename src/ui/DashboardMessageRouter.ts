@@ -12,6 +12,8 @@ import {
 } from "../platform/WorkspaceRootResolver";
 import {
   MESSAGE_TYPES,
+  isInlineProjectionAllowedRequest,
+  type ClientMessageType,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
   SECRET_REGISTRY_ACTION_STATES,
@@ -19,7 +21,7 @@ import {
   PANEL_CLIENT_ID,
   QUEUE_POSITION,
   APPEND_MODES,
-  INLINE_PARALLEL_APPEND_REFUSAL,
+  STEPS_PARALLEL_APPEND_REFUSAL,
   isAppendMode,
   isQueuePosition,
   USER_FEEDBACK_SEVERITY,
@@ -43,6 +45,12 @@ import {
   DASHBOARD_HOST_ACTIONS,
   PATH_SELECTION_KINDS,
   PATH_SELECTION_TITLES,
+  INLINE_COPY_REFUSAL_CODES,
+  INLINE_EXTRACT_PHASES,
+  INLINE_EXTRACT_REFUSAL_CODES,
+  type InlineExtractPhase,
+  INLINE_TEST_RUN_RESULT_STATUSES,
+  INLINE_TEST_RUN_REFUSAL_REASONS,
 } from "../types/DashboardConstants";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import {
@@ -58,7 +66,17 @@ import { RunBundleImporter } from "../core/orchestration/RunBundleImporter";
 import { RunImportPreviewService } from "../core/orchestration/RunImportPreview";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import { CTRLYOKE_VERSION } from "../utils/BuildConfig";
+import {
+  isInlineCopyProvenance,
+  parseInlineCopyProvenanceChange,
+  parseInlineWrapperTarget,
+} from "../utils/InlineCopyProvenanceGuards";
 import { Log } from "../utils/Log";
+import {
+  inlineProjectionRefusal,
+  messageNamesInlineAddress,
+  parseClientViewAddress,
+} from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { WorkspaceSnapshotContentMessage } from "../types/WebviewMessageTypes";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
@@ -128,10 +146,19 @@ import type {
   ValidateWorkflowDocumentMessage,
   RequestAttachmentTokenCountsMessage,
   ExitIdleTerminalsMessage,
+  OpenInlineProjectionMessage,
+  CloseInlineProjectionMessage,
+  LoadInlineTestRunsMessage,
+  AppendInlineSubWorkflowMessage,
+  CopyInlineDefinitionMessage,
+  ExtractInlineDefinitionMessage,
+  LoadInlineCopySourceMessage,
+  RunInlineTestMessage,
 } from "../types/WebviewMessageTypes";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type {
   NormalizeSubWorkflowStepFileMessage,
+  SubWorkflowStepFileValidatedMessage,
   SelectSubWorkflowStepFileMessage,
   SubWorkflowStepFileSelectedMessage,
   WorkflowVariantCreatedMessage,
@@ -203,7 +230,11 @@ type WebviewMessageHandler = (
   ctx: DashboardClientContext
 ) => void | Promise<void>;
 
-type DispatchTable = Map<string, WebviewMessageHandler>;
+/**
+ * Keyed by `ClientMessageType`, so a handler for a message the inline gate has
+ * not classified (`INLINE_PROJECTION_MESSAGE_POLICY`) fails typecheck.
+ */
+type DispatchTable = Map<ClientMessageType, WebviewMessageHandler>;
 
 type WorkflowVariantReply =
   WorkflowVariantCreatedMessage | WorkflowVariantFailedMessage;
@@ -866,6 +897,51 @@ export class DashboardMessageRouter {
     message: any,
     ctx: DashboardClientContext
   ): Promise<void> {
+    // The bound executor remains the parent while a projection is open. Gate
+    // even messages without an address before they can reach that executor.
+    if (
+      this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
+      !isInlineProjectionAllowedRequest(message)
+    ) {
+      Log.warn(
+        `[DashboardMessageRouter] Refused ${String(message?.type)}${
+          message?.type === MESSAGE_TYPES.EXECUTE_PROMPT
+            ? ` (action ${String(message?.action)})`
+            : ""
+        } while clientId=${ctx.clientId} has an inline projection open`
+      );
+      const refusal: import("../types/WebviewMessageTypes").InlineProjectionActionRefusedMessage =
+        {
+          type: MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED,
+          action: String(message?.type),
+          ...(typeof message?.requestId === "string"
+            ? { requestId: message.requestId }
+            : {}),
+        };
+      ctx.emit(refusal);
+      return;
+    }
+    // Only the host opens an inline projection, and only the allow-listed
+    // messages serve one (each definition edit's orchestrator method has an
+    // `inline` dispatch arm). Any other message naming an INLINE address is
+    // refused before its handler can read it as its base draft or run. READY
+    // is exempt: the host reopens its `preferredViewAddress` chain itself.
+    if (
+      message?.type !== MESSAGE_TYPES.READY &&
+      (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
+        !isInlineProjectionAllowedRequest(message)) &&
+      messageNamesInlineAddress(message)
+    ) {
+      const refusal = inlineProjectionRefusal(String(message?.type));
+      Log.warn(`[DashboardMessageRouter] ${getErrorMessage(refusal)}`);
+      await this.mutationCoordinator.reportActionFailure(
+        ctx,
+        String(message?.type),
+        refusal,
+        typeof message?.requestId === "string" ? message.requestId : undefined
+      );
+      return;
+    }
     try {
       const handler = this.handlers.get(message.type);
       if (handler) {
@@ -1029,16 +1105,11 @@ export class DashboardMessageRouter {
         await orchestrator.handleClientReady(ctx.clientId, ctx.postMessage, {
           skipTerminalReplay:
             this.terminalHandlers.shouldSkipClientReadyReplay(ctx),
-          preferredViewAddress:
-            message.preferredViewAddress &&
-            typeof message.preferredViewAddress.workflowKey === "string" &&
-            (message.preferredViewAddress.kind ===
-              WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
-              (message.preferredViewAddress.kind ===
-                WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-                typeof message.preferredViewAddress.runRef === "string"))
-              ? message.preferredViewAddress
-              : undefined,
+          // The INLINE arm is accepted here: the host reopens the committed
+          // chain from its base, or falls back to the base alone.
+          preferredViewAddress: parseClientViewAddress(
+            message.preferredViewAddress
+          ),
           interactionPort: ctx.interactionPort,
         });
         const worktreeOwnership = orchestrator.getActivationWorktreeOwnership();
@@ -1304,6 +1375,44 @@ export class DashboardMessageRouter {
     table.set(
       MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
       async (message: NormalizeSubWorkflowStepFileMessage, ctx) => {
+        if (message.validationOnly === true) {
+          if (
+            typeof message.requestId !== "string" ||
+            !message.requestId ||
+            typeof message.filePath !== "string"
+          )
+            return;
+          const filePath = message.filePath.trim();
+          let error: string | undefined;
+          try {
+            if (!filePath) throw new Error("No workflow file was named");
+            const orchestrator = this.getOrchestrator();
+            if (!orchestrator) {
+              throw new Error(
+                "ctrlyoke is still starting up — try again in a moment"
+              );
+            }
+            const reference =
+              await orchestrator.buildSubWorkflowStepReferenceForClient(
+                this.resolveClientWorkflowFilePath(filePath),
+                ctx.clientId
+              );
+            if (!reference.ok) error = reference.message;
+          } catch (validationError) {
+            error =
+              validationError instanceof Error
+                ? validationError.message
+                : String(validationError);
+          }
+          const reply: SubWorkflowStepFileValidatedMessage = {
+            type: MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_VALIDATED,
+            requestId: message.requestId,
+            filePath: message.filePath,
+            ...(error ? { error } : {}),
+          };
+          ctx.emit(reply);
+          return;
+        }
         if (typeof message.filePath !== "string" || !message.filePath.trim()) {
           this.mutationCoordinator.showRunActionFailure(
             ctx,
@@ -1460,24 +1569,24 @@ export class DashboardMessageRouter {
         );
         return;
       }
-      const appendMode = message.appendMode ?? APPEND_MODES.INLINE;
+      const appendMode = message.appendMode ?? APPEND_MODES.STEPS;
       const position = message.position ?? QUEUE_POSITION.END;
       const failureAction =
         position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
           ? "run the workflow alongside the current step"
-          : appendMode === APPEND_MODES.INLINE
+          : appendMode === APPEND_MODES.STEPS
             ? "append and continue from file"
             : "queue the workflow as a sub-workflow";
-      // Refused before any file is picked, on either branch: the inline
+      // Refused before any file is picked, on either branch: the steps-mode
       // picker path below has no failure channel of its own.
       if (
-        appendMode === APPEND_MODES.INLINE &&
+        appendMode === APPEND_MODES.STEPS &&
         position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
       ) {
         this.mutationCoordinator.showRunActionFailure(
           ctx,
           failureAction,
-          new Error(INLINE_PARALLEL_APPEND_REFUSAL)
+          new Error(STEPS_PARALLEL_APPEND_REFUSAL)
         );
         return;
       }
@@ -1495,9 +1604,9 @@ export class DashboardMessageRouter {
             appendMode
           );
         } catch (error) {
-          // Inline drafts keep their original rethrow; a sub-workflow queue
+          // Steps-mode drafts keep their original rethrow; a sub-workflow queue
           // reports every refusal, since "run alongside" has no other channel.
-          if (!isRunAddressed && appendMode === APPEND_MODES.INLINE) {
+          if (!isRunAddressed && appendMode === APPEND_MODES.STEPS) {
             throw error;
           }
           this.mutationCoordinator.showRunActionFailure(
@@ -1518,7 +1627,7 @@ export class DashboardMessageRouter {
         title: PATH_SELECTION_TITLES.APPEND_WORKFLOW,
       });
       if (!filePath) return;
-      if (appendMode === APPEND_MODES.INLINE) {
+      if (appendMode === APPEND_MODES.STEPS) {
         await this.getOrchestrator()?.appendFromFileForClient(
           undefined,
           this.resolveClientWorkflowFilePath(filePath),
@@ -1528,7 +1637,7 @@ export class DashboardMessageRouter {
         return;
       }
       // A sub-workflow queue is routed by its target's state, so it needs
-      // the address the client is viewing; the inline picker path above
+      // the address the client is viewing; the steps-mode picker path above
       // keeps its original instance-bound behaviour.
       try {
         await this.getOrchestrator()?.appendFromFileForClient(
@@ -1546,6 +1655,34 @@ export class DashboardMessageRouter {
         );
       }
     });
+
+    // An existing workflow, copied into an inline definition, queued as one
+    // sub-workflow step. Every refusal is reported; nothing else answers.
+    table.set(
+      MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW,
+      async (message: AppendInlineSubWorkflowMessage, ctx) => {
+        const position = message.position ?? QUEUE_POSITION.END;
+        const failureAction =
+          position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
+            ? "run the workflow alongside the current step"
+            : "queue the workflow as a sub-workflow";
+        try {
+          await this.getOrchestrator()?.appendInlineSubWorkflowForClient(
+            this.mutationCoordinator.asWorkflowDefinitionMutation(message),
+            message.definition,
+            ctx.clientId,
+            position,
+            parseInlineCopyProvenanceChange(message.inlineCopy)
+          );
+        } catch (error) {
+          this.mutationCoordinator.showRunActionFailure(
+            ctx,
+            failureAction,
+            error
+          );
+        }
+      }
+    );
 
     table.set(MESSAGE_TYPES.EDIT_FILE, async (_message, ctx) => {
       const path = this.getOrchestrator()?.getCurrentPromptFilePathForClient(
@@ -2358,6 +2495,311 @@ export class DashboardMessageRouter {
         preview: redactExecutionPreview(result.preview),
       });
     });
+
+    table.set(
+      MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+      async (message: OpenInlineProjectionMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          // `from` is null for a new workflow that has no address yet; only a
+          // step-editor draft (`pending`) can open from there.
+          const from =
+            message.from === null ? null : parseClientViewAddress(message.from);
+          const hasSegment =
+            typeof message.segment === "string" && message.segment.length > 0;
+          if (
+            from === undefined ||
+            hasSegment === (message.pending !== undefined)
+          ) {
+            throw new Error(
+              "Opening an inline workflow needs the current view address and either a step or a new-workflow draft"
+            );
+          }
+          if (hasSegment) {
+            if (!from) {
+              throw new Error(
+                "Opening an inline workflow step needs the current view address"
+              );
+            }
+            await orchestrator.openInlineProjection(
+              ctx.clientId,
+              from,
+              message.segment!,
+              (reply) => ctx.emit(reply)
+            );
+          } else {
+            await orchestrator.openPendingInlineProjection(
+              ctx.clientId,
+              from,
+              message.pending!,
+              (reply) => ctx.emit(reply)
+            );
+          }
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "open inline workflow",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
+      MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      async (message: CloseInlineProjectionMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          if (!Number.isInteger(message.toDepth) || message.toDepth < 0) {
+            throw new Error("Closing an inline workflow needs a depth");
+          }
+          await orchestrator.closeInlineProjection(
+            ctx.clientId,
+            message.toDepth,
+            (reply) => ctx.emit(reply)
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "close inline workflow",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    // Test run (I4). The answer is always one INLINE_TEST_RUN_RESULT: a refusal
+    // or a needed confirmation is a result the webview shows, not an action
+    // failure. The test reads the parent as committed on disk, so it is served
+    // from a projection and never touches the client's bound parent.
+    table.set(
+      MESSAGE_TYPES.RUN_INLINE_TEST,
+      async (message: RunInlineTestMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          if (
+            address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+            !Number.isInteger(message.expectedDefinitionRevision)
+          ) {
+            throw new Error(
+              "A Test run needs the inline workflow's address and the parent revision it last saw"
+            );
+          }
+          ctx.emit(
+            await orchestrator.runInlineTest(ctx.clientId, {
+              type: MESSAGE_TYPES.RUN_INLINE_TEST,
+              requestId: message.requestId,
+              address,
+              expectedDefinitionRevision: message.expectedDefinitionRevision,
+              confirmWorkspaceCheckout:
+                message.confirmWorkspaceCheckout === true,
+              acknowledgeParentOutputReads:
+                message.acknowledgeParentOutputReads === true,
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline Test run] Launch failed", error);
+          ctx.emit({
+            type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
+            requestId: message.requestId,
+            address: message.address,
+            status: INLINE_TEST_RUN_RESULT_STATUSES.REFUSED,
+            reason: INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
+            error: getErrorMessage(error),
+          });
+        }
+      }
+    );
+
+    table.set(
+      MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+      async (message: LoadInlineTestRunsMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) return;
+          const address = parseClientViewAddress(message.address);
+          if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+            throw new Error(
+              "Listing Test runs needs an inline workflow address"
+            );
+          }
+          ctx.emit(
+            await orchestrator.loadInlineTestRuns({
+              type: MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+              requestId: message.requestId,
+              address,
+            })
+          );
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "load inline workflow test runs",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    // Copy from existing / Inline a copy. Always one INLINE_DEFINITION_COPIED:
+    // a refusal is an answer the webview shows, not an action failure. Writes
+    // nothing; the webview puts the definition in its step editor draft.
+    table.set(
+      MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+      async (message: CopyInlineDefinitionMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          if (!address || !isInlineCopyProvenance(message.source)) {
+            throw new Error(
+              "Copying a workflow needs the open workflow's address and a source"
+            );
+          }
+          ctx.emit(
+            await orchestrator.copyInlineDefinition(ctx.clientId, {
+              type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+              requestId: message.requestId,
+              address,
+              source: message.source,
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline copy] Copy failed", error);
+          ctx.emit({
+            type: MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+            requestId: message.requestId,
+            address: message.address,
+            ok: false,
+            code: INLINE_COPY_REFUSAL_CODES.REQUEST_REFUSED,
+            message: getErrorMessage(error),
+          });
+        }
+      }
+    );
+
+    // Extract to file (I12). Always one INLINE_DEFINITION_EXTRACTED: a refusal
+    // is an answer the webview shows. A commit is a definition write, so the
+    // client gets its new revisions whether it landed or was refused.
+    table.set(
+      MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+      async (message: ExtractInlineDefinitionMessage, ctx) => {
+        const phases: readonly unknown[] = Object.values(INLINE_EXTRACT_PHASES);
+        const phase = phases.includes(message.phase)
+          ? (message.phase as InlineExtractPhase)
+          : undefined;
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          const target = parseInlineWrapperTarget(message.target);
+          if (
+            !address ||
+            !target ||
+            !phase ||
+            (message.targetPath !== undefined &&
+              typeof message.targetPath !== "string")
+          ) {
+            throw new Error(
+              "Extracting needs the open workflow's address, a wrapper step and a phase"
+            );
+          }
+          const mutation =
+            this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+          ctx.emit(
+            await orchestrator.extractInlineDefinition(ctx.clientId, {
+              type: MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION,
+              requestId: message.requestId,
+              address,
+              target,
+              phase,
+              ...(message.targetPath !== undefined && {
+                targetPath: message.targetPath,
+              }),
+              ...(mutation && { mutation }),
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline extract] Extract failed", error);
+          ctx.emit({
+            type: MESSAGE_TYPES.INLINE_DEFINITION_EXTRACTED,
+            requestId: message.requestId,
+            address: message.address,
+            target: message.target,
+            phase: message.phase,
+            ok: false,
+            code: INLINE_EXTRACT_REFUSAL_CODES.REQUEST_REFUSED,
+            message: getErrorMessage(error),
+          });
+        }
+        if (phase === INLINE_EXTRACT_PHASES.COMMIT) {
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        }
+      }
+    );
+
+    // Where a wrapper step's inline workflow was copied from (Refresh from
+    // source). Always one INLINE_COPY_SOURCE_LOADED; `source` is absent when
+    // there is nothing to show. Reads only.
+    table.set(
+      MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE,
+      async (message: LoadInlineCopySourceMessage, ctx) => {
+        const address = parseClientViewAddress(message.address);
+        const target = parseInlineWrapperTarget(message.target);
+        const reply = {
+          type: MESSAGE_TYPES.INLINE_COPY_SOURCE_LOADED,
+          requestId: message.requestId,
+          address: message.address,
+          target: message.target,
+        } as const;
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator || !address || !target) {
+            ctx.emit(reply);
+            return;
+          }
+          ctx.emit(
+            await orchestrator.loadInlineCopySource(ctx.clientId, {
+              type: MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE,
+              requestId: message.requestId,
+              address,
+              target,
+            })
+          );
+        } catch (error) {
+          Log.error("[Inline copy] Loading the copy source failed", error);
+          ctx.emit(reply);
+        }
+      }
+    );
 
     table.set(MESSAGE_TYPES.LOAD_RUN_VIEW, async (message, ctx) => {
       const orchestrator = this.getOrchestrator();
@@ -3705,6 +4147,10 @@ export class DashboardMessageRouter {
         // client is the controller. The TERMINAL_STARTED handler is idempotent:
         // if the session is already registered it updates controller state only,
         // avoiding the old "briefly see scrollback then blank" flicker.
+        orchestrator.leaveInlineProjectionForSwitch(
+          ctx.clientId,
+          ctx.postMessage
+        );
         await orchestrator.replayWorkflowStateTo(
           workflowId,
           ctx.postMessage,

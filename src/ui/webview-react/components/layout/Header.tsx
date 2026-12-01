@@ -8,6 +8,8 @@ import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useIsMobile, useMediaQuery } from "@hooks/useMediaQuery";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
+import { useIsInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
@@ -21,7 +23,9 @@ import {
   usePauseRequestStore,
 } from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
+import { useInlineTestRunControls } from "@hooks/useInlineTestRunControls";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
+import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
 import { SaveWorkflowDialog } from "../workflow/SaveWorkflowDialog";
 import { ExportRunDialog } from "../workflow/ExportRunDialog";
@@ -44,8 +48,11 @@ import {
   type WorkflowExecutionControlAction,
 } from "@utils/status";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import { isLineageViewAddress } from "@root/utils/WorkflowViewAddress";
+import { saveTargetAddress } from "@utils/viewAddress";
 import {
   WORKFLOW_EXECUTION_CONTROL_ACTIONS,
+  INLINE_PROJECTION_UI_TEXT,
   WORKFLOW_VIEW_ADDRESS_KIND,
   shouldConfirmRerun,
 } from "@root/types/DashboardConstants";
@@ -153,6 +160,13 @@ export const Header: React.FC<{
   );
   const isDisplayedFavorite = useIsDisplayedWorkflowFavorite();
   const workflowName = useWorkflowStore((s) => s.workflowName);
+  // An open inline workflow or Test run shows its trail in the breadcrumb bar
+  // (`HeaderStatusBanner`), so the switcher stays available in every view.
+  const isInlineProjectionOpen = useIsViewingInlineProjection();
+  const testRunControls = useInlineTestRunControls();
+  const titleControl = (className: string): React.ReactNode => (
+    <WorkflowSwitcher className={className} />
+  );
   const [rerunConfirmOpen, setRerunConfirmOpen] = React.useState(false);
 
   const activeWorkflow = loadedWorkflows.find(
@@ -174,8 +188,12 @@ export const Header: React.FC<{
   // re-running it from the dashboard would bypass those overrides entirely,
   // so it gets the same lockdown as a deleted workflow.
   const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
+  // An inline workflow whose wrapper step has started is read-only too.
+  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
   const isLineageReadOnly =
-    isViewingDeletedWorkflow || isSystemGeneratedWorkflow;
+    isViewingDeletedWorkflow ||
+    isSystemGeneratedWorkflow ||
+    isInlineProjectionReadOnly;
 
   const hasFile = fileName !== null;
   const executionRunSummary = executionRunRef
@@ -225,7 +243,11 @@ export const Header: React.FC<{
   const { isRunning, isPausing, isPaused, isCancelling, slot1, slot2, slot3 } =
     getWorkflowExecutionControls({
       viewedExecutionState: executionState,
-      viewedKind: displayedViewAddress?.kind ?? null,
+      // An inline projection offers no execution controls (it is not a draft or run).
+      viewedKind:
+        displayedViewAddress && isLineageViewAddress(displayedViewAddress)
+          ? displayedViewAddress.kind
+          : null,
       hasFile,
       // A workflow can begin with its final step, which may append its first
       // queue steps. Keep the execution gate open for that final-step-only
@@ -258,23 +280,34 @@ export const Header: React.FC<{
     );
   }, [activeWorkflowId, externalOwner]);
 
-  const canSave = hasFile && !isLineageReadOnly;
+  // Inside an inline workflow, Save saves the workflow it belongs to (every
+  // inline edit is already committed there); an unaddressed root has nothing
+  // saved to read yet. A started wrapper only locks the projection's editing.
+  const saveAddress = saveTargetAddress(displayedViewAddress);
+  const canSave = isInlineProjectionOpen
+    ? saveAddress !== null &&
+      isLineageViewAddress(saveAddress) &&
+      !isViewingDeletedWorkflow &&
+      !isSystemGeneratedWorkflow
+    : hasFile && !isLineageReadOnly;
   const saveTitle = isViewingDeletedWorkflow
     ? "This workflow has been deleted"
     : isSystemGeneratedWorkflow
       ? "Managed automatically by commit message generation"
-      : hasFile
-        ? "Save workflow to file"
-        : "Load a workflow to save";
+      : isInlineProjectionOpen
+        ? INLINE_PROJECTION_UI_TEXT.SAVE_ROOT_TOOLTIP
+        : hasFile
+          ? "Save workflow to file"
+          : "Load a workflow to save";
 
   const handleSave = useCallback(() => {
-    if (!canSave || !displayedViewAddress) return;
+    if (!canSave || !saveAddress) return;
     vscode.postMessage({
       type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
       requestId: nextSaveRequestId(),
-      address: displayedViewAddress,
+      address: saveAddress,
     });
-  }, [vscode, canSave, displayedViewAddress]);
+  }, [vscode, canSave, saveAddress]);
 
   // Handlers
   const postViewedRunAction = useCallback(
@@ -438,7 +471,8 @@ export const Header: React.FC<{
       role="group"
       aria-label="Workflow action controls"
     >
-      {/* Save button */}
+      {/* Save button — inside an inline workflow it saves the workflow the
+          projection belongs to. */}
       <button
         className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
           canSave
@@ -480,15 +514,35 @@ export const Header: React.FC<{
   // be disabled at wider widths, so narrow never offers fewer actions than wide.
   // If no slot is actionable, retain the disabled Run slot so the primary
   // affordance never disappears completely.
+  //
+  // Inside an inline workflow the same three slots drive its Test run: Run
+  // starts one (debug-alt), Pause/Resume and Stop act on the active one. The
+  // parent's external owner, lock and root approval do not apply to it.
+  const parentGated = !isInlineProjectionOpen;
+  const blockedByExternal = parentGated && isExternallyManaged;
+  const blockedByLock = parentGated && isLineageReadOnly;
+  const slots = isInlineProjectionOpen
+    ? testRunControls
+    : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const slot1Enabled =
-    slot1.enabled &&
-    !isExternallyManaged &&
-    !isLineageReadOnly &&
-    !workflowExternalRootsApprovalRequired;
+    slots.slot1.enabled &&
+    !blockedByExternal &&
+    !blockedByLock &&
+    !(parentGated && workflowExternalRootsApprovalRequired);
   const slot2Enabled =
-    slot2.enabled && !isExternallyManaged && !isLineageReadOnly;
+    slots.slot2.enabled && !blockedByExternal && !blockedByLock;
   const slot3Enabled =
-    (slot3.enabled || isExternallyManaged) && !isLineageReadOnly;
+    (slots.slot3.enabled || blockedByExternal) && !blockedByLock;
+  const parentTitle = (slotTitle: string): string =>
+    !parentGated
+      ? slotTitle
+      : externalManagementLabel
+        ? `Workflow is running via ${externalManagementLabel}`
+        : isViewingDeletedWorkflow
+          ? "This workflow has been deleted"
+          : isSystemGeneratedWorkflow
+            ? "Managed automatically by commit message generation"
+            : slotTitle;
   const slot1NarrowVisible = slot1Enabled || (!slot2Enabled && !slot3Enabled);
   const runSlotFit = isStandalone
     ? HEADER_RUN_SLOT_FIT_CLASSES.standalone
@@ -497,7 +551,7 @@ export const Header: React.FC<{
   const dividerClass = (bothVisible: boolean) =>
     `cy-button-group-divider${bothVisible ? "" : ` ${runSlotFit.divider}`}`;
 
-  const runControls = (
+  const executionControls = (
     <div className="header-run-controls flex items-center shrink-0">
       <div
         className={`cy-button-group ${btnSize.groupContainer}`}
@@ -506,7 +560,7 @@ export const Header: React.FC<{
       >
         <button
           className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slot1.emphasized ? "font-bold" : ""
+            slots.slot1.emphasized ? "font-bold" : ""
           } ${
             slot1Enabled
               ? "flex bg-btn-bg text-btn-fg hover:bg-btn-hover"
@@ -514,51 +568,37 @@ export const Header: React.FC<{
           }`}
           onClick={() => {
             if (!slot1Enabled) return;
-            handleSlotAction(slot1.action);
+            slots.onAction(slots.slot1.action);
           }}
           aria-disabled={!slot1Enabled}
-          title={
-            externalManagementLabel
-              ? `Workflow is running via ${externalManagementLabel}`
-              : isViewingDeletedWorkflow
-                ? "This workflow has been deleted"
-                : isSystemGeneratedWorkflow
-                  ? "Managed automatically by commit message generation"
-                  : workflowExternalRootsApprovalRequired
-                    ? "Approve requested external file roots before running"
-                    : slot1.title
-          }
-          aria-label={slot1.label}
+          title={parentTitle(
+            parentGated && workflowExternalRootsApprovalRequired
+              ? "Approve requested external file roots before running"
+              : slots.slot1.title
+          )}
+          aria-label={slots.slot1.label}
         >
-          <Icon name={slot1.icon} className={btnSize.icon} />
+          <Icon name={slots.slot1.icon} className={btnSize.icon} />
         </button>
 
         <div className={dividerClass(slot1NarrowVisible && slot2Enabled)} />
 
         <button
           className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slot2.emphasized ? "font-bold" : ""
+            slots.slot2.emphasized ? "font-bold" : ""
           } ${
             slot2Enabled
               ? "flex bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
               : `${HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
           }`}
-          onClick={() => handleSlotAction(slot2.action)}
-          disabled={!slot2.enabled || isExternallyManaged || isLineageReadOnly}
-          title={
-            externalManagementLabel
-              ? `Workflow is running via ${externalManagementLabel}`
-              : isViewingDeletedWorkflow
-                ? "This workflow has been deleted"
-                : isSystemGeneratedWorkflow
-                  ? "Managed automatically by commit message generation"
-                  : slot2.title
-          }
-          aria-label={slot2.label}
+          onClick={() => slots.onAction(slots.slot2.action)}
+          disabled={!slot2Enabled}
+          title={parentTitle(slots.slot2.title)}
+          aria-label={slots.slot2.label}
         >
           <Icon
-            name={slot2.icon}
-            className={`${isPausing ? "animate-pulse-cancelling" : ""} ${btnSize.icon}`}
+            name={slots.slot2.icon}
+            className={`${slots.isPausing ? "animate-pulse-cancelling" : ""} ${btnSize.icon}`}
           />
         </button>
 
@@ -571,29 +611,23 @@ export const Header: React.FC<{
               : `${HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
           }`}
           onClick={() => {
-            if (isExternallyManaged) {
+            if (blockedByExternal) {
               handleStopExternallyManagedRun();
             } else {
-              handleSlotAction(slot3.action);
+              slots.onAction(slots.slot3.action);
             }
           }}
-          disabled={
-            (!slot3.enabled && !isExternallyManaged) || isLineageReadOnly
-          }
+          disabled={!slot3Enabled}
           title={
-            isExternallyManaged
+            blockedByExternal
               ? externalOwner?.runner === RUNNER_IDS.CLI
                 ? "Stop CLI run"
                 : "Stop run in another ctrlyoke window"
-              : isViewingDeletedWorkflow
-                ? "This workflow has been deleted"
-                : isSystemGeneratedWorkflow
-                  ? "Managed automatically by commit message generation"
-                  : slot3.title
+              : parentTitle(slots.slot3.title)
           }
-          aria-label={slot3.label}
+          aria-label={slots.slot3.label}
         >
-          <Icon name={slot3.icon} className={btnSize.icon} />
+          <Icon name={slots.slot3.icon} className={btnSize.icon} />
         </button>
       </div>
     </div>
@@ -638,7 +672,7 @@ export const Header: React.FC<{
           {/* Center (1fr): WorkflowSwitcher fills the space between the pulls. Mount-gated on
               isMobile so only one tier's (stateful) WorkflowSwitcher ever exists. */}
           <div className="flex items-center min-w-0">
-            {isMobile && <WorkflowSwitcher className="flex-1 min-w-0" />}
+            {isMobile && titleControl("flex-1 min-w-0")}
           </div>
 
           {/* Right (auto): Workflow Properties drawer pull — rounded toward content, flat right edge to screen */}
@@ -666,6 +700,7 @@ export const Header: React.FC<{
         <ExportRunDialog />
         <ImportRunDialog />
         <DuplicateWorkflowDialog />
+        <InlineTestRunConfirmModal />
 
         {/* Template Modal — controlled by uiStore.newWorkflowModalOpen */}
         <TemplateModal
@@ -719,10 +754,9 @@ export const Header: React.FC<{
             region back into dedicated tracks so WorkflowSwitcher stays perfectly page-centered. */}
         <div className="hidden sm:flex sm:col-start-2 sm:row-start-1 lg:hidden min-w-0 items-center justify-center gap-0">
           <NavHistoryControls className="hidden md:flex shrink-0" />
-          {isMediumLayout && (
-            <WorkflowSwitcher className="flex-1 min-w-[200px] max-w-[500px] mr-1" />
-          )}
-          {isMediumLayout && runControls}
+          {isMediumLayout &&
+            titleControl("flex-1 min-w-[200px] max-w-[500px] mr-1")}
+          {isMediumLayout && executionControls}
         </div>
 
         <div className="hidden lg:flex lg:col-start-3 lg:row-start-1 items-center justify-end min-w-0 mr-1">
@@ -730,18 +764,16 @@ export const Header: React.FC<{
         </div>
 
         <div className="hidden lg:flex lg:col-start-4 lg:row-start-1 items-center justify-center min-w-0">
-          {isWideLayout && (
-            <WorkflowSwitcher className="w-full min-w-0 max-w-[500px]" />
-          )}
+          {isWideLayout && titleControl("w-full min-w-0 max-w-[500px]")}
         </div>
 
         <div className="hidden lg:flex lg:col-start-5 lg:row-start-1 items-center justify-start min-w-0 ml-1">
-          {isWideLayout && runControls}
+          {isWideLayout && executionControls}
         </div>
 
         {/* Mobile run controls: centered in row 1's middle track, so equal gaps on either side. */}
         <div className="col-start-2 row-start-1 justify-self-center flex items-center sm:hidden">
-          {isMobile && runControls}
+          {isMobile && executionControls}
         </div>
 
         {/* Right Section: App navigation — Search / Workspace Explorer / Settings. Top-right at

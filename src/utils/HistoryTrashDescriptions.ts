@@ -33,7 +33,10 @@ export function describeTrashEntry(entry: {
   kind: HistoryTrashEntryKind;
   items: readonly HistoryTrashItem[];
 }): string {
-  const lineages = entry.items.filter((item) => item.wholeLineage);
+  // A hidden child lineage is part of its parent's workflow, not another one.
+  const lineages = entry.items.filter(
+    (item) => item.wholeLineage && item.parentWorkflowKey === undefined
+  );
   const runCount = entry.items.reduce(
     (count, item) => count + item.runRefs.length,
     0

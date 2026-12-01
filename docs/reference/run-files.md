@@ -366,6 +366,18 @@ Whether source checkout changes existed when the managed worktree was created
 
 Durable notice recorded when an inherited worktree default degraded to ordinary execution
 
+### `settingsDefaultedKeys` {#workflow-runtime-settingsdefaultedkeys}
+
+- **Type:** `string[]`
+
+Workflow-level properties whose value was filled in from settings rather than written by the author, sorted. Writing one of them explicitly removes it from the list.
+
+### `cliVarNames` {#workflow-runtime-clivarnames}
+
+- **Type:** `string[]`
+
+Names in vars whose value came from the CLI's --var rather than the workflow's author, sorted; empty when there were none. Writing one of them explicitly removes it from the list. Run bookkeeping: an extracted or copied workflow never carries these values.
+
 ### `finalStep` {#workflow-runtime-finalstep}
 
 - **Type:** `{ phase, loopCount, status?, … }`

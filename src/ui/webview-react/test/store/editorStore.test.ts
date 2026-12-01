@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   useEditorStore,
+  captureInlineEditorDraft,
+  restoreInlineEditorDraft,
   PROPERTY_DEFAULTS,
   END_CONDITION_DEFAULTS,
   getBulkDisplayValue,
@@ -16,6 +18,7 @@ import {
   PROMPT_HISTORY_KINDS,
   STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
+  SUB_WORKFLOW_EDITOR_LABELS,
 } from "@root/types/DashboardConstants";
 import { usePromptHistoryStore } from "@store/promptHistoryStore";
 import type { PromptStep } from "@/types/messages";
@@ -677,7 +680,7 @@ describe("prompt editor inserts", () => {
     expect(store().stepType).toBe(STEP_TYPES.PROMPT);
   });
 
-  it("switches only the wrapped step of an inline script workflow step", () => {
+  it("switches an inline workflow step to a prompt step before inserting, as a file step does", () => {
     store().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,
       workflow: { script: "npm test", worktree: { mode: "managed" } },
@@ -685,12 +688,7 @@ describe("prompt editor inserts", () => {
 
     store().preparePromptEditorForInsert();
 
-    expect(store().stepType).toBe(STEP_TYPES.WORKFLOW);
-    expect(store().subWorkflowInline).toEqual({
-      kind: STEP_TYPES.PROMPT,
-      worktree: { mode: "managed" },
-      preserved: {},
-    });
+    expect(store().stepType).toBe(STEP_TYPES.PROMPT);
   });
 
   it("switches a file workflow step to a prompt step before inserting", () => {
@@ -948,24 +946,20 @@ describe("new-step draft dirty tracking", () => {
     store().cancelEdit();
   }
 
-  it("counts an inline worktree on an otherwise empty draft as dirty", () => {
+  it("counts an inline definition on an otherwise empty draft as dirty", () => {
     store().setStepType(STEP_TYPES.WORKFLOW);
     store().setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
-    store().setSubWorkflowWorktree({ mode: "managed" });
+    useEditorStore.setState({
+      subWorkflowInline: {
+        definition: { steps: [{ prompt: "one" }] } as never,
+      },
+    });
 
     roundTripDraft();
 
-    expect(store().subWorkflowInline?.worktree).toEqual({ mode: "managed" });
-    expect(store().isDirty).toBe(true);
-  });
-
-  it("counts a changed inline kind on an otherwise empty draft as dirty", () => {
-    store().setStepType(STEP_TYPES.WORKFLOW);
-    store().setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
-    store().setSubWorkflowInlineKind(STEP_TYPES.SCRIPT);
-
-    roundTripDraft();
-
+    expect(store().subWorkflowInline?.definition).toEqual({
+      steps: [{ prompt: "one" }],
+    });
     expect(store().isDirty).toBe(true);
   });
 
@@ -1140,6 +1134,17 @@ describe("Workflow mode", () => {
     useUiStore.setState({ promptPropertiesDrawerOpen: false });
   });
 
+  it("keeps a multi-step inline workflow as authored when editing its wrapper", () => {
+    const workflow = {
+      steps: [{ parallel: [{ prompt: "one" }, { prompt: "two" }] }],
+      finalStep: { prompt: "finish" },
+    };
+    store().enterEditMode(0, { type: STEP_TYPES.WORKFLOW, workflow });
+    expect(store().hasContent()).toBe(true);
+    expect(store().validateRequired()).toBe(true);
+    expect(store().subWorkflowInline).toEqual({ definition: workflow });
+  });
+
   it("setStepType(WORKFLOW) stores the kind and closes the properties drawer", () => {
     useUiStore.setState({ promptPropertiesDrawerOpen: true });
     store().setPromptText("kept for the way back");
@@ -1184,121 +1189,86 @@ describe("Workflow mode", () => {
     expect(store().subWorkflowOnFail).toBe("stopWorkflow");
   });
 
-  it("loads an inline prompt step into the prompt fields", () => {
+  it("holds an inline step's definition as authored, with the outer step's fields", () => {
+    const workflow = {
+      prompt: "Implement the lane",
+      model: "sonnet",
+      color: "#abcdef",
+      worktree: { mode: "managed", merge: true },
+    };
     store().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,
       name: "Lane",
       color: "#123456",
       onFail: "continue",
-      workflow: {
-        prompt: "Implement the lane",
-        model: "sonnet",
-        color: "#abcdef",
-        worktree: { mode: "managed", merge: true },
-      },
-    });
+      workflow,
+    } as never);
 
     expect(store()).toMatchObject({
       stepType: STEP_TYPES.WORKFLOW,
-      subWorkflowInline: {
-        kind: STEP_TYPES.PROMPT,
-        worktree: { mode: "managed", merge: true },
-        preserved: { color: "#abcdef" },
-      },
+      subWorkflowInline: { definition: workflow },
       subWorkflowPath: "",
       subWorkflowOnFail: "continue",
-      promptText: "Implement the lane",
       promptName: "Lane",
+      // The wrapped prompt is edited in the projection, not loaded here.
+      promptText: "",
+      scriptCommand: "",
     });
-    // The header's colour is the outer step's; the model is the wrapped one's.
     expect(store().properties.color).toBe("#123456");
-    expect(store().properties.model).toBe("sonnet");
+    expect(store().properties.model).toBeUndefined();
     expect(store().hasContent()).toBe(true);
     expect(store().validateRequired()).toBe(true);
   });
 
-  it("loads an inline script step into the script fields", () => {
-    store().enterEditMode(0, {
-      type: STEP_TYPES.WORKFLOW,
-      workflow: { type: STEP_TYPES.SCRIPT, script: "npm test", timeoutSec: 30 },
-    });
+  it("holds an inline script step the same way", () => {
+    const workflow = {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+      timeoutSec: 30,
+    };
+    store().enterEditMode(0, { type: STEP_TYPES.WORKFLOW, workflow } as never);
 
-    expect(store().subWorkflowInline?.kind).toBe(STEP_TYPES.SCRIPT);
-    expect(store().scriptCommand).toBe("npm test");
-    expect(store().scriptTimeoutSec).toBe(30);
-    expect(store().subWorkflowInline?.worktree).toBeUndefined();
+    expect(store().subWorkflowInline).toEqual({ definition: workflow });
+    expect(store().scriptCommand).toBe("");
   });
 
-  it("validates an inline step as the step it wraps", () => {
+  it("requires an inline step to have a definition before it is valid", () => {
     store().setStepType(STEP_TYPES.WORKFLOW);
     store().setSubWorkflowForm("inline");
+    expect(store().hasContent()).toBe(false);
     expect(store().validateRequired()).toBe(false);
-    expect(store().validationErrors.promptText).toBe("Prompt text is required");
-
-    store().setSubWorkflowInlineKind(STEP_TYPES.SCRIPT);
-    expect(store().validateRequired()).toBe(false);
-    expect(store().validationErrors.scriptCommand).toBe(
-      "Script command is required"
+    expect(store().validationErrors.subWorkflowPath).toBe(
+      SUB_WORKFLOW_EDITOR_LABELS.inlineRequired
     );
-
-    store().setScriptCommand("npm test");
-    store().setSubWorkflowWorktree({ mode: "named", branch: "" });
-    expect(store().validateRequired()).toBe(false);
-    expect(store().validationErrors.subWorkflowWorktree).toBe(
-      "Branch is required for named worktree mode."
-    );
-
-    store().setSubWorkflowWorktree({ mode: "named", branch: "lane/docs" });
-    expect(store().validateRequired()).toBe(true);
   });
 
   it("switches File and Inline without losing either form", () => {
-    store().setStepType(STEP_TYPES.WORKFLOW);
-    store().setSubWorkflowPath("workflows/verify.ctrlyoke.yaml");
+    const definition = { steps: [{ prompt: "one" }] };
+    store().enterEditMode(0, {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: definition,
+    } as never);
     store().setSubWorkflowOnFail("continue");
-    store().setSubWorkflowForm("inline");
-    expect(store().subWorkflowInline).toEqual({
-      kind: STEP_TYPES.PROMPT,
-      worktree: undefined,
-      preserved: {},
-    });
-
-    store().setSubWorkflowInlineKind(STEP_TYPES.SCRIPT);
-    store().setScriptCommand("npm test");
-    store().setSubWorkflowWorktree({ mode: "managed" });
     store().setSubWorkflowForm("file");
+    store().setSubWorkflowPath("workflows/verify.ctrlyoke.yaml");
 
     expect(store().subWorkflowInline).toBeNull();
-    expect(store().subWorkflowPath).toBe("workflows/verify.ctrlyoke.yaml");
     expect(store().subWorkflowOnFail).toBe("continue");
     expect(store().hasContent()).toBe(true);
 
     store().setSubWorkflowForm("inline");
-    expect(store().subWorkflowInline).toMatchObject({
-      kind: STEP_TYPES.SCRIPT,
-      worktree: { mode: "managed" },
-    });
-    expect(store().scriptCommand).toBe("npm test");
+    expect(store().subWorkflowInline).toEqual({ definition });
+    expect(store().subWorkflowPath).toBe("workflows/verify.ctrlyoke.yaml");
+
+    store().setSubWorkflowForm("file");
+    store().setSubWorkflowForm("inline");
+    expect(store().subWorkflowInline).toEqual({ definition });
   });
 
-  it("drops a prompt's explicit type when the inline step becomes a script", () => {
-    store().enterEditMode(0, {
-      type: STEP_TYPES.WORKFLOW,
-      workflow: { type: STEP_TYPES.PROMPT, prompt: "p", name: "inner" },
-    });
-    expect(store().subWorkflowInline?.preserved).toEqual({
-      type: STEP_TYPES.PROMPT,
-      name: "inner",
-    });
-    store().setSubWorkflowInlineKind(STEP_TYPES.SCRIPT);
-    expect(store().subWorkflowInline?.preserved).toEqual({ name: "inner" });
-  });
-
-  it("routes a prompt-editor insert into an inline prompt", () => {
+  it("starts a fresh Inline form with no definition", () => {
     store().setStepType(STEP_TYPES.WORKFLOW);
     store().setSubWorkflowForm("inline");
-    store().preparePromptEditorForInsert();
-    expect(store().stepType).toBe(STEP_TYPES.WORKFLOW);
+    expect(store().subWorkflowInline).toEqual({});
   });
 
   it("requires a non-empty workflow path", () => {
@@ -1350,5 +1320,31 @@ describe("Workflow mode", () => {
     store().setStepType(STEP_TYPES.WORKFLOW);
     store().preparePromptEditorForInsert();
     expect(store().stepType).toBe(STEP_TYPES.PROMPT);
+  });
+});
+
+describe("inline projection editor draft", () => {
+  it.each([0, -1])("restores an edited wrapper at target %i", (index) => {
+    store().enterEditMode(index, makePromptStep());
+    store().setPromptName("Unfinished wrapper");
+    const draft = captureInlineEditorDraft();
+    store().resetEditor();
+    restoreInlineEditorDraft(draft);
+    expect(store().selectionTarget).toEqual(
+      index < 0
+        ? { kind: FINAL_STEP_PHASES.FINAL_STEP }
+        : { kind: FINAL_STEP_PHASES.QUEUE, index }
+    );
+    expect(store().promptName).toBe("Unfinished wrapper");
+    expect(store().isDirty).toBe(true);
+  });
+
+  it("restores a new-step draft", () => {
+    store().setPromptName("New wrapper");
+    const draft = captureInlineEditorDraft();
+    store().resetEditor();
+    restoreInlineEditorDraft(draft);
+    expect(store().selectionTarget.kind).toBe("newPrompt");
+    expect(store().promptName).toBe("New wrapper");
   });
 });

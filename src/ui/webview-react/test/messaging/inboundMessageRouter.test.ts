@@ -234,6 +234,19 @@ describe("SUB_WORKFLOW_STEP_FILE_SELECTED", () => {
     expect(useEditorStore.getState().subWorkflowPath).toBe("");
   });
 
+  it("drops a picker reply from an older run with the same step ID", () => {
+    useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
+    const oldAddress = {
+      kind: "run",
+      workflowKey: "workflow",
+      runRef: "run-old",
+    };
+    const newAddress = { ...oldAddress, runRef: "run-new" };
+    useUiStore.setState({ appliedViewAddress: newAddress as never });
+    handle("workflows/old.yaml", JSON.stringify([oldAddress, "newPrompt"]));
+    expect(useEditorStore.getState().subWorkflowPath).toBe("");
+  });
+
   it("never turns an inline workflow step into a file reference", () => {
     useEditorStore.getState().enterEditMode(0, {
       type: STEP_TYPES.WORKFLOW,
@@ -3898,6 +3911,43 @@ describe("active workflow summaries", () => {
     ]);
     expect(useUiStore.getState().loadedWorkflows[0]?.executionState).toBe(
       EXECUTION_STATES.PAUSING
+    );
+  });
+
+  it("inside an inline workflow, the parent's summary updates the lists but not the inline step panel", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => {
+      useUiStore.setState({
+        activeWorkflowId: "wf-parent",
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step 2",
+            summary: "Inline workflow",
+          },
+        ],
+      });
+      useWorkflowStore.getState().setTotalSteps(1);
+    });
+
+    act(() => {
+      dispatch(MESSAGE_TYPES.WORKFLOW_SUMMARY_UPDATED, {
+        summary: {
+          id: "wf-parent",
+          workflowName: "Parent",
+          filePath: "C:\\parent.ctrlyoke.json",
+          executionState: EXECUTION_STATES.RUNNING,
+          currentStep: 1,
+          totalSteps: 2,
+        },
+      });
+    });
+
+    expect(useWorkflowStore.getState().totalSteps).toBe(1);
+    expect(useUiStore.getState().loadedWorkflows.map((w) => w.id)).toContain(
+      "wf-parent"
     );
   });
 

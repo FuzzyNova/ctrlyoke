@@ -6719,6 +6719,40 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     }
   });
 
+  test("a file reference inside an inline child that names the outer file is still refused", async () => {
+    const inline = await setupRun([
+      { type: STEP_TYPES.WORKFLOW, workflow: { prompt: "inline child" } },
+    ]);
+    let inlineRequest: SubWorkflowLaunchRequest | undefined;
+    inline.context.subWorkflowHost = fakeHost(
+      completedResult(),
+      (value) => (inlineRequest = value)
+    );
+    await inline.executor.execute(inline.integration, inline.context);
+    const outerPath = inline.context.currentPromptFilePath;
+    assert.ok(outerPath);
+    await fs.writeFile(outerPath, "name: outer\nsteps: []\n");
+    // An inline child appends nothing, so the outer file stays in its chain.
+    assert.deepStrictEqual(inlineRequest?.ancestorPaths, [outerPath]);
+
+    // A file step run under that chain, as the inline child would run it.
+    const nested = await setupRun([
+      { type: STEP_TYPES.WORKFLOW, workflow: outerPath },
+    ]);
+    nested.context.ancestorPaths = inlineRequest?.ancestorPaths;
+    let launches = 0;
+    nested.context.subWorkflowHost = fakeHost(
+      completedResult(),
+      () => (launches += 1)
+    );
+    await nested.executor.execute(nested.integration, nested.context);
+    assert.strictEqual(launches, 0);
+    assert.strictEqual(
+      nested.queue.getState().results[0]?.status,
+      STEP_STATUS.FAILED
+    );
+  });
+
   test("a cancelled child stops the parent before its next step", async () => {
     const run = await setupRun([
       {

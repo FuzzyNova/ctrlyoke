@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -12,6 +13,7 @@ import {
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import type {
   SubWorkflowInstance,
+  SubWorkflowInstanceOptions,
   SubWorkflowLaunchRequest,
 } from "../../types/SubWorkflowTypes";
 import {
@@ -269,16 +271,8 @@ class FakeChild implements SubWorkflowInstance {
 
 class FakeFactory {
   readonly child = new FakeChild();
-  options?: {
-    concurrent: boolean;
-    ancestorPaths: readonly string[];
-    delegationChain: readonly string[];
-  };
-  create = (options: {
-    concurrent: boolean;
-    ancestorPaths: readonly string[];
-    delegationChain: readonly string[];
-  }): SubWorkflowInstance => {
+  options?: SubWorkflowInstanceOptions;
+  create = (options: SubWorkflowInstanceOptions): SubWorkflowInstance => {
     this.options = options;
     return this.child;
   };
@@ -322,6 +316,43 @@ suite("SubWorkflowLauncher", () => {
       "/tmp/child.ctrlyoke.yaml"
     );
     assert.strictEqual(factory.child.fileLoadArgs?.[1], parsed);
+  });
+
+  test("hands the request's delegation chain to the child only through its load and continuation options", async () => {
+    const chain = ["root-token", "child-token"];
+    const fileFactory = new FakeFactory();
+    await (
+      await new SubWorkflowLauncher(fileFactory.create).launch({
+        ...request(),
+        delegationChain: chain,
+      })
+    ).done;
+    assert.deepStrictEqual(
+      fileFactory.child.fileLoadArgs?.[2]?.delegationChain,
+      chain
+    );
+    assert.ok(
+      !("delegationChain" in (fileFactory.options ?? {})),
+      "the instance factory must not carry the chain"
+    );
+
+    const inlineFactory = new FakeFactory();
+    await (
+      await new SubWorkflowLauncher(inlineFactory.create).launch({
+        ...request(),
+        source: {
+          kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          definition: { steps: [{ prompt: "child" }] },
+          displayName: "inline child",
+          parentDefinition: {},
+        },
+        delegationChain: chain,
+      })
+    ).done;
+    assert.deepStrictEqual(
+      inlineFactory.child.memoryLoadOptions?.delegationChain,
+      chain
+    );
   });
 
   test("parses the file itself when no preflight parse is supplied", async () => {
@@ -870,6 +901,22 @@ suite("SubWorkflowLauncher", () => {
     assert.equal(result.failedToStart, true);
   });
 
+  test("launches an inline child containing only a final step", async () => {
+    const factory = new FakeFactory();
+    factory.child.worktree = { steps: [], finalStep: { prompt: "finish" } };
+    const handle = await new SubWorkflowLauncher(factory.create).launch({
+      ...request(),
+      source: {
+        kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        definition: { steps: [], finalStep: { prompt: "finish" } },
+        displayName: "inline child",
+        parentDefinition: {},
+      },
+    });
+    await handle.done;
+    assert.equal(factory.child.executeCalls, 1);
+  });
+
   test("settles a thrown load error without executing", async () => {
     const factory = new FakeFactory();
     factory.child.loadError = new Error("invalid child document");
@@ -946,6 +993,71 @@ suite("SubWorkflowLauncher", () => {
       assert.deepStrictEqual(
         resumeFactory.child.continuationOptions?.parentDefinition,
         parentDefinition
+      );
+      assert.deepStrictEqual(
+        resumeFactory.child.continuationOptions?.delegationChain,
+        launchRequest.delegationChain
+      );
+    } finally {
+      await fs.rm(path.dirname(WorkflowPaths.runsRoot(stateRoot)), {
+        recursive: true,
+        force: true,
+      });
+      removeTempDir(stateRoot);
+    }
+  });
+
+  test("a continued child keeps the ancestor chain its own launch recorded", async () => {
+    const stateRoot = makeTempDir("ctrlyoke-launcher-resume-ancestors-");
+    try {
+      const key = "child-key" as WorkflowKey;
+      const withContext = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27));
+      const withoutContext = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 28));
+      const launchRequest = { ...request(), stateRoot };
+      for (const [index, runRef] of [withContext, withoutContext].entries()) {
+        await new TimelineRecorder().initializeRunAt(
+          WorkflowPaths.runDir(stateRoot, key, runRef),
+          key,
+          index + 1,
+          Date.now(),
+          EXECUTION_STATES.STOPPED,
+          1,
+          undefined,
+          launchRequest.parent,
+          runRef === withContext
+            ? { ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"] }
+            : undefined
+        );
+        await writeTrustedRunFile(
+          WorkflowPaths.runFilePath(stateRoot, key, runRef),
+          { steps: [] },
+          runRef === withContext
+            ? {
+                launchContext: {
+                  ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"],
+                },
+              }
+            : {}
+        );
+      }
+      const resume = async (runRef: RunRef) => {
+        const factory = new FakeFactory();
+        factory.child.continuationError = new Error("stop here");
+        await (
+          await new SubWorkflowLauncher(factory.create).launch({
+            ...launchRequest,
+            resumeChildRun: { workflowKey: key, runRef },
+          })
+        ).done;
+        return factory.options?.ancestorPaths;
+      };
+      assert.deepStrictEqual(await resume(withContext), [
+        "/tmp/recorded-root.ctrlyoke.yaml",
+      ]);
+      // No recorded context: the chain the parent computed now, as before.
+      assert.deepStrictEqual(
+        await resume(withoutContext),
+        launchRequest.ancestorPaths
       );
     } finally {
       await fs.rm(path.dirname(WorkflowPaths.runsRoot(stateRoot)), {
