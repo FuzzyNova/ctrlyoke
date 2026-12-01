@@ -77,6 +77,8 @@ import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
 import { useHistoryTrashStore } from "@store/historyTrashStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
+import { expandPagedAggregateEvents } from "@root/utils/RunViewPagedHistory";
 import { useHarnessUsageStore } from "@store/harnessUsageStore";
 import { useWorkspaceStatsStore } from "@store/workspaceStatsStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
@@ -119,7 +121,10 @@ import type {
   CompletionNotificationEventPayload,
   UserFeedbackMessage,
   BatchedDashboardMessage,
+  RunViewPagesLoadedMessage,
 } from "@root/types/WebviewMessageTypes";
+import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
+import type { RunViewPageTableEntry } from "@root/utils/RunViewPagedHistory";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import {
   getExecutionRuntime,
@@ -2703,7 +2708,7 @@ export function createMessageHandlers(
     const {
       address,
       workingFile,
-      history,
+      history: rawHistory,
       runSummaries,
       workflowProperties,
       executionRunRef,
@@ -2711,6 +2716,15 @@ export function createMessageHandlers(
       liveState,
     } = message;
     if (!address || !workingFile) return;
+    // A paged history ships CLI aggregates as `structured.pagedEventRefs`
+    // (indices into the activity events *as received*). Expand them here, once,
+    // before the history reaches workflowStore and before any live event can
+    // merge into `activityEntries`. Expansion is pure (copy-on-write), so doing
+    // it ahead of the handler's gates changes nothing when one returns early.
+    const history: WorkflowOutputHistory | null | undefined =
+      message.pagedHistory && rawHistory
+        ? expandPagedAggregateEvents(rawHistory)
+        : rawHistory;
     const incomingDefinitionRevision = workingFile.definitionRevision ?? 1;
     // A late response from a previous selector click must not overwrite the
     // most recently requested address.
@@ -2980,6 +2994,24 @@ export function createMessageHandlers(
     if (pendingRewind ?? runtime?.pendingRewind) {
       useWorkflowStore.temporal.getState().clear();
     }
+    // Bodies for a paged history go into their own store ahead of the history
+    // landing in workflowStore, so rows built from the stubs can already find
+    // the initial pages. Unpaged or absent history empties the store.
+    const seededPageIds = useRunViewPagesStore.getState().applyRunView({
+      address,
+      pagedHistory: history ? message.pagedHistory : false,
+      nextSequence: message.nextSequence,
+      pageTable: message.pageTable,
+      initialPages: message.initialPages,
+    });
+    if (history && message.pagedHistory) {
+      const table: RunViewPageTableEntry[] = message.pageTable ?? [];
+      WebviewLog.info(
+        `[RunViewPaging] paged run view for ${address.workflowKey}: ` +
+          `pages=${table.length} tableBytes=${table.reduce((sum, page) => sum + page.bytes, 0)} ` +
+          `initialPages=${seededPageIds.length} nextSequence=${message.nextSequence}`
+      );
+    }
     if (history) {
       const isExecutionRun =
         address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
@@ -3012,6 +3044,30 @@ export function createMessageHandlers(
       });
       ui.setPendingHistorySearchNavigation(null);
     }
+  };
+
+  // --------------------------------------------------------------------------
+  // RUN_VIEW_PAGES_LOADED - bodies for a paged run view (one store update)
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED] = (message) => {
+    const { requestId, address, nextSequence, pages } =
+      message as RunViewPagesLoadedMessage;
+    if (!address || !pages) return;
+    const applied = useRunViewPagesStore
+      .getState()
+      .receivePages({ requestId, address, nextSequence, pages });
+    if (!applied) {
+      WebviewLog.debug(
+        `[RunViewPaging] ignoring pages for ${address.workflowKey}: ` +
+          `nextSequence=${nextSequence} request=${requestId}`
+      );
+      return;
+    }
+    const ids = Object.keys(pages);
+    WebviewLog.info(
+      `[RunViewPaging] pages arrived request=${requestId} pages=${ids.length} ` +
+        `resident=${useRunViewPagesStore.getState().residentBytes}`
+    );
   };
 
   // --------------------------------------------------------------------------
