@@ -2,7 +2,7 @@
 
 ## Status (2026-12-01)
 
-In progress (Parts 1 and 2 done; Part 3 next). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
+In progress (Parts 1 and 2 done; Part 3 partly done). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
 limits which harnesses a workflow may use, and this one lets an agent, and ctrlyoke
 itself, choose within those limits based on how much each one has left.
 
@@ -331,16 +331,31 @@ continue` records the override from the persisted reason, `pauseReason`
     never falls back, no test for a manual resume while PAUSING, no direct
     CLI test of the `continue` override.
 
+- **Round 4 (partial): Part 3 groundwork**, reviewed in pass 5.
+  - ~016752caf: `live-usage.json` (`src/utils/LiveUsageFile.ts`: versioned
+    shape, `queueLiveUsageKey`/`finalPassLiveUsageKey`, read-only reader where
+    missing/corrupt reads as absent and newer as `newer`;
+    `src/core/orchestration/LiveUsageRecorder.ts`: throttled 2 s with a
+    trailing write, atomic, best effort, never writes a newer file). The
+    executor records on every `onContextWindowUpdate` and flushes at attempt
+    completion. Listed in the run-files reference.
+  - ~d7505c939: round 3 test gaps closed (resumed session never falls back,
+    manual resume while PAUSING records the override, `ctrlyoke continue`
+    override through `recordContinueUsageGuardOverride`).
+  - **Not landed:** items 1 (per-step projection, `workflow_status` and
+    `history steps --json` fields) and 3 (`workflow_status.self`). Both ran on
+    Codex `gpt-6.1-terra` and ended without changing anything (item 3 because
+    item 1 was missing). Their findings are recorded under Decisions.
+
 ### Next
 
-- **Round 4: Part 3 (a step's own context window)**, per "Part 3 design":
-  1. Shared per-step usage projection, `workflow_status` finished-step
-     `tokens`/`contextWindow`, and `history steps --json` fields.
-  2. `live-usage.json` writer and reader in the shared core.
-  3. `workflow_status.self` (queue step and final pass), the guidance line in
-     the orchestrator agent and in the MCP tools docs.
-  4. Round 3 test gaps (above).
-- **Round 5 (expected to be the closing pass):** whole-spec review against the
+- **Round 5: finish Part 3** (re-queued items from round 4):
+  1. A final-pass identity for the step environment (`CTRLYOKE_STEP_TARGET`).
+  2. Shared per-step usage projection, `workflow_status` finished-step
+     `tokens`/`cost`/`contextWindow`, and `history steps --json` fields.
+  3. `workflow_status.self`, the guidance line in the orchestrator agent and
+     in the MCP tools docs.
+- **Round 6 (expected to be the closing pass):** whole-spec review against the
   code; then `git mv` to `dev/implemented/`.
 
 ### Decisions
@@ -395,3 +410,20 @@ continue` records the override from the persisted reason, `pauseReason`
   The option is to resolve an unset model to the harness's known default
   (when ctrlyoke can name it) before the family match. Not queued until you
   decide.
+- **Round 4 findings for Part 3** (from the steps that stopped):
+  - The cost `history show --json --summary` prints is already stored in the
+    attempt's token stats at completion (the executor applies the pricing
+    override), so the projection reuses that recorded estimate rather than
+    pricing again.
+  - Attempt token stats already carry `compactionCount` (from parsers'
+    compaction events), so the projection includes it when present.
+  - `CTRLYOKE_PROMPT_INDEX` is the 0-based queue index for sequential steps
+    and parallel members, but a final pass gets the queue length (and its
+    retry `results.length`), so neither identifies the pass number. Round 5
+    adds an additive `CTRLYOKE_STEP_TARGET` env (`<stepId>` for a queue step,
+    `final:<passNumber>` for a pass, the same strings as the live-usage keys)
+    plus the run's `runRef` if the MCP server can't already tell which run
+    the caller belongs to.
+- **Harness choice:** both round 4 steps that stopped ran on Codex
+  `gpt-6.1-terra`; the larger Part 3 steps go to Claude Code `sonnet` in
+  round 5, with the small env step on Codex.
