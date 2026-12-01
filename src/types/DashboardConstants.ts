@@ -3286,6 +3286,30 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_REASONS = {
 export type InlineProjectionCommitFailureReason =
   (typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS)[keyof typeof INLINE_PROJECTION_COMMIT_FAILURE_REASONS];
 
+/** Shown when a definition edit is addressed to a test lineage (I4). */
+export const TEST_LINEAGE_EDIT_REFUSED_MESSAGE =
+  "A Test run's definition is a snapshot of the inline workflow it tested and cannot be edited. Edit the inline workflow in its parent instead.";
+
+/** Why an inline workflow's Test run (I4) was refused before anything was launched. */
+export const INLINE_TEST_RUN_REFUSAL_REASONS = {
+  /** The frame's wrapper is not in the parent yet (its path holds a pending segment). */
+  UNCOMMITTED: "uncommitted",
+  /** The level-1 wrapper has started in its parent run, so the frame is read-only. */
+  READ_ONLY: "readOnly",
+  /** The caller's revision is not the base's current one: a commit failed or is in flight. */
+  STALE_REVISION: "staleRevision",
+  /** The path no longer names an inline workflow step in the parent. */
+  WRAPPER_MISSING: "wrapperMissing",
+  /** The parent could not be read, or is itself a test lineage. */
+  BASE_UNAVAILABLE: "baseUnavailable",
+  /** A live or paused Test run of the same path still owns its lineage. */
+  ALREADY_RUNNING: "alreadyRunning",
+  /** The child would run in the workspace checkout, reuse a named worktree, or merge. */
+  UNSUPPORTED_PLACEMENT: "unsupportedPlacement",
+} as const;
+export type InlineTestRunRefusalReason =
+  (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];
+
 /** Why a client's inline-projection stack is read-only (`INLINE_PROJECTION_VIEW.readOnly`). */
 export const INLINE_PROJECTION_READ_ONLY_REASONS = {
   /** The level-1 wrapper step has started in its parent run. */

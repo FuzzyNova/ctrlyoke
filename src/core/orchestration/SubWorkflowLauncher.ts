@@ -94,6 +94,51 @@ class LaunchedChildWatch {
 }
 
 /**
+ * Resolve once the instance's queue names a run identity (its draft is
+ * promoted when execution starts), or `undefined` if execution settles first.
+ */
+export async function waitForRunIdentity(
+  instance: Pick<SubWorkflowInstance, "promptQueue">,
+  execution: Promise<void>
+): Promise<
+  ReturnType<SubWorkflowInstance["promptQueue"]["getState"]> | undefined
+> {
+  const current = instance.promptQueue.getState();
+  if (current.workflowKey && current.runRef) return current;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const subscription = instance.promptQueue.onDidChangeState((state) => {
+      if (state.workflowKey && state.runRef) {
+        settled = true;
+        subscription.dispose();
+        resolve(state);
+      }
+    });
+    execution.then(
+      () => {
+        if (settled) return;
+        settled = true;
+        subscription.dispose();
+        resolve(undefined);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        subscription.dispose();
+        reject(error);
+      }
+    );
+    const afterSubscribe = instance.promptQueue.getState();
+    if (!settled && afterSubscribe.workflowKey && afterSubscribe.runRef) {
+      settled = true;
+      subscription.dispose();
+      resolve(afterSubscribe);
+    }
+  });
+}
+
+/**
  * Launches child runs without coupling execution to a particular host.
  *
  * The launcher owns each child it creates from creation until the handle's
@@ -225,7 +270,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
             ...(parentDefinition ? { parentDefinition } : {}),
           }
         );
-        const identity = await this.waitForRunIdentity(instance, execution);
+        const identity = await waitForRunIdentity(instance, execution);
         if (!identity?.workflowKey || !identity.runRef) {
           return {
             ok: false,
@@ -286,7 +331,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     // A real instance promotes its loaded draft when execution starts, so the
     // runRef may not exist until executeLoadedPromptFile has begun.
     const execution = instance.executeLoadedPromptFile();
-    const initialState = await this.waitForRunIdentity(instance, execution);
+    const initialState = await waitForRunIdentity(instance, execution);
     if (!initialState?.workflowKey || !initialState.runRef) {
       return {
         ok: false,
@@ -589,47 +634,6 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
       cycleSettled,
       disposed.then(() => RUN_WAIT_OUTCOMES.DISPOSED),
     ]);
-  }
-
-  private async waitForRunIdentity(
-    instance: SubWorkflowInstance,
-    execution: Promise<void>
-  ): Promise<
-    ReturnType<SubWorkflowInstance["promptQueue"]["getState"]> | undefined
-  > {
-    const current = instance.promptQueue.getState();
-    if (current.workflowKey && current.runRef) return current;
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const subscription = instance.promptQueue.onDidChangeState((state) => {
-        if (state.workflowKey && state.runRef) {
-          settled = true;
-          subscription.dispose();
-          resolve(state);
-        }
-      });
-      execution.then(
-        () => {
-          if (settled) return;
-          settled = true;
-          subscription.dispose();
-          resolve(undefined);
-        },
-        (error) => {
-          if (settled) return;
-          settled = true;
-          subscription.dispose();
-          reject(error);
-        }
-      );
-      const afterSubscribe = instance.promptQueue.getState();
-      if (!settled && afterSubscribe.workflowKey && afterSubscribe.runRef) {
-        settled = true;
-        subscription.dispose();
-        resolve(afterSubscribe);
-      }
-    });
   }
 
   private createFailedToLoadHandle(

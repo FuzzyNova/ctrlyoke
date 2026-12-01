@@ -2051,11 +2051,20 @@ export class WorkflowInstance
     options: SubWorkflowLoadOptions | undefined
   ): WorkflowLineageCreationOptions | undefined {
     const parentRun = options?.parentRun;
-    if (!parentRun) return undefined;
+    const testRun = options?.testRun;
+    if (!parentRun && !testRun) return undefined;
     return {
       childLineage: {
-        parentWorkflowKey: parentRun.workflowKey,
-        stepKey: stepKeyOfParentLink(parentRun),
+        ...(parentRun
+          ? {
+              parentWorkflowKey: parentRun.workflowKey,
+              stepKey: stepKeyOfParentLink(parentRun),
+            }
+          : {
+              parentWorkflowKey: testRun!.rootWorkflowKey,
+              stepKey: testRun!.inlinePathKey,
+              testRun: true as const,
+            }),
         reserve: async (workspaceRoot, workflowKey) => {
           this.reservedChildRunRef = await reserveChildLineage(
             workspaceRoot,
@@ -2155,7 +2164,10 @@ export class WorkflowInstance
     // default never beats them, exactly as for a file child. The definition
     // is the materializer's own copy, so changing it in place is safe.
     this.executionOptions.prepareParsedWorkflow?.(promptFile);
-    if (options?.parentRun) promptFile = withPositionalStepIds(promptFile);
+    // A Test run's steps carry the positional IDs a real child launch gives.
+    if (options?.parentRun || options?.testRun) {
+      promptFile = withPositionalStepIds(promptFile);
+    }
     const workingFilePath = await this.withLaunchReservation(() =>
       this.promptFileLoader.loadFromMemoryOrThrow(
         promptFile,

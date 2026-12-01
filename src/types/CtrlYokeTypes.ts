@@ -827,8 +827,14 @@ export interface WorkflowLineageCreationOptions {
 /** Where a launched child's lineage comes from, and how its launch reserves it. */
 export interface ChildLineageLaunch {
   parentWorkflowKey: WorkflowKey;
-  /** `stepKeyOfParentLink` of the launching step. */
+  /** `stepKeyOfParentLink` of the launching step (an `inlinePathKey` for a test run). */
   stepKey: string;
+  /**
+   * The launch is a Test run (I4): `parentWorkflowKey` is the root lineage and
+   * `stepKey` the inline path key, resolved through the root's
+   * `testRunLineages` instead of `childLineages`.
+   */
+  testRun?: true;
   /**
    * Takes the child lineage's start reservation (its runner lock). Called
    * after the lineage is resolved and before anything in it is touched;

@@ -217,6 +217,11 @@ export interface SubWorkflowLoadOptions {
   delegationChain?: readonly string[];
   /** Only for an inline child; see {@link InlineParentDefinition}. */
   parentDefinition?: InlineParentDefinition;
+  /**
+   * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
+   * `inlinePathKey`. A test run has no `parentRun`; this is its only link.
+   */
+  testRun?: { rootWorkflowKey: WorkflowKey; inlinePathKey: string };
 }
 
 /** Durable identity of the parent step requesting the child run. */

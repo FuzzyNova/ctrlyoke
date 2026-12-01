@@ -977,7 +977,11 @@ export class WorkingFileManager {
     launch: ChildLineageLaunch,
     isSystemGenerated: boolean | undefined
   ): Promise<{ workflowKey: WorkflowKey; draftFilePath: string }> {
-    const resolved = await this.lineageRepository.resolveChildLineage(
+    const resolve = launch.testRun
+      ? this.lineageRepository.resolveTestLineage
+      : this.lineageRepository.resolveChildLineage;
+    const resolved = await resolve.call(
+      this.lineageRepository,
       workspaceFolderPath,
       launch.parentWorkflowKey,
       launch.stepKey,
