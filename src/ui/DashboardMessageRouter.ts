@@ -2563,20 +2563,16 @@ export class DashboardMessageRouter {
             );
           }
           ctx.emit(
-            await orchestrator.runInlineTest(
-              ctx.clientId,
-              {
-                type: MESSAGE_TYPES.RUN_INLINE_TEST,
-                requestId: message.requestId,
-                address,
-                expectedDefinitionRevision: message.expectedDefinitionRevision,
-                confirmWorkspaceCheckout:
-                  message.confirmWorkspaceCheckout === true,
-                acknowledgeParentOutputReads:
-                  message.acknowledgeParentOutputReads === true,
-              },
-              ctx.interactionPort
-            )
+            await orchestrator.runInlineTest(ctx.clientId, {
+              type: MESSAGE_TYPES.RUN_INLINE_TEST,
+              requestId: message.requestId,
+              address,
+              expectedDefinitionRevision: message.expectedDefinitionRevision,
+              confirmWorkspaceCheckout:
+                message.confirmWorkspaceCheckout === true,
+              acknowledgeParentOutputReads:
+                message.acknowledgeParentOutputReads === true,
+            })
           );
         } catch (error) {
           await this.mutationCoordinator.reportActionFailure(

@@ -114,7 +114,6 @@ import {
   APPEND_MODES,
   STEPS_PARALLEL_APPEND_REFUSAL,
   QUEUE_POSITION,
-  INLINE_TEST_RUN_CHECKOUT_CHOICES,
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   INLINE_TEST_RUN_RESULT_STATUSES,
@@ -4622,14 +4621,12 @@ export class WorkflowOrchestrator
   /**
    * Launch the Test run of the inline workflow `request.address` names, for the
    * client that pressed it. Always answers with the message to send back:
-   * launched, refused (a typed reason), or needing the user's confirmation. A
-   * confirmation the client's own prompt can settle (the workspace checkout) is
-   * asked through `port`; otherwise the client re-sends with the flag set.
+   * launched, refused (a typed reason), or needing the user's confirmation, in
+   * which case the client asks and re-sends with the matching flag set.
    */
   async runInlineTest(
     clientId: string,
-    request: RunInlineTestMessage,
-    port: UserInteractionPort = this.userInteractionPort
+    request: RunInlineTestMessage
   ): Promise<InlineTestRunResultMessage> {
     const reply = {
       type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
@@ -4651,8 +4648,7 @@ export class WorkflowOrchestrator
         confirmWorkspaceCheckout: (checkout) =>
           this.confirmTestRunWorkspaceCheckout(
             checkout,
-            request.confirmWorkspaceCheckout === true,
-            port
+            request.confirmWorkspaceCheckout === true
           ),
       });
       const rootKey = request.address.base.workflowKey;
@@ -4695,35 +4691,20 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * The workspace-checkout question: already agreed in the request, else asked
-   * through the client's prompt, else handed back for the client to ask.
+   * The workspace-checkout question: already agreed in the request, else handed
+   * back for the dashboard's own modal to ask. Never a native prompt: this runs
+   * inside the router's serialized queue, where waiting on a person would hold
+   * every client's messages.
    */
   private async confirmTestRunWorkspaceCheckout(
     checkout: { checkoutRoot: string; why: string },
-    confirmedInRequest: boolean,
-    port: UserInteractionPort
+    confirmedInRequest: boolean
   ): Promise<boolean> {
     if (confirmedInRequest) return true;
-    const detail = `This Test run would run in the workspace checkout (${checkout.checkoutRoot}) because ${checkout.why}. It can change files there.`;
-    if (!port.canPrompt()) {
-      throw new InlineTestRunNeedsConfirmationError(
-        INLINE_TEST_RUN_CONFIRMATION_KINDS.WORKSPACE_CHECKOUT,
-        detail
-      );
-    }
-    const choice = await port.requestChoice({
-      id: "inlineTestRunWorkspaceCheckout",
-      title: "Run the test in the workspace checkout?",
-      detail,
-      choices: [
-        {
-          value: INLINE_TEST_RUN_CHECKOUT_CHOICES.RUN,
-          label: "Run in the workspace checkout",
-        },
-        { value: INLINE_TEST_RUN_CHECKOUT_CHOICES.CANCEL, label: "Cancel" },
-      ],
-    });
-    return choice === INLINE_TEST_RUN_CHECKOUT_CHOICES.RUN;
+    throw new InlineTestRunNeedsConfirmationError(
+      INLINE_TEST_RUN_CONFIRMATION_KINDS.WORKSPACE_CHECKOUT,
+      `This Test run would run in the workspace checkout (${checkout.checkoutRoot}) because ${checkout.why}. It can change files there.`
+    );
   }
 
   /** The Test runs of one inline path, for the projection's run panel. */

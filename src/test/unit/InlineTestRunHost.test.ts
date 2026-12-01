@@ -14,7 +14,6 @@ import type {
 import {
   ACTION_TYPES,
   EXECUTION_STATES,
-  INLINE_TEST_RUN_CHECKOUT_CHOICES,
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   INLINE_TEST_RUN_RESULT_STATUSES,
@@ -27,10 +26,6 @@ import type {
   InlineTestRunResultMessage,
   RunInlineTestMessage,
 } from "../../types/WebviewMessageTypes";
-import type {
-  ChoiceRequest,
-  UserInteractionPort,
-} from "../../ui/UserInteractionPort";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { inlinePathKey } from "../../utils/InlinePath";
 import {
@@ -93,21 +88,6 @@ async function waitFor(
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   assert.fail(`timed out waiting for ${what}`);
-}
-
-/** A port that can prompt and answers every choice with `answer`. */
-function promptingPort(
-  answer: string,
-  asked: ChoiceRequest[]
-): UserInteractionPort {
-  return {
-    canPrompt: () => true,
-    requestBatchApproval: async () => undefined,
-    requestChoice: async (request) => {
-      asked.push(request);
-      return answer;
-    },
-  };
 }
 
 function scriptWrapper(
@@ -425,12 +405,12 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
     assert.strictEqual(root.testRunLineages, undefined, "nothing allocated");
   });
 
-  test("the workspace checkout is confirmed through the client's prompt, or handed back", async () => {
+  test("the workspace checkout is handed back for the dashboard to confirm, and the re-send launches", async () => {
     const parent = await draftParent([scriptWrapper("node -e 0", false)]);
     const address = inlineAddress(parent, [parent.stepIds[0]]);
     messages = viewClientsAs(orchestrator, [[CLIENT, address]]);
 
-    // Nobody to ask: the client is told what to confirm.
+    // The client is told what to confirm; the host never asks natively.
     const unasked = await orchestrator.runInlineTest(
       CLIENT,
       request(address, parent.revision)
@@ -447,44 +427,13 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
       assert.ok(unasked.message.includes(workspace), unasked.message);
     }
 
-    // A prompt that declines cancels.
-    const asked: ChoiceRequest[] = [];
-    const declined = await orchestrator.runInlineTest(
-      CLIENT,
-      request(address, parent.revision),
-      promptingPort(INLINE_TEST_RUN_CHECKOUT_CHOICES.CANCEL, asked)
-    );
-    assert.strictEqual(
-      declined.status,
-      INLINE_TEST_RUN_RESULT_STATUSES.REFUSED
-    );
-    if (declined.status === INLINE_TEST_RUN_RESULT_STATUSES.REFUSED) {
-      assert.strictEqual(
-        declined.reason,
-        INLINE_TEST_RUN_REFUSAL_REASONS.CHECKOUT_NOT_CONFIRMED
-      );
-    }
-    assert.strictEqual(asked.length, 1);
-    assert.ok(asked[0].detail.includes(workspace));
-
-    // A prompt that accepts launches; so does the flag, without asking.
+    // The re-send that carries the acknowledgement launches.
     await launched(
       await orchestrator.runInlineTest(
         CLIENT,
-        request(address, parent.revision),
-        promptingPort(INLINE_TEST_RUN_CHECKOUT_CHOICES.RUN, [])
+        request(address, parent.revision, { confirmWorkspaceCheckout: true })
       )
     );
-    await settled(address);
-    const flagged: ChoiceRequest[] = [];
-    await launched(
-      await orchestrator.runInlineTest(
-        CLIENT,
-        request(address, parent.revision, { confirmWorkspaceCheckout: true }),
-        promptingPort(INLINE_TEST_RUN_CHECKOUT_CHOICES.CANCEL, flagged)
-      )
-    );
-    assert.deepStrictEqual(flagged, []);
     await settled(address);
   });
 

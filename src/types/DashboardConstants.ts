@@ -3349,12 +3349,6 @@ export const INLINE_TEST_RUN_CONFIRMATION_KINDS = {
 export type InlineTestRunConfirmationKind =
   (typeof INLINE_TEST_RUN_CONFIRMATION_KINDS)[keyof typeof INLINE_TEST_RUN_CONFIRMATION_KINDS];
 
-/** The answers of the prompt that asks to run a Test run in the workspace checkout. */
-export const INLINE_TEST_RUN_CHECKOUT_CHOICES = {
-  RUN: "run",
-  CANCEL: "cancel",
-} as const;
-
 /** Why a client's inline-projection stack is read-only (`INLINE_PROJECTION_VIEW.readOnly`). */
 export const INLINE_PROJECTION_READ_ONLY_REASONS = {
   /** The level-1 wrapper step has started in its parent run. */

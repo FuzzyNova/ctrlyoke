@@ -2643,8 +2643,8 @@ suite(
         {} as any,
         () =>
           ({
-            runInlineTest: async (clientId: string, request: any, p: any) => {
-              calls.push(["run", clientId, request, p]);
+            runInlineTest: async (clientId: string, request: any) => {
+              calls.push(["run", clientId, request]);
               return {
                 type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
                 requestId: request.requestId,
@@ -2715,9 +2715,9 @@ suite(
         acknowledgeParentOutputReads: false,
       });
       assert.strictEqual(
-        typeof (run[3] as { canPrompt?: unknown }).canPrompt,
-        "function",
-        "confirmation goes through the sending client's own port"
+        run.length,
+        3,
+        "no native prompt port: the dashboard modal asks, never the host"
       );
       assert.strictEqual((list[1] as any).requestId, "list-1");
       assert.deepStrictEqual(
