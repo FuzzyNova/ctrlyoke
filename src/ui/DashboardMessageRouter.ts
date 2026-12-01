@@ -2835,6 +2835,39 @@ export class DashboardMessageRouter {
       }
     });
 
+    table.set(MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES, async (message, ctx) => {
+      const orchestrator = this.getOrchestrator();
+      if (
+        !orchestrator ||
+        typeof message.requestId !== "string" ||
+        typeof message.address?.workflowKey !== "string" ||
+        !Array.isArray(message.pageIds) ||
+        !message.pageIds.every((id: unknown) => typeof id === "string") ||
+        typeof message.nextSequence !== "number"
+      ) {
+        Log.warn(
+          "[RunViewPaging] ignored malformed or early LOAD_RUN_VIEW_PAGES"
+        );
+        return;
+      }
+      try {
+        await orchestrator.loadRunViewPagesForClient(
+          {
+            address: message.address,
+            requestId: message.requestId,
+            pageIds: message.pageIds,
+            nextSequence: message.nextSequence,
+          },
+          ctx.postMessage,
+          ctx.clientId
+        );
+      } catch (error) {
+        Log.warn(
+          `[RunViewPaging] page request failed: ${getErrorMessage(error)}`
+        );
+      }
+    });
+
     table.set(
       MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
       async (message, ctx) => {

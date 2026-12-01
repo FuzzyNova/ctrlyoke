@@ -1103,4 +1103,183 @@ suite("RunViewPublisher run-history cache", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+
+  async function seedPagedRun(root: string): Promise<OutputHistoryManager> {
+    const manager = await seedRun(root);
+    await manager.recordFollowUpResponse(
+      manager.getHistoryFilePath(workflowKey, runRef),
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      0,
+      0,
+      "",
+      [
+        {
+          type: CLI_EVENT_TYPES.FILE_READ,
+          data: { path: "test.ts", content: "heavy body" },
+        },
+      ],
+      undefined
+    );
+    return manager;
+  }
+
+  function pagesRequest(loaded: LoadedSnapshot, pageIds?: string[]) {
+    return {
+      address,
+      requestId: "pages-1",
+      pageIds: pageIds ?? loaded.pageTable!.map((entry) => entry.id),
+      nextSequence: loaded.nextSequence,
+    };
+  }
+
+  test("serves pages from the cache without reading the history again", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      await seedPagedRun(root);
+      const loaded = await load(publisher, "client");
+      assert.strictEqual(loadHistoryCalls, 1);
+      const sent: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (message) => sent.push(message),
+        "client"
+      );
+      assert.strictEqual(loadHistoryCalls, 1);
+      assert.strictEqual(sent.length, 1);
+      assert.strictEqual(sent[0].type, MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED);
+      assert.strictEqual(sent[0].requestId, "pages-1");
+      assert.strictEqual(sent[0].nextSequence, loaded.nextSequence);
+      assert.deepStrictEqual(
+        Object.keys(sent[0].pages).sort(),
+        loaded.pageTable!.map((entry) => entry.id).sort()
+      );
+      assert.ok(JSON.stringify(sent[0].pages).includes("heavy body"));
+      // Pages are the cached, pre-redacted objects: transports pass them by identity.
+      for (const page of Object.values(sent[0].pages) as object[]) {
+        assert.ok(secretRedactionService.isRedactedAtCurrentGeneration(page));
+        assert.strictEqual(secretRedactionService.redactValue(page), page);
+      }
+      assert.strictEqual(
+        secretRedactionService.redactValue(sent[0].pages),
+        sent[0].pages
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("answers a stale nextSequence with a requestless paged run view", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      const manager = await seedPagedRun(root);
+      const loaded = await load(publisher, "client", "nav-1");
+      await appendSnapshot(manager, "later.ts");
+      const sent: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (message) => sent.push(message),
+        "client"
+      );
+      assert.ok(
+        !sent.some((m) => m.type === MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED)
+      );
+      const fresh = findLoaded(sent);
+      assert.strictEqual(fresh.requestId, undefined);
+      assert.strictEqual(fresh.pagedHistory, true);
+      assert.ok(fresh.nextSequence > loaded.nextSequence);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("drops unknown page ids and serves the known ones", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      await seedPagedRun(root);
+      const loaded = await load(publisher, "client");
+      const knownId = loaded.pageTable![0].id;
+      const sent: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded, [knownId, "e99-99@0", "__proto__"]),
+        (message) => sent.push(message),
+        "client"
+      );
+      assert.deepStrictEqual(Object.keys(sent[0].pages), [knownId]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("drops a page request for an address the client no longer views", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      await seedPagedRun(root);
+      const loaded = await load(publisher, "client");
+      const sent: unknown[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (message) => sent.push(message),
+        "someone-else"
+      );
+      assert.deepStrictEqual(sent, []);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a secret registered after the build makes the request stale and is redacted in the fresh load", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    const secret = "BODYSECRETVALUE5521";
+    const redactor = new RunSecretRedactor();
+    let dispose: (() => void) | undefined;
+    try {
+      const manager = await seedRun(root);
+      await manager.recordFollowUpResponse(
+        manager.getHistoryFilePath(workflowKey, runRef),
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        0,
+        0,
+        "",
+        [
+          {
+            type: CLI_EVENT_TYPES.FILE_READ,
+            data: { path: "test.ts", content: `heavy ${secret} body` },
+          },
+        ],
+        undefined
+      );
+      const loaded = await load(publisher, "client");
+      assert.ok(JSON.stringify(loaded.initialPages).includes(secret));
+
+      redactor.addResolvedValues({ API_TOKEN: secret });
+      dispose = secretRedactionService.register(redactor);
+      const sent: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (message) => sent.push(message),
+        "client"
+      );
+      assert.ok(
+        !sent.some((m) => m.type === MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED),
+        "stale request is not served from the pre-secret pages"
+      );
+      const fresh = findLoaded(sent);
+      assert.strictEqual(fresh.requestId, undefined);
+      assert.ok(!JSON.stringify(fresh.initialPages).includes(secret));
+      assert.ok(!JSON.stringify(fresh.history).includes(secret));
+    } finally {
+      dispose?.();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -27,6 +27,7 @@ import type {
   ActiveTerminalWorkflowRef,
   RunSummariesLoadedMessage,
   RunViewLoadedMessage,
+  RunViewPagesLoadedMessage,
   WorkflowViewIdentityMessage,
 } from "../../types/WebviewMessageTypes";
 import { Log } from "../../utils/Log";
@@ -185,6 +186,12 @@ function stripSnapshotContents(
       ? { finalStepOutputs: stripOutputs(history.finalStepOutputs) }
       : {}),
   };
+}
+
+interface HistoryCacheStamp {
+  nextSequence: number;
+  lastUpdatedAt: number;
+  sourceFilesStamp: string;
 }
 
 /** Owns addressed run-view reads, fan-out, identity publication, and refreshes. */
@@ -518,6 +525,157 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     };
   }
 
+  /** What `loadHistory` reads besides the event log, as a cheap freshness stamp. */
+  private async readHistoryCacheStamp(
+    historyManager: OutputHistoryManager,
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    historyFilePath: string
+  ): Promise<HistoryCacheStamp> {
+    const workingFilePath = path.join(
+      path.dirname(historyFilePath),
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const [manifest, manifestStat, workingFileMtime] = await Promise.all([
+      historyManager.readRunManifest(workflowKey, runRef),
+      fs.promises.stat(historyFilePath),
+      fs.promises.stat(workingFilePath).then(
+        (stat) => stat.mtimeMs,
+        () => null
+      ),
+    ]);
+    return {
+      nextSequence: manifest.nextSequence,
+      lastUpdatedAt: manifest.lastUpdatedAt ?? manifestStat.mtimeMs,
+      sourceFilesStamp: `${manifestStat.mtimeMs}:${workingFileMtime ?? "none"}`,
+    };
+  }
+
+  /**
+   * Serves `LOAD_RUN_VIEW_PAGES` from the run-history cache by slicing the
+   * paged form; `loadHistory` is never called. A request that no longer matches
+   * the cached entry (watermark moved, entry gone or rebuilt, secret registered,
+   * history no longer paged) is answered with a fresh, requestless paged
+   * `RUN_VIEW_LOADED` instead. A request for an address the client no longer
+   * views is dropped, so a late answer cannot yank the client back.
+   */
+  async loadRunViewPagesForClient(
+    request: {
+      address: WorkflowViewAddress;
+      requestId: string;
+      pageIds: readonly string[];
+      nextSequence: number;
+    },
+    send: (message: unknown) => void,
+    clientId: string
+  ): Promise<void> {
+    const startedAt = Date.now();
+    const { address, requestId, pageIds, nextSequence } = request;
+    const label = `address=${describeViewAddress(address)} client=${clientId.slice(0, 12)}`;
+    if (!sameViewAddress(this.getViewAddress(clientId), address)) {
+      Log.info(
+        `[RunViewPaging] pages dropped (client no longer views address) ${label} request=${requestId}`
+      );
+      return;
+    }
+    const delivery = await this.peekPagedDelivery(address);
+    if (!delivery || delivery.nextSequence !== nextSequence) {
+      Log.info(
+        `[RunViewPaging] pages stale ${label} request=${requestId} requested=${nextSequence} current=${delivery?.nextSequence ?? "none"} pageIds=${pageIds.length} ms=${Date.now() - startedAt}`
+      );
+      await this.loadRunViewForClient(address, send, clientId);
+      return;
+    }
+    const pages: RunViewPages = {};
+    let unknown = 0;
+    let bytes = 0;
+    for (const pageId of pageIds) {
+      const page = Object.hasOwn(delivery.paged.pages, pageId)
+        ? delivery.paged.pages[pageId]
+        : undefined;
+      if (!page) {
+        unknown += 1;
+        continue;
+      }
+      pages[pageId] = page;
+      bytes +=
+        delivery.paged.pageTable.find((entry) => entry.id === pageId)?.bytes ??
+        0;
+    }
+    if (unknown > 0) {
+      Log.warn(
+        `[RunViewPaging] dropped ${unknown} unknown page id(s) ${label} request=${requestId}`
+      );
+    }
+    const response: RunViewPagesLoadedMessage = {
+      type: MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED,
+      requestId,
+      address,
+      nextSequence,
+      pages,
+    };
+    // Pages are already redacted and individually marked; marking the record
+    // keeps a transport from copying it just to reach them.
+    if (
+      secretRedactionService.isRedactedAtCurrentGeneration(delivery.history)
+    ) {
+      secretRedactionService.markRedacted(pages);
+    }
+    send(response);
+    Log.info(
+      `[RunViewPaging] pages served ${label} request=${requestId} pages=${Object.keys(pages).length} bytes=${bytes} stale=0 unknown=${unknown} ms=${Date.now() - startedAt}`
+    );
+  }
+
+  /** The current cached paged form for a run address, or undefined. */
+  private async peekPagedDelivery(address: WorkflowViewAddress): Promise<
+    | {
+        history: WorkflowOutputHistory;
+        nextSequence: number;
+        paged: NonNullable<ReturnType<RunHistoryCache["getDelivery"]>["paged"]>;
+      }
+    | undefined
+  > {
+    const workspaceRoot = this.host.workspaceRoot;
+    if (!workspaceRoot || address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      return undefined;
+    }
+    const historyManager = new OutputHistoryManager(workspaceRoot);
+    const historyFilePath = historyManager.getHistoryFilePath(
+      address.workflowKey,
+      address.runRef
+    );
+    try {
+      const [stamp, descriptor] = await Promise.all([
+        this.readHistoryCacheStamp(
+          historyManager,
+          address.workflowKey,
+          address.runRef,
+          historyFilePath
+        ),
+        this.host.lineageRepository.readDescriptor(
+          workspaceRoot,
+          address.workflowKey
+        ),
+      ]);
+      const history = this.runHistoryCache.peek({
+        manifestPath: historyFilePath,
+        ...stamp,
+        importedFromKey: JSON.stringify(descriptor.importedFrom ?? null),
+      });
+      if (!history) return undefined;
+      const delivery = this.runHistoryCache.getDelivery(history);
+      return delivery.paged
+        ? { history, ...delivery, paged: delivery.paged }
+        : undefined;
+    } catch (error) {
+      Log.debug(
+        `[RunViewPaging] page lookup failed: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
+  }
+
   /**
    * The run's history as clients receive it: snapshot contents stripped,
    * `importedFrom` applied and secrets redacted, built once per
@@ -539,29 +697,14 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       if (importedFrom) loaded.importedFrom = importedFrom;
       return stripSnapshotContents(loaded);
     };
-    let stamp: {
-      nextSequence: number;
-      lastUpdatedAt: number;
-      sourceFilesStamp: string;
-    };
+    let stamp: HistoryCacheStamp;
     try {
-      const workingFilePath = path.join(
-        path.dirname(historyFilePath),
-        WorkflowPaths.WORKING_FILE_NAME
+      stamp = await this.readHistoryCacheStamp(
+        historyManager,
+        workflowKey,
+        runRef,
+        historyFilePath
       );
-      const [manifest, manifestStat, workingFileMtime] = await Promise.all([
-        historyManager.readRunManifest(workflowKey, runRef),
-        fs.promises.stat(historyFilePath),
-        fs.promises.stat(workingFilePath).then(
-          (stat) => stat.mtimeMs,
-          () => null
-        ),
-      ]);
-      stamp = {
-        nextSequence: manifest.nextSequence,
-        lastUpdatedAt: manifest.lastUpdatedAt ?? manifestStat.mtimeMs,
-        sourceFilesStamp: `${manifestStat.mtimeMs}:${workingFileMtime ?? "none"}`,
-      };
     } catch (error) {
       // No readable manifest to key on: behave as before, uncached.
       Log.debug(

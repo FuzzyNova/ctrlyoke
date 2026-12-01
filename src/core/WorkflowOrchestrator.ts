@@ -4118,6 +4118,19 @@ export class WorkflowOrchestrator
     );
   }
 
+  /** Page bodies of a paged run view, sliced from the run-history cache. */
+  async loadRunViewPagesForClient(
+    request: Parameters<RunViewPublisher["loadRunViewPagesForClient"]>[0],
+    send: (message: unknown) => void,
+    clientId: string
+  ): Promise<void> {
+    await this.runViewPublisher.loadRunViewPagesForClient(
+      request,
+      send,
+      clientId
+    );
+  }
+
   /**
    * Whether a step of `address` is executing right now (running, pausing or
    * cancelling), in this host or in another process. Undo/redo is refused for

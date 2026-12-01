@@ -27,6 +27,7 @@ import {
   SEARCH_HISTORY_ERROR_CODES,
   VSCODE_COMMANDS,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  isClientMessageType,
   DASHBOARD_HOST_ACTIONS,
   DASHBOARD_ACTION_RESULT_STATUSES,
   PATH_SELECTION_KINDS,
@@ -4651,5 +4652,70 @@ suite("DashboardMessageRouter — inline message classification", () => {
         [MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED, MESSAGE_TYPES.RUN],
       ]
     );
+  });
+});
+
+suite("DashboardMessageRouter — LOAD_RUN_VIEW_PAGES", () => {
+  function makeRouter(
+    loadRunViewPagesForClient: (...args: unknown[]) => Promise<void>
+  ): DashboardMessageRouter {
+    return new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () => ({ loadRunViewPagesForClient }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+  }
+
+  const address = {
+    workflowKey: "workflow-a",
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef: "run-2026-01-01T00-00-00-000Z",
+  };
+
+  test("is a recognized client message and reaches the orchestrator with the sender's id", async () => {
+    assert.ok(isClientMessageType(MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES));
+    const calls: unknown[][] = [];
+    const router = makeRouter(async (...args) => {
+      calls.push(args);
+    });
+    await router.route(
+      {
+        type: MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES,
+        address,
+        requestId: "pages-1",
+        pageIds: ["e0-1@5"],
+        nextSequence: 5,
+      },
+      { clientTag: "browser:1", postMessage: () => {} }
+    );
+    assert.strictEqual(calls.length, 1);
+    assert.deepStrictEqual(calls[0][0], {
+      address,
+      requestId: "pages-1",
+      pageIds: ["e0-1@5"],
+      nextSequence: 5,
+    });
+    assert.strictEqual(calls[0][2], "browser:1");
+  });
+
+  test("ignores a malformed request without calling the orchestrator", async () => {
+    let called = 0;
+    const router = makeRouter(async () => {
+      called++;
+    });
+    await router.route(
+      {
+        type: MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES,
+        address,
+        requestId: "pages-2",
+        pageIds: [1],
+        nextSequence: 5,
+      },
+      { clientTag: "browser:1", postMessage: () => {} }
+    );
+    assert.strictEqual(called, 0);
   });
 });

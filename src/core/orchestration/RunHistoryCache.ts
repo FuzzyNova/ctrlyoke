@@ -138,7 +138,12 @@ export class RunHistoryCache {
         nextSequence: entry.nextSequence,
       });
       if (secretRedactionService.isRedactedAtCurrentGeneration(history)) {
+        // The bodies come from the redacted history, so they are redacted too;
+        // marking each page lets both transports pass it through by identity.
         secretRedactionService.markRedacted(paged.history);
+        for (const page of Object.values(paged.pages)) {
+          secretRedactionService.markRedacted(page);
+        }
       }
       this.serializedByHistory.set(
         paged.history,
@@ -152,6 +157,20 @@ export class RunHistoryCache {
         Log.warn(message);
     }
     return { nextSequence: entry.nextSequence, paged: entry.paged };
+  }
+
+  /**
+   * The stored entry for `parts` at the current redaction generation, without
+   * building one: a page request must never trigger `loadHistory`. Does not
+   * count as a hit or miss. Undefined when the entry is gone, was never kept
+   * (over budget, built across a secret registration) or has moved on.
+   */
+  peek(parts: RunHistoryCacheKeyParts): WorkflowOutputHistory | undefined {
+    const key = RunHistoryCache.keyFor(
+      parts,
+      secretRedactionService.getRedactionGeneration()
+    );
+    return this.entries.get(key)?.history;
   }
 
   clear(): void {

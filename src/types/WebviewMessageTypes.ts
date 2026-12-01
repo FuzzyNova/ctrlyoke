@@ -3015,6 +3015,45 @@ export interface LoadRunViewMessage {
 }
 
 /**
+ * Webview → Extension: fetch the bodies of a paged run view
+ * (`RunViewLoadedMessage.pagedHistory`). `pageIds` come from the `pageTable` of
+ * the `RUN_VIEW_LOADED` the client holds and `nextSequence` is that message's
+ * watermark. Served from the host's run-history cache by slicing; the history
+ * is never reloaded from disk for a current request.
+ *
+ * Answered with `RUN_VIEW_PAGES_LOADED` when the watermark is still current.
+ * When it is not (events were appended, the manifest or a redaction secret
+ * changed, or the cache entry is gone or no longer paged), the host instead
+ * sends this client a fresh `RUN_VIEW_LOADED` for the address, **without a
+ * `requestId`**: the webview drops a requestful `RUN_VIEW_LOADED` whose id does
+ * not match its pending navigation, so a requestless one is the only form it
+ * applies as a backend push. The client must treat that snapshot as
+ * replacing its page table and keep loaded pages whose ids still match. A
+ * request for an address the client no longer views is dropped silently.
+ */
+export interface LoadRunViewPagesMessage {
+  type: typeof MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES;
+  address: WorkflowViewAddress;
+  requestId: string;
+  pageIds: string[];
+  nextSequence: number;
+}
+
+/**
+ * Extension → Webview: page bodies for a current `LOAD_RUN_VIEW_PAGES`.
+ * `pages` holds only the requested ids the host knows; unknown ids are absent.
+ * Bodies are already redacted. A stale request gets a requestless
+ * `RUN_VIEW_LOADED` instead (see `LoadRunViewPagesMessage`), never this message.
+ */
+export interface RunViewPagesLoadedMessage {
+  type: typeof MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED;
+  requestId: string;
+  address: WorkflowViewAddress;
+  nextSequence: number;
+  pages: import("../utils/RunViewPagedHistory").RunViewPages;
+}
+
+/**
  * Webview → Extension: fetch another lineage's run list for the run-navigation
  * dropdown's drill-in panel. Summary-only — unlike `LoadRunViewMessage`, this never
  * registers a client view, switches the active instance, or loads a working file.
