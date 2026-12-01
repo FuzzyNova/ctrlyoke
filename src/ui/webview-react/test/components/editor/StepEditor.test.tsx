@@ -2025,6 +2025,77 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
     });
   });
 
+  describe("the copy source a new workflow step carries (I6)", () => {
+    const copied = {
+      action: INLINE_COPY_PROVENANCE_ACTIONS.RECORD,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "source-1" as WorkflowKey,
+      },
+    } as const;
+
+    function startInlineStep() {
+      const store = useEditorStore.getState();
+      store.setStepType(STEP_TYPES.WORKFLOW);
+      act(() =>
+        store.setSubWorkflowInlineDefinition(
+          { steps: [{ prompt: "copied" }] } as never,
+          copied
+        )
+      );
+      render(<StepEditor />);
+    }
+
+    async function press(name: string) {
+      await userEvent.setup().click(screen.getByRole("button", { name }));
+    }
+
+    it("sends a confirmed copy's source with Queue", async () => {
+      startInlineStep();
+      await press("Queue");
+      expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).toMatchObject({
+        action: ACTION_TYPES.QUEUE,
+        inlineCopy: copied,
+      });
+    });
+
+    it("sends it with a run action too", async () => {
+      startInlineStep();
+      await press("Run");
+      expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).toHaveProperty(
+        "inlineCopy",
+        copied
+      );
+    });
+
+    it("sends none for an inline definition that was not copied", async () => {
+      useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
+      act(() =>
+        useEditorStore.getState().setSubWorkflowInlineDefinition({
+          steps: [{ prompt: "written here" }],
+        } as never)
+      );
+      render(<StepEditor />);
+      await press("Queue");
+      expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).not.toHaveProperty(
+        "inlineCopy"
+      );
+    });
+
+    it("sends none once the copy was switched away to a file path", async () => {
+      startInlineStep();
+      act(() => {
+        const store = useEditorStore.getState();
+        store.setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.FILE);
+        store.setSubWorkflowPath("workflows/checks.ctrlyoke.yaml");
+      });
+      await press("Queue");
+      expect(findMessage(MESSAGE_TYPES.EXECUTE_PROMPT)).not.toHaveProperty(
+        "inlineCopy"
+      );
+    });
+  });
+
   it("saves a legacy single-step inline definition unchanged and offers its projection", async () => {
     const definition = {
       type: STEP_TYPES.SCRIPT,

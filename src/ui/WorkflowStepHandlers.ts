@@ -62,16 +62,32 @@ export class WorkflowStepHandlers {
     }
 
     const { text, properties, action, promptName } = message;
+    const mutation =
+      this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+    const inlineCopy = parseInlineCopyProvenanceChange(message.inlineCopy);
 
     try {
-      await orchestrator.executeEphemeralPrompt(
-        text,
-        properties,
-        action,
-        promptName,
-        ctx.clientId,
-        this.mutationCoordinator.asWorkflowDefinitionMutation(message)
-      );
+      const append = () =>
+        orchestrator.executeEphemeralPrompt(
+          text,
+          properties,
+          action,
+          promptName,
+          ctx.clientId,
+          mutation
+        );
+      // The new step has no key until the append assigns its `stepId`, so the
+      // copy source is recorded after the write, only if it added a step.
+      if (inlineCopy) {
+        await orchestrator.recordInlineCopySourceOfNewStep(
+          ctx.clientId,
+          mutation?.address,
+          inlineCopy,
+          append
+        );
+      } else {
+        await append();
+      }
       // Queueing a step is a definition mutation with no other back-channel, so
       // without this the following property edit would carry a stale revision.
       await this.mutationCoordinator.publishViewIdentity(ctx);

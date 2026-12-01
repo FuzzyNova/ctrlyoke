@@ -149,6 +149,23 @@ export function getSubWorkflowInlineCopyChange(
 }
 
 /**
+ * The copy source a brand-new workflow step (Queue, Run Next, Run) carries: the
+ * draft's confirmed copy, and nothing otherwise. A new step has no earlier
+ * record to clear, so unlike a save it never sends a `clear`.
+ */
+export function getSubWorkflowNewStepInlineCopy(
+  editor: SubWorkflowEditorContent
+): InlineCopyProvenanceChange | undefined {
+  const change =
+    editor.subWorkflowInline === null
+      ? undefined
+      : editor.subWorkflowInlineCopy;
+  return change?.action === INLINE_COPY_PROVENANCE_ACTIONS.RECORD
+    ? change
+    : undefined;
+}
+
+/**
  * The Workflow-mode property update for the editor's current content: the
  * one call every save, dispatch and preview path makes.
  */

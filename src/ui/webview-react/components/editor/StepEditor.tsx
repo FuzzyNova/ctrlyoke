@@ -105,6 +105,7 @@ import { getScriptStepUpdateFromEditor } from "@utils/scriptStepProperties";
 import {
   getSubWorkflowEditorWorkflow,
   getSubWorkflowInlineCopyChange,
+  getSubWorkflowNewStepInlineCopy,
   getSubWorkflowStepUpdateFromEditor,
 } from "@utils/subWorkflowStepProperties";
 import {
@@ -1020,12 +1021,16 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         if (!update.text) return;
 
         lastSubmittedTextRef.current = update.text;
+        const inlineCopy = getSubWorkflowNewStepInlineCopy(
+          useEditorStore.getState()
+        );
         postWorkflowDefinitionMutation(vscode, {
           type: MESSAGE_TYPES.EXECUTE_PROMPT,
           text: update.text,
           properties: update.properties,
           action: finalAction,
           promptName: promptName.trim(),
+          ...(inlineCopy && { inlineCopy }),
         });
         clearEditorAfterDispatch();
         return;

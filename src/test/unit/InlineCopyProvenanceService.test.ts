@@ -63,6 +63,11 @@ class FakeHost implements InlineCopyProvenanceHost {
   viewed: WorkflowViewAddress | null = null;
   wrapper: InlineWrapperIdentity | undefined;
   sourcePath: string | null = null;
+  /** The queue's ids before an append; undefined: the queue cannot be read. */
+  snapshot: ReadonlySet<string> | undefined = new Set(["existing"]);
+  /** The wrapper the append added; undefined: it added none (or more than one). */
+  newWrapper: InlineWrapperIdentity | undefined;
+  snapshots = 0;
 
   constructor(private readonly root: string) {}
 
@@ -83,6 +88,13 @@ class FakeHost implements InlineCopyProvenanceHost {
   }
   async resolveWrapper(): Promise<InlineWrapperIdentity | undefined> {
     return this.wrapper;
+  }
+  async snapshotStepIds(): Promise<ReadonlySet<string> | undefined> {
+    this.snapshots += 1;
+    return this.snapshot;
+  }
+  async resolveNewWrapper(): Promise<InlineWrapperIdentity | undefined> {
+    return this.newWrapper;
   }
 }
 
@@ -282,6 +294,85 @@ suite("Inline copy provenance (I6)", () => {
     });
   });
 
+  suite("recording a new step", () => {
+    const NEW_KEY = inlinePathKey(["step-new"]);
+    // `source` is created per test, so the change is built on use.
+    const copy = () => record(lineageSource(source));
+
+    setup(() => {
+      host.newWrapper = {
+        workflowKey: parent,
+        pathKey: NEW_KEY,
+        isInline: true,
+      };
+    });
+
+    test("an append records the source under the new step's key, after the write", async () => {
+      let seenDuringWrite: unknown = "unset";
+      const result = await service.recordNewStep(
+        CLIENT,
+        draft,
+        copy(),
+        async () => {
+          seenDuringWrite = await recorded();
+          return "appended";
+        }
+      );
+      assert.strictEqual(result, "appended");
+      assert.strictEqual(seenDuringWrite, undefined);
+      assert.deepStrictEqual(await recorded(), {
+        [NEW_KEY]: lineageSource(source),
+      });
+    });
+
+    test("an insert inside a projection records under the nested key", async () => {
+      const nested = inlinePathKey([STEP_ID, "p2"]);
+      host.newWrapper = {
+        workflowKey: parent,
+        pathKey: nested,
+        isInline: true,
+      };
+      await service.recordNewStep(CLIENT, draft, copy(), async () => undefined);
+      assert.deepStrictEqual(await recorded(), {
+        [nested]: lineageSource(source),
+      });
+    });
+
+    test("a refused or failed append records nothing", async () => {
+      await assert.rejects(
+        service.recordNewStep(CLIENT, draft, copy(), async () => {
+          throw new Error("revision conflict");
+        }),
+        /revision conflict/
+      );
+      // A refusal that returns without adding a step (the step limit).
+      host.newWrapper = undefined;
+      await service.recordNewStep(CLIENT, draft, copy(), async () => undefined);
+      assert.strictEqual(await recorded(), undefined);
+    });
+
+    test("nothing is recorded without a record change, an address, or a readable queue", async () => {
+      let writes = 0;
+      const write = async () => {
+        writes += 1;
+      };
+      await service.recordNewStep(CLIENT, draft, CLEAR, write);
+      await service.recordNewStep(CLIENT, draft, undefined, write);
+      await service.recordNewStep(CLIENT, null, copy(), write);
+      assert.strictEqual(host.snapshots, 0);
+      host.snapshot = undefined;
+      await service.recordNewStep(CLIENT, draft, copy(), write);
+      assert.strictEqual(writes, 4);
+      assert.strictEqual(await recorded(), undefined);
+    });
+
+    test("a new step that is not an inline workflow records nothing", async () => {
+      host.newWrapper = { ...host.newWrapper!, isInline: false };
+      await service.recordNewStep(CLIENT, draft, copy(), async () => undefined);
+      assert.strictEqual(await recorded(), undefined);
+    });
+  });
+
   suite("serving", () => {
     test("reports a lineage source that exists, labelled with its name", async () => {
       await service.applySaved(
@@ -476,6 +567,86 @@ suite("WorkflowOrchestrator.resolveInlineWrapper (I10 keys)", () => {
       await resolve({ phase: FINAL_STEP_PHASES.QUEUE, index: 9 }),
       undefined
     );
+  });
+
+  suite("a step an append or insert added", () => {
+    const stepIn = (stepId: string, inline = true) =>
+      inline ? inlineStep(stepId) : fileStep(stepId);
+    const defOf = (...steps: unknown[]) => ({ steps }) as unknown as PromptFile;
+    const known = new Set(["s1", "s2"]);
+
+    test("a top-level step inserted mid-queue is found by its new stepId", async () => {
+      const orchestrator = orchestratorWith({
+        lineageDefinition: defOf(stepIn("s1"), stepIn("fresh"), fileStep("s2")),
+      });
+      assert.deepStrictEqual(
+        await orchestrator["resolveNewInlineWrapper"](CLIENT, draft, known),
+        { workflowKey: "parent", pathKey: "fresh", isInline: true }
+      );
+      assert.deepStrictEqual(
+        [...(await orchestrator["snapshotInlineStepIds"](CLIENT, draft))!],
+        ["s1", "fresh", "s2"]
+      );
+    });
+
+    test("nothing is found when no step, or more than one, is new", async () => {
+      const none = orchestratorWith({
+        lineageDefinition: defOf(stepIn("s1"), fileStep("s2")),
+      });
+      assert.strictEqual(
+        await none["resolveNewInlineWrapper"](CLIENT, draft, known),
+        undefined
+      );
+      const two = orchestratorWith({
+        lineageDefinition: defOf(stepIn("a"), stepIn("b")),
+      });
+      assert.strictEqual(
+        await two["resolveNewInlineWrapper"](CLIENT, draft, known),
+        undefined
+      );
+    });
+
+    test("a new file step is found but is not an inline workflow", async () => {
+      const orchestrator = orchestratorWith({
+        lineageDefinition: defOf(stepIn("s1"), fileStep("fresh")),
+      });
+      assert.strictEqual(
+        (await orchestrator["resolveNewInlineWrapper"](CLIENT, draft, known))
+          ?.isInline,
+        false
+      );
+    });
+
+    test("a step inserted into a projection keys by its position, not its run-local id", async () => {
+      const frame: Partial<InlineProjectionFrame> = {
+        base: draft as InlineProjectionFrame["base"],
+        inlinePath: ["s1"],
+        committed: true,
+      };
+      const inlineAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        workflowKey: draft.workflowKey,
+        base: draft as never,
+        inlinePath: ["s1"],
+      } as WorkflowViewAddress;
+      // The queue holds positional ids for what was there and a minted one for the insert.
+      const orchestrator = orchestratorWith({
+        frame,
+        projected: defOf(
+          inlineStep("p1"),
+          inlineStep("0b0e-minted"),
+          inlineStep("p2")
+        ),
+      });
+      assert.deepStrictEqual(
+        await orchestrator["resolveNewInlineWrapper"](
+          CLIENT,
+          inlineAddress,
+          new Set(["p1", "p2"])
+        ),
+        { workflowKey: "parent", pathKey: "s1/p2", isInline: true }
+      );
+    });
   });
 
   test("a step inside a projection keys by the frame's inline path plus its positional key", async () => {

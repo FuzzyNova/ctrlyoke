@@ -53,6 +53,23 @@ export interface InlineCopyProvenanceHost {
     address: WorkflowViewAddress,
     target: InlineWrapperTarget
   ): Promise<InlineWrapperIdentity | undefined>;
+  /**
+   * The `stepId`s of the queue `address` shows now. Undefined when the queue
+   * cannot be read for this address.
+   */
+  snapshotStepIds(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): Promise<ReadonlySet<string> | undefined>;
+  /**
+   * The wrapper that is new since `known` was taken: the one queue step of
+   * `address` whose `stepId` is not in it. Undefined unless exactly one is.
+   */
+  resolveNewWrapper(
+    clientId: string,
+    address: WorkflowViewAddress,
+    known: ReadonlySet<string>
+  ): Promise<InlineWrapperIdentity | undefined>;
 }
 
 /**
@@ -102,6 +119,62 @@ export class InlineCopyProvenanceService {
         `[InlineCopyProvenance] could not update the copy source: ${getErrorMessage(error)}`
       );
     }
+  }
+
+  /**
+   * Run `write`, a step append or insert, and record the copy source the new
+   * step carried under the `stepId` it was given. The step has no key until
+   * the write assigns one, so the queue's ids are taken before and compared
+   * after. Only `record` matters (a new step has no earlier record to clear).
+   * Recording happens after `write` resolves, so a write that throws, or one
+   * that adds nothing, records nothing; it never throws itself. A run that
+   * starts in the same call may have left the address with no queue to read,
+   * in which case nothing is recorded.
+   */
+  async recordNewStep<T>(
+    clientId: string,
+    address: WorkflowViewAddress | null,
+    change: InlineCopyProvenanceChange | undefined,
+    write: () => Promise<T>
+  ): Promise<T> {
+    const workspaceRoot = this.host.workspaceRoot();
+    if (
+      change?.action !== INLINE_COPY_PROVENANCE_ACTIONS.RECORD ||
+      !address ||
+      !workspaceRoot
+    ) {
+      return write();
+    }
+    let known: ReadonlySet<string> | undefined;
+    try {
+      known = await this.host.snapshotStepIds(clientId, address);
+    } catch (error) {
+      Log.debug(
+        `[InlineCopyProvenance] could not read the queue before an append: ${getErrorMessage(error)}`
+      );
+    }
+    const result = await write();
+    if (!known) return result;
+    try {
+      const wrapper = await this.host.resolveNewWrapper(
+        clientId,
+        address,
+        known
+      );
+      if (wrapper?.isInline) {
+        await this.repository.setInlineCopySource(
+          workspaceRoot,
+          wrapper.workflowKey,
+          wrapper.pathKey,
+          change.source
+        );
+      }
+    } catch (error) {
+      Log.warn(
+        `[InlineCopyProvenance] could not record the copy source of a new step: ${getErrorMessage(error)}`
+      );
+    }
+    return result;
   }
 
   /** The recorded source of the wrapper `request` names, for the client's current view. */
