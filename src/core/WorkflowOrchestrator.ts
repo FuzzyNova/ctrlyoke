@@ -3282,7 +3282,7 @@ export class WorkflowOrchestrator
     scope: ExecutionPreviewScope,
     editorSnapshot?: import("../types/WebviewMessageTypes").ExecutionPreviewEditorSnapshot
   ): Promise<{
-    address: WorkflowViewAddress;
+    address: WorkflowViewAddress | null;
     displayedDefinitionRevision: number;
     preview: import("../types/ExecutionPreviewTypes").WorkflowExecutionPreview;
   }> {
@@ -3290,21 +3290,32 @@ export class WorkflowOrchestrator
       clientId === this.PANEL_CLIENT_ID
         ? this.getActiveInstance()
         : this.getBoundInstance(clientId);
-    const state = instance?.getQueueState();
-    const address = this.getViewAddress(clientId) ?? lineageAddressOf(state);
-    if (!address) {
-      throw new Error("No workflow is loaded");
-    }
-
-    const sourcePath = this.getViewFilePath(clientId);
-    const instanceAddress = lineageAddressOf(state);
-    const canUseCurrentInstanceState =
-      !!instance &&
-      (sourcePath === null || sameViewAddress(address, instanceAddress));
     const projected =
       await this.inlineProjectionService.materializedPreviewDefinition(
         clientId
       );
+    const viewAddress = this.getViewAddress(clientId);
+    // A chain under a new, unaddressed workflow has no address, and the
+    // instance (if any) is not that chain's parent. The projection holds the
+    // whole definition, so the preview is built from it alone: nothing is
+    // created, and the result carries a null address.
+    const isUnaddressedChain = !viewAddress && !!projected;
+    const state = isUnaddressedChain ? undefined : instance?.getQueueState();
+    const address = isUnaddressedChain
+      ? null
+      : (viewAddress ?? lineageAddressOf(state));
+    if (!address && !isUnaddressedChain) {
+      throw new Error("No workflow is loaded");
+    }
+
+    const sourcePath = isUnaddressedChain
+      ? null
+      : this.getViewFilePath(clientId);
+    const instanceAddress = lineageAddressOf(state);
+    const canUseCurrentInstanceState =
+      !isUnaddressedChain &&
+      !!instance &&
+      (sourcePath === null || sameViewAddress(address, instanceAddress));
     let workflow: WorkingFile | undefined = projected
       ? {
           ...projected,
@@ -3380,7 +3391,7 @@ export class WorkflowOrchestrator
     const previewSourcePath = sourcePath ?? state?.workingFilePath;
     const outputHistoryManager = this.getOutputHistoryManager();
     const historyFilePath =
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+      address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? outputHistoryManager.getHistoryFilePath(
             address.workflowKey,
             address.runRef
@@ -3438,7 +3449,7 @@ export class WorkflowOrchestrator
     // this preview's checkout; say where, from the committed parent, without
     // creating anything.
     const testRunPlacement =
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
         ? await this.createInlineTestRunLauncher().planTestRunPlacement(address)
         : undefined;
     return {

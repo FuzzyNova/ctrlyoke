@@ -97,6 +97,25 @@ describe("executionPreviewStore", () => {
     });
   });
 
+  it("resolves a preview of an unaddressed chain with no staleness tracking", () => {
+    const token = useExecutionPreviewStore
+      .getState()
+      .open({ kind: "workflow" });
+    useExecutionPreviewStore
+      .getState()
+      .resolve({ ...result(token), address: null });
+
+    expect(useExecutionPreviewStore.getState()).toMatchObject({
+      status: "ready",
+      displayedAddress: null,
+      isStale: false,
+      definitionRevisionHeads: {},
+    });
+    // A pushed revision for some other lineage must not flag it stale.
+    useExecutionPreviewStore.getState().observeDefinitionRevision(address, 9);
+    expect(useExecutionPreviewStore.getState().isStale).toBe(false);
+  });
+
   it("marks the snapshot stale when a pushed definition revision advances", () => {
     const token = useExecutionPreviewStore
       .getState()

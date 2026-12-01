@@ -145,6 +145,46 @@ suite("Inline projection lazy creation", () => {
       assert.deepStrictEqual(await listRunsRoot(workspace), []);
     });
 
+    test("a Dry Run of an untouched chain previews the editor's step with a null address and writes nothing", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+
+      const result = await orchestrator.buildExecutionPreviewForClient(
+        PANEL,
+        { kind: "workflow" },
+        {
+          step: { prompt: "typed but not saved" } as WorkflowStep,
+          stepIndex: 0,
+        }
+      );
+
+      assert.strictEqual(result.address, null);
+      assert.strictEqual(result.preview.steps.length, 1);
+      assert.strictEqual(orchestrator.hasInlineProjectionFrames(PANEL), true);
+      assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+      assert.deepStrictEqual(await listRunsRoot(workspace), []);
+    });
+
+    test("a Dry Run with no projection and no workflow is still refused", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      await assert.rejects(
+        orchestrator.buildExecutionPreviewForClient(PANEL, {
+          kind: "workflow",
+        }),
+        /No workflow is loaded/
+      );
+    });
+
     test("an edit in a one-wrapper chain creates the draft and exactly one wrapper holding the edit", async () => {
       const messages = viewAs(orchestrator, [[PANEL, null]]);
       const instance = (orchestrator as any).getInstanceForClient(PANEL);

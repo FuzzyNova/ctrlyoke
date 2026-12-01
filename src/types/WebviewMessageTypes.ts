@@ -2523,7 +2523,8 @@ export interface ExecutionPreviewResultMessage {
   type: typeof MESSAGE_TYPES.EXECUTION_PREVIEW_RESULT;
   scope: ExecutionPreviewScope;
   requestToken: number;
-  address: WorkflowViewAddress;
+  /** Null for a preview of an inline chain under a new, unaddressed workflow. */
+  address: WorkflowViewAddress | null;
   displayedDefinitionRevision: number;
   preview: WorkflowExecutionPreview;
 }
