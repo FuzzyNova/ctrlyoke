@@ -659,7 +659,7 @@ suite("Inline projection re-resolution", () => {
     );
     assert.deepStrictEqual(
       lastView(messages, CLIENT_A).frames.map((frame) => frame.label),
-      ["Inline workflow: 1 step"]
+      ["wrap up"]
     );
   });
 });

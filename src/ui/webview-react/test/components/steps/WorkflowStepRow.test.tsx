@@ -224,7 +224,7 @@ describe("WorkflowStepRow inline lane variant", () => {
 
     renderWorkflowRow(laneStep(), STEP_STATUS.RUNNING, laneHarness);
 
-    expect(screen.getByText("Inline workflow: 1 step")).toBeInTheDocument();
+    expect(screen.getByText(lanePrompt)).toBeInTheDocument();
     expect(screen.getByText("Claude Code")).toBeInTheDocument();
     expect(screen.getByText("sonnet")).toBeInTheDocument();
     expect(
@@ -248,7 +248,7 @@ describe("WorkflowStepRow inline lane variant", () => {
     renderWorkflowRow(laneStep({}, "Lint rules"), STEP_STATUS.PENDING);
 
     expect(screen.getByText("Lint rules")).toBeInTheDocument();
-    expect(screen.getByText("Inline workflow: 1 step")).toBeInTheDocument();
+    expect(screen.getByText(lanePrompt)).toBeInTheDocument();
   });
 
   it("reports a merged lane quietly, with its branch from the settlement", () => {
@@ -409,7 +409,7 @@ describe("WorkflowStepRow inline lane variant", () => {
     expect(badge).toHaveClass("shrink-1000", "min-w-6", "overflow-hidden");
     expect(badge.firstElementChild).toHaveClass("w-4", "shrink-0");
     expect(badge.lastElementChild).toHaveClass("min-w-0", "truncate");
-    const title = screen.getByText("Inline workflow: 1 step", {
+    const title = screen.getByText(lanePrompt, {
       selector: "span.truncate",
     });
     expect(title).not.toHaveClass("shrink-0");

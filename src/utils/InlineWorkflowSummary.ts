@@ -57,13 +57,22 @@ export function summarizeInlineWorkflowDefinition(
 
 /**
  * The text a row or status preview shows for a step. It is
- * {@link getWorkflowStepText} (the real prompt, script or path) except for an
- * inline definition, which is summarized instead. Content
- * consumers keep calling `getWorkflowStepText`.
+ * {@link getWorkflowStepText} (the real prompt, script or path, including a
+ * single-step shorthand's own prompt or script, so a lane row and its status
+ * preview keep saying what the lane does) except for a full inline
+ * definition, which is summarized from its current steps: its inner `name`
+ * may be a stale summary. An empty shorthand falls back to the summary too.
+ * Content consumers keep calling `getWorkflowStepText`.
  */
 export function getWorkflowStepDisplayText(step: WorkflowStep): string {
   if (isSubWorkflowStep(step) && typeof step.workflow !== "string") {
-    return summarizeInlineWorkflowDefinition(step.workflow);
+    if (isMultiStepInlineDefinition(step.workflow)) {
+      return summarizeInlineWorkflowDefinition(step.workflow);
+    }
+    const text = getWorkflowStepText(step);
+    return text.trim().length > 0
+      ? text
+      : summarizeInlineWorkflowDefinition(step.workflow);
   }
   return getWorkflowStepText(step);
 }
