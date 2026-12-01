@@ -1546,6 +1546,41 @@ the next round.
       steps" when the definition, the crumb and Dry Run all show 3), even after a reload. A
       single-step nested wrapper row shows "Inline workflow" where its crumb says "Inline
       workflow: 1 step". Queued for round 16.
+- **Round 16 — editing leftovers and Test run host start (reviewed pass 17, 2026-11-30;
+  `npm test` green).** All four steps landed; item 2's unaddressed-preview part was deferred.
+  - Wrapper labels (~add9fa7aa): the stale row came from the row title using the inline
+    definition's inner `name` (`getSubWorkflowDisplayName`), which can hold an old summary
+    and is saved with the definition, hence surviving a reload. The row now uses
+    `getWorkflowStepDisplayText`, the same helper as the crumb (`wrapperLabel`). The step
+    also made every single-step shorthand read "Inline workflow: 1 step", which hid a lane's
+    prompt in its row, in MCP `workflow_status`/`read_output` previews and in CLI history.
+    **Fixed in review** (pass 17 commit): a single-step shorthand shows its own prompt or
+    script (an empty one falls back to the count); only a full definition is summarized.
+  - Conversion and preview tests (~1ecd7fdf0): pending/started/stale-revision conversion of
+    a RUN step; a converted run step now keeps its `_runtime` (it lost `stepId`); preview
+    inheritance of harness/model/vars at depth 1 and 2 with no worktree preview. **Deferred:**
+    preview of a pending chain under an unaddressed new workflow; the preview result
+    contract requires a non-null address and the store derives a key from it.
+  - Test lineages (~80e1fed6e): `testRunOf`/`testRunLineages`; `resolveChildLineage` and
+    `resolveTestLineage` share one `resolveIndexedLineage` over a `HIDDEN_LINEAGE_INDEXES`
+    table; `collectChildLineages` follows both indexes, so trash/restore/Clear all/live
+    refusal cover test lineages; selectors, catalog and auto-load skip indexed test lineages;
+    `global_status`/`ctrlyoke status` rows carry `testRunOf` with a "Test run of <root> ›
+    <raw path segments>" label (no step names host-side); `ctrlyoke history list
+--include-tests`. Test lineages have no `parentLineage` and prune by plain
+    `runs.maxRuns`. **Deferred:** hiding test lineages in the dashboard history search
+    index; `AddressedPriorContextResolver` refusing a test lineage given by exact key as a
+    `priorContext: { workflow, run }` source.
+  - Launcher (~efc3ad476): `InlineTestRunLauncher.launch({ address,
+expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
+    `InlineChainMaterializer.materializeInlineChain` folds from the base's authored root
+    (not the live session, so it does not reuse `materializedPreviewDefinition`);
+    `waitForRunIdentity` shared with `SubWorkflowLauncher`; `prepareDefinitionMutation`
+    refuses DRAFT/RUN edits addressed to a test lineage. Until round 17,
+    `assertPlacementSupported` accepts only an own managed non-merging worktree. A
+    `finalStep` wrapper materializes as pass 1. The test lineage is allocated before the
+    reservation can refuse (harmless: a retry reuses it). **Not covered:** MCP/CLI step
+    edits addressed to a test lineage; `testIsolation` on descendants; no caller yet.
 
 ### Next
 
@@ -1554,25 +1589,30 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 16 — editing leftovers and Test run host start (queued).**
-   1. Stale wrapper summary in the step list; single-step crumb vs row label.
-   2. Round 15 test gaps (conversion on a run, started, stale; preview inheritance) and
-      preview from a projection under an unaddressed new workflow.
-   3. Design round 13 item 1: test lineages (`testRunOf`/`testRunLineages`), filters,
-      cascade trash, `global_status` field, `ctrlyoke history --include-tests`.
-   4. Design round 13 item 2: `InlineTestRunLauncher` (committed-version check, chain
-      materialization, reservation), host-only.
-2. **Round 17 — Test run, rest.** Isolated checkout (I11, `testIsolation`), reference parent
-   scope, Test run UI (`RUN_INLINE_TEST`, `codicon-debug-alt` Run button, run panel, frame for a test run, wrapper-row test badge; see "Test run UI (pass 16)"), docs.
-   `launchContext` anchoring (see "Answers from Nathan (pass 16)"), which must land with or
-   before `testIsolation`, since a forged context could otherwise turn isolation off. Repeat the
-   Playwright pass, including read-only after start with a script-only inline workflow
-   (skipped in pass 16).
-3. **Then — Phase 4 copy and extract.** `buildInlineCopy` with path rebasing and source
-   selection (`settingsDefaultedKeys`); Copy from existing; Inline a copy; Extract to file
-   (I12); Refresh from source; existing-workflow picker in queue entry points (3).
-4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]`, and
-   a requirement-by-requirement sweep of [Acceptance checks](#acceptance-checks).
+1. **Round 17 — Test run, rest (queued).**
+   1. `launchContext` anchoring (codex): hash beside the run definition anchor; mismatched
+      or unanchored-after-baseline contexts read as absent.
+   2. Isolated checkout (I11) and `testIsolation` inheritance (claude): replaces
+      `assertPlacementSupported`; workspace-checkout confirmation; unresolvable-base refusal.
+   3. Reference parent scope (codex): `launchContext.referenceParent`, resolver path,
+      pre-test warning; refuse a test lineage as a `priorContext: { workflow, run }` source.
+   4. Host wiring (claude): orchestrator method with the real `readBase`, `RUN_INLINE_TEST`
+      and its policy entry, run-panel test history, wrapper-row badge data pushed with the
+      run view, history search hiding test lineages.
+   5. Test run UI and docs (claude): `codicon-debug-alt` **Test run** button, run panel
+      labels, frame for a test run (`… › Test run #N`), wrapper-row badge, confirmation and
+      warning dialogs; docs and CHANGELOG.
+2. **Round 18 — Test run review and Phase 4 start.** Playwright pass of Test run (including
+   read-only after start with a script-only inline workflow, skipped in pass 16), fixes from
+   round 17, the deferred unaddressed-workflow preview if cheap; then `buildInlineCopy` with
+   path rebasing and source selection (`settingsDefaultedKeys`).
+3. **Round 19 — Phase 4 copy and extract.** Copy from existing; Inline a copy; Extract to
+   file (I12); Refresh from source; existing-workflow picker in queue entry points (3).
+4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
+   the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
+   workflows are unreleased, so fixes to them are not changes users notice), shared
+   "single prompt or script step" wording, and a requirement-by-requirement sweep of
+   [Acceptance checks](#acceptance-checks).
 
 ### Decisions
 
@@ -1873,8 +1913,8 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
     in its tree is live, the same as for a live child lineage;
   - isolation (I11) keeps it out of the parent's checkout, and running in the workspace
     checkout needs explicit confirmation.
-  No indicator on the parent's wrapper row is planned; add one to round 17's UI step if
-  wanted.
+    No indicator on the parent's wrapper row is planned; add one to round 17's UI step if
+    wanted.
 - **No on-disk projection lineage, confirmed by Nathan (pass 16).** The parent's file is the
   single source of truth for inline definitions; amendment A is final.
 - **Descendants of a Test run (pass 16, from Nathan's question).** If you test `child` in
@@ -1895,8 +1935,8 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
     `launchContext` anchoring.
   - `referenceParent` stays: testing a child that consumes `$parent:` output is the
     common case.
-  If Nathan says scrap or hide it, round 17 instead leaves Run hidden in projections and
-  drops the launcher's caller.
+    If Nathan says scrap or hide it, round 17 instead leaves Run hidden in projections and
+    drops the launcher's caller.
 - **Test run UI (pass 16, Nathan).** Required for round 17's UI step:
   - **Run button.** Inside a projection it uses the `codicon-debug-alt` icon (present in
     `@vscode/codicons`), is labelled **Test run**, and has a tooltip saying it runs this
@@ -1911,3 +1951,21 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   - **Badge data.** The host derives it from the base descriptor's `testRunLineages` and
     each test lineage's latest run state, and pushes it with the run view so other clients
     viewing the parent see it.
+- **Test run kept (pass 17).** Nathan's "Test run UI (pass 16)" requirements are read as
+  confirming the recommendation above; round 17 builds it.
+- **Row and crumb labels (pass 17).** A full inline definition shows its step count (never its
+  inner `name`, which can be stale); a single-step shorthand shows its own prompt or script,
+  so lanes stay readable in the dashboard, MCP previews and CLI history; an explicit wrapper
+  `name` wins in both row and crumb.
+- **Accepted from round 16 (pass 17).**
+  - `global_status` labels a test run with raw path segments ("Test run of Build › <stepId>
+    › p2"): the host has no step names for the path. Round 17's UI shows the real
+    breadcrumb.
+  - The launcher reads the committed chain through its own `materializeInlineChain`, not
+    `InlineProjectionService.materializedPreviewDefinition`, because the latter folds the
+    live session.
+  - Test-lineage edit refusal sits in `prepareDefinitionMutation`, the single gate for
+    addressed mutations. Round 17 step 4 confirms that a running test run's own agent can
+    still `append_step`/`edit_step` through MCP (that is not a user edit of the test
+    lineage) and that dashboard queue actions on a viewed test run are refused with a clear
+    message.
