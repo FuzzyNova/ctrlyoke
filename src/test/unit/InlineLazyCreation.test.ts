@@ -6,6 +6,7 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptFileLoader } from "../../core/orchestration/PromptFileLoader";
+import { authoredWorkingRoot } from "../../core/InlineInheritedLayer";
 import { configService } from "../../config/CtrlYokeConfigService";
 import { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
@@ -342,10 +343,11 @@ suite("Inline projection lazy creation", () => {
           unaddressed.preview.steps[0],
           addressed.preview.steps[0],
         ] as any[];
-        // The loaded draft's own root holds the seeded mode, which is what a
-        // top-level preview of it shows. An inline child does not inherit
-        // settings-backfilled root keys (`authoredWorkingRoot`), so both
-        // inline previews, addressed or not, agree and carry no such mode.
+        // The loaded draft's own root holds the seeded mode. An inline child
+        // does not inherit settings-backfilled root keys
+        // (`authoredWorkingRoot`), but a launched child seeds its own root
+        // from the same settings, so both inline previews, addressed or not,
+        // agree and show the settings mode, never an understated one.
         assert.strictEqual(
           (loaded as any).toolPermissions?.mode,
           "dangerouslyAllowAll",
@@ -354,6 +356,11 @@ suite("Inline projection lazy creation", () => {
         assert.strictEqual(
           unaddressedStep.permissionApplication.effectiveMode,
           addressedStep.permissionApplication.effectiveMode
+        );
+        assert.strictEqual(
+          unaddressedStep.permissionApplication.effectiveMode,
+          "dangerouslyAllowAll",
+          "the inline preview shows the mode the launched child seeds"
         );
         assert.deepStrictEqual(unaddressedStep.sandbox, addressedStep.sandbox);
         for (const key of [
@@ -374,6 +381,99 @@ suite("Inline projection lazy creation", () => {
         );
         assert.strictEqual(unaddressed.address, null);
         assert.strictEqual(instance.getQueueState().workingFilePath, undefined);
+      } finally {
+        configService.setCliOverlay({});
+      }
+    });
+
+    test("a launched inline child and every inline preview resolve the settings permission mode alike", async () => {
+      configService.setCliOverlay({
+        defaults: {
+          toolPermissions: {
+            mode: "dangerouslyAllowAll",
+            allowedTools: [],
+            deniedTools: [],
+          },
+        } as never,
+      });
+      try {
+        // A parent root that authors no toolPermissions; its settings-seeded
+        // root is named in `settingsDefaultedKeys`, so the child never
+        // inherits it from the parent.
+        const { workflowKey, workingFilePath } = await createDraftParent(
+          workspace,
+          [
+            {
+              type: "workflow",
+              name: "Review",
+              workflow: { steps: [{ prompt: "inner" }] },
+            } as WorkflowStep,
+          ]
+        );
+        const seeded = await readJson(workingFilePath);
+        const defaults = PromptFileLoader.populateSettingsDefaults({});
+        await writeTrustedRunFile(workingFilePath, {
+          ...seeded,
+          ...defaults,
+          _runtime: {
+            ...(seeded as any)._runtime,
+            settingsDefaultedKeys: Object.keys(defaults).sort(),
+          },
+        } as any);
+        const loaded = await readJson(workingFilePath);
+        const base: WorkflowViewAddress = {
+          workflowKey,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        };
+        await bindDraftInstance(orchestrator, workingFilePath);
+        viewAs(orchestrator, [[CLIENT_A, base]]);
+
+        // Launch side: the child's own root is seeded from settings.
+        const child = authoredWorkingRoot(loaded as any);
+        assert.strictEqual(
+          (child as any).toolPermissions,
+          undefined,
+          "the child inherits nothing settings-seeded from the parent"
+        );
+        const launched = PromptFileLoader.populateSettingsDefaults(
+          child as Record<string, unknown>
+        );
+        assert.strictEqual(
+          (launched.toolPermissions as any).mode,
+          "dangerouslyAllowAll"
+        );
+
+        // Preview of the parent's workflow step: the nested child steps.
+        const parent = await orchestrator.buildExecutionPreviewForClient(
+          CLIENT_A,
+          { kind: "workflow" }
+        );
+        const wrapperEntry = parent.preview.steps[0] as any;
+        const nestedStep = wrapperEntry.subWorkflow.nested.steps[0];
+        assert.strictEqual(
+          nestedStep.permissionApplication.effectiveMode,
+          "dangerouslyAllowAll",
+          "the nested preview shows the launched child's mode"
+        );
+
+        // Dry Run Step inside the open inline frame.
+        await orchestrator.openInlineProjection(
+          CLIENT_A,
+          base,
+          loaded.steps![0]._runtime!.stepId!
+        );
+        const framed = await orchestrator.buildExecutionPreviewForClient(
+          CLIENT_A,
+          { kind: "workflow" }
+        );
+        assert.strictEqual(
+          (framed.preview.steps[0] as any).permissionApplication.effectiveMode,
+          "dangerouslyAllowAll"
+        );
+        assert.deepStrictEqual(
+          (framed.preview.steps[0] as any).resolvedProperties.permissions,
+          nestedStep.resolvedProperties.permissions
+        );
       } finally {
         configService.setCliOverlay({});
       }

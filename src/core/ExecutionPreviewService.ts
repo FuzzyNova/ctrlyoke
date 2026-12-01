@@ -2,6 +2,7 @@ import {
   analyzeCompatibility,
   type CompatibilityExecutionTarget,
 } from "../types/CompatibilityAnalyzer";
+import { withInlineChildSettingsDefaults } from "./InlineChildSettingsDefaults";
 import type {
   CompatibilityDiagnostic,
   HarnessCapabilityRegistrySnapshot,
@@ -1091,7 +1092,13 @@ export class ExecutionPreviewService {
     // resolves references and trust from the parent's paths (D13).
     const inlineDefinition = authored.workflow;
     const fullDefinition = isMultiStepInlineDefinition(inlineDefinition);
-    const childPreview = await this.buildUnredacted(
+    // A launched child seeds its root from settings, so its steps resolve
+    // that settings layer, not the bare defaults the parent resolves against.
+    const childService = new ExecutionPreviewService({
+      ...this.options,
+      defaults: withInlineChildSettingsDefaults(this.options.defaults),
+    });
+    const childPreview = await childService.buildUnredacted(
       {
         workflow: definition,
         // A full definition previews every step; a single-step one is its step.
