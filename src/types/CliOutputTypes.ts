@@ -261,6 +261,17 @@ export interface UniversalCliOutput {
    */
   events: CliEvent[];
 
+  /**
+   * Paged run view only (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Shrinking
+   * the light layer"): the aggregate's events by reference. When present,
+   * `events` is `[]` on the wire and each element stands for one event: a number
+   * indexes the flat, render-ordered list of the same attempt identity's
+   * activity events (an identical stub), a `CliEvent` is an event with no
+   * identical activity twin. `expandPagedAggregateEvents` restores `events` on
+   * the receiving side.
+   */
+  pagedEventRefs?: Array<number | CliEvent>;
+
   /** Response metadata (tokens, session, model, etc.) */
   metadata: OutputMetadata;
 }

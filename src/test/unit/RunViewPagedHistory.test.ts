@@ -18,6 +18,7 @@ import { normalizeCliEvents } from "../../utils/CliEventNormalizer";
 import { normalizeStructuredActivityEvents } from "../../utils/OutputAttemptIdentity";
 import {
   buildPagedRunHistory,
+  expandPagedAggregateEvents,
   fillPagedRunHistory,
 } from "../../utils/RunViewPagedHistory";
 import {
@@ -281,7 +282,8 @@ function makeHistory(): WorkflowOutputHistory {
 
 const BUILD = { pageBudgetBytes: 1024 * 1024, nextSequence: 42 };
 
-function allEvents(history: WorkflowOutputHistory): CliEvent[] {
+function allEvents(paged: WorkflowOutputHistory): CliEvent[] {
+  const history = expandPagedAggregateEvents(paged);
   return [
     ...(history.activityEntries ?? []).flatMap((entry) => entry.events ?? []),
     ...history.orderedEntries.flatMap((entry) =>
@@ -334,7 +336,7 @@ suite("RunViewPagedHistory", () => {
     assert.ok(paged.stats.stubCount >= stubbed.length);
   });
 
-  test("marks every structured slice normalized and empties absorbed ones", () => {
+  test("marks every structured slice normalized and drops absorbed ones", () => {
     const paged = buildPagedRunHistory(makeHistory(), BUILD);
     const slices = (paged.history.activityEntries ?? []).filter(
       (entry) => entry.kind === OUTPUT_ACTIVITY_KINDS.STRUCTURED
@@ -344,17 +346,31 @@ suite("RunViewPagedHistory", () => {
       assert.strictEqual(slice.eventsNormalized, true);
       assert.ok(Array.isArray(slice.events));
     }
-    // The slice that only held the edit's INITIATED half's completion is absorbed.
-    assert.ok(slices.some((slice) => slice.events?.length === 0));
+    // Slices normalization emptied are not sent at all.
+    assert.ok(slices.every((slice) => (slice.events?.length ?? 0) > 0));
+    const input = makeHistory();
+    const normalized = normalizeStructuredActivityEvents(
+      input.activityEntries ?? []
+    );
+    const emptied = (input.activityEntries ?? []).filter(
+      (entry) =>
+        entry.kind === OUTPUT_ACTIVITY_KINDS.STRUCTURED &&
+        !normalized.get(entry)?.length
+    );
+    assert.ok(emptied.length > 0);
+    assert.strictEqual(paged.stats.droppedEmptySlices, emptied.length);
     for (const entry of paged.history.activityEntries ?? []) {
       if (entry.kind !== OUTPUT_ACTIVITY_KINDS.STRUCTURED) {
         assert.strictEqual(entry.eventsNormalized, undefined);
       }
     }
-    // The activity order is the input order.
+    // The remaining activity keeps the input order.
+    const dropped = new Set(emptied.map((entry) => entry.sequence));
     assert.deepStrictEqual(
       (paged.history.activityEntries ?? []).map((entry) => entry.sequence),
-      (makeHistory().activityEntries ?? []).map((entry) => entry.sequence)
+      (input.activityEntries ?? [])
+        .map((entry) => entry.sequence)
+        .filter((sequence) => !dropped.has(sequence))
     );
   });
 
@@ -363,8 +379,8 @@ suite("RunViewPagedHistory", () => {
     const activity = (paged.history.activityEntries ?? [])
       .flatMap((entry) => entry.events ?? [])
       .filter((event) => event.body);
-    const aggregate = paged.history.orderedEntries
-      .flatMap((entry) =>
+    const aggregate = expandPagedAggregateEvents(paged.history)
+      .orderedEntries.flatMap((entry) =>
         entry.kind === OUTPUT_HISTORY_KINDS.CLI
           ? (entry.cliOutput.structured?.events ?? [])
           : []
@@ -415,7 +431,8 @@ suite("RunViewPagedHistory", () => {
     entry.cliOutput.structured!.events = events;
     const paged = buildPagedRunHistory(input, BUILD);
     const aggregateBash = (
-      paged.history.orderedEntries[0] as OrderedCliHistoryEntry
+      expandPagedAggregateEvents(paged.history)
+        .orderedEntries[0] as OrderedCliHistoryEntry
     ).cliOutput.structured!.events!.find(
       (event) => event.type === CLI_EVENT_TYPES.BASH_COMMAND
     )!;
@@ -513,14 +530,18 @@ suite("RunViewPagedHistory", () => {
     );
     const expected: WorkflowOutputHistory = {
       ...input,
-      activityEntries: (input.activityEntries ?? []).map((entry) =>
-        entry.kind === OUTPUT_ACTIVITY_KINDS.STRUCTURED
-          ? {
-              ...entry,
-              events: normalized.get(entry) ?? [],
-              eventsNormalized: true,
-            }
-          : entry
+      activityEntries: (input.activityEntries ?? []).flatMap((entry) =>
+        entry.kind !== OUTPUT_ACTIVITY_KINDS.STRUCTURED
+          ? [entry]
+          : normalized.get(entry)?.length
+            ? [
+                {
+                  ...entry,
+                  events: normalized.get(entry)!,
+                  eventsNormalized: true,
+                },
+              ]
+            : []
       ),
     };
     assert.deepStrictEqual(filled, expected);
@@ -528,6 +549,107 @@ suite("RunViewPagedHistory", () => {
     assert.ok(
       allEvents(filled).every((event) => !event.body && !event.stubEstimate)
     );
+  });
+
+  test("sends aggregate events by reference to identical activity stubs", () => {
+    const input = makeHistory();
+    // An aggregate-only event and a differing copy stay literal.
+    const first = input.orderedEntries[0] as OrderedCliHistoryEntry;
+    const abandoned = {
+      type: CLI_EVENT_TYPES.BACKGROUND_WORK_ABANDONED,
+      data: { count: 2 },
+    } as unknown as CliEvent;
+    const events = first.cliOutput.structured!.events!.map((event) =>
+      event.type === CLI_EVENT_TYPES.BASH_COMMAND
+        ? ({
+            ...event,
+            data: { ...event.data, output: "different aggregate output" },
+          } as CliEvent)
+        : event
+    );
+    first.cliOutput.structured!.events = [...events, abandoned];
+    const paged = buildPagedRunHistory(deepFreeze(input), BUILD);
+
+    const out = paged.history.orderedEntries as OrderedCliHistoryEntry[];
+    const structured = out[0].cliOutput.structured!;
+    assert.deepStrictEqual(structured.events, []);
+    const refs = structured.pagedEventRefs!;
+    assert.strictEqual(refs.length, events.length + 1);
+    const literals = refs.filter(
+      (ref) => typeof ref !== "number"
+    ) as CliEvent[];
+    assert.ok(literals.some((event) => event.type === abandoned.type));
+    assert.ok(
+      literals.some((event) => event.type === CLI_EVENT_TYPES.BASH_COMMAND),
+      "the differing copy stays literal"
+    );
+    assert.ok(refs.some((ref) => typeof ref === "number"));
+    assert.ok(paged.stats.aggregateRefHits > 0);
+    assert.ok(paged.stats.aggregateRefBytes > 0);
+    assert.ok(paged.stats.aggregateLiteralEvents >= literals.length);
+
+    // Every index names an activity stub with the same serialization.
+    const expanded = expandPagedAggregateEvents(paged.history);
+    const flat = (paged.history.activityEntries ?? [])
+      .filter(
+        (entry) =>
+          entry.target.kind === FINAL_STEP_PHASES.QUEUE &&
+          entry.attemptIndex === 0
+      )
+      .flatMap((entry) => entry.events ?? []);
+    refs.forEach((ref, position) => {
+      if (typeof ref !== "number") return;
+      assert.strictEqual(
+        JSON.stringify(flat[ref]),
+        JSON.stringify(
+          (expanded.orderedEntries[0] as OrderedCliHistoryEntry).cliOutput
+            .structured!.events[position]
+        )
+      );
+    });
+    // Receiving-side expansion never reaches the wire form.
+    assert.ok(!JSON.stringify(expanded).includes("pagedEventRefs"));
+  });
+
+  test("expandPagedAggregateEvents restores by reference without mutating", () => {
+    const paged = buildPagedRunHistory(makeHistory(), BUILD);
+    const history = deepFreeze(paged.history);
+    const before = JSON.stringify(history);
+    const expanded = expandPagedAggregateEvents(history);
+    assert.strictEqual(JSON.stringify(history), before);
+    assert.notStrictEqual(expanded, history);
+    const activityEvents = new Set(
+      (expanded.activityEntries ?? []).flatMap((entry) => entry.events ?? [])
+    );
+    let shared = 0;
+    for (const entry of expanded.orderedEntries) {
+      if (entry.kind !== OUTPUT_HISTORY_KINDS.CLI) continue;
+      const structured = entry.cliOutput.structured!;
+      assert.strictEqual(structured.pagedEventRefs, undefined);
+      for (const event of structured.events) {
+        if (activityEvents.has(event)) shared += 1;
+      }
+    }
+    assert.ok(shared > 0);
+    const original = (history.orderedEntries[0] as OrderedCliHistoryEntry)
+      .cliOutput.structured!.pagedEventRefs!;
+    const index = original.find((ref) => typeof ref === "number") as number;
+    const flat = (history.activityEntries ?? [])
+      .filter(
+        (entry) =>
+          entry.attemptIndex === 0 &&
+          entry.target.kind === FINAL_STEP_PHASES.QUEUE
+      )
+      .flatMap((entry) => entry.events ?? []);
+    const position = original.indexOf(index);
+    assert.strictEqual(
+      (expanded.orderedEntries[0] as OrderedCliHistoryEntry).cliOutput
+        .structured!.events[position],
+      flat[index]
+    );
+    // A history without refs is returned as is.
+    const plain = makeHistory();
+    assert.strictEqual(expandPagedAggregateEvents(plain), plain);
   });
 
   test("does not mutate its input", () => {

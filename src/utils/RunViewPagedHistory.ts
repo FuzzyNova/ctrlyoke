@@ -71,6 +71,14 @@ export interface RunViewPagedStats {
   /** Everything else: run metadata, undo records. */
   metadataBytes: number;
   stubCount: number;
+  /** Aggregate events sent as an index into the identity's activity events. */
+  aggregateRefHits: number;
+  /** Serialized bytes those events would have cost as literal stubs. */
+  aggregateRefBytes: number;
+  /** Aggregate events kept literal (no identical activity twin). */
+  aggregateLiteralEvents: number;
+  /** Structured activity slices omitted because normalization emptied them. */
+  droppedEmptySlices: number;
   bodyCount: number;
   pageCount: number;
   /** Total serialized bytes of all pages. */
@@ -97,6 +105,19 @@ const encoder = new TextEncoder();
 
 function utf8Length(text: string): number {
   return encoder.encode(text).length;
+}
+
+interface AggregateRefCounters {
+  hits: number;
+  hitBytes: number;
+  literal: number;
+}
+
+/** One attempt identity's stubbed activity events, in render order. */
+interface FlatActivityEvents {
+  events: CliEvent[];
+  /** Serialized stub → index of its first occurrence in `events`. */
+  indexByJson: Map<string, number>;
 }
 
 interface BodyRecord {
@@ -289,6 +310,10 @@ export function buildPagedRunHistory(
     stubs.push(stub);
   };
 
+  const flatByIdentity = new Map<string, FlatActivityEvents>();
+  const counters: AggregateRefCounters = { hits: 0, hitBytes: 0, literal: 0 };
+  let droppedEmptySlices = 0;
+
   // Activity slices, in the order the rows render.
   const source = history.activityEntries;
   let activityEntries = source;
@@ -303,24 +328,43 @@ export function buildPagedRunHistory(
     const normalized = normalizeStructuredActivityEvents(
       order.map(({ entry }) => entry)
     );
-    const next: OutputActivityEntry[] = new Array(source.length);
+    const next: Array<OutputActivityEntry | undefined> = new Array(
+      source.length
+    );
     for (const { entry, index } of order) {
       if (entry.kind !== OUTPUT_ACTIVITY_KINDS.STRUCTURED) {
         next[index] = entry;
         continue;
       }
-      next[index] = {
-        ...entry,
-        events: stubStructuredEvents(
-          normalized.get(entry) ?? [],
-          activityIdentityKey(entry),
-          events,
-          onStub
-        ),
-        eventsNormalized: true,
-      };
+      const identity = activityIdentityKey(entry);
+      const stubbed = stubStructuredEvents(
+        normalized.get(entry) ?? [],
+        identity,
+        events,
+        onStub
+      );
+      // A slice normalization emptied projects nothing, so it is not sent.
+      if (stubbed.length === 0) {
+        droppedEmptySlices += 1;
+        continue;
+      }
+      let flat = flatByIdentity.get(identity);
+      if (!flat) {
+        flat = { events: [], indexByJson: new Map() };
+        flatByIdentity.set(identity, flat);
+      }
+      for (const stub of stubbed) {
+        const json = JSON.stringify(stub);
+        if (!flat.indexByJson.has(json)) {
+          flat.indexByJson.set(json, flat.events.length);
+        }
+        flat.events.push(stub);
+      }
+      next[index] = { ...entry, events: stubbed, eventsNormalized: true };
     }
-    activityEntries = next;
+    activityEntries = next.filter(
+      (entry): entry is OutputActivityEntry => entry !== undefined
+    );
   }
 
   const orderedEntries: OrderedHistoryEntry[] = history.orderedEntries.map(
@@ -328,19 +372,52 @@ export function buildPagedRunHistory(
       if (entry.kind !== OUTPUT_HISTORY_KINDS.CLI) return entry;
       const structured = entry.cliOutput.structured;
       if (!structured?.events?.length) return entry;
+      const identity = cliEntryIdentityKey(getCliEntryIdentity(entry));
+      const aggregateStubs: CliEvent[] = [];
+      const stubbed = stubStructuredEvents(
+        structured.events,
+        identity,
+        events,
+        (stub) => aggregateStubs.push(stub)
+      );
+      const flat = flatByIdentity.get(identity);
+      const refs: Array<number | CliEvent> = [];
+      let hits = 0;
+      let hitBytes = 0;
+      for (const event of stubbed) {
+        const json = JSON.stringify(event);
+        const index = flat?.indexByJson.get(json);
+        if (index !== undefined) {
+          refs.push(index);
+          hits += 1;
+          hitBytes += utf8Length(json);
+        } else {
+          refs.push(event);
+        }
+      }
+      if (hits === 0) {
+        // Nothing to reference: keep the plain form.
+        for (const stub of aggregateStubs) onStub(stub);
+        counters.literal += stubbed.length;
+        return {
+          ...entry,
+          cliOutput: {
+            ...entry.cliOutput,
+            structured: { ...structured, events: stubbed },
+          },
+        };
+      }
+      counters.hits += hits;
+      counters.hitBytes += hitBytes;
+      counters.literal += stubbed.length - hits;
+      for (const stub of aggregateStubs) {
+        if (refs.includes(stub)) onStub(stub);
+      }
       return {
         ...entry,
         cliOutput: {
           ...entry.cliOutput,
-          structured: {
-            ...structured,
-            events: stubStructuredEvents(
-              structured.events,
-              cliEntryIdentityKey(getCliEntryIdentity(entry)),
-              events,
-              onStub
-            ),
-          },
+          structured: { ...structured, events: [], pagedEventRefs: refs },
         },
       };
     }
@@ -385,7 +462,15 @@ export function buildPagedRunHistory(
     history: pagedHistory,
     pageTable,
     pages,
-    stats: measureStats(history, pagedHistory, stubs, pageTable, options),
+    stats: measureStats(
+      history,
+      pagedHistory,
+      stubs,
+      pageTable,
+      options,
+      counters,
+      droppedEmptySlices
+    ),
   };
 }
 
@@ -394,7 +479,9 @@ function measureStats(
   paged: WorkflowOutputHistory,
   stubs: readonly CliEvent[],
   pageTable: readonly RunViewPageTableEntry[],
-  options: BuildPagedRunHistoryOptions
+  options: BuildPagedRunHistoryOptions,
+  counters: AggregateRefCounters,
+  droppedEmptySlices: number
 ): RunViewPagedStats {
   const lightBytes = utf8Length(JSON.stringify(paged));
   let stubBytes = 0;
@@ -416,6 +503,10 @@ function measureStats(
     stepOutputBytes,
     metadataBytes: Math.max(0, lightBytes - entriesBytes - stepOutputBytes),
     stubCount: stubs.length,
+    aggregateRefHits: counters.hits,
+    aggregateRefBytes: counters.hitBytes,
+    aggregateLiteralEvents: counters.literal,
+    droppedEmptySlices,
     bodyCount: pageTable.reduce((sum, page) => sum + page.bodyCount, 0),
     pageCount: pageTable.length,
     bodyBytes: sizes.reduce((sum, bytes) => sum + bytes, 0),
@@ -487,15 +578,15 @@ function fillOutputs(
  * With all pages present the result deep-equals the input history except for
  * the normalization the builder applied: each structured activity slice carries
  * its attempt-normalized events (tool calls merged with their results, streamed
- * bash updates merged; slices fully absorbed hold `[]`) and
- * `eventsNormalized: true`. Aggregate copies, snapshots and everything else are
+ * bash updates merged) and `eventsNormalized: true`; slices fully absorbed by
+ * that normalization are absent. Aggregate copies, snapshots and everything else are
  * equal to the input.
  */
 export function fillPagedRunHistory(
   paged: Pick<PagedRunHistory, "history">,
   pages: RunViewPages
 ): WorkflowOutputHistory {
-  const { history } = paged;
+  const history = expandPagedAggregateEvents(paged.history);
   const promptOutputs = fillOutputs(
     history.promptOutputs,
     pages
@@ -534,5 +625,75 @@ export function fillPagedRunHistory(
           ),
         }
       : {}),
+  };
+}
+
+/**
+ * The flat, render-ordered list of an attempt identity's activity events: the
+ * structured slices sorted by timestamp, then sequence, concatenated. The
+ * numbers in `pagedEventRefs` index it.
+ */
+function flatActivityEventsByIdentity(
+  activityEntries: readonly OutputActivityEntry[]
+): Map<string, CliEvent[]> {
+  const byIdentity = new Map<string, CliEvent[]>();
+  const sorted = [...activityEntries].sort(
+    (left, right) =>
+      left.timestampMs - right.timestampMs || left.sequence - right.sequence
+  );
+  for (const entry of sorted) {
+    if (entry.kind !== OUTPUT_ACTIVITY_KINDS.STRUCTURED || !entry.events) {
+      continue;
+    }
+    const key = activityIdentityKey(entry);
+    const list = byIdentity.get(key);
+    if (list) list.push(...entry.events);
+    else byIdentity.set(key, [...entry.events]);
+  }
+  return byIdentity;
+}
+
+/**
+ * Receiving side of the aggregate-by-reference encoding: restores each CLI
+ * aggregate's `structured.events` from `pagedEventRefs`, pointing at the very
+ * stub objects of the activity events (no clones), and drops `pagedEventRefs`.
+ * Copy-on-write: entries without refs, and a history without any, are returned
+ * as they are, and the input is never mutated. Never serialized: expand only
+ * after the history has been received.
+ */
+export function expandPagedAggregateEvents(
+  history: WorkflowOutputHistory
+): WorkflowOutputHistory {
+  const hasRefs = history.orderedEntries.some(
+    (entry) =>
+      entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+      entry.cliOutput.structured?.pagedEventRefs
+  );
+  if (!hasRefs) return history;
+  const flat = flatActivityEventsByIdentity(history.activityEntries ?? []);
+  return {
+    ...history,
+    orderedEntries: history.orderedEntries.map((entry) => {
+      if (entry.kind !== OUTPUT_HISTORY_KINDS.CLI) return entry;
+      const structured = entry.cliOutput.structured;
+      const refs = structured?.pagedEventRefs;
+      if (!structured || !refs) return entry;
+      const list = flat.get(cliEntryIdentityKey(getCliEntryIdentity(entry)));
+      const { pagedEventRefs: _refs, ...rest } = structured;
+      return {
+        ...entry,
+        cliOutput: {
+          ...entry.cliOutput,
+          structured: {
+            ...rest,
+            events: refs.flatMap((ref) => {
+              if (typeof ref !== "number") return [ref];
+              const event = list?.[ref];
+              return event ? [event] : [];
+            }),
+          },
+        },
+      };
+    }),
   };
 }

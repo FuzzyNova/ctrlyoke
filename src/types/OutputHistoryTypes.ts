@@ -80,7 +80,8 @@ export interface OutputActivityEntry {
   kind: OutputActivityKind;
   events?: CliEvent[];
   /** Events were normalized across the complete attempt; do not normalize them again.
-   * Set on every structured slice of that attempt, including slices with no events.
+   * Set on every structured slice of that attempt. A slice normalization emptied
+   * is omitted from the paged run view (it projects nothing).
    */
   eventsNormalized?: boolean;
   text?: string;

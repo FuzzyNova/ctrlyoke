@@ -28,6 +28,7 @@ import { normalizeCliEventsWithSource } from "@root/utils/CliEventNormalizer";
 import { stubPagedEvent } from "@root/utils/RunViewStub";
 import {
   buildPagedRunHistory,
+  expandPagedAggregateEvents,
   fillPagedRunHistory,
 } from "@root/utils/RunViewPagedHistory";
 import type { CliOutput } from "@/types/cliEvents";
@@ -234,6 +235,14 @@ function fixtureAttempts(): FixtureAttempt[] {
             type: CLI_EVENT_TYPES.FILE_DELETE,
             data: { path: "src/old.ts", success: true },
           },
+          bash("bash-late", OPERATION_STATUS.INITIATED),
+        ],
+        // Absorbed entirely into the slice above: the paged form omits it.
+        [
+          bash("bash-late", OPERATION_STATUS.COMPLETED, {
+            exitCode: 0,
+            output: "done",
+          }),
         ],
       ],
     },
@@ -443,6 +452,13 @@ describe("stubbed run-view history row equivalence", () => {
     pageBudgetBytes: 1024 * 1024,
     nextSequence: 1,
   });
+  // The client receive path expands aggregate refs before anything reads them.
+  const stubbedHistory = expandPagedAggregateEvents(stubbed.history);
+
+  it("sends aggregate events by reference in this fixture", () => {
+    expect(stubbed.stats.aggregateRefHits).toBeGreaterThan(0);
+    expect(stubbed.stats.droppedEmptySlices).toBeGreaterThan(0);
+  });
 
   it("projects streamed long bash updates in an aggregate-only history", () => {
     const history = makeHistory();
@@ -470,13 +486,13 @@ describe("stubbed run-view history row equivalence", () => {
       pageBudgetBytes: 1024 * 1024,
       nextSequence: 1,
     });
-    expect(rowIdentity(projectRows(paged.history))).toEqual(
-      rowIdentity(projectRows(history))
-    );
+    expect(
+      rowIdentity(projectRows(expandPagedAggregateEvents(paged.history)))
+    ).toEqual(rowIdentity(projectRows(history)));
   });
 
   it("the fixture stubs every paged event type it contains", () => {
-    const rows = projectRows(stubbed.history);
+    const rows = projectRows(stubbedHistory);
     const stubTypes = new Set(
       stubRows(rows).map((row) =>
         row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT ? row.event.type : ""
@@ -496,7 +512,7 @@ describe("stubbed run-view history row equivalence", () => {
   });
 
   it("projects the same keys, kinds and order as the full history", () => {
-    expect(rowIdentity(projectRows(stubbed.history))).toEqual(
+    expect(rowIdentity(projectRows(stubbedHistory))).toEqual(
       rowIdentity(projectRows(full))
     );
   });
@@ -517,7 +533,7 @@ describe("stubbed run-view history row equivalence", () => {
           outputContentWidth: width,
           collapsedToolOutputLineCount: lineCount,
         };
-        const stubRowsAll = projectRows(stubbed.history, options);
+        const stubRowsAll = projectRows(stubbedHistory, options);
         const fullRows = projectRows(full, options);
         expect(stubRowsAll).toHaveLength(fullRows.length);
         let compared = 0;
@@ -540,7 +556,7 @@ describe("stubbed run-view history row equivalence", () => {
 
   it("builds the same diff and tool-call plans from a stub as from the full row", () => {
     const options = { outputContentWidth: 760, diffViewType: "split" as const };
-    const stubRowsAll = projectRows(stubbed.history, options);
+    const stubRowsAll = projectRows(stubbedHistory, options);
     const fullRows = projectRows(full, options);
     stubRowsAll.forEach((row, index) => {
       const fullRow = fullRows[index];
@@ -575,7 +591,7 @@ describe("stubbed run-view history row equivalence", () => {
       workspaceSnapshots: { 0: snapshot },
       defaultDiffCollapsed: true,
     };
-    const a = projectRows(stubbed.history, options);
+    const a = projectRows(stubbedHistory, options);
     const b = projectRows(full, options);
     a.forEach((row, index) => {
       expect(estimateOutputRowHeight(row, 13, 400), row.key).toBe(
@@ -622,7 +638,7 @@ describe("stubbed run-view history row equivalence", () => {
     const expected = buildUndoCandidatesForOutputs(outputsOf(full), snapshot);
     expect(expected.length).toBeGreaterThan(0);
     const actual = buildUndoCandidatesForOutputs(
-      outputsOf(stubbed.history),
+      outputsOf(stubbedHistory),
       snapshot
     );
     // Which files change, how, and whether each can be undone is unchanged.

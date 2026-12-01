@@ -116,6 +116,10 @@ try {
   for (const [label, bytes] of rows)
     console.log(`${label.padEnd(50)} ${mb(bytes)}`);
   console.log(
+    `aggregate events by reference: ${stats.aggregateRefHits} hits (${mb(stats.aggregateRefBytes)} not sent), ` +
+      `${stats.aggregateLiteralEvents} literal; empty activity slices dropped: ${stats.droppedEmptySlices}`
+  );
+  console.log(
     `stubs ${stats.stubCount}, bodies ${stats.bodyCount}, pages ${stats.pageCount}`
   );
   const sizes = stats.pageBytes;
