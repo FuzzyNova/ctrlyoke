@@ -1738,6 +1738,47 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     child lineages (now left out; see Decisions).
   - Known limit (accepted): a client viewing a projection under a never-saved new workflow
     has no view address, so both copy controls are disabled until the first save.
+- **Round 21 — Refresh from source and Extract to file (reviewed pass 22, 2026-12-01; full
+  `npm test` green, 9623 + 5278).** All four steps landed; Extract needs a fix round (22).
+  - Refresh host (~288e0d024, ~7ad726ffb): `inlineCopySources` on the descriptor through
+    `InlineCopyProvenanceService`; the step save (`UPDATE_PROMPT`/final step) carries
+    `inlineCopy` (`record`/`clear`) and the host records only after the write commits, keyed
+    through `resolveInlineWrapper` (carried `stepId` / `finalStep` / nested inline path).
+    Served by `LOAD_INLINE_COPY_SOURCE` → `INLINE_COPY_SOURCE_LOADED` with `exists` and a
+    label (a small request/reply because the record is written without a revision bump).
+    Shared guards in `src/utils/InlineCopyProvenanceGuards.ts`.
+  - Refresh UI (~8f4d3a9d4): **Refresh from <source>** on the summary card, through the copy
+    request and confirmation with a "replaces … including edits" line. Docs and CHANGELOG.
+  - Extract host (~b28764c2f): `InlineWorkflowExtract.ts` (pure build + report),
+    `InlineExtractService.ts` (`EXTRACT_INLINE_DEFINITION` preview/commit →
+    `INLINE_DEFINITION_EXTRACTED`), exclusive-create (`wx`) write inside the workspace,
+    revision check before the write, byte-identical rollback, provenance cleared, served in
+    projections. Save As and Extract share `serializeWorkflowDocument`.
+  - Extract UI (~ca7324fc0): **Extract to file…**, `inlineExtractStore`,
+    `InlineExtractModal`; docs section and CHANGELOG bullet. Only two Vitest cases.
+  - **Fixed in review** (~0f8b9287c): the modal compared the trust scope against a literal
+    and showed its raw value.
+  - **Found in review, queued for round 22** (code review by two reviewers, verified):
+    1. Extract bakes settings defaults into the file for a working file without
+       `settingsDefaultedKeys` (every pre-record draft); it must use Copy's
+       `withoutSettingsDefaults` fallback.
+    2. Extract bakes CLI `--var` values (merged into the working file's `vars` with no record)
+       into a workspace file.
+    3. Rollback deletes the file on any throw from the replacement, even one after the parent
+       write landed.
+    4. Approvals are rechecked only for a restricted trust scope; a secret-preflight error is
+       reported as "no unapproved grants"; new `as unknown as` casts.
+    5. UI: after a successful Extract the open editor still holds the inline draft, so
+       **Update** writes it back over the file reference; Extract is enabled on a dirty
+       draft but extracts the saved step; the commit reuses the revisions captured when the
+       modal opened; the webview's own path proposal overrides the host's
+       `proposeExtractTargetPath`; duplicated stale-reply helpers between `inlineCopyStore`
+       and `inlineExtractStore`.
+    6. Copy into a never-saved step (`EXECUTE_PROMPT`/insert) records no provenance, so the
+       main way to add a copied lane never offers Refresh.
+  - **Playwright pass deferred.** The hosted dev dashboard was started and reached, but the
+    pass was not run against code with the confirmed Extract bugs; it moves to round 22's
+    review.
 
 ### Next
 
@@ -1746,21 +1787,19 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 21 — Refresh from source and Extract to file (queued).**
-   1. Refresh host: descriptor provenance `inlineCopySources` keyed by `inlinePathKey`,
-      recorded when a copied definition is saved, served to the webview (claude sonnet).
-   2. Refresh UI: **Refresh from <source>** on the summary card, through the copy request and
-      confirmation (codex terra).
-   3. Extract host: I12 reverse rebasing, baked-in inherited keys, trust, new-file write and
-      revision-checked replacement (claude sonnet).
-   4. Extract UI: **Extract to file…** with its confirmation, docs, CHANGELOG (codex terra).
-   The orchestrator's review of round 21 includes the Playwright pass over Test run, Copy,
-   Refresh and Extract on the dev host (queued steps have no Playwright server), including
-   read-only after start with a script-only inline workflow.
-2. **Round 22 — queue entry points and leftovers.** Existing-workflow picker in the queue
-   entry points (cleanup 3) over `buildInlineCopy`; fixes from the Playwright pass; the
-   deferred unaddressed-workflow preview if cheap.
-4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
+1. **Round 22 — Extract fixes, new-step provenance, queue entry points (queued).**
+   1. Extract host fixes 1–4 above (claude sonnet).
+   2. Extract UI fixes 5 above, shared copy/extract request helper, Vitest gaps (codex terra).
+   3. New-step provenance (6 above) (claude sonnet).
+   4. Queue entry points host: `APPEND_INLINE_SUB_WORKFLOW` (cleanup 3; see Decisions
+      "Queue entry points (pass 22)") (claude sonnet).
+   5. Queue entry points UI: the workflow chooser in front of the file picker (codex terra).
+   The review of round 22 includes the deferred Playwright pass over Test run, Copy, Refresh,
+   Extract and the queue chooser on the dev host, including read-only after start with a
+   script-only inline workflow.
+2. **Round 23 — fixes from the Playwright pass**, and the deferred unaddressed-workflow
+   preview if cheap.
+3. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
    the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
    workflows are unreleased, so fixes to them are not changes users notice), shared
    "single prompt or script step" wording, and a requirement-by-requirement sweep of
@@ -2180,3 +2219,32 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   "replaces the inline workflow, including edits since it was copied" line, and applies
   through the draft like Copy, so undo and the revision check are the normal ones. No
   descriptor schema bump: the field is optional and older readers ignore it.
+- **Extract never bakes host values (pass 22).** Round 21's Extract took "don't compare
+  against today's settings" to mean no fallback for a working file without
+  `settingsDefaultedKeys`, so pre-record drafts baked the user's settings. Extract uses the
+  same `withoutSettingsDefaults` fallback as Copy (dropped keys listed as guessed). CLI
+  `--var` values: `mergeCliVarsIntoWorkflow` records the merged names in the working root's
+  `_runtime.cliVarNames` (additive `_runtime` bookkeeping, stripped from authored output like
+  the rest of `_runtime`), and Extract excludes them. For an older working file with no record
+  whose lineage has an existing `originalFile`, inherited vars come from that file's authored
+  `vars` (a name absent there is dropped and listed); a dashboard-only lineage cannot have
+  CLI vars.
+- **Copy provenance and undo (pass 22, accepted).** Only step saves update
+  `inlineCopySources`; undo, redo, MCP and CLI edits do not. After undoing a copy the card can
+  still offer **Refresh from X** for a hand-written definition. Accepted: Refresh always
+  confirms replacing the current definition, so nothing is lost silently, and keeping the
+  record in step with undo would need a revision-indexed history of it. A stale entry for a
+  step converted to prompt or script stays hidden (the reply requires an inline wrapper).
+- **Queue entry points (pass 22; cleanup 3).** **Queue as Sub-workflow…**, **Queue Workflow
+  to Run Next…** and **Run Workflow Alongside Current Step…** (New menu and workflow
+  controls) first open a webview chooser in both the panel and the hosted browser: the
+  project's workflows (the same list as **Copy from existing…**: `recentWorkflows` minus the
+  viewed lineage and child lineages) and **Browse for a file…**, which continues to the
+  existing file pickers unchanged. Picking a workflow sends `COPY_INLINE_DEFINITION` for the
+  captured view address, shows `InlineCopyConfirmModal` with the same report and refusal
+  rules, and Confirm sends `APPEND_INLINE_SUB_WORKFLOW { definition, position, mutation,
+  inlineCopy }`. The host appends one sub-workflow step whose `workflow` is the definition
+  (name from the copy), through the same append path, validation, revision check and
+  `parallelWithCurrent` rules as a file sub-workflow append, then records the copy source for
+  the new step's key. The workspace viewer's file menus and the VS Code Explorer command
+  start from a file and stay file-only.
