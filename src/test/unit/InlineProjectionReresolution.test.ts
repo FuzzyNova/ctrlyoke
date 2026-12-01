@@ -572,6 +572,57 @@ suite("Inline projection re-resolution", () => {
     assert.strictEqual(inlineViews(messages, CLIENT_C).length, cViewCount);
   });
 
+  test("clients sharing a wrapper refresh independently and survive another client leaving", async () => {
+    const messages = viewClientsAs(orchestrator, [
+      [CLIENT_A, runAddress],
+      [CLIENT_B, runAddress],
+      [CLIENT_C, runAddress],
+      [CLIENT_D, runAddress],
+    ]);
+    const a1 = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const b1 = await orchestrator.openInlineProjection(
+      CLIENT_B,
+      runAddress,
+      wrapperId
+    );
+    const c2 = await openTwoLevels(CLIENT_C);
+    const bBefore = inlineViews(messages, CLIENT_B).length;
+    const dBefore = inlineViews(messages, CLIENT_D).length;
+
+    await orchestrator.updatePromptInQueue(
+      inlineMutation(a1, await revision()),
+      0,
+      "shared edit",
+      {},
+      undefined,
+      undefined,
+      CLIENT_A
+    );
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(inlineViews(messages, CLIENT_B).length, bBefore + 1);
+    assert.deepStrictEqual(lastView(messages, CLIENT_B).address, b1);
+    assert.strictEqual(
+      (lastView(messages, CLIENT_B).definition?.steps?.[0] as any).prompt,
+      "shared edit"
+    );
+    assert.deepStrictEqual(lastView(messages, CLIENT_C).address, c2);
+    assert.strictEqual(inlineViews(messages, CLIENT_D).length, dBefore);
+
+    await orchestrator.closeInlineProjection(CLIENT_C, 1);
+    assert.strictEqual(frameCount(CLIENT_C), 1);
+    assert.strictEqual(frameCount(CLIENT_A), 1);
+    assert.strictEqual(frameCount(CLIENT_B), 1);
+    orchestrator.unregisterClient(CLIENT_A);
+    assert.strictEqual(frameCount(CLIENT_A), 0);
+    assert.strictEqual(frameCount(CLIENT_B), 1);
+    assert.strictEqual(frameCount(CLIENT_C), 1);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_B), b1);
+  });
+
   test("closing republishes the surviving frame, and closing the last returns the client to the base", async () => {
     const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
     const a2 = await openTwoLevels(CLIENT_A);
