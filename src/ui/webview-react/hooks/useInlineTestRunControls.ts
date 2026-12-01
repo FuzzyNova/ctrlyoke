@@ -9,6 +9,7 @@ import {
   type WorkflowExecutionControlAction,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
+import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
   useInlineTestRunStore,
@@ -37,6 +38,9 @@ export function useTestRunDisabledReason(): string | null {
   const switching = useUiStore((s) => s.pendingRunViewRequestId !== null);
   const revision = useUiStore((s) => s.displayedDefinitionRevision);
   const launching = useInlineTestRunStore((s) => s.launching);
+  // The workflow it belongs to was deleted: there is nothing to test from.
+  const deleted = useIsViewingDeletedWorkflow();
+  if (deleted) return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_DELETED;
   if (!top || !top.committed || !top.address || revision === null) {
     return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_UNCOMMITTED;
   }

@@ -609,8 +609,9 @@ workflow.
   workflow opens: cancel a picker and you stay where you were. Favorite,
   schedule, export and duplicate act on the workflow you name without leaving.
   Right-clicking the workflow name acts on the workflow the inline workflow
-  belongs to. Deleting that workflow is refused while you are inside it; go back
-  to it first.
+  belongs to. Deleting that workflow from here works as it does from the
+  workflow itself: the inline workflow stays on screen, read-only, under the
+  deleted banner until you restore the workflow or close it.
 - **Run, Pause and Stop act on its Test run.** Run is **Test run** (the bug
   icon), and Pause, Resume and Stop control the inline workflow's active Test
   run (see [Test run](#test-run)). **Queue from File**, **Queue as

@@ -363,6 +363,13 @@ function isValidPending(pending: unknown): pending is InlinePendingWrapper {
  * chain as one parent mutation (lazy creation).
  */
 export class InlineProjectionService {
+  /**
+   * Lineages deleted to Recently deleted while stacks were open on them. Their
+   * stacks stay open, as their parent's view stays under the deleted banner,
+   * so a re-resolution that cannot read the trashed base keeps them instead
+   * of closing them. Forgotten once the base reads again (restored).
+   */
+  private readonly removedLineages = new Set<WorkflowKey>();
   /** Commits chained per base address; handlers may be fire-and-forget. */
   private readonly commitChains = new Map<string, Promise<void>>();
   /** `<base>|<clientId>` of re-resolutions queued but not started. */
@@ -1187,9 +1194,19 @@ export class InlineProjectionService {
   }
 
   /**
-   * The base a stack hangs from was deleted or moved to Recently deleted:
-   * every stack on it empties at once, the client returns to the base address
-   * (so its existing deleted-workflow handling applies), and it is told why.
+   * A whole workflow was moved to Recently deleted: stacks open on it stay
+   * open (read-only under the deleted banner, like the parent's own view)
+   * rather than closing when their base can no longer be read.
+   */
+  keepForRemovedLineage(workflowKey: WorkflowKey): void {
+    this.removedLineages.add(workflowKey);
+  }
+
+  /**
+   * The run a stack hangs from was deleted or moved to Recently deleted
+   * (a whole deleted workflow keeps its stacks; see
+   * `WorkflowOrchestrator.forgetRunActivity`): every stack on it empties at
+   * once, the client returns to the base address, and it is told why.
    */
   closeForRemovedBase(match: InlineBaseMatch): void {
     for (const [clientId, stack] of this.registry.liveStacks()) {
@@ -1239,6 +1256,7 @@ export class InlineProjectionService {
       read = await this.port.readBaseDefinition(base);
     } catch (error) {
       if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
+        if (this.removedLineages.has(base.workflowKey)) return;
         this.closeAll(clientId, base, INLINE_PROJECTION_NOTICES.BASE_REMOVED);
         return;
       }
@@ -1248,6 +1266,7 @@ export class InlineProjectionService {
       if (options.force) await this.publishView(clientId, options);
       return;
     }
+    this.removedLineages.delete(base.workflowKey);
     const { definition, definitionRevision } = read;
     // Captured first: the loop re-projects sessions as it goes, and each
     // deeper segment must be checked against what its level held before.

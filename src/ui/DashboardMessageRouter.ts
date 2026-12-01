@@ -1,7 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getErrorMessage } from "../utils/ErrorUtils";
-import type { WorkflowKey } from "../types/CtrlYokeTypes";
 import type {
   ActionResult,
   DashboardHostActions,
@@ -26,7 +25,6 @@ import {
   isAppendMode,
   isQueuePosition,
   USER_FEEDBACK_SEVERITY,
-  INLINE_PROJECTION_UI_TEXT,
   isStatusLineHarnessId,
   isRerunConfirmationMode,
   END_CONDITION_SCRIPT_TYPES,
@@ -893,28 +891,6 @@ export class DashboardMessageRouter {
         `[DashboardMessageRouter] browser READY follow-up failed clientId=${ctx.clientId}: ${getErrorMessage(error)}`
       );
     }
-  }
-
-  /**
-   * Deleting the workflow an open inline workflow belongs to would pull the
-   * projection's parent out from under it, so it is refused there (deleting
-   * any other workflow is fine). Returns whether it refused.
-   */
-  private refuseDeletingOwnInlineBase(
-    ctx: DashboardClientContext,
-    workflowKey: WorkflowKey | undefined
-  ): boolean {
-    const baseKey =
-      this.getOrchestrator()?.inlineProjectionBaseWorkflowKey?.(ctx.clientId) ??
-      null;
-    if (!workflowKey || baseKey !== workflowKey) return false;
-    ctx.emit({
-      type: MESSAGE_TYPES.USER_FEEDBACK,
-      id: `inline-delete-refused-${Date.now()}`,
-      severity: USER_FEEDBACK_SEVERITY.WARNING,
-      message: INLINE_PROJECTION_UI_TEXT.DELETE_OWN_WORKFLOW_REFUSED,
-    });
-    return true;
   }
 
   private async routeSingleMessage(
@@ -3086,9 +3062,6 @@ export class DashboardMessageRouter {
         message.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN
       )
         return;
-      if (this.refuseDeletingOwnInlineBase(ctx, message.address.workflowKey)) {
-        return;
-      }
       await this.serializer.handleDeleteRunByAddress(
         message.address,
         ctx.postMessage,
@@ -3100,7 +3073,6 @@ export class DashboardMessageRouter {
       MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE,
       async (message, ctx) => {
         if (!message.workflowKey) return;
-        if (this.refuseDeletingOwnInlineBase(ctx, message.workflowKey)) return;
         try {
           await this.serializer.handleDeleteAllRunsForLineage(
             message.workflowKey,
@@ -4281,12 +4253,6 @@ export class DashboardMessageRouter {
     });
 
     table.set(MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY, async (message, ctx) => {
-      if (
-        message.address &&
-        this.refuseDeletingOwnInlineBase(ctx, message.address.workflowKey)
-      ) {
-        return;
-      }
       if (message.address) {
         const removed = await this.serializer.handleRemoveWorkflowHistory(
           message.address,

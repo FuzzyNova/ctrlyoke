@@ -3428,8 +3428,12 @@ export function createMessageHandlers(
     // If this is the currently active workflow, sync workflowStore so the
     // WorkflowStepsPanel stays in sync during CLI watch mode step advances.
     // WorkflowSummary.currentStep is 0-indexed (matches workflowStore.currentStep).
+    // Inside an inline workflow the active instance is still the parent's, and
+    // its counts and state are the parent's, not the inline workflow's on
+    // screen; the summary above still updates the workflow lists.
     if (
       summary.id === uiStore.activeWorkflowId &&
+      uiStore.inlineFrames.length === 0 &&
       !isDisplayingNonExecutingRun(uiStore)
     ) {
       const workflowStore = useWorkflowStore.getState();

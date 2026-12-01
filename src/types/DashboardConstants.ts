@@ -3428,6 +3428,8 @@ export const INLINE_PROJECTION_UI_TEXT = {
   TEST_RUN_DISABLED_IN_FLIGHT:
     "Waiting for the parent to finish saving the latest edit. Test run runs what the parent has saved.",
   TEST_RUN_DISABLED_STARTING: "Starting the Test run…",
+  TEST_RUN_DISABLED_DELETED:
+    "The workflow this inline workflow belongs to has been deleted. Restore it to test it.",
   TEST_RUN_DISABLED_LIVE:
     "A Test run of this inline workflow is already active. Pause or stop it here, or open it from Test runs.",
   /** Pause and Stop with no Test run of this inline workflow active. */
@@ -3483,9 +3485,6 @@ export const INLINE_PROJECTION_UI_TEXT = {
   HEADER_ACTION_UNAVAILABLE:
     "Not available inside an inline workflow. Go back to the workflow first.",
   BREADCRUMB_BAR_LABEL: "Inline workflow location",
-  /** Deleting the workflow an open inline workflow belongs to. */
-  DELETE_OWN_WORKFLOW_REFUSED:
-    "This inline workflow belongs to that workflow. Go back to it before deleting it.",
 } as const;
 
 /**
@@ -3515,8 +3514,7 @@ export const INLINE_PROJECTION_POLICY = {
   SWITCHES: "switches",
   /**
    * Acts on a lineage or run named in the payload (save, pause/stop, favorite,
-   * schedule, export, duplicate, delete) and never on the bound executor. A
-   * delete of the projection's own base lineage is refused by its handler.
+   * schedule, export, duplicate, delete) and never on the bound executor.
    */
   ADDRESSED: "addressed",
   /** Runs, switches or mutates the bound parent (or its history). */
@@ -3761,10 +3759,16 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.REQUEST_RUN_EXPORT_INFO]: IP.ADDRESSED,
   [MESSAGE_TYPES.EXPORT_RUN]: IP.ADDRESSED,
   [MESSAGE_TYPES.CREATE_WORKFLOW_VARIANT]: IP.ADDRESSED,
-  // Refused by the handler when it names the projection's own base lineage.
+  // Deleting the projection's own root works as it does from the root: the
+  // view stays, read-only, under the deleted banner (it carries the root's key).
   [MESSAGE_TYPES.DELETE_RUN_HISTORY]: IP.ADDRESSED,
   [MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE]: IP.ADDRESSED,
   [MESSAGE_TYPES.REMOVE_WORKFLOW_HISTORY]: IP.ADDRESSED,
+  // Recently deleted entries: Undo restores the workflow under an open inline
+  // workflow, which then re-resolves against it as before.
+  [MESSAGE_TYPES.HISTORY_TRASH_RESTORE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.HISTORY_TRASH_PURGE]: IP.ADDRESSED,
+  [MESSAGE_TYPES.HISTORY_TRASH_EMPTY]: IP.ADDRESSED,
 
   // ── Refused: run, continue or rewrite the bound parent ─────────────────────
   [MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE]: IP.REFUSED, // BROWSE_UNAVAILABLE_TOOLTIP
@@ -3797,9 +3801,6 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.BROWSE_TEMPLATE_FILE]: IP.REFUSED,
   [MESSAGE_TYPES.CLEAR_WORKFLOW_HISTORY]: IP.REFUSED,
   [MESSAGE_TYPES.HISTORY_CLEAR_PREVIEW_REQUEST]: IP.REFUSED,
-  [MESSAGE_TYPES.HISTORY_TRASH_RESTORE]: IP.REFUSED,
-  [MESSAGE_TYPES.HISTORY_TRASH_PURGE]: IP.REFUSED,
-  [MESSAGE_TYPES.HISTORY_TRASH_EMPTY]: IP.REFUSED,
   [MESSAGE_TYPES.EXECUTE_DRAFT]: IP.REFUSED,
   [MESSAGE_TYPES.SEED_NEW_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.START_NEW_RUN_INSTEAD]: IP.REFUSED,

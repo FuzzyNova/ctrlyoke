@@ -3914,6 +3914,43 @@ describe("active workflow summaries", () => {
     );
   });
 
+  it("inside an inline workflow, the parent's summary updates the lists but not the inline step panel", () => {
+    renderHook(() => useInboundMessageRouter());
+    act(() => {
+      useUiStore.setState({
+        activeWorkflowId: "wf-parent",
+        inlineFrames: [
+          {
+            depth: 1,
+            address: null,
+            committed: true,
+            label: "Step 2",
+            summary: "Inline workflow",
+          },
+        ],
+      });
+      useWorkflowStore.getState().setTotalSteps(1);
+    });
+
+    act(() => {
+      dispatch(MESSAGE_TYPES.WORKFLOW_SUMMARY_UPDATED, {
+        summary: {
+          id: "wf-parent",
+          workflowName: "Parent",
+          filePath: "C:\\parent.ctrlyoke.json",
+          executionState: EXECUTION_STATES.RUNNING,
+          currentStep: 1,
+          totalSteps: 2,
+        },
+      });
+    });
+
+    expect(useWorkflowStore.getState().totalSteps).toBe(1);
+    expect(useUiStore.getState().loadedWorkflows.map((w) => w.id)).toContain(
+      "wf-parent"
+    );
+  });
+
   it("patches the matching recent-workflow row's state in place so the dropdown doesn't need a reopen", () => {
     renderHook(() => useInboundMessageRouter());
 

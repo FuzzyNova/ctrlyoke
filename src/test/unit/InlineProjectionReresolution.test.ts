@@ -324,12 +324,13 @@ suite("Inline projection re-resolution", () => {
     );
   });
 
-  test("a trashed base lineage empties the stack and returns the client to the base", async () => {
+  test("a trashed base lineage keeps the inline workflow open, as its parent's view stays under the deleted banner", async () => {
     const messages = viewClientsAs(orchestrator, [
       [CLIENT_A, runAddress],
       [CLIENT_B, runAddress],
     ]);
-    await openTwoLevels(CLIENT_A);
+    const inner = await openTwoLevels(CLIENT_A);
+    const viewsBefore = inlineViews(messages, CLIENT_A).length;
 
     // What REMOVE_WORKFLOW_HISTORY (and every other history delete) does:
     // trash the lineage, then forget its run activity.
@@ -340,15 +341,33 @@ suite("Inline projection re-resolution", () => {
     assert.ok(entry, "the lineage moved to Recently deleted");
     orchestrator.forgetRunActivity(workflowKey);
 
+    // Nothing closes and nothing is sent: the dashboard shows the deleted
+    // banner from HISTORY_TRASHED, keyed by the address's workflowKey.
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), true);
+    assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), inner);
+    assert.strictEqual(inner.workflowKey, workflowKey);
+    assert.strictEqual(inlineViews(messages, CLIENT_A).length, viewsBefore);
+    assert.strictEqual(inlineViews(messages, CLIENT_B).length, 0);
+
+    // The delete then clears the bound instance's path, which re-resolves
+    // linked viewers: the trashed base cannot be read, and that must not
+    // close the stack either (it did, with a notice and a failing reload).
+    await publishRunWrite();
+    assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), true);
+    assert.strictEqual(inlineViews(messages, CLIENT_A).length, viewsBefore);
+  });
+
+  test("deleting the single run an inline workflow hangs from closes it and returns the client to the run", async () => {
+    const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
+    await openTwoLevels(CLIENT_A);
+
+    orchestrator.forgetRunActivity(workflowKey, runAddress.runRef);
+
     assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
-    // Back on the base address, so the existing deleted-workflow handling
-    // (keyed by the lineage) applies.
     assert.deepStrictEqual(orchestrator.getViewAddress(CLIENT_A), runAddress);
     const closed = lastView(messages, CLIENT_A);
     assert.deepStrictEqual(closed.frames, []);
-    assert.deepStrictEqual(closed.address, runAddress);
     assert.strictEqual(closed.notice, INLINE_PROJECTION_NOTICES.BASE_REMOVED);
-    assert.strictEqual(inlineViews(messages, CLIENT_B).length, 0);
   });
 
   test("a base run deleted out of process is noticed by the next re-resolution", async () => {

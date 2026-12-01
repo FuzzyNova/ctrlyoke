@@ -8095,13 +8095,20 @@ export class WorkflowOrchestrator
     if (this.getWorkflowActivityTracker().forgetRun(workflowKey, runRef)) {
       this.updateStatusBar();
     }
-    if (!runRef) this.forgetTestLineage(workflowKey);
-    // Every history delete reaches here once the trash is committed: an inline
-    // projection hanging from the deleted run (or any base of a deleted
-    // lineage) closes now, before views are moved off the deleted address.
+    if (!runRef) {
+      // A whole deleted workflow keeps its viewers where they are, under the
+      // deleted banner (keyed by the lineage, which an inline address carries
+      // too), read-only and restorable. An inline projection open on it stays
+      // open in the same way, as its parent's view would.
+      this.forgetTestLineage(workflowKey);
+      this.inlineProjectionServiceInstance?.keepForRemovedLineage(workflowKey);
+      return;
+    }
+    // A single deleted run moves its viewers to another run, so an inline
+    // projection hanging from it closes first.
     this.inlineProjectionServiceInstance?.closeForRemovedBase({
       workflowKey,
-      ...(runRef ? { runRef } : {}),
+      runRef,
     });
   }
 

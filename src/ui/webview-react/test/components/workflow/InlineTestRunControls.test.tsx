@@ -224,6 +224,23 @@ describe("Test run controls inside an inline workflow", () => {
     );
   });
 
+  it("is disabled, with a reason, once the workflow it belongs to is deleted", () => {
+    openFrame();
+    useUiStore.setState({
+      viewingDeletedWorkflow: {
+        workflowKey: ADDRESS.workflowKey,
+        workflowName: "Parent",
+      },
+    });
+    render(<SlotsHarness />);
+
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_DELETED
+    );
+  });
+
   it("has Pause and Stop, off with a reason, while no Test run is active", () => {
     openFrame();
     render(<SlotsHarness />);

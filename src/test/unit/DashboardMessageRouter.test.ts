@@ -45,7 +45,6 @@ import {
   ACTION_TYPES,
   INLINE_PROJECTION_MESSAGE_POLICY,
   INLINE_PROJECTION_POLICY,
-  INLINE_PROJECTION_UI_TEXT,
   isInlineProjectionAllowedRequest,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
@@ -4123,7 +4122,7 @@ suite("DashboardMessageRouter — license actions", () => {
 });
 
 suite("DashboardMessageRouter — inline action gate", () => {
-  test("inside an inline workflow, deleting another workflow goes through but deleting its own parent is refused", async () => {
+  test("inside an inline workflow, deleting its own parent goes through, as it does from the parent", async () => {
     const removed: string[] = [];
     const replies: any[] = [];
     const router = new DashboardMessageRouter(
@@ -4155,19 +4154,9 @@ suite("DashboardMessageRouter — inline action gate", () => {
     });
 
     await router.route(draft("other"), ctx);
-    assert.deepStrictEqual(removed, ["other"]);
-
     await router.route(draft("parent"), ctx);
-    assert.deepStrictEqual(removed, ["other"]);
-    assert.deepStrictEqual(
-      replies.map((reply) => [reply.type, reply.message]),
-      [
-        [
-          MESSAGE_TYPES.USER_FEEDBACK,
-          INLINE_PROJECTION_UI_TEXT.DELETE_OWN_WORKFLOW_REFUSED,
-        ],
-      ]
-    );
+    assert.deepStrictEqual(removed, ["other", "parent"]);
+    assert.deepStrictEqual(replies, []);
   });
 
   test("refuses unaddressed Run and Save until the client closes its projection", async () => {
@@ -4564,7 +4553,6 @@ suite("DashboardMessageRouter — inline message classification", () => {
     for (const type of [
       MESSAGE_TYPES.RUN,
       MESSAGE_TYPES.CONTINUE_RUN,
-      MESSAGE_TYPES.HISTORY_TRASH_PURGE,
       MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
     ]) {
       assert.strictEqual(
