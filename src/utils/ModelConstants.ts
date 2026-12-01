@@ -480,6 +480,7 @@ const MODEL_LABEL_HARNESS_IDS = {
   CODEX_CLI: "codex-cli",
   ANTIGRAVITY_CLI: "antigravity-cli",
   QWEN_CLI: "qwen-cli",
+  OPENCODE_CLI: "opencode-cli",
 } as const;
 
 export function getAntigravityModelName(model: string): string | undefined {
@@ -532,4 +533,45 @@ export function getHarnessModelDisplayName(
     default:
       return COPILOT_CLI_MODEL_LABELS[modelId] ?? modelId;
   }
+}
+
+/**
+ * Return a normalized model family. Claude families omit the version so floating
+ * aliases and pinned versions match; GPT and Gemini retain their version and
+ * model name. Only known catalog names and recognized Claude ID forms match.
+ */
+export function getModelFamily(
+  harnessId: string,
+  model: string
+): string | undefined {
+  let name = model.toLowerCase();
+  if (
+    harnessId === MODEL_LABEL_HARNESS_IDS.OPENCODE_CLI &&
+    name.startsWith("opencode/")
+  ) {
+    name = name.slice("opencode/".length);
+  }
+  if (
+    harnessId === MODEL_LABEL_HARNESS_IDS.CLAUDE_CLI &&
+    CLAUDE_CLI_MODELS.includes(name as ClaudeCliModelAlias)
+  ) {
+    return `claude-${name}`;
+  }
+  const claude =
+    /^claude-(opus|sonnet|haiku|fable)-\d+(?:[.-]\d+)?(?:-(?:low|medium|high|xhigh|fast))?$/.exec(
+      name
+    );
+  if (claude) return `claude-${claude[1]}`;
+
+  if (harnessId === MODEL_LABEL_HARNESS_IDS.ANTIGRAVITY_CLI) {
+    name = name.replace(/-(?:low|medium|high|xhigh)$/, "");
+  }
+  const known = [
+    ...COPILOT_CLI_MODEL_IDS,
+    ...CODEX_CLI_MODELS,
+    ...ANTIGRAVITY_CLI_MODELS,
+  ].map((id) => id.replace(/-(?:low|medium|high|xhigh)$/, ""));
+  return /^(?:gpt|gemini)-/.test(name) && known.includes(name as never)
+    ? name
+    : undefined;
 }

@@ -12,6 +12,7 @@ import { isHarnessQuotaStale } from "../../types/UsageTypes";
 import {
   HARNESS_USAGE_ERROR_CODES,
   HarnessUsageService,
+  readStoredHarnessQuotaSnapshots,
 } from "../../core/harness/shared/usage/HarnessUsageService";
 import type { IHarnessQuotaCollector } from "../../core/harness/shared/usage/IHarnessQuotaCollector";
 import { providerSnapshotsPath } from "../../utils/UsagePaths";
@@ -481,3 +482,35 @@ async function removeTestHome(home: string): Promise<void> {
   }
   throw new Error(`Timed out removing test state home: ${home}`);
 }
+
+suite("readStoredHarnessQuotaSnapshots", () => {
+  test("reads valid snapshots and leaves missing, malformed and newer files untouched", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "quota-reader-"));
+    const file = path.join(dir, "snapshots.json");
+    try {
+      assert.deepStrictEqual(await readStoredHarnessQuotaSnapshots(file), {});
+      for (const contents of [
+        "not json",
+        JSON.stringify({ schemaVersion: 9999, snapshots: {} }),
+      ]) {
+        await fs.writeFile(file, contents);
+        assert.deepStrictEqual(await readStoredHarnessQuotaSnapshots(file), {});
+        assert.strictEqual(await fs.readFile(file, "utf8"), contents);
+      }
+      const quota = await new LiveProvider().refreshUsage();
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          schemaVersion: 1,
+          snapshots: { [quota.harnessId]: quota },
+        })
+      );
+      const result = await readStoredHarnessQuotaSnapshots(file);
+      assert.strictEqual(result[quota.harnessId]?.windows[0].label, "5 hours");
+      assert.strictEqual(result[quota.harnessId]?.fetchedAt, quota.fetchedAt);
+      assert.deepStrictEqual(await fs.readdir(dir), ["snapshots.json"]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -546,6 +546,18 @@ function stripPersistedQuota(
   };
 }
 
+/** Read stored quotas without locking, writing, quarantining or refreshing. */
+export async function readStoredHarnessQuotaSnapshots(
+  filePath: string = providerSnapshotsPath()
+): Promise<Partial<Record<HarnessId, HarnessQuotaSnapshot>>> {
+  try {
+    return (await readPersistedProviderUsage(filePath))?.snapshots ?? {};
+  } catch (error) {
+    if (isNewerSchemaError(error)) return {};
+    throw error;
+  }
+}
+
 /**
  * The persisted snapshots, or `undefined` when absent or unreadable. Throws
  * `NewerSchemaError` for a file a newer ctrlyoke wrote, so the persist path
