@@ -7654,6 +7654,14 @@ export const INLINE_COPY_PROVENANCE_ACTIONS = {
 export type InlineCopyProvenanceAction =
   (typeof INLINE_COPY_PROVENANCE_ACTIONS)[keyof typeof INLINE_COPY_PROVENANCE_ACTIONS];
 
+/** Which dashboard copy flow a copy request belongs to: the step editor's, or a queue action's. */
+export const INLINE_COPY_TARGETS = {
+  EDITOR: "editor",
+  QUEUE: "queue",
+} as const;
+export type InlineCopyTarget =
+  (typeof INLINE_COPY_TARGETS)[keyof typeof INLINE_COPY_TARGETS];
+
 /** The two phases of an `EXTRACT_INLINE_DEFINITION` request (I12). */
 export const INLINE_EXTRACT_PHASES = {
   /** Build the file and its report; writes nothing. */

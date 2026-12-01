@@ -20,6 +20,7 @@ import {
   CONDITION_ACTIONS,
   FINAL_STEP_PHASES,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
+  INLINE_COPY_TARGETS,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
@@ -234,7 +235,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   // An answer for a closed editor must not reopen its confirmation.
   useEffect(
     () => () => {
-      useInlineCopyStore.getState().dismiss("editor");
+      useInlineCopyStore.getState().dismiss(INLINE_COPY_TARGETS.EDITOR);
       useInlineExtractStore.getState().dismiss();
     },
     []

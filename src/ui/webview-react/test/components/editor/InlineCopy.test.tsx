@@ -23,6 +23,7 @@ import {
   INLINE_COPY_REFUSAL_CODES,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_COPY_SOURCE_KINDS,
+  INLINE_COPY_TARGETS,
   INLINE_WORKFLOW_CARD_TEXT,
   MESSAGE_TYPES,
   STEP_TYPES,
@@ -672,7 +673,9 @@ describe("queue ownership", () => {
         .requestQueue(source, PARENT, "end", undefined)
     );
     const pending = useInlineCopyStore.getState().pending;
-    act(() => useInlineCopyStore.getState().dismiss("editor"));
+    act(() =>
+      useInlineCopyStore.getState().dismiss(INLINE_COPY_TARGETS.EDITOR)
+    );
     expect(useInlineCopyStore.getState().pending).toEqual(pending);
     expect(useInlineCopyStore.getState().request(source)).toBe(false);
     expect(useInlineCopyStore.getState().pending).toEqual(pending);

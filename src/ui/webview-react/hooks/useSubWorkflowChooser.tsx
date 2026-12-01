@@ -9,6 +9,7 @@ import { getWorkflowDefinitionMutation } from "@utils/workflowMutation";
 import { areWorkflowAddressesEqual } from "@utils/viewAddress";
 import {
   INLINE_COPY_REQUEST_SOURCE_KINDS,
+  INLINE_COPY_TARGETS,
   MESSAGE_TYPES,
   SUB_WORKFLOW_QUEUE_LABELS,
   type QueuePosition,
@@ -43,7 +44,7 @@ export function useSubWorkflowChooser() {
         ? state.outcome.queue.address
         : null;
     if (address && !areWorkflowAddressesEqual(address, displayed))
-      state.dismiss("queue");
+      state.dismiss(INLINE_COPY_TARGETS.QUEUE);
   }, [displayed, target]);
   const workflows = useUiStore((s) => s.recentWorkflows);
   const requestSubWorkflow = (position: QueuePosition) => {

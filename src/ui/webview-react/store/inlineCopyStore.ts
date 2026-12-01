@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import {
   INLINE_COPY_PROVENANCE_ACTIONS,
-  FINAL_STEP_PHASES,
+  INLINE_COPY_TARGETS,
   MESSAGE_TYPES,
   UNRESOLVABLE_REFERENCE_REASONS,
+  type InlineCopyTarget,
 } from "@root/types/DashboardConstants";
 import type {
   AuthoredInlineWorkflowDefinition,
@@ -106,7 +107,7 @@ interface InlineCopyState {
   /** Put the confirmed definition into the step draft. */
   confirm: () => void;
   /** Drop the pending request and any answer (Cancel, Close, editor closed). */
-  dismiss: (target?: "editor" | "queue") => void;
+  dismiss: (target?: InlineCopyTarget) => void;
 }
 
 export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
@@ -242,7 +243,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
 
   dismiss: (target) =>
     set((state) => {
-      const queueTarget = target === FINAL_STEP_PHASES.QUEUE;
+      const queueTarget = target === INLINE_COPY_TARGETS.QUEUE;
       return {
         pending:
           !target || !!state.pending?.queue === queueTarget
