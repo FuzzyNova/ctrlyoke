@@ -65,9 +65,12 @@ saw 74.6–86.5 MB for a single run, and that run drove the iPhone reload loop.
 
 1. ~~**Re-measure on the phone first.**~~ Answered 2026-11-27 (see the note
    above): the reload loop reproduces with an ~86 MB `RUN_VIEW_LOADED`, and 1A is
-   needed. Still open from this item: add the hosted-shim logging that tells an
-   iOS page kill apart from a network drop (Problem 4, second paragraph), so the
-   fix can be verified from the session log alone.
+   needed. The hosted-shim logging that tells an iOS page kill apart from a
+   network drop landed in round 1 (`[HostedPageLifecycle] startup … classification=…`
+   and `socket opened pageLoad=<id>`; the `inbound watchdog timed out` line is
+   logged by the shim, not by `CtrlYokeHostedServer`). Still open: confirm on
+   the device that a reload after a kill logs
+   `reload-after-page-vanished-without-pagehide` (round 5).
 2. **Problem 4: amortize repeat deliveries.** Settled; see
    [Design: run-history cache](#design-run-history-cache-item-2). Do this
    first: it is cheap and removes the ~1.2 GB extension-host heap spike per
@@ -166,7 +169,13 @@ from.
   generation. `nextSequence` alone is not enough: `updateManifest`,
   `commitDefinitionRevisionIfNewer` and `reopenRun` rewrite the manifest without
   appending events. A lookup reads only `manifest.json`, which is small, then
-  either hits or rebuilds.
+  either hits or rebuilds. **As built (round 1):** the key also carries the
+  mtimes of the manifest and of the run's `workflow.ctrlyoke.json`, because
+  `loadHistory` projects `worktree`, `worktreeNotice` and `stopReason` from the
+  working file and `persistTokenTotals` rewrites the manifest without moving
+  `lastUpdatedAt`; and the serialized descriptor `importedFrom`, which is set
+  on the history before it is stored. An unreadable manifest falls back to an
+  uncached, redacted load.
 - **Redaction generation:** add a monotonically increasing `generation` to
   `SecretRedactionService` that changes whenever the effective redaction
   configuration changes. That is more than `register`/`protectValue`: a
@@ -208,8 +217,13 @@ Promise>`). A request that arrives during a build awaits it instead of
 - **Bounds:** a small LRU (start with 3 entries) plus a byte budget measured from
   the serialized length (start with 256 MB). An entry over budget is served but
   not kept. Entries for live runs are replaced as `nextSequence` moves; old
-  entries drop out through the LRU. Clear the cache on workspace or state-root
-  change.
+  entries drop out through the LRU. The cache lives on `RunViewPublisher`,
+  whose workspace root is fixed for its lifetime (a new workspace builds a new
+  publisher), and the manifest path is in the key, so no explicit clear on a
+  workspace change is needed; `clearRunHistoryCache()` exists for an early drop.
+- **Secret registered mid-build:** the result is served unmarked (transports
+  redact it again) and not stored, since its key names a generation that is
+  already gone.
 - **Live runs:** a live address changes on every append, so the cache mostly
   helps finished runs and reconnect storms. That is the case that matters: the
   phone loop was a finished run reloaded over and over. After item 3, a live run's
@@ -274,7 +288,13 @@ the CLI event type in `src/utils/` that both the extension (stubbing) and
   tool-call ids, so this also removes about 30% of the stubs. **Verify** that
   normalizing already-normalized events is a no-op (the client projection
   normalizes again); if it is not, mark normalized slices so the client skips
-  the step.
+  the step. The per-attempt grouping (`normalizeStructuredActivityEvents`,
+  `activityIdentityKey`, `cliEntryIdentityKey`, `getCliEntryIdentity`) lives in
+  the webview's `outputProjection.ts` today; it moves to `src/utils/` so both
+  sides share it (extension code never imports `webview-react/utils`).
+- **The stub-field table** is `RUN_VIEW_STUB_FIELDS` in
+  `src/utils/RunViewPaging.ts` (round 1), next to `isPagedStructuredEventType`,
+  which `shouldRenderScrollSeekPlaceholder` now calls.
 - **A stub is the normalized event with its large fields removed**, not a new
   shape, so `mapOrderedHistoryEntriesToMessages`, `buildOutputRows` and every consumer keep
   working on it. It keeps: type, timestamp, sequence, ids (`toolCallId`), tool
@@ -484,48 +504,77 @@ updates this section and queues the next round.
 
 ### Done
 
-Nothing has landed yet. Pass 1 (2026-12-01) read the code the designs touch,
-corrected the item 2 design (redaction generation triggers, identity marking
-instead of a wrapper type, descriptor-derived `importedFrom`), and queued
-round 1.
+- **Pass 1 (2026-12-01):** read the code the designs touch, corrected the item 2
+  design (redaction generation triggers, identity marking instead of a wrapper
+  type, descriptor-derived `importedFrom`), queued round 1.
+- **Round 1 (reviewed 2026-12-01, `npm test` green):**
+  - Redaction generation and identity marks in `SecretRedactionService`
+    (`0dc5284ce`): `getRedactionGeneration()` covers register/unregister,
+    `protectValue` and its disposer, `RunSecretRedactor.addResolvedValues`
+    (per-redactor version) and the heuristic flag; `markRedacted` /
+    `isRedactedAtCurrentGeneration`, and `redactValue` passes a current mark
+    through by identity.
+  - Item 2 cache (`8dff44305`): `RunHistoryCache`
+    (`src/core/orchestration/RunHistoryCache.ts`) with coalescing, 3-entry LRU,
+    256 MB budget and `[RunViewCache]` logging, wired into
+    `RunViewPublisher.readAddressedRunView` for RUN addresses. Review fix
+    (`862be0bac`): the key now also carries the manifest and working-file
+    mtimes (see "Cache key" above); before it, a working-file-only change such
+    as a worktree notice or stop reason served a stale history.
+  - Transport skip (`7dba6250f`): `CtrlYokeHostedServer.serializeTransportMessage`
+    splices the cached history JSON into a redacted `RUN_VIEW_LOADED`
+    envelope for broadcasts and direct replies; the panel passes the marked
+    history through by identity.
+  - Item 1 logging (`10b92ede4`): `[HostedPageLifecycle]` startup
+    classification in the shim, page-load id in `socket opened`, large inbound
+    frames (≥ 1,000,000 chars, `HOSTED_PAGE_LIFECYCLE`) recorded before parse.
+  - Item 3 predicate (`207acd7c3`): `isPagedStructuredEventType` and the
+    declarative `RUN_VIEW_STUB_FIELDS` table in `src/utils/RunViewPaging.ts`;
+    `shouldRenderScrollSeekPlaceholder` calls the predicate.
 
 ### Next
 
-- **Round 1 (queued 2026-12-01):** item 2 complete, item 1's leftover logging,
-  and the first pure piece of item 3.
-  1. `SecretRedactionService` generation and identity-based pre-redacted marks.
-  2. `RunHistoryCache`: key, coalescing, LRU plus byte budget, `[RunViewCache]`
-     logging, wired into `readAddressedRunView`.
-  3. Transport skip: the panel and `sendToSockets` pass marked histories
-     through, and the hosted path splices cached history JSON into the envelope.
-  4. Hosted shim logging that tells an iOS page kill apart from a network drop
-     (item 1).
-  5. The shared paged predicate and the per-event-type stub-field table in
-     `src/utils/`, with `shouldRenderScrollSeekPlaceholder` calling the
-     predicate.
-- **Round 2:** landing order step 2: the stub function, normalize-then-stub per
-  attempt (verify that re-normalizing is a no-op), aggregate stubbing, page
-  cutting and the page table behind `pagedHistory` with the threshold set so no
-  run pages. Row-equivalence Vitest tests. Measure the light layer on the
-  reproduction run.
+- **Round 2 (queued 2026-12-01):** landing order step 2, nothing sent to the
+  client changes yet.
+  1. Move the per-attempt identity and normalization grouping from
+     `outputProjection.ts` to `src/utils/`; prove (or make) re-normalizing a
+     normalized attempt a no-op.
+  2. The stub function and its inverse (`stub` / `fillBody`) driven by
+     `RUN_VIEW_STUB_FIELDS`, body-ref and estimate-input types, preview caps.
+  3. The paged-history builder on the extension side: normalize-then-stub per
+     attempt for activity entries, stub the aggregate copies, cut pages, page
+     table, `pagedHistory` flag, `nextSequence` watermark, budgets in one
+     constants module, threshold set so no run pages; plus a measurement
+     script run against the 128-step reproduction run.
+  4. Webview: estimators read stub estimate inputs; row-equivalence Vitest
+     tests (stubbed vs full keys/kinds/order; filled bodies equal full rows;
+     stub-row estimates equal full-row estimates).
 - **Round 3:** landing order step 3: the client body store, stub-row
   placeholders in `OutputPane` (virtualized and not), `LOAD_RUN_VIEW_PAGES` /
-  `RUN_VIEW_PAGES_LOADED`, prefetch, jump priority, eviction. Lower the
-  threshold to 5 MB.
+  `RUN_VIEW_PAGES_LOADED` served from the cache, prefetch, jump priority,
+  eviction. Lower the threshold to 5 MB.
 - **Round 4:** landing order step 4: `FIND_IN_RUN_VIEW` with the matcher moved
   to `src/utils/`, markdown export over pages, copy all / copy hovered, undo
   diff fetch. Live-run invalidation.
-- **Round 5:** on-device verification with the 128-step run, tuning, item 4
-  (1B narrower form) only if it is still worth it, item 5 investigation, then a
-  requirement-by-requirement audit.
+- **Round 5:** on-device verification with the 128-step run (including the
+  item 1 page-kill classification), tuning, item 4 (1B narrower form) only if
+  it is still worth it, item 5 investigation, then a requirement-by-requirement
+  audit.
 
 ### Decisions
 
-- Round 1 builds the item 3 predicate before item 2 is reviewed because it is
-  pure, independent code; nothing in round 1 changes what the client receives.
-- The redaction generation must cover every change listed under "Redaction
+- Round 1 built the item 3 predicate before item 2 was reviewed because it is
+  pure, independent code; nothing in round 1 changed what the client receives.
+- The redaction generation covers every change listed under "Redaction
   generation" above, not only `register`/`protectValue` (spec corrected in
   pass 1).
 - Pre-redacted histories are marked by object identity (`WeakMap`), not by a
   wrapper type (spec corrected in pass 1).
+- No explicit cache clear on workspace change: the cache is per publisher and
+  keyed by manifest path (round 1 review).
+- Large-inbound size in the shim is measured in UTF-16 characters, not bytes;
+  close enough for ASCII JSON and only used for diagnosis.
+- Round 2 measures the light layer with an offline script against a **read-only**
+  copy of the reproduction run rather than the dev host; the dev-host and
+  iPhone pass waits for round 5, when paging is live.
 - Open question for Nathan: none yet.
