@@ -1959,6 +1959,38 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     step's child lineage) instead of forbidding it; two passages pass 25's formatter had
     mangled (the round-22 Playwright list and the `APPEND_INLINE_SUB_WORKFLOW` payload) are
     rewritten as prose.
+- **Round 26 — close the History slice audit (reviewed pass 27, 2026-12-01; full `npm test`
+  green, 9691 + 5318).** Both steps committed (Claude Sonnet); the audit is complete: all
+  59 rows `proven`, no `bug`.
+  - Newer head and nested remap (~60d82eb08): a direct continue of an older child run
+    holds the lineage while a newer head exists; the stopped parent's reattach and a later
+    parent launch are both refused and the head's run file and manifest stay
+    byte-identical. Swapping and replacing lanes inside a file child keeps `p2`/`p3` on
+    the same nested lineages, creates no lineage, and renames them after the latest
+    definition. The reattach is refused as "cannot start a new run" (not "cannot
+    continue") because the stopped parent's child is no longer the head, so D6 falls back
+    to a new launch; that is correct.
+  - Switch identity and mixed versions (~605baa3b1): stop, switch the step file↔inline
+    with `updateStepAtRun`, continue; the old child run keeps its own
+    `launchContext` source/trust paths and `parentRun`, in the same child lineage. Older
+    spreading writers keep `childLineages`, `inlineCopySources` and `testRunLineages`; a
+    newer descriptor refuses the child-lineage and copy-source writers. A `finalStep`
+    file↔inline switch is not tested (queue steps only).
+  - **Playwright pass (pass 27, hosted dev dashboard, onboarding mode, script-only
+    workflows).** Pass: a queue step's live child link and "Started by" header; breadcrumb
+    root uses the workflow's name; read-only card and editor after start (Extract disabled
+    with a title); unaddressed chain (Test run disabled with "Make an edit first…", Dry Run
+    previews without writing); Copy from existing (disabled with a title when there is no
+    other workflow; child lineages not listed), Refresh after queueing, Extract
+    proposing a sibling path and leaving the editor on the File form. Found, queued for
+    round 27: a `finalStep` sub-workflow's card shows no child link while running and is
+    labelled with its inner script instead of the step's name; the unaddressed-chain Dry
+    Run reported permission mode `none` and "Sandbox off" where the addressed draft
+    reported the harness setting's `dangerouslyAllowAll`; **Edit inline workflow →** on a
+    copied, not-yet-queued step is disabled with an empty title; the shared `stepOnFail`
+    schema description says "the script fails or returns is not matched" on workflow
+    steps. Filed outside this plan: `dev/bugs/backlog/script-steps-shown-with-harness-and-model.md`
+    and `dev/bugs/backlog/onboarding-dev-host-blocked-by-worktree-lease.md`.
 
 ### Next
 
@@ -1967,16 +1999,15 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 26 — close the History slice audit (queued).** Sequential (both edit the audit
-   file and `subWorkflowHost.integration.test.ts`'s neighbourhood).
-   1. Rows: newer head under a direct-continue race; nested move and replacement remap only
-      within the same parent step's lineage (rewritten check) (claude sonnet).
-   2. Rows: source and parent identity of old child runs across a file/inline switch;
-      mixed-version readers/writers keep newer optional descriptor fields and the
-      manifest's `launchContext` (claude sonnet).
-2. **Round 27 — closing review.** Fix any `bug` rows, a final Playwright pass over rounds
-   23–26 (live child link, unaddressed Dry Run/Test run, copy/extract), then mark the plan
-   complete.
+1. **Round 27 — Playwright findings (queued).** Sequential; the three steps touch
+   disjoint areas but each runs the full gate.
+   1. `finalStep` sub-workflow card: live child link and step-name label (claude sonnet).
+   2. Unaddressed-chain Dry Run inherits the same permission/sandbox/harness defaults as an
+      addressed preview; failing test first (claude sonnet).
+   3. Polish: a title on the disabled **Edit inline workflow →** for a copied unsaved step;
+      `stepOnFail` description that fits workflow steps (`schema:update`) (codex terra).
+2. **Round 28 — closing review.** Re-check the four findings in the dev host, then mark the
+   plan complete.
 
 ### Decisions
 
@@ -2045,6 +2076,11 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
   (positional identity, no fingerprints) contradicts. It now asks that the remap stays
   inside the same parent step's child lineage and that the lineage name follows the latest
   definition.
+- **Accepted from the pass 27 Playwright review.** **Refresh from X** appears only once a
+  copied step is queued, because provenance is recorded when the step is saved (round 22);
+  a copied step is labelled from its inline summary ("Inline workflow: N steps"), not the
+  source workflow's name; an extracted file keeps the copied root's `name`, so two
+  workflows can share a name (names are not unique anywhere else either).
 - **Inline-definition error wording** no longer says "single prompt or script step";
   fixed in round 24 (~d84d40114).
 - **Accepted from round 6 (pass 7).** An ad-hoc promoted group's adopted anchor computes its
