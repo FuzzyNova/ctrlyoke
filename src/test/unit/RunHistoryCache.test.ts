@@ -73,6 +73,26 @@ suite("RunHistoryCache", () => {
     assert.strictEqual(cache.size, 2, "oldest entry dropped to fit the budget");
   });
 
+  test("pins survive entry and byte pressure until moved or dropped", async () => {
+    const cache = new RunHistoryCache({ maxEntries: 1, maxBytes: 1 });
+    const a = (await cache.getOrBuild(parts("a"), async () => history()))!
+      .history;
+    cache.pin("client", a);
+    const b = (await cache.getOrBuild(parts("b"), async () => history()))!
+      .history;
+    assert.strictEqual(cache.peek(parts("a")), a);
+    assert.strictEqual(
+      cache.peekPinned("client", parts("a").manifestPath, 1),
+      a
+    );
+    cache.pin("client", b);
+    assert.strictEqual(cache.peek(parts("a")), undefined);
+    await cache.getOrBuild(parts("c"), async () => history());
+    assert.strictEqual(cache.peek(parts("b")), b);
+    cache.unpin("client");
+    assert.strictEqual(cache.peek(parts("b")), undefined);
+  });
+
   test("a failed build is not remembered", async () => {
     const cache = new RunHistoryCache();
     await assert.rejects(

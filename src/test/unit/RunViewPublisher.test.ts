@@ -1216,7 +1216,7 @@ suite("RunViewPublisher run-history cache", () => {
           "client"
         ),
       ]);
-      assert.strictEqual(loadHistoryCalls, 3);
+      assert.strictEqual(loadHistoryCalls, 2);
       assert.strictEqual(first.length, 1);
       assert.strictEqual(first[0].type, MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED);
       assert.deepStrictEqual(first[0].pages, original[0].pages);
@@ -1247,7 +1247,7 @@ suite("RunViewPublisher run-history cache", () => {
     }
   });
 
-  test("answers a stale nextSequence with a requestless paged run view", async () => {
+  test("serves pinned pages after a live append and reloads an unknown watermark", async () => {
     const { root, publisher } = await createPublisher({
       pagingThresholdBytes: 0,
     });
@@ -1261,10 +1261,15 @@ suite("RunViewPublisher run-history cache", () => {
         (message) => sent.push(message),
         "client"
       );
-      assert.ok(
-        !sent.some((m) => m.type === MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED)
+      assert.strictEqual(sent[0].type, MESSAGE_TYPES.RUN_VIEW_PAGES_LOADED);
+      publisher.dropClientPin("client");
+      const stale: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(loaded),
+        (message) => stale.push(message),
+        "client"
       );
-      const fresh = findLoaded(sent);
+      const fresh = findLoaded(stale);
       assert.strictEqual(fresh.requestId, undefined);
       assert.strictEqual(fresh.pagedHistory, true);
       assert.ok(fresh.nextSequence > loaded.nextSequence);

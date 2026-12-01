@@ -160,6 +160,7 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
     clientId: string,
     address: WorkflowViewAddress
   ) => void;
+  readonly viewAddressChanged?: (clientId: string) => void;
   /** A client navigated to a different instance or run address. */
   readonly acknowledgeWorkflowView: (
     workflowId: string | null,
@@ -591,6 +592,7 @@ export class WorkflowInstanceRegistry
     const sameAddress =
       (previous == null && address == null) ||
       sameViewAddress(previous, address);
+    if (!sameAddress) this.host.viewAddressChanged?.(clientId);
     if (acknowledgeUnchanged || !sameAddress) {
       this.host.acknowledgeWorkflowView(workflowId, address);
     }

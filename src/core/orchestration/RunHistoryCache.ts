@@ -71,6 +71,7 @@ export class RunHistoryCache {
   >();
   private readonly serializedByHistory = new WeakMap<object, string>();
   private readonly entryByHistory = new WeakMap<object, RunHistoryCacheEntry>();
+  private readonly pins = new Map<string, string>();
   private totalBytes = 0;
   private hits = 0;
   private misses = 0;
@@ -174,8 +175,56 @@ export class RunHistoryCache {
     return this.entries.get(key)?.history;
   }
 
+  /** Pin a stored delivery for one client, replacing its previous pin. */
+  pin(clientId: string, history: WorkflowOutputHistory): void {
+    const entry = this.entryByHistory.get(history);
+    const key = [...this.entries].find(([, value]) => value === entry)?.[0];
+    if (this.pins.get(clientId) === key && key) return;
+    const previous = this.pins.get(clientId);
+    if (previous) {
+      this.pins.delete(clientId);
+      Log.info(`[RunViewCache] unpin client=${clientId.slice(0, 12)}`);
+    }
+    if (key) {
+      this.pins.set(clientId, key);
+      Log.info(`[RunViewCache] pin client=${clientId.slice(0, 12)} key=${key}`);
+    }
+    if (previous) this.evict();
+  }
+
+  unpin(clientId: string): void {
+    if (!this.pins.delete(clientId)) return;
+    Log.info(`[RunViewCache] unpin client=${clientId.slice(0, 12)}`);
+    this.evict();
+  }
+
+  /** Find this client's pinned snapshot only if address, watermark and redaction still match. */
+  peekPinned(
+    clientId: string,
+    manifestPath: string,
+    nextSequence: number
+  ): WorkflowOutputHistory | undefined {
+    const key = this.pins.get(clientId);
+    if (!key) return undefined;
+    const [path, sequence, , , generation] = JSON.parse(key) as [
+      string,
+      number,
+      number,
+      string,
+      string,
+    ];
+    if (
+      path !== manifestPath ||
+      sequence !== nextSequence ||
+      generation !== secretRedactionService.getRedactionGeneration()
+    )
+      return undefined;
+    return this.entries.get(key)?.history;
+  }
+
   clear(): void {
     this.entries.clear();
+    this.pins.clear();
     this.totalBytes = 0;
     // Builds already running finish for their callers but are not stored.
     this.generationOfClear += 1;
@@ -235,15 +284,23 @@ export class RunHistoryCache {
   private store(key: string, entry: RunHistoryCacheEntry): void {
     this.entries.set(key, entry);
     this.totalBytes += entry.bytes;
+    this.evict(key);
+  }
+
+  private evict(newestKey = [...this.entries.keys()].at(-1)): void {
     while (
       this.entries.size > 1 &&
       (this.entries.size > this.limits.maxEntries ||
         this.totalBytes > this.limits.maxBytes)
     ) {
-      const oldestKey = this.entries.keys().next().value as string;
-      const oldest = this.entries.get(oldestKey);
+      const pinned = new Set(this.pins.values());
+      const oldestKey = [...this.entries.keys()].find(
+        (key) => key !== newestKey && !pinned.has(key)
+      );
+      if (!oldestKey) break;
+      const oldest = this.entries.get(oldestKey)!;
       this.entries.delete(oldestKey);
-      this.totalBytes -= oldest?.bytes ?? 0;
+      this.totalBytes -= oldest.bytes;
     }
   }
 

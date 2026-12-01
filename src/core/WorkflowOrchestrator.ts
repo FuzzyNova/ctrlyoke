@@ -693,6 +693,8 @@ export class WorkflowOrchestrator
       observeWorkflowActivity: (summary) =>
         this.observeWorkflowActivity(summary),
       refreshInlineProjections: (match) => this.refreshInlineProjections(match),
+      viewAddressChanged: (clientId) =>
+        this.runViewPublisherInstance?.dropClientPin(clientId),
       viewAddressUpdated: (clientId) => {
         // The client's badges describe the address it just left; send them
         // again for the one it is on now.
@@ -7960,6 +7962,7 @@ export class WorkflowOrchestrator
     this.sentTestRunBadges.delete(clientId);
     this.testRunBadgeSequence.delete(clientId);
     this.forcedTestRunBadgeClients.delete(clientId);
+    this.runViewPublisherInstance?.dropClientPin(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
 

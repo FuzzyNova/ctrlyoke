@@ -221,6 +221,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     this.runHistoryCache.clear();
   }
 
+  dropClientPin(clientId: string): void {
+    this.runHistoryCache.unpin(clientId);
+  }
+
   /** The cached JSON of a history this publisher delivered, for transports that splice it. */
   getSerializedHistory(history: object): string | undefined {
     return this.runHistoryCache.getSerializedHistory(history);
@@ -581,6 +585,27 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     }
     let delivery = await this.peekPagedDelivery(address);
     let cache = "hit";
+    if (
+      delivery?.nextSequence !== nextSequence &&
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      this.host.workspaceRoot
+    ) {
+      const manifestPath = new OutputHistoryManager(
+        this.host.workspaceRoot
+      ).getHistoryFilePath(address.workflowKey, address.runRef);
+      const history = this.runHistoryCache.peekPinned(
+        clientId,
+        manifestPath,
+        nextSequence
+      );
+      if (history) {
+        const pinned = this.runHistoryCache.getDelivery(history);
+        if (pinned.paged) {
+          delivery = { history, ...pinned, paged: pinned.paged };
+          cache = "pinned";
+        }
+      }
+    }
     if (!delivery && address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       const workspaceRoot = this.requireWorkspaceRoot();
       const descriptor = await this.host.lineageRepository.readDescriptor(
@@ -786,6 +811,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const delivery = view.history
       ? this.runHistoryCache.getDelivery(view.history)
       : { nextSequence: 0 };
+    if (delivery.paged && view.history)
+      this.runHistoryCache.pin(clientId, view.history);
+    else this.dropClientPin(clientId);
     const initialPages: RunViewPages = {};
     if (delivery.paged) {
       let bytes = 2; // JSON object braces
