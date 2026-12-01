@@ -319,6 +319,8 @@ function wrapIntoEmptyDefinition(
   definition: AuthoredInlineWorkflowDefinition;
   segment: InlinePathSegment;
 } {
+  if ("replaceSegment" in placement)
+    throw new Error("Cannot replace a step in an empty inline workflow");
   if ("finalStep" in placement) {
     return {
       definition: {
@@ -341,7 +343,11 @@ function isValidPending(pending: unknown): pending is InlinePendingWrapper {
   if (typeof placement !== "object" || placement === null) return false;
   return (
     ("finalStep" in placement && placement.finalStep === true) ||
-    ("afterIndex" in placement && Number.isInteger(placement.afterIndex))
+    ("afterIndex" in placement && Number.isInteger(placement.afterIndex)) ||
+    ("replaceSegment" in placement &&
+      typeof placement.replaceSegment === "string" &&
+      placement.replaceSegment.length > 0 &&
+      !placement.replaceSegment.includes(STEP_KEY_FORMAT.INLINE_PATH_SEPARATOR))
   );
 }
 
@@ -839,7 +845,9 @@ export class InlineProjectionService {
       queue.getState().steps.map((step) => step._runtime?.stepId)
     );
     try {
-      if ("finalStep" in placement) {
+      if ("replaceSegment" in placement) {
+        await queue.replaceStepById(placement.replaceSegment, () => wrapper);
+      } else if ("finalStep" in placement) {
         if (queue.getWorkflowFile().finalStep) {
           throw new Error("This inline workflow already has a final step");
         }
@@ -853,7 +861,9 @@ export class InlineProjectionService {
         parent.session.authoredBase
       );
       let segment: InlinePathSegment = STEP_KEY_FORMAT.FINAL_STEP;
-      if (!("finalStep" in placement)) {
+      if ("replaceSegment" in placement) {
+        segment = placement.replaceSegment;
+      } else if (!("finalStep" in placement)) {
         const index = queue
           .getState()
           .steps.findIndex((step) => !knownIds.has(step._runtime?.stepId));

@@ -7,7 +7,6 @@ import { useUiStore } from "@store/uiStore";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
 import {
-  canOpenPendingInlineWorkflow,
   editedWrapperSegment,
   openInlineWorkflowStep,
   openNewInlineWorkflow,
@@ -332,9 +331,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const segment = editedWrapperSegment();
   const newDisabledReason = projectionReadOnly
     ? projectionReadOnly.message
-    : !canOpenPendingInlineWorkflow()
-      ? INLINE_WORKFLOW_CARD_TEXT.NEW_UNAVAILABLE_SAVED_STEP
-      : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
+    : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
 
   const inlineField =
     subWorkflowInline === null ? null : subWorkflowInline.definition ===
@@ -346,11 +343,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           size="sm"
           className="self-start"
           onClick={() => openNewInlineWorkflow(vscode)}
-          disabled={
-            disabled ||
-            projectionReadOnly !== null ||
-            !canOpenPendingInlineWorkflow()
-          }
+          disabled={disabled || projectionReadOnly !== null}
           title={newDisabledReason}
         >
           {INLINE_WORKFLOW_CARD_TEXT.NEW}

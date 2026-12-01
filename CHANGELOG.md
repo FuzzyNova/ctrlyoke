@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Convert a saved queue step to an inline workflow from the step editor. Opening it writes nothing until the first edit inside.
+
 - Dry Run offers editing for unstarted inline workflow previews.
 
 - Dry Run inside an inline workflow previews its inherited execution settings and steps.

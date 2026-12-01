@@ -385,6 +385,49 @@ suite("Inline projection lazy creation", () => {
       await bindDraftInstance(orchestrator, draftPath);
     });
 
+    for (const depth of [1, 2]) {
+      test(`replaces a saved step at depth ${depth} on first edit`, async () => {
+        viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+        const before = await readJson(draftPath);
+        const parent =
+          depth === 1
+            ? draftAddress
+            : (await orchestrator.openInlineProjection(
+                CLIENT_A,
+                draftAddress,
+                wrapperId
+              ))!;
+        const segment = depth === 1 ? before.steps![0]._runtime!.stepId! : "p1";
+        const address = (await orchestrator.openPendingInlineProjection(
+          CLIENT_A,
+          parent,
+          {
+            wrapperFields: WRAPPER_FIELDS,
+            placement: { replaceSegment: segment },
+          }
+        )) as InlineAddress;
+        assert.deepStrictEqual(await readJson(draftPath), before);
+        await orchestrator.insertWorkflowStepAfterIndex(
+          mutationFor(address, before.definitionRevision ?? 1),
+          -1,
+          { prompt: "new" } as WorkflowStep,
+          CLIENT_A
+        );
+        const after = await readJson(draftPath);
+        const step =
+          depth === 1
+            ? after.steps![0]
+            : ((after.steps![1] as SubWorkflowStep).workflow as any).steps[0];
+        assert.deepStrictEqual((step as SubWorkflowStep).workflow, {
+          steps: [{ prompt: "new" }],
+        });
+        assert.strictEqual(
+          after.definitionRevision,
+          (before.definitionRevision ?? 1) + 1
+        );
+      });
+    }
+
     test("opening and closing untouched pending frames writes nothing", async () => {
       viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
       const before = await fs.readFile(draftPath, "utf8");

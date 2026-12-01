@@ -677,7 +677,10 @@ export type InlinePath = readonly InlinePathSegment[];
 export interface InlinePendingWrapper {
   wrapperFields: Pick<SubWorkflowStep, "name" | "color" | "enabled" | "onFail">;
   /** `afterIndex` is -1 for an empty parent queue, as for Add step. */
-  placement: { afterIndex: number } | { finalStep: true };
+  placement:
+    | { afterIndex: number }
+    | { finalStep: true }
+    | { replaceSegment: InlinePathSegment };
 }
 
 /**

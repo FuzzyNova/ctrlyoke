@@ -6159,8 +6159,6 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   NEW: "New inline workflow",
   NEW_HINT:
     "Open an empty inline workflow. Nothing is added to this workflow until you change it.",
-  NEW_UNAVAILABLE_SAVED_STEP:
-    "A saved step cannot be converted to an inline workflow here. Add a new step instead.",
   EDIT: "Edit inline workflow",
   EDIT_ARROW: "→",
   TITLE: "Inline workflow",

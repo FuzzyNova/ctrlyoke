@@ -260,7 +260,7 @@ describe("SubWorkflowStepFields", () => {
       });
     });
 
-    it("cannot make a saved queue step an inline workflow", () => {
+    it("opens a saved queue step as a pending inline replacement", () => {
       const saved = {
         type: STEP_TYPES.WORKFLOW,
         workflow: "workflows/old.ctrlyoke.yaml",
@@ -276,11 +276,11 @@ describe("SubWorkflowStepFields", () => {
       const button = screen.getByRole("button", {
         name: INLINE_WORKFLOW_CARD_TEXT.NEW,
       });
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute(
-        "title",
-        INLINE_WORKFLOW_CARD_TEXT.NEW_UNAVAILABLE_SAVED_STEP
-      );
+      expect(button).toBeEnabled();
+      fireEvent.click(button);
+      expect(openedMessage()).toMatchObject({
+        pending: { placement: { replaceSegment: "id-1" } },
+      });
     });
 
     it("summarizes a defined queue wrapper and opens it by its step id", () => {

@@ -75,20 +75,14 @@ export function editedWrapperSegment(): InlinePathSegment | undefined {
 /** Where a pending wrapper is added: the end of the queue, or in place of the final step. */
 function pendingPlacement(): InlinePendingWrapper["placement"] {
   const { selectionTarget } = useEditorStore.getState();
-  return selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
-    ? { finalStep: true }
-    : { afterIndex: useWorkflowStore.getState().steps.length - 1 };
-}
-
-/**
- * Whether the editor can open a new inline workflow for what it shows. A new
- * step joins the end of the queue and a final step is replaced in place; a
- * saved queue step has no such insert, so it cannot become an inline one here.
- */
-export function canOpenPendingInlineWorkflow(): boolean {
-  return (
-    useEditorStore.getState().selectionTarget.kind !== FINAL_STEP_PHASES.QUEUE
-  );
+  if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP)
+    return { finalStep: true };
+  if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE) {
+    const segment = editedWrapperSegment();
+    if (!segment) throw new Error("The selected step no longer exists");
+    return { replaceSegment: segment };
+  }
+  return { afterIndex: useWorkflowStore.getState().steps.length - 1 };
 }
 
 function openMessage(
@@ -103,7 +97,6 @@ function openMessage(
 
 /** **New inline workflow**: open an empty projection for the step being drafted. */
 export function openNewInlineWorkflow(vscode: PostsMessages): void {
-  if (!canOpenPendingInlineWorkflow()) return;
   const { properties } = getSubWorkflowStepUpdateFromEditor(
     useEditorStore.getState()
   );
@@ -168,11 +161,18 @@ export function restoreInlineEditorStash(stash: InlineEditorStash): void {
     const addedIndex =
       "finalStep" in origin.placement
         ? -1
-        : steps.length > origin.stepCountBefore
-          ? origin.placement.afterIndex + 1
-          : undefined;
+        : "replaceSegment" in origin.placement
+          ? steps.findIndex(
+              (step) =>
+                step._runtime?.stepId ===
+                (origin.placement as { replaceSegment: string }).replaceSegment
+            )
+          : steps.length > origin.stepCountBefore
+            ? origin.placement.afterIndex + 1
+            : undefined;
     const added =
-      addedIndex === undefined
+      addedIndex === undefined ||
+      (addedIndex < 0 && !("finalStep" in origin.placement))
         ? undefined
         : addedIndex < 0
           ? finalStep

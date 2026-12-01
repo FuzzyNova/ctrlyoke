@@ -4155,7 +4155,8 @@ export class WorkflowOrchestrator
    * about to be persisted. Resolves to the base's new definition revision.
    */
   private async commitInlineWrapper(
-    commit: InlineWrapperCommit
+    commit: InlineWrapperCommit,
+    newWrapper?: SubWorkflowStep
   ): Promise<number> {
     const { base, clientId } = commit;
     // Reconciled here as well as in prepare: one client message can commit
@@ -4171,8 +4172,10 @@ export class WorkflowOrchestrator
     const [segment, ...deeper] = commit.inlinePath;
     const build = (existing: WorkflowStep | undefined): WorkflowStep => {
       if (
-        existing?.type !== STEP_TYPES.WORKFLOW ||
-        typeof existing.workflow === "string"
+        !existing ||
+        (!newWrapper &&
+          (existing.type !== STEP_TYPES.WORKFLOW ||
+            typeof existing.workflow === "string"))
       ) {
         throw inlineWrapperLost(segment);
       }
@@ -4186,7 +4189,13 @@ export class WorkflowOrchestrator
       }
       let replacement: SubWorkflowStep;
       try {
-        replacement = replaceInlineWrapper(existing, deeper, commit.authored);
+        replacement =
+          newWrapper ??
+          replaceInlineWrapper(
+            existing as SubWorkflowStep,
+            deeper,
+            commit.authored
+          );
       } catch {
         throw inlineWrapperLost(segment);
       }
@@ -4317,6 +4326,20 @@ export class WorkflowOrchestrator
         INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
         forbidden.map((issue) => issue.message).join("; ")
       );
+    }
+    if ("replaceSegment" in placement) {
+      const definitionRevision = await this.commitInlineWrapper(
+        {
+          clientId,
+          base,
+          inlinePath: [placement.replaceSegment],
+          authored: wrapper.workflow as InlineWrapperCommit["authored"],
+          expectedDefinitionRevision,
+          expectedDescriptorRevision,
+        },
+        wrapper
+      );
+      return { base, segment: placement.replaceSegment, definitionRevision };
     }
     const before = await this.readLineageDefinition(base);
     if ("finalStep" in placement && before.definition.finalStep) {

@@ -162,11 +162,17 @@ describe("opening from the editor", () => {
     });
   });
 
-  it("refuses to open a pending wrapper for a saved queue step", () => {
+  it("opens a pending replacement for a saved queue step", () => {
     const saved = scriptStep("a");
     useWorkflowStore.getState().setPrompts([saved]);
     store().enterEditMode(0, saved);
     openNewInlineWorkflow(vscode);
-    expect(post).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pending: expect.objectContaining({
+          placement: { replaceSegment: "a" },
+        }),
+      })
+    );
   });
 });
