@@ -1,8 +1,8 @@
 # Agent usage awareness: quota windows, a quota guard, and a step's own context
 
-## Status (2026-11-27)
+## Status (2026-12-01)
 
-Proposed, not started. Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
+In progress (Parts 1 and the core of 2 done). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
 limits which harnesses a workflow may use, and this one lets an agent, and ctrlyoke
 itself, choose within those limits based on how much each one has left.
 
@@ -154,6 +154,41 @@ resetAt?, resumeAt?, message }`, epoch ms) is set with the pause and cleared
   - CLI: the process owns the run, so with `resumeAtReset` it prints the reason
     and waits in-process until `resumeAt`, then resumes. Ctrl+C leaves the run
     paused. Without `resumeAtReset` it exits paused, printing the reason.
+- **A manual resume overrides the guard (added in pass 3).** Round 2 made
+  Resume re-check the quota, so resuming by hand while the window is still full
+  paused again at once, and the only way through was editing the workflow. A
+  user-initiated resume (dashboard Resume, MCP/command resume, `ctrlyoke
+continue`) of a run paused with a `usage-guard` reason now records an
+  override for that `harnessId` until the reason's `resetAt` (or for the rest
+  of the host's lifetime when there is none). The guard skips overridden
+  harnesses. The override lives in memory on the `WorkflowInstance` (it is not
+  persisted); `ctrlyoke continue` builds it from the persisted `pauseReason`
+  it loaded, before resume clears it. The automatic resume at reset never
+  records an override.
+- **`fallbackHarnesses` (designed in pass 3, built in round 3).** Workflow-level
+  inside `usageGuard`: `fallbackHarnesses: HarnessId[]` (enum of the six ids,
+  `uniqueItems`, `minItems: 1`). When the guard would pause for a step, it
+  tries each fallback in order instead:
+  - skip the step's own harness, a harness whose readiness check fails
+    (`ensureHarnessReady`), and one whose quota is at the threshold
+    (`findQuotaWindowAtThreshold`). Missing or stale quota counts as room,
+    consistent with fail-open.
+  - map the model by family: `getModelFamily(fromHarness, resolvedModel)`, then
+    the first model in the fallback harness's model list with the same family.
+    A model with no family, or no match, skips that fallback (never silently
+    switch model families).
+  - a step whose effective `resumeSession` would resume a session never falls
+    back; it pauses.
+  - The move applies to that dispatch only (the definition is not edited); the
+    step's `_runtime.harness`/`model` record what actually ran, and a `Log.info`
+    line names the move. A parallel member falls back on its own; if any
+    over-threshold member can't, the group pauses. No fallback qualifies:
+    pause as before.
+- **Templates.** Template variables have no number type and no optional block,
+  so Large Spec Loop and the bug hunt loop get a `usageGuard` block written
+  into the template (`pauseAtPercentUsed: 95`, `resumeAtReset: true`) with a
+  comment on how to change or remove it, unless the implementing step finds a
+  clean way to make it a real option.
 
 ## Part 3: a step's own context window
 
@@ -218,20 +253,32 @@ It doesn't, and a step can't look up its own.
     under a loaded `npm test` (`CliPromptPreparer`'s process-wide `readFile`
     stub, `ScriptProcessRunner`'s 300 ms timeout).
 
+- **Round 2: Part 2 core (pause before dispatch)**, reviewed in pass 3 (`npm
+test` green: 9755 extension, 5331 UI).
+  - ~0bb8ebe3f: `usageGuard` schema field (workflow-only, no bump), dashboard
+    control, `findQuotaWindowAtThreshold` extracted from
+    `buildUsageSelectionWarning`. Not inherited by child workflows (tested).
+  - ~63cd30535: `WorkflowPauseReason` (`PAUSE_REASON_CODES`), set by
+    `WorkflowStateMachine.pause(reason)`, cleared by every other transition,
+    persisted as `_runtime.pauseReason`, restored only for PAUSED/PAUSING,
+    shown by MCP `workflow_status` and the CLI summary.
+  - ~90fddc2c2: `readHarnessQuota` seam (extension: cached snapshots; CLI:
+    `readStoredHarnessQuota`, passed to children), `pauseIfUsageGuardTriggered`
+    at the three boundaries, `buildUsageGuardPauseReason` (absolute reset time
+    in the message), `docs/workflows/usage-guard.md`, CHANGELOG.
+
 ### Next
 
-- **Round 2: Part 2 core (pause before dispatch).** Follows "Part 2 design".
-  1. `usageGuard` schema field and the shared threshold helper extracted from
-     `UsageSelectionAssist`.
-  2. `pauseReason` on the runtime state: set, cleared, persisted, and shown in
-     MCP `workflow_status` and the CLI end-of-run summary.
-  3. The executor check: the quota reader seam (extension and CLI), the three
-     dispatch points, fail-open, CHANGELOG and a docs page.
-- **Round 3: finish Part 2.** Resume at reset (extension timer with re-arm on
-  rehydrate; CLI in-process wait), `pauseReason` in `ctrlyoke status` and the
-  dashboard banner, `fallbackHarnesses` (schema, family mapping via
-  `getModelFamily`, the `resumeSession` exclusion), and template options in
-  Large Spec Loop and the bug hunt loop.
+- **Round 3: finish Part 2.**
+  1. Extension: resume at reset (one timer per paused `WorkflowInstance`,
+     re-armed on rehydrate, refresh the harness first) and the manual-resume
+     override.
+  2. CLI: in-process wait for `resumeAt`, the override on `ctrlyoke continue`,
+     and `pauseReason` in `ctrlyoke status`.
+  3. Dashboard: `pauseReason` in the run banner, following `stopReason`'s path.
+  4. `fallbackHarnesses` (schema, executor, docs).
+  5. Template `usageGuard` in Large Spec Loop and the bug hunt loop, and the
+     guide page's "Coming next" section replaced.
 - **Round 4: Part 3 (a step's own context window).** First answer the design
   question: do mid-turn token records reach `events.jsonl` while a step runs?
   (A start: `FOLLOW_UP_RESPONSE_APPENDED` carries `contextWindow`, and
@@ -269,3 +316,12 @@ It doesn't, and a step can't look up its own.
   harness until `WORKFLOW_HARNESS_POLICY_PLAN.md` lands.
 - **The orchestrator now writes the Part 2 design itself** (above) instead of
   queueing a design step, because only the orchestrator edits this spec.
+- **`pauseReason` stays out of `manifest.json`** (round 2): the timeline event
+  and `_runtime` carry it, and the manifest's `executionState` already marks the
+  run paused.
+- **A CLI run that exits paused keeps exit code 1**, as a user pause does. A
+  dedicated exit code can be added later (additively) if scripts need it.
+- **`fallbackHarnesses` lives inside `usageGuard`**, not at the workflow root,
+  because it only does something when the guard triggers.
+- **Manual resume overrides the guard** (see "Part 2 design"), so a user can
+  always push through a full window on purpose without editing the workflow.
