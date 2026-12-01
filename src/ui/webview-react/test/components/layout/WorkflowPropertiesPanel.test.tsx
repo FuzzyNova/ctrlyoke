@@ -1153,6 +1153,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     // covers every panel control by construction.
     const overrides: Required<WorkflowProperties> = {
       maxSteps: 7,
+      usageGuard: { pauseAtPercentUsed: 90 },
       harness: HARNESS_IDS.CODEX_CLI,
       model: "custom-model",
       executionMode: EXECUTION_MODES.HEADLESS,
@@ -1179,6 +1180,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     const global = useSettingsStore.getState().globalSettings;
     const expected: Record<keyof WorkflowProperties, unknown> = {
       maxSteps: undefined,
+      usageGuard: undefined,
       harness: global.harness,
       model: global.harnessDefaultModels[global.harness],
       executionMode: global.executionMode,

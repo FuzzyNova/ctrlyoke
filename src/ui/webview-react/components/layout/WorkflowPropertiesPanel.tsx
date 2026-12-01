@@ -1369,6 +1369,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     // a new workflow property cannot be left out of the reset.
     const updates: Partial<WorkflowProperties> = {
       maxSteps: undefined,
+      usageGuard: undefined,
       harness: globalHarness,
       model: globalSettings.harnessDefaultModels[globalHarness],
       agent: globalSettings.agent,
@@ -2287,6 +2288,54 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   }
                 />
               </PropertyGroup>
+
+              <FormField
+                label="Quota guard"
+                schemaPath="usageGuard"
+                htmlFor="settings-usage-guard"
+              >
+                <input
+                  id="settings-usage-guard"
+                  type="number"
+                  min={1}
+                  max={100}
+                  placeholder="Off"
+                  value={
+                    workflowProperties.usageGuard?.pauseAtPercentUsed ?? ""
+                  }
+                  onChange={(event) => {
+                    const value = event.target.valueAsNumber;
+                    postWorkflowPropertiesUpdate({
+                      usageGuard:
+                        Number.isInteger(value) && value >= 1 && value <= 100
+                          ? {
+                              ...workflowProperties.usageGuard,
+                              pauseAtPercentUsed: value,
+                            }
+                          : undefined,
+                    });
+                  }}
+                />
+                {workflowProperties.usageGuard && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={
+                        workflowProperties.usageGuard.resumeAtReset !== false
+                      }
+                      onChange={(event) =>
+                        postWorkflowPropertiesUpdate({
+                          usageGuard: {
+                            ...workflowProperties.usageGuard!,
+                            resumeAtReset: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    Resume after reset
+                  </label>
+                )}
+              </FormField>
 
               <FormField
                 label="Max Steps"

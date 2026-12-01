@@ -347,6 +347,25 @@
             "$ref": "#/$defs/conditionPreset"
           }
         },
+        "usageGuard": {
+          "type": "object",
+          "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.",
+          "additionalProperties": false,
+          "required": ["pauseAtPercentUsed"],
+          "properties": {
+            "pauseAtPercentUsed": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Pause when a fresh quota window is at or above this percentage used."
+            },
+            "resumeAtReset": {
+              "type": "boolean",
+              "default": true,
+              "description": "The host that owns the run resumes it about a minute after the window resets."
+            }
+          }
+        },
         "worktreePresets": {
           "type": "object",
           "description": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
@@ -2626,6 +2645,9 @@
         "maxSteps": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
         },
+        "usageGuard": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+        },
         "operator": {
           "$ref": "#/$defs/scriptStep/properties/operator"
         },
@@ -2674,6 +2696,9 @@
         },
         "maxSteps": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+        },
+        "usageGuard": {
+          "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
         }
       },
       "required": ["type", "workflow"]
@@ -2726,6 +2751,9 @@
                 "maxSteps": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
                 },
+                "usageGuard": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
                 "conditions": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
                 },
@@ -2752,6 +2780,9 @@
                 },
                 "maxSteps": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                },
+                "usageGuard": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
                 }
               }
             }
@@ -2773,6 +2804,9 @@
                 },
                 "maxSteps": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                },
+                "usageGuard": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
                 }
               }
             }
@@ -2794,6 +2828,9 @@
                 },
                 "maxSteps": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                },
+                "usageGuard": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
                 }
               }
             }

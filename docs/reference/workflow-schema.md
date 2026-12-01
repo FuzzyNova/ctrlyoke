@@ -122,6 +122,27 @@ Default values for <code v-pre>{{varName}}</code> substitutions. Not substituted
 
 Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `"$BUG_FILE"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.
 
+### `usageGuard` {#workflow-file-usageguard}
+
+- **Type:** `{ pauseAtPercentUsed, resumeAtReset? }`
+
+Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.
+
+### `usageGuard.pauseAtPercentUsed` {#workflow-file-usageguard-pauseatpercentused}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 1 · maximum 100
+
+Pause when a fresh quota window is at or above this percentage used.
+
+### `usageGuard.resumeAtReset` {#workflow-file-usageguard-resumeatreset}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+The host that owns the run resumes it about a minute after the window resets.
+
 ### `worktreePresets` {#workflow-file-worktreepresets}
 
 - **Type:** map of `{ mode: "managed", merge?, keep?, … }`

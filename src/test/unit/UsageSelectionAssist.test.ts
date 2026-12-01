@@ -11,7 +11,10 @@ import type {
   HarnessQuotaSnapshot,
   HarnessUsageSnapshot,
 } from "../../types/UsageTypes";
-import { buildUsageSelectionWarning } from "../../core/harness/shared/usage/UsageSelectionAssist";
+import {
+  buildUsageSelectionWarning,
+  findQuotaWindowAtThreshold,
+} from "../../core/harness/shared/usage/UsageSelectionAssist";
 import { formatFutureTime } from "../../utils/TimeUtils";
 
 suite("UsageSelectionAssist", () => {
@@ -64,6 +67,55 @@ suite("UsageSelectionAssist", () => {
       now,
     };
   }
+
+  test("selects only fresh windows at or above the threshold", () => {
+    const quota = snapshot(HARNESS_IDS.CLAUDE_CLI, 80).quota;
+    const window = quota.windows[0];
+    assert.strictEqual(findQuotaWindowAtThreshold(quota, 81, now), undefined);
+    assert.strictEqual(findQuotaWindowAtThreshold(quota, 80, now), window);
+    assert.strictEqual(findQuotaWindowAtThreshold(quota, 79, now), window);
+    assert.strictEqual(
+      findQuotaWindowAtThreshold(
+        { ...quota, fetchedAt: now - 600000 },
+        80,
+        now
+      ),
+      undefined
+    );
+    assert.strictEqual(
+      findQuotaWindowAtThreshold(
+        { ...quota, windows: [{ ...window, resetAt: now - 1 }] },
+        80,
+        now
+      ),
+      undefined
+    );
+    assert.strictEqual(
+      findQuotaWindowAtThreshold(
+        { ...quota, windows: [{ ...window, resetAt: now }] },
+        80,
+        now
+      ),
+      undefined
+    );
+    assert.strictEqual(
+      findQuotaWindowAtThreshold(
+        { ...quota, windows: [{ ...window, percentUsed: undefined }] },
+        80,
+        now
+      ),
+      undefined
+    );
+    const highest = { ...window, percentUsed: 95 };
+    assert.strictEqual(
+      findQuotaWindowAtThreshold(
+        { ...quota, windows: [window, highest] },
+        80,
+        now
+      ),
+      highest
+    );
+  });
 
   test("warns at the threshold boundary, but not below it", () => {
     assert.ok(

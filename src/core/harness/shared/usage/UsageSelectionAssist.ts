@@ -48,6 +48,29 @@ function normalizeThreshold(value: number): number {
   return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 80;
 }
 
+/** Select the highest fresh window meeting the normalized threshold. */
+export function findQuotaWindowAtThreshold(
+  quota: HarnessQuotaSnapshot,
+  threshold: number,
+  now: number
+): HarnessUsageWindow | undefined {
+  if (!isProviderQuotaFresh(quota, now)) return undefined;
+  const normalized = normalizeThreshold(threshold);
+  let highest: HarnessUsageWindow | undefined;
+  for (const window of quota.windows) {
+    if (
+      window.percentUsed !== undefined &&
+      !isHarnessUsageWindowStale(quota, window, now) &&
+      window.percentUsed >= normalized &&
+      (!highest ||
+        window.percentUsed > (highest.percentUsed ?? Number.NEGATIVE_INFINITY))
+    ) {
+      highest = window;
+    }
+  }
+  return highest;
+}
+
 function formatResetTime(resetAt: number | undefined, now: number): string {
   return resetAt === undefined
     ? "an unknown time"
@@ -77,23 +100,15 @@ export function buildUsageSelectionWarning(
 
   let trigger: { harnessId: HarnessId; window: HarnessUsageWindow } | undefined;
   for (const snapshot of input.snapshots) {
+    if (!queuedHarnesses.has(snapshot.harnessId)) continue;
+    const window = findQuotaWindowAtThreshold(snapshot.quota, threshold, now);
     if (
-      !queuedHarnesses.has(snapshot.harnessId) ||
-      !isProviderQuotaFresh(snapshot.quota, now)
+      window &&
+      (!trigger ||
+        (window.percentUsed ?? Number.NEGATIVE_INFINITY) >
+          (trigger.window.percentUsed ?? Number.NEGATIVE_INFINITY))
     ) {
-      continue;
-    }
-    for (const window of snapshot.quota.windows) {
-      if (
-        window.percentUsed !== undefined &&
-        !isHarnessUsageWindowStale(snapshot.quota, window, now) &&
-        window.percentUsed >= threshold &&
-        (!trigger ||
-          window.percentUsed >
-            (trigger.window.percentUsed ?? Number.NEGATIVE_INFINITY))
-      ) {
-        trigger = { harnessId: snapshot.harnessId, window };
-      }
+      trigger = { harnessId: snapshot.harnessId, window };
     }
   }
 

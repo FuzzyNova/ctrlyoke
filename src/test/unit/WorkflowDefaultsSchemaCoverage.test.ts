@@ -11,6 +11,8 @@ const RESHAPED_DEFAULTS: Record<string, string> = {
 };
 
 const DEFAULT_OPT_OUTS: Record<string, string> = {
+  usageGuard:
+    "Quota guards are authored per workflow; a user-level default is a future feature.",
   priorContextDetail:
     "Detail is authored at workflow or prompt level, not as a global setting.",
   sessionId:

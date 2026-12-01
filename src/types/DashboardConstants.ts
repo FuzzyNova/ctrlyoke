@@ -5611,6 +5611,7 @@ export const PROMPT_PROPERTIES = {
   VARS: "vars",
   CONDITIONS: "conditions",
   WORKTREE_PRESETS: "worktreePresets",
+  USAGE_GUARD: "usageGuard",
   WORKTREE: "worktree",
   TRUSTED_EXTERNAL_ROOTS: "trustedExternalRoots",
   MAX_STEPS: "maxSteps",
@@ -5820,6 +5821,7 @@ export const WORKFLOW_PROPERTY_KEYS = [
   PROMPT_PROPERTIES.WORKTREE,
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
   PROMPT_PROPERTIES.MAX_STEPS,
+  PROMPT_PROPERTIES.USAGE_GUARD,
 ] as const;
 
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];

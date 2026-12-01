@@ -504,6 +504,11 @@ export const EXECUTION_PROPERTY_KEYS = [
   "hooks",
 ] as const satisfies readonly (keyof ExecutionProperties)[];
 
+export interface WorkflowUsageGuard {
+  pauseAtPercentUsed: number;
+  resumeAtReset?: boolean;
+}
+
 export interface PromptFile extends ExecutionProperties {
   /** Parser-only indication that the outermost source declared template metadata. */
   readonly outerTemplate?: boolean;
@@ -517,6 +522,8 @@ export interface PromptFile extends ExecutionProperties {
   name?: string;
   /** Maximum number of workflow steps for this run; omitted inherits settings. */
   maxSteps?: number;
+  /** Quota threshold for pausing at prompt step boundaries. */
+  usageGuard?: WorkflowUsageGuard;
   /** Worktree selection authored at the workflow root. */
   worktree?: WorktreeConfig;
   /** External roots requested for this workflow, or null to disable access. */
@@ -1420,7 +1427,7 @@ export type SingleStepInlineDefinition = (
   Omit<PromptStep, "_runtime"> | Omit<ScriptStep, "_runtime">
 ) & {
   worktree?: WorktreeConfig;
-} & Pick<PromptFile, "vars" | "maxSteps">;
+} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
 
 /**
  * A workflow step authored as the inline definition itself
@@ -1429,7 +1436,7 @@ export type SingleStepInlineDefinition = (
  */
 export type WorkflowStepInlineDefinition = Omit<SubWorkflowStep, "_runtime"> & {
   worktree?: WorktreeConfig;
-} & Pick<PromptFile, "vars" | "maxSteps">;
+} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
 
 /** An authored workflow, retaining parallel containers rather than runtime topology. */
 export type MultiStepInlineDefinition = Omit<

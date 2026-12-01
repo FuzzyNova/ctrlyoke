@@ -425,6 +425,21 @@ suite("InlineSubWorkflowMaterializer", () => {
       );
     });
 
+    test("a child uses its own usage guard and never inherits its parent's", () => {
+      const root = { ...parent, usageGuard: { pauseAtPercentUsed: 80 } };
+      assert.strictEqual(
+        materialize({ prompt: "one" }, root).usageGuard,
+        undefined
+      );
+      assert.deepStrictEqual(
+        materialize(
+          { prompt: "one", usageGuard: { pauseAtPercentUsed: 95 } },
+          root
+        ).usageGuard,
+        { pauseAtPercentUsed: 95 }
+      );
+    });
+
     test("conditions and worktreePresets are the inline definition's own", () => {
       const definition = materialize(
         {

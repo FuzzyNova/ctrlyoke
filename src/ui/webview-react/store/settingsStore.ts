@@ -184,6 +184,7 @@ export interface GlobalSettings {
  * Workflow properties (from working file, can override global settings)
  */
 export interface WorkflowProperties {
+  usageGuard?: { pauseAtPercentUsed: number; resumeAtReset?: boolean };
   maxSteps?: number;
   harness?: string;
   model?: string;

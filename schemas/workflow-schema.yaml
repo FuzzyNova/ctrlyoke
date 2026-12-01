@@ -394,6 +394,28 @@ $defs:
         additionalProperties:
           $ref: '#/$defs/conditionPreset'
         title: Conditions
+      usageGuard:
+        type: object
+        description: >-
+          Before each prompt step starts, pause at its boundary if its harness has a fresh quota
+          window at or above the threshold. Stale or missing quota data, or disabled
+          usageTracking.enabled, never pauses. A child workflow uses only its own guard.
+        additionalProperties: false
+        required:
+          - pauseAtPercentUsed
+        properties:
+          pauseAtPercentUsed:
+            type: integer
+            minimum: 1
+            maximum: 100
+            description: Pause when a fresh quota window is at or above this percentage used.
+            title: Pause At Percent Used
+          resumeAtReset:
+            type: boolean
+            default: true
+            description: The host that owns the run resumes it about a minute after the window resets.
+            title: Resume At Reset
+        title: Usage Guard
       worktreePresets:
         type: object
         description: >-
@@ -2938,6 +2960,9 @@ $defs:
       maxSteps:
         $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
         title: Max Steps
+      usageGuard:
+        $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+        title: Usage Guard
       operator:
         $ref: '#/$defs/scriptStep/properties/operator'
         title: Operator
@@ -2987,6 +3012,9 @@ $defs:
       maxSteps:
         $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
         title: Max Steps
+      usageGuard:
+        $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+        title: Usage Guard
     required:
       - type
       - workflow
@@ -3027,6 +3055,9 @@ $defs:
               maxSteps:
                 $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
                 title: Max Steps
+              usageGuard:
+                $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+                title: Usage Guard
               conditions:
                 $ref: '#/$defs/workflowOnlyProperties/properties/conditions'
                 title: Conditions
@@ -3046,6 +3077,9 @@ $defs:
               maxSteps:
                 $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
                 title: Max Steps
+              usageGuard:
+                $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+                title: Usage Guard
         unevaluatedProperties: false
       - allOf:
           - $ref: '#/$defs/authoredScriptStep'
@@ -3059,6 +3093,9 @@ $defs:
               maxSteps:
                 $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
                 title: Max Steps
+              usageGuard:
+                $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+                title: Usage Guard
         unevaluatedProperties: false
       - allOf:
           - $ref: '#/$defs/authoredWorkflowStep'
@@ -3072,6 +3109,9 @@ $defs:
               maxSteps:
                 $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
                 title: Max Steps
+              usageGuard:
+                $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+                title: Usage Guard
         unevaluatedProperties: false
   concreteHarnessRules:
     properties:
