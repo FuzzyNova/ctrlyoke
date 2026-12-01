@@ -1630,6 +1630,38 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
     kinds are compared as bare literals; (6) `sentTestRunBadges`, `knownTestLineages` and
     `testLineageStates` are never pruned; (7) the test-run list cache is keyed by inline
     path only, not by base.
+- **Round 18 — Test run completion (reviewed pass 19, 2026-12-01; `npm test` green, 9517 +
+  5237).** Steps 1 and 2 (Claude) landed in full; step 3 (Codex `gpt-6.1-terra`) landed two
+  of seven findings; step 4 (Codex `gpt-6.1-terra`) made no change.
+  - Anchoring (~edd4b1d3a): every run-creation site (`promoteToNewRun`, `seedNewRun`,
+    `RunMaterializer`) records `launchContextHash` (an absent context hashes as `{}`) in the
+    definition anchor; `verifyLaunchContextAnchor` (`RunDefinitionAnchor.ts`) and
+    `readVerifiedLaunchContext` (`RunLaunchContextReader.ts`) are the one read, used by
+    restore, seeding, the orchestrator's addressed context and `resolveParent`. A rejected
+    context reads as absent with one warning per run; `isRestoredTestIsolation` keeps
+    isolation on for any rejection. Review (subagent, verified against the code) found no
+    reader bypassing it.
+  - Reference parent (~1ebfaae54): `launchContext.referenceParent` for a level-1 frame on a
+    RUN base (`computeReferenceParentScope` in `SubWorkflowLaunchContext.ts`), read by
+    `resolveParent` only for a manifest without `parentRun` in a test lineage, through the
+    verified context. Descendants get `parentRun` = the test run, so their `$parent:` reads
+    it. A `finalStep` wrapper gets a scope only while the run is in its final-step pass.
+  - Robustness, partial (~1d2a74391, ~2581285d1): `TEST_RUN_PLACEMENT_KINDS` (finding 5);
+    test-run lists keyed by the full view address, accepting only the pending reply
+    (finding 7). Findings 1, 2, 3, 4 and 6 not done.
+  - Review fix (pass 19, ~bd07ab41a): the docs said a `finalStep` test lacks a parent only
+    "before any final-step pass has started" and that the test branches from "the default
+    branch".
+  - Found in review, queued for round 19:
+    - **An older writer strips the hash and the run reads as tampered.** The anchor format
+      stayed at version 1, and the released `writeAnchoredRunDefinition` rebuilds the anchor
+      from known fields, dropping `launchContextHash`/`launchContextBaseline`. When a
+      released CLI (or an unreloaded window) rewrites a new child run's anchor, the new build
+      rejects its context: references fall back to the descriptor, `$parent:` fails, and
+      `isRestoredTestIsolation` forces Test run isolation on a run that is not a test. See
+      Decisions "Hash-less anchors (pass 19)".
+    - A seeded re-run of a Test run drops `referenceParent`, so `$parent:` that worked in
+      the test fails as parentless (spec silent; see Decisions).
 
 ### Next
 
@@ -1638,19 +1670,21 @@ The design's rounds 11–13 (§7 of `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESI
 later than numbered there: its round 12 was plan rounds 13–15, its round 13 is plan rounds
 16–17.
 
-1. **Round 18 — Test run completion (queued).**
-   1. `launchContext` anchoring, write and verify (claude): all readers through one
-      verified read, including `AddressedPriorContextResolver`'s `parentScope`.
-   2. Reference parent scope (claude): `launchContext.referenceParent`, resolver path,
-      tests; docs `$parent:` wording.
-   3. Test run robustness fixes (codex): review findings 1–7 above.
-   4. Dry Run INLINE placement preview and `finalStep` wrapper badge (codex).
-2. **Round 19 — Test run review and Phase 4 start.** Playwright pass of Test run (including
-   read-only after start with a script-only inline workflow, skipped in pass 16), fixes from
-   round 18, the deferred unaddressed-workflow preview if cheap; then `buildInlineCopy` with
-   path rebasing and source selection (`settingsDefaultedKeys`).
-3. **Round 20 — Phase 4 copy and extract.** Copy from existing; Inline a copy; Extract to
-   file (I12); Refresh from source; existing-workflow picker in queue entry points (3).
+1. **Round 19 — Test run leftovers and Phase 4 helper (queued).** Each Test run fix is its
+   own small step after Codex's broad lists stalled twice.
+   1. Hash-less anchors and isolation from the lineage chain; seeded re-run of a Test run
+      keeps `referenceParent` (claude).
+   2. Host robustness: findings 1, 4, 6 of round 17 (claude).
+   3. Launch-failure and stale-result handling: finding 2, host reply and webview (codex).
+   4. Pending Back cleanup (finding 3) and the `finalStep` wrapper badge (codex).
+   5. Dry Run INLINE placement preview (claude).
+   6. `buildInlineCopy` with path rebasing and source selection, pure helper + tests (claude).
+2. **Round 20 — Test run Playwright pass and Phase 4 UI.** Playwright pass of Test run
+   (including read-only after start with a script-only inline workflow, skipped in pass 16)
+   and fixes; the deferred unaddressed-workflow preview if cheap; Copy from existing; Inline a
+   copy.
+3. **Round 21 — Phase 4 rest.** Extract to file (I12); Refresh from source with descriptor
+   provenance (I6); existing-workflow picker in queue entry points (3).
 4. **Final round.** Public docs, templates' lane wording, `CHANGELOG.md` `[Unreleased]` (fold
    the per-fix inline bullets under **Changed** into the unreleased inline entries; inline
    workflows are unreleased, so fixes to them are not changes users notice), shared
@@ -2023,3 +2057,19 @@ later than numbered there: its round 12 was plan rounds 13–15, its round 13 is
 - **Codex on broad steps (pass 18).** Both Codex `gpt-6.1-terra` steps in round 17
   (anchoring and parent scope) again landed only small subsets, after long full-suite waits.
   Round 18 gives both carry-overs to Claude and keeps Codex for the bounded fix lists.
+- **Codex step size (pass 19).** Codex `gpt-6.1-terra` also stalled on round 18's bounded
+  lists (two of seven findings; nothing for the two-item step). Round 19 gives Codex one or
+  two small findings per step and tells it to commit before the full-suite run.
+- **Hash-less anchors (pass 19).** The hash defends against an edited **manifest** (in
+  workspace state mode `.ctrlyoke/.runs` is writable by agents); the anchor lives in the user
+  state home, and anything that can rewrite it can forge the hash too. So an anchor without
+  a hash (written before hashing, or rewritten by an older ctrlyoke that drops unknown
+  fields) is trusted as baseline rather than rejected: rejecting it buys nothing against the
+  stated threat and breaks mixed-version use. No anchor-format bump (that would make every
+  run the new build touches read-only to released builds). Test run isolation no longer
+  follows a rejection; it is derived from the verified context **or** the lineage chain (a
+  descriptor whose `testRunOf` is set, or whose `parentLineage` chain reaches one), which an
+  edited manifest cannot change. Nathan: say so if you would rather bump the format.
+- **Seeded re-run of a Test run (pass 19).** It stays a test (its lineage is the test
+  lineage) and keeps the source's `referenceParent`, so `$parent:` reads the same parent run
+  and scope as the test it re-runs. Other seeded re-runs keep only source and trust paths.
