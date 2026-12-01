@@ -2,6 +2,7 @@ import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
+import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
 import { Command } from "commander";
 import chalk from "chalk";
 import * as path from "path";
@@ -2374,10 +2375,7 @@ async function executeAddressedCliOperation(
   }
 
   const persisted = await readRunDefinition(workspaceRoot, workflowKey, runRef);
-  instance.recordUsageGuardOverride({
-    status: persisted._runtime?.executionState,
-    pauseReason: persisted._runtime?.pauseReason,
-  });
+  recordContinueUsageGuardOverride(instance, persisted);
 
   await instance.executeContinuationAtRun(
     workflowKey,

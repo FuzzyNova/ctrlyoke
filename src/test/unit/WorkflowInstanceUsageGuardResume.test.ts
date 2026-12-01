@@ -391,6 +391,31 @@ suite("WorkflowInstance usage-guard resume", () => {
     );
   });
 
+  test("a manual resume while PAUSING cancels the pause and records an override", async () => {
+    const instance = createInstance();
+    const queue = instance.promptQueue;
+    queue.loadPrompts({ steps: [{ prompt: "first" }] });
+    const machine = queue.getRuntimeStateMachine();
+    machine.startExecution();
+    // Requested but not yet confirmed: the run is still PAUSING.
+    machine.pause(guardReason());
+    await queue.commitRuntimeTransition({ persist: false });
+    assert.strictEqual(status(instance), EXECUTION_STATES.PAUSING);
+
+    await instance.resume();
+
+    assert.notStrictEqual(status(instance), EXECUTION_STATES.PAUSING);
+    assert.notStrictEqual(status(instance), EXECUTION_STATES.PAUSED);
+    assert.strictEqual(
+      instance.isUsageGuardOverridden(HARNESS_IDS.CLAUDE_CLI, NOW),
+      true
+    );
+    assert.strictEqual(
+      instance.isUsageGuardOverridden(HARNESS_IDS.CODEX_CLI, NOW),
+      false
+    );
+  });
+
   test("an override lasts until the window's reset, then expires", async () => {
     const instance = createInstance();
     await pauseWith(instance, guardReason());

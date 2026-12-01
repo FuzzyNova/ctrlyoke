@@ -9115,6 +9115,52 @@ suite("WorkflowExecutor usage guard", () => {
     ]);
   });
 
+  test("pauses rather than falling back for a step that resumes a session", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "opus",
+      usageGuard: {
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      },
+      steps: [
+        {
+          prompt: "resumed",
+          resumeSession: true,
+          sessionId: "existing-session",
+        },
+      ],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([
+        [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)],
+        // A ready fallback with room and a same-family model: only the
+        // session rule keeps the step from moving.
+        [HARNESS_IDS.COPILOT_CLI, quota(HARNESS_IDS.COPILOT_CLI, 10)],
+      ])
+    );
+    const selections = recordSelections(context);
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    const state = queue.getState();
+    assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.deepStrictEqual(selections, []);
+    assert.strictEqual(
+      getExecutionRuntime(state.steps[0])?.harness,
+      undefined
+    );
+    const reason = pauseReason(queue);
+    assert.ok(reason);
+    assert.strictEqual(reason.code, PAUSE_REASON_CODES.USAGE_GUARD);
+    assert.strictEqual(reason.harnessId, HARNESS_IDS.CLAUDE_CLI);
+    assert.strictEqual(queue.getWorkflowFile().harness, HARNESS_IDS.CLAUDE_CLI);
+  });
+
   test("pauses a parallel group when one over-threshold member can't fall back", async () => {
     const queue = new PromptQueue();
     queue.loadPrompts({
