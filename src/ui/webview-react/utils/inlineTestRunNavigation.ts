@@ -33,7 +33,7 @@ interface PendingReopen {
 }
 
 let pendingReopen: PendingReopen | null = null;
-let subscribed = false;
+let unsubscribe: (() => void) | null = null;
 
 function reopenNextFrame(): void {
   const pending = pendingReopen;
@@ -60,10 +60,16 @@ function reopenNextFrame(): void {
 }
 
 function ensureSubscribed(): void {
-  if (subscribed) return;
-  subscribed = true;
-  useUiStore.subscribe(() => {
-    if (pendingReopen) reopenNextFrame();
+  if (unsubscribe) return;
+  unsubscribe = useUiStore.subscribe((ui) => {
+    if (!pendingReopen) return;
+    const displayed = ui.displayedViewAddress;
+    const base = displayed?.kind === "inline" ? displayed.base : displayed;
+    if (!areWorkflowAddressesEqual(base, pendingReopen.base)) {
+      pendingReopen = null;
+      return;
+    }
+    reopenNextFrame();
   });
 }
 
@@ -97,4 +103,6 @@ export function returnFromTestRun(
 /** Test-only: forget a half-finished return. */
 export function resetInlineTestRunNavigationForTests(): void {
   pendingReopen = null;
+  unsubscribe?.();
+  unsubscribe = null;
 }

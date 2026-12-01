@@ -159,6 +159,24 @@ describe("TestRunBreadcrumb", () => {
     });
   });
 
+  it("abandons a pending return when navigating to another workflow", () => {
+    openTestRun(["Build"], ["step-1"]);
+    render(<TestRunBreadcrumb />);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Build" }));
+
+    const other = { ...BASE, workflowKey: "other" as never };
+    act(() => useUiStore.setState({ displayedViewAddress: other }));
+    postMessage.mockClear();
+    useUiStore.setState({
+      displayedViewAddress: BASE,
+      appliedViewAddress: BASE,
+      pendingRunViewRequestId: null,
+    });
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION })
+    );
+  });
+
   it("the Parent link returns to the parent without reopening any frame", () => {
     openTestRun(["Build"], ["step-1"]);
     render(<TestRunBreadcrumb />);
