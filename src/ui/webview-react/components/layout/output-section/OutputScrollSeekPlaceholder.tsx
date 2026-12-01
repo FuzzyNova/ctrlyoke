@@ -1,5 +1,6 @@
 import React from "react";
 import type { OutputRenderRow } from "@utils/outputRows";
+import { isPagedStructuredEventType } from "@root/utils/RunViewPaging";
 import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
 import { CLI_EVENT_TYPES } from "@/types/messages";
 import { getStepIdentityBarStyle } from "@components/output/outputStyles";
@@ -80,16 +81,11 @@ export function shouldRenderScrollSeekPlaceholder(
         return true;
       }
 
+      if (isPagedStructuredEventType(row.event.type)) {
+        return true;
+      }
+
       switch (row.event.type) {
-        case CLI_EVENT_TYPES.BASH_COMMAND:
-        case CLI_EVENT_TYPES.FILE_EDIT:
-        case CLI_EVENT_TYPES.FILE_WRITE:
-        case CLI_EVENT_TYPES.FILE_READ:
-        case CLI_EVENT_TYPES.FILE_DELETE:
-        case CLI_EVENT_TYPES.MCP_TOOL_CALL:
-        case CLI_EVENT_TYPES.TOOL_CALL:
-        case CLI_EVENT_TYPES.TOOL_RESULT:
-          return true;
         case CLI_EVENT_TYPES.TEXT:
         case CLI_EVENT_TYPES.THINKING:
         case CLI_EVENT_TYPES.TERMINAL_OUTPUT: {
