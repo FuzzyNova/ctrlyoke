@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   INLINE_COPY_PROVENANCE_ACTIONS,
+  FINAL_STEP_PHASES,
   MESSAGE_TYPES,
   UNRESOLVABLE_REFERENCE_REASONS,
 } from "@root/types/DashboardConstants";
@@ -240,14 +241,17 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
   },
 
   dismiss: (target) =>
-    set((state) => ({
-      pending:
-        !target || !!state.pending?.queue === (target === "queue")
-          ? null
-          : state.pending,
-      outcome:
-        !target || !!state.outcome?.queue === (target === "queue")
-          ? null
-          : state.outcome,
-    })),
+    set((state) => {
+      const queueTarget = target === FINAL_STEP_PHASES.QUEUE;
+      return {
+        pending:
+          !target || !!state.pending?.queue === queueTarget
+            ? null
+            : state.pending,
+        outcome:
+          !target || !!state.outcome?.queue === queueTarget
+            ? null
+            : state.outcome,
+      };
+    }),
 }));
