@@ -1,0 +1,355 @@
+/**
+ * Copy from existing… / Inline a copy: both entry points send the request, the
+ * confirmation shows what the copy left out, and Confirm puts the definition
+ * in the step draft. Replies go through the real inbound router.
+ */
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SUB_WORKFLOW_EDITOR_CONTROL_IDS,
+  SubWorkflowStepFields,
+} from "@components/editor/SubWorkflowStepFields";
+import { INLINE_COPY_MODAL_CONTROL_IDS } from "@components/editor/InlineCopyConfirmModal";
+import { useEditorStore } from "@store/editorStore";
+import { useInlineCopyStore } from "@store/inlineCopyStore";
+import { useUiStore, type RecentWorkflow } from "@store/uiStore";
+import { useWorkflowStore } from "@store/workflowStore";
+import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
+import {
+  FINAL_STEP_PHASES,
+  INLINE_COPY_REFUSAL_CODES,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
+  INLINE_COPY_SOURCE_KINDS,
+  INLINE_WORKFLOW_CARD_TEXT,
+  MESSAGE_TYPES,
+  STEP_TYPES,
+  SUB_WORKFLOW_EDITOR_FORMS,
+  UNRESOLVABLE_REFERENCE_REASONS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import type {
+  AuthoredInlineWorkflowDefinition,
+  InlineCopyReport,
+  WorkflowLineageViewAddress,
+  WorkflowViewAddress,
+} from "@root/types/CtrlYokeTypes";
+
+const postMessage = vi.fn();
+
+const PARENT: WorkflowLineageViewAddress = {
+  workflowKey: "parent" as never,
+  kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+};
+const OTHER: WorkflowLineageViewAddress = {
+  workflowKey: "other" as never,
+  kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+};
+
+function recent(
+  address: WorkflowViewAddress,
+  workflowName: string
+): RecentWorkflow {
+  return { address, workflowName, executionState: "idle" };
+}
+
+const DEFINITION = {
+  name: "Copied",
+  steps: [{ prompt: "hello" }],
+} as unknown as AuthoredInlineWorkflowDefinition;
+
+function report(overrides: Partial<InlineCopyReport> = {}): InlineCopyReport {
+  return {
+    source: { kind: INLINE_COPY_SOURCE_KINDS.FILE, path: "flows/other.yaml" },
+    droppedFileKeys: [],
+    droppedDefaultedKeys: [],
+    defaultedKeysInferred: false,
+    unresolvableReferences: [],
+    ...overrides,
+  };
+}
+
+/** The request the last click sent. */
+function lastRequest(): {
+  requestId: string;
+  address: unknown;
+  source: unknown;
+} {
+  const calls = postMessage.mock.calls
+    .map(([message]) => message)
+    .filter((m) => m.type === MESSAGE_TYPES.COPY_INLINE_DEFINITION);
+  expect(calls.length).toBeGreaterThan(0);
+  return calls[calls.length - 1];
+}
+
+function reply(payload: Record<string, unknown>) {
+  act(() => {
+    createMessageHandlers(false)[MESSAGE_TYPES.INLINE_DEFINITION_COPIED]({
+      type: MESSAGE_TYPES.INLINE_DEFINITION_COPIED,
+      address: PARENT,
+      ...payload,
+    } as never);
+  });
+}
+
+function replyCopied(
+  requestId: string,
+  copyReport: InlineCopyReport = report()
+) {
+  reply({ requestId, ok: true, definition: DEFINITION, report: copyReport });
+}
+
+beforeEach(() => {
+  useWorkflowStore.getState().resetWorkflow();
+  useEditorStore.getState().resetEditor();
+  useEditorStore.getState().setStepType(STEP_TYPES.WORKFLOW);
+  useInlineCopyStore.getState().dismiss();
+  useUiStore.setState({
+    displayedViewAddress: PARENT,
+    appliedViewAddress: PARENT,
+    recentWorkflows: [
+      recent(PARENT, "Parent flow"),
+      recent(OTHER, "Other flow"),
+    ],
+    recentWorkflowsLoaded: true,
+  });
+  (
+    window.vscodeApi as unknown as { postMessage: typeof postMessage }
+  ).postMessage = postMessage;
+  postMessage.mockClear();
+});
+
+describe("Copy from existing…", () => {
+  beforeEach(() => {
+    useEditorStore
+      .getState()
+      .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+  });
+
+  it("lists the project's workflows without the lineage being edited, and sends the copy request", () => {
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(
+      document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.copyFromExisting)!
+    );
+    expect(
+      within(screen.getByRole("listbox")).getByText("Other flow")
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("listbox")).queryByText("Parent flow")
+    ).toBeNull();
+
+    fireEvent.click(
+      within(screen.getByRole("listbox")).getByText("Other flow")
+    );
+    expect(lastRequest()).toMatchObject({
+      address: PARENT,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+        workflowKey: "other",
+      },
+    });
+  });
+});
+
+describe("Inline a copy", () => {
+  it("is disabled while the path is empty and sends the file request otherwise", () => {
+    render(<SubWorkflowStepFields disabled={false} />);
+    const button = screen.getByRole("button", {
+      name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+    });
+    expect(button).toBeDisabled();
+
+    act(() => useEditorStore.getState().setSubWorkflowPath("flows/other.yaml"));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(lastRequest()).toMatchObject({
+      address: PARENT,
+      source: {
+        kind: INLINE_COPY_REQUEST_SOURCE_KINDS.FILE,
+        path: "flows/other.yaml",
+      },
+    });
+  });
+});
+
+describe("the confirmation", () => {
+  function startFileCopy() {
+    useEditorStore.getState().setSubWorkflowPath("flows/other.yaml");
+    render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+      })
+    );
+    return lastRequest().requestId;
+  }
+
+  it("shows the source, dropped keys, trust roots, defaulted keys and warnings", () => {
+    const requestId = startFileCopy();
+    replyCopied(
+      requestId,
+      report({
+        droppedFileKeys: ["$schema", "schemaVersion"],
+        droppedTrustedExternalRoots: ["/shared/prompts"],
+        droppedDefaultedKeys: ["harness", "model"],
+        defaultedKeysInferred: true,
+        unresolvableReferences: [
+          {
+            pointer: "/steps/0/prompt",
+            reference: "@missing.md",
+            reason: UNRESOLVABLE_REFERENCE_REASONS.NOT_FOUND,
+          },
+        ],
+      })
+    );
+    expect(screen.getByText("flows/other.yaml")).toBeTruthy();
+    expect(screen.getByText(/runs are not included/)).toBeTruthy();
+    expect(screen.getByText("$schema")).toBeTruthy();
+    expect(screen.getByText("schemaVersion")).toBeTruthy();
+    expect(screen.getByText("/shared/prompts")).toBeTruthy();
+    expect(screen.getByText(/now need this workflow's trust/)).toBeTruthy();
+    expect(screen.getByText("harness")).toBeTruthy();
+    expect(screen.getByText("model")).toBeTruthy();
+    expect(screen.getByText(/These were guessed/)).toBeTruthy();
+    expect(screen.getByText("@missing.md")).toBeTruthy();
+    expect(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)
+    ).toBeEnabled();
+  });
+
+  it("names the head run or draft when the copy did not come from a file", () => {
+    const requestId = startFileCopy();
+    replyCopied(
+      requestId,
+      report({
+        source: {
+          kind: INLINE_COPY_SOURCE_KINDS.HEAD,
+          workingFilePath: "/x/draft/workflow.ctrlyoke.json",
+        },
+      })
+    );
+    expect(screen.getByText(/workflow's draft/)).toBeTruthy();
+    expect(screen.queryByText(/runs are not included/)).toBeNull();
+  });
+
+  it("disables Confirm for a reference with no valid spelling", () => {
+    const requestId = startFileCopy();
+    replyCopied(
+      requestId,
+      report({
+        unresolvableReferences: [
+          {
+            pointer: "/steps/0/prompt",
+            reference: "@./local.md",
+            reason: UNRESOLVABLE_REFERENCE_REASONS.NO_SOURCE_BASE,
+          },
+          {
+            pointer: "/steps/1/prompt",
+            reference: "@/etc/hosts",
+            reason: UNRESOLVABLE_REFERENCE_REASONS.OUTSIDE_WORKSPACE,
+          },
+        ],
+      })
+    );
+    const confirm = document.getElementById(
+      INLINE_COPY_MODAL_CONTROL_IDS.confirm
+    )!;
+    expect(confirm).toBeDisabled();
+    expect(screen.getByText("@./local.md")).toBeTruthy();
+    expect(screen.getByText("@/etc/hosts")).toBeTruthy();
+    fireEvent.click(confirm);
+    expect(useEditorStore.getState().subWorkflowInline).toBeNull();
+  });
+
+  it("applies the definition to the draft on Confirm and switches to Inline", () => {
+    const requestId = startFileCopy();
+    useEditorStore.setState({ isDirty: false });
+    replyCopied(requestId);
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)!
+    );
+    const state = useEditorStore.getState();
+    expect(state.subWorkflowInline).toEqual({ definition: DEFINITION });
+    expect(state.isDirty).toBe(true);
+    expect(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)
+    ).toBeNull();
+    // The step now shows the summary card, not the Copy controls.
+    expect(
+      screen.queryByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+      })
+    ).toBeNull();
+  });
+
+  it("changes nothing on Cancel", () => {
+    const requestId = startFileCopy();
+    replyCopied(requestId);
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.cancel)!
+    );
+    expect(useEditorStore.getState().subWorkflowInline).toBeNull();
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+  });
+
+  it("shows a typed refusal's message and changes nothing", () => {
+    const requestId = startFileCopy();
+    reply({
+      requestId,
+      ok: false,
+      code: INLINE_COPY_REFUSAL_CODES.FILE_NOT_FOUND,
+      message: 'Workflow file "flows/other.yaml" was not found.',
+    });
+    expect(
+      screen.getByText('Workflow file "flows/other.yaml" was not found.')
+    ).toBeTruthy();
+    expect(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)
+    ).toBeNull();
+    fireEvent.click(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.cancel)!
+    );
+    expect(useEditorStore.getState().subWorkflowInline).toBeNull();
+  });
+
+  it("ignores a reply that is not the pending request", () => {
+    startFileCopy();
+    replyCopied("some-other-request");
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+    expect(
+      document.getElementById(INLINE_COPY_MODAL_CONTROL_IDS.confirm)
+    ).toBeNull();
+  });
+
+  it("ignores a reply after the viewed address changed", () => {
+    const requestId = startFileCopy();
+    act(() => useUiStore.setState({ displayedViewAddress: OTHER }));
+    replyCopied(requestId);
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+    expect(useInlineCopyStore.getState().pending).toBeNull();
+  });
+
+  it("ignores a reply after the editor moved to another step", () => {
+    const requestId = startFileCopy();
+    act(() =>
+      useEditorStore.setState({
+        selectionTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP },
+      })
+    );
+    replyCopied(requestId);
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+  });
+
+  it("ignores a reply that arrives after the editor closed", () => {
+    useEditorStore.getState().setSubWorkflowPath("flows/other.yaml");
+    const { unmount } = render(<SubWorkflowStepFields disabled={false} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.INLINE_A_COPY,
+      })
+    );
+    const { requestId } = lastRequest();
+    unmount();
+    replyCopied(requestId);
+    expect(useInlineCopyStore.getState().outcome).toBeNull();
+  });
+});

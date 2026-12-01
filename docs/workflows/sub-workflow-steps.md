@@ -497,6 +497,41 @@ Inline replaces the file path, and saving File replaces the inline step.
 **Move to Editor** is unavailable, as with a script draft, while the new-step
 editor holds an unsaved workflow step.
 
+### Copying a workflow into an inline step {#copying-into-inline}
+
+Instead of starting from nothing, copy a workflow into the step as an inline
+definition:
+
+- **Copy from existing…** (Inline form, while the step has no definition) lists
+  the project's other workflows. The workflow being edited is not offered.
+- **Inline a copy** (File form) copies the workflow file in the **Workflow
+  file** field. It is disabled while the field is empty.
+
+Neither changes anything yet. A confirmation first shows where the copy comes
+from: a workflow file (edits made in the dashboard to that workflow's runs are
+not included), or, for a workflow with no file, its latest run or draft. It also
+lists what the copy leaves out:
+
+- the file-level keys an inline workflow cannot hold (`$schema`,
+  `schemaVersion` and the like);
+- the source's trusted external roots. The copy uses this workflow's trust, so
+  its references to files outside the workspace now need this workflow's
+  approval;
+- settings defaults that were not written by the author, by name. When the
+  source did not record them, the list is marked as a guess;
+- references that cannot be carried over. A path with no valid spelling inside
+  this workflow disables **Copy into step**; a path that already pointed at
+  nothing in the source is listed as a warning and copied as written.
+
+Relative `./` and `../` references are rewritten so they still point at the same
+files from this workflow. A workflow that cannot be copied, such as a file
+that is missing or does not parse, shows the reason and changes nothing.
+
+**Copy into step** puts the definition into the step as an unsaved edit and
+switches the step to the Inline form. **Save** or **Update** writes it, and
+undo works as for any other edit. A reply that arrives after you have moved to
+another step or workflow is ignored.
+
 ## Editing an inline workflow {#editing-an-inline-workflow}
 
 Choose **Inline** in the step editor, then **New inline workflow**, or

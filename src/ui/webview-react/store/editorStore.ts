@@ -3,6 +3,7 @@ import type { VsCodeApi } from "../types/vscode";
 import {
   assertNever,
   getStepType,
+  type AuthoredInlineWorkflowDefinition,
   type EndCondition,
   type ErrorBehavior,
   type SubWorkflowStep,
@@ -628,6 +629,14 @@ interface EditorActions {
    * carry over; leaving Inline sets its definition aside for a switch back.
    */
   setSubWorkflowForm: (form: SubWorkflowEditorForm) => void;
+  /**
+   * Replace the step draft's `workflow` with an inline definition (a confirmed
+   * copy), switching the Source to Inline. Like any draft edit it only marks
+   * the editor dirty; Save writes it through the normal commit path.
+   */
+  setSubWorkflowInlineDefinition: (
+    definition: AuthoredInlineWorkflowDefinition
+  ) => void;
 
   // Content updates
   setPromptText: (text: string) => void;
@@ -1566,6 +1575,16 @@ export const useEditorStore = create<
       default:
         assertNever(form);
     }
+    closeDrawerUnlessPromptContent(get());
+  },
+
+  setSubWorkflowInlineDefinition: (definition) => {
+    set({
+      subWorkflowInline: createInlineSubWorkflowShell(definition),
+      subWorkflowSetAsideInline: null,
+      isDirty: true,
+      validationErrors: {},
+    });
     closeDrawerUnlessPromptContent(get());
   },
 

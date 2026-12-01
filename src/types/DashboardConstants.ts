@@ -6286,6 +6286,48 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   /** Shown for a started wrapper that ended before a child run was created. */
   NO_CHILD_RUN: "This step ended before its child run started.",
   STARTED_TITLE: "This step has started and can no longer be edited.",
+  /** The Copy from existing… dropdown's closed label. */
+  COPY_FROM_EXISTING: "Copy from existing…",
+  COPY_FROM_EXISTING_TITLE:
+    "Copy another workflow into this step as an inline workflow. Nothing changes until you confirm.",
+  COPY_FROM_EXISTING_NONE: "No other workflows to copy",
+  /** The File form's button. */
+  INLINE_A_COPY: "Inline a copy",
+  INLINE_A_COPY_TITLE:
+    "Copy this step's workflow file into the step as an inline workflow. Nothing changes until you confirm.",
+  INLINE_A_COPY_EMPTY_PATH: "Enter a workflow file first.",
+  /** Copy needs an open workflow address to resolve references against. */
+  COPY_NO_ADDRESS: "Open a workflow first.",
+  COPY_CONFIRM_TITLE: "Copy workflow into this step",
+  COPY_REFUSED_TITLE: "Could not copy the workflow",
+  COPY_CONFIRM: "Copy into step",
+  COPY_CANCEL: "Cancel",
+  COPY_CLOSE: "Close",
+  COPY_SOURCE_FILE:
+    "Copied from the workflow file below. Edits made in the dashboard to that workflow's runs are not included.",
+  COPY_SOURCE_HEAD_RUN:
+    "Copied from the workflow's latest run, as the dashboard last saved it.",
+  COPY_SOURCE_HEAD_DRAFT:
+    "Copied from the workflow's draft, as the dashboard last saved it.",
+  COPY_DROPPED_FILE_KEYS:
+    "Left out because an inline workflow cannot hold them:",
+  COPY_DROPPED_TRUST_ROOTS:
+    "Trusted external roots left out. The copy's references to files outside the workspace now need this workflow's trust:",
+  COPY_DROPPED_TRUST_ROOTS_NONE:
+    "The source trusted no external roots. The copy's references to files outside the workspace now need this workflow's trust.",
+  COPY_DROPPED_DEFAULTED_KEYS:
+    "Settings defaults left out, so the copy follows this workflow's settings:",
+  COPY_DEFAULTED_KEYS_INFERRED:
+    "These were guessed: the source did not record which values came from settings, so keys equal to today's settings were left out.",
+  COPY_UNRESOLVABLE_BLOCKING:
+    "These references have no valid spelling inside this workflow, so the copy cannot be made:",
+  COPY_UNRESOLVABLE_WARNING:
+    "These paths did not resolve in the source either, and are copied as written:",
+  COPY_UNRESOLVABLE_REASONS: {
+    noSourceBase: "needs a saved workflow file to resolve from",
+    outsideWorkspace: "is outside the workspace",
+    notFound: "was not found",
+  } satisfies Record<UnresolvableReferenceReason, string>,
 } as const;
 
 /** Worktree summary text by where an inline definition's `worktree` places it. */

@@ -89,6 +89,7 @@ import {
   registerInlineProjectionHandlers,
   restoreInlineBaseReturn,
 } from "./inlineProjectionMessageHandlers";
+import { registerInlineCopyHandlers } from "./inlineCopyMessageHandlers";
 import { registerInlineTestRunHandlers } from "./inlineTestRunMessageHandlers";
 import { drainPanelInboundBuffer } from "./panelInboundBuffer";
 import { createInboundMessageDispatcher } from "./inboundMessageDispatcher";
@@ -3624,6 +3625,7 @@ export function createMessageHandlers(
   registerTerminalHandlers(handlers);
   registerInlineProjectionHandlers(handlers, { applyWorkflowChange });
   registerInlineTestRunHandlers(handlers);
+  registerInlineCopyHandlers(handlers);
 
   return handlers;
 }
