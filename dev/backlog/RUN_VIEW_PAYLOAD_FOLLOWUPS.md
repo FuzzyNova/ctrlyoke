@@ -501,7 +501,17 @@ aggregate-only bodies, then snapshots. Snapshot patches are referenced by
   the initial load stubbed. The merged row must take the live content without
   losing the stub's identity: keep its key, and treat it as filled once the
   live event carries a body, so it does not wait on a page that holds only the
-  older half.
+  older half. **As built (round 7):** once a live slice joins an attempt, the
+  whole attempt (paged slices included) is normalized again, and
+  `CliEventNormalizer.replaceSlot` drops the merged slot's body ref
+  (`dropStubBody`). **Found in review:** re-normalizing is not idempotent, so
+  two paged stubs of one streamed bash command can merge with each other on
+  that pass, with no live content; the merged row then loses its body ref and
+  renders an empty body that no page will ever fill. The body ref may only be
+  dropped when the incoming event is a full (non-stub) event. A stub merged
+  into a stub must keep a fillable body: the later ref if the merge keeps only
+  the later update's content, otherwise the paged builder must not leave such
+  a pair split in the first place.
 - Rewind, undo of a run, definition rollback or anything else that rewrites
   history re-sends the paged `RUN_VIEW_LOADED`. The client keeps loaded pages
   whose IDs still match and drops the rest.
@@ -519,11 +529,37 @@ Far fewer than in the first version, because every row and all text are present.
   bodies. Match rules must be single-sourced: move the pure matcher out of
   `outputFind.ts` into `src/utils/` (extension code never imports
   `webview-react/utils`). Stepping onto a match in an unloaded body fetches its
-  page and continues.
+  page and continues. **Revised (round 7 review): candidates, confirmed on the
+  client.** The text find searches in a structured row is not a pure function
+  of the event: `getOutputRowSearchSegments` goes through webview-only views
+  (`resolveCtrlYokeToolView`, tool-call and ask-user layouts). So the extension
+  does not reproduce it. It searches the **string values of each extracted
+  body** (bash output through `sanitizeTerminalOutput`, as the client does)
+  with the shared `findOccurrences` (`src/utils/OutputFindMatcher.ts`, landed
+  in round 7) and answers with candidate bodies in body-ordinal (render) order,
+  each `{pageId, bodyId, count}`, capped at `RUN_VIEW_FIND_MAX_CANDIDATES`
+  (new constant in `RunViewPaging.ts`, 5,000; the reply says when it was cut).
+  The client shows local matches plus the candidates' counts as an
+  approximate total (a "+" or "≈" suffix while any candidate is unconfirmed),
+  and when stepping reaches a candidate row it loads that page with
+  `ensureRunViewPages`, re-runs its own exact find on the filled row, and
+  replaces the estimate with the real matches (zero is fine: the step moves
+  on). A resident row is always searched locally, never through a candidate.
+  False positives cost one page load; a match spanning a stub field and a body
+  field is missed until the page is resident (accepted).
 - **Markdown export (`useOutputExport` → `markdownExport.ts`):** fetch pages in
   order into a temporary buffer (not the store), render, append and discard,
   with progress for runs with many pages. `.ctrlyokerun` export already runs on
-  the extension side.
+  the extension side. **How (round 7 review):** split `generateMarkdownExport`
+  into a header, a step-numbering pass over all items (needs only light
+  fields), and a per-item renderer that takes that numbering; the synchronous
+  export is those three in sequence (byte-identical to today). The paged
+  export runs the same pieces asynchronously: it walks the items in chunks
+  whose stubbed bodies fit `RUN_VIEW_PAGE_REQUEST_MAX_BYTES`-sized batches,
+  loads them with `loadBodiesFor` (`runViewBodies.ts`), fills the chunk
+  (`fillOutputFromPages`), renders it, appends and drops the filled copies. The
+  finished markdown is still one string of the whole run; only the filled
+  bodies are bounded.
 - **Copy all / copy hovered (`useOutputContextMenu`):** need the last CLI
   message per target; fetch its page if it holds a stubbed body.
 - **Undo and the workflow change summary (`useOutputUndoActions`,
@@ -746,26 +782,46 @@ updates this section and queues the next round.
     every append (see "Live runs and invalidation"), so the production
     threshold stays `Infinity` until that is fixed.
 
+- **Round 7 (reviewed 2026-12-01):**
+  - Per-client pins (`c915779c5`): `RunHistoryCache.pin` / `unpin` /
+    `peekPinned`; pinned entries survive the LRU and byte budget;
+    `deliverRunView` pins on a paged delivery and unpins otherwise; the pin
+    drops on a view-address change (`WorkflowInstanceRegistryHost.viewAddressChanged`)
+    and on client unregister. `loadRunViewPagesForClient` serves the pinned
+    entry when its watermark matches.
+  - Live merge into stubs (`d7216ad0a`): an attempt with any live slice is
+    normalized as a whole; `dropStubBody` on merge. Tests in
+    `runViewLiveMerge.test.ts`. **Found in review:** a stub-into-stub merge
+    also drops the body (see "Live runs and invalidation"); queued as round 8
+    step 1.
+  - On-demand loader (`a1d356677`): `RunViewPageFetcher.demand` on one shared,
+    module-level fetcher (`runViewPageLoader.ts`: `loadRunViewPages`,
+    `ensureRunViewPages`), demand ahead of prefetch and of seek suppression;
+    `runViewBodies.ts` collects and fills stubbed events and snapshot patches.
+    Copy all / hovered / transcript and the undo and workflow-change dialogs
+    load bodies first and report an error instead of using stubs.
+  - Find: **only the matcher moved** (`059598f4f`,
+    `src/utils/OutputFindMatcher.ts`). The step found that a structured row's
+    find text goes through webview-only views and stopped; the find design is
+    revised to candidates confirmed on the client (see "Consumers…").
+  - Markdown export: **not landed** (Codex step ended without changes; the
+    renderer needs splitting first, now spelled out under "Consumers…").
+  - Review: `npm test` green (extension 9828, UI 5436). No code fixes in review.
+
 ### Next
 
-- **Round 7 (queued 2026-12-01):** what must hold before any run pages in
-  production.
-  1. Pin each client's paged build so page requests on a live run are served
-     (extension; "Live runs and invalidation").
-  2. Live events merged into stubs, and history rewrites on a paged view
-     (client; "Live runs and invalidation").
-  3. An on-demand page loader (`ensureRunViewPages(pageIds) → Promise`) on the
-     fetcher, then copy all / copy hovered, undo and diff-card body fetch on
-     paged runs ("Consumers that assume the whole run is loaded").
-  4. `FIND_IN_RUN_VIEW` with the matcher moved to `src/utils/`; stepping onto a
-     match in an unloaded body loads its page.
-  5. Markdown export over pages.
-- **Round 8:** lower the production threshold to 5 MB, then a dev-host check
+- **Round 8 (queued 2026-12-01):** finish what blocks lowering the threshold.
+  1. Stub-into-stub merge keeps a fillable body (failing test first), plus an
+     `OutputSection`-level mount test with a paged run (injected threshold).
+  2. `FIND_IN_RUN_VIEW` extension side: message types, handler, candidate
+     search over extracted bodies.
+  3. Find client side: merge candidates, confirm on step.
+  4. Markdown export over pages (renderer split, then the paged walk).
+- **Round 9:** lower the production threshold to 5 MB, then a dev-host check
   with the 128-step run copied read-only into the worktree's dev-host state
   (hosted dashboard via Playwright: first-message size, fast scroll, stub rows
-  clearing at rest, find, export). Add an `OutputSection`-level mount test with
-  a paged run. Fix what it finds.
-- **Round 9:** on-device verification with the 128-step run (including the
+  clearing at rest, find, export). Fix what it finds.
+- **Round 10:** on-device verification with the 128-step run (including the
   item 1 page-kill classification), stub compaction ("Shrinking the light
   layer" 3) only if the first message is still too big, tuning, item 4 (1B)
   only if still worth it, item 5 investigation, then a requirement-by-requirement
@@ -822,13 +878,21 @@ updates this section and queues the next round.
   three Codex attempts at a large step ended without changes (round 5 review).
 - The production threshold stays `Infinity` through round 7, not lowered after
   round 6 as planned. Live-run page requests would loop, and find, export and
-  copy on a paged run would silently miss bodies (round 6 review).
+  copy on a paged run would silently miss bodies (round 6 review). Extended
+  through round 8: find and export did not land in round 7 (round 7 review).
 - Live-run page requests are served from a per-client pinned build, not by
   making page ids watermark-independent. Normalization can merge a later
   streamed update into an earlier body, so a body range is not stable across
   appends (round 6 review).
 - Live-step eviction protection is per executing step rather than per attempt
   (more conservative, simpler); accepted (round 6 review).
+- Paged find reports candidate bodies, not exact matches: the client confirms
+  each by loading its page. The client's row search text depends on
+  webview-only views, so reproducing it on the extension would mean moving
+  those views or letting the two drift (round 7 review).
+- On-demand loads share the scroll fetcher's single request channel (one
+  module-level fetcher), so demand and prefetch obey one in-flight rule
+  (round 7 review).
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures
