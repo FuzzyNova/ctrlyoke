@@ -546,7 +546,12 @@ Far fewer than in the first version, because every row and all text are present.
   replaces the estimate with the real matches (zero is fine: the step moves
   on). A resident row is always searched locally, never through a candidate.
   False positives cost one page load; a match spanning a stub field and a body
-  field is missed until the page is resident (accepted).
+  field is missed until the page is resident (accepted). **As built (round 8):**
+  only event pages are searched; snapshot `structuredPatch` pages are skipped,
+  because the client's find never searches snapshot patches (a candidate there
+  could never be confirmed). The client debounces only the remote request
+  (200 ms; local find was never debounced) and shows `n of ≈N`, with `+` when
+  truncated.
 - **Markdown export (`useOutputExport` → `markdownExport.ts`):** fetch pages in
   order into a temporary buffer (not the store), render, append and discard,
   with progress for runs with many pages. `.ctrlyokerun` export already runs on
@@ -561,7 +566,13 @@ Far fewer than in the first version, because every row and all text are present.
   finished markdown is still one string of the whole run; only the filled
   bodies are bounded.
 - **Copy all / copy hovered (`useOutputContextMenu`):** need the last CLI
-  message per target; fetch its page if it holds a stubbed body.
+  message per target; fetch its page if it holds a stubbed body. **Found in
+  round 8 review:** these paths, and the export's Copy button, call
+  `navigator.clipboard.writeText` only after awaiting page loads. Safari (the
+  iPhone PWA) and Chromium both require a user activation for that write, and
+  it expires during a multi-page wait, so the copy fails with only a log line.
+  Start the write inside the gesture with a `ClipboardItem` whose text is a
+  promise where supported, and fall back to awaiting and writing.
 - **Undo and the workflow change summary (`useOutputUndoActions`,
   `buildUndoCandidatesForOutputs`):** the candidate list (path, change type,
   instruction, tier) needs only stub fields, and `contentCaptureSkipped` for a
@@ -808,20 +819,49 @@ updates this section and queues the next round.
     renderer needs splitting first, now spelled out under "Consumers…").
   - Review: `npm test` green (extension 9828, UI 5436). No code fixes in review.
 
+- **Round 8 (reviewed 2026-12-01):**
+  - Stub-into-stub merge (`a7804e3ba`): `CliEventNormalizer.replaceSlot`
+    drops the body ref only when the incoming event is full; a stub merged
+    into a stub keeps the incoming (later) ref, whose body fills to the
+    unpaged content (regression test in `runViewLiveMerge.test.ts`). First
+    `OutputSection` mount test with a paged run
+    (`OutputSectionPaging.test.tsx`): loading placeholders, a viewport page
+    request, rows filled with keys unchanged.
+  - Find, extension (`9d188b181`): `FIND_IN_RUN_VIEW` / `FIND_IN_RUN_VIEW_RESULT`,
+    `findRunViewBodyCandidates` (`src/utils/RunViewBodyFind.ts`),
+    `RunViewPublisher.findInRunViewForClient` sharing `resolvePagedDelivery`
+    (current, pinned, rebuilt) with the page handler.
+  - Find, client (`d82ecb2a8`): `runViewRemoteFind.ts`,
+    `mergeCandidateMatches` (`outputFind.ts`), pending matches confirmed on
+    step in `useOutputFind`, `≈` total in `OutputFindBar`.
+  - Markdown export (`73ba285ce`): `markdownExport.ts` split into
+    header / plan / per-item / finish (synchronous output unchanged);
+    `markdownExportPaged.ts` walks chunks capped at
+    `RUN_VIEW_PAGE_REQUEST_MAX_BYTES`; `useOutputExport` uses it on a paged run
+    (toast plus per-chunk log lines; no in-modal progress).
+  - Review fixes (`9ac6dcbfb`): find skips snapshot pages (see "Find"); a
+    second export click returns before starting another page walk.
+  - **Found in review, queued:** copy after an async page load loses the user
+    activation (see "Copy all / copy hovered").
+  - `npm test`: UI 5453 and packaging green; extension 9832 passing, 1 failing
+    (`subWorkflowHost.integration` "parallel workflow lanes…" 30 s timeout under
+    load; passes alone and is unrelated to run-view code).
+
 ### Next
 
-- **Round 8 (queued 2026-12-01):** finish what blocks lowering the threshold.
-  1. Stub-into-stub merge keeps a fillable body (failing test first), plus an
-     `OutputSection`-level mount test with a paged run (injected threshold).
-  2. `FIND_IN_RUN_VIEW` extension side: message types, handler, candidate
-     search over extracted bodies.
-  3. Find client side: merge candidates, confirm on step.
-  4. Markdown export over pages (renderer split, then the paged walk).
-- **Round 9:** lower the production threshold to 5 MB, then a dev-host check
-  with the 128-step run copied read-only into the worktree's dev-host state
-  (hosted dashboard via Playwright: first-message size, fast scroll, stub rows
-  clearing at rest, find, export). Fix what it finds.
-- **Round 10:** on-device verification with the 128-step run (including the
+- **Round 9 (queued 2026-12-01):** make paging live.
+  1. Clipboard writes that wait on page loads keep the user activation
+     (`ClipboardItem` with a promise), for copy all / hovered / transcript and
+     the export's Copy.
+  2. Measure find and the paged build on the 128-step run (extend
+     `scripts/measure-run-view-paging.mjs`), then lower the production
+     threshold to 5 MB (`RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES`), with
+     CHANGELOG.
+- **Round 10:** dev-host check, done by the orchestrator in its review pass:
+  the 128-step run copied into the worktree's dev-host state, hosted dashboard
+  through the Playwright MCP (first-message size, fast scroll, stub rows
+  clearing at rest, find, export, copy). Queue fixes for what it finds.
+- **Round 11:** on-device verification with the 128-step run (including the
   item 1 page-kill classification), stub compaction ("Shrinking the light
   layer" 3) only if the first message is still too big, tuning, item 4 (1B)
   only if still worth it, item 5 investigation, then a requirement-by-requirement
@@ -893,6 +933,13 @@ updates this section and queues the next round.
 - On-demand loads share the scroll fetcher's single request channel (one
   module-level fetcher), so demand and prefetch obey one in-flight rule
   (round 7 review).
+- Paged find searches event bodies only, not snapshot patches, matching what
+  the client's find searches (round 8 review).
+- The dev-host check is done by the orchestrator, not a queued step: steps
+  have neither the Playwright MCP nor a Playwright npm package (round 8
+  review).
+- Production threshold extended to `Infinity` through round 8; round 9 lowers
+  it once the clipboard fix lands.
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures
