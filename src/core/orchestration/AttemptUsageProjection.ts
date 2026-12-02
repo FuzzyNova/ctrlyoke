@@ -14,8 +14,8 @@ import {
 } from "./RunOutputResolver";
 
 /**
- * Token, cost and context-window facts for a step's last attempt. Every field
- * except `tokens` is left out when the attempt did not record it.
+ * The token counts an agent-facing usage report carries. Cost, the context
+ * window and the compaction count have their own fields, so they are left out.
  */
 export type UsageTokenCounts = Pick<
   TokenStats,
@@ -49,6 +49,10 @@ export function projectTokenCounts(tokens: TokenStats): UsageTokenCounts {
   };
 }
 
+/**
+ * Token, cost and context-window facts for a step's last attempt. Every field
+ * except `tokens` is left out when the attempt did not record it.
+ */
 export interface AttemptUsageProjection {
   tokens: UsageTokenCounts;
   cost?: AttemptCostEstimate;
