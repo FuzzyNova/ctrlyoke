@@ -89,7 +89,9 @@ editor's own find instead.
 
 The find bar searches the whole output, including file diffs, and shows the
 match count (for example **1 of 13**). Each match you move to is scrolled into
-view.
+view. In very large runs, tool calls, tool results, commands and file edits
+load as you scroll and show **Loading…** while they arrive. Find shows an
+approximate count (**≈**) until matches in unloaded output are confirmed.
 
 | Key or button                                    | Action                         |
 | ------------------------------------------------ | ------------------------------ |

@@ -46,7 +46,10 @@ const { OutputHistoryManager } = out(
   "core/orchestration/OutputHistoryManager.js"
 );
 const { buildPagedRunHistory } = out("utils/RunViewPagedHistory.js");
-const { RUN_VIEW_PAGE_BUDGET_BYTES } = out("utils/RunViewPaging.js");
+const { RUN_VIEW_PAGE_BUDGET_BYTES, RUN_VIEW_INITIAL_BODY_BUDGET_BYTES } = out(
+  "utils/RunViewPaging.js"
+);
+const { findRunViewBodyCandidates } = out("utils/RunViewBodyFind.js");
 
 /** Mirror of `stripSnapshotContents` in RunViewPublisher.ts. */
 function stripSnapshotContents(history) {
@@ -102,6 +105,44 @@ try {
     measureFull: true,
   });
   console.log(`buildPagedRunHistory: ${Date.now() - started} ms`);
+
+  const initialPages = {};
+  let initialBytes = 2;
+  for (const page of [...paged.pageTable]
+    .filter((entry) => entry.kind === "events")
+    .reverse()) {
+    const body = paged.pages[page.id];
+    const addition =
+      Buffer.byteLength(JSON.stringify(page.id)) +
+      1 +
+      Buffer.byteLength(JSON.stringify(body)) +
+      (Object.keys(initialPages).length ? 1 : 0);
+    if (initialBytes + addition > RUN_VIEW_INITIAL_BODY_BUDGET_BYTES) break;
+    initialPages[page.id] = body;
+    initialBytes += addition;
+  }
+  const firstMessage = {
+    history: paged.history,
+    pagedHistory: true,
+    nextSequence: manifest.nextSequence ?? 0,
+    pageTable: paged.pageTable,
+    initialPages,
+  };
+  const firstBytes = Buffer.byteLength(JSON.stringify(firstMessage));
+  console.log(
+    `first message (history, page table and initial pages): ${firstBytes} bytes (${mb(firstBytes)})`
+  );
+  for (const [query, caseSensitive] of [
+    ["the", false],
+    ["ENOENT", true],
+    ["zzqxv-no-such-text", false],
+  ]) {
+    started = performance.now();
+    const result = findRunViewBodyCandidates(paged, query, caseSensitive);
+    console.log(
+      `find ${JSON.stringify(query)} (caseSensitive=${caseSensitive}): ${(performance.now() - started).toFixed(2)} ms, candidates ${result.candidates.length}, truncated ${result.truncated}`
+    );
+  }
 
   const { stats } = paged;
   const rows = [

@@ -176,9 +176,10 @@ export function isPagedStructuredEventType(
 /** Serialized body-page budget and initial body allowance, in bytes. */
 export const RUN_VIEW_PAGE_BUDGET_BYTES = 1024 * 1024;
 export const RUN_VIEW_INITIAL_BODY_BUDGET_BYTES = 2 * 1024 * 1024;
-/** Intended threshold; activation is deferred until the client supports pages. */
+/** Runs larger than this serialized size use paged delivery. */
 export const RUN_VIEW_PAGING_THRESHOLD_BYTES = 5 * 1024 * 1024;
-export const RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES = Infinity;
+export const RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES =
+  RUN_VIEW_PAGING_THRESHOLD_BYTES;
 export const RUN_VIEW_FIND_MAX_CANDIDATES = 5000;
 export const RUN_VIEW_RESIDENT_BUDGET_BYTES = 12 * 1024 * 1024;
 export const RUN_VIEW_LIGHT_LAYER_WARNING_BYTES = 12 * 1024 * 1024;

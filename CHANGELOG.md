@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Very large run views now load tool calls, tool results, commands and file edits as you scroll, showing a “Loading…” placeholder until they arrive. Find shows an approximate count (≈) until matches in unloaded output are confirmed.
+
 - Deleting a parent workflow attempts to roll back its child-history moves if a child cannot be moved. Restoring it refreshes open child views, and retention keeps child runs needed by a repositioned parent.
 
 - A child run’s **Started by** link now finds its exact parent run even when the parent workflow is absent from the recent list, and shows unavailable when that run has been deleted.
