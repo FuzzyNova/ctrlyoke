@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { getVsCodeApi, isStandalone } from "@hooks/useVsCodeApi";
 import { parseRangeNotation } from "@root/utils/RangeNotationParser";
 import {
@@ -16,8 +16,18 @@ import { writeClipboardText } from "@utils/clipboard";
 import type { WorkflowStep } from "@store/workflowStore";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import { MESSAGE_TYPES } from "@/types/messages";
-import { OUTPUT_MESSAGE_TYPES } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_MESSAGE_TYPES,
+  USER_FEEDBACK_SEVERITY,
+} from "@root/types/DashboardConstants";
 import { WebviewLog } from "@/utils/logger";
+import { getErrorMessage } from "@root/utils/ErrorUtils";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
+import { generatePagedMarkdownExport } from "@utils/markdownExportPaged";
+import { loadBodiesFor } from "@utils/runViewBodies";
+import { RunViewPageLoadError } from "@utils/runViewPageFetcher";
+import { reportRunViewBodiesFailure } from "@utils/runViewPageLoader";
+import { notifyUser } from "@utils/notifyUser";
 
 interface UseOutputExportInput {
   allMessages: OutputMessage[];
@@ -75,6 +85,8 @@ export function useOutputExport({
   const [includeMetadata, setIncludeMetadata] = useState(true);
   const [stepRange, setStepRange] = useState("");
   const [stepRangeError, setStepRangeError] = useState(false);
+  // One paged export at a time; a second click while pages load is ignored.
+  const exportingRef = useRef(false);
 
   const exportOrderedEntries = isViewingHistory
     ? historyOrderedEntries
@@ -141,9 +153,12 @@ export function useOutputExport({
 
   /**
    * Build the markdown for the modal's current options, or null when the
-   * step range is invalid (flagged in the modal) or generation fails.
+   * step range is invalid (flagged in the modal) or generation fails. A paged
+   * run view loads its bodies chunk by chunk, so it answers with a promise; an
+   * unpaged one answers at once, as it always has.
    */
-  const buildMarkdownContent = useCallback((): string | null => {
+  const buildMarkdownContent = useCallback(():
+    string | null | Promise<string | null> => {
     let parsedRange: number[] | undefined;
     if (stepRange.trim()) {
       const parsed = parseRangeNotation(stepRange);
@@ -159,18 +174,48 @@ export function useOutputExport({
       includeMetadata,
       stepRange: parsedRange,
     };
+    const metadata = {
+      fileName: fileName || "Unknown",
+      executionState,
+      currentStep,
+      totalSteps,
+    };
 
     try {
-      return generateMarkdownExport(
-        buildExportMessages(),
-        {
-          fileName: fileName || "Unknown",
-          executionState,
-          currentStep,
-          totalSteps,
-        },
-        { preordered: true, exportOptions }
-      );
+      const pagesStore = useRunViewPagesStore.getState();
+      if (pagesStore.paged) {
+        const { pageTableById } = pagesStore;
+        return generatePagedMarkdownExport(
+          buildExportMessages(),
+          metadata,
+          { preordered: true, exportOptions },
+          {
+            loadBodies: (outputs) => loadBodiesFor(outputs),
+            pageBytes: (id) => pageTableById[id]?.bytes ?? 0,
+            onProgress: (progress) =>
+              WebviewLog.info(
+                `[RunViewPaging] export ${progress.pagesDone}/${progress.pagesTotal} pages, ${progress.itemsDone}/${progress.itemsTotal} items`
+              ),
+          }
+        ).catch((error: unknown) => {
+          if (error instanceof RunViewPageLoadError) {
+            WebviewLog.warn(
+              `[RunViewPaging] export could not load bodies: ${getErrorMessage(error)}`
+            );
+            reportRunViewBodiesFailure();
+          } else {
+            WebviewLog.error(
+              "[useOutputExport] Failed to generate markdown export",
+              error
+            );
+          }
+          return null;
+        });
+      }
+      return generateMarkdownExport(buildExportMessages(), metadata, {
+        preordered: true,
+        exportOptions,
+      });
     } catch (error) {
       WebviewLog.error(
         "[useOutputExport] Failed to generate markdown export",
@@ -189,41 +234,69 @@ export function useOutputExport({
     totalSteps,
   ]);
 
+  /**
+   * Runs `deliver` with the finished markdown. A pending (paged) build closes
+   * the modal first, so the user can keep working while pages load, and ends
+   * with a notification; nothing is delivered when it fails.
+   */
+  const withMarkdownContent = useCallback(
+    (deliver: (content: string) => void) => {
+      const content = buildMarkdownContent();
+      if (content === null) return;
+      if (typeof content === "string") {
+        deliver(content);
+        return;
+      }
+      if (exportingRef.current) return;
+      exportingRef.current = true;
+      setModalOpen(false);
+      notifyUser("Preparing export…", USER_FEEDBACK_SEVERITY.INFO);
+      void content
+        .then((resolved) => {
+          if (resolved === null) return;
+          deliver(resolved);
+        })
+        .finally(() => {
+          exportingRef.current = false;
+        });
+    },
+    [buildMarkdownContent]
+  );
+
   const copyExport = useCallback(() => {
-    const markdownContent = buildMarkdownContent();
-    if (markdownContent === null) return;
-    setModalOpen(false);
-    writeClipboardText(markdownContent).catch((error: unknown) => {
-      WebviewLog.error(
-        "[useOutputExport] Failed to copy markdown export",
-        error
-      );
+    withMarkdownContent((markdownContent) => {
+      setModalOpen(false);
+      writeClipboardText(markdownContent).catch((error: unknown) => {
+        WebviewLog.error(
+          "[useOutputExport] Failed to copy markdown export",
+          error
+        );
+      });
     });
-  }, [buildMarkdownContent]);
+  }, [withMarkdownContent]);
 
   const confirmExport = useCallback(() => {
-    const markdownContent = buildMarkdownContent();
-    if (markdownContent === null) return;
+    withMarkdownContent((markdownContent) => {
+      setModalOpen(false);
 
-    setModalOpen(false);
+      if (isStandalone) {
+        const blob = new Blob([markdownContent], { type: "text/markdown" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `${fileName ?? "output"}.md`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
 
-    if (isStandalone) {
-      const blob = new Blob([markdownContent], { type: "text/markdown" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${fileName ?? "output"}.md`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      return;
-    }
-
-    getVsCodeApi()?.postMessage({
-      type: MESSAGE_TYPES.EXPORT_OUTPUT,
-      content: markdownContent,
-      fileName,
+      getVsCodeApi()?.postMessage({
+        type: MESSAGE_TYPES.EXPORT_OUTPUT,
+        content: markdownContent,
+        fileName,
+      });
     });
-  }, [buildMarkdownContent, fileName]);
+  }, [withMarkdownContent, fileName]);
 
   return {
     closeModal,

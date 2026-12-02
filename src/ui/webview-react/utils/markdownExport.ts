@@ -93,7 +93,7 @@ function redactExportText(text: string): string {
   return redactPreviewText(text, [], [], [], applyHeuristics).text;
 }
 
-interface MarkdownExportItem {
+export interface MarkdownExportItem {
   type: (typeof OUTPUT_MESSAGE_TYPES)[keyof typeof OUTPUT_MESSAGE_TYPES];
   target: {
     kind: FinalStepPhase;
@@ -434,45 +434,68 @@ export function sortByOutputOrder<
   );
 }
 
-/**
- * Generate markdown export content from CLI outputs.
- */
-export function generateMarkdownExport(
-  outputs: ReadonlyArray<MarkdownExportItem>,
-  metadata: {
-    fileName: string;
-    executionState: string;
-    currentStep: number;
-    totalSteps: number;
-  },
-  options?: {
-    /** `outputs` are already in display order; skip the timestamp sort. */
-    preordered?: boolean;
-    exportOptions?: ExportOptions;
-  }
-): string {
+export interface MarkdownExportMetadata {
+  fileName: string;
+  executionState: string;
+  currentStep: number;
+  totalSteps: number;
+}
+
+/** Export options with their defaults applied. */
+export interface ResolvedExportOptions {
+  includeCommand: boolean;
+  includeMetadata: boolean;
+  includePromptHeading: boolean;
+  stepRange?: number[];
+}
+
+function resolveExportOptions(options?: ExportOptions): ResolvedExportOptions {
+  const includeMetadata = options?.includeMetadata ?? true;
+  return {
+    includeCommand: options?.includeCommand ?? true,
+    includeMetadata,
+    includePromptHeading: options?.includePromptHeading ?? includeMetadata,
+    stepRange: options?.stepRange,
+  };
+}
+
+/** The document header; empty when metadata is off. */
+export function renderMarkdownExportHeader(
+  metadata: MarkdownExportMetadata,
+  resolved: ResolvedExportOptions
+): string[] {
+  if (!resolved.includeMetadata) return [];
   const lines: string[] = [];
-  const includeCommand = options?.exportOptions?.includeCommand ?? true;
-  const includeMetadata = options?.exportOptions?.includeMetadata ?? true;
-  const includePromptHeading =
-    options?.exportOptions?.includePromptHeading ?? includeMetadata;
-  const stepRange = options?.exportOptions?.stepRange;
+  const timestamp = new Date().toISOString();
+  lines.push("# ctrlyoke Execution Output");
+  lines.push("");
+  lines.push(`**File:** ${metadata.fileName || "Unknown"}`);
+  lines.push(`**Exported:** ${timestamp}`);
+  lines.push(`**Status:** ${metadata.executionState}`);
+  lines.push(
+    `**Progress:** ${metadata.currentStep} of ${metadata.totalSteps} completed`
+  );
+  lines.push("");
+  lines.push("---");
+  lines.push("");
+  return lines;
+}
 
-  if (includeMetadata) {
-    const timestamp = new Date().toISOString();
-    lines.push("# ctrlyoke Execution Output");
-    lines.push("");
-    lines.push(`**File:** ${metadata.fileName || "Unknown"}`);
-    lines.push(`**Exported:** ${timestamp}`);
-    lines.push(`**Status:** ${metadata.executionState}`);
-    lines.push(
-      `**Progress:** ${metadata.currentStep} of ${metadata.totalSteps} completed`
-    );
-    lines.push("");
-    lines.push("---");
-    lines.push("");
-  }
-
+/**
+ * Orders the items, numbers the unique CLI steps in appearance order and
+ * applies the step-range filter. Reads light fields only (type and target), so
+ * it works on items whose bodies are still stubs.
+ */
+export function planMarkdownExport(
+  outputs: ReadonlyArray<MarkdownExportItem>,
+  options?: { preordered?: boolean; exportOptions?: ExportOptions }
+): {
+  resolved: ResolvedExportOptions;
+  /** 1-based step number by target key. */
+  stepSequence: ReadonlyMap<string, number>;
+  items: readonly MarkdownExportItem[];
+} {
+  const resolved = resolveExportOptions(options?.exportOptions);
   const sortedOutputs: readonly MarkdownExportItem[] = options?.preordered
     ? outputs
     : sortByOutputOrder(outputs);
@@ -491,7 +514,8 @@ export function generateMarkdownExport(
   }
 
   // Apply step range filter: exclude status messages when a range is active.
-  const filteredOutputs = stepRange
+  const stepRange = resolved.stepRange;
+  const items = stepRange
     ? sortedOutputs.filter((item) => {
         if (item.type === OUTPUT_MESSAGE_TYPES.STATUS) return false;
         const key = getTargetKey(item.target);
@@ -499,172 +523,199 @@ export function generateMarkdownExport(
         return num !== undefined && stepRange.includes(num);
       })
     : sortedOutputs;
+  return { resolved, stepSequence, items };
+}
 
-  if (filteredOutputs.length === 0) {
-    lines.push("*No output captured*");
-    return redactExportText(lines.join("\n"));
-  }
+/** The line shown when a plan has no items. */
+export const MARKDOWN_EXPORT_EMPTY_LINE = "*No output captured*";
 
-  filteredOutputs.forEach((item) => {
-    if (item.type === OUTPUT_MESSAGE_TYPES.STATUS) {
-      if (!includeMetadata) return;
-      const statusMsg = item.data as { message: string; timestamp: string };
-      lines.push(`> **[${statusMsg.timestamp}]** ${statusMsg.message}`);
-      lines.push("");
-    } else if (item.type === OUTPUT_MESSAGE_TYPES.CLI) {
-      const output = item.data as {
-        cliCommand?: string;
-        cliCommandSentToRunningTerminal?: boolean;
-        workingDirectory?: string;
-        source?: CliOutputType["source"];
-        tokens?: {
-          prompt: number;
-          completion: number;
-          total?: number;
-          cached?: number;
-          contextWindowUsed?: number;
-          contextWindowSize?: number;
-        };
-        contextWindow?: CliOutputType["contextWindow"];
-        elapsed?: number;
-        structured?: {
-          events: Array<{ type: string; data: unknown }>;
-          metadata?: { sessionId?: string; harness?: string };
-        };
-        scriptOutput?: CliOutputType["scriptOutput"];
-      };
-
-      if (includeMetadata) {
-        const executionLabel = formatExecutionBadge(
-          item.runIndex ?? 0,
-          item.attemptIndex ?? 0,
-          true
-        );
-        const isFinalStep = item.target.kind === FINAL_STEP_PHASES.FINAL_STEP;
-        const stepNum = item.target.index + 1;
-        const isScript = isScriptOutput(output);
-        const stepDisplayName =
-          item.stepName ||
-          (isScript
-            ? getFirstWords(output.cliCommand, 3)
-            : getFirstWords(item.prompt, 4));
-        const stepLabel = isFinalStep
-          ? `${formatFinalPassLabel(stepNum)}${item.stepName ? `: ${item.stepName}` : ""}`
-          : `Step ${stepNum}${stepDisplayName ? `: ${stepDisplayName}` : ""}`;
-        lines.push(`## ${stepLabel} — ${executionLabel}`);
-        lines.push("");
-      }
-
-      if (item.prompt && !isScriptOutput(output)) {
-        if (includePromptHeading) lines.push("### Prompt");
-        lines.push("");
-        lines.push(fenceLiteral(item.prompt));
-        lines.push("");
-      }
-
-      if ((includeCommand || isScriptOutput(output)) && output.cliCommand) {
-        if (includeMetadata) lines.push("### CLI Command");
-        lines.push("");
-        const { header, body } = getCliCommandDisplayParts(
-          output.cliCommand,
-          output.workingDirectory,
-          output.cliCommandSentToRunningTerminal
-        );
-        if (header) lines.push(`**${header}**`, "");
-        lines.push(
-          fenceLiteral(
-            body,
-            output.cliCommandSentToRunningTerminal ? "" : "bash"
-          )
-        );
-        lines.push("");
-      }
-
-      if (output.structured?.events && output.structured.events.length > 0) {
-        if (includeMetadata) lines.push("### Response");
-        lines.push("");
-        renderStructuredEventsToMarkdown(
-          output.structured.events as CliEvent[],
-          lines
-        );
-      } else if (output.scriptOutput) {
-        if (includeMetadata) lines.push("### Response");
-        lines.push("");
-        lines.push(fenceLiteral(getScriptOutputText(output.scriptOutput)));
-        lines.push("");
-      } else if (
-        getStepOutputText(
-          {
-            output: output as CliOutputType,
-            scriptOutput: output.scriptOutput,
-          },
-          StepOutputTextMode.TRANSCRIPT
-        )
-      ) {
-        if (includeMetadata) lines.push("### Response");
-        lines.push("");
-        lines.push(
-          fenceLiteral(
-            getStepOutputText(
-              {
-                output: output as CliOutputType,
-                scriptOutput: output.scriptOutput,
-              },
-              StepOutputTextMode.TRANSCRIPT
-            )
-          )
-        );
-        lines.push("");
-      }
-
-      if (includeMetadata) {
-        const stats: string[] = [];
-        const sessionId = output.structured?.metadata?.sessionId;
-        const harnessId = output.structured?.metadata?.harness;
-        const harnessName = harnessId
-          ? getHarnessDisplayName(harnessId)
-          : undefined;
-
-        const contextUsage = formatContextWindowUsage(
-          getOutputContextWindow(output)
-        );
-        if (contextUsage) {
-          stats.push(`Context: ${contextUsage}`);
-        }
-        if (output.tokens) {
-          const {
-            prompt,
-            completion,
-            cached,
-            total: reportedTotal,
-          } = output.tokens;
-          const total = resolveTokenTotal(reportedTotal, prompt, completion);
-          const cachedSuffix = cached ? ` / ${cached} cached` : "";
-          stats.push(
-            `Tokens: ${prompt} in / ${completion} out / ${total} total${cachedSuffix}`
-          );
-        }
-        if (sessionId) {
-          stats.push(
-            `Session${harnessName ? ` (${harnessName})` : ""}: ${sessionId}`
-          );
-        }
-        if (output.elapsed !== undefined) {
-          stats.push(`Duration: ${formatClockDuration(output.elapsed * 1000)}`);
-        }
-
-        if (stats.length > 0) {
-          lines.push(`*${stats.join(" | ")}*`);
-          lines.push("");
-        }
-
-        lines.push("---");
-        lines.push("");
-      }
-    }
-  });
-
+/** Redacts the assembled document; the last step of every export. */
+export function finishMarkdownExport(lines: readonly string[]): string {
   return redactExportText(lines.join("\n"));
+}
+
+/** Appends one item's markdown to `lines`. */
+export function renderMarkdownExportItem(
+  item: MarkdownExportItem,
+  resolved: ResolvedExportOptions,
+  lines: string[]
+): void {
+  const { includeCommand, includeMetadata, includePromptHeading } = resolved;
+  if (item.type === OUTPUT_MESSAGE_TYPES.STATUS) {
+    if (!includeMetadata) return;
+    const statusMsg = item.data as { message: string; timestamp: string };
+    lines.push(`> **[${statusMsg.timestamp}]** ${statusMsg.message}`);
+    lines.push("");
+  } else if (item.type === OUTPUT_MESSAGE_TYPES.CLI) {
+    const output = item.data as {
+      cliCommand?: string;
+      cliCommandSentToRunningTerminal?: boolean;
+      workingDirectory?: string;
+      source?: CliOutputType["source"];
+      tokens?: {
+        prompt: number;
+        completion: number;
+        total?: number;
+        cached?: number;
+        contextWindowUsed?: number;
+        contextWindowSize?: number;
+      };
+      contextWindow?: CliOutputType["contextWindow"];
+      elapsed?: number;
+      structured?: {
+        events: Array<{ type: string; data: unknown }>;
+        metadata?: { sessionId?: string; harness?: string };
+      };
+      scriptOutput?: CliOutputType["scriptOutput"];
+    };
+
+    if (includeMetadata) {
+      const executionLabel = formatExecutionBadge(
+        item.runIndex ?? 0,
+        item.attemptIndex ?? 0,
+        true
+      );
+      const isFinalStep = item.target.kind === FINAL_STEP_PHASES.FINAL_STEP;
+      const stepNum = item.target.index + 1;
+      const isScript = isScriptOutput(output);
+      const stepDisplayName =
+        item.stepName ||
+        (isScript
+          ? getFirstWords(output.cliCommand, 3)
+          : getFirstWords(item.prompt, 4));
+      const stepLabel = isFinalStep
+        ? `${formatFinalPassLabel(stepNum)}${item.stepName ? `: ${item.stepName}` : ""}`
+        : `Step ${stepNum}${stepDisplayName ? `: ${stepDisplayName}` : ""}`;
+      lines.push(`## ${stepLabel} — ${executionLabel}`);
+      lines.push("");
+    }
+
+    if (item.prompt && !isScriptOutput(output)) {
+      if (includePromptHeading) lines.push("### Prompt");
+      lines.push("");
+      lines.push(fenceLiteral(item.prompt));
+      lines.push("");
+    }
+
+    if ((includeCommand || isScriptOutput(output)) && output.cliCommand) {
+      if (includeMetadata) lines.push("### CLI Command");
+      lines.push("");
+      const { header, body } = getCliCommandDisplayParts(
+        output.cliCommand,
+        output.workingDirectory,
+        output.cliCommandSentToRunningTerminal
+      );
+      if (header) lines.push(`**${header}**`, "");
+      lines.push(
+        fenceLiteral(body, output.cliCommandSentToRunningTerminal ? "" : "bash")
+      );
+      lines.push("");
+    }
+
+    if (output.structured?.events && output.structured.events.length > 0) {
+      if (includeMetadata) lines.push("### Response");
+      lines.push("");
+      renderStructuredEventsToMarkdown(
+        output.structured.events as CliEvent[],
+        lines
+      );
+    } else if (output.scriptOutput) {
+      if (includeMetadata) lines.push("### Response");
+      lines.push("");
+      lines.push(fenceLiteral(getScriptOutputText(output.scriptOutput)));
+      lines.push("");
+    } else if (
+      getStepOutputText(
+        {
+          output: output as CliOutputType,
+          scriptOutput: output.scriptOutput,
+        },
+        StepOutputTextMode.TRANSCRIPT
+      )
+    ) {
+      if (includeMetadata) lines.push("### Response");
+      lines.push("");
+      lines.push(
+        fenceLiteral(
+          getStepOutputText(
+            {
+              output: output as CliOutputType,
+              scriptOutput: output.scriptOutput,
+            },
+            StepOutputTextMode.TRANSCRIPT
+          )
+        )
+      );
+      lines.push("");
+    }
+
+    if (includeMetadata) {
+      const stats: string[] = [];
+      const sessionId = output.structured?.metadata?.sessionId;
+      const harnessId = output.structured?.metadata?.harness;
+      const harnessName = harnessId
+        ? getHarnessDisplayName(harnessId)
+        : undefined;
+
+      const contextUsage = formatContextWindowUsage(
+        getOutputContextWindow(output)
+      );
+      if (contextUsage) {
+        stats.push(`Context: ${contextUsage}`);
+      }
+      if (output.tokens) {
+        const {
+          prompt,
+          completion,
+          cached,
+          total: reportedTotal,
+        } = output.tokens;
+        const total = resolveTokenTotal(reportedTotal, prompt, completion);
+        const cachedSuffix = cached ? ` / ${cached} cached` : "";
+        stats.push(
+          `Tokens: ${prompt} in / ${completion} out / ${total} total${cachedSuffix}`
+        );
+      }
+      if (sessionId) {
+        stats.push(
+          `Session${harnessName ? ` (${harnessName})` : ""}: ${sessionId}`
+        );
+      }
+      if (output.elapsed !== undefined) {
+        stats.push(`Duration: ${formatClockDuration(output.elapsed * 1000)}`);
+      }
+
+      if (stats.length > 0) {
+        lines.push(`*${stats.join(" | ")}*`);
+        lines.push("");
+      }
+
+      lines.push("---");
+      lines.push("");
+    }
+  }
+}
+
+/**
+ * Generate markdown export content from CLI outputs.
+ */
+export function generateMarkdownExport(
+  outputs: ReadonlyArray<MarkdownExportItem>,
+  metadata: MarkdownExportMetadata,
+  options?: {
+    /** `outputs` are already in display order; skip the timestamp sort. */
+    preordered?: boolean;
+    exportOptions?: ExportOptions;
+  }
+): string {
+  const { resolved, items } = planMarkdownExport(outputs, options);
+  const lines = renderMarkdownExportHeader(metadata, resolved);
+  if (items.length === 0) {
+    lines.push(MARKDOWN_EXPORT_EMPTY_LINE);
+    return finishMarkdownExport(lines);
+  }
+  for (const item of items) renderMarkdownExportItem(item, resolved, lines);
+  return finishMarkdownExport(lines);
 }
 
 /** Generate the complete, metadata-free export for one step/pass. */
