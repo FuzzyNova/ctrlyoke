@@ -69,7 +69,7 @@ export const WorkflowStatusBody: React.FC<ToolViewBodyProps> = ({
         />
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left">
+        <table className="w-full min-w-[28rem] text-left">
           <thead>
             <tr className="text-description-foreground">
               <th className="w-px whitespace-nowrap p-1">#</th>
@@ -77,7 +77,7 @@ export const WorkflowStatusBody: React.FC<ToolViewBodyProps> = ({
                 <span className="sr-only">Status</span>
               </th>
               <th className="p-1">Name</th>
-              <th className="w-px whitespace-nowrap p-1">Harness</th>
+              <th className="w-px p-1">Harness</th>
             </tr>
           </thead>
           <tbody>
@@ -107,7 +107,7 @@ export const WorkflowStatusBody: React.FC<ToolViewBodyProps> = ({
                       )
                     )}
                   </td>
-                  <td className="whitespace-nowrap p-1">
+                  <td className="p-1 wrap-anywhere">
                     {workflowStatusHarnessLabel(status, step)}
                   </td>
                 </tr>

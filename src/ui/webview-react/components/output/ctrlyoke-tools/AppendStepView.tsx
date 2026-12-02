@@ -69,14 +69,12 @@ export const AppendStepBody: React.FC<AppendStepBodyProps> = ({
     <div className="space-y-2">
       {params ? (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-(length:--cy-output-font-size-sm)">
+          <table className="w-full min-w-[32rem] text-left text-(length:--cy-output-font-size-sm)">
             <thead>
               <tr className="text-description-foreground">
                 <th className="w-px whitespace-nowrap p-1 font-medium">#</th>
                 <th className="p-1 font-medium">Name</th>
-                <th className="w-px whitespace-nowrap p-1 font-medium">
-                  Harness / model
-                </th>
+                <th className="w-px p-1 font-medium">Harness / model</th>
                 <th className="p-1 font-medium">Prompt</th>
               </tr>
             </thead>
@@ -142,7 +140,7 @@ export const AppendStepBody: React.FC<AppendStepBodyProps> = ({
                           )
                         )}
                       </td>
-                      <td className="whitespace-nowrap p-1">
+                      <td className="p-1 wrap-anywhere">
                         {highlightText(
                           harnessModel,
                           sliceFindMatches(
