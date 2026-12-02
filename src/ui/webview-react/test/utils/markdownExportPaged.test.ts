@@ -7,7 +7,7 @@
  * fails.
  */
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CliEvent } from "@root/types/CliOutputTypes";
 import type {
   OrderedCliHistoryEntry,
@@ -38,6 +38,10 @@ import {
 import { mapOrderedHistoryEntriesToMessages } from "@utils/outputProjection";
 import { collectBodyPageIds, loadBodiesFor } from "@utils/runViewBodies";
 import { loadRunViewPages } from "@utils/runViewPageLoader";
+import { buildStepCopyMenuItems } from "@utils/stepContextMenuItems";
+import { resetSharedRunViewPageFetcherForTests } from "@utils/runViewPageLoader";
+import { STEP_TYPES } from "@root/types/DashboardConstants";
+import { generateSingleStepMarkdownExport } from "@utils/markdownExport";
 import { RunViewPageLoadError } from "@utils/runViewPageFetcher";
 
 vi.mock("@utils/runViewPageLoader", async (importOriginal) => ({
@@ -301,6 +305,13 @@ describe("useOutputExport on a paged run view", () => {
     postMessage.mockClear();
     vi.mocked(loadRunViewPages).mockReset();
     useRunViewPagesStore.getState().clear();
+    resetSharedRunViewPageFetcherForTests();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useRunViewPagesStore.getState().clear();
+    resetSharedRunViewPageFetcherForTests();
   });
 
   function renderPaged(paged: PagedRunHistory, stubbed: WorkflowOutputHistory) {
@@ -326,6 +337,123 @@ describe("useOutputExport on a paged run view", () => {
       })
     );
   }
+
+  class FakeClipboardItem {
+    constructor(public readonly items: Record<string, Promise<Blob>>) {}
+  }
+
+  function deferredPages(paged: PagedRunHistory) {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(loadRunViewPages).mockImplementation(async (ids) => {
+      await pending;
+      return Object.fromEntries(ids.map((id) => [id, paged.pages[id]]));
+    });
+    return release;
+  }
+
+  it.each(["ClipboardItem", "writeText fallback"])(
+    "copies filled markdown using %s",
+    async (mode) => {
+      const { full, paged, stubbed } = setup();
+      const release = deferredPages(paged);
+      const write = vi.fn();
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal(
+        "ClipboardItem",
+        mode === "ClipboardItem" ? FakeClipboardItem : undefined
+      );
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { write, writeText },
+      });
+      const { result } = renderPaged(paged, stubbed);
+      act(() => {
+        result.current.copyExport();
+      });
+      expect(loadRunViewPages).toHaveBeenCalled();
+      expect(write).toHaveBeenCalledTimes(mode === "ClipboardItem" ? 1 : 0);
+      expect(writeText).not.toHaveBeenCalled();
+      release();
+      const expected = generateMarkdownExport(toItems(full), metadata, {
+        preordered: true,
+        exportOptions: { includeCommand: true, includeMetadata: true },
+      });
+      if (mode === "ClipboardItem") {
+        const item = write.mock.calls[0][0][0] as FakeClipboardItem;
+        const blob = await item.items["text/plain"];
+        expect(stripExported(await blob.text())).toBe(stripExported(expected));
+      } else {
+        await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+        expect(stripExported(writeText.mock.calls[0][0])).toBe(
+          stripExported(expected)
+        );
+      }
+    }
+  );
+
+  it.each(["Copy Output", "Copy Transcript"])(
+    "loads step bodies for %s before copying",
+    async (label) => {
+      const { full, paged, stubbed } = setup();
+      const release = deferredPages(paged);
+      const write = vi.fn();
+      vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { write, writeText: vi.fn() },
+      });
+      renderPaged(paged, stubbed);
+      const stubEntry = stubbed.orderedEntries[0];
+      const fullEntry = full.orderedEntries[0];
+      if (
+        stubEntry.kind !== OUTPUT_HISTORY_KINDS.CLI ||
+        fullEntry.kind !== OUTPUT_HISTORY_KINDS.CLI
+      )
+        throw new Error("expected CLI entry");
+      const stubOutput = {
+        ...stubEntry.cliOutput,
+        scriptOutput: {
+          command: "echo output",
+          stdout: "script output",
+          stderr: "",
+        },
+      };
+      const fullOutput = {
+        ...fullEntry.cliOutput,
+        scriptOutput: stubOutput.scriptOutput,
+      };
+      const items = buildStepCopyMenuItems({
+        step: { type: STEP_TYPES.SCRIPT } as never,
+        latestOutput: stubOutput,
+        latestPrompt: "prompt 0",
+        slotNumber: 1,
+      });
+      const item = items.find((candidate) => candidate.label === label);
+      expect(item?.disabled).toBe(false);
+      act(() => {
+        item?.onClick?.();
+      });
+      expect(loadRunViewPages).toHaveBeenCalled();
+      expect(write).toHaveBeenCalledTimes(1);
+      release();
+      const clipboardItem = write.mock.calls[0][0][0] as FakeClipboardItem;
+      const text = await (await clipboardItem.items["text/plain"]).text();
+      const expected =
+        label === "Copy Output"
+          ? "script output"
+          : generateSingleStepMarkdownExport(
+              fullOutput,
+              { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+              "prompt 0"
+            );
+      expect(text).toBe(expected);
+      if (label === "Copy Transcript")
+        expect(text).toContain("step 100 line 7");
+    }
+  );
 
   it("exports the loaded bodies", async () => {
     const { paged, stubbed } = setup();
