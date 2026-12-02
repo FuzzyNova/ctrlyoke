@@ -87,11 +87,22 @@ inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-l
   `runArtifactStem` assume three levels today). Every scanner that walks `.runs/*/run-*` must
   recurse into `children/`: history search and its rebuild worker, workspace stats, lifetime
   usage, project-state inspection and the external watch glob (`*/runner.json`).
-- **Locks.** One runner lock per top-level run tree (the root run's `runner.json`), naming
-  every executing address in it. A process executing anything in the tree holds it. A child
+- **Attempts today.** Nothing retries a workflow step (`attemptIndex` is always 0 and `onFail`
+  has no `retry`), and a continue after a stop or failure resumes the recorded child (D6,
+  `resolveRecordedChildRun`). A second attempt comes from a "continue from step N" rewind,
+  which clears the step's `_runtime`, or from D6 relaunching because the recorded child is
+  missing, foreign or was launched from a different file. The parent step's runtime must
+  therefore record its attempts (and, for `finalStep`, its passes). Today `finalStep` has one
+  runtime slot, so each pass overwrites the previous pass's `childRunRef`.
+- **Locks.** One runner lock per top-level run tree. The lock file stays where it is
+  (`.runs/<workflowKey>/runner.json`, one per lineage, naming the executing run) and gains the
+  list of executing child addresses in that run (additive to lock schema 2). Today every child
+  `WorkflowInstance` takes its own child lineage's lock (`RunnerLockCoordinator.reserveLineage`).
+  An in-process child instead registers on the root holder's lock and shares its owner token. A process executing anything in the tree holds it. A child
   follow-up or direct continue while the parent executes in the same process goes through that
   live parent; while another process holds the tree, it's refused, as for any executing run.
-  The stop-request sentinel moves to per-address entries in the same place.
+  The stop-request sentinel (today one file per owner token, `stopRequestPath`) gains an
+  optional target address, so a stop can name one child.
 
 ## Execution: the joined view
 
@@ -234,8 +245,10 @@ Each phase leaves `main` working.
    builders/parsers, scanners recursing into `children/`, tree runner lock.
 2. **Storage relocation.** Launch children under the parent run directory, still with a full
    definition in their own run file (temporarily self-contained). Delete the child lineage
-   index (`resolveChildLineage`, `ChildLineageReservation`, `collectChildLineages`,
-   `isIndexed*`), the trash cascade and child retention, `RunSummary` ancestry and
+   index (`resolveChildLineage`, `ChildLineageReservation`, the CHILD entry of
+   `HIDDEN_LINEAGE_INDEXES`, `isIndexedChildLineage`), the child half of the trash cascade and
+   child retention. Test lineages share `resolveIndexedLineage`, `collectChildLineages`,
+   `moveLineageTree` and `isIndexedHiddenLineage`, so those stay for tests. Also delete `RunSummary` ancestry and
    `RunSummaryCache.resolveParentRun`. Bundles include children.
 3. **Dashboard, CLI, MCP.** Remove dropdown rows and Started by; merged view with one
    breadcrumb and **Edit in a new run**; child summary rows in the parent's output pane;
@@ -333,3 +346,57 @@ layer).
 **If that round fails,** fall back to keeping the child's own definition copy (phase 2's layout
 made permanent) plus a write-back of child definition changes into the launching parent run.
 The probe above shows the write-back half is safe. Phases 1–3 and 5 stand either way.
+
+## Progress
+
+### Done
+
+- **Pre-work (before the orchestrated rounds):** plan (`aacdb737b`, `3e07d690f`) and the phase 4
+  probe tests (`da791e32c`). Baseline `npm test` green on 2026-12-02.
+
+### Next
+
+Rounds are a forecast and are re-planned every pass.
+
+1. **Round 1 (queued 2026-12-02): foundations and the phase 2 design.**
+   - Child-run address and paths: `ChildRunPath` / `ChildRunAddress` types; segment and
+     `--child` spelling format/parse; `WorkflowPaths` nested builders and _new_ tree-aware
+     parsers; a recursive child-run enumerator. Pure, nothing launches children there yet.
+   - Phase 2 design note (`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md`): how a
+     relocated child is identified and addressed while phases 2–3 land, the inventory of
+     every consumer of a child's `{workflowKey, runRef}`, the tree-lock design, the per-pass
+     and per-attempt record on the parent step, and a step breakdown. The orchestrator folds
+     it into this spec.
+2. **Round 2: tree lock and scanners.** Lock record and `RunnerLockCoordinator` sharing for
+   in-process children; per-address stop requests; scanners (history search and rebuild
+   worker, workspace stats, lifetime usage, project-state inspection, retention, trash
+   sizing, definition anchors) recurse into `children/`. Dormant until round 3 switches
+   launching over.
+3. **Round 3: storage relocation (phase 2).** Launch children under the parent run, with the
+   run-address plumbing the design note prescribes; parent-step attempt/pass records;
+   delete the child half of the lineage index, the trash cascade, child retention, and
+   ancestry (`RunSummary.ancestorRuns`, `RunSummaryCache.resolveParentRun`); bundles
+   include `children/`. Test lineages keep their machinery.
+4. **Rounds 4–5: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
+   view with one breadcrumb first; then summary rows, runs-of-this-step, attention badge,
+   `--child` addressing, the `subWorkflowRuns` tree.
+5. **Rounds 6–7: one definition (phase 4)**, opening with the remaining spike scope.
+6. **Round 8: file snapshots (phase 5).**
+7. **Round 9: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+
+### Decisions
+
+- **Phase 1 is split.** The pure address/path layer lands first. The tree lock and the scanner
+  recursion move to round 2, because nothing is stored under `children/` until relocation and
+  each scanner's result needs the child address shape that the phase 2 design fixes.
+- **Existing three-level parsers keep their behaviour.** `parseRunArtifactPath`,
+  `parseRunFilePath` and `parseWorkingFileAddressFromPath` keep returning `undefined` for a
+  nested path. Tree-aware parsers are new functions. A caller handed a child path must never
+  mistake it for the parent run, so each caller opts in when it is converted.
+- **The view address change waits for phase 3.** The INLINE address gains its per-level
+  `{pass?, attempt?}` selection in phase 3, together with the view that consumes it. Phase 1
+  only provides the `ChildRunAddress` conversion helpers.
+- **`--child` spelling generalised.** Any segment may carry `#<attempt>` (e.g.
+  `final-2#1/p3#2`); a segment without one means its latest attempt. The spec's form is the
+  special case of only the last segment carrying it.
+- **Open question for Nathan:** none yet.
