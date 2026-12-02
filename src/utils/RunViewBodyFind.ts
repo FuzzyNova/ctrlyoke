@@ -1,9 +1,17 @@
 import { findOccurrences } from "./OutputFindMatcher";
 import { RUN_VIEW_FIND_MAX_CANDIDATES } from "./RunViewPaging";
-import type { PagedRunHistory } from "./RunViewPagedHistory";
+import {
+  RUN_VIEW_PAGE_KINDS,
+  type PagedRunHistory,
+} from "./RunViewPagedHistory";
 import { sanitizeTerminalOutput } from "./TerminalOutputSanitizer";
 
-/** Count possible matches in extracted bodies; the client confirms rendered text. */
+/**
+ * Count possible matches in extracted event bodies; the client confirms rendered
+ * text. Snapshot `structuredPatch` pages are skipped: the client's find never
+ * searches snapshot patches, so a candidate there could never be confirmed and
+ * would only use up the cap.
+ */
 export function findRunViewBodyCandidates(
   paged: PagedRunHistory,
   query: string,
@@ -26,6 +34,7 @@ export function findRunViewBodyCandidates(
     return 0;
   };
   for (const page of paged.pageTable) {
+    if (page.kind !== RUN_VIEW_PAGE_KINDS.EVENTS) continue;
     for (const [bodyId, body] of Object.entries(paged.pages[page.id])) {
       let count = 0;
       for (const [key, value] of Object.entries(body)) {

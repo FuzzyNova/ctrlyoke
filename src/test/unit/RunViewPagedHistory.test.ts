@@ -22,6 +22,7 @@ import {
   buildPagedRunHistory,
   expandPagedAggregateEvents,
   fillPagedRunHistory,
+  RUN_VIEW_PAGE_KINDS,
 } from "../../utils/RunViewPagedHistory";
 import {
   isPagedStructuredEventType,
@@ -740,11 +741,20 @@ suite("RunViewPagedHistory", () => {
 });
 
 suite("run view body find", () => {
-  test("searches extracted bodies in order, including snapshot patches, not stub fields", () => {
+  test("searches extracted event bodies in order, not snapshot patches or stub fields", () => {
     const history = makeHistory();
     const paged = buildPagedRunHistory(history, BUILD);
     const candidates = findRunViewBodyCandidates(paged, "+c", true).candidates;
-    assert.ok(candidates.some((candidate) => candidate.bodyId.startsWith("s")));
+    // The client's find never searches snapshot patches, so they are not candidates.
+    assert.ok(
+      paged.pageTable.some(
+        (page) => page.kind === RUN_VIEW_PAGE_KINDS.SNAPSHOTS
+      )
+    );
+    assert.ok(candidates.length > 0);
+    assert.ok(
+      candidates.every((candidate) => candidate.pageId.startsWith("e"))
+    );
     assert.deepStrictEqual(
       findRunViewBodyCandidates(paged, "paged-fixture", false).candidates,
       []

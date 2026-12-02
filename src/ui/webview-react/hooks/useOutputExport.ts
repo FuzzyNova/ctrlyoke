@@ -241,13 +241,14 @@ export function useOutputExport({
    */
   const withMarkdownContent = useCallback(
     (deliver: (content: string) => void) => {
+      // Check before building: a paged build starts loading pages at once.
+      if (exportingRef.current) return;
       const content = buildMarkdownContent();
       if (content === null) return;
       if (typeof content === "string") {
         deliver(content);
         return;
       }
-      if (exportingRef.current) return;
       exportingRef.current = true;
       setModalOpen(false);
       notifyUser("Preparing export…", USER_FEEDBACK_SEVERITY.INFO);
