@@ -860,6 +860,126 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(persisted.steps!.length, 2);
     });
 
+    // The one-definition model for sub-workflows (dev/backlog/
+    // SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md, "Phase 4 spike") commits a
+    // child's follow-up into the parent run's started wrapper step while the
+    // parent keeps running later steps. That is only safe while a live
+    // parent's runtime flush adopts the disk definition of every step,
+    // started ones included, and keeps only its own runtime.
+    suite(
+      "a trusted write to a started step's definition while the run executes",
+      () => {
+        async function seedRunningParent(workingFilePath: string) {
+          const workingFile = {
+            ...makeMinimalWorkingFile(),
+            definitionRevision: 3,
+            steps: [
+              {
+                type: STEP_TYPES.WORKFLOW,
+                name: "child",
+                workflow: { steps: [{ prompt: "child step 1" }] },
+                _runtime: { stepId: "wrapper", completedAt: 1 },
+              },
+              { prompt: "later parent step", _runtime: { stepId: "later" } },
+              {
+                prompt: "pending parent step",
+                _runtime: { stepId: "pending" },
+              },
+            ],
+            _runtime: {
+              currentIndex: 1,
+              executionState: EXECUTION_STATES.RUNNING,
+            },
+          } as unknown as WorkingFile;
+          await writeTrustedRunFile(workingFilePath, workingFile);
+          const queue = new PromptQueue();
+          queue.loadPrompts(workingFile, workingFilePath);
+          // The queue trusts the file only after its own first read.
+          await queue.updateWorkingFile();
+          return queue;
+        }
+
+        async function appendToWrapperOnDisk(workingFilePath: string) {
+          const disk = JSON.parse(
+            await fs.readFile(workingFilePath, "utf-8")
+          ) as WorkingFile;
+          const wrapper = disk.steps![0] as unknown as {
+            workflow: { steps: unknown[] };
+          };
+          wrapper.workflow.steps.push({ prompt: "child follow-up" });
+          disk.definitionRevision = (disk.definitionRevision ?? 1) + 1;
+          await writeTrustedRunFile(workingFilePath, disk);
+          return disk.definitionRevision;
+        }
+
+        function wrapperSteps(file: WorkingFile): unknown[] {
+          return (
+            file.steps![0] as unknown as { workflow: { steps: unknown[] } }
+          ).workflow.steps;
+        }
+
+        test("the parent's next runtime flush keeps the nested change and its revision", async () => {
+          const workingFilePath = tempFile("nested-write-running-parent");
+          const queue = await seedRunningParent(workingFilePath);
+
+          const revision = await appendToWrapperOnDisk(workingFilePath);
+          await queue.persistSessionId(1, "later-session");
+
+          const persisted = JSON.parse(
+            await fs.readFile(workingFilePath, "utf-8")
+          ) as WorkingFile;
+          assert.strictEqual(wrapperSteps(persisted).length, 2);
+          assert.strictEqual(persisted.definitionRevision, revision);
+          assert.strictEqual(
+            executionRuntime(persisted.steps![1])?.sessionId,
+            "later-session"
+          );
+          // The wrapper keeps its own runtime: it is still a completed step.
+          assert.deepStrictEqual(persisted.steps![0]._runtime, {
+            stepId: "wrapper",
+            completedAt: 1,
+          });
+          // The live queue adopted it too, so a later write can't put it back.
+          assert.strictEqual(
+            wrapperSteps({ steps: queue.getState().steps } as WorkingFile)
+              .length,
+            2
+          );
+        });
+
+        test("a parent edit made against the old revision is refused and leaves the nested change", async () => {
+          const workingFilePath = tempFile("nested-write-stale-parent-edit");
+          const queue = await seedRunningParent(workingFilePath);
+
+          await appendToWrapperOnDisk(workingFilePath);
+          // The parent hasn't flushed since, so its edit is based on revision 3.
+          await assert.rejects(
+            queue.replaceStep(2, { prompt: "edited pending step" }),
+            /revision/i
+          );
+
+          const persisted = JSON.parse(
+            await fs.readFile(workingFilePath, "utf-8")
+          ) as WorkingFile;
+          assert.strictEqual(wrapperSteps(persisted).length, 2);
+          assert.strictEqual(
+            (persisted.steps![2] as PromptStep).prompt,
+            "pending parent step"
+          );
+          // The refusal resynced the queue, so retrying the edit now lands.
+          await queue.replaceStep(2, { prompt: "edited pending step" });
+          const retried = JSON.parse(
+            await fs.readFile(workingFilePath, "utf-8")
+          ) as WorkingFile;
+          assert.strictEqual(wrapperSteps(retried).length, 2);
+          assert.strictEqual(
+            (retried.steps![2] as PromptStep).prompt,
+            "edited pending step"
+          );
+        });
+      }
+    );
+
     test("re-writing an object-valued property verbatim does not bump definitionRevision", async () => {
       // Regression: the property writer compared values by reference, so every
       // object-valued property (endCondition/preCondition/toolPermissions/…)

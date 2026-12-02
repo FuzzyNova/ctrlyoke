@@ -113,9 +113,11 @@ inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-l
   and commit the change to the parent run's step. Lock order: parent run file, then child
   `run.json`; never the reverse. The parent's own guards get a nested-path exception: a started
   wrapper's definition may change only through this arm, only below the child's executed steps.
-- **Running parent.** If the parent instance is live in this process, the write goes through
-  it. If it's live in another process, the tree lock refuses. A conflicting parent write
-  surfaces as the existing revision conflict.
+- **Running parent.** The write goes to the parent run file under its file lock, through the
+  anchored writer, with a revision bump; a live parent adopts it on its next flush, and a
+  parent edit made against the older revision is refused and resynced (proved by the probe in
+  "Phase 4 spike"). The tree lock still decides who may _execute_ the child: a follow-up that
+  runs a step needs this process to own the tree, as for any executing run.
 - **Undo.** A child-view undo becomes a wrapper replacement in the parent run, checked by
   `assertUndoRedoPreservesExecutedSteps` against the child's runtime. The child queue's
   in-memory `runtimeArchive` stays where it is.
@@ -238,7 +240,7 @@ Each phase leaves `main` working.
 3. **Dashboard, CLI, MCP.** Remove dropdown rows and Started by; merged view with one
    breadcrumb and **Edit in a new run**; child summary rows in the parent's output pane;
    runs-of-this-step list; attention badge; new CLI and MCP addressing; `subWorkflowRuns` tree.
-4. **One definition** (after the spike; see "Phase 4 spike"). Runtime-only `run.json`, join-on-read helper, child mutation arm into the
+4. **One definition** (its first round is the rest of the spike; see "Phase 4 spike"). Runtime-only `run.json`, join-on-read helper, child mutation arm into the
    parent run, undo, nested-path exception to the parent's guards, launch record.
 5. **File snapshots.** `resolvedWorkflow`, one launch path, Test run on file children.
 6. **Docs and cleanup.** `docs/workflows/sub-workflow-steps.md` (child history, viewing and
@@ -281,35 +283,53 @@ Each phase leaves `main` working.
 
 ## Phase 4 spike
 
-Phase 4 carries most of the risk, and phases 1–3 don't depend on it, so prove it before the
-full rewrite. Run the spike alongside phase 1 or 2, so its result settles whether phase 2's
-self-contained child run file is temporary or permanent.
+Phase 4 carries most of the risk, so its biggest unknown was probed before the redesign
+starts (2026-12-02). The rest of the spike becomes phase 4's first round.
 
-**Scope** (tests only, no UI, one simple inline child, no parallel groups or `finalStep`):
+### Probed: a running parent does not clobber a nested write
+
+Two tests in `src/test/unit/WorkingFileManager.test.ts` ("a trusted write to a started step's
+definition while the run executes"), on a real `PromptQueue` with a run file whose step 1 is a
+completed inline workflow step and whose step 2 is running:
+
+- A second writer appends a step to the wrapper's `workflow.steps` through the definition
+  anchor and bumps `definitionRevision`. The parent's next runtime flush keeps the nested
+  step and the new revision, keeps the wrapper's own `_runtime`, and the live queue adopts
+  the change in memory.
+- A parent edit made against the older revision (`replaceStep` on a pending step) is refused
+  as a revision conflict, leaves the nested change on disk, and resyncs the queue, so a retry
+  lands.
+
+**Why:** a runtime flush is disk-authoritative for every step's definition, started ones
+included (`PromptQueue.mergeDiskSteps` takes the disk step and only the memory `_runtime`),
+and local definition mutations are rejected when disk moved past their base
+(`persistDefinitionMutationDirect`). This is the same mechanism MCP appends to a running run
+already rely on. So a child's follow-up can be committed into the parent run file under the
+parent's file lock, through the anchored writer, without a carve-out in the parent's writer
+and without routing through the live instance. The two probe tests stay as regression tests
+for the invariant phase 4 depends on.
+
+What still needs a guard: the static mutators (`mutateRunDefinition`, `appendStepsToRun`)
+refuse a run in an in-flight state, and the started-step checks refuse a started wrapper. The
+child arm needs its own entry point that allows exactly a nested-path change below the child's
+executed steps while the parent runs.
+
+### Remaining spike scope, now phase 4's first round
 
 1. A child run writes only `run.json` (runtime keyed by `stepId`); its definition is rebuilt
    on load from the parent run's step plus the launch record.
 2. The join-on-read helper, used by `RunContinuationService`'s guards for that one path.
-3. `append` addressed to the child, committed into the parent run's step: once with the parent
-   idle, once with the parent instance live in the same process and executing a later step.
+3. `append` addressed to the child, committed into the parent run's step, with the parent idle
+   and with it running.
 4. The child continues and runs the appended step; the parent's next **New Run (Don't Start)**
    contains it.
 5. Undo of that append from the child view.
 
-**What it settles:**
+It settles the lock order between the parent run file and the child's `run.json` (parent
+first), whether the guards work on a joined view without rewriting each one, and whether the
+rebuilt definition matches what launched (settings defaults, `--var` overrides, inherited
+layer).
 
-- **Lock order** between the parent run file and the child's `run.json`, with no deadlock when
-  both instances flush at once.
-- **Whether a running parent clobbers the nested write.** `writeQueueState` rewrites the whole
-  `steps` array from memory and `mergeDiskSteps` keeps the in-memory copy, so the parent's
-  next runtime flush may erase the appended step; the spike shows whether routing through the
-  live instance is enough or the parent's writer needs a nested-definition carve-out.
-- **How often revision conflicts surface** when the parent writes its own runtime while the
-  child commits.
-- **Whether the guards work on a joined view** without rewriting each one.
-- **Whether the rebuilt definition matches what launched** (settings defaults, `--var`
-  overrides, inherited layer).
-
-**If it fails,** fall back to keeping the child's own definition copy (phase 2's layout made
-permanent) plus a write-back of child definition changes into the launching parent run (op
-replay, two-way undo). Phases 1–3 and 5 stand either way.
+**If that round fails,** fall back to keeping the child's own definition copy (phase 2's layout
+made permanent) plus a write-back of child definition changes into the launching parent run.
+The probe above shows the write-back half is safe. Phases 1–3 and 5 stand either way.
