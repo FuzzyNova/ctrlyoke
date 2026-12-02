@@ -9,6 +9,7 @@ import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { assertChildRunContinuable } from "./ChildLineageReservation";
 import { readRunChildLaunch } from "./RunLaunchContextReader";
 import {
+  ActiveDescendantDeleteError,
   HistoryTrashRepository,
   LiveLineageDeleteError,
   toHistoryTrashedMessage,
@@ -1328,7 +1329,8 @@ export class RunLifecycleService {
 
   /**
    * A lineage left with no runs and no draft goes to Recently deleted with
-   * its hidden child lineages. A live descendant keeps the (empty) lineage
+   * its hidden child lineages. A live descendant lineage, or a run with a live
+   * or paused child run, keeps the (empty) lineage
    * instead: the runs already in the batch stay deleted and nothing else moves.
    */
   private async moveEmptiedLineage(
@@ -1342,7 +1344,12 @@ export class RunLifecycleService {
       );
       return true;
     } catch (error) {
-      if (!(error instanceof LiveLineageDeleteError)) throw error;
+      if (
+        !(error instanceof LiveLineageDeleteError) &&
+        !(error instanceof ActiveDescendantDeleteError)
+      ) {
+        throw error;
+      }
       Log.warn(
         `[RunLifecycleService] kept ${workflowKey}: ${getErrorMessage(error)}`
       );

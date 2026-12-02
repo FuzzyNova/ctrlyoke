@@ -434,29 +434,37 @@ export class WorkflowLockManager {
           async () => {
             recovered = await stopInterruptedRunFile(runFilePath);
             // Children executing under the dead owner's run are stopped with
-            // it, whatever state the root run file itself was left in.
+            // it, even when the root's own stop did not apply. A failed walk
+            // must not lose the root's recovery, so it is logged, not thrown.
             const rootRunDir = WorkflowPaths.runDir(
               workspaceRoot,
               workflowKey,
               lock.runRef
             );
-            for await (const child of WorkflowPaths.listChildRunDirs(
-              rootRunDir
-            )) {
-              const childRunFile = path.join(
-                child.dir,
-                WorkflowPaths.WORKING_FILE_NAME
-              );
-              try {
-                if (await stopInterruptedRunFile(childRunFile)) {
-                  recoveredChildRunFiles.push(childRunFile);
-                }
-              } catch (childErr) {
-                Log.warn(
-                  `[WorkflowLockManager] normalizeStaleLocks: failed to stop child ${childRunFile}:`,
-                  childErr
+            try {
+              for await (const child of WorkflowPaths.listChildRunDirs(
+                rootRunDir
+              )) {
+                const childRunFile = path.join(
+                  child.dir,
+                  WorkflowPaths.WORKING_FILE_NAME
                 );
+                try {
+                  if (await stopInterruptedRunFile(childRunFile)) {
+                    recoveredChildRunFiles.push(childRunFile);
+                  }
+                } catch (childErr) {
+                  Log.warn(
+                    `[WorkflowLockManager] normalizeStaleLocks: failed to stop child ${childRunFile}:`,
+                    childErr
+                  );
+                }
               }
+            } catch (walkErr) {
+              Log.warn(
+                `[WorkflowLockManager] normalizeStaleLocks: failed to walk child runs of ${rootRunDir}:`,
+                walkErr
+              );
             }
           }
         );

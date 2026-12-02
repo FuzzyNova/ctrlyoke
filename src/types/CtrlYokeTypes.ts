@@ -1777,12 +1777,13 @@ export interface ScriptRuntimeOutput {
 /** Durable metadata for a settled child workflow run. */
 export type SubWorkflowOutput = {
   resolvedWorkflowPath?: string;
+  /** The child's path relative to the run that records the event. */
+  child?: ChildRunPath;
   /**
    * Absent when the step failed before a child run existed (an unresolvable
    * path, a cycle, a bad inline definition, a refused launch): the event then
    * records only the outcome and its `failureMessage`. Read tolerantly.
    */
-  child?: ChildRunPath;
   childWorkflowKey?: WorkflowKey;
   childRunRef?: RunRef;
   outcome: Omit<SubWorkflowResult, "worktree" | "ranWith">;

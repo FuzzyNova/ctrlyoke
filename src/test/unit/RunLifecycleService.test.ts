@@ -830,6 +830,68 @@ suite("RunLifecycleService last-run deletion", () => {
       await fs.rm(workspace, { recursive: true, force: true });
     }
   });
+
+  test("a paused child run in a hidden lineage keeps the emptied lineage", async () => {
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-kept-desc-"));
+    try {
+      const lineages = new WorkflowLineageRepository();
+      const recorder = new TimelineRecorder();
+      const parent = (
+        await lineages.createLineage(workspace, "parent", "parent")
+      ).workflowKey;
+      const hidden = (
+        await lineages.resolveChildLineage(workspace, parent, "a", {
+          nameHint: "hidden",
+          workflowName: "hidden",
+        })
+      ).workflowKey;
+      const ref = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1));
+      await recorder.initializeRunAt(
+        WorkflowPaths.runDir(workspace, parent, ref),
+        parent,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await lineages.updateDescriptor(workspace, parent, (d) => ({
+        ...d,
+        latestRunRef: ref,
+      }));
+      const hiddenRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 2));
+      await recorder.initializeRunAt(
+        WorkflowPaths.runDir(workspace, hidden, hiddenRef),
+        hidden,
+        1,
+        Date.UTC(2026, 0, 2),
+        EXECUTION_STATES.COMPLETED
+      );
+      await writeTrustedRunFile(
+        WorkflowPaths.childRunFilePath(workspace, hidden, hiddenRef, [
+          { segment: "step-a", attempt: 1 },
+        ]),
+        {
+          steps: [{ type: "script", script: "echo x" }],
+          definitionRevision: 1,
+          _runtime: { executionState: EXECUTION_STATES.PAUSED },
+        }
+      );
+      const registry = new FakeRegistry();
+      const service = new RunLifecycleService({
+        ...createHost(registry, new FakeViews(), lineages),
+        getWorkspaceRoot: () => workspace,
+      });
+
+      await service.deleteRunAtAddress(
+        { workflowKey: parent, runRef: ref },
+        () => {}
+      );
+
+      await fs.access(WorkflowPaths.lineageDir(workspace, parent));
+      await fs.access(WorkflowPaths.lineageDir(workspace, hidden));
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
 });
 
 suite("RunLifecycleService append-and-continue of a child run", () => {
