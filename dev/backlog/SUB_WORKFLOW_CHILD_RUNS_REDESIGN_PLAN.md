@@ -381,30 +381,56 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
     between `STEP_KEY_FORMAT` and its doc comment.
   - `8a20a1960`: the phase 2 design note (companion, see top). Its §0 lists fixes to the round 1
     helpers; they are scheduled in round 2 step 1.
+- **Round 2 (reviewed 2026-12-02): dormant foundations** (design note §8 steps 1–3). Nothing
+  in production writes under `children/` yet.
+  - `f72b79152`: `RunAddress` (`WorkflowRunAddress.child?: undefined`, `ChildRunAddress.child`,
+    `isChildRunAddress`), the `runAddress*` path helpers, `parseRunAddressFromWorkingFile`
+    (containment-checked), `parentAddressOf`, `parentLinkOf`; tree-aware definition anchors,
+    anchor-subtree removal at trash expiry, `anchorUnrecordedHistory` recursion; the §0 fixes.
+  - `7f0141fed`: tree runner lock. `executingChildren`, `register`/`unregisterExecutingChild`,
+    `lockCovers` at the §4 sites, `RunnerLockCoordinator.getTreeLease` and member mode,
+    stale-reclaim and startup-recovery child sweeps (`recoverInterruptedRunAt`), stop-request
+    `target` routed to an optional `stopChild` port. No production caller enters member mode.
+  - `a0d553eb4`: history search recursion (worker, document builder, index service, legacy
+    search, deep scanner), child-path results, `INDEX_SCHEMA_VERSION` 3.
+  - `d04111a04`: `contributionFromRunTree` (lifetime usage and workspace stats fold children
+    into the root run), `findActiveDescendant` (`ActiveDescendantScanner.ts`) guarding
+    retention and trash (`ActiveDescendantDeleteError`; clear-all skips), and the prior-context
+    child scan.
+  - `b0b1c9f05` (review fixes): `RunLifecycleService.moveEmptiedLineage` also keeps a lineage
+    on `ActiveDescendantDeleteError` (it used to fail the whole delete), with a test; a failed
+    child walk in stale reclaim no longer loses the root's recovery report.
+  - Carried into later steps from the review: search results carry `childPath` but the
+    dashboard opens the parent run and the CLI prints a `child <selector>` line with no
+    matching flag (3c, 3d); `executingChildren` register/unregister throw on one malformed
+    entry, and `stopChild` must become required once `WorkflowInstance` implements it (5a);
+    `ExternalExecutionResolver`'s "active persisted state" still reads the root run file (5a).
 
 ### Next
 
 Rounds are a forecast and are re-planned every pass. Step numbers refer to design note §8.
 
-1. **Round 2 (queued 2026-12-02): dormant foundations.** Nothing writes under `children/` yet.
-   - 2a. Run addresses and tree-aware anchors (§8 step 1, plus the §0 fixes).
-   - 2b. Tree runner lock (§8 step 2).
-   - 2c. History search scanners (§8 step 3, search half: worker, document builder with
-     `INDEX_SCHEMA_VERSION` 3, index service, legacy search, deep scanner).
-   - 2d. Stats, usage and guards (§8 step 3, other half: workspace stats, lifetime usage,
-     `findActiveDescendant` in retention and trash, trash-expiry anchor removal,
-     `isReferencedAsPriorContext` child scan).
-2. **Round 3: switch-over (phase 2).** §8 step 4 (consumer plumbing on old storage), then step 5
-   (relocation; split into storage + D6 + queue identity + member-mode lock, then worktree
-   identity + prior-context parent + launch-context reader, if large), then step 6 (deletions
-   and bundles).
-3. **Rounds 4–5: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
+1. **Round 3 (queued 2026-12-02): consumer plumbing on old storage** (§8 step 4, split in four).
+   Children are still separate lineages; every reader becomes address-agnostic.
+   - 3a. Engine and prior context: `childRunAddressOf`, settlement `child`, `RunOutputResolver`,
+     `HarnessIntegration` metadata `child=`, `OutputHistoryManager` `RunAddress` readers,
+     `WorkflowInstance.getRunAddress`, `findInstanceForRunAddress`; skill and docs.
+   - 3b. MCP and `RunContinuationService` on `RunAddress` (attached run tree-aware, `run.child`,
+     path-prefix descendant check, live child runs).
+   - 3c. CLI: `history show/steps --child` (read-only), the `subWorkflowRuns` tree.
+   - 3d. Dashboard interim child view (§2.4): RUN address `child`, `RunViewPublisher`,
+     **Open run →** and inline links, `ChildRunBreadcrumb` from the address, merge helpers.
+2. **Round 4: relocation and deletions** (§8 steps 5–6). 5a storage + §3 records + D6 + queue
+   identity + member-mode lock + direct-action refusal; 5b managed worktree identity,
+   prior-context parent from the path, launch-context reader, usage feed for child manifests
+   (see Decisions); 6 deletions and bundles.
+3. **Rounds 5–6: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
    view with one breadcrumb first (replaces the interim read-only RUN `child` view); then
    summary rows, runs-of-this-step, attention badge (beyond round 3's simple root fold),
    `--child` addressing everywhere, nested status listings.
-4. **Rounds 6–7: one definition (phase 4)**, opening with the remaining spike scope.
-5. **Round 8: file snapshots (phase 5).**
-6. **Round 9: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+4. **Rounds 7–8: one definition (phase 4)**, opening with the remaining spike scope.
+5. **Round 9: file snapshots (phase 5).**
+6. **Round 10: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -435,6 +461,29 @@ Rounds are a forecast and are re-planned every pass. Step numbers refer to desig
     (one filter in `RecentWorkflowCatalog`, removed in phase 6), so old dev child lineages
     stay hidden as the spec says.
 - **`ChildRunAddress.path` is renamed `child`** (round 2a) so it is the narrowed `RunAddress`.
+- **Round 2 judgment calls, accepted:**
+  - Stale reclaim stops every active (non-`PAUSED`) child in the reclaimed run's tree, not
+    only those listed in `executingChildren`.
+  - A targeted stop request with no `stopChild` handler is logged and dropped, not widened to
+    a tree stop. Round 4 (5a) implements `stopChild` in `WorkflowInstance`, so the case
+    disappears.
+  - Usage folding sums tokens and cost only. A child's duration and step count are not added
+    to the root's: the child runs inside the parent step's wall clock.
+  - `WorkflowOrchestrator.isRunInFlight` still takes a `WorkflowRunAddress`; widening it waits
+    for `findInstanceForRunAddress` (round 3a).
+- **Settlement `child` is a `ChildRunPathEntry`.** Round 2c added `SubWorkflowOutput.child` as a
+  `ChildRunPath`; design note §3 specifies one entry relative to the recording run. Round 3a
+  narrows it to `ChildRunPathEntry` (unreleased, nothing writes it yet).
+- **Observed harness usage must keep counting children (round 4, 5b).** Today
+  `OutputHistoryManager.feedUsageStores` parses the manifest path with the three-level
+  `parseRunArtifactPath`, so a relocated child's finalize feeds nothing, and
+  `ObservedHarnessUsageStore` receives only the root manifest's `tokenTotals`. Child lineages
+  used to feed it as runs of their own. After relocation a child's finalize must re-feed its
+  root (tree-aware parse), and the observed store must receive the tree's totals.
+- **`_runtime.childWorkflowKey`/`childRunRef` are declared in `schemas/workflow-schema.json`**
+  (the `_runtime` definition, which feeds the generated `SchemaDescriptions.ts`). Round 4 adds
+  `childRun`/`childRunsByPass` there (additive, no bump) and runs `npm run schema:update`;
+  removing the old two is unreleased-only, so it needs no migration.
 - **Open question for Nathan: Windows path length.** Each nesting level adds ~49 characters
   (`children/<uuid>/<n>/`), and anchors mirror it under the user state home; three levels in
   user mode can pass 260. This can't be checked from the macOS sessions that run this
