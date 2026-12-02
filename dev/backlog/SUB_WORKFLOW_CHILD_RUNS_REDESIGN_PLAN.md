@@ -68,16 +68,17 @@ keeping those consistent:
 run-<ts>/
   workflow.ctrlyoke.json, manifest.json, events.jsonl, …      (parent run, unchanged)
   children/
-    <stepId>/1/                 queue step, attempt 1
-    <stepId>/2/                 the same step relaunched in this parent run (retry, continue)
+    <step12>/1/                 queue step, attempt 1 (<step12>: first 12 hex of its stepId)
+    <step12>/2/                 the same step relaunched in this parent run (retry, continue)
     final-<pass>/1/             finalStep pass N (1-based)
-    <memberStepId>/1/           parallel member (members already have their own stepId)
+    <member12>/1/               parallel member (members already have their own stepId)
       run.json                  child execution state: root runtime, stepRuntime{stepId}, launch record
       manifest.json, events.jsonl, live-usage.json
       children/…                grandchildren, same shape
 ```
 
-- **Segments.** Level 1 uses the carried `stepId` or `final-<pass>`; deeper levels use the
+- **Segments.** Level 1 uses the carried `stepId`'s 12-hex short form (see Decisions: Windows
+  path length) or `final-<pass>`; deeper levels use the
   positional ids inline paths already use (I10). Each segment directory holds numbered
   **attempts**: every launch of that step in this parent run.
 - **Address.** Extend the INLINE view address (`{workflowKey, kind: "inline", base,
@@ -406,25 +407,86 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
     entry, and `stopChild` must become required once `WorkflowInstance` implements it (5a);
     `ExternalExecutionResolver`'s "active persisted state" still reads the root run file (5a).
 
+- **Round 3 (reviewed 2026-12-02): consumer plumbing on old storage** (§8 step 4). Two of the
+  four steps were partial; their remainder is round 4's first steps.
+  - `89613dfdb` (3a, partial): `childRunAddressOf` (now in `src/utils/ChildRunIdentity.ts`),
+    `ChildRunRecord` and `_runtime.childRun`/`childRunsByPass` in the schema (additive),
+    settlement `child` as a `ChildRunPathEntry` with `segment#attempt` keys, `RunAddress`
+    manifest readers in `OutputHistoryManager`, `WorkflowInstance.getRunAddress`
+    (`QueueState.childRun`), `findInstanceForRunAddress`, `isRunInFlight` on `RunAddress`.
+    **Not done:** `RunOutputResolver`, `HarnessIntegration` `child=` metadata,
+    `OutputHistoryTimelineAdapter`, the skill and `sub-workflow-steps.md`, and the
+    synthetic-tree/registry tests.
+  - `9383b61df` (3b): MCP attached run tree-aware (`requireRunAddress`/`resolveRun` return
+    `RunAddress`), `run.child` on `read_output`/`workflow_status`, latest-attempt resolution
+    (`listChildAttempts`, `childAddressOf`, `isSameRunAddress` in `WorkflowPaths`), path-prefix
+    descendant and lane check, `childRun.child` in `workflow_status`; `RunContinuationService`
+    statics take `RunAddress`, child mutations use the child's run file under the root
+    descriptor lock; `ChildRunDirectActionError` and the vouched-address guard
+    (`ChildRunDirectAction.ts`).
+  - `ba824bbdb` (3c, partial): `history show/steps --child` (read-only), search results print a
+    copyable `--workflow/--run/--child` form. **Not done:** the `run --json`
+    `subWorkflowRuns` tree, the refusal for mutating commands given `--child`, `docs/cli/ci.md`,
+    synthetic-tree CLI tests.
+  - `9e712c8d9` (3d): interim read-only child view: RUN address `child`, `RunViewPublisher`
+    child reads, `child-run-view:<addr>` placeholder binding, read-only header, refusal at
+    handler/router/orchestrator, Open run → and inline links from `childRunAddressOf`,
+    address-built `ChildRunBreadcrumb` (`childCrumbs` on `RUN_VIEW_LOADED`), merge helpers keyed
+    by `child`, search hits with `childPath` open the child. Selector code moved to the
+    Node-free `ChildRunSelector.ts`/`ChildRunIdentity.ts`. Limits: INLINE projection resolves
+    relocated children at level 1 only (phase 3 replaces it).
+  - `7dbc8f5ad` (review fixes): `findInstanceForRunAddress` compares whole addresses
+    (`isSameRunAddress`); a root run's pending rewind no longer counts as a child address's own
+    (`RunContinuationService`); a client RUN address with `child: null` parses as top-level;
+    `childRunsByPass` keys constrained to pass numbers. Filed
+    `dev/bugs/backlog/parallel-workflow-lane-hangs-in-parent-prior-context.md` (one 30 s timeout
+    in `npm test`, passes alone; predates round 3).
+  - Carried into round 4 from the review:
+    - **Segments at levels below 1.** `childRunAddressOf`, `runtimeChildKey`, `linksChild` and
+      `parentLinkOf` build or compare segments from the raw `_runtime.stepId`. That is wrong
+      below level 1 (positional ids) and with short level-1 segments, so it goes to 4a.
+    - **Loose run parameters (4d).** `PromptQueue.claimStepAtRun`,
+      `WorkingFileManager` (~:1835), `RunLifecycleService` (~:788) and `WorkflowOrchestrator`
+      (~:2761) take a bare `{workflowKey, runRef}` that a `ChildRunAddress` satisfies
+      structurally, so a relocated child's claim would write the root run file. Type them
+      `WorkflowRunAddress` or pass `getRunAddress()`.
+    - **Vouching guard (4e).** A vouched address also passes edit/remove/reorder, and the
+      extension host's own child execution can't vouch. Replace the `WeakSet` token with an
+      explicit origin, and document the allowed actions.
+    - **Router gate (4e).** `isChildRunViewAllowedRequest` refuses reads (workspace snapshot
+      content, show/export output, worktree diff, content preview) and live controls (headless
+      approval, steer, interrupt) in a child view. Use a child-view allowlist instead.
+    - **CLI child output (4c).** `history show --child --json` records and notices lack
+      `child`. Step counts, `hasFinalStep` and error text use the root's. `resolveCliChildRun`
+      duplicates the MCP latest-attempt walk, so make one shared resolver in `WorkflowPaths`.
+    - **MCP responses (4b).** The coordination participant address and the append/edit/remove
+      response bodies drop `child`.
+    - **finalStep inline links (4b).** `InlineProjectionService.childRunOf` passes no pass, so a
+      relocated finalStep child gets the legacy link.
+    - **DRY (spread across steps).** Two `childPathKey`, two `positiveInteger`, three
+      view→`RunAddress` conversions, three child-path comparisons, the re-export shim in
+      `SubWorkflowSettlements.ts`, and `hasSubWorkflowSettlement`'s union parameter.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. Step numbers refer to design note §8.
 
-1. **Round 3 (queued 2026-12-02): consumer plumbing on old storage** (§8 step 4, split in four).
-   Children are still separate lineages; every reader becomes address-agnostic.
-   - 3a. Engine and prior context: `childRunAddressOf`, settlement `child`, `RunOutputResolver`,
-     `HarnessIntegration` metadata `child=`, `OutputHistoryManager` `RunAddress` readers,
-     `WorkflowInstance.getRunAddress`, `findInstanceForRunAddress`; skill and docs.
-   - 3b. MCP and `RunContinuationService` on `RunAddress` (attached run tree-aware, `run.child`,
-     path-prefix descendant check, live child runs).
-   - 3c. CLI: `history show/steps --child` (read-only), the `subWorkflowRuns` tree.
-   - 3d. Dashboard interim child view (§2.4): RUN address `child`, `RunViewPublisher`,
-     **Open run →** and inline links, `ChildRunBreadcrumb` from the address, merge helpers.
-2. **Round 4: relocation and deletions** (§8 steps 5–6). 5a storage + §3 records + D6 + queue
-   identity + member-mode lock + direct-action refusal; 5b managed worktree identity,
-   prior-context parent from the path, launch-context reader, usage feed for child manifests
-   (see Decisions); 6 deletions and bundles.
-3. **Rounds 5–6: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
+1. **Round 4 (queued 2026-12-02): finish round 3, short segments, relocation core.**
+   - 4a. Short level-1 segments (see Decisions: Windows path length).
+   - 4b. Rest of 3a: prior context (`RunOutputResolver`, `HarnessIntegration` `child=`,
+     timeline adapter), skill and docs, tests.
+   - 4c. Rest of 3c: `subWorkflowRuns` tree, CLI mutating refusal, `ci.md`, tests.
+   - 4d. 5a-i relocation core: children published under the parent run (staging + rename,
+     anchored), §3 records, D6 by record and path, `QueueState.childRun` with key/ref
+     undefined, history path from the address, direct-action refusal kept.
+   - 4e. 5a-ii tree lease through `SubWorkflowLaunchRequest`, member mode on, `stopChild`
+     required and implemented, launcher-owned children hidden from summaries with attention
+     folded into the root, `ExternalExecutionResolver` reading the executing child.
+2. **Round 5: rest of relocation and deletions** (§8 steps 5b, 6). Managed worktree identity
+   (Q4), prior-context parent from the path (`AddressedPriorContextResolver`),
+   `RunLaunchContextReader` by address, usage feed for child manifests (see Decisions);
+   deletions (§6) and bundles with `children/`.
+3. **Rounds 6–7: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
    view with one breadcrumb first (replaces the interim read-only RUN `child` view); then
    summary rows, runs-of-this-step, attention badge (beyond round 3's simple root fold),
    `--child` addressing everywhere, nested status listings.
@@ -481,13 +543,15 @@ Rounds are a forecast and are re-planned every pass. Step numbers refer to desig
   used to feed it as runs of their own. After relocation a child's finalize must re-feed its
   root (tree-aware parse), and the observed store must receive the tree's totals.
 - **`_runtime.childWorkflowKey`/`childRunRef` are declared in `schemas/workflow-schema.json`**
-  (the `_runtime` definition, which feeds the generated `SchemaDescriptions.ts`). Round 4 adds
-  `childRun`/`childRunsByPass` there (additive, no bump) and runs `npm run schema:update`;
-  removing the old two is unreleased-only, so it needs no migration.
-- **Open question for Nathan: Windows path length.** Each nesting level adds ~49 characters
-  (`children/<uuid>/<n>/`), and anchors mirror it under the user state home; three levels in
-  user mode can pass 260. This can't be checked from the macOS sessions that run this
-  workflow. Before round 3's relocation step, either confirm on Windows that `fs`,
-  `writeFileAtomic`, `withFileLock` and VS Code watchers work past `MAX_PATH`, or say so and
-  level-1 segments will shorten to a 12-hex `stepId` prefix (design note §9). Absent an
-  answer, round 3 adopts the short segment, since it is cheap and safe.
+  (the `_runtime` definition, which feeds the generated `SchemaDescriptions.ts`). `childRun`/`childRunsByPass`
+  were added there in round 3 (additive, no bump); removing the old two (round 5 deletions) is unreleased-only, so it needs no migration.
+- **Windows path length: short level-1 segments (Nathan, 2026-12-02).** A UUID `stepId`
+  segment is shortened to its first 12 hex digits with the dashes removed (e.g.
+  `3f9c2a1b7d4e`), so a level costs ~24 characters (`children/<12hex>/<n>/`) instead of ~49.
+  Deeper levels already use short positional ids (`p3`, `p3.2`), `final-<pass>` is unchanged,
+  and `children` keeps its readable name. One helper (`childRunSegmentOfStep(step)` or
+  equivalent in `ChildRunSelector.ts`) maps a step to its segment; readers find a segment's
+  step by comparing that helper's result, never `stepId === segment`. If two steps in one run
+  share a 12-hex prefix (≈2⁻⁴⁸ per pair) the formatter refuses with a typed error rather than
+  aliasing. Temp-file stems already use the 16-hex path hash. Still unverified on Windows past
+  `MAX_PATH`, but three levels now stay well under 260 in user mode.
