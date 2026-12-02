@@ -77,6 +77,7 @@ import {
   type ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type {
+  RunAddress,
   SubWorkflowControl,
   SubWorkflowHost,
   SubWorkflowInstance,
@@ -1714,11 +1715,15 @@ export class WorkflowInstance
     if (this.activeHistoryFilePath) {
       return this.activeHistoryFilePath;
     }
-    const { workflowKey, runRef } = this.promptQueue.getState();
-    if (!workflowKey || !runRef) {
-      return "";
-    }
-    return this.outputHistoryManager.getHistoryFilePath(workflowKey, runRef);
+    const address = this.getRunAddress();
+    return address ? this.outputHistoryManager.getHistoryFilePath(address) : "";
+  }
+
+  getRunAddress(): RunAddress | undefined {
+    const { childRun, workflowKey, runRef } = this.promptQueue.getState();
+    return (
+      childRun ?? (workflowKey && runRef ? { workflowKey, runRef } : undefined)
+    );
   }
 
   /** Write pending history/working-file state for this instance. */

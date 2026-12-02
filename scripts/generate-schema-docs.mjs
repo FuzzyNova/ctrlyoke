@@ -312,11 +312,13 @@ const WORKFLOW_PAGES = [
           "#/$defs/promptRuntimeMetadata",
           "#/$defs/stepLifecycleRuntime",
           "#/$defs/subWorkflowRuntimeMetadata",
+          "#/$defs/childRunRecord",
         ],
         properties: [
           { pointer: "#/$defs/stepLifecycleRuntime/properties" },
           { pointer: "#/$defs/promptRuntimeMetadata/allOf/4/properties" },
           { pointer: "#/$defs/subWorkflowRuntimeMetadata/allOf/1/properties" },
+          { pointer: "#/$defs/childRunRecord/properties" },
         ],
       },
       {

@@ -1,3 +1,4 @@
+import type { ChildRunPathEntry } from "../../types/SubWorkflowTypes";
 import {
   FINAL_STEP_PHASES,
   type ExecutionPhase,
@@ -163,14 +164,17 @@ export class RunMetadataScanner {
   /** Whether the run already recorded the settlement of this exact child run. */
   async hasSubWorkflowSettlement(
     manifestPath: string,
-    childWorkflowKey: string,
-    childRunRef: string
+    childWorkflowKey: string | ChildRunPathEntry,
+    childRunRef?: string
   ): Promise<boolean> {
     for await (const event of this.recorder.streamEvents(manifestPath)) {
       if (
         event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
-        event.payload.childWorkflowKey === childWorkflowKey &&
-        event.payload.childRunRef === childRunRef
+        (typeof childWorkflowKey === "string"
+          ? event.payload.childWorkflowKey === childWorkflowKey &&
+            event.payload.childRunRef === childRunRef
+          : event.payload.child?.segment === childWorkflowKey.segment &&
+            event.payload.child.attempt === childWorkflowKey.attempt)
       ) {
         return true;
       }

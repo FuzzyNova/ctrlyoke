@@ -1,4 +1,7 @@
-import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
+import {
+  FINAL_STEP_PHASES,
+  STEP_KEY_FORMAT,
+} from "../../types/DashboardConstants";
 import {
   isSubWorkflowStep,
   type FinalStepRuntimeState,
@@ -7,8 +10,39 @@ import {
   type SubWorkflowRuntimeMetadata,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
+import {
+  formatChildRunSegment,
+  formatChildRunSelector,
+  parseChildRunSegment,
+} from "../../utils/ChildRunAddress";
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import type { SubWorkflowSettledEvent } from "../../types/WorkflowTimelineTypes";
+
+/** Resolve the child recorded by a step, including legacy lineage links. */
+export function childRunAddressOf(
+  runtime: SubWorkflowRuntimeMetadata | undefined,
+  parentAddress: RunAddress,
+  pass?: number
+): RunAddress | undefined {
+  const record =
+    pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
+  const stepId =
+    pass === undefined ? runtime?.stepId : STEP_KEY_FORMAT.FINAL_STEP;
+  if (record && stepId) {
+    const entry = {
+      segment: formatChildRunSegment(stepId, pass),
+      attempt: record.attempt,
+    };
+    return { ...parentAddress, child: [...(parentAddress.child ?? []), entry] };
+  }
+  if (runtime?.childWorkflowKey && runtime.childRunRef)
+    return {
+      workflowKey: runtime.childWorkflowKey,
+      runRef: runtime.childRunRef,
+    };
+  return undefined;
+}
 
 /** One recorded `subWorkflowSettled` event, in timeline order. */
 export interface SubWorkflowSettlement {
@@ -37,15 +71,26 @@ export function toSubWorkflowSettlement(
  * so two children of different workflows can share one; the pair cannot.
  */
 export function subWorkflowChildKey(
-  child: Required<Pick<SubWorkflowOutput, "childWorkflowKey" | "childRunRef">>
+  child: Pick<SubWorkflowOutput, "child" | "childWorkflowKey" | "childRunRef">
 ): string {
-  return JSON.stringify([child.childWorkflowKey, child.childRunRef]);
+  return child.child
+    ? formatChildRunSelector([child.child])
+    : JSON.stringify([child.childWorkflowKey, child.childRunRef]);
 }
 
 function linksChild(
   runtime: SubWorkflowRuntimeMetadata | undefined,
   output: SubWorkflowOutput
 ): boolean {
+  if (output.child) {
+    const pass = parseChildRunSegment(output.child.segment)?.pass;
+    const record =
+      pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
+    return (
+      record?.attempt === output.child.attempt &&
+      (pass !== undefined || runtime?.stepId === output.child.segment)
+    );
+  }
   // A settlement with no child identity (the step failed before a child run
   // existed) links nothing: two absent identities are not the same child.
   return (
@@ -59,7 +104,8 @@ function linksChild(
 /** A settlement written for a step that failed before any child run existed. */
 export function hasNoChildRun(output: SubWorkflowOutput): boolean {
   return (
-    output.childWorkflowKey === undefined || output.childRunRef === undefined
+    !output.child &&
+    (output.childWorkflowKey === undefined || output.childRunRef === undefined)
   );
 }
 

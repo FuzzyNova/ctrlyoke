@@ -258,7 +258,10 @@ import {
   inlineProjectionRefusal,
   sameViewAddress,
 } from "../utils/WorkflowViewAddress";
-import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunLaunchContext,
+  RunAddress,
+} from "../types/SubWorkflowTypes";
 import {
   RunLifecycleService,
   type RunLifecycleViewPort,
@@ -4155,14 +4158,11 @@ export class WorkflowOrchestrator
    * anyone else that names the run is judged by the run file's execution
    * state, the same state the dashboard shows for a watched run.
    */
-  async isRunInFlight(address: WorkflowRunAddress): Promise<boolean> {
+  async isRunInFlight(address: RunAddress): Promise<boolean> {
     const state = this.workflowInstanceRegistry
-      .findInstanceForLineage(address.workflowKey)
+      .findInstanceForRunAddress(address)
       ?.getQueueState();
-    if (
-      state?.runRef === address.runRef &&
-      IN_FLIGHT_EXECUTION_STATES.has(state.status)
-    ) {
+    if (state && IN_FLIGHT_EXECUTION_STATES.has(state.status)) {
       return true;
     }
     const workspaceRoot = this.currentWorkspaceFolderPath;
@@ -4182,11 +4182,7 @@ export class WorkflowOrchestrator
     try {
       const runFile = JSON.parse(
         await fs.promises.readFile(
-          WorkflowPaths.runFilePath(
-            workspaceRoot,
-            address.workflowKey,
-            address.runRef
-          ),
+          WorkflowPaths.runAddressFilePath(workspaceRoot, address),
           "utf8"
         )
       ) as WorkingFile;

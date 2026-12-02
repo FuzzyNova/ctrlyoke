@@ -122,7 +122,7 @@ export class HistoryRunDocumentBuilder {
       case TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED:
         return [
           ...(event.payload.child
-            ? [formatChildRunSelector(event.payload.child)]
+            ? [formatChildRunSelector([event.payload.child])]
             : [event.payload.childWorkflowKey, event.payload.childRunRef]),
           event.payload.outcome.status,
           event.payload.outcome.failureMessage,

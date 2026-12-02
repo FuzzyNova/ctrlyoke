@@ -577,6 +577,16 @@ Context window tokens in use, captured from the last completed output
 
 Context window size in tokens, captured from the last completed output
 
+### `childRun` {#step-runtime-childrun}
+
+- **Type:** [Step runtime](#step-runtime)
+
+### `childRunsByPass` {#step-runtime-childrunsbypass}
+
+- **Type:** map of [Step runtime](#step-runtime)
+
+Child run records keyed by final step pass.
+
 ### `childWorkflowKey` {#step-runtime-childworkflowkey}
 
 - **Type:** `string`
@@ -594,6 +604,20 @@ Run reference of the child run, used to locate its output and history.
 - **Type:** `string`
 
 Absolute path the workflow reference resolved to when the child launched.
+
+### `attempt` {#step-runtime-attempt}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 1
+
+Child attempt number.
+
+### `resolvedWorkflowPath` {#step-runtime-resolvedworkflowpath}
+
+- **Type:** `string`
+
+Resolved child workflow path.
 
 ## Parallel group topology {#parallel-group-topology}
 

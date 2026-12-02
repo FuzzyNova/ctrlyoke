@@ -1,3 +1,4 @@
+import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import * as path from "path";
 import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
@@ -9,6 +10,7 @@ import {
 } from "../WorkflowInstance";
 import { SubWorkflowLauncher } from "./SubWorkflowLauncher";
 import type {
+  RunAddress,
   SubWorkflowInstance,
   SubWorkflowInstanceOptions,
 } from "../../types/SubWorkflowTypes";
@@ -501,6 +503,27 @@ export class WorkflowInstanceRegistry
   getBoundInstance(clientId: string): WorkflowInstance | null {
     const id = this.getViewedWorkflowId(clientId);
     return id ? (this.findInstance(id) ?? null) : null;
+  }
+
+  findInstanceForRunAddress(address: RunAddress): WorkflowInstance | undefined {
+    if (!address.child) {
+      const instance = this.findInstanceForLineage(address.workflowKey);
+      return instance?.getRunAddress()?.runRef === address.runRef
+        ? instance
+        : undefined;
+    }
+    const selector = formatChildRunSelector(address.child);
+    return [...this.instances.values(), ...this.retiredInstances.values()].find(
+      (instance) => {
+        const candidate = instance.getRunAddress();
+        return (
+          candidate?.workflowKey === address.workflowKey &&
+          candidate.runRef === address.runRef &&
+          candidate.child !== undefined &&
+          formatChildRunSelector(candidate.child) === selector
+        );
+      }
+    );
   }
 
   findInstanceForLineage(

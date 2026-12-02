@@ -1,6 +1,7 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
+  childRunAddressOf,
   selectLatestSubWorkflowSettlements,
   subWorkflowChildKey,
   type SubWorkflowSettlement,
@@ -48,6 +49,33 @@ function workflowStep(
 }
 
 suite("SubWorkflowSettlements", () => {
+  test("resolves recorded children and legacy links", () => {
+    const parent = {
+      workflowKey: "root" as WorkflowKey,
+      runRef: "run-1" as RunRef,
+    };
+    assert.deepStrictEqual(
+      childRunAddressOf({ stepId: "step-a", childRun: { attempt: 2 } }, parent),
+      { ...parent, child: [{ segment: "step-a", attempt: 2 }] }
+    );
+    assert.deepStrictEqual(
+      childRunAddressOf({ childRunsByPass: { 3: { attempt: 1 } } }, parent, 3),
+      { ...parent, child: [{ segment: "final-3", attempt: 1 }] }
+    );
+    assert.deepStrictEqual(
+      childRunAddressOf(
+        { childWorkflowKey: childKey, childRunRef: "run-2" as RunRef },
+        parent
+      ),
+      { workflowKey: childKey, runRef: "run-2" }
+    );
+    assert.strictEqual(childRunAddressOf(undefined, parent), undefined);
+    assert.strictEqual(
+      subWorkflowChildKey({ child: { segment: "step-a", attempt: 2 } }),
+      "step-a#2"
+    );
+  });
+
   test("drops an event recorded before stepId whose index no longer holds a workflow step", () => {
     // The CLI already dropped it; MCP used to report it on the prompt step
     // now at that index.

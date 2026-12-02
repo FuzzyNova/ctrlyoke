@@ -1266,12 +1266,37 @@ $defs:
     required:
       - type
       - workflow
+  childRunRecord:
+    type: object
+    description: The child attempt recorded for this execution.
+    properties:
+      attempt:
+        type: integer
+        minimum: 1
+        description: Child attempt number.
+        title: Attempt
+      resolvedWorkflowPath:
+        type: string
+        description: Resolved child workflow path.
+        title: Resolved Workflow Path
+    required:
+      - attempt
+    additionalProperties: false
   subWorkflowRuntimeMetadata:
     type: object
     description: Runtime linkage to the child run this step started (added automatically during execution).
     allOf:
       - $ref: '#/$defs/stepLifecycleRuntime'
       - properties:
+          childRun:
+            $ref: '#/$defs/childRunRecord'
+            title: Child Run
+          childRunsByPass:
+            type: object
+            description: Child run records keyed by final step pass.
+            additionalProperties:
+              $ref: '#/$defs/childRunRecord'
+            title: Child Runs By Pass
           childWorkflowKey:
             type: string
             description: Lineage key of the child run.

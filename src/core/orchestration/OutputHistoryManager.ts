@@ -53,6 +53,7 @@ import { TimelineRecorder } from "./TimelineRecorder";
 import { findActiveDescendant } from "./ActiveDescendantScanner";
 import type {
   ChildRunLaunchContext,
+  ChildRunPathEntry,
   RunAddress,
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
@@ -372,29 +373,44 @@ export class OutputHistoryManager {
   }
 
   /** Get the manifest path for an already-known run. */
-  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string {
-    return WorkflowPaths.manifestPath(
+  getHistoryFilePath(address: RunAddress): string;
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+  getHistoryFilePath(
+    addressOrKey: RunAddress | WorkflowKey,
+    runRef?: RunRef
+  ): string {
+    const address =
+      typeof addressOrKey === "string"
+        ? { workflowKey: addressOrKey, runRef: runRef! }
+        : addressOrKey;
+    return WorkflowPaths.runAddressManifestPath(
       this._workspaceFolderPath,
-      workflowKey,
-      runRef
+      address
     );
   }
 
   /** Read the manifest of an already-known run; throws when it is missing. */
+  async readRunManifest(address: RunAddress): Promise<WorkflowRunManifest>;
   async readRunManifest(
     workflowKey: WorkflowKey,
     runRef: RunRef
+  ): Promise<WorkflowRunManifest>;
+  async readRunManifest(
+    addressOrKey: RunAddress | WorkflowKey,
+    runRef?: RunRef
   ): Promise<WorkflowRunManifest> {
-    return this.timelineRecorder.readManifest(
-      this.getHistoryFilePath(workflowKey, runRef)
-    );
+    const address =
+      typeof addressOrKey === "string"
+        ? { workflowKey: addressOrKey, runRef: runRef! }
+        : addressOrKey;
+    return this.timelineRecorder.readManifest(this.getHistoryFilePath(address));
   }
 
   /** Whether `historyFilePath` already records the settlement of this child run. */
   async hasSubWorkflowSettlement(
     historyFilePath: string,
-    childWorkflowKey: WorkflowKey,
-    childRunRef: RunRef
+    childWorkflowKey: WorkflowKey | ChildRunPathEntry,
+    childRunRef?: RunRef
   ): Promise<boolean> {
     if (!historyFilePath) return false;
     return this.runMetadataScanner.hasSubWorkflowSettlement(

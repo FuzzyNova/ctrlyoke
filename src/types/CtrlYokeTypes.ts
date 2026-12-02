@@ -56,7 +56,12 @@ import {
   type WorkflowFileFormat,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
-import type { ChildRunPath, SubWorkflowResult } from "./SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+  ChildRunPathEntry,
+  SubWorkflowResult,
+} from "./SubWorkflowTypes";
 export type {
   HarnessId,
   HookEvent,
@@ -1520,8 +1525,15 @@ export function isSingleStepInlineDefinition(
 export type InlineSubWorkflowStepKind =
   typeof STEP_TYPES.PROMPT | typeof STEP_TYPES.SCRIPT;
 
+export interface ChildRunRecord {
+  attempt: number;
+  resolvedWorkflowPath?: string;
+}
+
 /** Runtime link to the child run launched by a sub-workflow step. */
 export interface SubWorkflowRuntimeMetadata extends StepLifecycleRuntime {
+  childRun?: ChildRunRecord;
+  childRunsByPass?: Record<string, ChildRunRecord>;
   childWorkflowKey?: WorkflowKey;
   childRunRef?: RunRef;
   resolvedWorkflowPath?: string;
@@ -1778,7 +1790,7 @@ export interface ScriptRuntimeOutput {
 export type SubWorkflowOutput = {
   resolvedWorkflowPath?: string;
   /** The child's path relative to the run that records the event. */
-  child?: ChildRunPath;
+  child?: ChildRunPathEntry;
   /**
    * Absent when the step failed before a child run existed (an unresolvable
    * path, a cycle, a bad inline definition, a refused launch): the event then
@@ -1993,6 +2005,7 @@ export interface ConditionPreset extends ScriptProperties {
  * here by spreading stateMachine.getSnapshot() last in getState().
  */
 export interface QueueState extends WorkflowRuntimeState {
+  childRun?: ChildRunAddress;
   currentIndex: number;
   steps: WorkflowStep[];
   parallelGroups: ParallelGroupDefinition[];

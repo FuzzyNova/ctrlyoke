@@ -1089,6 +1089,23 @@
       },
       "required": ["type", "workflow"]
     },
+    "childRunRecord": {
+      "type": "object",
+      "description": "The child attempt recorded for this execution.",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Child attempt number."
+        },
+        "resolvedWorkflowPath": {
+          "type": "string",
+          "description": "Resolved child workflow path."
+        }
+      },
+      "required": ["attempt"],
+      "additionalProperties": false
+    },
     "subWorkflowRuntimeMetadata": {
       "type": "object",
       "description": "Runtime linkage to the child run this step started (added automatically during execution).",
@@ -1098,6 +1115,12 @@
         },
         {
           "properties": {
+            "childRun": { "$ref": "#/$defs/childRunRecord" },
+            "childRunsByPass": {
+              "type": "object",
+              "description": "Child run records keyed by final step pass.",
+              "additionalProperties": { "$ref": "#/$defs/childRunRecord" }
+            },
             "childWorkflowKey": {
               "type": "string",
               "description": "Lineage key of the child run."
