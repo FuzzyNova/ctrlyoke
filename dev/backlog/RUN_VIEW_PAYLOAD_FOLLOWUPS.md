@@ -93,8 +93,9 @@ saw 74.6–86.5 MB for a single run, and that run drove the iPhone reload loop.
    be made lossless first (it currently loses fields such as `callerType`),
    then a fresh row-equivalence proof against the production projection. The
    committed Vitest equivalence harness pins the current counterexamples.
-5. **Problem 3: redaction at the source.** An investigation, independent of the
-   rest.
+5. ~~**Problem 3: redaction at the source.**~~ Investigated in round 11:
+   `dev/research/RUN_VIEW_REDACTION_AT_SOURCE.md` recommends keeping the
+   remaining transport walks. Nothing further to build.
 
 ## Measurements behind the designs (2026-11-27)
 
@@ -891,21 +892,46 @@ updates this section and queues the next round.
     (resident stayed at ≤ 12.5 MB), not through a separate buffer as the
     "Markdown export" bullet says. Accepted, see Decisions.
 
+- **Round 11 (reviewed 2026-12-02, `npm test` green: extension 9841, UI 5464):**
+  - Cold-build heap (`fdf5ff516`): the spike was mostly `loadHistory`, not the
+    cache's stringify. `TimelineRecorder.readEvents` read the 218 MB
+    `events.jsonl` as one string (two-byte, ~436 MB) whose slices the parsed
+    events kept alive. It now collects `streamEvents`. `RunHistoryCache`
+    measures `bytes` with `jsonByteLength` (`src/utils/JsonByteLength.ts`,
+    exact parity with `Buffer.byteLength(JSON.stringify(…))`) and builds the
+    full JSON lazily, only for histories at or under the paging threshold.
+    Offline: peak 1,211 → 465 MB heapUsed. **Dev host (orchestrator):** peak
+    watchdog sample 604 MB (was 1.33 GB), settled 317 MB (was ~500 MB); the
+    `ready` route takes 2.4 s and `[EventLoopStall]` is ~1.1 s, both unchanged.
+    The "heap well below 1 GB" criterion is met on the extension side.
+  - Fixed in review (`183b9ace0`): `jsonByteLength` used `Buffer` on its
+    `toJSON` path while its header claims it is webview-safe; now `TextEncoder`.
+  - Item 5 (`ff877a7a7`): `dev/research/RUN_VIEW_REDACTION_AT_SOURCE.md`
+    recommends keeping the remaining transport walks. No other subtree is
+    proven immutable and fully redacted at the current generation, and the
+    history and pages, which were the large walk, are already marked. Item 5
+    is closed with no behaviour change.
+  - Left as is: a paged cache entry keeps both the full redacted history and
+    the paged form (~166 MB settled offline). Dropping the full body would
+    change what `peek`/`pin`/`entryByHistory` return; not needed for the
+    criterion.
+
 ### Next
 
-- **Round 11 (queued 2026-12-01):**
-  1. Cut the cold-build heap peak on the 128-step run below 1 GB (measure
-     per phase first: `loadHistory`, redaction, `JSON.stringify` for the
-     byte count and cache, the paged build, the hosted send).
-  2. Item 5 investigation (redaction at the source), written up as
-     `dev/research/RUN_VIEW_REDACTION_AT_SOURCE.md`; no behaviour change.
-- **Round 12, needs Nathan:** on-device test of this build with the 128-step
-  run on the iPhone PWA (no reload loop; `[HostedPageLifecycle]` classification
-  after a kill, if one happens; stub rows clearing at rest; copy and export
-  under real Safari activation). Its answer decides stub compaction
-  ("Shrinking the light layer" 3), the light-layer second tier and item 4.
-- **Round 13:** requirement-by-requirement audit against the code, then mark
-  complete and move the spec to `dev/implemented/`.
+- **Round 12 (queued 2026-12-02):**
+  1. Requirement-by-requirement audit of this spec against the code, written
+     to `dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md` (read-only apart
+     from that file).
+  2. Tests for the copy paths round 9 left uncovered on a paged run: the
+     export's Copy and the step menu's Copy output / Copy transcript.
+- **Round 13:** close the audit's gaps, if any.
+- **Needs Nathan (not schedulable):** on-device test of this build with the
+  128-step run on the iPhone PWA (no reload loop; `[HostedPageLifecycle]`
+  classification after a kill, if one happens; stub rows clearing at rest;
+  copy and export under real Safari activation). Its answer decides stub
+  compaction ("Shrinking the light layer" 3), the light-layer second tier
+  and item 4. The spec moves to `dev/implemented/` only after the audit is
+  clean and this test passes, or Nathan waives it.
 
 ### Decisions
 
@@ -984,7 +1010,9 @@ updates this section and queues the next round.
   rather than a private buffer, so eviction keeps resident bodies bounded
   while it runs and demand and prefetch keep one request channel. The
   rendered markdown is the same (round 10 review).
-- **Needs Nathan (round 12):** an on-device test cannot be run from a
+- Item 5 closes on the research report alone. Its recommendation is to keep
+  the walks, so there is nothing to build (round 11 review).
+- **Needs Nathan (on-device test):** an on-device test cannot be run from a
   headless session. Open the 128-step run on the iPhone PWA with this build
   and record what happens here (or in the session log); until then items 4
   and stub compaction stay unscheduled.
