@@ -12,7 +12,6 @@ import {
   type FinalStepRuntimeState,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
-import type { TokenStats } from "../../types/WebviewMessageTypes";
 import {
   finalPassLiveUsageKey,
   queueLiveUsageKey,
@@ -20,6 +19,7 @@ import {
 } from "../../utils/LiveUsageFile";
 import {
   projectContextWindow,
+  projectTokenCounts,
   projectResolvedAttemptUsage,
   type AttemptUsageProjection,
 } from "./AttemptUsageProjection";
@@ -41,7 +41,7 @@ export interface SelfStepAddress {
 export interface SelfUsage {
   step: number | string;
   contextWindow?: AttemptUsageProjection["contextWindow"];
-  tokens?: TokenStats;
+  tokens?: AttemptUsageProjection["tokens"];
   compactionCount?: number;
   /** Epoch ms of the reading; absent when a recorded attempt carries none. */
   asOf?: number;
@@ -189,7 +189,7 @@ export function selectSelfUsage(
           ),
         }
       : {}),
-    ...(live.tokens ? { tokens: live.tokens } : {}),
+    ...(live.tokens ? { tokens: projectTokenCounts(live.tokens) } : {}),
     ...(live.compactionCount !== undefined
       ? { compactionCount: live.compactionCount }
       : {}),

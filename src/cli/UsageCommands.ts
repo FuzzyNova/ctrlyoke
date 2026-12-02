@@ -16,6 +16,8 @@ import { assertCliValidateHarnessId } from "./CliValidation";
 import { bootstrapCliWorkspace } from "./CliWorkspaceBootstrap";
 import type { UsageOptions } from "./UsageCommandDefinitions";
 
+export const CLI_USAGE_JSON_SCHEMA_VERSION = 1;
+
 export async function usageCommand(
   options: UsageOptions,
   io: { writeOut(message: string): void },
@@ -39,7 +41,10 @@ export async function usageCommand(
   if (!enabled) {
     io.writeOut(
       options.json
-        ? JSON.stringify({ schemaVersion: 1, enabled: false })
+        ? JSON.stringify({
+            schemaVersion: CLI_USAGE_JSON_SCHEMA_VERSION,
+            enabled: false,
+          })
         : "Usage tracking is disabled."
     );
     return;
@@ -69,7 +74,13 @@ export async function usageCommand(
     return { harness: id, ...(quota && { quota }), observed };
   });
   if (options.json) {
-    io.writeOut(JSON.stringify({ schemaVersion: 1, enabled: true, harnesses }));
+    io.writeOut(
+      JSON.stringify({
+        schemaVersion: CLI_USAGE_JSON_SCHEMA_VERSION,
+        enabled: true,
+        harnesses,
+      })
+    );
     return;
   }
   io.writeOut(

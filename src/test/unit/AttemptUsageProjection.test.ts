@@ -54,7 +54,7 @@ suite("AttemptUsageProjection", () => {
       cost,
     };
     assert.deepStrictEqual(projectAttemptUsage(output({ tokens })), {
-      tokens,
+      tokens: { prompt: 10, completion: 5, total: 15 },
       cost,
       contextWindow: { usedTokens: 250, size: 1000, percentUsed: 25 },
       compactionCount: 1,

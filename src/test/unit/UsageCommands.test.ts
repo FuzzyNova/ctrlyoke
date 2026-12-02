@@ -3,7 +3,10 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, setup, teardown, test } from "mocha";
-import { usageCommand } from "../../cli/UsageCommands";
+import {
+  CLI_USAGE_JSON_SCHEMA_VERSION,
+  usageCommand,
+} from "../../cli/UsageCommands";
 import { readStoredHarnessQuotaSnapshots } from "../../core/harness/shared/usage/HarnessUsageService";
 import type { CliWorkspaceBootstrap } from "../../cli/CliWorkspaceBootstrap";
 
@@ -59,7 +62,7 @@ suite("usage command", () => {
     await fs.writeFile(
       path.join(root, "quota.json"),
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: CLI_USAGE_JSON_SCHEMA_VERSION,
         snapshots: {
           "codex-cli": {
             harnessId: "codex-cli",
@@ -87,7 +90,7 @@ suite("usage command", () => {
     assert.match(output, /Primary: 40% used, 60\/100 remaining/);
     assert.match(output, /daily: 1\.5k tokens, ≈\$1\.25/);
     const result = JSON.parse(await run(true, true, "codex-cli"));
-    assert.strictEqual(result.schemaVersion, 1);
+    assert.strictEqual(result.schemaVersion, CLI_USAGE_JSON_SCHEMA_VERSION);
     assert.strictEqual(result.harnesses.length, 1);
     assert.strictEqual(result.harnesses[0].quota.windows[0].percentUsed, 40);
     assert.strictEqual(result.harnesses[0].observed.daily.total, 1500);
@@ -112,7 +115,7 @@ suite("usage command", () => {
   test("omits usage when disabled and rejects invalid harnesses", async () => {
     assert.match(await run(false, false), /disabled/);
     assert.deepStrictEqual(JSON.parse(await run(true, false)), {
-      schemaVersion: 1,
+      schemaVersion: CLI_USAGE_JSON_SCHEMA_VERSION,
       enabled: false,
     });
     await assert.rejects(run(false, true, "invalid"), /Invalid harness/);

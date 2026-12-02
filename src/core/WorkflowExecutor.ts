@@ -890,10 +890,11 @@ export class WorkflowExecutor {
     this.fallbackRunStartView = undefined;
     this.pruneStaleJoinMarks();
     this.pauseConfirmed = false;
-    this.usageGuardNotices.clear();
-    this.usageGuardFallbacks.clear();
-
     const runtime = this.promptQueue.getRuntimeStateMachine();
+    if (runtime.startTime === undefined) {
+      this.usageGuardNotices.clear();
+    }
+    this.usageGuardFallbacks.clear();
     if (runtime.startExecution()) {
       await this.promptQueue.commitRuntimeTransition();
     }

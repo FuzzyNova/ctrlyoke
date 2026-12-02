@@ -2160,7 +2160,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     assert.strictEqual(status.steps[0].status, "completed");
     assert.notStrictEqual(status.steps[1].status, "completed");
-    assert.strictEqual(status.steps[0].tokens.total, 120);
+    assert.deepStrictEqual(status.steps[0].tokens, {
+      prompt: 100,
+      completion: 20,
+      total: 120,
+    });
     assert.strictEqual(status.steps[0].cost.usd, 0.5);
     assert.deepStrictEqual(status.steps[0].contextWindow, {
       usedTokens: 250,
@@ -2267,6 +2271,24 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         );
       return { server, run, writeLive, record };
     }
+
+    test("reports the latest finished final pass usage", async () => {
+      const { server, record } = await prepare("final-usage", {
+        finalStep: true,
+      });
+      await record({ kind: "finalStep", loopIndex: 0 }, 0, 300, 70);
+      await record({ kind: "finalStep", loopIndex: 1 }, 0, 400, 80);
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+      assert.strictEqual(status.finalStep.usagePass, 2);
+      assert.deepStrictEqual(status.finalStep.tokens, {
+        prompt: 70,
+        completion: 10,
+        total: 80,
+      });
+      assert.strictEqual(status.finalStep.contextWindow.usedTokens, 400);
+    });
 
     test("a running queue step reports its live reading", async () => {
       const { server, writeLive } = await prepare("self-live");

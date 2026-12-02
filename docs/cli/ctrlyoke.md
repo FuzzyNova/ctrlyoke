@@ -97,6 +97,8 @@ certificate; phones may need to trust it before opening the dashboard.
 
 Show stored quota windows and this workspace’s observed daily, weekly and monthly tokens and estimated cost. No harness is refreshed. Use `--harness <id>` to select one harness, `-d, --cwd <path>` to select the workspace, or `--json` for the versioned JSON envelope. Stale quota windows are marked. When usage tracking is disabled, usage data is omitted.
 
+JSON output has `schemaVersion` and `enabled`. When enabled it also has `harnesses[]`, each with `harness`, optional `quota` (stored quota windows and freshness), and `observed` daily, weekly and monthly usage (or `null` when absent).
+
 ## `ctrlyoke status`
 
 A paused run shows its pause reason when one is recorded; JSON rows include the additive `pauseReason` field.
@@ -740,7 +742,7 @@ non-terminal run also has `next: true`. Absent values are `null`.
 pass, each with its own `selector` (`final:1`, `final:2`, …), `pass`, `state`,
 `attempts`, `startedAt`, `completedAt`, and `elapsedSeconds`. Attempt and pass
 facts come from streamed attempt lifecycle records, not output payloads.
-A step whose last attempt recorded usage also carries `tokens`, `cost`,
+A step whose last attempt recorded usage also carries `tokens` (counts only: `prompt`, `completion`, `cached`, `cacheCreated`, `reasoning`, `total` and `totalConfidence` when available), `cost`,
 `contextWindow` (`usedTokens`, `size`, `percentUsed`) and `compactionCount`;
 each final-step pass carries the same fields. A field is left out, not zeroed,
 when the attempt did not record it. The text output has no usage column.

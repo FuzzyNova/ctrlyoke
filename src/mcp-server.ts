@@ -18,7 +18,11 @@
 
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
-import { outputTargetKey, queueTargetKey } from "./utils/OutputTargetKeys";
+import {
+  finalTargetKey,
+  outputTargetKey,
+  queueTargetKey,
+} from "./utils/OutputTargetKeys";
 import { getWorkflowStepDisplayText } from "./utils/InlineWorkflowSummary";
 ensureMinFsThreadpoolSize(64);
 
@@ -1714,7 +1718,21 @@ export class CtrlYokeMCPServer {
             stepStatuses[index] === STEP_STATUS.CANCELLED)
       )
       .map(({ index }) => index);
-    if (selected.runRef && finishedPromptIndices.length > 0) {
+    const finalPassCount = getFinalStepPassCount(runtime.finalStep);
+    const finalTargets = Array.from(
+      { length: finalPassCount },
+      (_, loopIndex) =>
+        ({
+          kind: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex,
+        }) as const
+    );
+    let finalPassUsage:
+      { pass: number; usage: AttemptUsageProjection } | undefined;
+    if (
+      selected.runRef &&
+      (finishedPromptIndices.length > 0 || finalTargets.length > 0)
+    ) {
       try {
         const resolved = await new RunOutputResolver().resolveLatestAttempts(
           WorkflowPaths.manifestPath(
@@ -1722,11 +1740,23 @@ export class CtrlYokeMCPServer {
             selected.workflowKey,
             selected.runRef
           ),
-          finishedPromptIndices.map((stepIndex) => ({
-            kind: FINAL_STEP_PHASES.QUEUE,
-            stepIndex,
-          }))
+          [
+            ...finishedPromptIndices.map(
+              (stepIndex) =>
+                ({
+                  kind: FINAL_STEP_PHASES.QUEUE,
+                  stepIndex,
+                }) as const
+            ),
+            ...finalTargets,
+          ]
         );
+        for (const { loopIndex } of finalTargets) {
+          const usage = projectResolvedAttemptUsage(
+            resolved.get(finalTargetKey(loopIndex))
+          );
+          if (usage) finalPassUsage = { pass: loopIndex + 1, usage };
+        }
         for (const index of finishedPromptIndices) {
           const usage = projectResolvedAttemptUsage(
             resolved.get(queueTargetKey(index))
@@ -1850,21 +1880,30 @@ export class CtrlYokeMCPServer {
       },
       steps,
       ...(self ? { self } : {}),
-      ...(finalStepSubWorkflow
+      ...(finalStepSubWorkflow || finalPassUsage
         ? {
             finalStep: {
-              pass: finalStepSubWorkflow.passNumber,
-              childRun: {
-                ...(finalStepSubWorkflow.output.childWorkflowKey !== undefined
-                  ? {
-                      workflowKey: finalStepSubWorkflow.output.childWorkflowKey,
-                    }
-                  : {}),
-                ...(finalStepSubWorkflow.output.childRunRef !== undefined
-                  ? { runRef: finalStepSubWorkflow.output.childRunRef }
-                  : {}),
-                outcome: finalStepSubWorkflow.output.outcome,
-              },
+              pass: finalStepSubWorkflow?.passNumber ?? finalPassUsage!.pass,
+              ...(finalPassUsage
+                ? { usagePass: finalPassUsage.pass, ...finalPassUsage.usage }
+                : {}),
+              ...(finalStepSubWorkflow
+                ? {
+                    childRun: {
+                      ...(finalStepSubWorkflow.output.childWorkflowKey !==
+                      undefined
+                        ? {
+                            workflowKey:
+                              finalStepSubWorkflow.output.childWorkflowKey,
+                          }
+                        : {}),
+                      ...(finalStepSubWorkflow.output.childRunRef !== undefined
+                        ? { runRef: finalStepSubWorkflow.output.childRunRef }
+                        : {}),
+                      outcome: finalStepSubWorkflow.output.outcome,
+                    },
+                  }
+                : {}),
             },
           }
         : {}),

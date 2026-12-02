@@ -17,8 +17,40 @@ import {
  * Token, cost and context-window facts for a step's last attempt. Every field
  * except `tokens` is left out when the attempt did not record it.
  */
+export type UsageTokenCounts = Pick<
+  TokenStats,
+  | "prompt"
+  | "completion"
+  | "cached"
+  | "cacheCreated"
+  | "reasoning"
+  | "total"
+  | "totalConfidence"
+>;
+
+export function projectTokenCounts(tokens: TokenStats): UsageTokenCounts {
+  const {
+    prompt,
+    completion,
+    cached,
+    cacheCreated,
+    reasoning,
+    total,
+    totalConfidence,
+  } = tokens;
+  return {
+    prompt,
+    completion,
+    ...(cached !== undefined ? { cached } : {}),
+    ...(cacheCreated !== undefined ? { cacheCreated } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(total !== undefined ? { total } : {}),
+    ...(totalConfidence !== undefined ? { totalConfidence } : {}),
+  };
+}
+
 export interface AttemptUsageProjection {
-  tokens: TokenStats;
+  tokens: UsageTokenCounts;
   cost?: AttemptCostEstimate;
   contextWindow?: { usedTokens: number; size: number; percentUsed: number };
   compactionCount?: number;
@@ -58,7 +90,7 @@ export function projectAttemptUsage(
     return undefined;
   }
   return {
-    tokens,
+    tokens: projectTokenCounts(tokens),
     ...(tokens.cost ? { cost: tokens.cost } : {}),
     ...(contextWindow
       ? {

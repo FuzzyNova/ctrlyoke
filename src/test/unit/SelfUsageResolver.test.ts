@@ -3,6 +3,7 @@ import { suite, test } from "mocha";
 import {
   collectRunningPromptTargets,
   resolveCallingStepAddress,
+  selectSelfUsage,
 } from "../../core/orchestration/SelfUsageResolver";
 import type {
   FinalStepRuntimeState,
@@ -34,6 +35,27 @@ function resolve(
 }
 
 suite("SelfUsageResolver", () => {
+  test("live usage projects token counts only", () => {
+    const address = resolve("id-a", ["id-a"])!;
+    const result = selectSelfUsage(
+      address,
+      {
+        target: "id-a",
+        attemptIndex: 0,
+        asOf: 1,
+        tokens: {
+          prompt: 3,
+          completion: 2,
+          contextWindowUsed: 40,
+          compactionCount: 1,
+        },
+        contextWindow: { usedTokens: 50, size: 100 },
+      },
+      undefined
+    );
+    assert.deepStrictEqual(result?.tokens, { prompt: 3, completion: 2 });
+    assert.strictEqual(result?.contextWindow?.usedTokens, 50);
+  });
   suite("resolveCallingStepAddress", () => {
     test("a running env target is the caller, whatever else runs", () => {
       assert.strictEqual(resolve("id-b", ["id-b"])?.step, 2);

@@ -8897,6 +8897,59 @@ suite("WorkflowExecutor usage guard", () => {
     );
   });
 
+  test("does not repeat the tracking-disabled notice on resume", async () => {
+    configService.setCliOverlay({ usageTracking: { enabled: false } });
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }, { prompt: "second" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    integration.onSend = async (prompt) => ({
+      success: true,
+      responseText: "ok",
+      ...(prompt.prompt === "first"
+        ? { afterResponse: () => requestQueuePause(queue) }
+        : {}),
+    });
+    const executor = new ClockedWorkflowExecutor(queue);
+    const warnings: string[] = [];
+    const originalWarn = Log.warn;
+    Log.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      await executor.execute(integration, makeContext(integration));
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      await resumeQueueExecution(queue);
+      await executor.execute(integration, makeContext(integration));
+      assert.strictEqual(
+        warnings.filter((message) => message.includes("usageTracking.enabled"))
+          .length,
+        1
+      );
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CLAUDE_CLI,
+        usageGuard: { pauseAtPercentUsed: 90 },
+        steps: [{ prompt: "new run" }],
+      });
+      await executor.execute(integration, makeContext(integration));
+    } finally {
+      Log.warn = originalWarn;
+    }
+    assert.strictEqual(
+      warnings.filter((message) => message.includes("usageTracking.enabled"))
+        .length,
+      2
+    );
+    assert.deepStrictEqual(integration.sentPrompts, [
+      "first",
+      "second",
+      "new run",
+    ]);
+  });
+
   test("checks a final pass before marking it running", async () => {
     const queue = new PromptQueue();
     queue.loadPrompts({
@@ -9150,10 +9203,7 @@ suite("WorkflowExecutor usage guard", () => {
     assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
     assert.deepStrictEqual(integration.sentPrompts, []);
     assert.deepStrictEqual(selections, []);
-    assert.strictEqual(
-      getExecutionRuntime(state.steps[0])?.harness,
-      undefined
-    );
+    assert.strictEqual(getExecutionRuntime(state.steps[0])?.harness, undefined);
     const reason = pauseReason(queue);
     assert.ok(reason);
     assert.strictEqual(reason.code, PAUSE_REASON_CODES.USAGE_GUARD);
