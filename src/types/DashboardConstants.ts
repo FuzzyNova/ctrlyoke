@@ -1775,6 +1775,11 @@ export const FINAL_STEP_PHASES = {
  * child's queue steps positional IDs (`p1`, `p2`, a parallel-group member
  * `p3.2`); the `finalStep` has no per-run ID and is keyed by a constant.
  */
+export const CHILD_RUN_LAYOUT = {
+  CHILDREN_DIR: "children",
+  FINAL_PREFIX: "final-",
+} as const;
+
 export const STEP_KEY_FORMAT = {
   POSITIONAL_PREFIX: "p",
   GROUP_MEMBER_SEPARATOR: ".",

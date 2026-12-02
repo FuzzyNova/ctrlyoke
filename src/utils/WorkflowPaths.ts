@@ -1,3 +1,10 @@
+import { childRunRelativeDir, parseChildRunSegment } from "./ChildRunAddress";
+import type {
+  ChildRunPath,
+  ChildRunPathEntry,
+} from "../types/SubWorkflowTypes";
+import { CHILD_RUN_LAYOUT } from "../types/DashboardConstants";
+import { isSafeSegment } from "./SafePathSegment";
 import * as fs from "fs";
 import * as crypto from "crypto";
 import * as path from "path";
@@ -42,51 +49,11 @@ const RUN_REF_PATTERN = /^run-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
 const WORKFLOW_KEY_TIMESTAMP_SUFFIX =
   /-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d{3})?Z?$/;
 
-// Windows reserved device names (case-insensitive), rejected as any path segment.
-const WINDOWS_RESERVED_NAMES = new Set([
-  "con",
-  "prn",
-  "aux",
-  "nul",
-  "com1",
-  "com2",
-  "com3",
-  "com4",
-  "com5",
-  "com6",
-  "com7",
-  "com8",
-  "com9",
-  "lpt1",
-  "lpt2",
-  "lpt3",
-  "lpt4",
-  "lpt5",
-  "lpt6",
-  "lpt7",
-  "lpt8",
-  "lpt9",
-]);
-
 class WorkflowPathError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "WorkflowPathError";
   }
-}
-
-function isSafeSegment(segment: string): boolean {
-  if (!segment || segment === "." || segment === "..") {
-    return false;
-  }
-  if (segment.includes("/") || segment.includes("\\")) {
-    return false;
-  }
-  const withoutExtensions = segment.split(".")[0];
-  if (WINDOWS_RESERVED_NAMES.has(withoutExtensions.toLowerCase())) {
-    return false;
-  }
-  return true;
 }
 
 /** Throws `WorkflowPathError` unless `value` is a syntactically valid `WorkflowKey`. */
@@ -687,4 +654,212 @@ export async function allocateWorkflowKey(
   throw new WorkflowPathError(
     `Failed to allocate a unique workflowKey for "${nameHint}" after ${maxAttempts} attempts`
   );
+}
+
+// Child-run APIs are opt-in: the original parsers remain strictly top-level.
+export function childRunsDir(runDirPath: string): string {
+  return path.join(runDirPath, CHILD_RUN_LAYOUT.CHILDREN_DIR);
+}
+
+export function childRunDir(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  childPath: ChildRunPath
+): string {
+  const dir = path.join(
+    runDir(workspaceRoot, workflowKey, runRef),
+    childRunRelativeDir(childPath)
+  );
+  assertContained(workspaceRoot, dir);
+  return dir;
+}
+
+export function childRunFilePath(
+  root: string,
+  key: WorkflowKey,
+  ref: RunRef,
+  childPath: ChildRunPath
+): string {
+  return path.join(childRunDir(root, key, ref, childPath), WORKING_FILE_NAME);
+}
+export function childManifestPath(
+  root: string,
+  key: WorkflowKey,
+  ref: RunRef,
+  childPath: ChildRunPath
+): string {
+  return path.join(
+    childRunDir(root, key, ref, childPath),
+    TIMELINE_STORAGE_FILES.MANIFEST
+  );
+}
+export function childEventsPath(
+  root: string,
+  key: WorkflowKey,
+  ref: RunRef,
+  childPath: ChildRunPath
+): string {
+  return path.join(
+    childRunDir(root, key, ref, childPath),
+    TIMELINE_STORAGE_FILES.EVENTS
+  );
+}
+export function childLiveUsagePath(
+  root: string,
+  key: WorkflowKey,
+  ref: RunRef,
+  childPath: ChildRunPath
+): string {
+  return path.join(
+    childRunDir(root, key, ref, childPath),
+    TIMELINE_STORAGE_FILES.LIVE_USAGE
+  );
+}
+
+function parseChildParts(parts: string[]): ChildRunPath | undefined {
+  if (parts.length % 3 !== 0) return undefined;
+  const result: ChildRunPathEntry[] = [];
+  for (let i = 0; i < parts.length; i += 3) {
+    const [marker, segment, attemptText] = parts.slice(i, i + 3);
+    const attempt = Number(attemptText);
+    if (
+      marker !== CHILD_RUN_LAYOUT.CHILDREN_DIR ||
+      !parseChildRunSegment(segment) ||
+      !/^[1-9]\d*$/.test(attemptText) ||
+      !Number.isSafeInteger(attempt)
+    )
+      return undefined;
+    result.push({ segment, attempt });
+  }
+  return result;
+}
+
+export interface ParsedRunTreeArtifactPath extends ParsedRunArtifactPath {
+  childPath?: ChildRunPath;
+}
+export function parseRunTreeArtifactPath(
+  workspaceRoot: string,
+  filePath: string
+): ParsedRunTreeArtifactPath | undefined {
+  const root = path.resolve(runsRoot(workspaceRoot));
+  const resolved = path.resolve(filePath);
+  if (!isPathWithinDirectory(resolved, root)) return undefined;
+  const parts = path.relative(root, resolved).split(path.sep);
+  if (parts.length < 3) return undefined;
+  const [workflowKey, runRef] = parts;
+  const fileName = parts[parts.length - 1];
+  const childPath = parseChildParts(parts.slice(2, -1));
+  if (
+    !isValidWorkflowKey(workflowKey) ||
+    !isValidRunRef(runRef) ||
+    !isSafeSegment(fileName) ||
+    !childPath
+  )
+    return undefined;
+  return {
+    workflowKey,
+    runRef,
+    ...(childPath.length ? { childPath } : {}),
+    fileName,
+  };
+}
+
+export function parseTreeWorkingFileAddressFromPath(
+  filePath: string
+): (ParsedWorkingFileAddress & { childPath?: ChildRunPath }) | undefined {
+  const direct = parseWorkingFileAddressFromPath(filePath);
+  if (direct) return direct;
+  if (path.basename(filePath) !== WORKING_FILE_NAME) return undefined;
+  let dir = path.dirname(filePath);
+  const reversed: string[][] = [];
+  while (
+    path.basename(path.dirname(path.dirname(dir))) ===
+    CHILD_RUN_LAYOUT.CHILDREN_DIR
+  ) {
+    reversed.unshift([
+      CHILD_RUN_LAYOUT.CHILDREN_DIR,
+      path.basename(path.dirname(dir)),
+      path.basename(dir),
+    ]);
+    dir = path.dirname(path.dirname(path.dirname(dir)));
+  }
+  const childPath = parseChildParts(reversed.flat());
+  const runRef = path.basename(dir);
+  const workflowKey = path.basename(path.dirname(dir));
+  if (
+    !childPath?.length ||
+    !isValidRunRef(runRef) ||
+    !isValidWorkflowKey(workflowKey)
+  )
+    return undefined;
+  return { workflowKey, runRef, childPath };
+}
+
+export async function* listChildRunDirs(
+  runDirPath: string
+): AsyncGenerator<{ path: ChildRunPath; dir: string }> {
+  async function* walk(
+    parent: string,
+    prefix: ChildRunPath
+  ): AsyncGenerator<{ path: ChildRunPath; dir: string }> {
+    let segments: fs.Dirent[];
+    try {
+      segments = await fs.promises.readdir(childRunsDir(parent), {
+        withFileTypes: true,
+      });
+    } catch (error) {
+      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return;
+      throw error;
+    }
+    for (const segment of segments) {
+      if (!segment.isDirectory() || !parseChildRunSegment(segment.name))
+        continue;
+      const segmentDir = path.join(childRunsDir(parent), segment.name);
+      for (const attempt of await fs.promises.readdir(segmentDir, {
+        withFileTypes: true,
+      })) {
+        if (
+          !attempt.isDirectory() ||
+          !/^[1-9]\d*$/.test(attempt.name) ||
+          !Number.isSafeInteger(Number(attempt.name))
+        )
+          continue;
+        const childPath = [
+          ...prefix,
+          { segment: segment.name, attempt: Number(attempt.name) },
+        ];
+        const dir = path.join(segmentDir, attempt.name);
+        yield { path: childPath, dir };
+        yield* walk(dir, childPath);
+      }
+    }
+  }
+  yield* walk(runDirPath, []);
+}
+
+/** Stable identity including every child segment and attempt. */
+export function childAwareRunArtifactStem(workingFilePath: string): string {
+  const address = parseTreeWorkingFileAddressFromPath(workingFilePath);
+  if (!address?.childPath) return runArtifactStem(workingFilePath);
+  return `${address.workflowKey}-${address.runRef}-${crypto.createHash("sha256").update(childRunRelativeDir(address.childPath)).digest("hex")}`;
+}
+
+export function childDefinitionAnchorLayout(
+  workingFilePath: string
+): ReturnType<typeof definitionAnchorLayout> {
+  const address = parseTreeWorkingFileAddressFromPath(workingFilePath);
+  if (!address?.childPath) return undefined;
+  let runDirPath = path.dirname(path.resolve(workingFilePath));
+  for (const _entry of address.childPath)
+    runDirPath = path.dirname(path.dirname(path.dirname(runDirPath)));
+  const parentLayout = definitionAnchorLayout(
+    path.join(runDirPath, WORKING_FILE_NAME)
+  );
+  if (!parentLayout) return undefined;
+  const parentAnchorDir = parentLayout.anchorPath.slice(0, -".json".length);
+  return {
+    ...parentLayout,
+    anchorPath: `${path.join(parentAnchorDir, childRunRelativeDir(address.childPath))}.json`,
+  };
 }

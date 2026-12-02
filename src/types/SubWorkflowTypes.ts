@@ -407,3 +407,26 @@ export interface SubWorkflowInstanceOptions {
 export type SubWorkflowInstanceFactory = (
   options: SubWorkflowInstanceOptions
 ) => SubWorkflowInstance;
+
+/** Directory identity of a launching step or a final-step pass. */
+export type ChildRunSegment = string;
+
+export interface ChildRunPathEntry {
+  readonly segment: ChildRunSegment;
+  readonly attempt: number;
+}
+
+export type ChildRunPath = readonly ChildRunPathEntry[];
+
+export interface ChildRunAddress {
+  readonly workflowKey: WorkflowKey;
+  readonly runRef: RunRef;
+  readonly path: readonly [ChildRunPathEntry, ...ChildRunPathEntry[]];
+}
+
+export interface ChildRunSelectorEntry {
+  readonly segment: ChildRunSegment;
+  readonly attempt?: number;
+}
+
+export type ChildRunSelector = readonly ChildRunSelectorEntry[];

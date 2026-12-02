@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test } from "mocha";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import { RUN_HISTORY_LOCATIONS } from "../../types/DashboardConstants";
 import {
@@ -274,5 +275,132 @@ suite("WorkflowPaths", () => {
         path.join(stateRoot, ".ctrlyoke", ".runs")
       );
     });
+  });
+});
+
+suite("child run paths", () => {
+  const key = "workflow" as WorkflowKey;
+  const ref = "run-2026-07-20T10-30-00-000Z" as RunRef;
+  const childPath = [
+    { segment: "final-2", attempt: 1 },
+    { segment: "p3.2", attempt: 2 },
+  ];
+  test("builds nested artifacts and keeps old parsers isolated", () => {
+    const root = path.join(os.tmpdir(), "child-path-test");
+    const file = WorkflowPaths.childRunFilePath(root, key, ref, childPath);
+    assert.deepStrictEqual(WorkflowPaths.parseRunTreeArtifactPath(root, file), {
+      workflowKey: key,
+      runRef: ref,
+      childPath,
+      fileName: WorkflowPaths.WORKING_FILE_NAME,
+    });
+    assert.deepStrictEqual(
+      WorkflowPaths.parseTreeWorkingFileAddressFromPath(file),
+      { workflowKey: key, runRef: ref, childPath }
+    );
+    assert.strictEqual(
+      WorkflowPaths.parseRunArtifactPath(root, file),
+      undefined
+    );
+    assert.strictEqual(WorkflowPaths.parseRunFilePath(root, file), undefined);
+    assert.strictEqual(
+      WorkflowPaths.parseWorkingFileAddressFromPath(file),
+      undefined
+    );
+    assert.strictEqual(WorkflowPaths.definitionAnchorLayout(file), undefined);
+    const anchor = WorkflowPaths.childDefinitionAnchorLayout(file);
+    assert.ok(anchor);
+    assert.ok(
+      anchor.anchorPath.endsWith(
+        path.join(
+          key,
+          ref,
+          "children",
+          "final-2",
+          "1",
+          "children",
+          "p3.2",
+          "2.json"
+        )
+      )
+    );
+    assert.notStrictEqual(
+      anchor.anchorPath,
+      WorkflowPaths.definitionAnchorLayout(
+        WorkflowPaths.runFilePath(root, key, ref)
+      )?.anchorPath
+    );
+    const malformed = path.join(
+      WorkflowPaths.runDir(root, key, ref),
+      "children",
+      "p3",
+      "0",
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    assert.strictEqual(
+      WorkflowPaths.parseRunTreeArtifactPath(root, malformed),
+      undefined
+    );
+    assert.strictEqual(
+      WorkflowPaths.parseTreeWorkingFileAddressFromPath(malformed),
+      undefined
+    );
+
+    assert.notStrictEqual(
+      WorkflowPaths.runArtifactStem(file),
+      WorkflowPaths.childAwareRunArtifactStem(file)
+    );
+    assert.strictEqual(
+      path.basename(WorkflowPaths.childManifestPath(root, key, ref, childPath)),
+      "manifest.json"
+    );
+    assert.strictEqual(
+      path.basename(WorkflowPaths.childEventsPath(root, key, ref, childPath)),
+      "events.jsonl"
+    );
+    assert.strictEqual(
+      path.basename(
+        WorkflowPaths.childLiveUsagePath(root, key, ref, childPath)
+      ),
+      "live-usage.json"
+    );
+    for (const segment of ["..", "a/b", "a\\b", "final-0"])
+      assert.throws(() =>
+        WorkflowPaths.childRunDir(root, key, ref, [{ segment, attempt: 1 }])
+      );
+  });
+  test("enumerates only valid nested attempt directories", async () => {
+    const root = makeTempDir("ctrlyoke-child-path-");
+    try {
+      const parent = path.join(root, "run");
+      const empty = [];
+      for await (const entry of WorkflowPaths.listChildRunDirs(parent))
+        empty.push(entry);
+      assert.deepStrictEqual(empty, []);
+      const first = path.join(parent, "children", "p3", "1");
+      const nested = path.join(first, "children", "final-2", "2");
+      await fs.mkdir(nested, { recursive: true });
+      await fs.mkdir(path.join(parent, "children", "final-0", "1"), {
+        recursive: true,
+      });
+      await fs.mkdir(path.join(parent, "children", "p3", "01"), {
+        recursive: true,
+      });
+      const entries = [];
+      for await (const entry of WorkflowPaths.listChildRunDirs(parent))
+        entries.push(entry);
+      assert.deepStrictEqual(entries, [
+        { path: [{ segment: "p3", attempt: 1 }], dir: first },
+        {
+          path: [
+            { segment: "p3", attempt: 1 },
+            { segment: "final-2", attempt: 2 },
+          ],
+          dir: nested,
+        },
+      ]);
+    } finally {
+      removeTempDir(root);
+    }
   });
 });
