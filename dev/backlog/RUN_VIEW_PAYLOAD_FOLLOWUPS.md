@@ -5,26 +5,15 @@
 the evidence, the measurements and the full design notes for each item below.
 Do not re-derive them here.
 
-> **2026-10-10 audit:** All five items remain open. No run-view work has landed
-> since the 1C rollback (`869dd0f19`, `571b160fb`): `RUN_VIEW_LOADED` is still built
-> fresh per delivery in `src/core/orchestration/RunViewPublisher.ts`
-> (`deliverRunView`), with no serialized-snapshot cache or build coalescing
-> (item 2), and structured activity payloads are still shipped (item 3). Recent
-> streamed-redaction fixes (`659d3494d`, `f2a6b5d56`) touch output redaction but
-> not item 5's "redaction at the source" investigation.
-
-> **2026-10-12:** The hosted dashboard socket now negotiates permessage-deflate
-> (level 3), so the sizes below are serialized sizes, not bytes on the wire.
-> A run timeline compressed about 4×. Heap use on both ends is unchanged, so
-> item 1's phone re-measurement still decides 1A. See
-> `DASHBOARD_CONNECT_THROUGHPUT_PLAN.md` for the connect-time measurements.
-
-> Last reviewed against code: 2026-10-26. All five items still open: `deliverRunView`
-> (`RunViewPublisher.ts`) still builds `RUN_VIEW_LOADED` per request with no
-> serialized-snapshot cache or overlapping-build coalescing. Adjacent fixes since the last
-> audit, none of which replace an item: the run-view load watchdog no longer reissues slow
-> loads (`45a330a96`), hosted reconnects reload the run view (`ad5da660b`), and multi-message
-> replays go out as one `MESSAGE_BATCH` (`be267f781`).
+> **Current status (2026-12-02, round 12 review):** items 1, 2, 3 and 5 are
+> built (item 4 is optional and deliberately unbuilt); see `## Progress` for the
+> commits. Paging is live at a 5 MB threshold. The round 12 audit
+> (`dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md`) found one functional gap
+> (diff cards on a paged run, queued as round 13) and a few test gaps. What is
+> left after that is the on-device iPhone test (Needs Nathan). The sizes in the
+> sections below are serialized sizes, not bytes on the wire: the hosted
+> socket negotiates permessage-deflate (level 3, about 4× on a run timeline,
+> heap unchanged).
 
 > **2026-11-27 phone measurement (item 1 answered):** The iPhone PWA repeatedly
 > refreshed while it was viewing `workflow-step-plan-2026-11-26T16-01-37-491`. The
@@ -406,7 +395,10 @@ normalization (1.8 MB of envelopes). See "Shrinking the light layer".
    too big.
 
 The ≤ 5 MB first-message target is not reachable without the second tier
-(windowing the light layer by attempt); see Decisions.
+(windowing the light layer by attempt). Measured: 13.09 MB on the 128-step run
+and 13.80 MB on the ~86 MB reproduction run. Whether ~13–14 MB is acceptable
+is the open question for Nathan under Decisions; nothing more is built here
+until the on-device test answers it.
 
 ### Pages
 
@@ -556,8 +548,9 @@ Far fewer than in the first version, because every row and all text are present.
   (200 ms; local find was never debounced) and shows `n of ≈N`, with `+` when
   truncated.
 - **Markdown export (`useOutputExport` → `markdownExport.ts`):** fetch pages in
-  order into a temporary buffer (not the store), render, append and discard,
-  with progress for runs with many pages. `.ctrlyokerun` export already runs on
+  order through the shared fetcher and page store (so eviction keeps resident
+  bodies bounded; round 10 decision), render, append and move on, with
+  progress for runs with many pages. `.ctrlyokerun` export already runs on
   the extension side. **How (round 7 review):** split `generateMarkdownExport`
   into a header, a step-numbering pass over all items (needs only light
   fields), and a per-item renderer that takes that numbering; the synchronous
@@ -916,15 +909,47 @@ updates this section and queues the next round.
     change what `peek`/`pin`/`entryByHistory` return; not needed for the
     criterion.
 
+- **Round 12 (reviewed 2026-12-02, `npm test` green: extension 9841, UI 5468):**
+  - Audit (`fe100ef1c`): `dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md`,
+    66 requirements: 45 met, 12 met with accepted deviations, 4 gaps, 5 need a
+    device. Gaps: G1 diff cards ignore the paged snapshot patch (confirmed by
+    reading in review: `stubSnapshot` in `RunViewPagedHistory.ts` replaces
+    each `structuredPatch` with `structuredPatchBody`, and
+    `getDisplayStructuredPatch` / `computeOutputDiffStats` in
+    `outputRenderUtils.ts` then fall back to nothing; only the undo paths call
+    `fillSnapshotPatches`). G2 the ≤ 5 MB target (open question). G3 the
+    reproduction run unmeasured (closed below). G4 tests: scroll anchor on
+    page arrival (jsdom has no layout; dev-host check) and the copy paths
+    (closed below). Smaller: pin drop through `viewAddressChanged` /
+    `unregisterClient` tested only via `dropClientPin`; no test for the
+    unreadable-manifest fallback in `readCachedRunHistory`; the 2 MB
+    initial-body bound's fixture has one tiny page, so it cannot fail.
+  - Copy tests (`e2bbf1957`, `markdownExportPaged.test.ts`): export Copy on
+    both the ClipboardItem and writeText paths, with the write started inside
+    the click, and step-menu Copy Output / Copy Transcript. The step noted
+    that the export's Copy calls `writeClipboardTextDeferred` directly rather
+    than through `copyBuiltFromOutputs`; same behaviour.
+  - G3, measured in review (orchestrator, read-only scratch copy of
+    `workflow-step-plan-2026-11-26T16-01-37-491`, `measure-run-view-paging.mjs`):
+    full history 95.10 MB, first message **13.80 MB** (light 11.83 MB: stubs
+    7.16, text 4.32, step outputs 0.35), 42 pages / 40.78 MB of bodies,
+    peak heapUsed 500 MB (`loadHistory`), settled 162 MB. Find 52–95 ms. Same
+    shape as the 128-step run; the extension heap criterion holds on both.
+  - Spec cleanup in review: the stale 2026-10 header notes are replaced by one
+    current-status note; the "Markdown export" bullet now says the shared
+    store (round 10 decision); "Shrinking the light layer" now points at the
+    open question instead of a non-existent decision.
+
 ### Next
 
-- **Round 12 (queued 2026-12-02):**
-  1. Requirement-by-requirement audit of this spec against the code, written
-     to `dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md` (read-only apart
-     from that file).
-  2. Tests for the copy paths round 9 left uncovered on a paged run: the
-     export's Copy and the step menu's Copy output / Copy transcript.
-- **Round 13:** close the audit's gaps, if any.
+- **Round 13 (queued 2026-12-02):**
+  1. G1: fill the snapshot `structuredPatch` for diff cards on a paged run
+     (client), with a Vitest case built from the real `buildPagedRunHistory`.
+  2. Extension test gaps: pin drop wiring, unreadable-manifest fallback,
+     a 2 MB initial-body bound test that can fail.
+- **Round 14 (orchestrator):** dev-host check of G1 and of the scroll anchor
+  on page arrival (G4a) with the 128-step run; then, if clean, the spec is
+  complete apart from the on-device test.
 - **Needs Nathan (not schedulable):** on-device test of this build with the
   128-step run on the iPhone PWA (no reload loop; `[HostedPageLifecycle]`
   classification after a kill, if one happens; stub rows clearing at rest;
@@ -1019,8 +1044,9 @@ updates this section and queues the next round.
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures
-  11.29 MB light plus up to 2 MB of initial bodies. Is ~10–12 MB acceptable if the iPhone
-  stops reloading on it? The plan assumes yes and measures on the device in
-  round 9 before building stub compaction or the second tier (windowing the
-  light layer by attempt). Say so here if you want the ≤ 5 MB target held
-  regardless.
+  11.29 MB light plus up to 2 MB of initial bodies; the first message measures
+  13.09 MB there and 13.80 MB on the ~86 MB reproduction run (round 12 review).
+  Is ~13–14 MB acceptable if the iPhone stops reloading on it? The plan assumes
+  yes and waits for the on-device test before building stub compaction or the
+  second tier (windowing the light layer by attempt). Say so here if you want
+  the ≤ 5 MB target held regardless.
