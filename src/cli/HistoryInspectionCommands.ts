@@ -1,3 +1,4 @@
+import type { RunAddress } from "../types/SubWorkflowTypes";
 import {
   formatChildRunSelector,
   parseChildRunSegment,
@@ -644,6 +645,11 @@ export async function showHistoryCommand(
     workspace.workspaceRoot,
     address
   );
+  if (options.child && !workingDefinition) {
+    throw new Error(
+      `Child run "${options.child}" has no readable workflow working file.`
+    );
+  }
   const stepCount =
     workingDefinition?.steps.length ??
     runSummary.workingFileStepCount ??
@@ -675,8 +681,9 @@ export async function showHistoryCommand(
     }
   } else if (
     targetFilter?.kind === FINAL_STEP_PHASES.FINAL_STEP &&
-    !options.child &&
-    runSummary.hasFinalStep === false
+    (options.child
+      ? !workingDefinition?.finalStep
+      : runSummary.hasFinalStep === false)
   ) {
     throw new Error(
       `Invalid --step value "${options.step}". This run has no final step; ${formatValidStepIndexRange(stepCount)}.`
@@ -846,7 +853,7 @@ export async function showHistoryCommand(
       workingDefinition,
       passes,
       undefined,
-      runSummary.hasFinalStep
+      options.child ? !!workingDefinition?.finalStep : runSummary.hasFinalStep
     );
     notices.push({
       selector,
@@ -877,6 +884,7 @@ export async function showHistoryCommand(
       io.writeOut(
         JSON.stringify({
           runRef,
+          ...(options.child ? { child: options.child } : {}),
           selector: notice.selector,
           ...(notice.step !== undefined ? { step: notice.step } : {}),
           ...(notice.status !== undefined ? { status: notice.status } : {}),
@@ -1135,7 +1143,13 @@ function writeHistoryAttemptJson(
       : undefined;
   const nextCursor = page?.nextCursor;
   const write = (value: unknown) =>
-    io.writeOut(JSON.stringify(secretRedactionService.redactValue(value)));
+    io.writeOut(
+      JSON.stringify(
+        secretRedactionService.redactValue(
+          options.child ? { ...(value as object), child: options.child } : value
+        )
+      )
+    );
 
   if (options.events) {
     const events: CliEvent[] = page
@@ -1308,7 +1322,11 @@ export async function stepsHistoryCommand(
     address
   );
   if (!definition) {
-    throw new Error(`Run "${runRef}" has no readable workflow working file.`);
+    throw new Error(
+      options.child
+        ? `Child run "${options.child}" has no readable workflow working file.`
+        : `Run "${runRef}" has no readable workflow working file.`
+    );
   }
 
   const resolver =
@@ -1375,7 +1393,12 @@ export async function stepsHistoryCommand(
   if (options.json) {
     io.writeOut(
       JSON.stringify(
-        secretRedactionService.redactValue({ runRef, steps, finalStep })
+        secretRedactionService.redactValue({
+          runRef,
+          ...(options.child ? { child: options.child } : {}),
+          steps,
+          finalStep,
+        })
       )
     );
     return;
@@ -2285,7 +2308,7 @@ interface RunWorkingDefinition {
 
 async function readRunWorkingDefinition(
   workspaceRoot: string,
-  address: import("../types/SubWorkflowTypes").RunAddress
+  address: RunAddress
 ): Promise<RunWorkingDefinition | undefined> {
   try {
     const raw: unknown = JSON.parse(

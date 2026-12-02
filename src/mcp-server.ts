@@ -132,7 +132,6 @@ import {
 } from "./types/CtrlYokeSettings";
 import { resolveStepHarnessAndModel } from "./types/ExecutionPropertyResolver";
 import type {
-  ChildRunPathEntry,
   RunAddress,
   SubWorkflowParentLink,
 } from "./types/SubWorkflowTypes";
@@ -3133,43 +3132,43 @@ export class CtrlYokeMCPServer {
     }
     const attachedPath = attached.address.child ?? [];
     if (selector.length < attachedPath.length) throw new Error(scopeMessage);
-    const entries: ChildRunPathEntry[] = [];
-    let parentDir: string;
     for (let level = 0; level < attachedPath.length; level += 1) {
       const entry = selector[level];
       const own = attachedPath[level];
       if (
         entry.segment !== own.segment ||
         (entry.attempt !== undefined && entry.attempt !== own.attempt)
-      ) {
+      )
         throw new Error(scopeMessage);
-      }
-      entries.push(own);
     }
-    parentDir = WorkflowPaths.runAddressDir(
+    if (selector.length === attachedPath.length) return attached;
+    const address = await WorkflowPaths.resolveChildRunSelector(
       this.workspaceRoot,
-      attached.address
+      attached,
+      selector,
+      attachedPath
     );
-    for (let level = attachedPath.length; level < selector.length; level += 1) {
-      const entry = selector[level];
-      const attempts = await WorkflowPaths.listChildAttempts(
-        parentDir,
-        entry.segment
-      );
-      const attempt = entry.attempt ?? attempts[attempts.length - 1];
-      if (attempt === undefined || !attempts.includes(attempt)) {
-        throw new Error(
-          `${operation}: the run has no child run '${formatChildRunSelector([entry])}' at that level; call ${MCP_WORKFLOW_STATUS_TOOL_NAME} to see the child runs it started`
-        );
+    if (!address) {
+      for (
+        let level = attachedPath.length;
+        level < selector.length;
+        level += 1
+      ) {
+        if (
+          !(await WorkflowPaths.resolveChildRunSelector(
+            this.workspaceRoot,
+            attached,
+            selector.slice(0, level + 1),
+            attachedPath
+          ))
+        ) {
+          throw new Error(
+            `${operation}: the run has no child run '${formatChildRunSelector([selector[level]])}' at that level; call ${MCP_WORKFLOW_STATUS_TOOL_NAME} to see the child runs it started`
+          );
+        }
       }
-      entries.push({ segment: entry.segment, attempt });
-      parentDir = WorkflowPaths.runAddressDir(
-        this.workspaceRoot,
-        WorkflowPaths.childAddressOf(attached, entries)
-      );
+      throw new Error(scopeMessage);
     }
-    if (entries.length === attachedPath.length) return attached;
-    const address = WorkflowPaths.childAddressOf(attached, entries);
     const filePath = WorkflowPaths.runAddressFilePath(
       this.workspaceRoot,
       address
@@ -3186,7 +3185,7 @@ export class CtrlYokeMCPServer {
         WorkflowPaths.parentLinkOf(
           WorkflowPaths.childAddressOf(
             attached,
-            entries.slice(0, attachedPath.length + 1)
+            address.child.slice(0, attachedPath.length + 1)
           )
         ),
         context

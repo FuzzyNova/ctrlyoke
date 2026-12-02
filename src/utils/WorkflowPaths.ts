@@ -2,6 +2,7 @@ import { childRunRelativeDir, parseChildRunSegment } from "./ChildRunAddress";
 import type {
   ChildRunPath,
   ChildRunPathEntry,
+  ChildRunSelector,
   ChildRunAddress,
   RunAddress,
   SubWorkflowParentLink,
@@ -1014,6 +1015,39 @@ export async function listChildAttempts(
     )
     .map((entry) => Number(entry.name))
     .sort((left, right) => left - right);
+}
+
+/** Resolve each selector level, preserving an attached run's pinned attempts. */
+export async function resolveChildRunSelector(
+  stateRoot: string,
+  root: RunAddress,
+  selector: ChildRunSelector,
+  pinnedPrefix: ChildRunPath = []
+): Promise<ChildRunAddress | undefined> {
+  if (!selector.length || selector.length < pinnedPrefix.length)
+    return undefined;
+  const entries: ChildRunPathEntry[] = [];
+  for (const [index, entry] of selector.entries()) {
+    const pinned = pinnedPrefix[index];
+    if (pinned) {
+      if (
+        entry.segment !== pinned.segment ||
+        (entry.attempt !== undefined && entry.attempt !== pinned.attempt)
+      )
+        return undefined;
+      entries.push(pinned);
+      continue;
+    }
+    const parent = entries.length ? childAddressOf(root, entries) : root;
+    const attempts = await listChildAttempts(
+      runAddressDir(stateRoot, parent),
+      entry.segment
+    );
+    const attempt = entry.attempt ?? attempts[attempts.length - 1];
+    if (attempt === undefined || !attempts.includes(attempt)) return undefined;
+    entries.push({ segment: entry.segment, attempt });
+  }
+  return childAddressOf(root, entries);
 }
 
 /** Whether two run addresses name the same run (same root and same child path). */

@@ -75,6 +75,33 @@ suite("CliRunSelector", () => {
         (await resolveCliChildRun(root, address, "step#1")).child,
         [{ segment: "step", attempt: 1 }]
       );
+      const pinned = [{ segment: "step", attempt: 1 }];
+      assert.deepStrictEqual(
+        (
+          await WorkflowPaths.resolveChildRunSelector(
+            root,
+            address,
+            [{ segment: "step" }],
+            pinned
+          )
+        )?.child,
+        pinned
+      );
+      assert.strictEqual(
+        await WorkflowPaths.resolveChildRunSelector(
+          root,
+          address,
+          [{ segment: "step", attempt: 2 }],
+          pinned
+        ),
+        undefined
+      );
+      assert.strictEqual(
+        await WorkflowPaths.resolveChildRunSelector(root, address, [
+          { segment: "missing" },
+        ]),
+        undefined
+      );
       await assert.rejects(
         resolveCliChildRun(root, address, "step/missing"),
         /No child run/

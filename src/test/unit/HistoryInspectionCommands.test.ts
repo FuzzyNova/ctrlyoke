@@ -585,6 +585,62 @@ suite("CLI history inspection command parser", () => {
 });
 
 suite("CLI history inspection command handlers", () => {
+  test("child history JSON identifies the child and uses its definition", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-child-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const file = WorkflowPaths.childRunFilePath(root, key, runRef, [
+        { segment: "p1", attempt: 1 },
+      ]);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({ steps: [{ prompt: "child" }] })
+      );
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const steps = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", child: "p1", json: true },
+        steps,
+        deps
+      );
+      assert.strictEqual(JSON.parse(steps.output[0]).child, "p1");
+      const show = new TestIo();
+      await showHistoryCommand(
+        { workflow: key, run: "3", child: "p1", step: "0", json: true },
+        show,
+        deps
+      );
+      assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
+      await assert.rejects(
+        showHistoryCommand(
+          { workflow: key, run: "3", child: "p1", step: "final" },
+          new TestIo(),
+          deps
+        ),
+        /no final step/
+      );
+      await assert.rejects(
+        showHistoryCommand(
+          { workflow: key, run: "3", child: "p1", step: "1" },
+          new TestIo(),
+          deps
+        ),
+        /Invalid --step/
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
   test("shares character paging behavior and surrogate-safe cursors", () => {
     const paging = parseOutputTextPaging({ limit: 3 }, 1)!;
     assert.deepStrictEqual(pageOutputText("AB😀CD", paging), {

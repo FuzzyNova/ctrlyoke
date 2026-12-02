@@ -1,3 +1,4 @@
+import { ChildRunDirectActionError } from "./core/orchestration/ChildRunDirectAction";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
@@ -990,6 +991,19 @@ async function runCommand(
         }),
     });
   };
+  if (options.child !== undefined) {
+    reportRunUsageError(
+      new CliUsageError(new ChildRunDirectActionError().message)
+    );
+  }
+  if (
+    operation.kind === CLI_RUN_OPERATION_KINDS.RUN &&
+    (options as RunOptions).run !== undefined
+  ) {
+    reportRunUsageError(
+      new CliUsageError("Use `ctrlyoke continue` to continue a run")
+    );
+  }
   if (
     operation.kind === CLI_RUN_OPERATION_KINDS.RUN &&
     options.sessionId !== undefined &&

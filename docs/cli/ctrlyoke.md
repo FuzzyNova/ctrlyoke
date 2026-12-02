@@ -4,11 +4,11 @@ The standalone CLI exposes these commands. Run `ctrlyoke <command> --help` for
 the authoritative option list of any command.
 
 ```text
-ctrlyoke run [file] [options]
+ctrlyoke run [file] [--run <ref|runId>] [--child <selector>] [options]
 ctrlyoke status [--workflow <key-or-name>] [--run <ref>] [--cwd <path>] [--json]
 ctrlyoke rerun --workflow <key-or-name> [--from <ref|runId>] [options]
-ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--prompt <text>] [options]
-ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [options]
+ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [options]
+ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [options]
 ctrlyoke validate <file> [--harness <id> | --all-installed-harnesses] [--strict [policy]] [--json]
 ctrlyoke commit [--model <model>] [--hint <text>] [--print-only] [--all] [--yes] [--cwd <path>]
 ctrlyoke about [--json]
@@ -151,7 +151,7 @@ ctrlyoke run my-workflow.ctrlyoke.yaml
 ctrlyoke run --prompt "Fix the failing unit tests" --headless
 ```
 
-Pass either a file or `--prompt`, not both.
+Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted to refuse direct child actions; use `continue` for an existing parent run.
 
 ### Options
 
@@ -292,9 +292,11 @@ same execution options as `run` apart from `--prompt`, `--var`, the session
 flags, and `--dry-run`. Shared execution flags set workflow defaults for the
 new run.
 
+Child runs selected with `--child` are read-only: run, append and continue refuse direct actions. Continue the parent run instead.
+
 ## `ctrlyoke append`
 
-Append steps to an existing run and continue executing it:
+Append steps to an existing run and continue executing it. A `--child` selector is refused:
 
 ```bash
 ctrlyoke append followup.ctrlyoke.yaml --workflow release --run 7
@@ -314,7 +316,7 @@ steps only.
 
 Continuing a usage-guard pause pushes through the affected harness window until it resets. With automatic resume enabled, a CLI run waits in process until reset; Ctrl+C leaves it paused.
 
-Resume the unchanged pending work of a stopped, paused, or interrupted run:
+Resume the unchanged pending work of a stopped, paused, or interrupted run. A `--child` selector is refused:
 
 ```bash
 ctrlyoke continue --workflow release --run 7
@@ -354,6 +356,8 @@ what remains:
 ctrlyoke history steps --workflow release --run <run-ref>
 ctrlyoke history show --workflow release --run <run-ref> --step 0
 ```
+
+When `history show --json` selects a child, each record and notice includes its `child` selector; `history steps --json` includes it in its result.
 
 `history steps` shows the queue indexes. `history show` displays recorded
 output for a selector; queue indexes are zero-based, and `final:N` selects
