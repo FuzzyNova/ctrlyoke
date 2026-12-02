@@ -16,10 +16,12 @@ export const ListHarnessesBody: React.FC<ToolViewBodyProps> = ({
   errorFindMatches,
 }) => {
   const modelsExpanded = expansion.listHarnessModelsExpanded ?? false;
+  const harnesses = allHarnesses(result as ListHarnessesResult);
+  const hasModels = harnesses.some((h) => !!h.models?.length);
   return (
     <div className="space-y-2 text-(length:--cy-output-font-size-sm)">
       <ul className="flex flex-wrap gap-2">
-        {allHarnesses(result as ListHarnessesResult).map((harness) => (
+        {harnesses.map((harness) => (
           <li key={harness.id} className="space-y-1">
             <span
               className={`inline-flex rounded-full px-2 py-1 ${harness.available ? "bg-(--vscode-testing-iconPassed)/20 text-(--vscode-testing-iconPassed)" : "bg-muted text-muted-foreground"}`}
@@ -36,9 +38,7 @@ export const ListHarnessesBody: React.FC<ToolViewBodyProps> = ({
           </li>
         ))}
       </ul>
-      {allHarnesses(result as ListHarnessesResult).some(
-        (h) => !!h.models?.length
-      ) && (
+      {hasModels && (
         <button
           type="button"
           className="text-bash-expand-link cursor-pointer bg-transparent p-0 text-(length:--cy-output-font-size-sm) hover:underline"
@@ -60,7 +60,7 @@ export const ListHarnessesBody: React.FC<ToolViewBodyProps> = ({
         errorFindMatches={errorFindMatches}
         expansion={expansion}
         onExpansionChange={onExpansionChange}
-        buttonClassName="text-bash-expand-link cursor-pointer bg-transparent p-0 text-(length:--cy-output-font-size-sm) hover:underline"
+        buttonClassName={`text-bash-expand-link cursor-pointer bg-transparent p-0 text-(length:--cy-output-font-size-sm) hover:underline${hasModels ? " ml-3" : ""}`}
       />
     </div>
   );
