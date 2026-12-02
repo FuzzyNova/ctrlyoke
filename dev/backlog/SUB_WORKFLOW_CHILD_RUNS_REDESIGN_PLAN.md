@@ -46,7 +46,10 @@ keeping those consistent:
      the top level; **Edit in a new run** on the view prepares a new parent run (reusing an
      unstarted one) and reopens the same inline path in it, editable.
 
-   One breadcrumb, built from the address. The "Open the child run" banners and links go.
+   You still drill down level by level, and the breadcrumb bar still shows where you are.
+   What changes is that there is one breadcrumb, built from the address, instead of today's
+   two (the inline-view one and the child-run one) plus the banners and links that hop
+   between them.
 
 3. **Stored inside the parent run.** Child runs live under the parent run's directory. Deleting,
    trashing, restoring, pruning or exporting a parent run takes its children with it. Ancestry
@@ -161,8 +164,35 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
   `useDisplayedChildRun`, `unavailableRunKeys`, the child-run Test run slot, the "Open the
   child run" banners/links in `InlineProjectionBanners`, `SubWorkflowStepFields`,
   `InlineWorkflowSummaryCard`, and the sub-workflow labels they used.
-- **One breadcrumb** (`BreadcrumbTrail` stays) from the address: root run → each inline level,
-  with pass/attempt shown when there's more than one.
+- **One breadcrumb** (`BreadcrumbTrail` and the breadcrumb bar stay; `ChildRunBreadcrumb` and
+  the bar's child-run branch are folded into it): root run → each inline level, each crumb
+  navigating to that level, with pass/attempt shown when there's more than one. **Back** goes
+  up one level.
+- **Child summary rows in the parent's output pane.** Today the parent's output shows only a
+  one-line status message when a child settles (`SUB_WORKFLOW_SETTLED` rendered by
+  `outputProjection.ts`). Replace it with a summary row per child attempt, placed where the
+  workflow step's output belongs, modelled on `ParallelGroupHeaderRowView`:
+  - the child's name, status icon, pass/member label, and `steps run / total`;
+  - duration, tokens and cost, summed over the child's attempts, as step headers show them;
+  - the last line of the child's final response (or the failure message), collapsed to one line;
+  - worktree branch and merge outcome, and conflict files, which the status message shows today;
+  - a **View N changes** button (`PromptChangesButton`) over the child's file changes, opening
+    the same changes view a step or parallel group opens, scoped to that child attempt, with
+    Undo and Redo. Undo works the same wherever the view is opened from; it goes through the
+    existing `UndoRedoCoordinator` with the child attempt's address, so the existing rules
+    apply unchanged: refused while the run tree executes, conflict handling when later steps
+    (in the child or the parent) touched the same files, and refused for changes made in a
+    managed worktree whose directory has been removed (the same as a top-level worktree run
+    today; `validateRecordedWorktree`);
+  - **Open →**, which drills into the child (the merged view at its address);
+  - a "+N follow-ups" note when steps were appended in the child after it settled.
+
+  The row is live while the child runs (current step and its activity line), from the child's
+  own runtime, which the parent's view publisher can read directly because the child lives in
+  the parent run's directory. Nested children appear only as a count on their parent's row;
+  drill down to see them. A step that failed before a child existed keeps the failure message
+  in the row.
+
 - **Runs of this step** on a workflow step row (replacing **Open run →**): the step's child runs
   in this parent run (attempts, passes) and, below, in the lineage's other runs, newest first,
   built by listing the parent lineage's runs. Selecting one opens the merged view at that
@@ -175,8 +205,9 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
 ## CLI and MCP
 
 - `history list` drops child nesting (test lineages keep `--include-tests`).
-- `run --json` `subWorkflowRuns` entries become `{ child: <segment path>, attempt, status }`
-  under the parent's `{workflowKey, runRef}`.
+- `run --json` `subWorkflowRuns` entries become `{ child: <segment path>, attempt, status,
+subWorkflowRuns? }` under the parent's `{workflowKey, runRef}`: a tree, so a CI script sees
+  grandchildren without a second call.
 - MCP `read_output` / `workflow_status` select descendants by child path; "a parallel member
   can read only descendants of steps before its group or of its own step" becomes a path-prefix
   check. `workflow_status` reports running descendants nested under the parent.
@@ -205,9 +236,9 @@ Each phase leaves `main` working.
    `isIndexed*`), the trash cascade and child retention, `RunSummary` ancestry and
    `RunSummaryCache.resolveParentRun`. Bundles include children.
 3. **Dashboard, CLI, MCP.** Remove dropdown rows and Started by; merged view with one
-   breadcrumb and **Edit in a new run**; runs-of-this-step list; attention badge; new CLI and MCP
-   addressing; `subWorkflowRuns` shape.
-4. **One definition.** Runtime-only `run.json`, join-on-read helper, child mutation arm into the
+   breadcrumb and **Edit in a new run**; child summary rows in the parent's output pane;
+   runs-of-this-step list; attention badge; new CLI and MCP addressing; `subWorkflowRuns` tree.
+4. **One definition** (after the spike; see "Phase 4 spike"). Runtime-only `run.json`, join-on-read helper, child mutation arm into the
    parent run, undo, nested-path exception to the parent's guards, launch record.
 5. **File snapshots.** `resolvedWorkflow`, one launch path, Test run on file children.
 6. **Docs and cleanup.** `docs/workflows/sub-workflow-steps.md` (child history, viewing and
@@ -228,11 +259,57 @@ Each phase leaves `main` working.
   `McpServer.test.ts`, `ChildLineageLifecycle.test.ts` (deleted), `CliJsonResultBuilder.test.ts`.
 - Overall: several weeks of focused work across ~6 commits or more.
 
-## Open questions
+## Resolved questions
 
-- CLI `--child` spelling and whether `#attempt` defaults to latest (proposed: yes).
-- Do child timelines stay separate files (`children/…/events.jsonl`, proposed) or append to the
-  parent's?
-- `subWorkflowRuns` also listing grandchildren, or direct children only (today: direct)?
-- Does a child follow-up while the parent is executing later steps in the same process need a
-  confirmation ("the parent has already used this step's output")?
+- **CLI spelling:** `--run <runRef> --child <segment>[/<segment>…][#<attempt>]`, e.g.
+  `--child final-2/p3#1`. A missing `#attempt` means the latest attempt; a `final-<pass>`
+  segment is required for a `finalStep` child (no "latest pass" default, since passes are
+  separate children, not retries). `history steps --run <ref>` lists each workflow step's
+  child segments and attempts, so the spelling can be copied rather than typed.
+- **Child timelines stay separate files** (`children/…/events.jsonl`). Every timeline reader
+  already works per run, deleting one attempt removes exactly its output, and a live child's
+  tail doesn't contend with the parent's writer. The parent's timeline keeps only the launch
+  and `SUB_WORKFLOW_SETTLED` events, which feed the summary row.
+- **`subWorkflowRuns` is a tree** (see CLI and MCP).
+- **No confirmation for a follow-up while the parent runs later steps.** It's ordinary for a
+  conversation to continue, so blocking it adds friction for no safety gain. Instead the child
+  view shows a note ("The parent has continued past this step; this follow-up changes this
+  step's definition for the next run of the parent, not what the parent already used"), and the
+  parent's summary row shows "+N follow-ups".
+
+- **Undo from the parent's summary row** is allowed (see Dashboard).
+
+## Phase 4 spike
+
+Phase 4 carries most of the risk, and phases 1–3 don't depend on it, so prove it before the
+full rewrite. Run the spike alongside phase 1 or 2, so its result settles whether phase 2's
+self-contained child run file is temporary or permanent.
+
+**Scope** (tests only, no UI, one simple inline child, no parallel groups or `finalStep`):
+
+1. A child run writes only `run.json` (runtime keyed by `stepId`); its definition is rebuilt
+   on load from the parent run's step plus the launch record.
+2. The join-on-read helper, used by `RunContinuationService`'s guards for that one path.
+3. `append` addressed to the child, committed into the parent run's step: once with the parent
+   idle, once with the parent instance live in the same process and executing a later step.
+4. The child continues and runs the appended step; the parent's next **New Run (Don't Start)**
+   contains it.
+5. Undo of that append from the child view.
+
+**What it settles:**
+
+- **Lock order** between the parent run file and the child's `run.json`, with no deadlock when
+  both instances flush at once.
+- **Whether a running parent clobbers the nested write.** `writeQueueState` rewrites the whole
+  `steps` array from memory and `mergeDiskSteps` keeps the in-memory copy, so the parent's
+  next runtime flush may erase the appended step; the spike shows whether routing through the
+  live instance is enough or the parent's writer needs a nested-definition carve-out.
+- **How often revision conflicts surface** when the parent writes its own runtime while the
+  child commits.
+- **Whether the guards work on a joined view** without rewriting each one.
+- **Whether the rebuilt definition matches what launched** (settings defaults, `--var`
+  overrides, inherited layer).
+
+**If it fails,** fall back to keeping the child's own definition copy (phase 2's layout made
+permanent) plus a write-back of child definition changes into the launching parent run (op
+replay, two-way undo). Phases 1–3 and 5 stand either way.
