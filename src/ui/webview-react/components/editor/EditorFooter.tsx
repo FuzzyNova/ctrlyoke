@@ -13,6 +13,7 @@ import type { TabIconOverride } from "../shared/tabBadgeUtils";
 import { useEditorStore } from "../../store/editorStore";
 import { BULK_EDIT_DISABLED_REASONS } from "@root/types/DashboardConstants";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
+import { useIsViewingChildRun } from "../../hooks/useDisplayedChildRun";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
 import { SplitButton } from "../shared/SplitButton";
@@ -117,7 +118,9 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
 }) => {
   // A projection serves EXECUTE_PROMPT's queue action only (it appends a step to
   // the inline workflow); the host refuses Run, so Run and its menu are hidden.
-  const isInlineProjection = useIsViewingInlineProjection();
+  const viewingInlineProjection = useIsViewingInlineProjection();
+  const viewingChildRun = useIsViewingChildRun();
+  const isInlineProjection = viewingInlineProjection || viewingChildRun;
   const [footerRef, isMediumWidth] = useElementNarrow(768);
   const [footerRefSmall, isSmallWidth] = useElementNarrow(400);
   // Must be a stable identity: an inline arrow here is a new function every

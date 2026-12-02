@@ -1,7 +1,4 @@
-import {
-  FINAL_STEP_PHASES,
-  STEP_KEY_FORMAT,
-} from "../../types/DashboardConstants";
+import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
 import {
   isSubWorkflowStep,
   type FinalStepRuntimeState,
@@ -10,39 +7,28 @@ import {
   type SubWorkflowRuntimeMetadata,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
-import type { RunAddress } from "../../types/SubWorkflowTypes";
 import {
-  formatChildRunSegment,
   formatChildRunSelector,
   parseChildRunSegment,
-} from "../../utils/ChildRunAddress";
+} from "../../utils/ChildRunSelector";
+import {
+  childRunAddressOf,
+  hasNoChildRun,
+  latestChildPass,
+  runtimeChildKey,
+  settlementChildKey,
+} from "../../utils/ChildRunIdentity";
+
+// Re-exported for the host consumers that already import them from here.
+export {
+  childRunAddressOf,
+  hasNoChildRun,
+  latestChildPass,
+  runtimeChildKey,
+  settlementChildKey,
+};
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import type { SubWorkflowSettledEvent } from "../../types/WorkflowTimelineTypes";
-
-/** Resolve the child recorded by a step, including legacy lineage links. */
-export function childRunAddressOf(
-  runtime: SubWorkflowRuntimeMetadata | undefined,
-  parentAddress: RunAddress,
-  pass?: number
-): RunAddress | undefined {
-  const record =
-    pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
-  const stepId =
-    pass === undefined ? runtime?.stepId : STEP_KEY_FORMAT.FINAL_STEP;
-  if (record && stepId) {
-    const entry = {
-      segment: formatChildRunSegment(stepId, pass),
-      attempt: record.attempt,
-    };
-    return { ...parentAddress, child: [...(parentAddress.child ?? []), entry] };
-  }
-  if (runtime?.childWorkflowKey && runtime.childRunRef)
-    return {
-      workflowKey: runtime.childWorkflowKey,
-      runRef: runtime.childRunRef,
-    };
-  return undefined;
-}
 
 /** One recorded `subWorkflowSettled` event, in timeline order. */
 export interface SubWorkflowSettlement {
@@ -98,14 +84,6 @@ function linksChild(
     output.childRunRef !== undefined &&
     runtime?.childWorkflowKey === output.childWorkflowKey &&
     runtime.childRunRef === output.childRunRef
-  );
-}
-
-/** A settlement written for a step that failed before any child run existed. */
-export function hasNoChildRun(output: SubWorkflowOutput): boolean {
-  return (
-    !output.child &&
-    (output.childWorkflowKey === undefined || output.childRunRef === undefined)
   );
 }
 

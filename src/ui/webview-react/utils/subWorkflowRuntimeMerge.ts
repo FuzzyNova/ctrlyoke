@@ -4,6 +4,8 @@ import {
 } from "@root/types/CtrlYokeTypes";
 import { FINAL_STEP_PHASES } from "@root/types/DashboardConstants";
 import type { OutputExecutionTarget } from "@root/types/OutputHistoryTypes";
+import type { ChildRunPathEntry } from "@root/types/SubWorkflowTypes";
+import { parseChildRunSegment } from "@root/utils/ChildRunSelector";
 import { useWorkflowStore } from "@store/workflowStore";
 
 /**
@@ -13,8 +15,13 @@ import { useWorkflowStore } from "@store/workflowStore";
  */
 export interface SubWorkflowRuntimePatch extends Pick<
   SubWorkflowRuntimeMetadata,
-  "childWorkflowKey" | "childRunRef"
+  "childWorkflowKey" | "childRunRef" | "childRun" | "childRunsByPass"
 > {
+  /**
+   * The child a settlement recorded, relative to this run: it becomes the
+   * step's `childRun` (or a finalStep pass's `childRunsByPass` entry).
+   */
+  child?: ChildRunPathEntry;
   startedAt?: number;
   completedAt?: number;
 }
@@ -37,8 +44,34 @@ export function mergeSubWorkflowRuntime(
       : store.finalStep;
   if (!step || !isSubWorkflowStep(step)) return;
   const runtime = step._runtime;
+  const recordedPass = patch.child
+    ? parseChildRunSegment(patch.child.segment)?.pass
+    : undefined;
   const merged = {
     ...runtime,
+    ...(patch.childRun !== undefined ? { childRun: patch.childRun } : {}),
+    ...(patch.childRunsByPass !== undefined
+      ? {
+          childRunsByPass: {
+            ...runtime?.childRunsByPass,
+            ...patch.childRunsByPass,
+          },
+        }
+      : {}),
+    ...(patch.child && recordedPass === undefined
+      ? { childRun: { ...runtime?.childRun, attempt: patch.child.attempt } }
+      : {}),
+    ...(patch.child && recordedPass !== undefined
+      ? {
+          childRunsByPass: {
+            ...runtime?.childRunsByPass,
+            [recordedPass]: {
+              ...runtime?.childRunsByPass?.[recordedPass],
+              attempt: patch.child.attempt,
+            },
+          },
+        }
+      : {}),
     ...(patch.childWorkflowKey !== undefined
       ? { childWorkflowKey: patch.childWorkflowKey }
       : {}),

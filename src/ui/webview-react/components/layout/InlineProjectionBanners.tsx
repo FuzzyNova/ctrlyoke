@@ -2,13 +2,13 @@ import React from "react";
 import {
   INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES,
   INLINE_PROJECTION_UI_TEXT,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import {
   useInlineProjectionReadOnly,
   useIsViewingInlineProjection,
 } from "@hooks/useIsViewingInlineProjection";
+import { childRunLinkAddress } from "@utils/childRunLink";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -40,12 +40,7 @@ export const InlineProjectionBanners: React.FC = () => {
 
   const childRun = readOnly?.childRun;
   const openChildRun = childRun
-    ? () =>
-        navigateToWorkflowAddress(vscode, {
-          workflowKey: childRun.workflowKey,
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          runRef: childRun.runRef,
-        })
+    ? () => navigateToWorkflowAddress(vscode, childRunLinkAddress(childRun))
     : null;
 
   return (

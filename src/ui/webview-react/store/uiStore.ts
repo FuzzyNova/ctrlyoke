@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ChildRunCrumb } from "@root/types/WebviewMessageTypes";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { webviewRawStorage } from "@utils/webviewStateStorage";
 import { selectToastLevel } from "@store/settingsStore";
@@ -770,6 +771,11 @@ interface UiState {
    * Not persisted.
    */
   unavailableRunKeys: Readonly<Record<string, true>>;
+  /**
+   * One crumb per level of the interim child-run view on screen, labelled by
+   * the host from the parent's step; empty outside a child view.
+   */
+  childRunCrumbs: readonly ChildRunCrumb[];
   executionRunRef: string | null;
   /** Optimistic revisions paired with the current addressed definition snapshot. */
   displayedDefinitionRevision: number | null;
@@ -1550,6 +1556,7 @@ const initialState: UiState = {
   runViewLoadRetrying: false,
   runViewLoadRollback: null,
   unavailableRunKeys: {},
+  childRunCrumbs: [],
   executionRunRef: null,
   displayedDefinitionRevision: null,
   displayedDescriptorRevision: null,

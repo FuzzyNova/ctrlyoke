@@ -13,7 +13,7 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
-import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
+import { childPathKey, sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
   left: WorkflowViewAddress | null | undefined,
@@ -57,7 +57,9 @@ export function workflowRunAddress(
 export function workflowViewAddressKey(address: WorkflowViewAddress): string {
   switch (address.kind) {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
-      return `${address.workflowKey}:run:${address.runRef}`;
+      return address.child?.length
+        ? `${address.workflowKey}:run:${address.runRef}:child:${childPathKey(address.child)}`
+        : `${address.workflowKey}:run:${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
       return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:

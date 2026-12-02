@@ -14,6 +14,7 @@ import {
   openNewInlineWorkflow,
 } from "@utils/inlineWrapperEditor";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { childRunLinkAddress, childRunLinkOf } from "@utils/childRunLink";
 import { InlineWorkflowSummaryCard } from "./InlineWorkflowSummaryCard";
 import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
@@ -28,7 +29,6 @@ import {
   STEP_COLOR_MODES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
   STEP_STATUS,
   type SubWorkflowEditorForm,
 } from "@root/types/DashboardConstants";
@@ -435,15 +435,10 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   // Why Extract and Refresh cannot act on this step: the inline view would be
   // read-only for it (started step, or a read-only frame).
   const mutationBlockedReason = startedReason ?? copyBlockedReason;
-  const openChildRun =
-    startedChild?.childWorkflowKey && startedChild.childRunRef
-      ? () =>
-          navigateToWorkflowAddress(vscode, {
-            workflowKey: startedChild.childWorkflowKey!,
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-            runRef: startedChild.childRunRef!,
-          })
-      : null;
+  const childRunLink = childRunLinkOf(startedChild, displayedAddress);
+  const openChildRun = childRunLink
+    ? () => navigateToWorkflowAddress(vscode, childRunLinkAddress(childRunLink))
+    : null;
   const savedInline =
     editedStep &&
     isSubWorkflowStep(editedStep) &&

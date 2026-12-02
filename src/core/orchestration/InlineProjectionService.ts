@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "util";
+import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import type {
   AuthoredInlineWorkflowDefinition,
   InlinePath,
@@ -8,6 +9,7 @@ import type {
   RunRef,
   SubWorkflowStep,
   WorkflowKey,
+  SubWorkflowRuntimeMetadata,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
@@ -1342,7 +1344,7 @@ export class InlineProjectionService {
       const committed = stack.filter((frame) => frame.committed);
       const deepest = committed[committed.length - 1];
       const childRun = await this.resolveChildRunLink(
-        base.workflowKey,
+        base,
         baseDefinition,
         deepest.inlinePath
       );
@@ -1360,17 +1362,20 @@ export class InlineProjectionService {
    * launched inside it. Stops at the first level that launched no run.
    */
   private async resolveChildRunLink(
-    baseWorkflowKey: WorkflowKey,
+    base: WorkflowLineageViewAddress,
     baseDefinition: PromptFile,
     path: InlinePath
-  ): Promise<{ workflowKey: WorkflowKey; runRef: RunRef } | undefined> {
+  ): Promise<InlineProjectionReadOnlyState["childRun"] | undefined> {
     let link = await this.childRunOf(
-      baseWorkflowKey,
+      base,
       path[0],
       stepAtSegment(baseDefinition, path[0])
     );
     if (!link) return undefined;
     for (const segment of path.slice(1)) {
+      // A relocated child's definition is read through its own address, which
+      // this resolver cannot do yet: its link stops at that level.
+      if (link.child) break;
       let childDefinition: PromptFile;
       try {
         childDefinition = await this.port.readRunDefinition(
@@ -1381,7 +1386,11 @@ export class InlineProjectionService {
         break;
       }
       const next = await this.childRunOf(
-        link.workflowKey,
+        {
+          workflowKey: link.workflowKey,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+          runRef: link.runRef,
+        },
         segment,
         stepAtSegment(childDefinition, segment)
       );
@@ -1394,18 +1403,33 @@ export class InlineProjectionService {
   /**
    * The child run a step launched: its `_runtime` records the run, and its
    * lineage comes from there or from the parent descriptor's `childLineages`.
+   * A relocated child (a recorded `childRun`) is a child address under the
+   * parent run, which only a run base can name.
    */
   private async childRunOf(
-    parentWorkflowKey: WorkflowKey,
+    parent: WorkflowLineageViewAddress,
     stepKey: string,
     step: Parameters<typeof launchedChildRun>[0]
-  ): Promise<{ workflowKey: WorkflowKey; runRef: RunRef } | undefined> {
+  ): Promise<InlineProjectionReadOnlyState["childRun"] | undefined> {
+    if (parent.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      const recorded = childRunAddressOf(
+        step?._runtime as SubWorkflowRuntimeMetadata | undefined,
+        { workflowKey: parent.workflowKey, runRef: parent.runRef }
+      );
+      if (recorded?.child) {
+        return {
+          workflowKey: recorded.workflowKey,
+          runRef: recorded.runRef,
+          child: recorded.child,
+        };
+      }
+    }
     const launched = launchedChildRun(step);
     if (!launched) return undefined;
     let workflowKey = launched.workflowKey;
     if (!workflowKey) {
       try {
-        workflowKey = (await this.port.readChildLineages(parentWorkflowKey))?.[
+        workflowKey = (await this.port.readChildLineages(parent.workflowKey))?.[
           stepKey
         ];
       } catch {

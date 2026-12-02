@@ -30,6 +30,9 @@ import type {
   RunRef,
 } from "../../types/CtrlYokeTypes";
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { MessageBatchMessage } from "../../types/WebviewMessageTypes";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
@@ -158,6 +161,17 @@ class FakeRegistry implements RunViewPublisherRegistryPort {
 
   findInstance(workflowId: string): FakeInstance | undefined {
     return this.instances.get(workflowId);
+  }
+
+  private readonly runInstances = new Map<string, FakeInstance>();
+
+  addRunInstance(address: RunAddress, instance: FakeInstance): void {
+    this.runInstances.set(JSON.stringify(address), instance);
+    this.instances.set(instance.id, instance);
+  }
+
+  findInstanceForRunAddress(address: RunAddress): FakeInstance | undefined {
+    return this.runInstances.get(JSON.stringify(address));
   }
 }
 
@@ -1565,5 +1579,193 @@ suite("RunViewPublisher run-history cache", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+
+  suite("a relocated sub-workflow child run", () => {
+    const workflowKey = "parent-lineage" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const childPath = [{ segment: "step-a", attempt: 1 }] as const;
+    const childAddress: WorkflowViewAddress = {
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef,
+      child: childPath,
+    };
+
+    async function seedTree(root: string): Promise<void> {
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(root, workflowKey, runRef),
+        {
+          workflowName: "Parent",
+          definitionRevision: 1,
+          steps: [
+            {
+              type: "workflow",
+              workflow: { steps: [{ prompt: "child prompt" }] },
+              _runtime: { stepId: "step-a", childRun: { attempt: 1 } },
+            },
+          ],
+        }
+      );
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(root, workflowKey, runRef),
+        workflowKey,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await writeTrustedRunFile(
+        WorkflowPaths.childRunFilePath(root, workflowKey, runRef, childPath),
+        {
+          workflowName: "Child",
+          definitionRevision: 1,
+          steps: [{ prompt: "child prompt" }],
+        }
+      );
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.childRunDir(root, workflowKey, runRef, childPath),
+        workflowKey,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+    }
+
+    test("reads the child's own run file and keeps the address", async () => {
+      const { root, publisher } = await createPublisher({
+        executionRunRef: runRef,
+      });
+      try {
+        await seedTree(root);
+        const sent: any[] = [];
+        await publisher.loadRunViewForClient(
+          childAddress,
+          (message) => sent.push(message),
+          "client-a"
+        );
+        const snapshot = sent.find(
+          (message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED
+        );
+        assert.deepStrictEqual(snapshot.address, childAddress);
+        assert.strictEqual(
+          snapshot.workingFile.steps[0].prompt,
+          "child prompt"
+        );
+        assert.strictEqual(
+          snapshot.runDirectory,
+          WorkflowPaths.childRunDir(root, workflowKey, runRef, childPath)
+        );
+        // The root's executing run is not the child's.
+        assert.strictEqual(snapshot.executionRunRef, undefined);
+        assert.deepStrictEqual(
+          publisher.getViewAddress("client-a"),
+          childAddress
+        );
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("never replays the root's live output into a child view", async () => {
+      const { root, publisher, registry, events } = await createPublisher({
+        executionRunRef: runRef,
+      });
+      try {
+        await seedTree(root);
+        registry.addInstance(
+          workflowKey,
+          new FakeInstance("root-instance", "run", [], events)
+        );
+        const sent: any[] = [];
+        await publisher.loadRunViewForClient(
+          childAddress,
+          (message) => sent.push(message),
+          "client-a"
+        );
+        const active = sent.find(
+          (message) => message.type === MESSAGE_TYPES.ACTIVE_WORKFLOW_CHANGED
+        );
+        assert.notStrictEqual(active.workflowId, "root-instance");
+        assert.ok(!events.includes("buffer"));
+        assert.ok(!events.includes("terminals"));
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("binds to the child's live instance when this process runs it", async () => {
+      const { root, publisher, registry, events } = await createPublisher({
+        executionRunRef: runRef,
+      });
+      try {
+        await seedTree(root);
+        registry.addRunInstance(
+          { workflowKey, runRef, child: childPath },
+          new FakeInstance("child-instance", "child", [0], events)
+        );
+        const sent: any[] = [];
+        await publisher.loadRunViewForClient(
+          childAddress,
+          (message) => sent.push(message),
+          "client-a"
+        );
+        const active = sent.find(
+          (message) => message.type === MESSAGE_TYPES.ACTIVE_WORKFLOW_CHANGED
+        );
+        assert.strictEqual(active.workflowId, "child-instance");
+        assert.ok(events.includes("buffer"));
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("returning to the root run re-announces the root binding", async () => {
+      const { root, publisher, registry, events } = await createPublisher({
+        executionRunRef: runRef,
+      });
+      try {
+        await seedTree(root);
+        registry.addInstance(
+          workflowKey,
+          new FakeInstance("root-instance", "run", [], events)
+        );
+        registry.setViewedWorkflowId("client-a", "root-instance");
+        const sent: any[] = [];
+        const send = (message: unknown) => sent.push(message);
+        await publisher.loadRunViewForClient(childAddress, send, "client-a");
+        sent.length = 0;
+        await publisher.loadRunViewForClient(
+          { workflowKey, kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN, runRef },
+          send,
+          "client-a"
+        );
+        const active = sent.find(
+          (message) => message.type === MESSAGE_TYPES.ACTIVE_WORKFLOW_CHANGED
+        );
+        assert.strictEqual(active.workflowId, "root-instance");
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("a deleted child attempt is reported unavailable", async () => {
+      const { root, publisher } = await createPublisher();
+      try {
+        await seedTree(root);
+        await fs.rm(
+          WorkflowPaths.childRunDir(root, workflowKey, runRef, childPath),
+          {
+            recursive: true,
+          }
+        );
+        await assert.rejects(
+          () =>
+            publisher.loadRunViewForClient(childAddress, () => {}, "client-a"),
+          RunUnavailableError
+        );
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
   });
 });

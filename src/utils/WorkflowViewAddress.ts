@@ -1,4 +1,9 @@
 import { inlinePathKey } from "./InlinePath";
+import {
+  formatChildRunSelector,
+  parseChildRunSegment,
+} from "./ChildRunSelector";
+import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import type {
   WorkflowLineageViewAddress,
   WorkflowRunAddress,
@@ -30,8 +35,37 @@ export function sameViewAddress(
   }
   return (
     a.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-    (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && a.runRef === b.runRef)
+    (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      a.runRef === b.runRef &&
+      childPathKey(a.child) === childPathKey(b.child))
   );
+}
+
+/** A stable key for a child path; the empty string for a top-level run. */
+export function childPathKey(child: ChildRunPath | undefined): string {
+  return child?.length
+    ? formatChildRunSelector(
+        child.map(({ segment, attempt }) => ({ segment, attempt }))
+      )
+    : "";
+}
+
+/** A well-formed child path received from a client, or undefined. */
+export function parseClientChildPath(value: unknown): ChildRunPath | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const entries = value.map((entry: unknown) => {
+    const candidate = entry as { segment?: unknown; attempt?: unknown };
+    return typeof candidate?.segment === "string" &&
+      parseChildRunSegment(candidate.segment) &&
+      typeof candidate.attempt === "number" &&
+      Number.isSafeInteger(candidate.attempt) &&
+      candidate.attempt > 0
+      ? { segment: candidate.segment, attempt: candidate.attempt }
+      : undefined;
+  });
+  return entries.every((entry) => entry !== undefined)
+    ? (entries as ChildRunPath)
+    : undefined;
 }
 
 /** True for the draft and run arms: an address that names a lineage file on disk. */
@@ -68,7 +102,9 @@ export function describeViewAddress(
   if (!address) return "(none)";
   switch (address.kind) {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
-      return `${address.workflowKey}/${address.runRef}`;
+      return address.child?.length
+        ? `${address.workflowKey}/${address.runRef}/${childPathKey(address.child)}`
+        : `${address.workflowKey}/${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}/draft`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
@@ -90,6 +126,7 @@ export function parseClientLineageViewAddress(
     workflowKey?: unknown;
     kind?: unknown;
     runRef?: unknown;
+    child?: unknown;
   };
   if (typeof candidate.workflowKey !== "string") return undefined;
   if (candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT) {
@@ -99,7 +136,21 @@ export function parseClientLineageViewAddress(
     candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
     typeof candidate.runRef === "string"
   ) {
-    return value as WorkflowLineageViewAddress;
+    // `child` is optional and tolerated when absent; a malformed one is
+    // refused rather than read as the root run.
+    if (candidate.child === undefined || candidate.child === null) {
+      return value as WorkflowLineageViewAddress;
+    }
+    const child = parseClientChildPath(candidate.child);
+    return child
+      ? {
+          workflowKey:
+            candidate.workflowKey as WorkflowLineageViewAddress["workflowKey"],
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+          runRef: candidate.runRef as WorkflowRunAddress["runRef"],
+          child,
+        }
+      : undefined;
   }
   return undefined;
 }
@@ -172,5 +223,18 @@ export function messageNamesInlineAddress(message: unknown): boolean {
     address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
     source?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
     mutation?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+  );
+}
+
+/** True when a client message names a child run through `address`, `source`, or `mutation.address`. */
+export function messageNamesChildRunAddress(message: unknown): boolean {
+  if (typeof message !== "object" || message === null) return false;
+  const { address, mutation, source } = message as {
+    source?: { child?: unknown } | null;
+    address?: { child?: unknown } | null;
+    mutation?: { address?: { child?: unknown } | null } | null;
+  };
+  return [address, source, mutation?.address].some(
+    (candidate) => candidate?.child !== undefined && candidate.child !== null
   );
 }

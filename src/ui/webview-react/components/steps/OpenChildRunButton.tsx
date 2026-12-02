@@ -2,23 +2,14 @@ import React from "react";
 import {
   RUN_UNAVAILABLE_NOTICES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import type {
-  RunRef,
-  WorkflowKey,
-  WorkflowViewAddress,
-} from "@root/types/CtrlYokeTypes";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useUiStore } from "@store/uiStore";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import { workflowViewAddressKey } from "@utils/viewAddress";
+import { childRunLinkAddress, type WorkflowRunLink } from "@utils/childRunLink";
 
-export interface WorkflowRunLink {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
-  workflowName?: string;
-}
+export type { WorkflowRunLink };
 
 /**
  * The "Open run →" link a workflow step's card offers for its child run.
@@ -28,11 +19,7 @@ export interface WorkflowRunLink {
 export const OpenChildRunButton: React.FC<{ run: WorkflowRunLink }> = ({
   run,
 }) => {
-  const address: WorkflowViewAddress = {
-    workflowKey: run.workflowKey,
-    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-    runRef: run.runRef,
-  };
+  const address = childRunLinkAddress(run);
   const isUnavailable = useUiStore(
     (state) =>
       state.unavailableRunKeys[workflowViewAddressKey(address)] === true

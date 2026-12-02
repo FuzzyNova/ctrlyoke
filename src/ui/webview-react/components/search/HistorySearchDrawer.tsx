@@ -336,12 +336,15 @@ export function HistorySearchDrawer() {
   const navigateToResult = useCallback(
     (result: HistorySearchResult) => {
       closeHistorySearch();
+      // A hit inside a relocated child run opens that child's own view.
+      const address = {
+        workflowKey: result.workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: result.runRef,
+        ...(result.childPath?.length ? { child: result.childPath } : {}),
+      };
       setPendingHistorySearchNavigation({
-        address: {
-          workflowKey: result.workflowKey,
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          runRef: result.runRef,
-        },
+        address,
         findQuery: query.trim(),
         target: result.target,
       });
@@ -351,11 +354,6 @@ export function HistorySearchDrawer() {
       // the result is actually visible after navigating.
       ui.setOutputCollapsed(false);
       ui.forceOutputTabForWorkflow(result.workflowKey, OUTPUT_TABS.OUTPUT);
-      const address = {
-        workflowKey: result.workflowKey,
-        kind: "run" as const,
-        runRef: result.runRef,
-      };
       const requestId = ui.requestRunViewLoad(
         address,
         ui.runSummaries,

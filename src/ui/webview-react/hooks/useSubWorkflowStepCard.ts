@@ -8,6 +8,8 @@ import {
   STEP_STATUS,
 } from "@root/types/DashboardConstants";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
+import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
+import { childRunLinkOf } from "@utils/childRunLink";
 import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
 import { useSettingsStore } from "@store/settingsStore";
@@ -47,7 +49,9 @@ export function useSubWorkflowStepCard(
 ): SubWorkflowStepCardProps {
   const subStep = step && isSubWorkflowStep(step) ? step : undefined;
   const childWorkflowKey = subStep?._runtime?.childWorkflowKey;
-  const childRunRef = subStep?._runtime?.childRunRef;
+  const childKey = runtimeChildKey(subStep?._runtime);
+  const displayedAddress = useUiStore((state) => state.displayedViewAddress);
+  const childLink = childRunLinkOf(subStep?._runtime, displayedAddress);
   const childWorkflow = useUiStore((state) =>
     childWorkflowKey
       ? state.loadedWorkflows.find(
@@ -57,25 +61,23 @@ export function useSubWorkflowStepCard(
   );
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
-    if (!childRunRef) return undefined;
+    if (!childKey) return undefined;
     const entries =
       isViewingHistory && state.historyOutputs
         ? state.historyOutputs.orderedEntries
         : state.liveOrderedEntries;
-    return findLatestSubWorkflowSettlement(entries, childRunRef);
+    return findLatestSubWorkflowSettlement(entries, childKey);
   });
   if (!subStep) return {};
   const isInline = typeof subStep.workflow !== "string";
   return {
-    workflowRun:
-      childWorkflowKey && childRunRef
-        ? {
-            workflowKey: childWorkflowKey,
-            runRef: childRunRef,
-            workflowName:
-              childWorkflow?.workflowName ?? getSubWorkflowDisplayName(subStep),
-          }
-        : undefined,
+    workflowRun: childLink
+      ? {
+          ...childLink,
+          workflowName:
+            childWorkflow?.workflowName ?? getSubWorkflowDisplayName(subStep),
+        }
+      : undefined,
     childExecutionState:
       childWorkflow?.executionState ??
       settledChildExecutionState(childSettlement),

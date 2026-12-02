@@ -6,6 +6,10 @@ import {
   type HarnessId,
   type StepStatus,
 } from "@root/types/DashboardConstants";
+import {
+  runtimeChildKey,
+  settlementChildKey,
+} from "@root/utils/ChildRunIdentity";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
   isPromptStep,
@@ -80,7 +84,7 @@ export function getInlinePromptStep(
     : undefined;
 }
 
-/** What each settled child ran with, keyed by its `childRunRef`. */
+/** What each settled child ran with, keyed by `settlementChildKey`. */
 export type SubWorkflowRanWithIndex = ReadonlyMap<string, SubWorkflowRanWith>;
 
 /**
@@ -93,9 +97,10 @@ export function indexSubWorkflowRanWith(
   const index = new Map<string, SubWorkflowRanWith>();
   for (const output of outputs) {
     // A step that failed before a child run existed has nothing to index.
-    if (output.childRunRef === undefined) continue;
-    if (output.ranWith) index.set(output.childRunRef, output.ranWith);
-    else index.delete(output.childRunRef);
+    const key = settlementChildKey(output);
+    if (key === undefined) continue;
+    if (output.ranWith) index.set(key, output.ranWith);
+    else index.delete(key);
   }
   return index;
 }
@@ -126,8 +131,8 @@ export function getRecordedLaneRanWith(
   ) {
     return undefined;
   }
-  const childRunRef = step._runtime?.childRunRef;
-  return childRunRef ? recorded.get(childRunRef) : undefined;
+  const childKey = runtimeChildKey(step._runtime);
+  return childKey ? recorded.get(childKey) : undefined;
 }
 
 /**
@@ -193,13 +198,13 @@ export function getInlineWorktreeDefinedBranch(
  */
 export function findLatestSubWorkflowSettlement(
   entries: readonly OrderedHistoryEntry[],
-  childRunRef: string
+  childKey: string
 ): SubWorkflowOutput | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (
       entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW &&
-      entry.subWorkflowOutput.childRunRef === childRunRef
+      settlementChildKey(entry.subWorkflowOutput) === childKey
     ) {
       return entry.subWorkflowOutput;
     }

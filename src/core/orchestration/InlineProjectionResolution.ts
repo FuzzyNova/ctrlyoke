@@ -166,7 +166,7 @@ export function launchedChildRun(
  */
 export function wrapperReadOnlyState(
   wrapper: WorkflowStep | undefined,
-  childRun: { workflowKey: WorkflowKey; runRef: RunRef } | undefined
+  childRun: InlineProjectionReadOnlyState["childRun"] | undefined
 ): InlineProjectionReadOnlyState | undefined {
   if (!hasStarted(wrapper)) return undefined;
   if (childRun) {

@@ -18,6 +18,10 @@ import {
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
+import {
+  requireTopLevelRunView,
+  type TopLevelRunViewAddress,
+} from "./orchestration/ChildRunDirectAction";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
   buildEphemeralWorkflowStep,
@@ -4345,7 +4349,7 @@ export class WorkflowOrchestrator
 
     if (mutation.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       await this.assertRunMutationPreconditions(
-        mutation.address,
+        requireTopLevelRunView(mutation.address),
         mutation.expectedDefinitionRevision
       );
       return;
@@ -4555,11 +4559,11 @@ export class WorkflowOrchestrator
       let definitionRevision: number | undefined;
       try {
         await this.assertRunMutationPreconditions(
-          base,
+          requireTopLevelRunView(base),
           expectedDefinitionRevision
         );
         await this.applyRunAddressedMutation(
-          base,
+          requireTopLevelRunView(base),
           clientId,
           expectedDefinitionRevision,
           async (instance) => {
@@ -4726,7 +4730,7 @@ export class WorkflowOrchestrator
       if (!freshDraft) {
         if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
           await this.assertRunMutationPreconditions(
-            base,
+            requireTopLevelRunView(base),
             expectedDefinitionRevision
           );
         } else {
@@ -5661,6 +5665,15 @@ export class WorkflowOrchestrator
     await this.inlineProjectionServiceInstance?.whenIdle();
   }
 
+  /** Whether the client is on the interim, read-only view of a child run. */
+  isViewingChildRun(clientId: string): boolean {
+    const viewed = this.getViewAddress(clientId);
+    return (
+      viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      viewed.child !== undefined
+    );
+  }
+
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
   }
@@ -5848,7 +5861,7 @@ export class WorkflowOrchestrator
     arms: {
       draft: (instance: WorkflowInstance) => Promise<T>;
       run: (
-        runAddress: Extract<WorkflowViewAddress, { kind: "run" }>,
+        runAddress: TopLevelRunViewAddress,
         mutation: WorkflowDefinitionMutation
       ) => Promise<T>;
       /** The edit, applied to the projection's in-memory queue; the service commits it. */
@@ -5866,7 +5879,7 @@ export class WorkflowOrchestrator
       );
     }
     if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      return arms.run(mutation.address, mutation);
+      return arms.run(requireTopLevelRunView(mutation.address), mutation);
     }
     return arms.draft(this.getInstanceForClient(clientId));
   }
@@ -7500,7 +7513,7 @@ export class WorkflowOrchestrator
     // including dynamic append to the executing run), the instance path below
     // already targets the right file.
     if (mutation && mutation.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const runAddress = mutation.address;
+      const runAddress = requireTopLevelRunView(mutation.address);
       const queueState = instance.getQueueState();
       const instanceOwnsAddressedRun =
         queueState.workflowKey === runAddress.workflowKey &&

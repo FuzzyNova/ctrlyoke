@@ -36,6 +36,7 @@ import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGu
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
+import { requireTopLevelRunView } from "../core/orchestration/ChildRunDirectAction";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { WorkflowMutationCoordinator } from "./WorkflowMutationCoordinator";
@@ -675,7 +676,7 @@ export class WorkflowStepHandlers {
       // The orchestrator's author ledger reconciles this client's stale
       // revisions; the deep check still rejects foreign writers.
       await this.getOrchestrator()?.seedAndExecuteAtRun(
-        message.address,
+        requireTopLevelRunView(message.address, "re-run"),
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
         ctx.clientId
@@ -691,7 +692,7 @@ export class WorkflowStepHandlers {
   ): Promise<void> {
     try {
       await this.getOrchestrator()?.prepareNewRun(
-        message.address,
+        requireTopLevelRunView(message.address, "prepare a new run for"),
         ctx.clientId
       );
     } catch (error) {
@@ -710,7 +711,7 @@ export class WorkflowStepHandlers {
     if (!this.mutationCoordinator.canStartRun(ctx, "start new run")) return;
     try {
       const result = await this.getOrchestrator()?.startNewRunInsteadAtRun(
-        message.address,
+        requireTopLevelRunView(message.address, "start a new run of"),
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
         message.confirmEditedSuffix === true,
@@ -794,13 +795,21 @@ export class WorkflowStepHandlers {
         throw new Error("WorkflowOrchestrator not initialized");
       }
       if (message.type === MESSAGE_TYPES.PAUSE_RUN) {
-        await orchestrator.pauseAtRun(message.address);
+        await orchestrator.pauseAtRun(
+          requireTopLevelRunView(message.address, "pause")
+        );
       } else if (message.type === MESSAGE_TYPES.CANCEL_PAUSE_RUN) {
-        await orchestrator.cancelPauseAtRun(message.address);
+        await orchestrator.cancelPauseAtRun(
+          requireTopLevelRunView(message.address, "cancel pause of")
+        );
       } else if (message.type === MESSAGE_TYPES.RESUME_RUN) {
-        await orchestrator.resumeAtRun(message.address);
+        await orchestrator.resumeAtRun(
+          requireTopLevelRunView(message.address, "resume")
+        );
       } else {
-        await orchestrator.stopAtRun(message.address);
+        await orchestrator.stopAtRun(
+          requireTopLevelRunView(message.address, "stop")
+        );
       }
     } catch (error) {
       this.mutationCoordinator.showRunActionFailure(

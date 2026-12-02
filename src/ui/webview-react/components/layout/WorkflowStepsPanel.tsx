@@ -106,6 +106,7 @@ import {
   livePreviewSortingStrategy,
   stepDragId,
 } from "@utils/dndKit";
+import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
 import { remapIndicesThroughPermutation } from "@utils/stepMultiSelection";
@@ -975,7 +976,7 @@ const WorkflowStepsPanelInner: React.FC<{
         return {
           ...getPendingHarnessModel(inlinePrompt),
           harnessId,
-          harnessModelIsExpected: Boolean(step._runtime?.childRunRef),
+          harnessModelIsExpected: Boolean(runtimeChildKey(step._runtime)),
         };
       }
       if (!isPromptStep(step))

@@ -1,3 +1,9 @@
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowViewAddress,
+} from "../../types/CtrlYokeTypes";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "../../types/DashboardConstants";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
 
@@ -39,4 +45,29 @@ export function assertChildRunActionAllowed(
   if (isChildRunAddress(address) && !attachedChildRuns.has(address)) {
     throw new ChildRunDirectActionError(action);
   }
+}
+
+/** A RUN view address that names a top-level run, never a child run. */
+export interface TopLevelRunViewAddress {
+  workflowKey: WorkflowKey;
+  kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.RUN;
+  runRef: RunRef;
+  readonly child?: undefined;
+}
+
+/**
+ * Narrow a RUN view address to a top-level run. The interim child-run view
+ * (`child` set) is read-only, so every mutation path goes through this and
+ * refuses it instead of acting on the root run it hangs from.
+ */
+export function requireTopLevelRunView(
+  address: Extract<WorkflowViewAddress, { kind: "run" }>,
+  action?: string
+): TopLevelRunViewAddress {
+  if (address.child !== undefined) throw new ChildRunDirectActionError(action);
+  return {
+    workflowKey: address.workflowKey,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef: address.runRef,
+  };
 }

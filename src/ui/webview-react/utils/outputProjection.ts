@@ -4,6 +4,7 @@ import type {
   OutputActivityEntry,
   OutputExecutionTarget,
 } from "@root/types/OutputHistoryTypes";
+import { hasNoChildRun } from "@root/utils/ChildRunIdentity";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
 import type { CliOutput, OutputStatusMessage } from "../types/messages";
 import type { CliEvent } from "../types/cliEvents";
@@ -178,7 +179,7 @@ export function mapOrderedHistoryEntriesToMessages(
           `${SUB_WORKFLOW_DASHBOARD_LABELS.outcome}: ${output.outcome.status}`,
           // A step that failed before a child run existed has no child run to
           // open, so its message is the only place the reason appears.
-          output.childRunRef === undefined && output.outcome.failureMessage
+          hasNoChildRun(output) && output.outcome.failureMessage
             ? `${SUB_WORKFLOW_DASHBOARD_LABELS.failure}: ${output.outcome.failureMessage}`
             : undefined,
           output.worktree?.branchName

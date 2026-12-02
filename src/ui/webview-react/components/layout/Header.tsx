@@ -10,6 +10,7 @@ import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow"
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
 import { useIsInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
 import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
+import { useIsViewingChildRun } from "@hooks/useDisplayedChildRun";
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
@@ -166,6 +167,7 @@ export const Header: React.FC<{
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
+  const isChildRunView = useIsViewingChildRun();
   const testRunControls = useInlineTestRunControls();
   // On a sub-workflow's child run the Run slot is Test run, never Re-run.
   const childRunTestSlot = useChildRunTestSlot();
@@ -523,6 +525,8 @@ export const Header: React.FC<{
   // Inside an inline workflow the same three slots drive its Test run: Run
   // starts one (debug-alt), Pause/Resume and Stop act on the active one. The
   // parent's external owner, lock and root approval do not apply to it.
+  // The child-run view is read-only until phase 3's merged view: the host
+  // refuses Run, Re-run, Resume, Pause and Stop addressed through it.
   const parentGated = !isInlineProjectionOpen;
   const blockedByExternal = parentGated && isExternallyManaged;
   const blockedByLock = parentGated && isLineageReadOnly;
@@ -541,14 +545,20 @@ export const Header: React.FC<{
         }
       : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const slot1Enabled =
+    !isChildRunView &&
     slots.slot1.enabled &&
     !blockedByExternal &&
     !blockedByLock &&
     !(parentGated && workflowExternalRootsApprovalRequired);
   const slot2Enabled =
-    slots.slot2.enabled && !blockedByExternal && !blockedByLock;
+    !isChildRunView &&
+    slots.slot2.enabled &&
+    !blockedByExternal &&
+    !blockedByLock;
   const slot3Enabled =
-    (slots.slot3.enabled || blockedByExternal) && !blockedByLock;
+    !isChildRunView &&
+    (slots.slot3.enabled || blockedByExternal) &&
+    !blockedByLock;
   const parentTitle = (slotTitle: string): string =>
     !parentGated
       ? slotTitle

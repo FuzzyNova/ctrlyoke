@@ -3943,6 +3943,50 @@ export function isInlineProjectionAllowedRequest(message: unknown): boolean {
   }
 }
 
+/**
+ * Served types that only read, and so stay available while a client views an
+ * interim sub-workflow child run (read-only until phase 3's merged view).
+ */
+const CHILD_RUN_VIEW_READ_ONLY_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.READY,
+  MESSAGE_TYPES.LOAD_RUN_VIEW,
+  MESSAGE_TYPES.GET_RECENT_WORKFLOWS,
+  MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
+  MESSAGE_TYPES.OPEN_PRIOR_CONTEXT,
+  MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW,
+]);
+
+/** Messages that read a child run through its address and never change it. */
+const CHILD_RUN_ADDRESS_READ_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.LOAD_RUN_VIEW,
+  MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES,
+  MESSAGE_TYPES.FIND_IN_RUN_VIEW,
+]);
+
+/** Whether a message type may name a child run's address. */
+export function mayNameChildRunAddress(type: unknown): boolean {
+  return typeof type === "string" && CHILD_RUN_ADDRESS_READ_TYPES.has(type);
+}
+
+/**
+ * The gate for a client viewing an interim child run. Anything that edits,
+ * runs or continues would act on the root run through the client's bound
+ * executor, so only workspace-global, switching and read-only types pass.
+ */
+export function isChildRunViewAllowedRequest(message: unknown): boolean {
+  const { type } = (message ?? {}) as { type?: unknown };
+  if (!isClientMessageType(type)) return false;
+  if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
+  switch (INLINE_PROJECTION_MESSAGE_POLICY[type]) {
+    case INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL:
+    case INLINE_PROJECTION_POLICY.SWITCHES:
+    case INLINE_PROJECTION_POLICY.ADDRESSED:
+      return true;
+    default:
+      return false;
+  }
+}
+
 /** The queue position an `EXECUTE_PROMPT` action appends at. */
 export function queuePositionForAction(action: ActionType): QueuePosition {
   switch (action) {

@@ -1704,6 +1704,7 @@ export function createMessageHandlers(
     mergeSubWorkflowRuntime(message.target, {
       childWorkflowKey: output.childWorkflowKey,
       childRunRef: output.childRunRef,
+      child: output.child,
       startedAt: message.timestampMs,
       completedAt: message.timestampMs,
     });
@@ -3011,6 +3012,7 @@ export function createMessageHandlers(
       message.runDirectory,
       message.isSystemGenerated
     );
+    useUiStore.setState({ childRunCrumbs: message.childCrumbs ?? [] });
     ui.setDefinitionChangedOutside(
       message.definitionChangedOutside
         ? { address, ...message.definitionChangedOutside }

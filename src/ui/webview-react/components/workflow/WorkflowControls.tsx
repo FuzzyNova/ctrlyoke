@@ -4,6 +4,7 @@ import { useIsMobile, useIsNarrowMobile } from "@hooks/useMediaQuery";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
 import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
+import { useIsViewingChildRun } from "@hooks/useDisplayedChildRun";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { MESSAGE_TYPES } from "@/types/messages";
@@ -97,7 +98,9 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   // root workflow before they act (`utils/inlineProjectionExit.ts`). Queueing
   // a file and duplicating act on the open workflow itself, which an inline
   // workflow does not offer, so they stay off with a reason.
-  const isInlineProjectionOpen = useIsViewingInlineProjection();
+  const viewingInlineProjection = useIsViewingInlineProjection();
+  const viewingChildRun = useIsViewingChildRun();
+  const isInlineProjectionOpen = viewingInlineProjection || viewingChildRun;
   const inlineUnavailableTitle = isInlineProjectionOpen
     ? INLINE_PROJECTION_UI_TEXT.HEADER_ACTION_UNAVAILABLE
     : undefined;
