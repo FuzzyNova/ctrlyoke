@@ -1,0 +1,578 @@
+import * as assert from "assert";
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as path from "path";
+import {
+  afterEach,
+  beforeEach,
+  suite,
+  suiteSetup,
+  suiteTeardown,
+  test,
+} from "mocha";
+import { CtrlYokeMCPServer } from "../../mcp-server";
+import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import {
+  initializeRunHistoryLocation,
+  isRunHistoryLocationInitialized,
+} from "../../utils/RunHistoryStoragePolicy";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  EXECUTION_STATES,
+  FINAL_STEP_PHASES,
+  RUN_HISTORY_LOCATIONS,
+  STEP_TYPES,
+  type ExecutionState,
+} from "../../types/DashboardConstants";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowLineageDescriptor,
+  WorkflowStep,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
+import type {
+  ChildRunPath,
+  ChildRunPathEntry,
+} from "../../types/SubWorkflowTypes";
+
+const ENV_KEYS = [
+  "CTRLYOKE_WORKING_FILE",
+  "CTRLYOKE_EXECUTION_ROOT",
+  "CTRLYOKE_PROMPT_INDEX",
+  "CTRLYOKE_PARALLEL_GROUP_ID",
+  "CTRLYOKE_STEP_TARGET",
+  "CTRLYOKE_MCP_CLI_MODE",
+  "CTRLYOKE_PARTICIPANT_LABEL",
+] as const;
+
+function responseJson(result: unknown): any {
+  const typed = result as { content: Array<{ text: string }> };
+  return JSON.parse(typed.content[0].text);
+}
+
+const SCOPE_RULE =
+  /run must be this workflow or a descendant started by one of its sub-workflow steps/;
+const SIBLING_RULE =
+  /parallel group member may only read runs started by a step before its group or by its own step/;
+
+/** Synthetic run tree on old-style descriptor storage with children under `children/`. */
+suite("CtrlYokeMCPServer relocated child runs", () => {
+  let stateRoot: string;
+  let workspaceRoot: string;
+  const priorEnv = new Map<string, string | undefined>();
+
+  suiteSetup(async () => {
+    stateRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-mcp-child-state-")
+    );
+    await ensureMcpStorageInitialized(stateRoot);
+    if (!isRunHistoryLocationInitialized()) {
+      initializeRunHistoryLocation(RUN_HISTORY_LOCATIONS.USER);
+    }
+  });
+
+  suiteTeardown(async () => {
+    await fs.rm(stateRoot, { recursive: true, force: true });
+  });
+
+  beforeEach(async () => {
+    workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-mcp-child-")
+    );
+    for (const key of ENV_KEYS) {
+      priorEnv.set(key, process.env[key]);
+      delete process.env[key];
+    }
+    process.env.CTRLYOKE_EXECUTION_ROOT = workspaceRoot;
+  });
+
+  afterEach(async () => {
+    for (const key of ENV_KEYS) {
+      const prior = priorEnv.get(key);
+      if (prior === undefined) delete process.env[key];
+      else process.env[key] = prior;
+    }
+    await fs.rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  interface Tree {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+    runFilePath: string;
+    childFile(path: ChildRunPath): string;
+  }
+
+  function entry(segment: string, attempt: number): ChildRunPathEntry {
+    return { segment, attempt };
+  }
+
+  /** Write one run (parent or child) with a manifest holding `output` for step 0. */
+  async function writeRun(
+    runFilePath: string,
+    workflowKey: WorkflowKey,
+    steps: WorkflowStep[],
+    options: {
+      output?: string;
+      executionState?: ExecutionState;
+      parallelGroups?: WorkingFile["parallelGroups"];
+      currentIndex?: number;
+    } = {}
+  ): Promise<void> {
+    const executionState = options.executionState ?? EXECUTION_STATES.COMPLETED;
+    const workingFile: WorkingFile = {
+      startedAt: 1,
+      definitionRevision: 4,
+      steps,
+      ...(options.parallelGroups
+        ? { parallelGroups: options.parallelGroups }
+        : {}),
+      _runtime: {
+        currentIndex: options.currentIndex ?? steps.length,
+        executionState,
+      },
+    };
+    await writeTrustedRunFile(runFilePath, workingFile);
+    const recorder = new TimelineRecorder();
+    const manifestPath = await recorder.initializeRunAt(
+      path.dirname(runFilePath),
+      workflowKey,
+      1,
+      1,
+      executionState,
+      1,
+      { workflowName: "tree", steps }
+    );
+    if (options.output !== undefined) {
+      await recorder.appendEvents(manifestPath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: 2,
+          target: { kind: "queue", stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [{ type: "text", data: { text: options.output } }],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ]);
+    }
+  }
+
+  function promptStep(text: string, stepId: string): WorkflowStep {
+    return {
+      prompt: text,
+      _runtime: { stepId, startedAt: 1, completedAt: 2 },
+    };
+  }
+
+  function workflowStep(
+    stepId: string,
+    childAttempt: number,
+    extra: { completed?: boolean } = {}
+  ): WorkflowStep {
+    return {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "child.yaml",
+      _runtime: {
+        stepId,
+        startedAt: 1,
+        ...(extra.completed === false ? {} : { completedAt: 2 }),
+        childRun: { attempt: childAttempt },
+      },
+    } as WorkflowStep;
+  }
+
+  /**
+   * Parent run `P` with workflow steps `step-a` (attempts 1 and 2) and
+   * `step-b` (attempt 1); `step-a#1` has a grandchild `g1#1`.
+   */
+  async function createTree(
+    options: { parentSteps?: WorkflowStep[] } = {}
+  ): Promise<Tree> {
+    const workflowKey = "mcpc-tree-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const descriptor: WorkflowLineageDescriptor = {
+      schemaVersion: 1,
+      workflowKey,
+      workflowName: "Tree",
+      isFavorite: false,
+      createdAt: 1,
+      lastModifiedAt: 1,
+      latestRunRef: runRef,
+      nextRunId: 2,
+      revision: 3,
+    };
+    const runFilePath = WorkflowPaths.runFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef
+    );
+    await fs.mkdir(path.dirname(runFilePath), { recursive: true });
+    await fs.writeFile(
+      WorkflowPaths.descriptorPath(workspaceRoot, workflowKey),
+      JSON.stringify(descriptor),
+      "utf8"
+    );
+    const childFile = (childPath: ChildRunPath) =>
+      WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        workflowKey,
+        runRef,
+        childPath
+      );
+    await writeRun(
+      runFilePath,
+      workflowKey,
+      options.parentSteps ?? [
+        workflowStep("step-a", 2),
+        workflowStep("step-b", 1),
+      ],
+      { output: "parent-output" }
+    );
+    await writeRun(
+      childFile([entry("step-a", 1)]),
+      workflowKey,
+      [promptStep("a1 prompt", "a1-0")],
+      { output: "output-a1" }
+    );
+    await writeRun(
+      childFile([entry("step-a", 2)]),
+      workflowKey,
+      [promptStep("a2 prompt", "a2-0")],
+      { output: "output-a2" }
+    );
+    await writeRun(
+      childFile([entry("step-b", 1)]),
+      workflowKey,
+      [promptStep("b1 prompt", "b1-0")],
+      { output: "output-b1" }
+    );
+    await writeRun(
+      childFile([entry("step-a", 1), entry("g1", 1)]),
+      workflowKey,
+      [promptStep("g1 prompt", "g1-0")],
+      { output: "output-g1" }
+    );
+    return { workflowKey, runRef, runFilePath, childFile };
+  }
+
+  function newServer(): CtrlYokeMCPServer {
+    return new CtrlYokeMCPServer({ workspaceRoot });
+  }
+
+  async function readOutput(
+    server: CtrlYokeMCPServer,
+    tree: Tree,
+    child: string | undefined
+  ): Promise<any> {
+    return responseJson(
+      await server.invokeTool("read_output", {
+        run: {
+          workflowKey: tree.workflowKey,
+          runRef: tree.runRef,
+          ...(child === undefined ? {} : { child }),
+        },
+        indices: [0],
+      })
+    );
+  }
+
+  test("an agent inside a relocated child resolves its own run from the nested working file", async () => {
+    const tree = await createTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.childFile([entry("step-a", 1)]);
+    const server = newServer();
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.strictEqual(status.workflowKey, tree.workflowKey);
+    assert.strictEqual(status.runRef, tree.runRef);
+    assert.strictEqual(status.metadata.child, "step-a#1");
+    assert.strictEqual(status.metadata.totalSteps, 1);
+    assert.strictEqual(
+      status.metadata.workingFile,
+      process.env.CTRLYOKE_WORKING_FILE
+    );
+
+    const output = responseJson(
+      await server.invokeTool("read_output", { indices: [0] })
+    );
+    assert.strictEqual(output.child, "step-a#1");
+    assert.strictEqual(output.outputs[0].responseText, "output-a1");
+  });
+
+  test("a top-level working file still resolves exactly as before", async () => {
+    const tree = await createTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const server = newServer();
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.strictEqual(status.metadata.child, undefined);
+    assert.strictEqual(status.metadata.totalSteps, 2);
+    assert.strictEqual(
+      status.metadata.runDirectory,
+      path.dirname(tree.runFilePath)
+    );
+  });
+
+  test("read_output run.child selects an explicit attempt and defaults to the latest", async () => {
+    const tree = await createTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const server = newServer();
+
+    assert.strictEqual(
+      (await readOutput(server, tree, "step-a#1")).outputs[0].responseText,
+      "output-a1"
+    );
+    const latest = await readOutput(server, tree, "step-a");
+    assert.strictEqual(latest.outputs[0].responseText, "output-a2");
+    assert.strictEqual(latest.child, "step-a#2");
+    assert.strictEqual(latest.workflowKey, tree.workflowKey);
+    assert.strictEqual(
+      (await readOutput(server, tree, "step-a#1/g1")).outputs[0].responseText,
+      "output-g1"
+    );
+    const status = responseJson(
+      await server.invokeTool("workflow_status", {
+        run: {
+          workflowKey: tree.workflowKey,
+          runRef: tree.runRef,
+          child: "step-b",
+        },
+      })
+    );
+    assert.strictEqual(status.metadata.child, "step-b#1");
+  });
+
+  test("run.child refuses a malformed selector and a child that does not exist", async () => {
+    const tree = await createTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const server = newServer();
+
+    await assert.rejects(
+      () => readOutput(server, tree, "step-a#0"),
+      /not a valid child selector/
+    );
+    await assert.rejects(
+      () => readOutput(server, tree, "no-such-step"),
+      /has no child run 'no-such-step'/
+    );
+    await assert.rejects(
+      () => readOutput(server, tree, "step-a#9"),
+      /has no child run 'step-a#9'/
+    );
+    // g1 exists only under attempt 1; the latest attempt of step-a is 2.
+    await assert.rejects(
+      () => readOutput(server, tree, "step-a/g1"),
+      /has no child run 'g1'/
+    );
+  });
+
+  test("the attached child may name itself and its own descendants, nothing outside its path", async () => {
+    const tree = await createTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.childFile([entry("step-a", 1)]);
+    const server = newServer();
+
+    // Itself, with and without the attempt; a level omitting `#attempt` keeps
+    // the attached attempt rather than the latest.
+    assert.strictEqual(
+      (await readOutput(server, tree, "step-a#1")).outputs[0].responseText,
+      "output-a1"
+    );
+    assert.strictEqual(
+      (await readOutput(server, tree, "step-a")).outputs[0].responseText,
+      "output-a1"
+    );
+    assert.strictEqual(
+      (await readOutput(server, tree, "step-a/g1")).outputs[0].responseText,
+      "output-g1"
+    );
+
+    // A sibling step's child, another attempt of its own step, the root run
+    // itself and a different lineage are all outside the attached tree.
+    await assert.rejects(() => readOutput(server, tree, "step-b"), SCOPE_RULE);
+    await assert.rejects(
+      () => readOutput(server, tree, "step-a#2"),
+      SCOPE_RULE
+    );
+    await assert.rejects(() => readOutput(server, tree, undefined), SCOPE_RULE);
+    await assert.rejects(
+      () =>
+        server.invokeTool("read_output", {
+          run: {
+            workflowKey: "other-2026-01-01T00-00-00",
+            runRef: tree.runRef,
+            child: "step-a#1/g1",
+          },
+          indices: [0],
+        }),
+      SCOPE_RULE
+    );
+  });
+
+  test("a parallel group member reads only its own step's child and children of earlier steps", async () => {
+    const stepIds = ["lane-0", "lane-1", "lane-2", "lane-3", "lane-4"];
+    const tree = await createTree({
+      parentSteps: stepIds.map((id) => ({
+        ...workflowStep(id, 1),
+        _runtime: {
+          stepId: id,
+          startedAt: 1,
+          completedAt: 2,
+          childRun: { attempt: 1 },
+        },
+      })) as WorkflowStep[],
+    });
+    const parentFile = JSON.parse(
+      await fs.readFile(tree.runFilePath, "utf8")
+    ) as WorkingFile;
+    parentFile.parallelGroups = [
+      { id: "lane-group", startIndex: 2, endIndex: 4, failFast: true },
+    ];
+    parentFile._runtime = {
+      currentIndex: 3,
+      executionState: EXECUTION_STATES.RUNNING,
+    };
+    await writeTrustedRunFile(tree.runFilePath, parentFile);
+    for (const id of ["lane-1", "lane-3", "lane-4"]) {
+      await writeRun(
+        tree.childFile([entry(id, 1)]),
+        tree.workflowKey,
+        [promptStep(`${id} prompt`, `${id}-0`)],
+        { output: `output-${id}` }
+      );
+    }
+    await writeRun(
+      tree.childFile([entry("lane-4", 1), entry("g1", 1)]),
+      tree.workflowKey,
+      [promptStep("sibling grandchild", "sg-0")],
+      { output: "output-sibling-grandchild" }
+    );
+    await writeRun(
+      tree.childFile([entry("lane-3", 1), entry("g1", 1)]),
+      tree.workflowKey,
+      [promptStep("own grandchild", "og-0")],
+      { output: "output-own-grandchild" }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    process.env.CTRLYOKE_PROMPT_INDEX = "3";
+    process.env.CTRLYOKE_PARALLEL_GROUP_ID = "lane-group";
+    const server = newServer();
+
+    for (const [selector, expected] of [
+      ["lane-1", "output-lane-1"],
+      ["lane-3", "output-lane-3"],
+      ["lane-3/g1", "output-own-grandchild"],
+    ]) {
+      assert.strictEqual(
+        (await readOutput(server, tree, selector)).outputs[0].responseText,
+        expected,
+        selector
+      );
+    }
+    for (const selector of ["lane-4", "lane-4/g1"]) {
+      await assert.rejects(
+        () => readOutput(server, tree, selector),
+        SIBLING_RULE,
+        selector
+      );
+    }
+  });
+
+  test("workflow_status reports a running child with its child selector and the root's key", async () => {
+    const tree = await createTree({
+      parentSteps: [workflowStep("step-a", 1, { completed: false })],
+    });
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const status = responseJson(
+      await newServer().invokeTool("workflow_status", {})
+    );
+    assert.deepStrictEqual(status.steps[0].childRun, {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "step-a#1",
+      executionState: EXECUTION_STATES.COMPLETED,
+    });
+  });
+
+  test("workflow_status reports a settled child by its settlement's child entry", async () => {
+    const tree = await createTree();
+    await new TimelineRecorder().appendEvents(
+      WorkflowPaths.manifestPath(workspaceRoot, tree.workflowKey, tree.runRef),
+      [
+        {
+          eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+          timestampMs: 3,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          runIndex: 0,
+          attemptIndex: 1,
+          definitionRevision: 1,
+          payload: {
+            child: entry("step-b", 1),
+            outcome: { status: "completed" },
+          },
+        },
+      ]
+    );
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const status = responseJson(
+      await newServer().invokeTool("workflow_status", {})
+    );
+    assert.deepStrictEqual(status.steps[1].childRun, {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "step-b#1",
+      outcome: { status: "completed" },
+    });
+  });
+
+  test("append_step from the attached child lands in the child's own run file", async () => {
+    const tree = await createTree();
+    const childPath = tree.childFile([entry("step-a", 1)]);
+    const childFile = JSON.parse(
+      await fs.readFile(childPath, "utf8")
+    ) as WorkingFile;
+    childFile._runtime = {
+      currentIndex: 0,
+      executionState: EXECUTION_STATES.RUNNING,
+    };
+    childFile.steps = [{ prompt: "a1 prompt", _runtime: { stepId: "a1-0" } }];
+    await writeTrustedRunFile(childPath, childFile);
+    const parentBefore = await fs.readFile(tree.runFilePath, "utf8");
+    process.env.CTRLYOKE_WORKING_FILE = childPath;
+
+    const result = responseJson(
+      await newServer().invokeTool("append_step", {
+        steps: [{ prompt: "appended by the child" }],
+        position: "end",
+      })
+    );
+
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.workflowKey, tree.workflowKey);
+    assert.strictEqual(result.workingFile, childPath);
+    const after = JSON.parse(
+      await fs.readFile(childPath, "utf8")
+    ) as WorkingFile;
+    assert.deepStrictEqual(
+      (after.steps ?? []).map((step) => (step as { prompt?: string }).prompt),
+      ["a1 prompt", "appended by the child"]
+    );
+    assert.strictEqual(
+      await fs.readFile(tree.runFilePath, "utf8"),
+      parentBefore,
+      "the parent run file is untouched"
+    );
+  });
+});

@@ -5488,8 +5488,7 @@ suite("Sub-workflow host end to end", () => {
   ): Promise<WorkflowInstance> {
     const target = await RunContinuationService.validateContinuationTarget(
       workspace,
-      child.workflowKey,
-      child.runRef
+      { workflowKey: child.workflowKey, runRef: child.runRef }
     );
     const direct = createInstance();
     instances.push(direct);
@@ -5656,8 +5655,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const target = await RunContinuationService.validateContinuationTarget(
         workspace,
-        child.workflowKey,
-        child.runRef
+        { workflowKey: child.workflowKey, runRef: child.runRef }
       );
       // Another owner (a parent's reattach or a newer launch, in another
       // process) took the lineage between validation and the continue.
@@ -6075,8 +6073,7 @@ suite("Sub-workflow host end to end", () => {
       const executionRoot = recorded.executionRoot;
       const target = await RunContinuationService.validateContinuationTarget(
         workspace,
-        child.workflowKey,
-        child.runRef
+        { workflowKey: child.workflowKey, runRef: child.runRef }
       );
       const before = await runFileAndManifestBytes(workspace, child);
       const continueDirectly = () => {
@@ -6176,8 +6173,7 @@ suite("Sub-workflow host end to end", () => {
       await fs.writeFile(runFilePath, JSON.stringify(runFile, null, 2));
       const target = await RunContinuationService.validateContinuationTarget(
         workspace,
-        child.workflowKey,
-        child.runRef
+        { workflowKey: child.workflowKey, runRef: child.runRef }
       );
       execFileSync("git", [
         "-C",
@@ -10393,8 +10389,7 @@ suite("Sub-workflow host end to end", () => {
         const { workflowKey, runRef } = parent.promptQueue.getState();
         await RunContinuationService.appendStepsToActiveParallelGroup(
           workspace,
-          workflowKey!,
-          runRef!,
+          { workflowKey: workflowKey!, runRef: runRef! },
           [
             {
               type: STEP_TYPES.WORKFLOW,
@@ -10403,11 +10398,10 @@ suite("Sub-workflow host end to end", () => {
               ...(joinerCase.onFail ? { onFail: joinerCase.onFail } : {}),
             },
           ],
-          await RunContinuationService.readRunDefinitionRevision(
-            workspace,
-            workflowKey!,
-            runRef!
-          ),
+          await RunContinuationService.readRunDefinitionRevision(workspace, {
+            workflowKey: workflowKey!,
+            runRef: runRef!,
+          }),
           100,
           undefined,
           QUEUE_POSITION.PARALLEL_WITH_CURRENT,
@@ -11645,19 +11639,17 @@ suite("Sub-workflow host end to end", () => {
       const { workflowKey, runRef } = parent.promptQueue.getState();
       await RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey!,
-        runRef!,
+        { workflowKey: workflowKey!, runRef: runRef! },
         [
           {
             type: STEP_TYPES.SCRIPT,
             script: `node "${path.join(control, "second.js")}" "${secondCwd}"`,
           },
         ],
-        await RunContinuationService.readRunDefinitionRevision(
-          workspace,
-          workflowKey!,
-          runRef!
-        ),
+        await RunContinuationService.readRunDefinitionRevision(workspace, {
+          workflowKey: workflowKey!,
+          runRef: runRef!,
+        }),
         100,
         undefined,
         true

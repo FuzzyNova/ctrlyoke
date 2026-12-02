@@ -2758,16 +2758,14 @@ export class WorkflowOrchestrator
       this.findLiveInstanceForRun(address) ??
       this.findResidentInstanceForRun(address.workflowKey, address.runRef);
     const definitionRevision =
-      await RunContinuationService.readRunDefinitionRevision(
-        workspaceRoot,
-        address.workflowKey,
-        address.runRef
-      );
+      await RunContinuationService.readRunDefinitionRevision(workspaceRoot, {
+        workflowKey: address.workflowKey,
+        runRef: address.runRef,
+      });
     const joined =
       await RunContinuationService.appendStepsToActiveParallelGroup(
         workspaceRoot,
-        address.workflowKey,
-        address.runRef,
+        { workflowKey: address.workflowKey, runRef: address.runRef },
         [await source.stepFor(resident)],
         definitionRevision,
         ConfigurationUtils.getGlobalMaxSteps(),
@@ -4430,8 +4428,7 @@ export class WorkflowOrchestrator
 
     const target = await RunContinuationService.validateContinuationTarget(
       workspaceRoot,
-      runAddress.workflowKey,
-      runAddress.runRef,
+      { workflowKey: runAddress.workflowKey, runRef: runAddress.runRef },
       this.lineageRepository,
       "edit"
     );
@@ -6729,8 +6726,10 @@ export class WorkflowOrchestrator
           (workspaceRoot) =>
             RunContinuationService.removeStepsAtRun(
               workspaceRoot,
-              runAddress.workflowKey,
-              runAddress.runRef,
+              {
+                workflowKey: runAddress.workflowKey,
+                runRef: runAddress.runRef,
+              },
               indices,
               runMutation.expectedDefinitionRevision,
               this.lineageRepository

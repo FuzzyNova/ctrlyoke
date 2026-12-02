@@ -1860,8 +1860,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       await this.workingFileManager.restoreRejectedDefinition();
       result = await RunContinuationService.claimStepAtRun(
         workspaceRoot,
-        state.workflowKey,
-        state.runRef,
+        { workflowKey: state.workflowKey, runRef: state.runRef },
         stepId,
         startedAt
       );

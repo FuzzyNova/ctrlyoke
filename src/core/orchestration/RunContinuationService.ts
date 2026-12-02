@@ -17,7 +17,12 @@ import {
   describeInvalidInlineSubWorkflowDefinition,
 } from "../../types/CtrlYokeTypes";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
-import type { SubWorkflowWorktreePlan } from "../../types/SubWorkflowTypes";
+import type {
+  RunAddress,
+  SubWorkflowWorktreePlan,
+} from "../../types/SubWorkflowTypes";
+import { formatChildRunSelector } from "../../utils/ChildRunAddress";
+import { assertChildRunActionAllowed } from "./ChildRunDirectAction";
 import {
   EXECUTION_STATES,
   ACTIVE_EXECUTION_STATES,
@@ -254,19 +259,20 @@ export function getReorderableStepIndices(
 export class RunContinuationService {
   static async validateContinuationTarget(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE,
     allowActiveTargetOperation: boolean = false,
     observer?: RunnerHostIdentity,
     onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void
   ): Promise<RunContinuationTarget> {
+    assertChildRunActionAllowed(address, action);
+    const { workflowKey } = address;
     const [lockInspection, descriptor] = await Promise.all([
       readWorkflowLockOwnershipInspection(workspaceRoot, workflowKey, observer),
       lineageRepository.readDescriptor(workspaceRoot, workflowKey),
     ]);
-    const target = await this.readRun(workspaceRoot, workflowKey, runRef);
+    const target = await this.readRun(workspaceRoot, address);
     const executionState =
       target._runtime?.executionState ?? EXECUTION_STATES.IDLE;
     const activeLock =
@@ -274,8 +280,7 @@ export class RunContinuationService {
         ? lockInspection.lock
         : undefined;
     const lockNamesTarget =
-      activeLock !== undefined &&
-      lockCovers(activeLock, { workflowKey, runRef });
+      activeLock !== undefined && lockCovers(activeLock, address);
     // The executing step of a live run may still shape its own queue. Pause
     // means "let the current step finish, then pause", and queuing follow-up
     // work can be part of that step, so PAUSING keeps the exception: appended
@@ -354,7 +359,7 @@ export class RunContinuationService {
     }
     const pendingRewindOnThisRun =
       descriptor.pendingEdit?.kind === WORKTREE_EDIT_KINDS.REWIND &&
-      descriptor.pendingEdit.runRef === runRef;
+      descriptor.pendingEdit.runRef === address.runRef;
     if (
       descriptor.pendingEdit &&
       !(action === RUN_CONTINUATION_ACTIONS.EDIT && pendingRewindOnThisRun)
@@ -412,8 +417,7 @@ export class RunContinuationService {
    */
   static async appendStepsToRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     tail: WorkflowStep[] | ParallelGroupTopology,
     expectedDefinitionRevision: number,
     globalMaxSteps: number,
@@ -444,19 +448,19 @@ export class RunContinuationService {
       throw new Error("Append continuation requires at least one tail step");
     }
     assertIncomingStepsHaveRequiredContent(incomingTopology.steps);
-    const runFilePath = WorkflowPaths.runFilePath(
+    assertChildRunActionAllowed(address);
+    const runFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
-      workflowKey,
-      runRef
+      address
     );
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
     return withFileLock(descriptorPath, async () => {
       const descriptor = await lineageRepository.readDescriptor(
         workspaceRoot,
-        workflowKey
+        address.workflowKey
       );
       if (descriptor.pendingEdit) {
         throw new Error(
@@ -464,7 +468,7 @@ export class RunContinuationService {
         );
       }
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
         const sourceState = source._runtime?.executionState;
@@ -621,8 +625,7 @@ export class RunContinuationService {
    */
   static async appendStepsToActiveParallelGroup(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     steps: WorkflowStep[],
     expectedDefinitionRevision: number,
     globalMaxSteps: number,
@@ -647,19 +650,19 @@ export class RunContinuationService {
     }
     assertIncomingStepsHaveRequiredContent(steps);
 
-    const runFilePath = WorkflowPaths.runFilePath(
+    assertChildRunActionAllowed(address);
+    const runFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
-      workflowKey,
-      runRef
+      address
     );
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
     return withFileLock(descriptorPath, async () => {
       const descriptor = await lineageRepository.readDescriptor(
         workspaceRoot,
-        workflowKey
+        address.workflowKey
       );
       if (descriptor.pendingEdit) {
         throw new Error(
@@ -668,7 +671,7 @@ export class RunContinuationService {
       }
 
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
 
@@ -889,29 +892,30 @@ export class RunContinuationService {
    */
   static async claimStepAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     stepId: string,
     startedAt: number = Date.now(),
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
   ): Promise<RunStepClaimResult> {
-    const runFilePath = WorkflowPaths.runFilePath(
+    const runFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
-      workflowKey,
-      runRef
+      address
     );
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
 
     return withFileLock(descriptorPath, async () => {
       // Read the descriptor under the same lock as the mutation paths. The
       // claim does not alter it, but taking this lock is what serializes the
       // claim with append/edit/remove/reorder transactions.
-      await lineageRepository.readDescriptor(workspaceRoot, workflowKey);
+      await lineageRepository.readDescriptor(
+        workspaceRoot,
+        address.workflowKey
+      );
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const definitionRevision = source.definitionRevision ?? 1;
         const topology = normalizeParallelGroupTopology({
           steps: source.steps ?? [],
@@ -983,8 +987,7 @@ export class RunContinuationService {
    */
   static async editStepAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     index: number,
     change: RunStepChange,
     expectedDefinitionRevision: number,
@@ -994,8 +997,7 @@ export class RunContinuationService {
   ): Promise<RunContinuationMutationResult> {
     return this.mutateRunDefinition(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
       (source) => {
         const topology = normalizeParallelGroupTopology({
@@ -1064,8 +1066,7 @@ export class RunContinuationService {
    */
   static async removeStepsAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     indices: number[],
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
@@ -1074,8 +1075,7 @@ export class RunContinuationService {
     let warning: string | undefined;
     const written = await this.mutateRunDefinition(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
       (source) => {
         const topology = normalizeParallelGroupTopology({
@@ -1146,8 +1146,7 @@ export class RunContinuationService {
   /** Reorder the pending suffix using absolute workflow step indices. */
   static async reorderStepsAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     absoluteOrder: number[],
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
@@ -1156,8 +1155,7 @@ export class RunContinuationService {
   ): Promise<RunContinuationMutationResult> {
     return this.reorderStepsWithOrder(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
       (source, topology, currentIndex) => {
         const protectedFailure = protectedTerminalFailureOf(
@@ -1244,8 +1242,7 @@ export class RunContinuationService {
 
   private static async reorderStepsWithOrder(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     expectedDefinitionRevision: number,
     resolvePendingOrder: (
       source: WorkingFile,
@@ -1259,8 +1256,7 @@ export class RunContinuationService {
     let warning: string | undefined;
     const written = await this.mutateRunDefinition(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
       (source) => {
         const topology = normalizeParallelGroupTopology({
@@ -1327,8 +1323,7 @@ export class RunContinuationService {
 
   private static async mutateRunDefinition(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     expectedDefinitionRevision: number,
     transform: (source: WorkingFile) => {
       workingFile: WorkingFile;
@@ -1338,24 +1333,24 @@ export class RunContinuationService {
   ): Promise<RunContinuationMutationResult> {
     const lineageRepository =
       options.lineageRepository ?? new WorkflowLineageRepository();
-    const runFilePath = WorkflowPaths.runFilePath(
+    assertChildRunActionAllowed(address);
+    const runFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
-      workflowKey,
-      runRef
+      address
     );
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
     return withFileLock(descriptorPath, async () => {
       const descriptor = await lineageRepository.readDescriptor(
         workspaceRoot,
-        workflowKey
+        address.workflowKey
       );
       if (descriptor.pendingEdit) {
         const pendingRewindOnThisRun =
           descriptor.pendingEdit.kind === WORKTREE_EDIT_KINDS.REWIND &&
-          descriptor.pendingEdit.runRef === runRef;
+          descriptor.pendingEdit.runRef === address.runRef;
         if (!options.allowDuringPendingRewind || !pendingRewindOnThisRun) {
           throw new Error(
             "Cannot edit while this workflow has a draft or pending continuation"
@@ -1363,7 +1358,7 @@ export class RunContinuationService {
         }
       }
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
         const sourceState = source._runtime?.executionState;
@@ -1412,28 +1407,26 @@ export class RunContinuationService {
    */
   static async readRunDefinitionRevision(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<number> {
-    const run = await this.readRun(workspaceRoot, workflowKey, runRef);
+    const run = await this.readRun(workspaceRoot, address);
     return run.definitionRevision ?? 1;
   }
 
   private static async readRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<WorkingFile> {
     try {
       return JSON.parse(
         await fs.readFile(
-          WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
+          WorkflowPaths.runAddressFilePath(workspaceRoot, address),
           "utf8"
         )
       ) as WorkingFile;
     } catch (error) {
       throw new Error(
-        `Failed to read run ${workflowKey}/${runRef}: ${getErrorMessage(error)}`
+        `Failed to read run ${address.workflowKey}/${address.runRef}${address.child ? ` (child ${formatChildRunSelector(address.child)})` : ""}: ${getErrorMessage(error)}`
       );
     }
   }

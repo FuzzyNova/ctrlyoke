@@ -2898,8 +2898,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     // The MCP server appends from another process...
     const append = await RunContinuationService.appendStepsToRun(
       tempWorkspace,
-      historyInit.workflowKey,
-      historyInit.runRef,
+      { workflowKey: historyInit.workflowKey, runRef: historyInit.runRef },
       [{ prompt: "appended by MCP" }],
       1,
       100,

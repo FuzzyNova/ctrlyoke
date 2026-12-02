@@ -5041,8 +5041,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
           // only the executor's own merge can see this step.
           await RunContinuationService.appendStepsToRun(
             workspace,
-            workflowKey,
-            promotion.runRef,
+            { workflowKey, runRef: promotion.runRef },
             [{ prompt: "disk-appended" }],
             queue.getState().definitionRevision,
             100,

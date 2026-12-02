@@ -351,8 +351,10 @@ suite("PromptQueue State Machine Tests", () => {
 
         await RunContinuationService.removeStepsAtRun(
           workspace,
-          queue.getState().workflowKey!,
-          promotion.runRef,
+          {
+            workflowKey: queue.getState().workflowKey!,
+            runRef: promotion.runRef,
+          },
           [0],
           queue.getState().definitionRevision
         );
@@ -404,8 +406,7 @@ suite("PromptQueue State Machine Tests", () => {
           async () => {
             const claimPromise = RunContinuationService.claimStepAtRun(
               workspace,
-              workflowKey,
-              promotion.runRef,
+              { workflowKey, runRef: promotion.runRef },
               stepId,
               123
             );
@@ -422,8 +423,7 @@ suite("PromptQueue State Machine Tests", () => {
             assert.ok(sawDescriptorLock);
             const mutationPromise = RunContinuationService.removeStepsAtRun(
               workspace,
-              workflowKey,
-              promotion.runRef,
+              { workflowKey, runRef: promotion.runRef },
               [0],
               1
             );
@@ -2889,8 +2889,7 @@ suite("PromptQueue State Machine Tests", () => {
         appendFromMcp: (prompt: string, expectedRevision: number) =>
           RunContinuationService.appendStepsToRun(
             workspace,
-            workflowKey,
-            promotion.runRef,
+            { workflowKey, runRef: promotion.runRef },
             [{ prompt }],
             expectedRevision,
             100,

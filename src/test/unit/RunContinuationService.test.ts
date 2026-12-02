@@ -3,7 +3,7 @@ import { executionStepText, executionRuntime } from "../helpers/stepAssertions";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, suite, test } from "mocha";
+import { afterEach, setup, suite, teardown, test } from "mocha";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -24,6 +24,11 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import {
+  ChildRunDirectActionError,
+  vouchForAttachedChildRun,
+} from "../../core/orchestration/ChildRunDirectAction";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   RunRef,
   RunnerHostIdentity,
@@ -144,8 +149,7 @@ suite(
 
         const target = await RunContinuationService.validateContinuationTarget(
           ws,
-          workflowKey,
-          targetRun,
+          { workflowKey, runRef: targetRun },
           repo,
           "edit"
         );
@@ -155,8 +159,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "append"
           ),
@@ -165,8 +168,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "continue"
           ),
@@ -189,8 +191,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "edit"
           ),
@@ -211,8 +212,7 @@ suite(
 
         const target = await RunContinuationService.validateContinuationTarget(
           ws,
-          workflowKey,
-          targetRun,
+          { workflowKey, runRef: targetRun },
           new WorkflowLineageRepository(),
           "edit",
           true
@@ -235,8 +235,7 @@ suite(
           const target =
             await RunContinuationService.validateContinuationTarget(
               ws,
-              workflowKey,
-              targetRun,
+              { workflowKey, runRef: targetRun },
               repo,
               action,
               true
@@ -248,8 +247,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "continue"
           ),
@@ -261,8 +259,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "append",
             true
@@ -289,8 +286,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "continue"
           ),
@@ -299,8 +295,7 @@ suite(
         const appendTarget =
           await RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             repo,
             "append"
           );
@@ -315,8 +310,7 @@ suite(
           await assert.doesNotReject(
             RunContinuationService.validateContinuationTarget(
               ws,
-              workflowKey,
-              targetRun,
+              { workflowKey, runRef: targetRun },
               repo,
               "continue"
             ),
@@ -339,8 +333,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             new WorkflowLineageRepository(),
             "continue",
             false,
@@ -414,8 +407,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "   " }],
         1,
         100,
@@ -426,8 +418,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         {
           steps: [{ prompt: "valid member" }, { prompt: "\t" }],
           parallelGroups: [
@@ -457,8 +448,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1, 9],
         1,
         new WorkflowLineageRepository()
@@ -469,8 +459,7 @@ suite("RunContinuationService topology append transaction", () => {
     assert.strictEqual(file.steps?.length, 4);
     const removed = await RunContinuationService.removeStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [1, 3],
       1,
       new WorkflowLineageRepository()
@@ -523,8 +512,7 @@ suite("RunContinuationService topology append transaction", () => {
 
     const appended = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       incoming,
       1,
       100,
@@ -564,8 +552,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         {
           steps: [
             { prompt: "member-a" },
@@ -595,8 +582,7 @@ suite("RunContinuationService topology append transaction", () => {
 
     const valid = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       {
         steps: [
           { prompt: "valid-member-a" },
@@ -622,8 +608,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         {
           steps: [{ prompt: "member-a" }, { prompt: "member-b" }],
           parallelGroups: [
@@ -657,8 +642,7 @@ suite("RunContinuationService topology append transaction", () => {
 
     const appended = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "tail-a" }, { prompt: "tail-b" }],
       1,
       100,
@@ -683,8 +667,7 @@ suite("RunContinuationService topology append transaction", () => {
 
     const first = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "fits current cap" }],
       1,
       10,
@@ -697,8 +680,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "over edited cap" }],
         first.definitionRevision,
         10,
@@ -724,8 +706,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "over cap" }],
         1,
         100,
@@ -752,8 +733,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToActiveParallelGroup(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "over cap" }],
         1,
         100,
@@ -784,8 +764,7 @@ suite("RunContinuationService topology append transaction", () => {
         try {
           await RunContinuationService.appendStepsToRun(
             workspace,
-            workflowKey,
-            runRef,
+            { workflowKey, runRef },
             steps,
             run.definitionRevision ?? 1,
             100,
@@ -870,8 +849,7 @@ suite("RunContinuationService topology append transaction", () => {
     const joined =
       await RunContinuationService.appendStepsToActiveParallelGroup(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "late-a" }, { prompt: "late-b" }],
         1,
         100,
@@ -928,8 +906,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToActiveParallelGroup(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "too late" }],
         2,
         100,
@@ -965,8 +942,7 @@ suite("RunContinuationService topology append transaction", () => {
     const joined =
       await RunContinuationService.appendStepsToActiveParallelGroup(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "sibling-a" }, { prompt: "sibling-b" }],
         1,
         100,
@@ -1016,8 +992,7 @@ suite("RunContinuationService topology append transaction", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToActiveParallelGroup(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "joined", resumeSession: true, sessionId: 3 }],
         1,
         100,
@@ -1100,8 +1075,7 @@ suite("RunContinuationService topology append transaction", () => {
     function join(steps: WorkflowStep[], executionRoot?: string) {
       return RunContinuationService.appendStepsToActiveParallelGroup(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         steps,
         1,
         100,
@@ -1119,8 +1093,7 @@ suite("RunContinuationService topology append transaction", () => {
     ) {
       return RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         index,
         { replace },
         1,
@@ -1431,8 +1404,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const inserted = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "inserted" }],
       1,
       100,
@@ -1443,8 +1415,7 @@ suite("RunContinuationService addressed step mutations", () => {
     assert.ok(inserted.warning, "an insert that shifts references warns");
     const reordered = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [0, 1, 2, 3, 5, 4, 6],
       inserted.definitionRevision,
       repository
@@ -1452,8 +1423,7 @@ suite("RunContinuationService addressed step mutations", () => {
     assert.ok(reordered.warning, "a reorder that shifts references warns");
     const removed = await RunContinuationService.removeStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [2, 3],
       reordered.definitionRevision,
       repository
@@ -1487,8 +1457,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const edited = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       2,
       { updates: { prompt: "pending (edited)" } },
       1,
@@ -1504,8 +1473,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         0,
         { updates: { prompt: "must stay done" } },
         2,
@@ -1531,8 +1499,7 @@ suite("RunContinuationService addressed step mutations", () => {
     ]);
     const repaired = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       0,
       { updates: { script: "exit 0" } },
       1,
@@ -1555,8 +1522,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         1,
         { updates: { prompt: "must stay in flight" } },
         1,
@@ -1568,8 +1534,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         2,
         { updates: { prompt: "stale" } },
         0,
@@ -1590,8 +1555,7 @@ suite("RunContinuationService addressed step mutations", () => {
     const repository = new WorkflowLineageRepository();
     const lane = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       0,
       {
         replace: {
@@ -1606,8 +1570,7 @@ suite("RunContinuationService addressed step mutations", () => {
     assert.strictEqual(lane.workingFile.steps![0]._runtime?.stepId, "kept");
     const plain = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       0,
       { replace: { prompt: "plain again" } },
       lane.definitionRevision,
@@ -1640,8 +1603,7 @@ suite("RunContinuationService addressed step mutations", () => {
     const repository = new WorkflowLineageRepository();
     const wrapped = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       {
         replace: {
@@ -1659,8 +1621,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1],
         wrapped.definitionRevision,
         repository
@@ -1669,8 +1630,7 @@ suite("RunContinuationService addressed step mutations", () => {
     );
     const unwrapped = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { replace: { prompt: "failed again" } },
       wrapped.definitionRevision,
@@ -1683,8 +1643,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1],
         unwrapped.definitionRevision,
         repository
@@ -1715,8 +1674,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         2,
         { updates: { resumeSession: true, sessionId: 2 } },
         1,
@@ -1744,8 +1702,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         0,
         { updates: {}, clearProperties: ["_runtime"] },
         1,
@@ -1756,8 +1713,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         1,
         { updates: {}, clearProperties: ["status", "details"] },
         1,
@@ -1770,8 +1726,7 @@ suite("RunContinuationService addressed step mutations", () => {
     // `immutablePrefixLength`, and an ordinary clear still works.
     const cleared = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { updates: { prompt: "pending" }, clearProperties: ["model"] },
       1,
@@ -1814,8 +1769,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.reorderStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [2, 1],
         1,
         repository
@@ -1828,8 +1782,7 @@ suite("RunContinuationService addressed step mutations", () => {
     );
     const reordered = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [1, 2],
       1,
       repository
@@ -1866,8 +1819,7 @@ suite("RunContinuationService addressed step mutations", () => {
     ]);
     const suffixOnly = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [3, 2],
       1,
       repository
@@ -1909,8 +1861,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1],
         1,
         new WorkflowLineageRepository()
@@ -1944,8 +1895,7 @@ suite("RunContinuationService addressed step mutations", () => {
     const repository = new WorkflowLineageRepository();
     const edited = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { updates: { prompt: "edited failed" } },
       1,
@@ -1958,8 +1908,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1],
         edited.definitionRevision,
         repository
@@ -1981,8 +1930,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.reorderStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [2, 1],
         edited.definitionRevision,
         repository
@@ -1991,8 +1939,7 @@ suite("RunContinuationService addressed step mutations", () => {
     );
     const stillFirst = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [1, 2],
       edited.definitionRevision,
       repository
@@ -2003,8 +1950,7 @@ suite("RunContinuationService addressed step mutations", () => {
     );
     const claimed = await RunContinuationService.claimStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       "terminal-failure",
       30,
       repository
@@ -2031,8 +1977,7 @@ suite("RunContinuationService addressed step mutations", () => {
     ]);
     const toggled = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { updates: { enabled: false } },
       1,
@@ -2045,8 +1990,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1],
         toggled.definitionRevision,
         repository
@@ -2106,8 +2050,7 @@ suite("RunContinuationService addressed step mutations", () => {
       const repository = new WorkflowLineageRepository();
       const edited = await RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         1,
         { updates: { prompt: "fixed" } },
         1,
@@ -2125,8 +2068,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await assert.rejects(
         RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey, runRef },
           [1],
           edited.definitionRevision,
           repository
@@ -2139,8 +2081,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await seedFailedGroup();
       const toggled = await RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         1,
         { updates: { enabled: false } },
         1,
@@ -2155,8 +2096,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await assert.rejects(
         RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey, runRef },
           [1],
           1,
           new WorkflowLineageRepository()
@@ -2171,8 +2111,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await assert.rejects(
         RunContinuationService.editStepAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey, runRef },
           2,
           { updates: { prompt: "edited" } },
           1,
@@ -2183,8 +2122,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await assert.rejects(
         RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey, runRef },
           [2],
           1,
           repository
@@ -2215,8 +2153,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const reordered = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [3, 2],
       1,
       repository,
@@ -2233,8 +2170,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.reorderStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [1, 2],
         2,
         repository,
@@ -2278,8 +2214,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await assert.rejects(
         RunContinuationService.reorderStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey, runRef },
           order,
           1,
           repository,
@@ -2293,8 +2228,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const reordered = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [4, 2, 3],
       1,
       repository,
@@ -2337,8 +2271,7 @@ suite("RunContinuationService addressed step mutations", () => {
       await assert.rejects(
         RunContinuationService.reorderStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey, runRef },
           [0, 1, 2],
           1,
           repository,
@@ -2362,8 +2295,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.reorderStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [],
         1,
         new WorkflowLineageRepository(),
@@ -2388,8 +2320,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "must not shift in flight" }],
         1,
         100,
@@ -2417,8 +2348,7 @@ suite("RunContinuationService addressed step mutations", () => {
       );
       await RunContinuationService.appendStepsToRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [{ prompt: "appended-a" }, { prompt: "appended-b" }],
         1,
         100,
@@ -2430,8 +2360,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await appendTwoSteps();
     const edited = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { updates: { prompt: "appended-a (edited)" } },
       2,
@@ -2446,8 +2375,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await appendTwoSteps();
     const removed = await RunContinuationService.removeStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [1],
       2,
       repository,
@@ -2463,8 +2391,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await appendTwoSteps();
     const reordered = await RunContinuationService.reorderStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [2, 1],
       2,
       repository,
@@ -2481,8 +2408,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await appendTwoSteps();
     const appendedAtEnd = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "appended-at-end" }],
       2,
       100,
@@ -2505,8 +2431,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const edited = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { updates: { prompt: "next (edited)" } },
       1,
@@ -2540,8 +2465,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         0,
         { updates: { script: "exit 1" } },
         1,
@@ -2552,8 +2476,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [0],
         1,
         repository
@@ -2573,8 +2496,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.editStepAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         0,
         { updates: { script: "exit 0" } },
         1,
@@ -2585,8 +2507,7 @@ suite("RunContinuationService addressed step mutations", () => {
     await assert.rejects(
       RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey, runRef },
         [0],
         1,
         repository
@@ -2604,8 +2525,7 @@ suite("RunContinuationService addressed step mutations", () => {
     ]);
     const edited = await RunContinuationService.editStepAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       1,
       { updates: { script: "exit 2" } },
       1,
@@ -2617,8 +2537,7 @@ suite("RunContinuationService addressed step mutations", () => {
     );
     const removed = await RunContinuationService.removeStepsAtRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [1],
       2,
       repository
@@ -2651,8 +2570,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const appended = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "after group" }],
       1,
       100,
@@ -2669,8 +2587,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const numeric = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "numeric after group" }],
       2,
       100,
@@ -2698,8 +2615,7 @@ suite("RunContinuationService addressed step mutations", () => {
 
     const appended = await RunContinuationService.appendStepsToRun(
       workspace,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       [{ prompt: "inserted next" }],
       1,
       100,
@@ -2787,8 +2703,7 @@ suite(
 
         const target = await RunContinuationService.validateContinuationTarget(
           ws,
-          workflowKey,
-          targetRun,
+          { workflowKey, runRef: targetRun },
           new WorkflowLineageRepository(),
           "continue"
         );
@@ -2826,8 +2741,7 @@ suite(
         await assert.rejects(
           RunContinuationService.validateContinuationTarget(
             ws,
-            workflowKey,
-            targetRun,
+            { workflowKey, runRef: targetRun },
             new WorkflowLineageRepository(),
             "continue"
           ),
@@ -2840,3 +2754,160 @@ suite(
     });
   }
 );
+
+suite("RunContinuationService child run addresses", () => {
+  const workflowKey = "child-addr-2026-01-01T00-00-00" as WorkflowKey;
+  const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+  const childPath = [{ segment: "step-a", attempt: 1 }] as const;
+  let workspaceRoot: string;
+
+  setup(async () => {
+    workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-child-addr-")
+    );
+    await fs.mkdir(WorkflowPaths.lineageDir(workspaceRoot, workflowKey), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      WorkflowPaths.descriptorPath(workspaceRoot, workflowKey),
+      JSON.stringify({
+        schemaVersion: 1,
+        workflowKey,
+        workflowName: "Child Addr",
+        isFavorite: false,
+        createdAt: 0,
+        lastModifiedAt: 0,
+        latestRunRef: runRef,
+        nextRunId: 2,
+        revision: 1,
+      }),
+      "utf8"
+    );
+    const parent: WorkingFile = {
+      startedAt: 0,
+      steps: [{ prompt: "parent" }],
+      definitionRevision: 1,
+      _runtime: { currentIndex: 1, executionState: EXECUTION_STATES.COMPLETED },
+    };
+    await writeTrustedRunFile(
+      WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
+      parent
+    );
+    const child: WorkingFile = {
+      startedAt: 0,
+      steps: [{ prompt: "child" }],
+      definitionRevision: 1,
+      _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.IDLE },
+    };
+    await writeTrustedRunFile(
+      WorkflowPaths.childRunFilePath(workspaceRoot, workflowKey, runRef, [
+        ...childPath,
+      ]),
+      child
+    );
+  });
+
+  teardown(async () => {
+    await fs.rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  const childAddress = (): ChildRunAddress =>
+    WorkflowPaths.childAddressOf({ workflowKey, runRef }, childPath);
+
+  test("refuses every direct action on a child address that is not the caller's own run", async () => {
+    const address = childAddress();
+    const append = () =>
+      RunContinuationService.appendStepsToRun(
+        workspaceRoot,
+        address,
+        [{ prompt: "more" }],
+        1,
+        100
+      );
+    await assert.rejects(append, ChildRunDirectActionError);
+    await assert.rejects(
+      () =>
+        RunContinuationService.validateContinuationTarget(
+          workspaceRoot,
+          address
+        ),
+      /continue the parent run instead/
+    );
+    await assert.rejects(
+      () =>
+        RunContinuationService.editStepAtRun(
+          workspaceRoot,
+          address,
+          0,
+          { updates: { prompt: "edited" } },
+          1
+        ),
+      ChildRunDirectActionError
+    );
+    await assert.rejects(
+      () =>
+        RunContinuationService.removeStepsAtRun(workspaceRoot, address, [0], 1),
+      ChildRunDirectActionError
+    );
+    await assert.rejects(
+      () =>
+        RunContinuationService.reorderStepsAtRun(
+          workspaceRoot,
+          address,
+          [0],
+          1
+        ),
+      ChildRunDirectActionError
+    );
+  });
+
+  test("accepts only the address object vouched for as the attached run, not a copy", async () => {
+    const vouched = vouchForAttachedChildRun(childAddress());
+    await assert.rejects(
+      () =>
+        RunContinuationService.appendStepsToRun(
+          workspaceRoot,
+          { ...vouched },
+          [{ prompt: "more" }],
+          1,
+          100
+        ),
+      ChildRunDirectActionError
+    );
+
+    const appended = await RunContinuationService.appendStepsToRun(
+      workspaceRoot,
+      vouched,
+      [{ prompt: "more" }],
+      1,
+      100
+    );
+    assert.strictEqual(appended.stepsAdded, 1);
+    const childFile = JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.childRunFilePath(workspaceRoot, workflowKey, runRef, [
+          ...childPath,
+        ]),
+        "utf8"
+      )
+    ) as WorkingFile;
+    assert.strictEqual(childFile.steps?.length, 2);
+    const parentFile = JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
+        "utf8"
+      )
+    ) as WorkingFile;
+    assert.strictEqual(parentFile.steps?.length, 1);
+  });
+
+  test("a top-level address is unaffected by the child refusal", async () => {
+    const target = await RunContinuationService.validateContinuationTarget(
+      workspaceRoot,
+      { workflowKey, runRef },
+      new WorkflowLineageRepository(),
+      "edit"
+    );
+    assert.strictEqual(target.definitionRevision, 1);
+  });
+});

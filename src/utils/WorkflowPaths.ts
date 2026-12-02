@@ -968,3 +968,60 @@ export function parentLinkOf(address: ChildRunAddress): SubWorkflowParentLink {
         loopIndex: segment.pass - 1,
       };
 }
+
+/** The attempt numbers on disk under `children/<segment>/` of a run directory, ascending. */
+export async function listChildAttempts(
+  runDirPath: string,
+  segment: string
+): Promise<number[]> {
+  if (!parseChildRunSegment(segment)) return [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(
+      path.join(childRunsDir(runDirPath), segment),
+      { withFileTypes: true }
+    );
+  } catch (error) {
+    if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return [];
+    throw error;
+  }
+  return entries
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        /^[1-9]\d*$/.test(entry.name) &&
+        Number.isSafeInteger(Number(entry.name))
+    )
+    .map((entry) => Number(entry.name))
+    .sort((left, right) => left - right);
+}
+
+/** Whether two run addresses name the same run (same root and same child path). */
+export function isSameRunAddress(left: RunAddress, right: RunAddress): boolean {
+  const leftChild = left.child ?? [];
+  const rightChild = right.child ?? [];
+  return (
+    left.workflowKey === right.workflowKey &&
+    left.runRef === right.runRef &&
+    leftChild.length === rightChild.length &&
+    leftChild.every(
+      (entry, index) =>
+        entry.segment === rightChild[index].segment &&
+        entry.attempt === rightChild[index].attempt
+    )
+  );
+}
+
+/** A child address under `root` for a non-empty child path. */
+export function childAddressOf(
+  root: Pick<WorkflowRunAddress, "workflowKey" | "runRef">,
+  entries: readonly ChildRunPathEntry[]
+): ChildRunAddress {
+  const [first, ...rest] = entries;
+  if (!first) throw new Error("Child run path must not be empty");
+  return {
+    workflowKey: root.workflowKey,
+    runRef: root.runRef,
+    child: [first, ...rest],
+  };
+}

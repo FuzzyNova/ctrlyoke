@@ -95,8 +95,7 @@ export async function editStepCommand(
   }
   const edited = await RunContinuationService.editStepAtRun(
     context.workspaceRoot,
-    target.workflowKey,
-    target.runRef,
+    { workflowKey: target.workflowKey, runRef: target.runRef },
     index,
     change,
     target.definitionRevision,
@@ -136,8 +135,7 @@ export async function removeStepCommand(
   );
   const removed = await RunContinuationService.removeStepsAtRun(
     context.workspaceRoot,
-    target.workflowKey,
-    target.runRef,
+    { workflowKey: target.workflowKey, runRef: target.runRef },
     [index],
     target.definitionRevision,
     context.lineageRepository,
@@ -177,8 +175,7 @@ export async function reorderStepsCommand(
   );
   const reordered = await RunContinuationService.reorderStepsAtRun(
     context.workspaceRoot,
-    target.workflowKey,
-    target.runRef,
+    { workflowKey: target.workflowKey, runRef: target.runRef },
     order,
     target.definitionRevision,
     context.lineageRepository,
@@ -289,8 +286,7 @@ async function resolveEditTarget(
   );
   const target = await RunContinuationService.validateContinuationTarget(
     context.workspaceRoot,
-    workflowKey,
-    runRef,
+    { workflowKey, runRef },
     context.lineageRepository,
     "edit",
     true,

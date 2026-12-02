@@ -2337,8 +2337,7 @@ async function executeAddressedCliOperation(
     );
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       tail,
       target.definitionRevision,
       ConfigurationUtils.getGlobalMaxSteps(),
@@ -2501,8 +2500,7 @@ async function validateCliContinuationTarget(
 }> {
   return RunContinuationService.validateContinuationTarget(
     workspaceRoot,
-    workflowKey,
-    runRef,
+    { workflowKey, runRef },
     lineageRepository,
     action,
     false,

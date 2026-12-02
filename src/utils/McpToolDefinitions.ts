@@ -179,7 +179,7 @@ export interface McpReorderStepsArguments {
 }
 
 export interface McpReadOutputArguments {
-  run?: { workflowKey: string; runRef: string };
+  run?: { workflowKey: string; runRef: string; child?: string };
   indices?: number[];
   cursor?: string;
   limit?: number;
@@ -187,16 +187,21 @@ export interface McpReadOutputArguments {
 }
 
 export interface McpWorkflowStatusArguments {
-  run?: { workflowKey: string; runRef: string };
+  run?: { workflowKey: string; runRef: string; child?: string };
 }
 
 const MCP_DESCENDANT_RUN_SCHEMA: McpToolInputSchema = {
   type: "object",
   description:
-    "Inspect the attached run or a descendant started by one of its sub-workflow steps. Descendants at any depth are accepted.",
+    "Inspect the attached run or a descendant started by one of its sub-workflow steps. Descendants at any depth are accepted; name a child run with child.",
   properties: {
     workflowKey: { type: "string" },
     runRef: { type: "string" },
+    child: {
+      type: "string",
+      description:
+        "Optional. Selects one of the run's child runs by path from the run named by workflowKey and runRef: segment names joined by '/', each optionally followed by '#<attempt>' (the latest attempt when omitted), for example 'final-2/p3#1'. Use the child selector a childRun entry in workflow_status reports.",
+    },
   },
   required: ["workflowKey", "runRef"],
   additionalProperties: false,
@@ -509,7 +514,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_WORKFLOW_STATUS_TOOL_NAME,
     description:
-      "See each workflow step's type, status, sessionId, and whether it resumes an earlier session (resumeSession, including a value inherited from the workflow). Each prompt step also shows its harness and executionMode (interactive or headless): what it ran with once started, otherwise what it will run with. Finished prompt steps include gitOutcome when the git snapshot succeeded: HEAD at start and end for each repository, plus whether the tree was dirty at the end. This is advisory data, not an execution gate; it is omitted when unavailable. Prompt steps include a prompt preview; script steps include a script preview. A workflow step, including a lane queued with worktree { use }, includes childRun with its workflowKey and runRef (omitted when the step failed before a child run existed, leaving only its outcome): while the child runs, also its executionState and, for a lane, its worktree branch; once settled, its outcome, including a lane's branch and merge result. metadata shows the workflow's harness, model, resumeSession, and executionMode, which appended prompt steps inherit; append_step can override these. metadata.conditionPresets lists the condition presets you can attach to a step as endCondition or preCondition { use: name }, with each one's script preview, required params, and retry limit; an empty list means the workflow declares none. metadata.worktreePresets lists the worktree presets you can queue a step in its own worktree with (append_step worktree { use: name }), with whether each merges back and its setup preview; an empty list means lanes are unavailable. A headless step cannot wait on background work: its process exits when the agent ends its turn. Codex cannot wait on background work in either mode. Finished prompt steps also report tokens, cost and contextWindow. self shows your own step's contextWindow (usedTokens, size, percentUsed) and tokens while you run: check self.contextWindow before cutting a task short for context, and finish the work if you're below ~80%. self is omitted when the call can't be tied to a step of the attached run. Call read_output with a step's index to read its full prompt or script. Pass run to inspect the attached workflow or one of its descendant runs; descendants at any depth are accepted.",
+      "See each workflow step's type, status, sessionId, and whether it resumes an earlier session (resumeSession, including a value inherited from the workflow). Each prompt step also shows its harness and executionMode (interactive or headless): what it ran with once started, otherwise what it will run with. Finished prompt steps include gitOutcome when the git snapshot succeeded: HEAD at start and end for each repository, plus whether the tree was dirty at the end. This is advisory data, not an execution gate; it is omitted when unavailable. Prompt steps include a prompt preview; script steps include a script preview. A workflow step, including a lane queued with worktree { use }, includes childRun with its workflowKey and runRef (and child, the selector to pass as run.child, when the child is stored inside the run) (omitted when the step failed before a child run existed, leaving only its outcome): while the child runs, also its executionState and, for a lane, its worktree branch; once settled, its outcome, including a lane's branch and merge result. metadata shows the workflow's harness, model, resumeSession, and executionMode, which appended prompt steps inherit; append_step can override these. metadata.conditionPresets lists the condition presets you can attach to a step as endCondition or preCondition { use: name }, with each one's script preview, required params, and retry limit; an empty list means the workflow declares none. metadata.worktreePresets lists the worktree presets you can queue a step in its own worktree with (append_step worktree { use: name }), with whether each merges back and its setup preview; an empty list means lanes are unavailable. A headless step cannot wait on background work: its process exits when the agent ends its turn. Codex cannot wait on background work in either mode. Finished prompt steps also report tokens, cost and contextWindow. self shows your own step's contextWindow (usedTokens, size, percentUsed) and tokens while you run: check self.contextWindow before cutting a task short for context, and finish the work if you're below ~80%. self is omitted when the call can't be tied to a step of the attached run. Call read_output with a step's index to read its full prompt or script. Pass run to inspect the attached workflow or one of its descendant runs; descendants at any depth are accepted.",
     inputSchema: {
       type: "object",
       properties: { run: MCP_DESCENDANT_RUN_SCHEMA },

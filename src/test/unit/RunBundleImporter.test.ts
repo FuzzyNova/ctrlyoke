@@ -794,11 +794,10 @@ suite("RunBundleImporter", () => {
     assert.ok(runFile._runtime.importedFrom);
     assert.strictEqual(
       (
-        await RunContinuationService.validateContinuationTarget(
-          workspace,
-          result.workflowKey,
-          result.runRef
-        )
+        await RunContinuationService.validateContinuationTarget(workspace, {
+          workflowKey: result.workflowKey,
+          runRef: result.runRef,
+        })
       ).allowInterruptedRun,
       false
     );
@@ -1030,11 +1029,10 @@ suite("RunBundleImporter", () => {
       /Base commit .* unavailable/
     );
     await assert.rejects(
-      RunContinuationService.validateContinuationTarget(
-        workspace,
-        result.workflowKey,
-        result.runRef
-      ),
+      RunContinuationService.validateContinuationTarget(workspace, {
+        workflowKey: result.workflowKey,
+        runRef: result.runRef,
+      }),
       /This run was imported view-only:.*Base commit .* unavailable/
     );
   });
@@ -1047,11 +1045,10 @@ suite("RunBundleImporter", () => {
     assert.strictEqual(result.status, "imported");
     if (result.status !== "imported") return;
     await assert.rejects(
-      RunContinuationService.validateContinuationTarget(
-        workspace,
-        result.workflowKey,
-        result.runRef
-      ),
+      RunContinuationService.validateContinuationTarget(workspace, {
+        workflowKey: result.workflowKey,
+        runRef: result.runRef,
+      }),
       /This run was imported view-only: this bundle contains history only/
     );
   });

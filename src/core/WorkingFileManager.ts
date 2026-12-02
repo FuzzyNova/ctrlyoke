@@ -1832,8 +1832,7 @@ export class WorkingFileManager {
   }> {
     return RunContinuationService.appendStepsToRun(
       workspaceFolderPath,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       tail,
       expectedDefinitionRevision,
       globalMaxSteps,

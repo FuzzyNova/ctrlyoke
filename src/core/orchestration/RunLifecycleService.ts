@@ -785,8 +785,7 @@ export class RunLifecycleService {
     await this.assertChildRunClaimable(workspaceRoot, address, resident);
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
-      address.workflowKey,
-      address.runRef,
+      { workflowKey: address.workflowKey, runRef: address.runRef },
       tail,
       expectedDefinitionRevision,
       ConfigurationUtils.getGlobalMaxSteps(),
