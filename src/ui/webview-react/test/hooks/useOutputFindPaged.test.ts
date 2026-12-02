@@ -209,6 +209,43 @@ describe("useOutputFind on a paged run view", () => {
     expect(hook.result.current.activeMatch?.rowKey).toBe("b");
   });
 
+  it("moves the approximate position with every step, not only when rows change", async () => {
+    // Found on the dev host: Enter advanced the match but the counter kept
+    // the old position until a page happened to land.
+    applyPaged();
+    const rows = [
+      light("a", "needle one"),
+      bashRow("b", "body-b"),
+      light("c", "needle two"),
+      light("d", "needle three"),
+    ];
+    ensureRunViewPages.mockReturnValue(new Promise(() => undefined));
+    const hook = renderHook(() => useOutputFind(rows, onReveal));
+    search(hook);
+    act(() => {
+      receiveRunViewFindResult(
+        result(lastRequestId(), [{ pageId: "p1", bodyId: "body-b", count: 3 }])
+      );
+    });
+    expect(hook.result.current.state.approximatePosition).toBe(1);
+    await act(async () => {
+      hook.result.current.navigate(1);
+    });
+    expect(hook.result.current.state.approximatePosition).toBe(2);
+    await act(async () => {
+      hook.result.current.navigate(1);
+    });
+    expect(hook.result.current.state.approximatePosition).toBe(1 + 3 + 1);
+    await act(async () => {
+      hook.result.current.navigate(1);
+    });
+    expect(hook.result.current.state.approximatePosition).toBe(1 + 3 + 1 + 1);
+    await act(async () => {
+      hook.result.current.navigate(-1);
+    });
+    expect(hook.result.current.state.approximatePosition).toBe(1 + 3 + 1);
+  });
+
   it("skips a false-positive candidate and keeps stepping", async () => {
     applyPaged();
     let rows = [

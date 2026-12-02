@@ -72,7 +72,7 @@ export function planPageRequest(input: PageRequestPlanInput): PageRequestPlan {
   }
 
   // 3. Beyond the viewport: in the scroll direction within the margin, nearest
-  // first; at rest, one page past each edge.
+  // first; at rest, one page past each edge, within the margin.
   const below = stubs.filter((stub) => stub.start >= ve);
   const above = stubs.filter((stub) => stub.end <= vs).reverse();
   if (input.direction === SCROLL_DIRECTIONS.DOWN) {
@@ -86,10 +86,16 @@ export function planPageRequest(input: PageRequestPlanInput): PageRequestPlan {
       add(stub);
     }
   } else {
-    for (const edge of [below, above]) {
-      for (const stub of edge) {
-        if (add(stub)) break;
-      }
+    // Bounded by the margin too: "the nearest unloaded page" with no bound
+    // walks the whole run one arrival at a time, and once eviction starts it
+    // re-requests the page it just dropped, forever.
+    for (const stub of below) {
+      if (stub.start - ve > input.marginPx) break;
+      if (add(stub)) break;
+    }
+    for (const stub of above) {
+      if (vs - stub.end > input.marginPx) break;
+      if (add(stub)) break;
     }
   }
 

@@ -257,7 +257,9 @@ export function useOutputFind(
         ...summary,
       };
     });
-  }, [matches, truncated]);
+    // currentMatch too: navigate/search/confirmation move it without
+    // recomputing the approximate position, which weighs the matches before it.
+  }, [matches, truncated, state.currentMatch]);
 
   // Finish stepping onto a candidate once its row is no longer a placeholder
   // (page arrived, or the load failed and it was skipped): land on the row's

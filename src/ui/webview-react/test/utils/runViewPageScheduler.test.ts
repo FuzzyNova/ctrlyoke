@@ -59,6 +59,19 @@ describe("planPageRequest", () => {
     expect(result.pageIds).toEqual(["p4", "p5", "p7", "p2"]);
   });
 
+  it("at rest, never reaches past the margin for an edge page", () => {
+    // Found on the dev host: with the nearest edge pages resident, an
+    // unbounded "next unloaded page" walked the whole run, page by page,
+    // until eviction dropped the farthest one and the walk asked for it
+    // again, forever.
+    const excluded = new Set(["p6", "p7", "p3", "p2"]);
+    const result = plan({
+      marginPx: 100,
+      isExcluded: (id) => excluded.has(id),
+    });
+    expect(result.pageIds).toEqual(["p4", "p5"]);
+  });
+
   it("sends nothing while seeking, and nothing without stubs", () => {
     expect(plan({ seeking: true }).pageIds).toEqual([]);
     expect(plan({ stubs: [] }).pageIds).toEqual([]);
