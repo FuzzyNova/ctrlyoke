@@ -919,7 +919,8 @@ export class CliEventNormalizer {
             this.replaceSlot(
               existingIndex,
               mergeInitiatedWithCompleted(this.output[existingIndex], event),
-              changedSlots
+              changedSlots,
+              event
             );
             continue;
           }
@@ -957,7 +958,8 @@ export class CliEventNormalizer {
             this.replaceSlot(
               outputIndex,
               mergeInitiatedWithCompleted(this.output[outputIndex], event),
-              changedSlots
+              changedSlots,
+              event
             );
             if (pendingMatch) {
               removePending(this.pending, pendingMatch);
@@ -987,7 +989,8 @@ export class CliEventNormalizer {
                 this.output[pendingMatch.index],
                 event.timestamp
               ),
-              changedSlots
+              changedSlots,
+              event
             );
             if (pendingMatch.kind !== PENDING_KINDS.SEMANTIC) {
               removePending(this.pending, pendingMatch);
@@ -1013,7 +1016,8 @@ export class CliEventNormalizer {
                 this.output[fallbackIndex],
                 event.timestamp
               ),
-              changedSlots
+              changedSlots,
+              event
             );
             continue;
           }
@@ -1032,7 +1036,8 @@ export class CliEventNormalizer {
           this.replaceSlot(
             pendingMatch.index,
             mergeInitiatedWithCompleted(this.output[pendingMatch.index], event),
-            changedSlots
+            changedSlots,
+            event
           );
           removePending(this.pending, pendingMatch);
           continue;
@@ -1046,7 +1051,8 @@ export class CliEventNormalizer {
           this.replaceSlot(
             fallbackIndex,
             mergeInitiatedWithCompleted(this.output[fallbackIndex], event),
-            changedSlots
+            changedSlots,
+            event
           );
           continue;
         }
@@ -1100,12 +1106,14 @@ export class CliEventNormalizer {
   private replaceSlot(
     index: number,
     event: CliEvent,
-    changedSlots: Set<number>
+    changedSlots: Set<number>,
+    incoming: CliEvent
   ): void {
     const previous = this.output[index];
-    // Only a live event reaches a slot a paged load stubbed; the merged slot
-    // is no longer a stub (`dropStubBody`).
-    if (previous.body !== undefined) event = dropStubBody(event);
+    // A full incoming event supplies live content; a stub retains its own body ref.
+    if (previous.body !== undefined && incoming.body === undefined) {
+      event = dropStubBody(event);
+    }
     if (!eventsEqual(previous, event)) {
       this.output[index] = event;
       changedSlots.add(index);

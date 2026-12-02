@@ -209,6 +209,61 @@ function resetStore() {
 beforeEach(resetStore);
 
 describe("live events merging into stubs of a paged run view", () => {
+  it("keeps the later body when paged bash stubs merge after an unrelated live event", () => {
+    const updates = [
+      slice(1, [bash(OPERATION_STATUS.INITIATED, "first")]),
+      slice(2, [bash(OPERATION_STATUS.INITIATED, "second")]),
+      slice(3, [bash(OPERATION_STATUS.COMPLETED, LIVE_OUTPUT)]),
+    ];
+    const history = {
+      ...makeHistory(),
+      orderedEntries: [aggregate(updates)],
+      activityEntries: updates,
+    };
+    useWorkflowStore.getState().hydrateLiveRunHistory(history);
+    liveEvents(
+      [
+        {
+          type: CLI_EVENT_TYPES.TEXT,
+          timestamp: 4000,
+          data: { text: "unrelated" },
+        } as CliEvent,
+      ],
+      210
+    );
+    const referenceRows = eventRows(buildOutputRows(rowInput()).rows).filter(
+      (row) => row.event.type === CLI_EVENT_TYPES.BASH_COMMAND
+    );
+    const reference = referenceRows[referenceRows.length - 1];
+    resetStore();
+    const paged = buildPagedRunHistory(history, {
+      pageBudgetBytes: 512,
+      nextSequence: 1,
+    });
+    useWorkflowStore
+      .getState()
+      .hydrateLiveRunHistory(expandPagedAggregateEvents(paged.history));
+    liveEvents(
+      [
+        {
+          type: CLI_EVENT_TYPES.TEXT,
+          timestamp: 4000,
+          data: { text: "unrelated" },
+        } as CliEvent,
+      ],
+      210
+    );
+    const input = rowInput();
+    const rows = buildOutputRows(input).rows;
+    expect(
+      rowFor(rows, CLI_EVENT_TYPES.BASH_COMMAND, "b1")?.event.body
+    ).toBeDefined();
+    const filled = new RunViewBodyRowSwapper().apply(rows, paged.pages, input);
+    expect(
+      rowFor(filled, CLI_EVENT_TYPES.BASH_COMMAND, "b1")?.event.data
+    ).toEqual(reference.event.data);
+  });
+
   it("starts with stub rows for the open tool call and bash command", () => {
     loadPaged();
     const rows = buildOutputRows(rowInput()).rows;
