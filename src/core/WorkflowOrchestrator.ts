@@ -4133,6 +4133,14 @@ export class WorkflowOrchestrator
     );
   }
 
+  async findInRunViewForClient(
+    request: Parameters<RunViewPublisher["findInRunViewForClient"]>[0],
+    send: (message: unknown) => void,
+    clientId: string
+  ): Promise<void> {
+    await this.runViewPublisher.findInRunViewForClient(request, send, clientId);
+  }
+
   /**
    * Whether a step of `address` is executing right now (running, pausing or
    * cancelling), in this host or in another process. Undo/redo is refused for

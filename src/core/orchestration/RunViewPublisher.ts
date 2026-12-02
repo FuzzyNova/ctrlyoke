@@ -1,3 +1,4 @@
+import { findRunViewBodyCandidates } from "../../utils/RunViewBodyFind";
 import { RUN_VIEW_INITIAL_BODY_BUDGET_BYTES } from "../../utils/RunViewPaging";
 import {
   RUN_VIEW_PAGE_KINDS,
@@ -583,49 +584,13 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       );
       return;
     }
-    let delivery = await this.peekPagedDelivery(address);
-    let cache = "hit";
-    if (
-      delivery?.nextSequence !== nextSequence &&
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-      this.host.workspaceRoot
-    ) {
-      const manifestPath = new OutputHistoryManager(
-        this.host.workspaceRoot
-      ).getHistoryFilePath(address.workflowKey, address.runRef);
-      const history = this.runHistoryCache.peekPinned(
-        clientId,
-        manifestPath,
-        nextSequence
-      );
-      if (history) {
-        const pinned = this.runHistoryCache.getDelivery(history);
-        if (pinned.paged) {
-          delivery = { history, ...pinned, paged: pinned.paged };
-          cache = "pinned";
-        }
-      }
-    }
-    if (!delivery && address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const workspaceRoot = this.requireWorkspaceRoot();
-      const descriptor = await this.host.lineageRepository.readDescriptor(
-        workspaceRoot,
-        address.workflowKey
-      );
-      const history = await this.readCachedRunHistory(
-        new OutputHistoryManager(workspaceRoot),
-        address.workflowKey,
-        address.runRef,
-        descriptor.importedFrom
-      );
-      if (history) {
-        const rebuilt = this.runHistoryCache.getDelivery(history);
-        if (rebuilt.paged)
-          delivery = { history, ...rebuilt, paged: rebuilt.paged };
-      }
-      cache = "rebuilt";
-    }
+    const resolved = await this.resolvePagedDelivery(
+      address,
+      clientId,
+      nextSequence
+    );
     if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
+    const { delivery, cache } = resolved;
     if (!delivery || delivery.nextSequence !== nextSequence) {
       Log.info(
         `[RunViewPaging] pages stale cache=stale ${label} request=${requestId} requested=${nextSequence} current=${delivery?.nextSequence ?? "none"} pageIds=${pageIds.length} ms=${Date.now() - startedAt}`
@@ -672,6 +637,104 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     Log.info(
       `[RunViewPaging] pages served cache=${cache} ${label} request=${requestId} pages=${Object.keys(pages).length} bytes=${bytes} stale=0 unknown=${unknown} ms=${Date.now() - startedAt}`
     );
+  }
+
+  /** Search the same current or pinned snapshot used for page requests. */
+  async findInRunViewForClient(
+    request: {
+      address: WorkflowViewAddress;
+      requestId: string;
+      nextSequence: number;
+      query: string;
+      caseSensitive: boolean;
+    },
+    send: (message: unknown) => void,
+    clientId: string
+  ): Promise<void> {
+    const startedAt = Date.now();
+    const { address, requestId, nextSequence, query, caseSensitive } = request;
+    if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
+    const { delivery } = await this.resolvePagedDelivery(
+      address,
+      clientId,
+      nextSequence
+    );
+    if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
+    if (!delivery || delivery.nextSequence !== nextSequence) {
+      await this.loadRunViewForClient(address, send, clientId);
+      return;
+    }
+    const { candidates, truncated } = findRunViewBodyCandidates(
+      delivery.paged,
+      query,
+      caseSensitive
+    );
+    if (
+      secretRedactionService.isRedactedAtCurrentGeneration(delivery.history)
+    ) {
+      secretRedactionService.markRedacted(candidates);
+    }
+    send({
+      type: MESSAGE_TYPES.FIND_IN_RUN_VIEW_RESULT,
+      requestId,
+      address,
+      nextSequence,
+      candidates,
+      truncated,
+    });
+    Log.info(
+      `[RunViewPaging] find queryLength=${query.length} candidates=${candidates.length} truncated=${truncated} ms=${Date.now() - startedAt}`
+    );
+  }
+
+  private async resolvePagedDelivery(
+    address: WorkflowViewAddress,
+    clientId: string,
+    nextSequence: number
+  ) {
+    let delivery = await this.peekPagedDelivery(address);
+    let cache = "hit";
+    if (
+      delivery?.nextSequence !== nextSequence &&
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      this.host.workspaceRoot
+    ) {
+      const manifestPath = new OutputHistoryManager(
+        this.host.workspaceRoot
+      ).getHistoryFilePath(address.workflowKey, address.runRef);
+      const history = this.runHistoryCache.peekPinned(
+        clientId,
+        manifestPath,
+        nextSequence
+      );
+      if (history) {
+        const pinned = this.runHistoryCache.getDelivery(history);
+        if (pinned.paged) {
+          delivery = { history, ...pinned, paged: pinned.paged };
+          cache = "pinned";
+        }
+      }
+    }
+    if (!delivery && address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      const workspaceRoot = this.requireWorkspaceRoot();
+      const descriptor = await this.host.lineageRepository.readDescriptor(
+        workspaceRoot,
+        address.workflowKey
+      );
+      const history = await this.readCachedRunHistory(
+        new OutputHistoryManager(workspaceRoot),
+        address.workflowKey,
+        address.runRef,
+        descriptor.importedFrom
+      );
+      if (history) {
+        const rebuilt = this.runHistoryCache.getDelivery(history);
+        if (rebuilt.paged)
+          delivery = { history, ...rebuilt, paged: rebuilt.paged };
+      }
+      cache = "rebuilt";
+    }
+    return { delivery, cache };
   }
 
   /** The current cached paged form for a run address, or undefined. */

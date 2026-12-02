@@ -881,6 +881,8 @@ export const MESSAGE_TYPES = {
   // Output history messages
   OUTPUT_HISTORY_LOADED: "outputHistoryLoaded", // Extension -> Webview: Load history for display
   LOAD_RUN_VIEW: "loadRunView", // Webview -> Extension: Switch this client's displayed draft/run
+  FIND_IN_RUN_VIEW: "findInRunView",
+  FIND_IN_RUN_VIEW_RESULT: "findInRunViewResult",
   LOAD_RUN_VIEW_PAGES: "loadRunViewPages", // Webview -> Extension: Fetch bodies of a paged run view by page id
   RUN_VIEW_PAGES_LOADED: "runViewPagesLoaded", // Extension -> Webview: Page bodies for a LOAD_RUN_VIEW_PAGES request
   LOAD_RUN_SUMMARIES: "loadRunSummaries", // Webview -> Extension: Fetch another lineage's run list (summary-only, no view switch)
@@ -3592,6 +3594,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE]: IP.SERVED, // read-only: reads the parent lineage's copy-source record
   [MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION]: IP.SERVED, // its commit edits through the projection commit when the address is INLINE, never through the bound parent
   [MESSAGE_TYPES.LOAD_RUN_VIEW]: IP.SERVED, // lineage addresses only; clears the frames
+  [MESSAGE_TYPES.FIND_IN_RUN_VIEW]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES]: IP.WORKSPACE_GLOBAL, // read-only slice of a run's cached history; never binds or switches the view
   [MESSAGE_TYPES.GET_RECENT_WORKFLOWS]: IP.SERVED,
   [MESSAGE_TYPES.GET_WORKFLOWS_LIST]: IP.WORKSPACE_GLOBAL,

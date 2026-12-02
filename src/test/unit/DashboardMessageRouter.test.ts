@@ -4719,3 +4719,45 @@ suite("DashboardMessageRouter — LOAD_RUN_VIEW_PAGES", () => {
     assert.strictEqual(called, 0);
   });
 });
+
+suite("DashboardMessageRouter — FIND_IN_RUN_VIEW", () => {
+  test("routes valid requests and ignores malformed requests", async () => {
+    const calls: unknown[][] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          findInRunViewForClient: async (...args: unknown[]) => {
+            calls.push(args);
+          },
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    const request = {
+      type: MESSAGE_TYPES.FIND_IN_RUN_VIEW,
+      address: {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-2026-01-01T00-00-00-000Z",
+      },
+      requestId: "find",
+      nextSequence: 5,
+      query: "needle",
+      caseSensitive: false,
+    };
+    assert.ok(isClientMessageType(request.type));
+    await router.route(request, {
+      clientTag: "browser:1",
+      postMessage: () => {},
+    });
+    await router.route(
+      { ...request, caseSensitive: "false" },
+      { clientTag: "browser:1", postMessage: () => {} }
+    );
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0][2], "browser:1");
+  });
+});

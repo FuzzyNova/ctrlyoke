@@ -1,3 +1,5 @@
+import { findRunViewBodyCandidates } from "../../utils/RunViewBodyFind";
+import { RUN_VIEW_FIND_MAX_CANDIDATES } from "../../utils/RunViewPaging";
 import * as assert from "assert";
 import type { CliEvent, UnifiedDiffHunk } from "../../types/CliOutputTypes";
 import {
@@ -734,5 +736,69 @@ suite("RunViewPagedHistory", () => {
       (stubs[1].data as { command: string }).command
     );
     assert.strictEqual(normalizeCliEvents(stubs).length, 2);
+  });
+});
+
+suite("run view body find", () => {
+  test("searches extracted bodies in order, including snapshot patches, not stub fields", () => {
+    const history = makeHistory();
+    const paged = buildPagedRunHistory(history, BUILD);
+    const candidates = findRunViewBodyCandidates(paged, "+c", true).candidates;
+    assert.ok(candidates.some((candidate) => candidate.bodyId.startsWith("s")));
+    assert.deepStrictEqual(
+      findRunViewBodyCandidates(paged, "paged-fixture", false).candidates,
+      []
+    );
+    const ids = paged.pageTable.flatMap((page) =>
+      Object.keys(paged.pages[page.id])
+    );
+    assert.deepStrictEqual(
+      candidates.map((item) => item.bodyId),
+      ids.filter((id) => candidates.some((item) => item.bodyId === id))
+    );
+  });
+
+  test("counts nested strings with case sensitivity and sanitized bash output", () => {
+    const paged = buildPagedRunHistory(makeHistory(), BUILD);
+    const page = paged.pageTable[0];
+    paged.pages[page.id] = {
+      e0: {
+        output: "\u001b[31mNeedle\u001b[0m needle",
+        nested: ["needle", { value: "Needle" }],
+      },
+    };
+    paged.pageTable = [page];
+    assert.strictEqual(
+      findRunViewBodyCandidates(paged, "needle", false).candidates[0].count,
+      4
+    );
+    assert.strictEqual(
+      findRunViewBodyCandidates(paged, "needle", true).candidates[0].count,
+      2
+    );
+    assert.deepStrictEqual(
+      findRunViewBodyCandidates(paged, "31m", true).candidates,
+      []
+    );
+  });
+
+  test("caps candidates and reports truncation only when another body matches", () => {
+    const paged = buildPagedRunHistory(makeHistory(), BUILD);
+    const page = paged.pageTable[0];
+    paged.pageTable = [page];
+    paged.pages[page.id] = Object.fromEntries(
+      Array.from({ length: RUN_VIEW_FIND_MAX_CANDIDATES }, (_, i) => [
+        `e${i}`,
+        { content: "needle" },
+      ])
+    );
+    assert.strictEqual(
+      findRunViewBodyCandidates(paged, "needle", true).truncated,
+      false
+    );
+    paged.pages[page.id].extra = { content: "needle" };
+    const result = findRunViewBodyCandidates(paged, "needle", true);
+    assert.strictEqual(result.candidates.length, RUN_VIEW_FIND_MAX_CANDIDATES);
+    assert.strictEqual(result.truncated, true);
   });
 });

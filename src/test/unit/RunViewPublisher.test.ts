@@ -1358,4 +1358,55 @@ suite("RunViewPublisher run-history cache", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+  test("find serves current and pinned bodies, reloads stale watermarks, and drops changed addresses", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      const manager = await seedPagedRun(root);
+      const loaded = await load(publisher, "client");
+      const request = {
+        address,
+        requestId: "find-1",
+        nextSequence: loaded.nextSequence,
+        query: "heavy",
+        caseSensitive: false,
+      };
+      const sent: any[] = [];
+      await publisher.findInRunViewForClient(
+        request,
+        (m) => sent.push(m),
+        "client"
+      );
+      assert.strictEqual(sent[0].type, MESSAGE_TYPES.FIND_IN_RUN_VIEW_RESULT);
+      assert.strictEqual(sent[0].candidates[0].count, 1);
+      assert.ok(
+        secretRedactionService.isRedactedAtCurrentGeneration(sent[0].candidates)
+      );
+      await appendSnapshot(manager, "later.ts");
+      await publisher.findInRunViewForClient(
+        request,
+        (m) => sent.push(m),
+        "client"
+      );
+      assert.deepStrictEqual(sent[1].candidates, sent[0].candidates);
+      publisher.dropClientPin("client");
+      const stale: any[] = [];
+      await publisher.findInRunViewForClient(
+        request,
+        (m) => stale.push(m),
+        "client"
+      );
+      assert.strictEqual(findLoaded(stale).requestId, undefined);
+      const dropped: unknown[] = [];
+      await publisher.findInRunViewForClient(
+        request,
+        (m) => dropped.push(m),
+        "someone-else"
+      );
+      assert.deepStrictEqual(dropped, []);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
 });

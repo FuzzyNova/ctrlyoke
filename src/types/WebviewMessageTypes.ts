@@ -3053,6 +3053,25 @@ export interface RunViewPagesLoadedMessage {
   pages: import("../utils/RunViewPagedHistory").RunViewPages;
 }
 
+/** Search extracted bodies at the client's paged-history watermark. */
+export interface FindInRunViewMessage {
+  type: typeof MESSAGE_TYPES.FIND_IN_RUN_VIEW;
+  address: WorkflowViewAddress;
+  requestId: string;
+  nextSequence: number;
+  query: string;
+  caseSensitive: boolean;
+}
+
+export interface FindInRunViewResultMessage {
+  type: typeof MESSAGE_TYPES.FIND_IN_RUN_VIEW_RESULT;
+  requestId: string;
+  address: WorkflowViewAddress;
+  nextSequence: number;
+  candidates: { pageId: string; bodyId: string; count: number }[];
+  truncated: boolean;
+}
+
 /**
  * Webview → Extension: fetch another lineage's run list for the run-navigation
  * dropdown's drill-in panel. Summary-only — unlike `LoadRunViewMessage`, this never

@@ -2835,6 +2835,39 @@ export class DashboardMessageRouter {
       }
     });
 
+    table.set(MESSAGE_TYPES.FIND_IN_RUN_VIEW, async (message, ctx) => {
+      const orchestrator = this.getOrchestrator();
+      if (
+        !orchestrator ||
+        typeof message.requestId !== "string" ||
+        typeof message.address?.workflowKey !== "string" ||
+        typeof message.nextSequence !== "number" ||
+        !Number.isFinite(message.nextSequence) ||
+        typeof message.query !== "string" ||
+        typeof message.caseSensitive !== "boolean"
+      ) {
+        Log.warn("[RunViewPaging] ignored malformed or early FIND_IN_RUN_VIEW");
+        return;
+      }
+      try {
+        await orchestrator.findInRunViewForClient(
+          {
+            address: message.address,
+            requestId: message.requestId,
+            nextSequence: message.nextSequence,
+            query: message.query,
+            caseSensitive: message.caseSensitive,
+          },
+          ctx.postMessage,
+          ctx.clientId
+        );
+      } catch (error) {
+        Log.warn(
+          `[RunViewPaging] find request failed: ${getErrorMessage(error)}`
+        );
+      }
+    });
+
     table.set(MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES, async (message, ctx) => {
       const orchestrator = this.getOrchestrator();
       if (
