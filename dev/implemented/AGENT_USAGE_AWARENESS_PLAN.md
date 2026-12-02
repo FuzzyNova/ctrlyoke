@@ -2,8 +2,7 @@
 
 ## Status (2026-12-01)
 
-In progress (Parts 1 and 2 done; Part 3 built; one correctness fix and a cleanup
-round left before the closing review). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
+Complete (Parts 1, 2 and 3 implemented and reviewed; closed in pass 8). Pairs with `WORKFLOW_HARNESS_POLICY_PLAN.md`: that plan
 limits which harnesses a workflow may use, and this one lets an agent, and ctrlyoke
 itself, choose within those limits based on how much each one has left.
 
@@ -401,12 +400,29 @@ continue` records the override from the persisted reason, `pauseReason`
     logs again; (5) `ctrlyoke usage` writes `schemaVersion: 1` as two literals
     and its docs don't list the envelope fields.
 
+- **Round 7: review fixes**, reviewed in pass 8 (`npm test` green: 9845
+  extension, 5334 UI).
+  - ~b94a9cc07: `self` under terminal reuse (`collectRunningPromptTargets`,
+    `resolveCallingStepAddress` in `SelfUsageResolver.ts`): the env target is
+    believed only while it is running; otherwise the single running prompt
+    target, else `self` is omitted.
+  - ~4947e1a39: usage `tokens` carries counts only (`projectTokenCounts`);
+    `workflow_status.finalStep` carries the latest finished pass's usage with
+    `usagePass`; guard notices are cleared only when a fresh run starts
+    (`runtime.startTime === undefined`); `CLI_USAGE_JSON_SCHEMA_VERSION` and
+    the envelope fields in `docs/cli/ctrlyoke.md`.
+  - ~1461100f2 (pass 8): CHANGELOG names `workflow_status.finalStep` usage; a
+    doc comment in `AttemptUsageProjection.ts` moved back to its interface.
+
+- **Pass 8: closing review.** Every requirement of Parts 1–3 and "Docs and
+  tests" was verified against the code in pass 7, and the round 7 fixes in
+  pass 8. Spec moved to `dev/implemented/`.
+
 ### Next
 
-- **Round 7:** (a) resolve `self` correctly under terminal reuse; (b) cleanup
-  of review findings 2–5 above.
-- **Round 8 (expected to be the closing pass):** re-check those fixes, then
-  `git mv` the spec to `dev/implemented/`.
+Nothing. The one open question below (unset `model` and `fallbackHarnesses`)
+is a possible enhancement, not a gap in this spec; if Nathan wants it, it gets
+its own backlog item.
 
 ### Decisions
 
