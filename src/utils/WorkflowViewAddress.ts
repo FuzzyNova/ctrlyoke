@@ -138,8 +138,17 @@ export function parseClientLineageViewAddress(
   ) {
     // `child` is optional and tolerated when absent; a malformed one is
     // refused rather than read as the root run.
-    if (candidate.child === undefined || candidate.child === null) {
+    if (candidate.child === undefined) {
       return value as WorkflowLineageViewAddress;
+    }
+    if (candidate.child === null) {
+      // Rebuild without the key: readers test `child !== undefined`.
+      return {
+        workflowKey:
+          candidate.workflowKey as WorkflowLineageViewAddress["workflowKey"],
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: candidate.runRef as WorkflowRunAddress["runRef"],
+      };
     }
     const child = parseClientChildPath(candidate.child);
     return child

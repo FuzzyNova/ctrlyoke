@@ -1,4 +1,4 @@
-import { formatChildRunSelector } from "../../utils/ChildRunAddress";
+import { isSameRunAddress } from "../../utils/WorkflowPaths";
 import * as path from "path";
 import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
@@ -506,23 +506,16 @@ export class WorkflowInstanceRegistry
   }
 
   findInstanceForRunAddress(address: RunAddress): WorkflowInstance | undefined {
+    const matches = (instance: WorkflowInstance | undefined): boolean => {
+      const candidate = instance?.getRunAddress();
+      return candidate !== undefined && isSameRunAddress(candidate, address);
+    };
     if (!address.child) {
       const instance = this.findInstanceForLineage(address.workflowKey);
-      return instance?.getRunAddress()?.runRef === address.runRef
-        ? instance
-        : undefined;
+      return matches(instance) ? instance : undefined;
     }
-    const selector = formatChildRunSelector(address.child);
     return [...this.instances.values(), ...this.retiredInstances.values()].find(
-      (instance) => {
-        const candidate = instance.getRunAddress();
-        return (
-          candidate?.workflowKey === address.workflowKey &&
-          candidate.runRef === address.runRef &&
-          candidate.child !== undefined &&
-          formatChildRunSelector(candidate.child) === selector
-        );
-      }
+      matches
     );
   }
 

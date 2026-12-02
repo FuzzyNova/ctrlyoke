@@ -585,7 +585,7 @@ Context window size in tokens, captured from the last completed output
 
 - **Type:** map of [Step runtime](#step-runtime)
 
-Child run records keyed by final step pass.
+Child run records keyed by final step pass (1-based).
 
 ### `childWorkflowKey` {#step-runtime-childworkflowkey}
 

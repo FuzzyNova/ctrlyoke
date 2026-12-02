@@ -1293,7 +1293,9 @@ $defs:
             title: Child Run
           childRunsByPass:
             type: object
-            description: Child run records keyed by final step pass.
+            description: Child run records keyed by final step pass (1-based).
+            propertyNames:
+              pattern: ^[1-9]\d*$
             additionalProperties:
               $ref: '#/$defs/childRunRecord'
             title: Child Runs By Pass

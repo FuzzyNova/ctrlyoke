@@ -94,6 +94,12 @@ suite("child run view guards", () => {
     );
   });
 
+  test("a client address with child null is the top-level run, not a child view", () => {
+    const parsed = parseClientLineageViewAddress({ ...base, child: null });
+    assert.deepStrictEqual(parsed, base);
+    assert.ok(parsed && !("child" in parsed));
+  });
+
   test("sameViewAddress compares the child path", () => {
     const a = { ...base, child } as WorkflowViewAddress;
     assert.strictEqual(sameViewAddress(a, { ...base, child }), true);

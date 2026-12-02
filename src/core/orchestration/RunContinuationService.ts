@@ -359,7 +359,8 @@ export class RunContinuationService {
     }
     const pendingRewindOnThisRun =
       descriptor.pendingEdit?.kind === WORKTREE_EDIT_KINDS.REWIND &&
-      descriptor.pendingEdit.runRef === address.runRef;
+      descriptor.pendingEdit.runRef === address.runRef &&
+      !address.child;
     if (
       descriptor.pendingEdit &&
       !(action === RUN_CONTINUATION_ACTIONS.EDIT && pendingRewindOnThisRun)
@@ -1350,7 +1351,8 @@ export class RunContinuationService {
       if (descriptor.pendingEdit) {
         const pendingRewindOnThisRun =
           descriptor.pendingEdit.kind === WORKTREE_EDIT_KINDS.REWIND &&
-          descriptor.pendingEdit.runRef === address.runRef;
+          descriptor.pendingEdit.runRef === address.runRef &&
+          !address.child;
         if (!options.allowDuringPendingRewind || !pendingRewindOnThisRun) {
           throw new Error(
             "Cannot edit while this workflow has a draft or pending continuation"
