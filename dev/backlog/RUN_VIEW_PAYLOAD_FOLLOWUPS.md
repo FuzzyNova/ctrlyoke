@@ -460,7 +460,9 @@ aggregate-only bodies, then snapshots. Snapshot patches are referenced by
   with a fresh, requestless paged `RUN_VIEW_LOADED` instead.
 - **Prefetch:** direction-aware. When the loaded body range in the scroll
   direction is within **2 viewport heights** of the visible range, request the
-  next page that way. While idle, fetch one page past each edge.
+  next page that way. While idle, fetch one page past each edge, **within the
+  same margin** (round 10: an unbounded "nearest unloaded page" walked the
+  whole run one arrival at a time, then thrashed against eviction forever).
 - **Seeking:** do not fetch while the scroll-seek placeholder is active
   (`useOutputScrollSeek`); the rows show placeholders then anyway. On settle,
   fetch the pages covering the viewport first.
@@ -847,25 +849,63 @@ updates this section and queues the next round.
     (`subWorkflowHost.integration` "parallel workflow lanes…" 30 s timeout under
     load; passes alone and is unrelated to run-view code).
 
+- **Round 9 (reviewed 2026-12-01, `npm test` green: extension 9833, UI 5462):**
+  - Clipboard activation (`3b795bcc3`): `writeClipboardTextDeferred`
+    (`utils/clipboard.ts`) starts a `ClipboardItem` write with a promise inside
+    the gesture and falls back to `writeText`; `copyBuiltFromOutputs` moved to
+    `utils/copyBuiltFromOutputs.ts` and also serves the step menu's Copy
+    output / Copy transcript, which read stubbed outputs too. The export's
+    Copy uses it on paged runs. Not covered by a test: the export Copy and
+    step-menu paths on a paged run.
+  - Paging live (`e0cc50897`): `RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES` =
+    5 MB, CHANGELOG and `docs/guide/output.md`. Measured on a copy of the
+    128-step run: paged build 794 ms, first message 13.09 MB (history, page
+    table, initial pages), find 43–90 ms (`the` truncated at 5,000
+    candidates), so no find cache was built.
+- **Round 10, dev-host check (orchestrator, 2026-12-01):** the 128-step run
+  copied into `.ctrlyoke-dev-home/projects/big-feature-a9ef5ce341da/.runs/`
+  (gitignored; kept for later checks), hosted dashboard through Playwright.
+  - First `RUN_VIEW_LOADED` **14.3 MB** on the wire (serialized), down from
+    ~95 MB; the run opens at the tail with no loading rows.
+  - **Bug, fixed (`84568d2f3`):** at rest the planner walked every page and
+    then looped against eviction, re-requesting the same two pages about 13
+    times a second, indefinitely. Edge prefetch is now bounded by the margin
+    (see "Fetching and prefetch"); regression test in
+    `runViewPageScheduler.test.ts`. After the fix: no requests at rest, and a
+    jump to mid-run loads one page within ~90 ms and fills the viewport.
+  - **Bug, fixed (`84568d2f3`):** the find bar's `n of ≈N` position only
+    moved when a page landed, so Enter / Shift+Enter looked stuck. The sync
+    effect now also runs on `currentMatch`; test in
+    `useOutputFindPaged.test.ts`. After the fix: `ENOENT` steps 1→5→3 one
+    match per press, loading candidate pages as it goes.
+  - Export → Copy: 36 chunks, ~9 s, 31.8 MB markdown with every body filled.
+    Copy All Responses works. Clipboard permission was granted to the test
+    browser, so the user-activation path itself is unverified until a real
+    Safari test.
+  - **Open:** the cold build still spikes the extension host: `[MemoryWatchdog]`
+    +1.2 GB (heapUsed 1.33 GB) around the first delivery, `[EventLoopStall]`
+    ~1.1 s, `ready` route 1,975 ms. It settles at ~500 MB, and a cache hit
+    adds nothing. This misses the "heap well below 1 GB" acceptance
+    criterion. Queued as round 11 step 1.
+  - Export page loads go through the shared store and evict as they go
+    (resident stayed at ≤ 12.5 MB), not through a separate buffer as the
+    "Markdown export" bullet says. Accepted, see Decisions.
+
 ### Next
 
-- **Round 9 (queued 2026-12-01):** make paging live.
-  1. Clipboard writes that wait on page loads keep the user activation
-     (`ClipboardItem` with a promise), for copy all / hovered / transcript and
-     the export's Copy.
-  2. Measure find and the paged build on the 128-step run (extend
-     `scripts/measure-run-view-paging.mjs`), then lower the production
-     threshold to 5 MB (`RUN_VIEW_EFFECTIVE_PAGING_THRESHOLD_BYTES`), with
-     CHANGELOG.
-- **Round 10:** dev-host check, done by the orchestrator in its review pass:
-  the 128-step run copied into the worktree's dev-host state, hosted dashboard
-  through the Playwright MCP (first-message size, fast scroll, stub rows
-  clearing at rest, find, export, copy). Queue fixes for what it finds.
-- **Round 11:** on-device verification with the 128-step run (including the
-  item 1 page-kill classification), stub compaction ("Shrinking the light
-  layer" 3) only if the first message is still too big, tuning, item 4 (1B)
-  only if still worth it, item 5 investigation, then a requirement-by-requirement
-  audit.
+- **Round 11 (queued 2026-12-01):**
+  1. Cut the cold-build heap peak on the 128-step run below 1 GB (measure
+     per phase first: `loadHistory`, redaction, `JSON.stringify` for the
+     byte count and cache, the paged build, the hosted send).
+  2. Item 5 investigation (redaction at the source), written up as
+     `dev/research/RUN_VIEW_REDACTION_AT_SOURCE.md`; no behaviour change.
+- **Round 12, needs Nathan:** on-device test of this build with the 128-step
+  run on the iPhone PWA (no reload loop; `[HostedPageLifecycle]` classification
+  after a kill, if one happens; stub rows clearing at rest; copy and export
+  under real Safari activation). Its answer decides stub compaction
+  ("Shrinking the light layer" 3), the light-layer second tier and item 4.
+- **Round 13:** requirement-by-requirement audit against the code, then mark
+  complete and move the spec to `dev/implemented/`.
 
 ### Decisions
 
@@ -938,8 +978,16 @@ updates this section and queues the next round.
 - The dev-host check is done by the orchestrator, not a queued step: steps
   have neither the Playwright MCP nor a Playwright npm package (round 8
   review).
-- Production threshold extended to `Infinity` through round 8; round 9 lowers
-  it once the clipboard fix lands.
+- Production threshold extended to `Infinity` through round 8; round 9 lowered
+  it to 5 MB once the clipboard fix landed.
+- Paged export loads its chunks through the shared fetcher and page store
+  rather than a private buffer, so eviction keeps resident bodies bounded
+  while it runs and demand and prefetch keep one request channel. The
+  rendered markdown is the same (round 10 review).
+- **Needs Nathan (round 12):** an on-device test cannot be run from a
+  headless session. Open the 128-step run on the iPhone PWA with this build
+  and record what happens here (or in the session log); until then items 4
+  and stub compaction stay unscheduled.
 - **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures
