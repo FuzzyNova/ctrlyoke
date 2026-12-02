@@ -5,12 +5,13 @@
 the evidence, the measurements and the full design notes for each item below.
 Do not re-derive them here.
 
-> **Current status (2026-12-02, round 12 review):** items 1, 2, 3 and 5 are
+> **Current status (2026-12-02, round 13 review):** items 1, 2, 3 and 5 are
 > built (item 4 is optional and deliberately unbuilt); see `## Progress` for the
-> commits. Paging is live at a 5 MB threshold. The round 12 audit
-> (`dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md`) found one functional gap
-> (diff cards on a paged run, queued as round 13) and a few test gaps. What is
-> left after that is the on-device iPhone test (Needs Nathan). The sizes in the
+> commits. Paging is live at a 5 MB threshold. The gaps found by the round 12
+> audit (`dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md`) are closed, and
+> the round 14 dev-host check found nothing new. Nothing more can be built
+> until Nathan runs the on-device iPhone test and answers the ≤ 5 MB question
+> (see Decisions). The sizes in the
 > sections below are serialized sizes, not bytes on the wire: the hosted
 > socket negotiates permessage-deflate (level 3, about 4× on a run timeline,
 > heap unchanged).
@@ -940,16 +941,45 @@ updates this section and queues the next round.
     store (round 10 decision); "Shrinking the light layer" now points at the
     open question instead of a non-existent decision.
 
+- **Round 13 (reviewed 2026-12-02, `npm test` green: extension 9845, UI 5492):**
+  - G1 (`cdb209531`): `RunViewBodyRowSwapper` also indexes a file-edit row
+    under the snapshot page its diff falls back to
+    (`getSnapshotFallbackPatchRef` in `runViewBodyRows.ts`), including complete
+    events that are not stubs. It fills the patch and rebuilds the diff layout
+    once that page is resident, and restores the row on eviction.
+    `getUnloadedRunViewBodyPageId` returns that page, so the existing scheduler
+    requests it for visible rows through the shared fetcher. No scheduler
+    changes were needed. Tests: `runViewSnapshotPatchRows.test.ts`, built from
+    the real `buildPagedRunHistory`. Accepted deviation: until the snapshot page
+    arrives, the row renders its own empty or malformed patch rather than a
+    placeholder.
+  - Test gaps (`80d175308`): pin drop through the registry's
+    `viewAddressChanged` and the orchestrator's `unregisterClient`, the
+    unreadable-manifest fallback, and an initial-body budget test with four
+    ~700 KB pages. No production change was needed. Pages are filled from the
+    tail and stop at the first one that would exceed 2 MB (a single page over
+    the budget is not sent).
+  - No code fixes in review.
+- **Round 14, dev-host check (orchestrator, 2026-12-02):** run on the copy of
+  the 128-step run, through Playwright.
+  - G1 in the real app: every `fileEdit` body the history sends carries its own
+    `structuredPatch` (filled when the history loads, even for edits recorded
+    with only `oldContent`/`newContent`). The fallback therefore never fires on
+    this run, and no `s…` page is requested. That is correct: the unpaged
+    projection renders the same own patch. The fallback is covered only by the
+    Vitest cases.
+  - G4a, scroll anchor on page arrival: three jumps (scrollTop 0.6M, 1.1M and
+    1.5M px of ~1.93M) each showed 3–6 loading rows. One page request each
+    filled them within 280–550 ms. A text row in the viewport moved 17, 4 and
+    0 px while `scrollHeight` changed by 2–6k px. The anchor holds.
+  - First `RUN_VIEW_LOADED`: 14.33 MB (unchanged since round 10).
+
 ### Next
 
-- **Round 13 (queued 2026-12-02):**
-  1. G1: fill the snapshot `structuredPatch` for diff cards on a paged run
-     (client), with a Vitest case built from the real `buildPagedRunHistory`.
-  2. Extension test gaps: pin drop wiring, unreadable-manifest fallback,
-     a 2 MB initial-body bound test that can fail.
-- **Round 14 (orchestrator):** dev-host check of G1 and of the scroll anchor
-  on page arrival (G4a) with the 128-step run; then, if clean, the spec is
-  complete apart from the on-device test.
+- **Nothing schedulable.** The audit gaps are closed and the dev-host check
+  is clean. The spec stays in `dev/backlog/` until the on-device test below
+  passes or Nathan waives it. After that, the next pass marks it complete and
+  moves it to `dev/implemented/`, unless the test shows a problem.
 - **Needs Nathan (not schedulable):** on-device test of this build with the
   128-step run on the iPhone PWA (no reload loop; `[HostedPageLifecycle]`
   classification after a kill, if one happens; stub rows clearing at rest;
@@ -1035,6 +1065,11 @@ updates this section and queues the next round.
   rather than a private buffer, so eviction keeps resident bodies bounded
   while it runs and demand and prefetch keep one request channel. The
   rendered markdown is the same (round 10 review).
+- A diff card's snapshot fallback patch is requested through the scroll
+  scheduler (the row reports the snapshot page as unloaded), not by an
+  on-demand `loadBodiesFor` when the diff is shown. It reuses the single
+  request channel and eviction protection, and requests only rows that need
+  the fallback (round 13 review).
 - Item 5 closes on the research report alone. Its recommendation is to keep
   the walks, so there is nothing to build (round 11 review).
 - **Needs Nathan (on-device test):** an on-device test cannot be run from a
