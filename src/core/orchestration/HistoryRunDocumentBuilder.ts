@@ -1,3 +1,5 @@
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import {
@@ -16,6 +18,7 @@ export interface HistoryRunDocumentBuilderContext {
   workflowKey: WorkflowKey;
   runRef: RunRef;
   workflowName: string;
+  childPath?: ChildRunPath;
 }
 
 export interface HistoryRunDocumentTextProjection {
@@ -118,8 +121,9 @@ export class HistoryRunDocumentBuilder {
         );
       case TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED:
         return [
-          event.payload.childWorkflowKey,
-          event.payload.childRunRef,
+          ...(event.payload.child
+            ? [formatChildRunSelector(event.payload.child)]
+            : [event.payload.childWorkflowKey, event.payload.childRunRef]),
           event.payload.outcome.status,
           event.payload.outcome.failureMessage,
         ].flatMap((text) =>
@@ -169,6 +173,9 @@ export class HistoryRunDocumentBuilder {
       id: [
         workflowKey,
         runRef,
+        ...(context.childPath
+          ? [formatChildRunSelector(context.childPath)]
+          : []),
         manifest.runId,
         sequence,
         `${candidate.eventKind}:${candidate.matchField}`,
@@ -176,6 +183,7 @@ export class HistoryRunDocumentBuilder {
       ].join(":"),
       workflowKey,
       runRef,
+      ...(context.childPath ? { childPath: context.childPath } : {}),
       workflowName,
       runId: manifest.runId,
       startedAt: manifest.startedAt,

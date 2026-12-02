@@ -1782,6 +1782,7 @@ export type SubWorkflowOutput = {
    * path, a cycle, a bad inline definition, a refused launch): the event then
    * records only the outcome and its `failureMessage`. Read tolerantly.
    */
+  child?: ChildRunPath;
   childWorkflowKey?: WorkflowKey;
   childRunRef?: RunRef;
   outcome: Omit<SubWorkflowResult, "worktree" | "ranWith">;

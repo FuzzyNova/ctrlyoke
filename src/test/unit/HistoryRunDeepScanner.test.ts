@@ -43,6 +43,42 @@ suite("HistoryRunDeepScanner", () => {
     assert.ok(documents[0].text.includes("hidden-term"));
   });
 
+  test("reads a nested run's own events and preserves its path", async () => {
+    const run = await createRun("root content");
+    const childPath = [
+      { segment: "p1", attempt: 1 },
+      { segment: "p2", attempt: 2 },
+    ];
+    const dir = WorkflowPaths.childRunDir(
+      run.workspaceRoot,
+      run.workflowKey,
+      run.runRef,
+      childPath
+    );
+    const recorder = new TimelineRecorder();
+    const manifestPath = await recorder.initializeRunAt(
+      dir,
+      run.workflowKey,
+      1,
+      Date.now(),
+      EXECUTION_STATES.COMPLETED
+    );
+    await recorder.appendEvents(manifestPath, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: Date.now(),
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        attemptIndex: 0,
+        payload: {
+          cliOutput: createCliOutput(`${"x".repeat(2400)} nested-needle`),
+        },
+      },
+    ]);
+    const documents = await collect({ ...run, manifestPath }, "nested-needle");
+    assert.strictEqual(documents.length, 1);
+    assert.deepStrictEqual(documents[0].childPath, childPath);
+  });
+
   test("uses regex match positions while projecting a deep match", async () => {
     const run = await createRun(`${"x".repeat(2400)} error: 404 suffix`);
     const matcher = createHistorySearchMatcher("error[: ]+\\d+", true);

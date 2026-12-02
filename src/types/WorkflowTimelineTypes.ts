@@ -1,3 +1,4 @@
+import type { ChildRunPath } from "./SubWorkflowTypes";
 import {
   HISTORY_EVENT_KINDS,
   HISTORY_MATCH_FIELDS,
@@ -215,6 +216,7 @@ export interface RunSummary {
 }
 
 export interface HistorySearchResult {
+  childPath?: ChildRunPath;
   workflowKey: WorkflowKey;
   runRef: RunRef;
   workflowName: string;
@@ -286,6 +288,7 @@ export interface HistorySearchResponse {
 }
 
 export interface HistorySearchDocument {
+  childPath?: ChildRunPath;
   id: string;
   workflowKey: WorkflowKey;
   runRef: RunRef;

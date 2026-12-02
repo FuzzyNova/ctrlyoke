@@ -1,3 +1,4 @@
+import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import {
   FINAL_STEP_PHASES,
   HISTORY_EVENT_KINDS,
@@ -34,6 +35,7 @@ export function projectHistorySearchResult(
   return {
     workflowKey: document.workflowKey,
     runRef: document.runRef,
+    ...(document.childPath ? { childPath: document.childPath } : {}),
     workflowName: document.workflowName,
     runId: document.runId,
     startedAt: document.startedAt,
@@ -64,6 +66,7 @@ export function getHistorySearchDocumentDedupeKey(
   return [
     result.workflowKey,
     result.runRef,
+    ...(result.childPath ? [formatChildRunSelector(result.childPath)] : []),
     result.runId,
     document.attemptIndex,
     result.eventKind === HISTORY_EVENT_KINDS.STATUS ? document.sequence : "",

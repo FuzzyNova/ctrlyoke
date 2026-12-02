@@ -1,3 +1,4 @@
+import { formatChildRunSelector } from "../utils/ChildRunAddress";
 import { getWorkflowStepDisplayText } from "../utils/InlineWorkflowSummary";
 import {
   isTerminalExecutionState,
@@ -1802,6 +1803,9 @@ function formatHistorySearchResult(
     `${index + 1}. ${result.workflowName} · run ${result.runId} · ${result.matchContext} · ${result.eventKind}/${result.matchField} · ${formatDate(result.startedAt)}`,
     `   --workflow ${result.workflowKey} --run ${result.runRef} --step ${step}`,
   ];
+  if (result.childPath) {
+    lines.push(`   child ${formatChildRunSelector(result.childPath)}`);
+  }
   if (result.filePath) {
     lines.push(`   ${result.filePath}`);
   }
