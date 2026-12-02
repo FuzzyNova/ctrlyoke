@@ -1,6 +1,6 @@
 /**
  * Decides which resident body pages of a paged run view to drop once they
- * outgrow the resident budget (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
+ * outgrow the resident budget (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Fetching and prefetch" → "Resident budget"). Pure: `useRunViewPageEviction`
  * feeds it the viewport and calls `evictPages`; the row swap puts the stubs
  * back, and the fetcher re-requests an evicted page when it comes back into the

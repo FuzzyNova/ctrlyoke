@@ -1,7 +1,7 @@
 /**
  * Resolving the stubbed bodies of CLI outputs and workspace snapshots for
  * consumers that need whole content (copy, undo, diff previews;
- * dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Consumers that assume the whole
+ * dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Consumers that assume the whole
  * run is loaded").
  *
  * The pure half collects the page ids a value's stubs point at and fills a

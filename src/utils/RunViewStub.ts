@@ -1,6 +1,6 @@
 import { hashBashCommand } from "./BashCommandHash";
 /**
- * Stubbing of paged run-view events (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
+ * Stubbing of paged run-view events (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Stubs and bodies"). A stub is the event with its large fields moved out into
  * a JSON body; filling the body back restores the original exactly. Pure and
  * webview-safe: nothing here mutates its input.

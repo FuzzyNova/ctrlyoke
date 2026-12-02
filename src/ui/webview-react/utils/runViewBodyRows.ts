@@ -1,6 +1,6 @@
 /**
  * Swaps fetched page bodies into the output rows of a paged run view, by key
- * and without re-projecting the run (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
+ * and without re-projecting the run (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Rendering a row without its body").
  *
  * The rows `buildOutputRows` projects from a paged history hold stubs

@@ -1,5 +1,5 @@
 /**
- * Body store for a paged run view (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
+ * Body store for a paged run view (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Design: paged run view").
  *
  * When `RUN_VIEW_LOADED` carries `pagedHistory: true`, the history held by

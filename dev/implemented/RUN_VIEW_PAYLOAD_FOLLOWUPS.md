@@ -1,17 +1,16 @@
 # Run-View Payload Follow-ups
 
-**Status:** Backlog — split out 2026-10-01 when sequencing items 1–4 of
+**Status:** Implemented 2026-12-02. Split out 2026-10-01 when sequencing items 1–4 of
 `dev/implemented/RUN_VIEW_PAYLOAD_PAGING_PLAN.md` landed. That document holds
 the evidence, the measurements and the full design notes for each item below.
 Do not re-derive them here.
 
-> **Current status (2026-12-02, round 13 review):** items 1, 2, 3 and 5 are
-> built (item 4 is optional and deliberately unbuilt); see `## Progress` for the
-> commits. Paging is live at a 5 MB threshold. The gaps found by the round 12
-> audit (`dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md`) are closed, and
-> the round 14 dev-host check found nothing new. Nothing more can be built
-> until Nathan runs the on-device iPhone test and answers the ≤ 5 MB question
-> (see Decisions). The sizes in the
+> **Final status (2026-12-02):** items 1, 2, 3 and 5 are built; item 4 is
+> optional and deliberately unbuilt. See `## Progress` for the commits. Paging
+> is live at a 5 MB threshold. The gaps found by the round 12 audit
+> (`dev/research/RUN_VIEW_PAYLOAD_FOLLOWUPS_AUDIT.md`) are closed. Nathan's
+> on-device iPhone test passed, and he accepted the ~15 MB first message. The
+> sizes in the
 > sections below are serialized sizes, not bytes on the wire: the hosted
 > socket negotiates permessage-deflate (level 3, about 4× on a run timeline,
 > heap unchanged).
@@ -974,19 +973,26 @@ updates this section and queues the next round.
     0 px while `scrollHeight` changed by 2–6k px. The anchor holds.
   - First `RUN_VIEW_LOADED`: 14.33 MB (unchanged since round 10).
 
+- **On-device test (Nathan, 2026-12-02):** the iPhone PWA handled the 128-step
+  run correctly and stayed responsive, with no reload loop. The session log
+  (`ctrlyoke-1796183425146.log`) shows:
+  - One `fresh-navigation` page load with no kill, and a first message of
+    11.8 MB light layer plus 2 initial pages.
+  - Ten page requests answered in 54–84 ms; the server-side cache served each
+    in about 9 ms.
+  - Resident bodies peaked at 12.35 MB, under the budget, so nothing was
+    evicted.
+  - The extension heap settled around 440 MB after a 1.6 s cold build.
+  - The VS Code panel on the 19 MB follow-ups run made 2 page requests and
+    never evicted. The slow markdown Nathan saw there was the existing
+    scroll-seek placeholder, not paging.
+- **Complete.** Moved to `dev/implemented/`.
+
 ### Next
 
-- **Nothing schedulable.** The audit gaps are closed and the dev-host check
-  is clean. The spec stays in `dev/backlog/` until the on-device test below
-  passes or Nathan waives it. After that, the next pass marks it complete and
-  moves it to `dev/implemented/`, unless the test shows a problem.
-- **Needs Nathan (not schedulable):** on-device test of this build with the
-  128-step run on the iPhone PWA (no reload loop; `[HostedPageLifecycle]`
-  classification after a kill, if one happens; stub rows clearing at rest;
-  copy and export under real Safari activation). Its answer decides stub
-  compaction ("Shrinking the light layer" 3), the light-layer second tier
-  and item 4. The spec moves to `dev/implemented/` only after the audit is
-  clean and this test passes, or Nathan waives it.
+- Nothing. One issue found in the final log is filed separately:
+  `dev/bugs/backlog/snapshot-content-request-scans-timeline.md`. It predates
+  paging, but it blocks page requests on the shared route queue.
 
 ### Decisions
 
@@ -1072,11 +1078,13 @@ updates this section and queues the next round.
   the fallback (round 13 review).
 - Item 5 closes on the research report alone. Its recommendation is to keep
   the walks, so there is nothing to build (round 11 review).
-- **Needs Nathan (on-device test):** an on-device test cannot be run from a
-  headless session. Open the 128-step run on the iPhone PWA with this build
-  and record what happens here (or in the session log); until then items 4
-  and stub compaction stay unscheduled.
-- **Open question for Nathan:** the ≤ 5 MB first-message target assumed ~1.5 MB
+- **On-device test: passed** (Nathan, 2026-12-02; see Done). Item 4, stub
+  compaction and the light-layer second tier stay unbuilt. Nothing shows they
+  are needed.
+- **First-message size: accepted at ~13–15 MB** (Nathan, 2026-12-02: "15MB
+  first load on a workflow that big is fine"). The ≤ 5 MB target is dropped.
+  The original question follows for the record.
+- **Question (answered above):** the ≤ 5 MB first-message target assumed ~1.5 MB
   of text and 2–3 MB of stubs. It left out ~1 MB of slice envelopes, 0.4 MB of
   step outputs and the second copy. After round 4 the 128-step run measures
   11.29 MB light plus up to 2 MB of initial bodies; the first message measures

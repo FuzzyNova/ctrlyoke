@@ -1,6 +1,6 @@
 /**
  * Client side of `FIND_IN_RUN_VIEW` for a paged run view
- * (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Find"): one request per
+ * (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Find"): one request per
  * query/options change, answered with candidate bodies the client confirms by
  * loading their pages. Only the latest request's result is kept, and a result
  * belongs to the page table it was requested against: a new `RUN_VIEW_LOADED`

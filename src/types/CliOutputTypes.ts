@@ -262,7 +262,7 @@ export interface UniversalCliOutput {
   events: CliEvent[];
 
   /**
-   * Paged run view only (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Shrinking
+   * Paged run view only (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Shrinking
    * the light layer"): the aggregate's events by reference. When present,
    * `events` is `[]` on the wire and each element stands for one event: a number
    * indexes the flat, render-ordered list of the same attempt identity's

@@ -1,6 +1,6 @@
 /**
  * Decides which pages of a paged run view to ask for next
- * (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Fetching and prefetch").
+ * (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Fetching and prefetch").
  * Pure: the fetcher (`runViewPageFetcher.ts`) owns request state and I/O.
  */
 

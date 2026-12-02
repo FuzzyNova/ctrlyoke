@@ -1,5 +1,5 @@
 /**
- * Markdown export over a paged run view (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
+ * Markdown export over a paged run view (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Consumers that assume the whole run is loaded"). The items are walked in
  * order in chunks whose stubbed bodies fit one page request; each chunk's pages
  * are loaded, the chunk is filled and rendered, and the filled copies are

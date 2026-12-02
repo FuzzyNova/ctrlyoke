@@ -2381,7 +2381,7 @@ function deriveStructuredEventLayout(
  * same key and every other field, with the event-derived layout and the
  * height estimate recomputed against `input`, the input `row` was built with.
  * This is the per-row half of a page arrival; nothing else in the run is
- * re-projected (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Rendering a row
+ * re-projected (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Rendering a row
  * without its body").
  */
 export function rebuildStructuredEventRowWithEvent(

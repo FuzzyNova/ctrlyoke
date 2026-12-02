@@ -1,5 +1,5 @@
 /**
- * Find on a paged run view (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Find"):
+ * Find on a paged run view (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Find"):
  * candidates from `FIND_IN_RUN_VIEW` merge with local matches and are
  * confirmed by loading their page when stepped onto.
  */

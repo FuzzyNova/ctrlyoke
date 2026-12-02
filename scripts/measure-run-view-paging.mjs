@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Measures the paged form of a run history (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md).
+// Measures the paged form of a run history (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md).
 //
 // Usage: node scripts/measure-run-view-paging.mjs <run-dir | manifest.json>
 //

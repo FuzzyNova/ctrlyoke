@@ -1,6 +1,6 @@
 /**
  * Request state for fetching the bodies of a paged run view
- * (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Fetching and prefetch").
+ * (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Fetching and prefetch").
  *
  * One request is in flight at a time. Every `update` re-plans from scratch
  * (`planPageRequest`), so there is no queue to cancel: a jump simply plans its

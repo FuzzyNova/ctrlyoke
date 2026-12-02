@@ -1,5 +1,5 @@
 /**
- * Paged form of a run history (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
+ * Paged form of a run history (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md,
  * "Design: paged run view"). `buildPagedRunHistory` replaces the heavy bodies of
  * a history with stubs and cuts the bodies into pages; `fillPagedRunHistory` is
  * its inverse. Pure and webview-safe; the input is shared and never mutated.

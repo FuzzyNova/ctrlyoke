@@ -1,6 +1,6 @@
 /**
  * Shared paging policy for the "Stubs and bodies" section of
- * dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md (Design: paged run view, item 3, 1A).
+ * dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md (Design: paged run view, item 3, 1A).
  * The table below declares the stub; `RunViewStub.ts` produces it.
  */
 import type {

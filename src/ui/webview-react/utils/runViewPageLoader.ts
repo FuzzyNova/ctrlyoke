@@ -1,6 +1,6 @@
 /**
  * The webview's one `RunViewPageFetcher` and the on-demand loading API built on
- * it (dev/backlog/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Consumers that assume the
+ * it (dev/implemented/RUN_VIEW_PAYLOAD_FOLLOWUPS.md, "Consumers that assume the
  * whole run is loaded").
  *
  * The fetcher is module-level, not owned by a component: copy, undo and export
