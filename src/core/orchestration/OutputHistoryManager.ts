@@ -50,6 +50,7 @@ import { OutputHistoryTimelineAdapter } from "./OutputHistoryTimelineAdapter";
 import { HistorySearchIndexService } from "./HistorySearchIndexService";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 import { TimelineRecorder } from "./TimelineRecorder";
+import { findActiveDescendant } from "./ActiveDescendantScanner";
 import type {
   ChildRunLaunchContext,
   RunAddress,
@@ -61,7 +62,7 @@ import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
 import { ObservedHarnessUsageStore } from "../harness/shared/usage/ObservedHarnessUsageStore";
 import {
   LifetimeUsageStore,
-  contributionFromManifest,
+  contributionFromRunTree,
 } from "../harness/shared/usage/LifetimeUsageStore";
 import {
   TIMELINE_EVENT_TYPES,
@@ -1822,6 +1823,15 @@ export class OutputHistoryManager {
         )
       )?.parentLineage !== undefined;
     for (const runRef of candidates) {
+      // A run whose child run tree still has a live or paused child run is
+      // kept, however the candidate itself looks.
+      if (
+        await findActiveDescendant(
+          WorkflowPaths.runDir(this._workspaceFolderPath, workflowKey, runRef)
+        )
+      ) {
+        continue;
+      }
       if (
         isChildLineage &&
         (await this.isNeededByResumableParent(workflowKey, runRef))
@@ -2304,7 +2314,8 @@ export class OutputHistoryManager {
       .then(async () => {
         const manifest =
           await this.timelineRecorder.readManifest(historyFilePath);
-        const lifetimeContribution = contributionFromManifest(
+        const lifetimeContribution = await contributionFromRunTree(
+          this._workspaceFolderPath,
           address.workflowKey,
           address.runRef,
           manifest
@@ -2318,7 +2329,7 @@ export class OutputHistoryManager {
           ),
           this.lifetimeUsageStore.upsertRunContribution(
             lifetimeContribution,
-            manifest.lastUpdatedAt
+            lifetimeContribution.updatedAt
           ),
         ]);
       })

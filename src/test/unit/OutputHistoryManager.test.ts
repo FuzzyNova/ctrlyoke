@@ -48,6 +48,7 @@ import type {
 } from "../../types/OutputHistoryTypes";
 import type { CliEvent } from "../../types/CliOutputTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import type {
   RunRef,
   WorkflowKey,
@@ -2106,6 +2107,54 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     assert.ok(
       !(await manager.getRunsForWorkflow(workflowKey)).includes(oldest),
       "the oldest complete run should be retained only until pruning runs"
+    );
+  });
+
+  test("retention keeps a run with a paused descendant and prunes one whose children are completed", async () => {
+    const workflowKey = (
+      await new WorkflowLineageRepository().createLineage(
+        tempWorkspace,
+        "wf-prune-descendant",
+        "wf-prune-descendant"
+      )
+    ).workflowKey;
+    const pausedParent = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      1,
+      1_000
+    );
+    const settledParent = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      2,
+      2_000
+    );
+    const newest = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      3,
+      3_000
+    );
+    const childState = async (runRef: RunRef, segment: string, state: string) =>
+      writeTrustedRunFile(
+        WorkflowPaths.childRunFilePath(tempWorkspace, workflowKey, runRef, [
+          { segment, attempt: 1 },
+        ]),
+        { steps: [], _runtime: { executionState: state } }
+      );
+    await childState(pausedParent, "step-a", EXECUTION_STATES.COMPLETED);
+    await childState(pausedParent, "step-b", EXECUTION_STATES.PAUSED);
+    await childState(settledParent, "step-a", EXECUTION_STATES.COMPLETED);
+
+    await manager.pruneOldRuns(workflowKey, 1);
+
+    assert.deepStrictEqual(
+      new Set(await manager.getRunsForWorkflow(workflowKey)),
+      new Set([newest, pausedParent])
     );
   });
 

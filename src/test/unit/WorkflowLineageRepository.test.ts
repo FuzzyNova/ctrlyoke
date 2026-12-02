@@ -6,6 +6,7 @@ import { suite, test, afterEach } from "mocha";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { AllocatedRun } from "../../core/orchestration/WorkflowLineageRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import type {
   RunRef,
   WorkflowKey,
@@ -422,6 +423,47 @@ suite("WorkflowLineageRepository", () => {
           },
         }),
         "utf8"
+      );
+
+      await assert.rejects(
+        repository.deleteRun(ws, source.workflowKey, sourceRun.runRef),
+        /selected as prior context/
+      );
+      await fs.access(sourceRun.runDir);
+    });
+
+    test("rejects deleting a run selected as prior context by a child run file", async () => {
+      const ws = await makeWorkspace("ctrlyoke-lineage-priorcontext-child-");
+      const source = await repository.createLineage(ws, "source", "Source");
+      const sourceRun = await publishRun(ws, source.workflowKey);
+      const referencer = await repository.createLineage(
+        ws,
+        "referencer",
+        "Referencer"
+      );
+      const referencerRun = await publishRun(ws, referencer.workflowKey);
+      // Two levels down: only the grandchild's run file names the source run.
+      const grandchild = [
+        { segment: "step-a", attempt: 1 },
+        { segment: "p1", attempt: 1 },
+      ];
+      await writeTrustedRunFile(
+        WorkflowPaths.childRunFilePath(
+          ws,
+          referencer.workflowKey,
+          referencerRun.runRef,
+          grandchild
+        ),
+        {
+          steps: [
+            {
+              priorContext: {
+                workflow: source.workflowKey,
+                run: sourceRun.runRef,
+              },
+            },
+          ],
+        }
       );
 
       await assert.rejects(

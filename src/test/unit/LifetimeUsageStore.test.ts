@@ -21,10 +21,17 @@ import {
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
 import {
+  contributionFromManifest,
+  contributionFromRunTree,
   LifetimeUsageStore,
   LIFETIME_USAGE_ERROR_CODES,
 } from "../../core/harness/shared/usage/LifetimeUsageStore";
-import { formatRunRef, manifestPath, runDir } from "../../utils/WorkflowPaths";
+import {
+  childRunDir,
+  formatRunRef,
+  manifestPath,
+  runDir,
+} from "../../utils/WorkflowPaths";
 import { WorkspaceStatsService } from "../../core/harness/shared/usage/WorkspaceStatsService";
 
 suite("LifetimeUsageStore", () => {
@@ -311,5 +318,65 @@ suite("LifetimeUsageStore", () => {
       !siblings.some((name) => name.includes(".corrupt-")),
       siblings.join(", ")
     );
+  });
+
+  test("contributionFromRunTree sums child manifests and moves the stamp to the newest child", async () => {
+    const runRef = formatRunRef(baseTime);
+    await fs.mkdir(runDir(workspaceRoot, workflowKey, runRef), {
+      recursive: true,
+    });
+    const manifest = (total: number, lastUpdatedAt: number) =>
+      ({
+        schemaVersion: TIMELINE_SCHEMA_VERSION,
+        storageKind: "timeline",
+        workflowId: workflowKey,
+        runId: 1,
+        startedAt: baseTime,
+        completedAt: baseTime + 1000,
+        executionState: EXECUTION_STATES.COMPLETED,
+        definitionRevision: 1,
+        stepCount: 1,
+        eventCount: 1,
+        nextSequence: 2,
+        lastUpdatedAt,
+        tokenTotals: tokenTotals(total),
+      }) as WorkflowRunManifest;
+    const rootManifest = manifest(5, baseTime + 1000);
+    const treeless = await contributionFromRunTree(
+      workspaceRoot,
+      workflowKey,
+      runRef,
+      rootManifest
+    );
+    assert.deepStrictEqual(
+      treeless,
+      contributionFromManifest(workflowKey, runRef, rootManifest),
+      "a run without children/ is unchanged"
+    );
+
+    const childDir = childRunDir(workspaceRoot, workflowKey, runRef, [
+      { segment: "step-1", attempt: 1 },
+    ]);
+    await fs.mkdir(childDir, { recursive: true });
+    await fs.writeFile(
+      path.join(childDir, "manifest.json"),
+      JSON.stringify(manifest(8, baseTime + 9000))
+    );
+    const unreadable = childRunDir(workspaceRoot, workflowKey, runRef, [
+      { segment: "step-2", attempt: 1 },
+    ]);
+    await fs.mkdir(unreadable, { recursive: true });
+    await fs.writeFile(path.join(unreadable, "manifest.json"), "not-json");
+
+    const folded = await contributionFromRunTree(
+      workspaceRoot,
+      workflowKey,
+      runRef,
+      rootManifest
+    );
+    assert.strictEqual(folded.byHarness[HARNESS_IDS.CLAUDE_CLI]?.total, 13);
+    assert.strictEqual(folded.updatedAt, baseTime + 9000);
+    assert.strictEqual(folded.stepCount, 1);
+    assert.strictEqual(folded.activeExecutionMs, treeless.activeExecutionMs);
   });
 });

@@ -1286,12 +1286,16 @@ export class WorkflowLineageRepository {
         ));
 
     for (const key of await this.listLineageKeys(workspaceRoot)) {
-      const files = [
-        WorkflowPaths.draftFilePath(workspaceRoot, key),
-        ...(await this.listRunRefs(workspaceRoot, key)).map((candidate) =>
-          WorkflowPaths.runFilePath(workspaceRoot, key, candidate)
-        ),
-      ];
+      const files = [WorkflowPaths.draftFilePath(workspaceRoot, key)];
+      for (const candidate of await this.listRunRefs(workspaceRoot, key)) {
+        files.push(WorkflowPaths.runFilePath(workspaceRoot, key, candidate));
+        // A child run's own file can name a prior-context run too.
+        for await (const child of WorkflowPaths.listChildRunDirs(
+          WorkflowPaths.runDir(workspaceRoot, key, candidate)
+        )) {
+          files.push(path.join(child.dir, WorkflowPaths.WORKING_FILE_NAME));
+        }
+      }
       for (const filePath of files) {
         try {
           const stat = await fs.promises.lstat(filePath);

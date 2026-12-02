@@ -7,11 +7,14 @@ import {
   type WorkspaceStatsBackfillState,
   NODE_ERROR_CODES,
 } from "../../../../types/DashboardConstants";
-import type { WorkspaceStatsSnapshot } from "../../../../types/UsageTypes";
+import type {
+  LifetimeRunContribution,
+  WorkspaceStatsSnapshot,
+} from "../../../../types/UsageTypes";
 import type { WorkflowRunManifest } from "../../../../types/WorkflowTimelineTypes";
 import type { RunRef, WorkflowKey } from "../../../../types/CtrlYokeTypes";
 import {
-  contributionFromManifest,
+  contributionFromRunTree,
   LifetimeUsageStore,
   LIFETIME_USAGE_ERROR_CODES,
   emptyLifetimeUsageStoreData,
@@ -44,7 +47,8 @@ interface BackfillProgress {
 
 interface ManifestReadResult {
   runRef: RunRef;
-  manifest?: WorkflowRunManifest;
+  /** The run's contribution with its child run tree folded in (Q5). */
+  contribution?: LifetimeRunContribution;
 }
 
 export interface WorkspaceStatsServiceOptions {
@@ -84,7 +88,14 @@ function manifestReadBatch(
         const parsed: unknown = JSON.parse(raw);
         return {
           runRef,
-          manifest: isManifest(parsed) ? parsed : undefined,
+          contribution: isManifest(parsed)
+            ? await contributionFromRunTree(
+                workspaceRoot,
+                workflowKey,
+                runRef,
+                parsed
+              )
+            : undefined,
         };
       } catch {
         return { runRef };
@@ -287,11 +298,9 @@ export class WorkspaceStatsService {
         workflowKey,
         batchRunRefs
       );
-      const contributions = results
-        .filter((result) => result.manifest !== undefined)
-        .map((result) =>
-          contributionFromManifest(workflowKey, result.runRef, result.manifest!)
-        );
+      const contributions = results.flatMap((result) =>
+        result.contribution ? [result.contribution] : []
+      );
       await this.lifetimeStore.applyBackfillBatch(
         {
           workflowKey,

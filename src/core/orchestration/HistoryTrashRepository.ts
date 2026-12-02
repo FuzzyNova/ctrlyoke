@@ -41,6 +41,7 @@ import {
   getErrnoCode,
 } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
+import { findActiveDescendant } from "./ActiveDescendantScanner";
 import {
   WorkflowLineageRepository,
   type ChildLineageLink,
@@ -90,6 +91,61 @@ export class LiveLineageDeleteError extends Error {
       `"${WorkflowPaths.workflowNameFromKey(workflowKey)}" is running. Stop it before deleting it.`
     );
     this.name = "LiveLineageDeleteError";
+  }
+}
+
+/**
+ * Thrown when a delete targets a run whose child run tree still has a live or
+ * paused child run. Deleting the parent would strand it mid-execution.
+ */
+export class ActiveDescendantDeleteError extends Error {
+  constructor(
+    readonly workflowKey: WorkflowKey,
+    readonly runRef: RunRef
+  ) {
+    super(
+      `A sub-workflow run inside "${WorkflowPaths.workflowNameFromKey(workflowKey)}" (${runRef}) is running or paused. Stop it before deleting the run.`
+    );
+    this.name = "ActiveDescendantDeleteError";
+  }
+}
+
+/** Throws {@link ActiveDescendantDeleteError} when the run has an active child run. */
+async function assertNoActiveDescendant(
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  runDir: string
+): Promise<void> {
+  if (await findActiveDescendant(runDir)) {
+    throw new ActiveDescendantDeleteError(workflowKey, runRef);
+  }
+}
+
+async function hasActiveDescendantRun(
+  stateRoot: string,
+  workflowKey: WorkflowKey
+): Promise<boolean> {
+  try {
+    await assertLineageHasNoActiveDescendant(stateRoot, workflowKey);
+    return false;
+  } catch (error) {
+    if (error instanceof ActiveDescendantDeleteError) return true;
+    throw error;
+  }
+}
+
+/** Every run of the lineage, so one with an active child run refuses the lineage. */
+async function assertLineageHasNoActiveDescendant(
+  stateRoot: string,
+  workflowKey: WorkflowKey
+): Promise<void> {
+  const lineageDir = WorkflowPaths.lineageDir(stateRoot, workflowKey);
+  for (const runRef of await listRunDirNames(lineageDir)) {
+    await assertNoActiveDescendant(
+      workflowKey,
+      runRef,
+      path.join(lineageDir, runRef)
+    );
   }
 }
 
@@ -314,6 +370,7 @@ export class HistoryTrashBatch {
     runRef: RunRef,
     runDir: string
   ): Promise<void> {
+    await assertNoActiveDescendant(workflowKey, runRef, runDir);
     const runId = await readRunId(runDir);
     const workflowName = await this.repository.readWorkflowName(workflowKey);
     await this.ensureCreated();
@@ -382,6 +439,9 @@ export class HistoryTrashBatch {
       workflowKey,
       isExecuting
     );
+    for (const key of [workflowKey, ...descendants.map((d) => d.workflowKey)]) {
+      await assertLineageHasNoActiveDescendant(this.repository.stateRoot, key);
+    }
     const moved: Array<{ key: WorkflowKey; previous?: HistoryTrashItem }> = [];
     try {
       for (const link of [
@@ -661,7 +721,10 @@ export class HistoryTrashRepository {
       try {
         await batch.moveLineageTree(workflowKey, isExecuting);
       } catch (error) {
-        if (error instanceof LiveLineageDeleteError) {
+        if (
+          error instanceof LiveLineageDeleteError ||
+          error instanceof ActiveDescendantDeleteError
+        ) {
           batch.markSkippedLive(workflowKey);
           continue;
         }
@@ -707,7 +770,10 @@ export class HistoryTrashRepository {
       ];
       let live = false;
       for (const key of tree) {
-        if (await this.isLineageLive(key, isExecuting)) {
+        if (
+          (await this.isLineageLive(key, isExecuting)) ||
+          (await hasActiveDescendantRun(this.stateRoot, key))
+        ) {
           live = true;
           break;
         }

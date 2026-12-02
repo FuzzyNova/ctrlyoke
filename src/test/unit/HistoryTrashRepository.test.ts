@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import {
+  ActiveDescendantDeleteError,
   HistoryTrashRepository,
   LiveLineageDeleteError,
   toHistoryTrashedMessage,
@@ -336,6 +337,72 @@ suite("HistoryTrashRepository", () => {
         ),
       LiveLineageDeleteError
     );
+  });
+
+  async function addChildRun(
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    state: string
+  ): Promise<void> {
+    await writeTrustedRunFile(
+      WorkflowPaths.childRunFilePath(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      { steps: [], _runtime: { executionState: state } }
+    );
+  }
+
+  test("refuses to trash a run, a lineage or clear-all over a running descendant", async () => {
+    const workflowKey = await createLineage("busy-tree");
+    const runRef = await addRun(workflowKey, 1);
+    await addChildRun(workflowKey, runRef, EXECUTION_STATES.RUNNING);
+    const manager = new OutputHistoryManager(workspace);
+
+    await assert.rejects(
+      () => manager.deleteRunByRef(workflowKey, runRef),
+      ActiveDescendantDeleteError
+    );
+    await assert.rejects(
+      () => trash.trashLineage(workflowKey, REQUESTER),
+      (error: unknown) =>
+        error instanceof ActiveDescendantDeleteError &&
+        /running or paused/.test(error.message)
+    );
+    assert.deepStrictEqual(
+      (await trash.previewClearAll()).liveLineages.length,
+      1
+    );
+    const cleared = await trash.trashAllLineages(REQUESTER);
+    assert.strictEqual(cleared.entry, undefined);
+    assert.deepStrictEqual(cleared.skippedLive, [workflowKey]);
+    assert.ok(
+      await exists(WorkflowPaths.runDir(workspace, workflowKey, runRef))
+    );
+    assert.deepStrictEqual(await trash.list(30), []);
+  });
+
+  test("a trashed run takes its children along and restore brings them back intact", async () => {
+    const workflowKey = await createLineage("tree-restore");
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    await addChildRun(workflowKey, runRef, EXECUTION_STATES.COMPLETED);
+    const childFile = WorkflowPaths.childRunFilePath(
+      workspace,
+      workflowKey,
+      runRef,
+      [{ segment: "step-a", attempt: 1 }]
+    );
+    const before = await fs.readFile(childFile, "utf8");
+    const manager = new OutputHistoryManager(workspace);
+
+    const batch = trash.begin(HISTORY_TRASH_ENTRY_KINDS.RUN, REQUESTER);
+    await manager.deleteRunByRef(workflowKey, runRef, batch);
+    const entry = await batch.commit();
+    assert.ok(entry);
+    assert.ok(!(await exists(childFile)));
+
+    await trash.restore(entry.id);
+    assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
   });
 
   test("clear all moves idle workflows into one entry and keeps live ones", async () => {
