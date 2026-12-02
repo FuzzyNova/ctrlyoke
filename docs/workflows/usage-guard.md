@@ -36,7 +36,8 @@ In the workflow properties panel, open the **Validation** tab and check
 - set the percentage that pauses the run
 - turn off **Resume automatically after the window resets**
 - check the harnesses to fall back to, and drag them into the order they're
-  tried in (see [Fallback harnesses](#fallback-harnesses))
+  tried in (see [Fallback harnesses](#fallback-harnesses)). The workflow's own
+  harness has an outline around its row.
 
 **Set as Default** saves the guard as your settings default.
 

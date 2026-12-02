@@ -22,6 +22,9 @@ import { Icon } from "./Icon";
 
 const MIN_PERCENT = 1;
 const MAX_PERCENT = 100;
+/** Tooltip and screen-reader text for the outlined primary-harness row. */
+const PRIMARY_HARNESS_HINT =
+  "This workflow's harness. Steps running on it never fall back to it.";
 
 /** The guard a toggle turns on: the settings default when there is one, else 90%. */
 export function initialUsageGuard(
@@ -339,7 +342,6 @@ function SortableFallbackRow({
           <Icon name="grabber" className="text-xs" />
         </button>
       }
-      position={position}
     />
   );
 }
@@ -353,7 +355,6 @@ function FallbackRowBody({
   rowRef,
   style,
   handle,
-  position,
 }: {
   id: string;
   harnessId: HarnessId;
@@ -363,20 +364,25 @@ function FallbackRowBody({
   rowRef?: (node: HTMLElement | null) => void;
   style?: CSSProperties;
   handle?: ReactNode;
-  position?: number;
 }) {
   const checkboxId = `${id}-${harnessId}`;
   const name = HARNESS_INFO[harnessId].name;
+  // The workflow's own harness is outlined rather than labelled, so the
+  // narrow panel keeps room for the harness name.
+  const borderClass = isPrimary
+    ? "border-focus-border"
+    : checked
+      ? "border-input-border"
+      : "border-transparent";
 
   return (
     <div
       ref={rowRef}
       role="listitem"
       style={style}
-      className={`flex items-center gap-2 rounded-sm border px-2 py-1 ${
-        checked
-          ? "border-input-border bg-input-bg"
-          : "border-transparent opacity-70"
+      title={isPrimary ? PRIMARY_HARNESS_HINT : undefined}
+      className={`flex items-center gap-2 rounded-sm border px-2 py-1 ${borderClass} ${
+        checked ? "bg-input-bg" : "opacity-70"
       }`}
     >
       {/* Keeps unchecked rows aligned under the handles of checked ones. */}
@@ -395,20 +401,8 @@ function FallbackRowBody({
       >
         <HarnessIcon harnessId={harnessId} size={14} />
         <span className="truncate">{name}</span>
-        {isPrimary && (
-          <span className="shrink-0 text-xs text-description-fg">
-            (this workflow&apos;s harness)
-          </span>
-        )}
+        {isPrimary && <span className="sr-only">, {PRIMARY_HARNESS_HINT}</span>}
       </label>
-      {position !== undefined && (
-        <span
-          className="w-5 shrink-0 text-right text-xs text-description-fg"
-          aria-hidden="true"
-        >
-          {position}
-        </span>
-      )}
     </div>
   );
 }

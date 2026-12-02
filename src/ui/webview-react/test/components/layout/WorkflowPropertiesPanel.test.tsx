@@ -228,6 +228,28 @@ describe("WorkflowPropertiesPanel permissions", () => {
       expect(usageGuard()).toEqual({ pauseAtPercentUsed: 90 });
     });
 
+    it("outlines the workflow's own harness instead of labelling it", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("harness", HARNESS_IDS.CODEX_CLI);
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
+      openValidation();
+      const row = (name: string) =>
+        screen
+          .getByRole("checkbox", { name: `Use ${name} as a fallback` })
+          .closest("[role=listitem]");
+
+      expect(row("Codex")).toHaveClass("border-focus-border");
+      expect(row("Codex")).toHaveAttribute(
+        "title",
+        expect.stringContaining("This workflow's harness")
+      );
+      expect(row("Copilot CLI")).not.toHaveClass("border-focus-border");
+      expect(row("Copilot CLI")).not.toHaveAttribute("title");
+    });
+
     it("drops resumeAtReset when it goes back to its default", () => {
       useSettingsStore
         .getState()
