@@ -22,6 +22,7 @@ import {
   EXECUTION_STATES,
   STEP_STATUS,
   STEP_TYPES,
+  subWorkflowRerunRefusal,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
@@ -1215,6 +1216,31 @@ suite("WorkingFileManager", () => {
         sourceDefinitionPath: "flows/a.yaml",
         trustIdentityPath: "flows/trusted.yaml",
       });
+    });
+
+    test("refuses a re-run of a sub-workflow's own lineage", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [],
+        EXECUTION_STATES.COMPLETED
+      );
+      const descriptorPath = WorkflowPaths.descriptorPath(
+        tmpWorkspace,
+        workflowKey as WorkflowKey
+      );
+      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+      descriptor.parentLineage = { workflowKey: "parent", stepKey: "step" };
+      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+      await assert.rejects(
+        WorkingFileManager.seedNewRun(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        ),
+        (error: Error) =>
+          error.message === subWorkflowRerunRefusal("Source Workflow")
+      );
     });
 
     test("refuses a re-run of an imported child", async () => {

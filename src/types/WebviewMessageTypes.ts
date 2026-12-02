@@ -75,6 +75,7 @@ import {
   type InlineProjectionReadOnlyReason,
   type InlineTestRunConfirmationKind,
   type InlineTestRunRefusalReason,
+  type ChildRunTestTargetKind,
   type InlineTestRunResultStatus,
   type InlineCopyRefusalCode,
   type InlineCopyProvenanceAction,
@@ -184,6 +185,7 @@ import type {
   HistoryTrashEntryKind,
   McpLocalSource,
   STEER_ORIGIN_KINDS,
+  WorkflowActionFailureReason,
 } from "./DashboardConstants";
 import type {
   HistoryClearPreview,
@@ -2500,6 +2502,11 @@ export interface WorkflowActionFailedMessage {
   error: string;
   /** Present when the failed action was a client-issued run-view request. */
   requestId?: string;
+  /**
+   * Present when the outcome is an expected one rather than an error. With
+   * `RUN_UNAVAILABLE`, `error` is the calm notice to show as it is.
+   */
+  reason?: WorkflowActionFailureReason;
 }
 
 export type ExecutionPreviewScope =
@@ -2630,6 +2637,39 @@ export interface RunInlineTestMessage {
   confirmWorkspaceCheckout?: boolean;
   /** The user agreed to run although steps read the parent's output (`PARENT_OUTPUT_READS`). */
   acknowledgeParentOutputReads?: boolean;
+  /**
+   * Pressed on this sub-workflow child run rather than inside the inline
+   * workflow: the client views this run, not `address`, and the wrapper has
+   * necessarily started. The host re-resolves the run's target and refuses
+   * unless it is `address`.
+   */
+  fromChildRun?: WorkflowRunAddress;
+}
+
+/** What a sub-workflow child run's Test run would test (`CHILD_RUN_TEST_RESOLVED`). */
+export type ChildRunTestTarget =
+  | {
+      kind: Extract<ChildRunTestTargetKind, "inline">;
+      /** The inline workflow, addressed from the top-level run. */
+      address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+      /** The top-level run's definition revision when resolved. */
+      definitionRevision: number;
+    }
+  | { kind: Exclude<ChildRunTestTargetKind, "inline"> };
+
+/** Webview → Extension: which inline workflow a child run's Test run would test. Read-only. */
+export interface ResolveChildRunTestMessage {
+  type: typeof MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST;
+  requestId: string;
+  run: WorkflowRunAddress;
+}
+
+/** Extension → Webview: the answer to `RESOLVE_CHILD_RUN_TEST`. */
+export interface ChildRunTestResolvedMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_TEST_RESOLVED;
+  requestId: string;
+  run: WorkflowRunAddress;
+  target: ChildRunTestTarget;
 }
 
 /** A Test run the dashboard can open: its test lineage and run. */

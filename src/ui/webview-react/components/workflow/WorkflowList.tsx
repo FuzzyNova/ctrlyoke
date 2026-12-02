@@ -52,6 +52,7 @@ import {
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "../../store/uiStore";
 import { bubbledChildState } from "@root/utils/RecentWorkflowTree";
+import { isSubWorkflowLineage } from "@utils/subWorkflowDisplay";
 import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
 
 /**
@@ -522,7 +523,8 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
               }
             />
           )}
-          {onRemove && (
+          {/* A sub-workflow lineage goes with its parent, never alone. */}
+          {onRemove && !isSubWorkflowLineage(workflow) && (
             <RowActionButton
               icon="trash"
               title="Remove from history"

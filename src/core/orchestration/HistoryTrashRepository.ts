@@ -93,6 +93,26 @@ export class LiveLineageDeleteError extends Error {
   }
 }
 
+/**
+ * Thrown when a delete targets a sub-workflow (child) lineage on its own. A
+ * child lineage lives and dies with its parent: deleting the parent takes it
+ * along, and restoring the parent brings it back. Deleting single child runs
+ * stays allowed.
+ */
+export class ChildLineageDeleteError extends Error {
+  constructor(
+    readonly workflowKey: WorkflowKey,
+    readonly parentWorkflowKey: WorkflowKey,
+    workflowName: string,
+    parentWorkflowName: string
+  ) {
+    super(
+      `"${workflowName}" is a sub-workflow of "${parentWorkflowName}". Delete the parent workflow instead.`
+    );
+    this.name = "ChildLineageDeleteError";
+  }
+}
+
 /** Callers that know about in-process executions report them here. */
 export type ExecutingLineagePredicate = (workflowKey: WorkflowKey) => boolean;
 
@@ -552,12 +572,44 @@ export class HistoryTrashRepository {
     return descendants;
   }
 
-  /** Moves one whole lineage to Recently deleted, refusing a live one. */
+  /**
+   * Throws {@link ChildLineageDeleteError} when `workflowKey` is a child
+   * lineage its parent still indexes. An orphaned child (its parent gone or
+   * no longer naming it) stands alone and can be deleted.
+   */
+  async assertNotIndexedChildLineage(workflowKey: WorkflowKey): Promise<void> {
+    if (
+      !(await this.lineageRepository.isIndexedChildLineage(
+        this.stateRoot,
+        workflowKey
+      ))
+    ) {
+      return;
+    }
+    const descriptor = await this.lineageRepository.tryReadDescriptor(
+      this.stateRoot,
+      workflowKey
+    );
+    const parentWorkflowKey = descriptor?.parentLineage?.workflowKey;
+    if (!parentWorkflowKey) return;
+    throw new ChildLineageDeleteError(
+      workflowKey,
+      parentWorkflowKey,
+      await this.readWorkflowName(workflowKey),
+      await this.readWorkflowName(parentWorkflowKey)
+    );
+  }
+
+  /**
+   * Moves one whole lineage to Recently deleted, refusing a live one and a
+   * sub-workflow lineage (which goes with its parent instead).
+   */
   async trashLineage(
     workflowKey: WorkflowKey,
     requestedBy: string,
     isExecuting?: ExecutingLineagePredicate
   ): Promise<HistoryTrashEntry | undefined> {
+    await this.assertNotIndexedChildLineage(workflowKey);
     if (await this.isLineageLive(workflowKey, isExecuting)) {
       throw new LiveLineageDeleteError(workflowKey);
     }

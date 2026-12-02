@@ -26,7 +26,7 @@ suite("CLI sub-workflow runs", () => {
     }
   });
 
-  test("rerun of a child resolves from its recorded definition", async function () {
+  test("rerun of a child workflow is refused and seeds nothing", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-rerun-");
     const stateHome = path.join(root, "state");
@@ -35,7 +35,7 @@ suite("CLI sub-workflow runs", () => {
     await writeWorkflow(root, "flows/leaf.ctrlyoke.json", {
       steps: [{ type: "script", script: markerScript("leaf") }],
     });
-    const childPath = await writeWorkflow(root, "flows/child.ctrlyoke.json", {
+    await writeWorkflow(root, "flows/child.ctrlyoke.json", {
       steps: [{ type: "workflow", workflow: "./leaf.ctrlyoke.json" }],
     });
     const parentPath = await writeWorkflow(root, "parent.ctrlyoke.json", {
@@ -54,14 +54,7 @@ suite("CLI sub-workflow runs", () => {
       WorkflowPaths.runsRootForProjectState(stateRoot),
       child.workflowKey
     );
-    const descriptorPath = path.join(lineageRoot, "workflow.json");
-    const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
-    descriptor.originalFile = path.join(
-      root,
-      "elsewhere",
-      "other.ctrlyoke.json"
-    );
-    await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
+    const runsBefore = (await fs.readdir(lineageRoot)).sort();
     const rerun = await runCli(
       [
         "rerun",
@@ -77,17 +70,9 @@ suite("CLI sub-workflow runs", () => {
       root,
       env
     );
-    assert.strictEqual(rerun.code, 0, rerun.stderr);
-    const result = JSON.parse(rerun.stdout) as { runRef: string };
-    const manifest = JSON.parse(
-      await fs.readFile(
-        path.join(lineageRoot, result.runRef, "manifest.json"),
-        "utf8"
-      )
-    );
-    assert.strictEqual(manifest.parentRun, undefined);
-    assert.strictEqual(manifest.launchContext.sourceDefinitionPath, childPath);
-    assert.strictEqual(manifest.launchContext.trustIdentityPath, childPath);
+    assert.notStrictEqual(rerun.code, 0, rerun.stdout);
+    assert.match(rerun.stdout + rerun.stderr, /is a sub-workflow/);
+    assert.deepStrictEqual((await fs.readdir(lineageRoot)).sort(), runsBefore);
   });
 
   test("keeps the root run's progress output unprefixed", async function () {

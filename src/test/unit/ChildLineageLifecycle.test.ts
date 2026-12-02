@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import {
+  ChildLineageDeleteError,
   HistoryTrashRepository,
   LiveLineageDeleteError,
 } from "../../core/orchestration/HistoryTrashRepository";
@@ -400,6 +401,48 @@ suite("Child lineage lifecycle (trash, restore, retention)", () => {
       const result = await trash.restore(entry.id);
       assert.strictEqual(result.restoredLineages, 1);
       assert.deepStrictEqual(result.restoredWorkflowKeys, [key]);
+    });
+
+    test("refuses to trash a child lineage on its own and moves nothing", async () => {
+      const parent = await createLineage("parent");
+      await addRun(parent, 1);
+      const child = await createChild(parent, "a");
+      const childRun = await addRun(child, 1);
+
+      await assert.rejects(
+        () => trash.trashLineage(child, REQUESTER),
+        (error: unknown) =>
+          error instanceof ChildLineageDeleteError &&
+          error.workflowKey === child &&
+          error.parentWorkflowKey === parent &&
+          error.message ===
+            '"child a" is a sub-workflow of "parent". Delete the parent workflow instead.'
+      );
+
+      assert.ok(
+        await exists(WorkflowPaths.runDir(workspace, child, childRun)),
+        "the child's run must stay where it was"
+      );
+      assert.deepStrictEqual(await trash.list(30), []);
+    });
+
+    test("an orphaned child (its parent no longer indexes it) can be trashed", async () => {
+      const parent = await createLineage("parent");
+      await addRun(parent, 1);
+      const child = await createChild(parent, "a");
+      await addRun(child, 1);
+      await lineages.updateDescriptor(workspace, parent, (descriptor) => ({
+        ...descriptor,
+        childLineages: {},
+      }));
+
+      const entry = await trash.trashLineage(child, REQUESTER);
+
+      assert.ok(entry);
+      assert.deepStrictEqual(
+        entry.items.map((item) => item.workflowKey),
+        [child]
+      );
     });
   });
 

@@ -37,6 +37,7 @@ import {
   type RunDefinitionDecision,
   type RunDefinitionIntegrity,
   NODE_ERROR_CODES,
+  subWorkflowRerunRefusal,
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { pathsEqual } from "../utils/PathCasing";
@@ -1331,6 +1332,12 @@ export class WorkingFileManager {
       workspaceFolderPath,
       workflowKey
     );
+    // A sub-workflow's lineage holds the runs its parent launched; a root run
+    // seeded into it would be nobody's child yet sit in that history. Every
+    // Re-run path (dashboard, start-from-the-top, CLI) seeds through here.
+    if (sourceDescriptor.parentLineage) {
+      throw new Error(subWorkflowRerunRefusal(sourceDescriptor.workflowName));
+    }
     const sourceManifest = await new TimelineRecorder()
       .readManifest(
         WorkflowPaths.manifestPath(workspaceFolderPath, workflowKey, fromRunRef)

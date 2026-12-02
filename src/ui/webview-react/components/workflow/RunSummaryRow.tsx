@@ -249,7 +249,7 @@ export const RunSummaryRow: React.FC<RunSummaryRowProps> = ({
       />
 
       {parentRun && (
-        <div className="px-3 pb-1 text-xxs text-description-fg">
+        <div className="workflow-row-footnote min-w-0 truncate text-xxs text-description-fg">
           {SUB_WORKFLOW_DASHBOARD_LABELS.startedBy}{" "}
           {row.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
           summary?.parentRunName ? (

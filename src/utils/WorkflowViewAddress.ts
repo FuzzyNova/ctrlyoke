@@ -1,6 +1,7 @@
 import { inlinePathKey } from "./InlinePath";
 import type {
   WorkflowLineageViewAddress,
+  WorkflowRunAddress,
   WorkflowViewAddress,
 } from "../types/CtrlYokeTypes";
 import {
@@ -101,6 +102,23 @@ export function parseClientLineageViewAddress(
     return value as WorkflowLineageViewAddress;
   }
   return undefined;
+}
+
+/** Validate a `{ workflowKey, runRef }` pair received from a client. */
+export function parseClientRunAddress(
+  value: unknown
+): WorkflowRunAddress | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const candidate = value as { workflowKey?: unknown; runRef?: unknown };
+  return typeof candidate.workflowKey === "string" &&
+    candidate.workflowKey.length > 0 &&
+    typeof candidate.runRef === "string" &&
+    candidate.runRef.length > 0
+    ? {
+        workflowKey: candidate.workflowKey as WorkflowRunAddress["workflowKey"],
+        runRef: candidate.runRef as WorkflowRunAddress["runRef"],
+      }
+    : undefined;
 }
 
 /**

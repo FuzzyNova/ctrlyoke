@@ -145,6 +145,20 @@ export interface WorkflowRunManifest {
   tokenTotals?: WorkflowTokenTotals;
 }
 
+/** One run above a child run, as `RunSummary.ancestorRuns` lists it. */
+export interface RunAncestor {
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+  workflowName: string;
+  runId?: number;
+}
+
+/**
+ * How far `RunSummary.ancestorRuns` walks up: sub-workflows have no depth
+ * limit (D10), so this only stops a corrupt manifest chain from looping.
+ */
+export const MAX_RUN_ANCESTOR_DEPTH = 32;
+
 /**
  * Lightweight, manifest-only projection of a run's identity and state — the
  * shape `OutputHistoryManager.getRunSummaries` returns for run listing/navigation
@@ -156,6 +170,13 @@ export interface RunSummary {
   parentRun?: SubWorkflowParentLink;
   /** Display name only when the exact parent run is available. */
   parentRunName?: string;
+  /**
+   * The runs above this child run, root first and ending with its direct
+   * parent: the dashboard's breadcrumb. Stops at the first ancestor that is
+   * gone, so it may start below the true root; absent on a top-level run or
+   * when even the direct parent is gone. Display-only.
+   */
+  ancestorRuns?: RunAncestor[];
   runDirectory: string;
   runId: number;
   startedAt: number;

@@ -10,6 +10,7 @@ import {
   USER_FEEDBACK_SEVERITY,
 } from "@root/types/DashboardConstants";
 import type {
+  ChildRunTestResolvedMessage,
   InlineTestRunBadgesMessage,
   InlineTestRunResultMessage,
   InlineTestRunsLoadedMessage,
@@ -27,13 +28,16 @@ function applyResult(message: InlineTestRunResultMessage): void {
     return;
   const frameLabels = store.launchFrameLabels;
   const lastRequest = store.lastRequest;
+  // The view Test run was pressed on: the inline workflow itself, or one of
+  // its child runs.
+  const originKey =
+    store.launchOriginKey ?? workflowViewAddressKey(message.address);
   store.settleLaunch();
   const displayedAddress = useUiStore.getState().displayedViewAddress;
   if (
     message.status !== INLINE_TEST_RUN_RESULT_STATUSES.REFUSED &&
     (!displayedAddress ||
-      workflowViewAddressKey(displayedAddress) !==
-        workflowViewAddressKey(message.address))
+      workflowViewAddressKey(displayedAddress) !== originKey)
   )
     return;
   switch (message.status) {
@@ -76,6 +80,9 @@ export function registerInlineTestRunHandlers(
   handlers[MESSAGE_TYPES.INLINE_TEST_RUN_RESULT] = (
     message: InlineTestRunResultMessage
   ) => applyResult(message);
+  handlers[MESSAGE_TYPES.CHILD_RUN_TEST_RESOLVED] = (
+    message: ChildRunTestResolvedMessage
+  ) => useInlineTestRunStore.getState().resolveChildRunTarget(message);
   handlers[MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED] = (
     message: InlineTestRunsLoadedMessage
   ) => useInlineTestRunStore.getState().resolveRuns(message);

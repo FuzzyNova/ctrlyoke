@@ -4,7 +4,14 @@ import { WorkflowStepItem } from "@components/steps/WorkflowStepItem";
 import { STEP_STATUS, type CliOutput } from "@/types/messages";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import { useSettingsStore } from "@store/settingsStore";
-import { STEP_TYPES } from "@root/types/DashboardConstants";
+import {
+  RUN_UNAVAILABLE_NOTICES,
+  STEP_TYPES,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import { useUiStore } from "@store/uiStore";
+import { workflowViewAddressKey } from "@utils/viewAddress";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 
 vi.mock("@hooks/useVsCodeApi", () => ({ getVsCodeApi: () => ({}) }));
@@ -173,6 +180,48 @@ describe("WorkflowStepItem workflow variant", () => {
       { workflowKey: "child-key", kind: "run", runRef: "child-run" },
       "Verification"
     );
+  });
+
+  it("offers no link to a child run the host reported deleted", () => {
+    vi.mocked(navigateToWorkflowAddress).mockClear();
+    useUiStore.setState({
+      unavailableRunKeys: {
+        [workflowViewAddressKey({
+          workflowKey: "child-key" as never,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+          runRef: "child-run" as never,
+        })]: true,
+      },
+    });
+    try {
+      render(
+        <WorkflowStepItem
+          text="workflows/verify.ctrlyoke.yaml"
+          index={0}
+          status={STEP_STATUS.COMPLETED}
+          stepType={STEP_TYPES.WORKFLOW}
+          workflowRun={{
+            workflowKey: "child-key" as never,
+            runRef: "child-run" as never,
+          }}
+        />
+      );
+
+      expect(
+        screen.queryByRole("button", { name: "Open run →" })
+      ).not.toBeInTheDocument();
+      const deleted = screen.getByText(
+        SUB_WORKFLOW_DASHBOARD_LABELS.runDeleted
+      );
+      expect(deleted).toHaveAttribute(
+        "title",
+        RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN
+      );
+      fireEvent.click(deleted);
+      expect(navigateToWorkflowAddress).not.toHaveBeenCalled();
+    } finally {
+      useUiStore.setState({ unavailableRunKeys: {} });
+    }
   });
 
   it("renders an inline lane with harness, worktree branch and merge warning", () => {

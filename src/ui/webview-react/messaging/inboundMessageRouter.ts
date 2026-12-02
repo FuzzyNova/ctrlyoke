@@ -50,6 +50,7 @@ import {
 } from "../types/messages";
 import {
   HISTORY_TRASH_ACTIONS,
+  WORKFLOW_ACTION_FAILURE_REASONS,
   isTerminalStepStatus,
 } from "@root/types/DashboardConstants";
 import type {
@@ -754,6 +755,13 @@ export function createMessageHandlers(
       message.workflowKeys.includes(displayedWorkflowKey)
     ) {
       useUiStore.getState().setViewingDeletedWorkflow(null);
+    }
+    // A restore can bring back runs a link learned were deleted.
+    if (
+      message.action === HISTORY_TRASH_ACTIONS.RESTORE &&
+      message.ok === true
+    ) {
+      useUiStore.getState().clearUnavailableRuns();
     }
     if (typeof message.entryId === "string") {
       useHistoryTrashStore.getState().clearEntryPending(message.entryId);
@@ -2630,16 +2638,29 @@ export function createMessageHandlers(
     // workflow that failed to load while the panels still render the previous
     // one. A rejected navigation has to end on the view the client is actually
     // showing — the toast below is what tells the user it did not happen.
-    if (
-      message.requestId &&
-      uiStore.pendingRunViewRequestId === message.requestId
-    ) {
+    const answersPendingRequest =
+      !!message.requestId &&
+      uiStore.pendingRunViewRequestId === message.requestId;
+    const requestedAddress = answersPendingRequest
+      ? uiStore.pendingRunViewAddress
+      : null;
+    if (answersPendingRequest) {
       uiStore.rollbackRunViewLoad();
     }
-    notifyUser(
-      `Failed to ${message.action}: ${message.error}`,
-      USER_FEEDBACK_SEVERITY.ERROR
-    );
+    // A link into a deleted run (a sub-workflow step's "Open run →", a
+    // child's "Started by") is stale, not broken: say so calmly, stay on the
+    // view the user was on, and stop offering that link.
+    if (message.reason === WORKFLOW_ACTION_FAILURE_REASONS.RUN_UNAVAILABLE) {
+      if (requestedAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+        uiStore.markRunUnavailable(requestedAddress);
+      }
+      notifyUser(message.error, USER_FEEDBACK_SEVERITY.INFO);
+    } else {
+      notifyUser(
+        `Failed to ${message.action}: ${message.error}`,
+        USER_FEEDBACK_SEVERITY.ERROR
+      );
+    }
     if (message.requestId) {
       useRunSummaryCacheStore
         .getState()

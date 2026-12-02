@@ -23,7 +23,10 @@ import {
   usePauseRequestStore,
 } from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
-import { useInlineTestRunControls } from "@hooks/useInlineTestRunControls";
+import {
+  useChildRunTestSlot,
+  useInlineTestRunControls,
+} from "@hooks/useInlineTestRunControls";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
 import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
@@ -164,6 +167,8 @@ export const Header: React.FC<{
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
   const testRunControls = useInlineTestRunControls();
+  // On a sub-workflow's child run the Run slot is Test run, never Re-run.
+  const childRunTestSlot = useChildRunTestSlot();
   const titleControl = (className: string): React.ReactNode => (
     <WorkflowSwitcher className={className} />
   );
@@ -523,7 +528,18 @@ export const Header: React.FC<{
   const blockedByLock = parentGated && isLineageReadOnly;
   const slots = isInlineProjectionOpen
     ? testRunControls
-    : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
+    : childRunTestSlot
+      ? {
+          slot1: childRunTestSlot.slot,
+          slot2,
+          slot3,
+          isPausing,
+          onAction: (action: WorkflowExecutionControlAction) =>
+            action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN
+              ? childRunTestSlot.launch()
+              : handleSlotAction(action),
+        }
+      : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const slot1Enabled =
     slots.slot1.enabled &&
     !blockedByExternal &&

@@ -72,6 +72,8 @@ import {
   type TimelineAttemptTerminalState,
   type WorkflowTimelineEventDraft,
   type WorkflowDefinitionSnapshot,
+  MAX_RUN_ANCESTOR_DEPTH,
+  type RunAncestor,
   type RunSummary,
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
@@ -84,7 +86,7 @@ import {
 } from "./HistoryTrashRepository";
 import {
   lookupRunSummary,
-  resolveParentRunName,
+  resolveParentRun,
   stampRunFiles,
   storeRunSummary,
   type RunFilesStamp,
@@ -1507,25 +1509,69 @@ export class OutputHistoryManager {
         .map(async (record) => {
           const parent = record.summary.parentRun;
           if (!parent) return record;
-          let parentRunName: string | undefined;
-          try {
-            parentRunName = await resolveParentRunName(
-              WorkflowPaths.descriptorPath(
-                this._workspaceFolderPath,
-                parent.workflowKey
-              ),
-              WorkflowPaths.manifestPath(
-                this._workspaceFolderPath,
-                parent.workflowKey,
-                parent.runRef
-              )
-            );
-          } catch {
-            // Invalid or missing parent references are unavailable.
-          }
-          return { ...record, summary: { ...record.summary, parentRunName } };
+          const ancestorRuns = await this.resolveAncestorRuns(parent);
+          const direct = ancestorRuns[ancestorRuns.length - 1];
+          const parentRunName =
+            direct &&
+            direct.workflowKey === parent.workflowKey &&
+            direct.runRef === parent.runRef
+              ? direct.workflowName
+              : undefined;
+          return {
+            ...record,
+            summary: {
+              ...record.summary,
+              parentRunName,
+              ...(ancestorRuns.length > 0 ? { ancestorRuns } : {}),
+            },
+          };
         })
     );
+  }
+
+  /**
+   * The runs above a child run, root first and ending with `parent`. The walk
+   * stops at the first run that is gone (its chain above it is unknowable), so
+   * a missing direct parent gives an empty chain. Bounded against a corrupt
+   * manifest that links back into its own chain.
+   */
+  private async resolveAncestorRuns(
+    parent: Pick<SubWorkflowParentLink, "workflowKey" | "runRef">
+  ): Promise<RunAncestor[]> {
+    const chain: RunAncestor[] = [];
+    const seen = new Set<string>();
+    let next: { workflowKey: string; runRef: string } | undefined = parent;
+    while (next && chain.length < MAX_RUN_ANCESTOR_DEPTH) {
+      const id = `${next.workflowKey}\0${next.runRef}`;
+      if (seen.has(id)) break;
+      seen.add(id);
+      let resolved: Awaited<ReturnType<typeof resolveParentRun>>;
+      try {
+        resolved = await resolveParentRun(
+          WorkflowPaths.descriptorPath(
+            this._workspaceFolderPath,
+            next.workflowKey as WorkflowKey
+          ),
+          WorkflowPaths.manifestPath(
+            this._workspaceFolderPath,
+            next.workflowKey as WorkflowKey,
+            next.runRef as RunRef
+          )
+        );
+      } catch {
+        // Invalid or missing parent references are unavailable.
+        resolved = undefined;
+      }
+      if (!resolved) break;
+      chain.unshift({
+        workflowKey: next.workflowKey as WorkflowKey,
+        runRef: next.runRef as RunRef,
+        workflowName: resolved.name,
+        ...(resolved.runId !== undefined ? { runId: resolved.runId } : {}),
+      });
+      next = resolved.parentRun;
+    }
+    return chain;
   }
 
   private async readRunSummaryRecord(

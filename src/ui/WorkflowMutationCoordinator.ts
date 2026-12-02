@@ -5,6 +5,7 @@ import {
 } from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
 import { RunDidNotPrepareError } from "../core/orchestration/RunLifecycleService";
+import { workflowActionFailureReason } from "../core/orchestration/RunUnavailableError";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { WorkflowDefinitionMutation } from "../types/WebviewMessageTypes";
 import type { DashboardClientContext } from "./DashboardClientContext";
@@ -160,11 +161,13 @@ export class WorkflowMutationCoordinator {
     error: unknown,
     requestId?: string
   ): Promise<void> {
+    const reason = workflowActionFailureReason(error);
     ctx.emit({
       type: MESSAGE_TYPES.WORKFLOW_ACTION_FAILED,
       action,
       error: getErrorMessage(error),
       ...(requestId ? { requestId } : {}),
+      ...(reason ? { reason } : {}),
     });
     await this.publishViewIdentity(ctx);
   }

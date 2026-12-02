@@ -115,13 +115,20 @@ export function resolveInlineWrapper(
   definition: PromptFile,
   segment: string
 ): SubWorkflowStep | undefined {
-  const step =
-    segment === STEP_KEY_FORMAT.FINAL_STEP
-      ? definition.finalStep
-      : definition.steps?.find((item) => item._runtime?.stepId === segment);
+  const step = findInlinePathStep(definition, segment);
   return step?.type === STEP_TYPES.WORKFLOW && typeof step.workflow !== "string"
     ? step
     : undefined;
+}
+
+/** The step one inline path segment names in `definition`, of any kind. */
+export function findInlinePathStep(
+  definition: PromptFile,
+  segment: string
+): WorkflowStep | undefined {
+  return segment === STEP_KEY_FORMAT.FINAL_STEP
+    ? (definition.finalStep ?? undefined)
+    : definition.steps?.find((item) => item._runtime?.stepId === segment);
 }
 
 /** Walk from the top-level definition to the wrapper named by a path. */

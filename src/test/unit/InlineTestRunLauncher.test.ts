@@ -32,6 +32,7 @@ import type {
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
+  CHILD_RUN_TEST_TARGET_KINDS,
   FINAL_STEP_PHASES,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   PARENT_OUTPUT_PARENTLESS_MESSAGE,
@@ -42,6 +43,7 @@ import {
 import type {
   SubWorkflowInstance,
   SubWorkflowInstanceOptions,
+  SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import {
   MockHarnessIntegration,
@@ -750,6 +752,141 @@ suite("InlineTestRunLauncher (I4)", () => {
       worktree: { merge?: boolean };
     };
     assert.strictEqual(merging.worktree.merge, false);
+  });
+
+  test("a child run resolves to its inline path from the top-level run and tests it although its wrapper started", async () => {
+    const parent = await draftParent([
+      {
+        type: "workflow",
+        workflow: {
+          worktree: MANAGED,
+          steps: [
+            { type: "script", script: "node -e 0" },
+            {
+              type: "workflow",
+              workflow: { steps: [{ type: "script", script: "node -e 0" }] },
+            },
+          ],
+        },
+      } as WorkflowStep,
+      { type: "workflow", workflow: "./child.ctrlyoke.yaml" } as WorkflowStep,
+    ]);
+    const [inlineStep, fileStep] = parent.stepIds;
+    // The wrapper has started: only a Test run pressed on its child run may test it.
+    const working = await readWorkingFile(parent.workingFilePath);
+    working.steps![0]._runtime = {
+      ...working.steps![0]._runtime,
+      startedAt: Date.now(),
+    };
+    await fs.writeFile(parent.workingFilePath, JSON.stringify(working));
+
+    const run = (workflowKey: string, runRef: string) => ({
+      workflowKey: workflowKey as WorkflowKey,
+      runRef: runRef as RunRef,
+    });
+    const root = run(parent.workflowKey, "run-root");
+    const middle = run("middle", "run-mid");
+    const leaf = run("leaf", "run-leaf");
+    const fileChild = run("file-child", "run-file");
+    const links = new Map<string, { parentRun?: SubWorkflowParentLink }>([
+      [root.runRef, {}],
+      [
+        middle.runRef,
+        {
+          parentRun: {
+            ...root,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: inlineStep,
+          },
+        },
+      ],
+      [
+        leaf.runRef,
+        {
+          parentRun: {
+            ...middle,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: "p2",
+          },
+        },
+      ],
+      [
+        fileChild.runRef,
+        {
+          parentRun: {
+            ...root,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: fileStep,
+          },
+        },
+      ],
+    ]);
+    const childLauncher = new InlineTestRunLauncher({
+      workspaceRoot: workspace,
+      lineages,
+      // The draft stands in for the top-level run's committed definition.
+      readBase: (base) =>
+        readBase({
+          workflowKey: base.workflowKey,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        }),
+      readRunParentLink: async (address) => links.get(address.runRef) ?? null,
+      createInstance,
+    });
+    const rootBase = { ...root, kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN } as const;
+    const expected = inlineAddress(rootBase, [inlineStep, "p2"]);
+
+    assert.deepStrictEqual(await childLauncher.resolveChildRunTarget(leaf), {
+      kind: CHILD_RUN_TEST_TARGET_KINDS.INLINE,
+      address: expected,
+      definitionRevision: 1,
+    });
+    assert.deepStrictEqual(
+      await childLauncher.resolveChildRunTarget(fileChild),
+      { kind: CHILD_RUN_TEST_TARGET_KINDS.FILE }
+    );
+    assert.deepStrictEqual(await childLauncher.resolveChildRunTarget(root), {
+      kind: CHILD_RUN_TEST_TARGET_KINDS.UNAVAILABLE,
+    });
+    assert.deepStrictEqual(
+      await childLauncher.resolveChildRunTarget(run("gone", "run-gone")),
+      { kind: CHILD_RUN_TEST_TARGET_KINDS.UNAVAILABLE }
+    );
+
+    // Pressed in the inline workflow itself, the started wrapper is read-only…
+    await assertRefused(
+      () =>
+        childLauncher.launch({
+          address: inlineAddress(rootBase, [inlineStep]),
+          expectedDefinitionRevision: 1,
+        }),
+      INLINE_TEST_RUN_REFUSAL_REASONS.READ_ONLY
+    );
+    // …a child run must lead to the address it names…
+    await assertRefused(
+      () =>
+        childLauncher.launch({
+          address: inlineAddress(rootBase, [inlineStep]),
+          expectedDefinitionRevision: 1,
+          fromChildRun: leaf,
+        }),
+      INLINE_TEST_RUN_REFUSAL_REASONS.FAILED
+    );
+    // …and from its own child run it is tested into the path's test lineage.
+    const handle = await childLauncher.launch({
+      address: expected,
+      expectedDefinitionRevision: 1,
+      fromChildRun: leaf,
+    });
+    await handle.done;
+    const descriptor = await lineages.readDescriptor(
+      workspace,
+      handle.workflowKey
+    );
+    assert.deepStrictEqual(descriptor.testRunOf, {
+      workflowKey: parent.workflowKey,
+      inlinePath: inlinePathKey([inlineStep, "p2"]),
+    });
   });
 
   test("a second launch while the first is live is refused and names the run", async () => {

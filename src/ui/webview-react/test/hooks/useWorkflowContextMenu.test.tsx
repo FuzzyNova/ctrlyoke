@@ -278,6 +278,38 @@ describe("useWorkflowContextMenu", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("offers no lineage delete for a sub-workflow lineage, but keeps run delete", () => {
+    useUiStore.setState({
+      recentWorkflows: [
+        {
+          address: target.address,
+          workflowName: target.workflowName,
+          executionState: "completed",
+          parentLineage: {
+            workflowKey: "parent" as never,
+            stepKey: "step-1",
+            stepLabel: "Step 1",
+          },
+        } as never,
+      ],
+    });
+    const { unmount } = render(<TestHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(
+      screen.queryByRole("menuitem", { name: "Delete Workflow" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Add to Favorites" })
+    ).toBeInTheDocument();
+    unmount();
+
+    render(<TestHarness menuTarget={{ ...target, scope: "run" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(
+      screen.getByRole("menuitem", { name: "Delete Run" })
+    ).not.toBeDisabled();
+  });
+
   it("disables copy without a directory and delete while executing", () => {
     render(
       <TestHarness

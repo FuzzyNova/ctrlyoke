@@ -1852,6 +1852,13 @@ button .cy-lucide-icon {
     justify-self: end;
     position: relative;
   }
+  /* An optional fourth line under the label column (a run's "Started by"
+     link). Placed explicitly: auto-placed, it fell into the 14px icon track
+     and wrapped a word per line. */
+  .workflow-row > .workflow-row-footnote {
+    grid-column: 2 / -1;
+    grid-row: 4;
+  }
 
   /* ── File / SCM / commit list rows ──────────────────────────────────────────
      Shared selection + hover affordance for the workspace explorer, source-

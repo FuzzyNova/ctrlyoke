@@ -16,17 +16,20 @@ interface BreadcrumbTrailProps {
   navLabel: string;
   rootLabel: string;
   rootTitle: string;
-  onSelectRoot: () => void;
+  /** Absent when the root cannot be opened (it is gone): it then renders as plain text. */
+  onSelectRoot?: () => void;
   crumbs: BreadcrumbCrumb[];
   /** Where Back goes, named in its label. */
   backLabel: string;
-  onBack: () => void;
+  /** Absent when there is nowhere to go back to: Back is then not shown. */
+  onBack?: () => void;
 }
 
 /**
  * The header's breadcrumb markup: Back on the left, then `Root › crumb › …`
  * with the last crumb as the current page. Shared by the inline-workflow
- * frames and an opened Test run, which differ only in what a click asks for.
+ * frames, an opened Test run and a sub-workflow's child run, which differ only
+ * in what a click asks for.
  */
 export const BreadcrumbTrail: React.FC<BreadcrumbTrailProps> = ({
   className = "",
@@ -39,26 +42,34 @@ export const BreadcrumbTrail: React.FC<BreadcrumbTrailProps> = ({
   onBack,
 }) => (
   <div className={`flex items-center min-w-0 gap-1 ${className}`}>
-    <button
-      type="button"
-      onClick={onBack}
-      title={`Back to ${backLabel}`}
-      aria-label={`Back to ${backLabel}`}
-      className="control-button flex shrink-0 items-center justify-center h-full px-1 border-0 bg-transparent text-btn-secondary-fg hover:bg-btn-secondary-hover"
-    >
-      <Icon name="arrow-left" className="w-4 h-4" />
-    </button>
+    {onBack && (
+      <button
+        type="button"
+        onClick={onBack}
+        title={`Back to ${backLabel}`}
+        aria-label={`Back to ${backLabel}`}
+        className="control-button flex shrink-0 items-center justify-center h-full px-1 border-0 bg-transparent text-btn-secondary-fg hover:bg-btn-secondary-hover"
+      >
+        <Icon name="arrow-left" className="w-4 h-4" />
+      </button>
+    )}
     <nav aria-label={navLabel} className="min-w-0">
       <ol className="flex items-center min-w-0 gap-1 list-none m-0 p-0 text-sm">
         <li className="flex items-center min-w-0 shrink-0">
-          <button
-            type="button"
-            onClick={onSelectRoot}
-            title={rootTitle}
-            className="truncate bg-transparent border-0 p-0 text-link-fg hover:underline cursor-pointer"
-          >
-            {rootLabel}
-          </button>
+          {onSelectRoot ? (
+            <button
+              type="button"
+              onClick={onSelectRoot}
+              title={rootTitle}
+              className="truncate bg-transparent border-0 p-0 text-link-fg hover:underline cursor-pointer"
+            >
+              {rootLabel}
+            </button>
+          ) : (
+            <span title={rootTitle} className="truncate opacity-60">
+              {rootLabel}
+            </span>
+          )}
         </li>
         {crumbs.map((crumb, index) => {
           const isCurrent = index === crumbs.length - 1;

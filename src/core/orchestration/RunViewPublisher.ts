@@ -15,7 +15,9 @@ import {
 } from "../../types/CtrlYokeTypes";
 import {
   MESSAGE_TYPES,
+  NODE_ERROR_CODES,
   RUN_DEFINITION_INTEGRITY,
+  RUN_UNAVAILABLE_NOTICES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../WorkingFileManager";
@@ -33,10 +35,11 @@ import type {
 } from "../../types/WebviewMessageTypes";
 import { Log } from "../../utils/Log";
 import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
-import { getErrorMessage } from "../../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { OutputHistoryManager } from "./OutputHistoryManager";
+import { RunUnavailableError } from "./RunUnavailableError";
 import type {
   WorkflowOutputHistory,
   WorkspaceSnapshot,
@@ -132,6 +135,7 @@ export interface RunViewPublisherLineageRepository {
     workflowName: string;
     isSystemGenerated?: boolean;
     importedFrom?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
+    parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
   }>;
 }
 
@@ -403,6 +407,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     skipTerminalReplay = false
   ): Promise<void> {
     const workspaceRoot = this.requireWorkspaceRoot();
+    // A deleted run is refused before anything is bound, so the client keeps
+    // the view it had instead of being bound to a lineage it never shows.
+    await this.assertRunAvailable(workspaceRoot, address);
     // This must remain first: binding is lineage-scoped and controls terminals,
     // live-message filtering, prompt execution, and every edit.
     const boundWorkflowId = await this.bindClientToAddressedLineage(
@@ -426,6 +433,44 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       announceReplayBoundary,
       skipTerminalReplay
     );
+  }
+
+  /**
+   * Throws {@link RunUnavailableError} when `address` names a run whose
+   * working file is gone. A link can outlive its run: an explicit delete of a
+   * child run is allowed (its parent step still names it), and a parent run
+   * can be deleted while its children still link back to it. One `stat`, paid
+   * only on a navigation.
+   */
+  private async assertRunAvailable(
+    workspaceRoot: string,
+    address: WorkflowViewAddress
+  ): Promise<void> {
+    if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return;
+    try {
+      await fs.promises.access(
+        WorkflowPaths.runFilePath(
+          workspaceRoot,
+          address.workflowKey,
+          address.runRef
+        )
+      );
+      return;
+    } catch (error) {
+      if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return;
+    }
+    const descriptor = await this.host.lineageRepository
+      .readDescriptor(workspaceRoot, address.workflowKey)
+      .catch(() => undefined);
+    const notice = !descriptor
+      ? RUN_UNAVAILABLE_NOTICES.WORKFLOW
+      : descriptor.parentLineage
+        ? RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN
+        : RUN_UNAVAILABLE_NOTICES.RUN;
+    Log.info(
+      `[RunViewPublisher] ${describeViewAddress(address)} is no longer available (lineage ${descriptor ? "present" : "gone"})`
+    );
+    throw new RunUnavailableError(address.workflowKey, address.runRef, notice);
   }
 
   async publishRunViewToClients(

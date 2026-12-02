@@ -10,11 +10,17 @@ import {
   type RunViewPublisherLineageRepository,
   type RunViewPublisherRegistryPort,
 } from "../../core/orchestration/RunViewPublisher";
+import {
+  RunUnavailableError,
+  workflowActionFailureReason,
+} from "../../core/orchestration/RunUnavailableError";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   CLI_EVENT_TYPES,
   EXECUTION_STATES,
   MESSAGE_TYPES,
+  RUN_UNAVAILABLE_NOTICES,
+  WORKFLOW_ACTION_FAILURE_REASONS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import type {
@@ -163,6 +169,9 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
     >
   ) {}
 
+  public parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
+  public descriptorMissing = false;
+
   async readDescriptor(): Promise<{
     revision: number;
     lastModifiedAt: number;
@@ -171,14 +180,17 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
     importedFrom?: NonNullable<
       import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"]
     >;
+    parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
   }> {
     this.events.push("read");
+    if (this.descriptorMissing) throw new Error("ENOENT: no descriptor");
     return {
       revision: 3,
       lastModifiedAt: 12,
       workflowName: "fixture",
       isSystemGenerated: false,
       importedFrom: this.importedFrom,
+      ...(this.parentLineage ? { parentLineage: this.parentLineage } : {}),
     };
   }
 }
@@ -293,6 +305,79 @@ suite("RunViewPublisher", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+
+  suite("a run that no longer exists", () => {
+    const workflowKey = "deleted-child" as WorkflowKey;
+    const address: WorkflowViewAddress = {
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    };
+
+    async function assertUnavailable(
+      configure: (repository: FakeLineageRepository) => void,
+      notice: string
+    ): Promise<void> {
+      const { root, publisher, registry, events, lineageRepository } =
+        await createPublisher();
+      try {
+        configure(lineageRepository);
+        // A resident instance would be bound to at once if the check came late.
+        registry.addInstance(
+          workflowKey,
+          new FakeInstance("instance-a", "run", [], events)
+        );
+        const sent: unknown[] = [];
+        await assert.rejects(
+          () =>
+            publisher.loadRunViewForClient(
+              address,
+              (message) => sent.push(message),
+              "client-a",
+              "request-1"
+            ),
+          (error: unknown) =>
+            error instanceof RunUnavailableError &&
+            error.message === notice &&
+            workflowActionFailureReason(error) ===
+              WORKFLOW_ACTION_FAILURE_REASONS.RUN_UNAVAILABLE
+        );
+        assert.ok(
+          !events.includes("bind"),
+          "the client must not be bound to a lineage it never shows"
+        );
+        assert.deepStrictEqual(sent, []);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    }
+
+    test("a deleted sub-workflow run is reported unavailable before binding", async () => {
+      await assertUnavailable((repository) => {
+        repository.parentLineage = {
+          workflowKey: "parent" as WorkflowKey,
+          stepKey: "step-1",
+        };
+      }, RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN);
+    });
+
+    test("a deleted top-level run is reported unavailable", async () => {
+      await assertUnavailable(() => {}, RUN_UNAVAILABLE_NOTICES.RUN);
+    });
+
+    test("a run whose whole workflow is gone is reported unavailable", async () => {
+      await assertUnavailable((repository) => {
+        repository.descriptorMissing = true;
+      }, RUN_UNAVAILABLE_NOTICES.WORKFLOW);
+    });
+
+    test("any other failure is not classified as unavailable", () => {
+      assert.strictEqual(
+        workflowActionFailureReason(new Error("boom")),
+        undefined
+      );
+    });
   });
 
   test("binds the addressed lineage before reading its view", async () => {

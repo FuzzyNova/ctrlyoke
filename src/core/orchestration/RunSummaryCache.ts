@@ -78,16 +78,44 @@ interface CacheEntry {
 const MAX_ENTRIES = 500;
 
 const entries = new Map<string, CacheEntry>();
+
+/**
+ * What a child run's summary shows about one ancestor run: its lineage name,
+ * its run number, and its own parent link (to keep walking up). Absent
+ * entirely when the run or its lineage is gone.
+ */
+export interface ResolvedParentRun {
+  name: string;
+  runId?: number;
+  parentRun?: { workflowKey: string; runRef: string };
+}
+
 const parentEntries = new Map<
   string,
-  { stamp: RunFilesStamp; name?: string }
+  { stamp: RunFilesStamp; resolved?: ResolvedParentRun }
 >();
 
-/** Resolve the exact parent, validating its descriptor and manifest on every load. */
-export async function resolveParentRunName(
+function readParentLink(
+  value: unknown
+): ResolvedParentRun["parentRun"] | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { workflowKey, runRef } = value as Record<string, unknown>;
+  return typeof workflowKey === "string" &&
+    workflowKey &&
+    typeof runRef === "string" &&
+    runRef
+    ? { workflowKey, runRef }
+    : undefined;
+}
+
+/**
+ * Resolve one exact parent run, validating its descriptor and manifest on
+ * every load. Display metadata only: it never takes part in a revision check.
+ */
+export async function resolveParentRun(
   descriptorPath: string,
   manifestPath: string
-): Promise<string | undefined> {
+): Promise<ResolvedParentRun | undefined> {
   const key = cacheKey(manifestPath);
   // The descriptor stands in for the definition file: both must exist.
   const stamp = await stampRunFiles(manifestPath, descriptorPath);
@@ -99,9 +127,9 @@ export async function resolveParentRunName(
   ) {
     parentEntries.delete(key);
     parentEntries.set(key, cached);
-    return cached.name;
+    return cached.resolved;
   }
-  let name: string | undefined;
+  let resolved: ResolvedParentRun | undefined;
   if (stamp.manifest && stamp.definition) {
     try {
       const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
@@ -109,18 +137,24 @@ export async function resolveParentRunName(
         typeof descriptor.workflowName === "string" &&
         descriptor.workflowName
       ) {
-        name = descriptor.workflowName;
+        resolved = { name: descriptor.workflowName };
+        const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+        if (Number.isInteger(manifest?.runId)) {
+          resolved.runId = manifest.runId;
+        }
+        const parentRun = readParentLink(manifest?.parentRun);
+        if (parentRun) resolved.parentRun = parentRun;
       }
     } catch {
-      // A missing or unreadable descriptor cannot supply a link label.
+      // A missing or unreadable descriptor or manifest cannot supply a link.
     }
   }
   parentEntries.delete(key);
-  parentEntries.set(key, { stamp, name });
+  parentEntries.set(key, { stamp, resolved });
   if (parentEntries.size > MAX_ENTRIES) {
     parentEntries.delete(parentEntries.keys().next().value!);
   }
-  return name;
+  return resolved;
 }
 
 /**

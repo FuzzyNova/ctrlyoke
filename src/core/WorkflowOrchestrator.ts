@@ -169,6 +169,8 @@ import type {
   InlineCopyProvenanceChange,
   InlineWrapperTarget,
   RunInlineTestMessage,
+  ResolveChildRunTestMessage,
+  ChildRunTestResolvedMessage,
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
@@ -4867,12 +4869,44 @@ export class WorkflowOrchestrator
             )
           )
         ).nextSequence,
+      readRunParentLink: async (address) => {
+        try {
+          const manifest = await new TimelineRecorder().readManifest(
+            WorkflowPaths.manifestPath(
+              workspaceRoot,
+              address.workflowKey,
+              address.runRef
+            )
+          );
+          return manifest.parentRun ? { parentRun: manifest.parentRun } : {};
+        } catch {
+          return null;
+        }
+      },
       defaultWorktree: () => ConfigurationUtils.getDefaultWorktree(),
       createInstance: (options) =>
         registry.createLauncherOwnedInstance(options),
       releaseInstance: (instance) =>
         registry.releaseLauncherOwnedInstance(instance),
     });
+  }
+
+  /**
+   * What the Test run of a sub-workflow child run would test (read-only): the
+   * inline workflow at the run's path from its top-level run, or why there is
+   * none (a workflow file on the way, or a run that is gone).
+   */
+  async resolveChildRunTest(
+    request: ResolveChildRunTestMessage
+  ): Promise<ChildRunTestResolvedMessage> {
+    return {
+      type: MESSAGE_TYPES.CHILD_RUN_TEST_RESOLVED,
+      requestId: request.requestId,
+      run: request.run,
+      target: await this.createInlineTestRunLauncher().resolveChildRunTarget(
+        request.run
+      ),
+    };
   }
 
   /**
@@ -4937,16 +4971,31 @@ export class WorkflowOrchestrator
       address: request.address,
     } as const;
     try {
-      // A stale message after Back, or another client's address, tests nothing.
-      if (!sameViewAddress(this.getViewAddress(clientId), request.address)) {
+      // A stale message after Back, or another client's address, tests
+      // nothing. Pressed on a child run, the view is that run; the launcher
+      // checks it still leads to `address`.
+      const viewed = this.getViewAddress(clientId);
+      const fromChildRun = request.fromChildRun;
+      if (
+        fromChildRun
+          ? !sameViewAddress(viewed, {
+              workflowKey: fromChildRun.workflowKey,
+              kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+              runRef: fromChildRun.runRef,
+            })
+          : !sameViewAddress(viewed, request.address)
+      ) {
         throw new InlineTestRunRefusedError(
           INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
-          "This inline workflow is no longer the one open here. Open it again, then run the test."
+          fromChildRun
+            ? "This sub-workflow run is no longer the one open here. Open it again, then run the test."
+            : "This inline workflow is no longer the one open here. Open it again, then run the test."
         );
       }
       const handle = await this.createInlineTestRunLauncher().launch({
         address: request.address,
         expectedDefinitionRevision: request.expectedDefinitionRevision,
+        ...(fromChildRun ? { fromChildRun } : {}),
         acknowledgeParentOutputReads: request.acknowledgeParentOutputReads,
         confirmWorkspaceCheckout: (checkout) =>
           this.confirmTestRunWorkspaceCheckout(

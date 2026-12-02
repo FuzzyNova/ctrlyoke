@@ -211,6 +211,63 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     const root = await initTestRun(manager, tempWorkspace, "Root workflow");
     const rootSummary = (await manager.getRunSummaries(root.workflowKey))[0];
     assert.strictEqual("parentRunName" in rootSummary, false);
+    assert.strictEqual("ancestorRuns" in rootSummary, false);
+  });
+
+  test("lists a nested child run's ancestors root first, stopping at a gone run", async () => {
+    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
+    const middle = await initTestRun(manager, tempWorkspace, "Middle workflow");
+    const leaf = await initTestRun(manager, tempWorkspace, "Leaf workflow");
+    const linkTo = async (
+      child: { workflowKey: WorkflowKey; runRef: RunRef },
+      parent: { workflowKey: WorkflowKey; runRef: RunRef }
+    ) => {
+      const manifestPath = WorkflowPaths.manifestPath(
+        tempWorkspace,
+        child.workflowKey,
+        child.runRef
+      );
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+      await fs.writeFile(
+        manifestPath,
+        JSON.stringify({
+          ...manifest,
+          parentRun: {
+            workflowKey: parent.workflowKey,
+            runRef: parent.runRef,
+            phase: FINAL_STEP_PHASES.QUEUE,
+            stepId: "p1",
+          },
+        })
+      );
+    };
+    await linkTo(middle, root);
+    await linkTo(leaf, middle);
+
+    const summary = (await manager.getRunSummaries(leaf.workflowKey))[0];
+    assert.strictEqual(summary.parentRunName, "Middle workflow");
+    assert.deepStrictEqual(
+      summary.ancestorRuns?.map((run) => [
+        run.workflowKey,
+        run.runRef,
+        run.workflowName,
+      ]),
+      [
+        [root.workflowKey, root.runRef, "Root workflow"],
+        [middle.workflowKey, middle.runRef, "Middle workflow"],
+      ]
+    );
+
+    await fs.rm(
+      WorkflowPaths.runDir(tempWorkspace, root.workflowKey, root.runRef),
+      { recursive: true }
+    );
+    assert.deepStrictEqual(
+      (await manager.getRunSummaries(leaf.workflowKey))[0].ancestorRuns?.map(
+        (run) => run.workflowName
+      ),
+      ["Middle workflow"]
+    );
   });
 
   test("strips wire-only scriptOutput before persisting the CLI aggregate", async () => {
