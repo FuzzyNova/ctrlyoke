@@ -82,7 +82,8 @@ export function jsonByteLength(value: unknown): number {
   const record = value as object;
   if (typeof (record as { toJSON?: unknown }).toJSON === "function") {
     const json = JSON.stringify(record);
-    return json === undefined ? 4 : Buffer.byteLength(json, "utf8");
+    // TextEncoder rather than Buffer, so this module stays webview-safe.
+    return json === undefined ? 4 : new TextEncoder().encode(json).length;
   }
   if (Array.isArray(record)) {
     let bytes = 2 + Math.max(0, record.length - 1);
