@@ -33,6 +33,7 @@ import {
   serializeWorkflowStepText,
 } from "./workflowStepSerialization";
 import { writeClipboardText } from "./clipboard";
+import { copyBuiltFromOutputs } from "./copyBuiltFromOutputs";
 import {
   buildStepMetadataClipboardText,
   type StepRuntimeMetaSnapshot,
@@ -117,8 +118,11 @@ export function buildStepCopyMenuItems({
       title: copyLabels.title,
       disabledTitle: "No output to copy",
       onClick: () => {
-        if (!outputText) return;
-        void writeClipboardText(outputText);
+        if (!latestOutput || !outputText) return;
+        const output = latestOutput;
+        void copyBuiltFromOutputs((resolve) =>
+          getStepAssistantTextForCopy(resolve(output))
+        );
       },
     },
     {
@@ -129,9 +133,10 @@ export function buildStepCopyMenuItems({
       disabledTitle: "No output to copy",
       onClick: () => {
         if (!latestOutput) return;
-        void writeClipboardText(
+        const output = latestOutput;
+        void copyBuiltFromOutputs((resolve) =>
           generateSingleStepMarkdownExport(
-            latestOutput,
+            resolve(output),
             {
               kind: isFinalStep
                 ? FINAL_STEP_PHASES.FINAL_STEP

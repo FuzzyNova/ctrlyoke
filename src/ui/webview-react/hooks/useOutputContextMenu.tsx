@@ -25,13 +25,10 @@ import {
 import { isScriptOutput } from "@utils/outputRenderUtils";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
-  fillOutputFromPages,
-  hasStubbedBodies,
-  loadBodiesFor,
-} from "@utils/runViewBodies";
-import { reportRunViewBodiesFailure } from "@utils/runViewPageLoader";
-import { WebviewLog } from "@utils/logger";
-import { getErrorMessage } from "@root/utils/ErrorUtils";
+  KEEP_OUTPUT,
+  copyBuiltFromOutputs,
+  type OutputResolver,
+} from "@utils/copyBuiltFromOutputs";
 
 interface CopyAllResponsesSteps {
   steps: readonly WorkflowStep[];
@@ -53,45 +50,6 @@ function getCopyAllInput(
   }
   const prompt = msg.prompt?.trim();
   return prompt ? { label: "Prompt", text: prompt } : undefined;
-}
-
-type OutputResolver = (output: CliOutputType) => CliOutputType;
-const KEEP_OUTPUT: OutputResolver = (output) => output;
-
-/**
- * Copies text built from CLI outputs. Outputs of a paged run view hold stubs
- * in place of tool-call, command and file bodies, so when any of the outputs
- * `build` reads is stubbed their pages are loaded first and `build` runs on the
- * filled outputs; a stub is never copied as if it were the content. `build`
- * receives the resolver to apply to every output it reads (it is called once
- * to learn which outputs those are). An unpaged run copies synchronously, as
- * before. A failed load reports the error and copies nothing.
- */
-async function copyBuiltFromOutputs(
-  build: (resolve: OutputResolver) => string | undefined
-): Promise<void> {
-  const read: CliOutputType[] = [];
-  build((output) => {
-    read.push(output);
-    return output;
-  });
-  if (!hasStubbedBodies(read)) {
-    const text = build(KEEP_OUTPUT);
-    if (text) await writeClipboardText(text);
-    return;
-  }
-  let text: string | undefined;
-  try {
-    const { pages } = await loadBodiesFor(read);
-    text = build((output) => fillOutputFromPages(output, pages));
-  } catch (error) {
-    WebviewLog.warn(
-      `[RunViewPaging] copy could not load bodies: ${getErrorMessage(error)}`
-    );
-    reportRunViewBodiesFailure();
-    return;
-  }
-  if (text) await writeClipboardText(text);
 }
 
 function buildCopyAllText(

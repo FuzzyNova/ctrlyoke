@@ -12,7 +12,10 @@ import {
   mapOrderedHistoryEntriesToMessages,
   type OutputMessage,
 } from "@utils/outputProjection";
-import { writeClipboardText } from "@utils/clipboard";
+import {
+  writeClipboardText,
+  writeClipboardTextDeferred,
+} from "@utils/clipboard";
 import type { WorkflowStep } from "@store/workflowStore";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import { MESSAGE_TYPES } from "@/types/messages";
@@ -28,6 +31,7 @@ import { loadBodiesFor } from "@utils/runViewBodies";
 import { RunViewPageLoadError } from "@utils/runViewPageFetcher";
 import { reportRunViewBodiesFailure } from "@utils/runViewPageLoader";
 import { notifyUser } from "@utils/notifyUser";
+import { reportClipboardWriteFailure } from "@utils/copyBuiltFromOutputs";
 
 interface UseOutputExportInput {
   allMessages: OutputMessage[];
@@ -265,16 +269,39 @@ export function useOutputExport({
   );
 
   const copyExport = useCallback(() => {
-    withMarkdownContent((markdownContent) => {
+    if (exportingRef.current) return;
+    const content = buildMarkdownContent();
+    if (content === null) return;
+    if (typeof content === "string") {
       setModalOpen(false);
-      writeClipboardText(markdownContent).catch((error: unknown) => {
+      writeClipboardText(content).catch((error: unknown) => {
         WebviewLog.error(
           "[useOutputExport] Failed to copy markdown export",
           error
         );
       });
-    });
-  }, [withMarkdownContent]);
+      return;
+    }
+    // A paged export outlasts the click's user activation, so the clipboard
+    // write starts here, inside the click, with a promise for the markdown.
+    exportingRef.current = true;
+    setModalOpen(false);
+    notifyUser("Preparing export…", USER_FEEDBACK_SEVERITY.INFO);
+    let produced = false;
+    void writeClipboardTextDeferred(
+      content.then((markdown) => {
+        produced = markdown !== null;
+        return markdown;
+      })
+    )
+      .then((written) => {
+        // A failed build already reported itself; only a refused write is new.
+        if (!written && produced) reportClipboardWriteFailure();
+      })
+      .finally(() => {
+        exportingRef.current = false;
+      });
+  }, [buildMarkdownContent]);
 
   const confirmExport = useCallback(() => {
     withMarkdownContent((markdownContent) => {

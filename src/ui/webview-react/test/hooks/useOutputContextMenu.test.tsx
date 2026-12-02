@@ -397,6 +397,35 @@ describe("useOutputContextMenu", () => {
       expect(writeText.mock.calls[0][0]).toContain("FULL-COMMAND-OUTPUT");
     });
 
+    it("starts the clipboard write inside the click, before bodies resolve", async () => {
+      class FakeClipboardItem {
+        constructor(public readonly items: Record<string, Promise<Blob>>) {}
+      }
+      vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+      let received = "";
+      const write = vi.fn(async (items: FakeClipboardItem[]) => {
+        received = await (await items[0].items["text/plain"]).text();
+      });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText, write },
+      });
+      seedPage(true);
+      render(
+        <TestHarness allMessages={[pagedMessage()]} hiddenTargetKeys={[]} />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Copy Step Transcript" })
+      );
+      // Synchronous with the click, before the bodies have been resolved.
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(received).toBe("");
+      await waitFor(() => expect(received).toContain("FULL-COMMAND-OUTPUT"));
+      expect(writeText).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
     it("does not copy stub placeholders when the page cannot load", async () => {
       // The page table does not know the stub's page: the load is rejected.
       useRunViewPagesStore.getState().applyRunView({
