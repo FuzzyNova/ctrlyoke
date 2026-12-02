@@ -1612,6 +1612,43 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     assert.strictEqual(output.cliOutput.isStreaming, false);
   });
 
+  test("finalizes an interrupted child run in the tree by address", async () => {
+    const { filePath, workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-child-interrupted"
+    );
+    const child = [{ segment: "step-a", attempt: 1 }] as const;
+    const childDir = WorkflowPaths.childRunDir(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await recorder.initializeRunAt(
+      childDir,
+      workflowKey,
+      1,
+      Date.now(),
+      EXECUTION_STATES.RUNNING
+    );
+    const childManifest = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef, child }, 2);
+
+    const recovered = await recorder.readManifest(childManifest);
+    assert.strictEqual(recovered.executionState, EXECUTION_STATES.STOPPED);
+    assert.strictEqual(recovered.stepCount, 2);
+    // The root run's own manifest is untouched.
+    const root = await recorder.readManifest(filePath);
+    assert.notStrictEqual(root.stepCount, 2);
+  });
+
   test("finalizes the exact interrupted run when a newer run exists", async () => {
     const { filePath, workflowKey, runRef } = await initTestRun(
       manager,

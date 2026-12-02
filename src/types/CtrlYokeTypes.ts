@@ -56,7 +56,7 @@ import {
   type WorkflowFileFormat,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
-import type { SubWorkflowResult } from "./SubWorkflowTypes";
+import type { ChildRunPath, SubWorkflowResult } from "./SubWorkflowTypes";
 export type {
   HarnessId,
   HookEvent,
@@ -2275,6 +2275,11 @@ export interface WorkflowRunnerLock {
   startedAt: number;
   /** Unix ms timestamp updated every 5s while running — guards against PID recycling */
   lastHeartbeat: number;
+  /**
+   * Child runs executing inside `runRef`'s tree, relative to it. Additive to
+   * schema 2: an older reader sees only "the root run executes", which holds.
+   */
+  executingChildren?: ChildRunPath[];
 }
 
 // Re-export constants for convenience

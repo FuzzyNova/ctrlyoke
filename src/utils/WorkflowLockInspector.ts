@@ -10,6 +10,8 @@ import {
   WORKFLOW_LOCK_LOCALITIES,
   type WorkflowLockLocality,
 } from "../types/DashboardConstants";
+import type { RunAddress } from "../types/SubWorkflowTypes";
+import { formatChildRunSelector } from "./ChildRunAddress";
 import * as WorkflowPaths from "./WorkflowPaths";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -207,6 +209,41 @@ export function inspectWorkflowLockOwnership(
   };
 }
 
+/** The stable string identity of a child path, for dedupe and comparison. */
+export function childPathKey(
+  childPath: readonly { segment: string; attempt: number }[]
+): string {
+  return formatChildRunSelector(childPath);
+}
+
+/**
+ * Whether `lock` covers `address`: same lineage and run, and either the
+ * address is the root run itself or its child path is registered as
+ * executing. "The tree executes" stays `lock.runRef === address.runRef`.
+ */
+export function lockCovers(
+  lock: Pick<
+    WorkflowRunnerLock,
+    "workflowKey" | "runRef" | "executingChildren"
+  >,
+  address: RunAddress
+): boolean {
+  if (
+    lock.workflowKey !== address.workflowKey ||
+    lock.runRef !== address.runRef
+  )
+    return false;
+  if (!address.child) return true;
+  const wanted = childPathKey(address.child);
+  return (lock.executingChildren ?? []).some((entry) => {
+    try {
+      return childPathKey(entry) === wanted;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function isWorkflowRunnerLock(value: unknown): value is WorkflowRunnerLock {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return false;
@@ -232,7 +269,9 @@ function isWorkflowRunnerLock(value: unknown): value is WorkflowRunnerLock {
     (candidate.hostInstanceId === undefined ||
       typeof candidate.hostInstanceId === "string") &&
     (candidate.executionInstanceId === undefined ||
-      typeof candidate.executionInstanceId === "string")
+      typeof candidate.executionInstanceId === "string") &&
+    (candidate.executingChildren === undefined ||
+      Array.isArray(candidate.executingChildren))
   );
 }
 

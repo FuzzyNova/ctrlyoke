@@ -1,7 +1,7 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import {
   EXECUTION_STATES,
   PROMPT_TERMINAL_STATUS,
@@ -9,6 +9,8 @@ import {
 } from "../../types/DashboardConstants";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as path from "path";
@@ -1030,5 +1032,292 @@ suite("WorkflowLockManager exclusive acquire / ownerToken", () => {
     } finally {
       await fs.rm(workspaceRoot, { recursive: true, force: true });
     }
+  });
+});
+
+suite("WorkflowLockManager executing children", () => {
+  const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+  const pathA: ChildRunPath = [{ segment: "step-a", attempt: 1 }];
+  const pathB: ChildRunPath = [
+    { segment: "step-a", attempt: 1 },
+    { segment: "p2", attempt: 1 },
+  ];
+  let workspaceRoot = "";
+  let workflowKey: WorkflowKey;
+
+  async function acquire(ownerToken: string, pid = process.pid) {
+    await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
+      schemaVersion: 2,
+      workflowKey,
+      runRef,
+      runner: RUNNER_IDS.VSCODE,
+      pid,
+      ownerToken,
+      hostInstanceId: "host",
+      executionInstanceId: "execution",
+      startedAt: Date.now(),
+      lastHeartbeat: Date.now(),
+    });
+  }
+
+  setup(async () => {
+    workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-lock-children-")
+    );
+    workflowKey = await WorkflowPaths.allocateWorkflowKey(
+      workspaceRoot,
+      "children"
+    );
+  });
+  teardown(async () => {
+    await fs.rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  test("register dedupes, unregister removes, and the rest of the record survives", async () => {
+    await acquire("owner");
+    const before = await readWorkflowLock(workspaceRoot, workflowKey);
+    assert.strictEqual(
+      await WorkflowLockManager.registerExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "owner",
+        pathA
+      ),
+      true
+    );
+    await WorkflowLockManager.registerExecutingChild(
+      workspaceRoot,
+      workflowKey,
+      "owner",
+      pathA
+    );
+    await WorkflowLockManager.registerExecutingChild(
+      workspaceRoot,
+      workflowKey,
+      "owner",
+      pathB
+    );
+    const registered = await readWorkflowLock(workspaceRoot, workflowKey);
+    assert.deepStrictEqual(registered?.executingChildren, [pathA, pathB]);
+    assert.strictEqual(registered?.startedAt, before?.startedAt);
+    assert.strictEqual(registered?.executionInstanceId, "execution");
+
+    await WorkflowLockManager.unregisterExecutingChild(
+      workspaceRoot,
+      workflowKey,
+      "owner",
+      pathA
+    );
+    assert.deepStrictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.executingChildren,
+      [pathB]
+    );
+    await WorkflowLockManager.unregisterExecutingChild(
+      workspaceRoot,
+      workflowKey,
+      "owner",
+      pathB
+    );
+    assert.strictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.executingChildren,
+      undefined
+    );
+  });
+
+  test("a token mismatch or a missing lock is refused and changes nothing", async () => {
+    assert.strictEqual(
+      await WorkflowLockManager.registerExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "owner",
+        pathA
+      ),
+      false
+    );
+    await acquire("owner");
+    assert.strictEqual(
+      await WorkflowLockManager.registerExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "someone-else",
+        pathA
+      ),
+      false
+    );
+    assert.strictEqual(
+      await WorkflowLockManager.unregisterExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "someone-else",
+        pathA
+      ),
+      false
+    );
+    assert.strictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.executingChildren,
+      undefined
+    );
+  });
+
+  test("heartbeats keep the list", async () => {
+    await acquire("owner");
+    await WorkflowLockManager.registerExecutingChild(
+      workspaceRoot,
+      workflowKey,
+      "owner",
+      pathA
+    );
+    await WorkflowLockManager.updateHeartbeat(
+      workspaceRoot,
+      workflowKey,
+      "owner"
+    );
+    assert.deepStrictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.executingChildren,
+      [pathA]
+    );
+  });
+
+  test("concurrent registrations from parallel promises all land", async () => {
+    await acquire("owner");
+    const paths: ChildRunPath[] = Array.from({ length: 6 }, (_, i) => [
+      { segment: `member-${i}`, attempt: 1 },
+    ]);
+    const results = await Promise.all(
+      paths.map((childPath) =>
+        WorkflowLockManager.registerExecutingChild(
+          workspaceRoot,
+          workflowKey,
+          "owner",
+          childPath
+        )
+      )
+    );
+    assert.deepStrictEqual(
+      results,
+      paths.map(() => true)
+    );
+    const registered =
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.executingChildren ??
+      [];
+    assert.strictEqual(registered.length, paths.length);
+    assert.deepStrictEqual(
+      registered.map((entry) => entry[0].segment).sort(),
+      paths.map((entry) => entry[0].segment).sort()
+    );
+  });
+
+  test("stale reclaim stops active children, keeps a paused one, and reports them", async () => {
+    const rootRun = WorkflowPaths.runFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef
+    );
+    const rootDir = WorkflowPaths.runDir(workspaceRoot, workflowKey, runRef);
+    const runningStep = {
+      prompt: "in flight",
+      _runtime: { startedAt: 1 },
+    };
+    const run = (executionState: string) => ({
+      steps: [runningStep],
+      _runtime: { currentIndex: 0, executionState },
+    });
+    const activeChild = path.join(
+      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, pathA),
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const nestedChild = path.join(
+      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, pathB),
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const pausedChild = path.join(
+      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, [
+        { segment: "step-paused", attempt: 1 },
+      ]),
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    await writeTrustedRunFile(rootRun, run(EXECUTION_STATES.RUNNING));
+    await writeTrustedRunFile(activeChild, run(EXECUTION_STATES.RUNNING));
+    await writeTrustedRunFile(nestedChild, run(EXECUTION_STATES.RUNNING));
+    await writeTrustedRunFile(pausedChild, run(EXECUTION_STATES.PAUSED));
+    assert.ok(rootDir);
+
+    // A dead owner (pid 999999) with a stale heartbeat holds the tree.
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        schemaVersion: 2,
+        workflowKey,
+        runRef,
+        runner: RUNNER_IDS.VSCODE,
+        pid: 999999,
+        hostInstanceId: "dead",
+        executionInstanceId: "dead",
+        ownerToken: "dead-owner",
+        startedAt: Date.now() - 120_000,
+        lastHeartbeat: Date.now() - 120_000,
+        executingChildren: [pathA, pathB],
+      })
+    );
+
+    const result = await WorkflowLockManager.normalizeStaleLocks(
+      workspaceRoot,
+      [workflowKey]
+    );
+    const state = async (file: string) =>
+      JSON.parse(await fs.readFile(file, "utf8"))._runtime.executionState;
+    assert.strictEqual(await state(rootRun), EXECUTION_STATES.STOPPED);
+    assert.strictEqual(await state(activeChild), EXECUTION_STATES.STOPPED);
+    assert.strictEqual(await state(nestedChild), EXECUTION_STATES.STOPPED);
+    assert.strictEqual(await state(pausedChild), EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(
+      [...result.recoveredRunFiles].sort(),
+      [rootRun, activeChild, nestedChild].sort()
+    );
+    assert.strictEqual(
+      await readWorkflowLock(workspaceRoot, workflowKey),
+      null
+    );
+    // The in-flight child step was settled, not left claimable.
+    const settled = JSON.parse(await fs.readFile(activeChild, "utf8"));
+    assert.ok(settled.steps[0]._runtime.completedAt !== undefined);
+  });
+
+  test("a live owner's tree is left alone", async () => {
+    const rootRun = WorkflowPaths.runFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef
+    );
+    const child = path.join(
+      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, pathA),
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const running = {
+      steps: [{ prompt: "p" }],
+      _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+    };
+    await writeTrustedRunFile(rootRun, running);
+    await writeTrustedRunFile(child, running);
+    await acquire("live");
+    await WorkflowLockManager.registerExecutingChild(
+      workspaceRoot,
+      workflowKey,
+      "live",
+      pathA
+    );
+    const result = await WorkflowLockManager.normalizeStaleLocks(
+      workspaceRoot,
+      [workflowKey]
+    );
+    assert.deepStrictEqual(result.recoveredRunFiles, []);
+    assert.strictEqual(
+      JSON.parse(await fs.readFile(child, "utf8"))._runtime.executionState,
+      EXECUTION_STATES.RUNNING
+    );
   });
 });

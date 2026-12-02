@@ -2,6 +2,7 @@ import { isRecord } from "../../utils/JsonTypeGuards";
 import * as fs from "fs/promises";
 import type {
   RunnerHostIdentity,
+  RunRef,
   WorkflowKey,
   WorkflowRunnerLock,
   WorkingFile,
@@ -22,6 +23,7 @@ import {
 } from "../../types/DashboardConstants";
 import {
   isExternalOwnedLock,
+  lockCovers,
   readWorkflowLockOwnershipInspection,
   type WorkflowLockInspection,
   type WorkflowLockInspectionOptions,
@@ -305,10 +307,14 @@ function isExecutionState(value: unknown): value is ExecutionState {
 
 function sameAddress(
   lock: WorkflowRunnerLock,
-  address: { workflowKey: WorkflowKey; runRef?: string }
+  address: { workflowKey: WorkflowKey; runRef?: RunRef }
 ): boolean {
   return (
-    lock.workflowKey === address.workflowKey && lock.runRef === address.runRef
+    address.runRef !== undefined &&
+    lockCovers(lock, {
+      workflowKey: address.workflowKey,
+      runRef: address.runRef,
+    })
   );
 }
 

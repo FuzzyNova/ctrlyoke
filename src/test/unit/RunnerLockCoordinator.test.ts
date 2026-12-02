@@ -9,6 +9,8 @@ import type {
   RunnerHostIdentity,
   WorkflowRunnerLock,
 } from "../../types/CtrlYokeTypes";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { writeWorkflowStopRequest } from "../../utils/WorkflowStopRequest";
 import {
   HeartbeatFailureReporter,
   RunnerLockCoordinator,
@@ -20,6 +22,7 @@ import { HEARTBEAT_INTERVAL_MS } from "../../utils/LockSafetyPrimitives";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
+import { readWorkflowStopRequest } from "../../utils/WorkflowStopRequest";
 
 class TestRunnerLockHost implements RunnerLockCoordinatorPort {
   readonly id = "test-instance";
@@ -30,6 +33,7 @@ class TestRunnerLockHost implements RunnerLockCoordinatorPort {
   };
   readonly queueState: QueueState;
   stopCalls = 0;
+  readonly stoppedChildren: ChildRunPath[] = [];
   executionLease: ExecutionLeaseHandle | undefined;
 
   constructor(
@@ -64,6 +68,10 @@ class TestRunnerLockHost implements RunnerLockCoordinatorPort {
 
   async stop(): Promise<void> {
     this.stopCalls += 1;
+  }
+
+  async stopChild(path: ChildRunPath): Promise<void> {
+    this.stoppedChildren.push(path);
   }
 
   getExecutionLease(): ExecutionLeaseHandle | undefined {
@@ -157,6 +165,162 @@ suite("RunnerLockCoordinator", () => {
     } finally {
       await fs.rm(workspaceRoot, { recursive: true, force: true });
     }
+  });
+
+  suite("tree lease and member mode", () => {
+    const childPath: ChildRunPath = [{ segment: "step-a", attempt: 1 }];
+    let workspaceRoot = "";
+
+    setup(async () => {
+      workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "cy-runner-lock-tree-")
+      );
+    });
+    teardown(async () => {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    });
+
+    async function holdRoot() {
+      const workflowKey = await WorkflowPaths.allocateWorkflowKey(
+        workspaceRoot,
+        "tree"
+      );
+      const runRef = WorkflowPaths.formatRunRef(Date.now());
+      const host = new TestRunnerLockHost(workspaceRoot, workflowKey, runRef);
+      const root = new RunnerLockCoordinator(host);
+      assert.strictEqual(root.getTreeLease(), undefined);
+      await root.ensureRunnerLock("working-file.json");
+      return { workflowKey, runRef, host, root };
+    }
+
+    test("a root holder exposes its lease; a member registers, never acquires, and unregisters", async () => {
+      const { workflowKey, runRef, root } = await holdRoot();
+      const lease = root.getTreeLease();
+      assert.ok(lease);
+      assert.deepStrictEqual(
+        { ...lease, ownerToken: "" },
+        { workspaceRoot, workflowKey, runRef, ownerToken: "" }
+      );
+      const rootToken = (await readWorkflowLock(workspaceRoot, workflowKey))!
+        .ownerToken;
+      assert.strictEqual(lease.ownerToken, rootToken);
+
+      const childHost = new TestRunnerLockHost(
+        workspaceRoot,
+        undefined,
+        undefined
+      );
+      const member = new RunnerLockCoordinator(childHost, {
+        lease,
+        childPath,
+      });
+      assert.strictEqual(member.ownsLock(), false);
+      assert.strictEqual(member.getTreeLease(), undefined);
+      await member.ensureRunnerLock("child-working-file.json");
+      assert.strictEqual(member.ownsLock(), true);
+      assert.strictEqual(member.getTreeLease()?.ownerToken, rootToken);
+
+      const registered = await readWorkflowLock(workspaceRoot, workflowKey);
+      assert.strictEqual(registered?.ownerToken, rootToken);
+      assert.deepStrictEqual(registered?.executingChildren, [childPath]);
+
+      await member.releaseRunnerLock();
+      assert.strictEqual(member.ownsLock(), false);
+      const afterRelease = await readWorkflowLock(workspaceRoot, workflowKey);
+      assert.strictEqual(afterRelease?.ownerToken, rootToken);
+      assert.strictEqual(afterRelease?.executingChildren, undefined);
+      await root.releaseRunnerLock();
+    });
+
+    test("a member whose root lock is gone refuses to execute", async () => {
+      const { root } = await holdRoot();
+      const lease = root.getTreeLease()!;
+      await root.releaseRunnerLock();
+      const member = new RunnerLockCoordinator(
+        new TestRunnerLockHost(workspaceRoot, undefined, undefined),
+        { lease, childPath }
+      );
+      await assert.rejects(member.ensureRunnerLock(), /no longer held/);
+      assert.strictEqual(member.ownsLock(), false);
+    });
+
+    test("a member starts no stop polling and no lock heartbeat", async () => {
+      const { root } = await holdRoot();
+      const lease = root.getTreeLease()!;
+      const calls: string[] = [];
+      const original = WorkflowLockManager.updateHeartbeat;
+      const originalSet = globalThis.setInterval;
+      const delays: (number | undefined)[] = [];
+      WorkflowLockManager.updateHeartbeat = async (...args) => {
+        calls.push(String(args[2]));
+      };
+      globalThis.setInterval = ((cb: () => void, delay?: number) => {
+        delays.push(delay);
+        return originalSet(cb, delay);
+      }) as unknown as typeof setInterval;
+      try {
+        const host = new TestRunnerLockHost(
+          workspaceRoot,
+          undefined,
+          undefined
+        );
+        const member = new RunnerLockCoordinator(host, { lease, childPath });
+        await member.ensureRunnerLock();
+        member.startStopRequestPolling();
+        member.startHeartbeat(workspaceRoot, lease.workflowKey);
+        // No execution lease and no lock heartbeat: nothing to tick.
+        assert.deepStrictEqual(
+          delays.filter(
+            (delay) => delay === 1_000 || delay === HEARTBEAT_INTERVAL_MS
+          ),
+          []
+        );
+        await member.releaseRunnerLock();
+        assert.deepStrictEqual(calls, []);
+      } finally {
+        WorkflowLockManager.updateHeartbeat = original;
+        globalThis.setInterval = originalSet;
+        await root.releaseRunnerLock();
+      }
+    });
+
+    test("a member ignores stop requests; the root routes a targeted one to stopChild and an untargeted one to stop", async () => {
+      const { workflowKey, host, root } = await holdRoot();
+      const ownerToken = root.getTreeLease()!.ownerToken;
+
+      await writeWorkflowStopRequest(
+        workspaceRoot,
+        workflowKey,
+        ownerToken,
+        "targeted",
+        childPath
+      );
+      const member = new RunnerLockCoordinator(
+        new TestRunnerLockHost(workspaceRoot, undefined, undefined),
+        { lease: root.getTreeLease()!, childPath }
+      );
+      await member.pollStopRequest();
+      assert.deepStrictEqual(host.stoppedChildren, []);
+
+      await root.pollStopRequest();
+      assert.deepStrictEqual(host.stoppedChildren, [childPath]);
+      assert.strictEqual(host.stopCalls, 0);
+      assert.strictEqual(
+        await readWorkflowStopRequest(workspaceRoot, workflowKey, ownerToken),
+        undefined
+      );
+
+      await writeWorkflowStopRequest(
+        workspaceRoot,
+        workflowKey,
+        ownerToken,
+        "untargeted"
+      );
+      await root.pollStopRequest();
+      assert.strictEqual(host.stopCalls, 1);
+      assert.deepStrictEqual(host.stoppedChildren, [childPath]);
+      await root.releaseRunnerLock();
+    });
   });
 
   suite("heartbeat interval lifecycle", () => {

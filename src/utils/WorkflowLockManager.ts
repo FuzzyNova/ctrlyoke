@@ -19,7 +19,9 @@ import {
   readWorkflowLock,
   readWorkflowLockAtPath,
   readWorkflowLockInspection,
+  childPathKey,
 } from "./WorkflowLockInspector";
+import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import { withFileLock } from "./FileLockUtils";
 import {
   WORKFLOW_CRITICAL_RENAME_BUDGET_MS,
@@ -64,6 +66,37 @@ async function reclaimIfStale(
     });
     return true;
   });
+}
+
+/**
+ * Settle one run file whose owner is gone: an active, non-PAUSED run becomes
+ * STOPPED with its in-flight work settled. PAUSED keeps its state (see
+ * `normalizeStaleLocks`). Returns whether the file was changed.
+ */
+async function stopInterruptedRunFile(runFilePath: string): Promise<boolean> {
+  let runningFile: WorkingFile;
+  try {
+    runningFile = JSON.parse(await fs.promises.readFile(runFilePath, "utf8"));
+  } catch {
+    return false;
+  }
+  const executionState = runningFile._runtime?.executionState;
+  if (
+    isNewerRunFile(runningFile) ||
+    !executionState ||
+    !ACTIVE_EXECUTION_STATES.has(executionState as ExecutionState) ||
+    executionState === EXECUTION_STATES.PAUSED
+  )
+    return false;
+
+  runningFile._runtime!.executionState = EXECUTION_STATES.STOPPED;
+  settleInterruptedRun(runningFile);
+  await writeFileAtomic(
+    runFilePath,
+    JSON.stringify(runningFile, null, 2),
+    runStateWriteOptions(runFilePath, "WorkflowLockManager.normalizeStaleLocks")
+  );
+  return true;
 }
 
 /**
@@ -239,6 +272,81 @@ export class WorkflowLockManager {
   }
 
   /**
+   * Record a child run as executing under the lock's run. Refuses (returns
+   * false) when the lock is gone or `ownerToken` is not the holder's, so a
+   * stale process can never edit a successor's lock. Idempotent per path.
+   */
+  static async registerExecutingChild(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    ownerToken: string,
+    childPath: ChildRunPath
+  ): Promise<boolean> {
+    return WorkflowLockManager.editExecutingChildren(
+      workspaceRoot,
+      workflowKey,
+      ownerToken,
+      (current) =>
+        current.some((entry) => childPathKey(entry) === childPathKey(childPath))
+          ? current
+          : [...current, childPath]
+    );
+  }
+
+  /** Remove a child run from the lock's executing list; same refusals as register. */
+  static async unregisterExecutingChild(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    ownerToken: string,
+    childPath: ChildRunPath
+  ): Promise<boolean> {
+    return WorkflowLockManager.editExecutingChildren(
+      workspaceRoot,
+      workflowKey,
+      ownerToken,
+      (current) =>
+        current.filter(
+          (entry) => childPathKey(entry) !== childPathKey(childPath)
+        )
+    );
+  }
+
+  private static async editExecutingChildren(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    ownerToken: string,
+    edit: (current: ChildRunPath[]) => ChildRunPath[]
+  ): Promise<boolean> {
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    return withFileLock(lockPath, async () => {
+      const existing = await readWorkflowLock(workspaceRoot, workflowKey);
+      if (!existing || existing.ownerToken !== ownerToken) {
+        Log.warn(
+          `[WorkflowLockManager] executingChildren edit refused for ${workflowKey}: lock missing or not owned`
+        );
+        return false;
+      }
+      const executingChildren = edit(existing.executingChildren ?? []);
+      const { executingChildren: _previous, ...rest } = existing;
+      const updated: WorkflowRunnerLock = {
+        ...rest,
+        ...(executingChildren.length ? { executingChildren } : {}),
+      };
+      await writeFileAtomic(lockPath, JSON.stringify(updated, null, 2), {
+        ...runStateWriteOptions(
+          lockPath,
+          "WorkflowLockManager.editExecutingChildren"
+        ),
+        budgetMs: Math.min(WORKFLOW_CRITICAL_RENAME_BUDGET_MS, 1_000),
+      });
+      return true;
+    });
+  }
+
+  /**
    * Normalize stale locks on extension startup.
    *
    * Scans every lineage directory under run storage. For each lineage whose
@@ -319,40 +427,40 @@ export class WorkflowLockManager {
 
       try {
         let recovered = false;
+        const recoveredChildRunFiles: string[] = [];
         const reclaimed = await reclaimIfStale(
           WorkflowLockManager.getLockPath(workspaceRoot, workflowKey),
           lock.ownerToken,
           async () => {
-            let runningFile: WorkingFile;
-            try {
-              runningFile = JSON.parse(
-                await fs.promises.readFile(runFilePath, "utf8")
-              );
-            } catch {
-              return;
-            }
-            const executionState = runningFile._runtime?.executionState;
-            if (
-              isNewerRunFile(runningFile) ||
-              !executionState ||
-              !ACTIVE_EXECUTION_STATES.has(executionState as ExecutionState) ||
-              executionState === EXECUTION_STATES.PAUSED
-            )
-              return;
-
-            runningFile._runtime!.executionState = EXECUTION_STATES.STOPPED;
-            settleInterruptedRun(runningFile);
-            await writeFileAtomic(
-              runFilePath,
-              JSON.stringify(runningFile, null, 2),
-              runStateWriteOptions(
-                runFilePath,
-                "WorkflowLockManager.normalizeStaleLocks"
-              )
+            recovered = await stopInterruptedRunFile(runFilePath);
+            // Children executing under the dead owner's run are stopped with
+            // it, whatever state the root run file itself was left in.
+            const rootRunDir = WorkflowPaths.runDir(
+              workspaceRoot,
+              workflowKey,
+              lock.runRef
             );
-            recovered = true;
+            for await (const child of WorkflowPaths.listChildRunDirs(
+              rootRunDir
+            )) {
+              const childRunFile = path.join(
+                child.dir,
+                WorkflowPaths.WORKING_FILE_NAME
+              );
+              try {
+                if (await stopInterruptedRunFile(childRunFile)) {
+                  recoveredChildRunFiles.push(childRunFile);
+                }
+              } catch (childErr) {
+                Log.warn(
+                  `[WorkflowLockManager] normalizeStaleLocks: failed to stop child ${childRunFile}:`,
+                  childErr
+                );
+              }
+            }
           }
         );
+        if (reclaimed) recoveredRunFiles.push(...recoveredChildRunFiles);
         if (reclaimed && recovered) {
           recoveredRunFiles.push(runFilePath);
           Log.info(

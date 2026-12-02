@@ -52,6 +52,7 @@ import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceR
 import { TimelineRecorder } from "./TimelineRecorder";
 import type {
   ChildRunLaunchContext,
+  RunAddress,
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
@@ -1245,7 +1246,18 @@ export class OutputHistoryManager {
     runRef: RunRef,
     stepCount: number
   ): Promise<void> {
-    const historyFilePath = this.getHistoryFilePath(workflowKey, runRef);
+    await this.recoverInterruptedRunAt({ workflowKey, runRef }, stepCount);
+  }
+
+  /** As `recoverInterruptedRun`, for a top-level run or a child run in its tree. */
+  async recoverInterruptedRunAt(
+    address: RunAddress,
+    stepCount: number
+  ): Promise<void> {
+    const historyFilePath = WorkflowPaths.runAddressManifestPath(
+      this._workspaceFolderPath,
+      address
+    );
     try {
       const manifest =
         await this.timelineRecorder.readManifest(historyFilePath);
@@ -1260,11 +1272,7 @@ export class OutputHistoryManager {
       const recoveredTotals =
         this.tokenReducers.get(historyFilePath)?.snapshot() ?? totals;
       if (recoveredTotals) {
-        await this.repairWorkingFileTokenTotals(
-          workflowKey,
-          runRef,
-          recoveredTotals
-        );
+        await this.repairWorkingFileTokenTotals(address, recoveredTotals);
       }
     } catch (error) {
       Log.warn(
@@ -2225,14 +2233,12 @@ export class OutputHistoryManager {
 
   /** Repair the fast-path copy during startup recovery without rescanning on list reads. */
   private async repairWorkingFileTokenTotals(
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     tokenTotals: WorkflowTokenTotals
   ): Promise<void> {
-    const runFilePath = WorkflowPaths.runFilePath(
+    const runFilePath = WorkflowPaths.runAddressFilePath(
       this._workspaceFolderPath,
-      workflowKey,
-      runRef
+      address
     );
     try {
       const workingFile = JSON.parse(
@@ -2255,7 +2261,7 @@ export class OutputHistoryManager {
       await WorkingFileManager.writeWorkingFileAtomic(runFilePath, updated);
     } catch (error) {
       Log.warn(
-        `[OutputHistoryManager] failed to repair working-file token totals for ${workflowKey}/${runRef}:`,
+        `[OutputHistoryManager] failed to repair working-file token totals for ${address.workflowKey}/${address.runRef}${address.child ? ` (child)` : ""}:`,
         error
       );
     }

@@ -46,7 +46,10 @@ import {
 } from "../../utils/QueueLimitUtils";
 import { buildQueueSizeLimitAgentMessage } from "../../utils/GuardrailStopMessages";
 import { exceedsLimit } from "../../utils/LimitUtils";
-import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
+import {
+  lockCovers,
+  readWorkflowLockOwnershipInspection,
+} from "../../utils/WorkflowLockInspector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { assertDefinitionRevision } from "./RevisionPrecondition";
@@ -270,7 +273,9 @@ export class RunContinuationService {
       lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE
         ? lockInspection.lock
         : undefined;
-    const lockNamesTarget = activeLock?.runRef === runRef;
+    const lockNamesTarget =
+      activeLock !== undefined &&
+      lockCovers(activeLock, { workflowKey, runRef });
     // The executing step of a live run may still shape its own queue. Pause
     // means "let the current step finish, then pause", and queuing follow-up
     // work can be part of that step, so PAUSING keeps the exception: appended

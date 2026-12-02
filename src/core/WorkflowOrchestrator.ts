@@ -194,6 +194,7 @@ import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
   isSelfOwnedLock,
+  lockCovers,
   readWorkflowLockInspection,
   readWorkflowLockOwnershipInspection,
 } from "../utils/WorkflowLockInspector";
@@ -4174,7 +4175,7 @@ export class WorkflowOrchestrator
     if (
       !isActiveLock(inspection) ||
       isSelfOwnedLock(inspection) ||
-      inspection.lock.runRef !== address.runRef
+      !lockCovers(inspection.lock, address)
     ) {
       return false;
     }

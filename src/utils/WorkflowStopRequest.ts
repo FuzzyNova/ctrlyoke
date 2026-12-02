@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import { writeFileAtomic } from "./AtomicFileUtils";
 import * as WorkflowPaths from "./WorkflowPaths";
 import type { WorkflowKey } from "../types/CtrlYokeTypes";
+import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import { NODE_ERROR_CODES } from "../types/DashboardConstants";
 import { hasErrnoCode } from "./ErrorUtils";
 
@@ -9,13 +10,16 @@ export interface WorkflowStopRequest {
   ownerToken: string;
   requestId: string;
   requestedAt: number;
+  /** Stop only this child (relative to the lock's run); absent stops the tree. */
+  target?: ChildRunPath;
 }
 
 export async function writeWorkflowStopRequest(
   workspaceRoot: string,
   workflowKey: WorkflowKey,
   ownerToken: string,
-  requestId: string
+  requestId: string,
+  target?: ChildRunPath
 ): Promise<string> {
   const requestPath = WorkflowPaths.stopRequestPath(
     workspaceRoot,
@@ -27,9 +31,33 @@ export async function writeWorkflowStopRequest(
   });
   await writeFileAtomic(
     requestPath,
-    JSON.stringify({ ownerToken, requestId, requestedAt: Date.now() }, null, 2)
+    JSON.stringify(
+      {
+        ownerToken,
+        requestId,
+        requestedAt: Date.now(),
+        ...(target?.length ? { target } : {}),
+      },
+      null,
+      2
+    )
   );
   return requestPath;
+}
+
+function isChildRunPath(value: unknown): value is ChildRunPath {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.segment === "string" &&
+        Number.isSafeInteger(entry.attempt) &&
+        entry.attempt > 0
+    )
+  );
 }
 
 export async function readWorkflowStopRequest(
@@ -49,7 +77,8 @@ export async function readWorkflowStopRequest(
     if (
       request.ownerToken !== ownerToken ||
       typeof request.requestId !== "string" ||
-      typeof request.requestedAt !== "number"
+      typeof request.requestedAt !== "number" ||
+      (request.target !== undefined && !isChildRunPath(request.target))
     ) {
       return undefined;
     }

@@ -275,7 +275,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     try {
       const historyManager = new OutputHistoryManager(workspaceFolderPath);
       for (const recoveredPath of recoveredPaths) {
-        const recoveredAddress = WorkflowPaths.parseRunFilePath(
+        // Recovered paths include child runs in a dead owner's tree.
+        const recoveredAddress = WorkflowPaths.parseRunAddressFromWorkingFile(
           workspaceFolderPath,
           recoveredPath
         );
@@ -291,9 +292,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
         } catch {
           // The history manifest can still be finalized without a step count.
         }
-        await historyManager.recoverInterruptedRun(
-          recoveredAddress.workflowKey,
-          recoveredAddress.runRef,
+        await historyManager.recoverInterruptedRunAt(
+          recoveredAddress,
           stepCount
         );
       }

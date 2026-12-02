@@ -4,6 +4,7 @@ import type {
   RunRef,
   WorkflowKey,
 } from "../../types/CtrlYokeTypes";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import {
   deleteWorkflowStopRequest,
@@ -24,6 +25,30 @@ export interface RunnerLockCoordinatorPort {
   readonly getWorkspaceRoot: () => string | undefined;
   readonly stop: () => Promise<void>;
   readonly getExecutionLease: () => ExecutionLeaseHandle | undefined;
+  /**
+   * Stop one live child of this run, named by its path relative to the run
+   * the lock names. Routed from a targeted stop request. The instance finds
+   * its live child handle and recurses for the rest of the path.
+   */
+  readonly stopChild?: (path: ChildRunPath) => Promise<void>;
+}
+
+/** The runner lock a tree of runs executes under, shared with in-process children. */
+export interface RunnerTreeLease {
+  readonly workspaceRoot: string;
+  readonly workflowKey: WorkflowKey;
+  readonly runRef: RunRef;
+  readonly ownerToken: string;
+}
+
+/**
+ * Member mode: this coordinator belongs to a child run executing under the
+ * root holder's lock. It registers on that lock instead of acquiring one.
+ */
+export interface RunnerLockMembership {
+  readonly lease: RunnerTreeLease;
+  /** The child's path relative to the lease's run. */
+  readonly childPath: ChildRunPath;
 }
 
 /**
@@ -69,19 +94,48 @@ export class RunnerLockCoordinator {
    * queue has a lineage, so release cannot read it off the queue.
    */
   private lockedLineage:
-    { workspaceRoot: string; workflowKey: WorkflowKey } | undefined;
+    | { workspaceRoot: string; workflowKey: WorkflowKey; runRef: RunRef }
+    | undefined;
   private stopRequestPollInterval: ReturnType<typeof setInterval> | undefined;
   private stopRequestPollInFlight = false;
   private heartbeatInterval: ReturnType<typeof setInterval> | undefined;
 
-  constructor(private readonly port: RunnerLockCoordinatorPort) {}
+  constructor(
+    private readonly port: RunnerLockCoordinatorPort,
+    private readonly membership?: RunnerLockMembership
+  ) {}
 
   ownsLock(): boolean {
     return this.currentLockOwnerToken !== undefined;
   }
 
+  /** The lock this coordinator holds or is registered on, for children to join. */
+  getTreeLease(): RunnerTreeLease | undefined {
+    if (this.membership) {
+      return this.currentLockOwnerToken ? this.membership.lease : undefined;
+    }
+    if (!this.currentLockOwnerToken || !this.lockedLineage) return undefined;
+    return { ...this.lockedLineage, ownerToken: this.currentLockOwnerToken };
+  }
+
   async ensureRunnerLock(workingFilePath?: string): Promise<void> {
     if (this.currentLockOwnerToken) return;
+    if (this.membership) {
+      const { lease, childPath } = this.membership;
+      const registered = await WorkflowLockManager.registerExecutingChild(
+        lease.workspaceRoot,
+        lease.workflowKey,
+        lease.ownerToken,
+        childPath
+      );
+      if (!registered) {
+        throw new Error(
+          "The run tree's runner lock is no longer held; cannot execute this child run"
+        );
+      }
+      this.currentLockOwnerToken = lease.ownerToken;
+      return;
+    }
     const state = this.port.getQueueState();
     const lockWorkspaceRoot = this.port.getWorkspaceRoot();
     if (
@@ -131,12 +185,14 @@ export class RunnerLockCoordinator {
       lastHeartbeat: Date.now(),
     });
     this.currentLockOwnerToken = ownerToken;
-    this.lockedLineage = { workspaceRoot, workflowKey };
+    this.lockedLineage = { workspaceRoot, workflowKey, runRef };
     this.startStopRequestPolling();
   }
 
   startStopRequestPolling(): void {
     this.stopStopRequestPolling();
+    // The root holder polls for the whole tree.
+    if (this.membership) return;
     this.stopRequestPollInterval = setInterval(() => {
       void this.pollStopRequest();
     }, 1_000);
@@ -150,7 +206,7 @@ export class RunnerLockCoordinator {
   }
 
   async pollStopRequest(): Promise<void> {
-    if (this.stopRequestPollInFlight) return;
+    if (this.stopRequestPollInFlight || this.membership) return;
     const state = this.port.getQueueState();
     const workspaceRoot = this.port.getWorkspaceRoot();
     const ownerToken = this.currentLockOwnerToken;
@@ -168,7 +224,17 @@ export class RunnerLockCoordinator {
       Log.info(
         `[inst:${this.port.id.slice(0, 8)}] honoring stop request ${request.requestId}`
       );
-      await this.port.stop();
+      if (request.target) {
+        if (this.port.stopChild) {
+          await this.port.stopChild(request.target);
+        } else {
+          Log.warn(
+            `[inst:${this.port.id.slice(0, 8)}] stop request ${request.requestId} targets a child run this instance cannot stop; discarding it`
+          );
+        }
+      } else {
+        await this.port.stop();
+      }
       await deleteWorkflowStopRequest(
         workspaceRoot,
         state.workflowKey,
@@ -185,6 +251,19 @@ export class RunnerLockCoordinator {
   }
 
   async releaseRunnerLock(): Promise<void> {
+    if (this.membership) {
+      if (!this.currentLockOwnerToken) return;
+      this.currentLockOwnerToken = undefined;
+      this.stopHeartbeat();
+      const { lease, childPath } = this.membership;
+      await WorkflowLockManager.unregisterExecutingChild(
+        lease.workspaceRoot,
+        lease.workflowKey,
+        lease.ownerToken,
+        childPath
+      );
+      return;
+    }
     const state = this.port.getQueueState();
     const lockWorkspaceRoot =
       this.lockedLineage?.workspaceRoot ?? this.port.getWorkspaceRoot();
@@ -209,7 +288,8 @@ export class RunnerLockCoordinator {
     // request it again after setup. Keep the original interval so there is
     // only one timer to clear when the reservation is released.
     if (this.heartbeatInterval !== undefined) return;
-    const ownerToken = this.currentLockOwnerToken;
+    // A member rides the root's heartbeat; it only keeps its own execution lease.
+    const ownerToken = this.membership ? undefined : this.currentLockOwnerToken;
     if (!ownerToken && !this.port.getExecutionLease()) {
       return;
     }
