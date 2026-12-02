@@ -8,6 +8,7 @@ import {
   RUN_VIEW_LIGHT_LAYER_WARNING_BYTES,
 } from "../../utils/RunViewPaging";
 import type { WorkflowOutputHistory } from "../../types/OutputHistoryTypes";
+import { jsonByteLength } from "../../utils/JsonByteLength";
 import { Log } from "../../utils/Log";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 
@@ -40,7 +41,7 @@ export interface RunHistoryCacheKeyParts {
 
 interface RunHistoryCacheEntry {
   history: WorkflowOutputHistory;
-  serialized: string;
+  /** Serialized size, measured by walking `history`; no JSON string is kept for it. */
   bytes: number;
   nextSequence: number;
   paged?: PagedRunHistory;
@@ -122,9 +123,22 @@ export class RunHistoryCache {
     return entry ? { history: entry.history, cacheHit: false } : null;
   }
 
-  /** The history's JSON, computed once when it was cached; undefined for any other object. */
+  /**
+   * The history's JSON, built on first request and then kept; undefined for any
+   * other object. Only a history that is delivered whole has any use for it, so
+   * a cached history over the paging threshold answers undefined rather than
+   * building a string as large as the run (~100 MB on the reproduction run,
+   * and never sent). The paged form's JSON is registered by `getDelivery`.
+   */
   getSerializedHistory(history: object): string | undefined {
-    return this.serializedByHistory.get(history);
+    const known = this.serializedByHistory.get(history);
+    if (known !== undefined) return known;
+    const entry = this.entryByHistory.get(history);
+    if (!entry || entry.history !== history) return undefined;
+    if (entry.bytes > this.pagingThresholdBytes) return undefined;
+    const serialized = JSON.stringify(history);
+    this.serializedByHistory.set(history, serialized);
+    return serialized;
   }
 
   /** Lazily build the shared paged representation for oversized cached histories. */
@@ -242,15 +256,18 @@ export class RunHistoryCache {
   ): Promise<RunHistoryCacheEntry | null> {
     const startedAt = Date.now();
     const clearEpoch = this.generationOfClear;
-    const raw = await build();
+    let raw = await build();
     if (!raw) return null;
 
     const history = secretRedactionService.redactValue(raw);
-    const serialized = JSON.stringify(history);
-    const bytes = Buffer.byteLength(serialized, "utf8");
+    // Redaction copies the structure, so `raw` would otherwise keep a second
+    // copy of every entry alive for the rest of this build.
+    raw = null;
+    // Measured by walking the value: serializing a 100 MB history only to take
+    // its length is a string as large again, and a paged delivery never sends it.
+    const bytes = jsonByteLength(history);
     const entry: RunHistoryCacheEntry = {
       history,
-      serialized,
       bytes,
       nextSequence: parts.nextSequence,
     };
@@ -264,7 +281,6 @@ export class RunHistoryCache {
     if (generationUnchanged) {
       secretRedactionService.markRedacted(history);
     }
-    this.serializedByHistory.set(history, serialized);
 
     const stored = generationUnchanged && clearEpoch === this.generationOfClear;
     if (stored) {

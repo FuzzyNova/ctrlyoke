@@ -151,4 +151,104 @@ suite("RunHistoryCache", () => {
       null
     );
   });
+
+  test("accounts bytes exactly as the serialized history would measure", async () => {
+    const make = () => history("é😀".repeat(20) + '"\n');
+    const bytes = Buffer.byteLength(JSON.stringify(make()), "utf8");
+    // Two entries fit a budget of exactly their combined size, and not one byte less.
+    const fits = new RunHistoryCache({ maxEntries: 5, maxBytes: bytes * 2 });
+    await fits.getOrBuild(parts("a"), async () => make());
+    await fits.getOrBuild(parts("b"), async () => make());
+    assert.strictEqual(fits.size, 2);
+    const tight = new RunHistoryCache({
+      maxEntries: 5,
+      maxBytes: bytes * 2 - 1,
+    });
+    await tight.getOrBuild(parts("a"), async () => make());
+    await tight.getOrBuild(parts("b"), async () => make());
+    assert.strictEqual(tight.size, 1);
+  });
+
+  test("a paged delivery never builds the full history JSON", async () => {
+    const stringify = JSON.stringify;
+    const cache = new RunHistoryCache(undefined, 64);
+    const big = history("p".repeat(500));
+    const result = await cache.getOrBuild(parts("big"), async () => big);
+    assert.ok(result);
+    let fullStringifies = 0;
+    JSON.stringify = ((value: unknown, ...rest: unknown[]) => {
+      if (
+        value &&
+        typeof value === "object" &&
+        (value as { payload?: string }).payload?.length === 500
+      ) {
+        fullStringifies += 1;
+      }
+      return (stringify as (...args: unknown[]) => string)(value, ...rest);
+    }) as typeof JSON.stringify;
+    try {
+      assert.strictEqual(cache.getSerializedHistory(result.history), undefined);
+    } finally {
+      JSON.stringify = stringify;
+    }
+    assert.strictEqual(fullStringifies, 0);
+    assert.strictEqual(cache.getSerializedHistory({}), undefined);
+  });
+
+  test("a history under the paging threshold serializes lazily to the same JSON and keeps it", async () => {
+    const stringify = JSON.stringify;
+    let stringifies = 0;
+    const cache = new RunHistoryCache();
+    const small = history("tiny-whole-history");
+    JSON.stringify = ((value: unknown, ...rest: unknown[]) => {
+      if (
+        value &&
+        (value as { payload?: string }).payload === "tiny-whole-history"
+      ) {
+        stringifies += 1;
+      }
+      return (stringify as (...args: unknown[]) => string)(value, ...rest);
+    }) as typeof JSON.stringify;
+    try {
+      const result = await cache.getOrBuild(parts("a"), async () => small);
+      assert.ok(result);
+      assert.strictEqual(
+        stringifies,
+        0,
+        "building measures without stringifying"
+      );
+      const first = cache.getSerializedHistory(result.history);
+      const second = cache.getSerializedHistory(result.history);
+      assert.strictEqual(first, stringify(result.history));
+      assert.strictEqual(second, first);
+      assert.strictEqual(stringifies, 1, "built once, then reused");
+    } finally {
+      JSON.stringify = stringify;
+    }
+  });
+
+  test("a paged history's JSON is registered when its paged form is built", async () => {
+    const cache = new RunHistoryCache(undefined, 64);
+    const result = await cache.getOrBuild(
+      parts("p"),
+      async () =>
+        ({
+          workflowId: "w",
+          runId: 1,
+          startedAt: 1,
+          executionState: "COMPLETED",
+          promptOutputs: {},
+          orderedEntries: [],
+          activityEntries: [],
+          padding: "q".repeat(200),
+        }) as never
+    );
+    assert.ok(result);
+    const paged = cache.getDelivery(result.history).paged;
+    assert.ok(paged);
+    assert.strictEqual(
+      cache.getSerializedHistory(paged.history),
+      JSON.stringify(paged.history)
+    );
+  });
 });

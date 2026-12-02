@@ -780,6 +780,37 @@ suite("TimelineRecorder", () => {
     }
   });
 
+  test("readEvents tolerates blank lines and CRLF, tolerates only a torn last line, and reads a missing file as empty", async () => {
+    const eventsPath = path.join(path.dirname(manifestPath), "events.jsonl");
+    const line = (sequence: number, message: string) =>
+      JSON.stringify({
+        sequence,
+        timestampMs: sequence,
+        eventType: TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED,
+        payload: { statusMessage: { message, severity: "info" } },
+      });
+    await fs.writeFile(
+      eventsPath,
+      `${line(0, "日本語 ✓")}\r\n\r\n${line(1, "b")}\n{"torn":`,
+      "utf8"
+    );
+    const events = await recorder.readEvents(manifestPath);
+    assert.deepStrictEqual(
+      events.map((event) => event.sequence),
+      [0, 1]
+    );
+
+    await fs.writeFile(
+      eventsPath,
+      `${line(0, "a")}\n{"torn":\n${line(2, "c")}\n`,
+      "utf8"
+    );
+    await assert.rejects(recorder.readEvents(manifestPath), SyntaxError);
+
+    await fs.rm(eventsPath);
+    assert.deepStrictEqual(await recorder.readEvents(manifestPath), []);
+  });
+
   test("streams a run whose output contains a raw U+2028 line separator", async () => {
     // JSON.stringify leaves U+2028/U+2029 unescaped, and Node's readline treats
     // both as line terminators -- reading events.jsonl that way splits one valid

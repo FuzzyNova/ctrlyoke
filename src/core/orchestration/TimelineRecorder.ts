@@ -13,7 +13,7 @@ import {
 import type { ExecutionState } from "../../types/DashboardConstants";
 import { NODE_ERROR_CODES } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
-import { splitLines, streamFileLines } from "../../utils/TextLines";
+import { streamFileLines } from "../../utils/TextLines";
 import { invalidateRunSummaryFor } from "./RunSummaryCache";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import {
@@ -303,43 +303,18 @@ export class TimelineRecorder {
   }
 
   async readEvents(manifestPath: string): Promise<WorkflowTimelineEvent[]> {
-    const eventsPath =
-      TimelineRecorder.getEventsPathFromManifestPath(manifestPath);
-
-    try {
-      const content = await fs.promises.readFile(eventsPath, "utf8");
-      if (!content.trim()) {
-        return [];
-      }
-
-      const lines = splitLines(content);
-      const events: WorkflowTimelineEvent[] = [];
-
-      for (let index = 0; index < lines.length; index++) {
-        const line = lines[index]?.trim();
-        if (!line) {
-          continue;
-        }
-
-        try {
-          events.push(JSON.parse(line) as WorkflowTimelineEvent);
-        } catch (error) {
-          const isLastLine = index === lines.length - 1;
-          if (isLastLine) {
-            break;
-          }
-          throw error;
-        }
-      }
-
-      return events;
-    } catch (error) {
-      const code = getErrnoCode(error);
-      if (code === NODE_ERROR_CODES.ENOENT) {
-        return [];
-      }
-      throw error;
+    // Collected from the stream, never `readFile` + split: a large run's
+    // events.jsonl read whole is one string (twice its size once any line holds
+    // a non-Latin-1 character) plus every line as a slice, all alive while the
+    // parsed events are being added. On the 218 MB reproduction run that
+    // transient was ~430 MB on top of the ~780 MB the events themselves keep.
+    // A malformed final line is tolerated and any other is an error, exactly as
+    // before; `streamEvents` owns that rule.
+    const events: WorkflowTimelineEvent[] = [];
+    for await (const event of this.streamEvents(manifestPath)) {
+      events.push(event);
     }
+    return events;
   }
 
   /**
