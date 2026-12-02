@@ -36,3 +36,24 @@ Instrument before guessing. Add debug logging with elapsed time around each awai
 `$parent:` resolution path, and around the parent's settle-and-record of a lane, so the next failure
 names the await that never returns. Then try to reproduce under load: run the file while
 `npm run test:ui` runs beside it, per `.github/instructions/test.instructions.md`.
+
+## Instrumentation added (2026-12-02, round 4b)
+
+- `tracedAwait(scope, label, operation)` (`src/utils/TracedAwait.ts`) logs a debug line when an await
+  starts and another with the elapsed time when it settles (or fails). A start line with no matching
+  `done in …ms` line names the await that never returned.
+- The child's `$parent:` path (`AddressedPriorContextResolver.resolveParent`) traces: `resolveParent`
+  as a whole, `read own manifest`, `read verified launch context`, `resolve parent source`,
+  `authorize parent run`, `read parent manifest` and `resolve parent prior-context items`.
+- The parent's settle-and-record of a lane (`SubWorkflowStepRunner.recordSubWorkflowSettlement`)
+  traces `record settlement of step <stepId>`, which is the write that overlapped lane B's read.
+
+Look for them with `[AddressedPriorContextResolver]` and `[SubWorkflowStepRunner]` in the session log
+or the `npm test` output (debug lines print in dev builds and test runs).
+
+## Reproduction attempt (2026-12-02)
+
+Ran `subWorkflowHost.integration` once while `npm run test:ui` ran beside it: the file passed
+(exit 0) and the UI suite passed (5527 tests). Not reproduced, and no cause is proven, so the bug
+stays open. The next failure in a full `npm test` run should now show which traced await is the last
+one started.

@@ -617,6 +617,8 @@ export interface CoordinationParticipant {
   address?: {
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Child selector from the root run; absent for a top-level run (display and identity only). */
+    child?: string;
     stepIndex?: number;
     stepName?: string;
     parallelGroupId?: string;

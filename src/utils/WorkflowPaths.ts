@@ -940,6 +940,25 @@ export function parseRunAddressFromWorkingFile(
     ? address
     : undefined;
 }
+/**
+ * The run a `manifest.json` (or any file beside the run's working file) belongs
+ * to, by directory shape alone: for reconstructing identity from a path
+ * ctrlyoke persisted, not for validating untrusted input. A draft has none.
+ */
+export function runAddressOfManifestPath(
+  manifestFilePath: string
+): RunAddress | undefined {
+  const parsed = parseTreeWorkingFileAddressFromPath(
+    path.join(path.dirname(manifestFilePath), WORKING_FILE_NAME)
+  );
+  if (!parsed?.runRef) return undefined;
+  return parsed.childPath?.length
+    ? childAddressOf(
+        { workflowKey: parsed.workflowKey, runRef: parsed.runRef },
+        parsed.childPath
+      )
+    : { workflowKey: parsed.workflowKey, runRef: parsed.runRef };
+}
 export function parentAddressOf(address: ChildRunAddress): RunAddress {
   const child = address.child.slice(0, -1);
   const root: WorkflowRunAddress = {

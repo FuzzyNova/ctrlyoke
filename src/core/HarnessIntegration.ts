@@ -62,6 +62,9 @@ import {
   isHarnessShellEscape,
 } from "../utils/HarnessShellEscape";
 import type { CtrlYokeNotificationEvent } from "./notifications/NotificationEventFactory";
+import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
+import { formatChildRunSelector } from "../utils/ChildRunSelector";
+import { hasNoChildRun } from "../utils/ChildRunIdentity";
 import { HarnessAdapterUtils } from "./harness/shared/HarnessAdapterUtils";
 import type { DisposableRegistry } from "./HostPorts";
 import type { HeadlessControlTargetMessage } from "../types/WebviewMessageTypes";
@@ -91,9 +94,17 @@ export type PriorContextItem = {
   scriptOutput?: ScriptRuntimeOutput;
   stepKind: WorkflowStepType;
   /** Address of the run that contains this item; present only for nested items. */
-  containingRun?: { workflowKey: string; runRef: string };
-  /** Child run output, when its history directory is still available. */
-  subWorkflow?: { output: SubWorkflowOutput; children?: PriorContextItem[] };
+  containingRun?: { workflowKey: string; runRef: string; child?: ChildRunPath };
+  /**
+   * Child run output. `childRun` is the run it launched (a child address under
+   * the root run once children are relocated, else the legacy lineage);
+   * `children` are present only while that run's history is still available.
+   */
+  subWorkflow?: {
+    output: SubWorkflowOutput;
+    childRun?: RunAddress;
+    children?: PriorContextItem[];
+  };
   workflowPath?: string;
   /** The script step's pass/fail verdict, rendered as a `<verdict/>` element. */
   scriptVerdict?: ScriptVerdict;
@@ -422,9 +433,12 @@ function readOutputCall(
   tail?: number
 ): string | undefined {
   if (!item.containingRun) return undefined;
-  const { workflowKey, runRef } = item.containingRun;
+  const { workflowKey, runRef, child } = item.containingRun;
+  const childArgument = child
+    ? `, child: ${formatChildRunSelector(child)}`
+    : "";
   const tailArgument = tail === undefined ? "" : `, tail: ${tail}`;
-  return `read_output { run: { workflowKey: ${workflowKey}, runRef: ${runRef} }, indices: [${item.index}]${tailArgument} }`;
+  return `read_output { run: { workflowKey: ${workflowKey}, runRef: ${runRef}${childArgument} }, indices: [${item.index}]${tailArgument} }`;
 }
 
 /** ` readOutput="…"` for a marker inside a child-run step, else nothing. */
@@ -449,10 +463,21 @@ function renderPriorContextStep(item: PriorContextItem): string {
     case STEP_TYPES.WORKFLOW: {
       if (!item.subWorkflow) return `<step ${attributes}/>`;
       const output = item.subWorkflow.output;
+      // A relocated child is named by the root run plus its selector; a
+      // legacy child lineage by its own key and run.
+      const childRun = item.subWorkflow.childRun;
       const attrs = [
         ["workflow", item.workflowPath],
-        ["workflowKey", output.childWorkflowKey],
-        ["runRef", output.childRunRef],
+        ["workflowKey", childRun?.workflowKey ?? output.childWorkflowKey],
+        ["runRef", childRun?.runRef ?? output.childRunRef],
+        [
+          "child",
+          childRun?.child
+            ? formatChildRunSelector(childRun.child)
+            : output.child
+              ? formatChildRunSelector([output.child])
+              : undefined,
+        ],
         ["outcome", output.outcome.status],
       ]
         .filter(
@@ -484,16 +509,12 @@ function renderPriorContextStep(item: PriorContextItem): string {
         : "";
       // A step that failed before any child run existed (D12a) has no
       // children to render and none to read: its failure message is its output.
-      const children =
-        output.childWorkflowKey === undefined ||
-        output.childRunRef === undefined
-          ? `<failure>${escapeXmlAttribute(output.outcome.failureMessage ?? "Sub-workflow failed before a child run existed")}</failure>`
-          : (item.subWorkflow.children
-              ?.map(renderPriorContextStep)
-              .join("\n") ??
-            // The child's history is gone or unreadable, so no read_output hint:
-            // that call would fail against the same missing run.
-            "<childRunUnavailable/>");
+      const children = hasNoChildRun(output)
+        ? `<failure>${escapeXmlAttribute(output.outcome.failureMessage ?? "Sub-workflow failed before a child run existed")}</failure>`
+        : (item.subWorkflow.children?.map(renderPriorContextStep).join("\n") ??
+          // The child's history is gone or unreadable, so no read_output hint:
+          // that call would fail against the same missing run.
+          "<childRunUnavailable/>");
       return `<step ${attributes}${attrs}>\n${worktree}${merge}${children}\n</step>`;
     }
     case STEP_TYPES.SCRIPT: {

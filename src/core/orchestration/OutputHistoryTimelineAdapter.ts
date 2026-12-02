@@ -15,7 +15,14 @@ import type {
 } from "../../types/OutputHistoryTypes";
 import type { OrderedCliHistoryEntry } from "../../types/OutputHistoryTypes";
 import type { SubWorkflowOutput } from "../../types/CtrlYokeTypes";
-import { readSubWorkflowRanWith } from "../../types/SubWorkflowTypes";
+import {
+  readSubWorkflowRanWith,
+  type RunAddress,
+} from "../../types/SubWorkflowTypes";
+import {
+  childAddressOf,
+  runAddressOfManifestPath,
+} from "../../utils/WorkflowPaths";
 import type { CliOutput } from "../../types/WebviewMessageTypes";
 import { StreamingCliOutputAccumulator } from "../../utils/StreamingCliOutputAccumulator";
 import { outputAttemptKey } from "../../utils/OutputTargetKeys";
@@ -49,7 +56,11 @@ export class OutputHistoryTimelineAdapter {
       this.recorder.readEvents(manifestPath),
     ]);
 
-    const history = this.project(manifest, events);
+    const history = this.project(
+      manifest,
+      events,
+      runAddressOfManifestPath(manifestPath)
+    );
     await this.hydrateCliOutputsFromResolver(manifest, events, history);
     return history;
   }
@@ -198,7 +209,8 @@ export class OutputHistoryTimelineAdapter {
 
   project(
     manifest: WorkflowRunManifest,
-    events: WorkflowTimelineEvent[]
+    events: WorkflowTimelineEvent[],
+    runAddress?: RunAddress
   ): WorkflowOutputHistory {
     const history: WorkflowOutputHistory = {
       workflowId: manifest.workflowId,
@@ -378,6 +390,14 @@ export class OutputHistoryTimelineAdapter {
             kind: OUTPUT_HISTORY_KINDS.SUB_WORKFLOW,
             target: event.target,
             subWorkflowOutput: withValidatedRanWith(event.payload),
+            ...(runAddress && event.payload.child
+              ? {
+                  childRun: childAddressOf(runAddress, [
+                    ...(runAddress.child ?? []),
+                    event.payload.child,
+                  ]),
+                }
+              : {}),
             timestampMs: event.timestampMs,
             sequence: event.sequence,
           });

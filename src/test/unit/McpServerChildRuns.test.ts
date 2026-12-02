@@ -567,6 +567,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
 
     assert.strictEqual(result.success, true);
     assert.strictEqual(result.workflowKey, tree.workflowKey);
+    assert.strictEqual(result.child, "step-a#1");
     assert.strictEqual(result.workingFile, childPath);
     const after = JSON.parse(
       await fs.readFile(childPath, "utf8")
@@ -580,5 +581,50 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       parentBefore,
       "the parent run file is untouched"
     );
+  });
+
+  test("edit_step and remove_step responses from the attached child name its child selector", async () => {
+    const tree = await createTree();
+    const childPath = tree.childFile([entry("step-a", 1)]);
+    const childFile = JSON.parse(
+      await fs.readFile(childPath, "utf8")
+    ) as WorkingFile;
+    childFile._runtime = {
+      currentIndex: 0,
+      executionState: EXECUTION_STATES.RUNNING,
+    };
+    childFile.steps = [
+      { prompt: "running", _runtime: { stepId: "a1-0" } },
+      { prompt: "pending one", _runtime: { stepId: "a1-1" } },
+      { prompt: "pending two", _runtime: { stepId: "a1-2" } },
+    ];
+    await writeTrustedRunFile(childPath, childFile);
+    process.env.CTRLYOKE_WORKING_FILE = childPath;
+    const server = newServer();
+
+    const edited = responseJson(
+      await server.invokeTool("edit_step", {
+        index: 1,
+        updates: { prompt: "pending one, edited" },
+      })
+    );
+    assert.strictEqual(edited.workflowKey, tree.workflowKey);
+    assert.strictEqual(edited.runRef, tree.runRef);
+    assert.strictEqual(edited.child, "step-a#1");
+
+    const removed = responseJson(
+      await server.invokeTool("remove_step", { index: 2 })
+    );
+    assert.strictEqual(removed.child, "step-a#1");
+  });
+
+  test("responses from a top-level attached run carry no child", async () => {
+    const tree = await createTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const status = responseJson(
+      await newServer().invokeTool("workflow_status", {})
+    );
+    assert.strictEqual(status.child, undefined);
+    assert.strictEqual(status.metadata.child, undefined);
   });
 });

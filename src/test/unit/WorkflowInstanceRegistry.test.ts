@@ -8,6 +8,7 @@ import {
   EXECUTION_STATES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   QueueState,
   RunRef,
@@ -361,5 +362,108 @@ suite("WorkflowInstanceRegistry", () => {
 
     assert.deepStrictEqual(tracker.buildSummary([]).unseenFailures, []);
     tracker.dispose();
+  });
+
+  suite("findInstanceForRunAddress", () => {
+    const rootKey = "lineage-root" as WorkflowKey;
+    const rootRun = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const otherRun = "run-2026-01-02T00-00-00-000Z" as RunRef;
+    const childAddress: ChildRunAddress = {
+      workflowKey: rootKey,
+      runRef: rootRun,
+      child: [{ segment: "3f9c2a1b7d4e", attempt: 1 }],
+    };
+
+    function rootInstance(): WorkflowInstance {
+      const instance = fakeInstance("root", rootKey, EXECUTION_STATES.RUNNING);
+      instance.getRunAddress = () => ({
+        workflowKey: rootKey,
+        runRef: rootRun,
+      });
+      return instance;
+    }
+
+    /** A launcher-owned child: its queue has no lineage key, only `childRun`. */
+    function childInstance(address: ChildRunAddress): WorkflowInstance {
+      const instance = fakeInstance(
+        "child-" + address.child.map((entry) => entry.segment).join("/"),
+        undefined as never,
+        EXECUTION_STATES.RUNNING
+      );
+      instance.getRunAddress = () => address;
+      return instance;
+    }
+
+    test("finds the lineage's instance for its own top-level address only", () => {
+      const registry = new WorkflowInstanceRegistry(
+        new TestWorkflowInstanceRegistryHost()
+      );
+      const root = rootInstance();
+      registry.getInstances().set(root.id, root);
+
+      assert.strictEqual(
+        registry.findInstanceForRunAddress({
+          workflowKey: rootKey,
+          runRef: rootRun,
+        }),
+        root
+      );
+      assert.strictEqual(
+        registry.findInstanceForRunAddress({
+          workflowKey: rootKey,
+          runRef: otherRun,
+        }),
+        undefined,
+        "another run of the lineage is not this instance's run"
+      );
+    });
+
+    test("finds a child instance by its child address, never by its root's", () => {
+      const registry = new WorkflowInstanceRegistry(
+        new TestWorkflowInstanceRegistryHost()
+      );
+      const root = rootInstance();
+      const child = childInstance(childAddress);
+      registry.getInstances().set(root.id, root);
+      registry.getInstances().set(child.id, child);
+
+      assert.strictEqual(
+        registry.findInstanceForRunAddress(childAddress),
+        child
+      );
+      assert.strictEqual(
+        registry.findInstanceForRunAddress({
+          workflowKey: rootKey,
+          runRef: rootRun,
+        }),
+        root,
+        "the root address still resolves to the root, not the child"
+      );
+      assert.strictEqual(
+        registry.findInstanceForRunAddress({
+          ...childAddress,
+          child: [{ segment: "3f9c2a1b7d4e", attempt: 2 }],
+        }),
+        undefined,
+        "a different attempt is a different run"
+      );
+    });
+
+    test("a child instance does not claim its root's top-level address", () => {
+      const registry = new WorkflowInstanceRegistry(
+        new TestWorkflowInstanceRegistryHost()
+      );
+      const child = childInstance(childAddress);
+      registry.getInstances().set(child.id, child);
+
+      assert.strictEqual(
+        registry.findInstanceForRunAddress({
+          workflowKey: rootKey,
+          runRef: rootRun,
+        }),
+        undefined
+      );
+      assert.strictEqual(registry.findInstanceForLineage(rootKey), undefined);
+    });
   });
 });

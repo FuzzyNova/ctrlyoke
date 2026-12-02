@@ -473,6 +473,7 @@ function sameParticipantAddress(
     right !== undefined &&
     left.workflowKey === right.workflowKey &&
     left.runRef === right.runRef &&
+    left.child === right.child &&
     left.stepIndex === right.stepIndex &&
     left.parallelGroupId === right.parallelGroupId
   );

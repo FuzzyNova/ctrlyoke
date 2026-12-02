@@ -353,13 +353,7 @@ export interface McpToolCallingContext {
    * to an agent that cannot see which of several very different causes applied.
    */
   readonly unattestedReason?: string;
-  readonly address?: {
-    workflowKey: WorkflowKey;
-    runRef: RunRef;
-    stepIndex?: number;
-    stepName?: string;
-    parallelGroupId?: string;
-  };
+  readonly address?: NonNullable<CoordinationParticipant["address"]>;
 }
 
 interface CoordinationState {
@@ -631,6 +625,11 @@ function childRunIdentity(address: RunAddress): McpLiveChildRun {
     runRef: address.runRef,
     ...(address.child ? { child: formatChildRunSelector(address.child) } : {}),
   };
+}
+
+/** `{ child }` (the selector from the root run) for a child address, else nothing. */
+function childSelectorField(address: RunAddress): { child?: string } {
+  return address.child ? { child: formatChildRunSelector(address.child) } : {};
 }
 
 /**
@@ -1243,6 +1242,7 @@ export class CtrlYokeMCPServer {
       address: {
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         ...(stepIndex !== undefined ? { stepIndex } : {}),
         ...(stepName ? { stepName } : {}),
         ...(group ? { parallelGroupId: group.id } : {}),
@@ -1888,12 +1888,11 @@ export class CtrlYokeMCPServer {
     const response = {
       workflowKey: selected.workflowKey,
       runRef: selected.runRef,
+      ...childSelectorField(selected.address),
       metadata: {
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
-        ...(selected.address.child
-          ? { child: formatChildRunSelector(selected.address.child) }
-          : {}),
+        ...childSelectorField(selected.address),
         workflowName: await lineageRepository.readWorkflowDisplayName(
           this.workspaceRoot,
           selected.workflowKey
@@ -2095,6 +2094,7 @@ export class CtrlYokeMCPServer {
         ),
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         definitionRevision: joined.definitionRevision,
         descriptorRevision: joined.descriptorRevision,
       };
@@ -2131,6 +2131,7 @@ export class CtrlYokeMCPServer {
         ),
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         definitionRevision: appended.definitionRevision,
         descriptorRevision: appended.descriptorRevision,
       };
@@ -2455,11 +2456,10 @@ export class CtrlYokeMCPServer {
    */
   private mutationResponse(
     operation: string,
-    selected: {
-      workflowKey: WorkflowKey;
-      runRef: RunRef;
-      filePath: string;
-    },
+    selected: Pick<
+      McpResolvedRun,
+      "address" | "workflowKey" | "runRef" | "filePath"
+    >,
     mutation: {
       workingFile: WorkingFile;
       definitionRevision: number;
@@ -2492,6 +2492,7 @@ export class CtrlYokeMCPServer {
               ),
               workflowKey: selected.workflowKey,
               runRef: selected.runRef,
+              ...childSelectorField(selected.address),
               definitionRevision: mutation.definitionRevision,
               descriptorRevision: mutation.descriptorRevision,
             },
@@ -2805,9 +2806,7 @@ export class CtrlYokeMCPServer {
             {
               workflowKey: selected.workflowKey,
               runRef: selected.runRef,
-              ...(selected.address.child
-                ? { child: formatChildRunSelector(selected.address.child) }
-                : {}),
+              ...childSelectorField(selected.address),
               outputs,
             },
             null,

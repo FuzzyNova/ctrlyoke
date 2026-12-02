@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from "util";
-import { childRunAddressOf } from "../../utils/ChildRunIdentity";
+import {
+  childRunAddressOf,
+  latestChildPass,
+} from "../../utils/ChildRunIdentity";
 import type {
   AuthoredInlineWorkflowDefinition,
   InlinePath,
@@ -1412,9 +1415,14 @@ export class InlineProjectionService {
     step: Parameters<typeof launchedChildRun>[0]
   ): Promise<InlineProjectionReadOnlyState["childRun"] | undefined> {
     if (parent.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      const runtime = step?._runtime as SubWorkflowRuntimeMetadata | undefined;
+      // The finalStep slot records one child per pass; the link names the latest.
       const recorded = childRunAddressOf(
-        step?._runtime as SubWorkflowRuntimeMetadata | undefined,
-        { workflowKey: parent.workflowKey, runRef: parent.runRef }
+        runtime,
+        { workflowKey: parent.workflowKey, runRef: parent.runRef },
+        stepKey === STEP_KEY_FORMAT.FINAL_STEP
+          ? latestChildPass(runtime)
+          : undefined
       );
       if (recorded?.child) {
         return {

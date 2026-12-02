@@ -9,7 +9,7 @@ import {
   type SnapshotBaseSource,
 } from "./DashboardConstants";
 import type { SubWorkflowOutput } from "./CtrlYokeTypes";
-import type { SubWorkflowParentLink } from "./SubWorkflowTypes";
+import type { RunAddress, SubWorkflowParentLink } from "./SubWorkflowTypes";
 import type {
   WorkflowRuntimeCommand,
   WorkflowRuntimeState,
@@ -68,6 +68,8 @@ export interface OrderedSubWorkflowHistoryEntry extends OrderedHistoryEntryBase 
   kind: typeof OUTPUT_HISTORY_KINDS.SUB_WORKFLOW;
   target: OutputExecutionTarget;
   subWorkflowOutput: SubWorkflowOutput;
+  /** The child run the settlement names, when it recorded a relocated `child`. */
+  childRun?: RunAddress;
 }
 
 export interface OutputActivityEntry {

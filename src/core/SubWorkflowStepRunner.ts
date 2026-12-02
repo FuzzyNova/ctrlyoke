@@ -46,6 +46,7 @@ import {
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
 import { Log } from "../utils/Log";
+import { tracedAwait } from "../utils/TracedAwait";
 import { pathsEqual } from "../utils/PathCasing";
 import { RunStartView } from "../utils/RunStartView";
 import { VAR_SUBSTITUTION_PHASES } from "../utils/VarSubstitutionPolicy";
@@ -648,17 +649,25 @@ export class SubWorkflowStepRunner {
   ): Promise<void> {
     if (!context.historyFilePath || !context.outputHistoryManager) return;
     try {
-      const eventAddress =
-        await context.outputHistoryManager.recordSubWorkflowSettled(
-          context.historyFilePath,
-          toWorkflowOutputExecutionTarget(target),
-          this.deps.getRunIndexForTarget(context, target),
-          attemptIndex,
-          settledOutput,
-          context.getDefinitionRevisionContext?.(),
-          undefined,
-          target.kind === FINAL_STEP_PHASES.QUEUE ? stepId : undefined
-        );
+      const { historyFilePath, outputHistoryManager } = context;
+      // Traced: a lane settling here while a sibling reads this run's prior
+      // context is the suspected overlap of the `$parent:` hang (see
+      // dev/bugs/backlog/parallel-workflow-lane-hangs-in-parent-prior-context.md).
+      const eventAddress = await tracedAwait(
+        "SubWorkflowStepRunner",
+        `record settlement of step ${stepId ?? target.kind}`,
+        () =>
+          outputHistoryManager.recordSubWorkflowSettled(
+            historyFilePath,
+            toWorkflowOutputExecutionTarget(target),
+            this.deps.getRunIndexForTarget(context, target),
+            attemptIndex,
+            settledOutput,
+            context.getDefinitionRevisionContext?.(),
+            undefined,
+            target.kind === FINAL_STEP_PHASES.QUEUE ? stepId : undefined
+          )
+      );
       if (eventAddress) {
         context.dashboardProvider?.updateSubWorkflowSettled?.({
           target: toWorkflowOutputExecutionTarget(target),
