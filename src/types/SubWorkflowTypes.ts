@@ -5,6 +5,7 @@ import type {
   RunRef,
   WorkingFileWorktreeRuntime,
   WorkflowKey,
+  WorkflowRunAddress,
 } from "./CtrlYokeTypes";
 import type {
   HarnessId,
@@ -245,6 +246,8 @@ export interface SubWorkflowLoadOptions {
 export type SubWorkflowParentLink = {
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /** In-memory address of a nested parent. */
+  child?: ChildRunPath;
 } & (
   | { phase: typeof FINAL_STEP_PHASES.QUEUE; stepId: string }
   | { phase: typeof FINAL_STEP_PHASES.FINAL_STEP; loopIndex: number }
@@ -421,7 +424,15 @@ export type ChildRunPath = readonly ChildRunPathEntry[];
 export interface ChildRunAddress {
   readonly workflowKey: WorkflowKey;
   readonly runRef: RunRef;
-  readonly path: readonly [ChildRunPathEntry, ...ChildRunPathEntry[]];
+  readonly child: readonly [ChildRunPathEntry, ...ChildRunPathEntry[]];
+}
+
+export type RunAddress = WorkflowRunAddress | ChildRunAddress;
+
+export function isChildRunAddress(
+  address: RunAddress
+): address is ChildRunAddress {
+  return address.child !== undefined;
 }
 
 export interface ChildRunSelectorEntry {

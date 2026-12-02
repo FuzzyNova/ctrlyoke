@@ -307,7 +307,10 @@ suite("child run paths", () => {
       WorkflowPaths.parseWorkingFileAddressFromPath(file),
       undefined
     );
-    assert.strictEqual(WorkflowPaths.definitionAnchorLayout(file), undefined);
+    assert.deepStrictEqual(
+      WorkflowPaths.definitionAnchorLayout(file),
+      WorkflowPaths.childDefinitionAnchorLayout(file)
+    );
     const anchor = WorkflowPaths.childDefinitionAnchorLayout(file);
     assert.ok(anchor);
     assert.ok(
@@ -346,10 +349,6 @@ suite("child run paths", () => {
       undefined
     );
 
-    assert.notStrictEqual(
-      WorkflowPaths.runArtifactStem(file),
-      WorkflowPaths.childAwareRunArtifactStem(file)
-    );
     assert.strictEqual(
       path.basename(WorkflowPaths.childManifestPath(root, key, ref, childPath)),
       "manifest.json"
@@ -368,6 +367,108 @@ suite("child run paths", () => {
       assert.throws(() =>
         WorkflowPaths.childRunDir(root, key, ref, [{ segment, attempt: 1 }])
       );
+  });
+  test("addresses nested runs and rejects untrusted paths", () => {
+    const root = path.join(os.tmpdir(), "address-root");
+    const address = {
+      workflowKey: key,
+      runRef: ref,
+      child: [childPath[0], childPath[1]] as const,
+    };
+    const file = WorkflowPaths.runAddressFilePath(root, address);
+    assert.deepStrictEqual(
+      WorkflowPaths.parseRunAddressFromWorkingFile(root, file),
+      address
+    );
+    assert.strictEqual(
+      WorkflowPaths.runAddressDir(root, address),
+      path.dirname(file)
+    );
+    assert.strictEqual(
+      WorkflowPaths.runAddressManifestPath(root, address),
+      WorkflowPaths.childManifestPath(root, key, ref, childPath)
+    );
+    assert.strictEqual(
+      WorkflowPaths.runAddressEventsPath(root, address),
+      WorkflowPaths.childEventsPath(root, key, ref, childPath)
+    );
+    assert.strictEqual(
+      WorkflowPaths.runAddressLiveUsagePath(root, address),
+      WorkflowPaths.childLiveUsagePath(root, key, ref, childPath)
+    );
+    assert.deepStrictEqual(WorkflowPaths.parentAddressOf(address), {
+      workflowKey: key,
+      runRef: ref,
+      child: [childPath[0]],
+    });
+    assert.deepStrictEqual(WorkflowPaths.parentLinkOf(address), {
+      workflowKey: key,
+      runRef: ref,
+      child: [childPath[0]],
+      phase: "queue",
+      stepId: "p3.2",
+    });
+    const first = {
+      workflowKey: key,
+      runRef: ref,
+      child: [childPath[0]] as const,
+    };
+    assert.deepStrictEqual(WorkflowPaths.parentAddressOf(first), {
+      workflowKey: key,
+      runRef: ref,
+    });
+    assert.deepStrictEqual(WorkflowPaths.parentLinkOf(first), {
+      workflowKey: key,
+      runRef: ref,
+      phase: "finalStep",
+      loopIndex: 1,
+    });
+    assert.strictEqual(
+      WorkflowPaths.parseRunAddressFromWorkingFile(
+        path.join(root, "other"),
+        file
+      ),
+      undefined
+    );
+    assert.strictEqual(
+      WorkflowPaths.parseRunAddressFromWorkingFile(
+        root,
+        path
+          .join(path.dirname(file), "..", "2", WorkflowPaths.WORKING_FILE_NAME)
+          .replace(
+            `${path.sep}2${path.sep}${WorkflowPaths.WORKING_FILE_NAME}`,
+            `${path.sep}..${path.sep}2${path.sep}${WorkflowPaths.WORKING_FILE_NAME}`
+          )
+      ),
+      undefined
+    );
+    const top = { workflowKey: key, runRef: ref };
+    assert.deepStrictEqual(
+      WorkflowPaths.parseRunAddressFromWorkingFile(
+        root,
+        WorkflowPaths.runAddressFilePath(root, top)
+      ),
+      top
+    );
+  });
+  test("tolerates a segment disappearing during a scan", async () => {
+    const root = makeTempDir("ctrlyoke-child-vanish-");
+    try {
+      const first = path.join(root, "children", "p1", "1");
+      const second = path.join(root, "children", "p2", "1");
+      await fs.mkdir(first, { recursive: true });
+      await fs.mkdir(second, { recursive: true });
+      const iterator = WorkflowPaths.listChildRunDirs(root);
+      const item = await iterator.next();
+      assert.strictEqual(item.done, false);
+      await fs.rm(path.join(root, "children"), {
+        recursive: true,
+        force: true,
+      });
+      assert.strictEqual((await iterator.next()).done, true);
+    } finally {
+      removeTempDir(root);
+    }
   });
   test("enumerates only valid nested attempt directories", async () => {
     const root = makeTempDir("ctrlyoke-child-path-");

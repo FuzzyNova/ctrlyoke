@@ -17,12 +17,15 @@ import {
   isRunDefinitionChangedError,
   launchContextHashOf,
   readRunDefinitionAnchor,
+  removeRunDefinitionAnchors,
   verifyLaunchContextAnchor,
   restoreTrustedRunDefinition,
   runDefinitionHashOf,
   verifyRunDefinitionFile,
   writeAnchoredRunDefinition,
 } from "../../utils/RunDefinitionAnchor";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import type { WorkflowKey, RunRef } from "../../types/CtrlYokeTypes";
 import { definitionAnchorPath } from "../../utils/WorkflowPaths";
 import { projectKey, userProjectsRoot } from "../../utils/ProjectStatePaths";
 
@@ -229,6 +232,53 @@ suite("RunDefinitionAnchor", () => {
     );
   }
 
+  test("nested run anchors detect tampering and are removed with the run", async () => {
+    const child = path.join(
+      path.dirname(workingFilePath),
+      "children",
+      "step",
+      "1",
+      "workflow.ctrlyoke.json"
+    );
+    await writeTrustedRunFile(child, runFile([{ prompt: "trusted" }]));
+    assert.strictEqual(
+      (await verifyRunDefinitionFile(child))?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.TRUSTED
+    );
+    const anchor = definitionAnchorPath(child)!;
+    await fs.writeFile(
+      child,
+      JSON.stringify(runFile([{ prompt: "tampered" }]))
+    );
+    assert.strictEqual(
+      (await verifyRunDefinitionFile(child))?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+    );
+    await fs.rm(path.dirname(workingFilePath), { recursive: true });
+    await removeRunDefinitionAnchors(
+      workspaceRoot,
+      WORKFLOW_KEY as WorkflowKey,
+      [RUN_REF as RunRef]
+    );
+    await assert.rejects(fs.stat(anchor), { code: "ENOENT" });
+  });
+  test("baseline sweep anchors nested history", async () => {
+    const child = path.join(
+      path.dirname(workingFilePath),
+      "children",
+      "step",
+      "1",
+      "workflow.ctrlyoke.json"
+    );
+    await fs.mkdir(path.dirname(child), { recursive: true });
+    await fs.writeFile(
+      child,
+      JSON.stringify(runFile([{ prompt: "old child" }]))
+    );
+    await writeOutside(runFile([{ prompt: "old parent" }]));
+    assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
+    assert.ok(await readRunDefinitionAnchor(child));
+  });
   test("history from before anchors is anchored, and trusted, by the baseline sweep", async () => {
     const sibling = siblingRunFile("older");
     await fs.mkdir(path.dirname(sibling), { recursive: true });

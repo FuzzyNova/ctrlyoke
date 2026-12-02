@@ -729,6 +729,7 @@ export type WorkflowViewAddress =
 
 /** Addresses exactly one promoted run within a lineage. */
 export interface WorkflowRunAddress {
+  readonly child?: undefined;
   workflowKey: WorkflowKey;
   runRef: RunRef;
 }

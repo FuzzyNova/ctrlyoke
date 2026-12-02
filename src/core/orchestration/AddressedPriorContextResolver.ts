@@ -202,8 +202,14 @@ export class AddressedPriorContextResolver {
       this.ownManifestPath,
       ownManifest
     );
+    if (ownManifest.parentRun?.child) {
+      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    }
     const source = await this.resolveParentSource(
-      ownManifest.parentRun,
+      ownManifest.parentRun && {
+        workflowKey: ownManifest.parentRun.workflowKey,
+        runRef: ownManifest.parentRun.runRef,
+      },
       launchContext
     );
     const { address, scope } = source;

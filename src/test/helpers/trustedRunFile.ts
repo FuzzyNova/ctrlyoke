@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import * as path from "path";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
 import {
@@ -19,6 +20,7 @@ export async function writeTrustedRunFile(
   workingFile: WorkingFile | Record<string, unknown>,
   options: { launchContext?: ChildRunLaunchContext } = {}
 ): Promise<void> {
+  await fs.mkdir(path.dirname(workingFilePath), { recursive: true });
   await writeAnchoredRunDefinition(
     workingFilePath,
     workingFile as WorkingFile,

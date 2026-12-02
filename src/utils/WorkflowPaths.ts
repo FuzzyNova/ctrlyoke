@@ -2,8 +2,14 @@ import { childRunRelativeDir, parseChildRunSegment } from "./ChildRunAddress";
 import type {
   ChildRunPath,
   ChildRunPathEntry,
+  ChildRunAddress,
+  RunAddress,
+  SubWorkflowParentLink,
 } from "../types/SubWorkflowTypes";
-import { CHILD_RUN_LAYOUT } from "../types/DashboardConstants";
+import {
+  CHILD_RUN_LAYOUT,
+  FINAL_STEP_PHASES,
+} from "../types/DashboardConstants";
 import { isSafeSegment } from "./SafePathSegment";
 import * as fs from "fs";
 import * as crypto from "crypto";
@@ -17,7 +23,11 @@ import {
   userProjectDirForProjectStateRoot,
 } from "./ProjectStatePaths";
 import { TIMELINE_STORAGE_FILES } from "../types/WorkflowTimelineTypes";
-import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowRunAddress,
+} from "../types/CtrlYokeTypes";
 import { NODE_ERROR_CODES } from "../types/DashboardConstants";
 import { hasErrnoCode } from "./ErrorUtils";
 
@@ -589,7 +599,7 @@ export function definitionAnchorLayout(workingFilePath: string):
   | undefined {
   const address = parseWorkingFileAddressFromPath(workingFilePath);
   if (!address) {
-    return undefined;
+    return childDefinitionAnchorLayout(workingFilePath);
   }
   const runsRootDir = path.dirname(
     path.dirname(path.dirname(path.resolve(workingFilePath)))
@@ -816,9 +826,16 @@ export async function* listChildRunDirs(
       if (!segment.isDirectory() || !parseChildRunSegment(segment.name))
         continue;
       const segmentDir = path.join(childRunsDir(parent), segment.name);
-      for (const attempt of await fs.promises.readdir(segmentDir, {
-        withFileTypes: true,
-      })) {
+      let attempts: fs.Dirent[];
+      try {
+        attempts = await fs.promises.readdir(segmentDir, {
+          withFileTypes: true,
+        });
+      } catch (error) {
+        if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) continue;
+        throw error;
+      }
+      for (const attempt of attempts) {
         if (
           !attempt.isDirectory() ||
           !/^[1-9]\d*$/.test(attempt.name) ||
@@ -838,13 +855,6 @@ export async function* listChildRunDirs(
   yield* walk(runDirPath, []);
 }
 
-/** Stable identity including every child segment and attempt. */
-export function childAwareRunArtifactStem(workingFilePath: string): string {
-  const address = parseTreeWorkingFileAddressFromPath(workingFilePath);
-  if (!address?.childPath) return runArtifactStem(workingFilePath);
-  return `${address.workflowKey}-${address.runRef}-${crypto.createHash("sha256").update(childRunRelativeDir(address.childPath)).digest("hex")}`;
-}
-
 export function childDefinitionAnchorLayout(
   workingFilePath: string
 ): ReturnType<typeof definitionAnchorLayout> {
@@ -862,4 +872,99 @@ export function childDefinitionAnchorLayout(
     ...parentLayout,
     anchorPath: `${path.join(parentAnchorDir, childRunRelativeDir(address.childPath))}.json`,
   };
+}
+
+export function runAddressDir(root: string, address: RunAddress): string {
+  return address.child
+    ? childRunDir(root, address.workflowKey, address.runRef, address.child)
+    : runDir(root, address.workflowKey, address.runRef);
+}
+export function runAddressFilePath(root: string, address: RunAddress): string {
+  return address.child
+    ? childRunFilePath(root, address.workflowKey, address.runRef, address.child)
+    : runFilePath(root, address.workflowKey, address.runRef);
+}
+export function runAddressManifestPath(
+  root: string,
+  address: RunAddress
+): string {
+  return address.child
+    ? childManifestPath(
+        root,
+        address.workflowKey,
+        address.runRef,
+        address.child
+      )
+    : manifestPath(root, address.workflowKey, address.runRef);
+}
+export function runAddressEventsPath(
+  root: string,
+  address: RunAddress
+): string {
+  return address.child
+    ? childEventsPath(root, address.workflowKey, address.runRef, address.child)
+    : eventsPath(root, address.workflowKey, address.runRef);
+}
+export function runAddressLiveUsagePath(
+  root: string,
+  address: RunAddress
+): string {
+  return address.child
+    ? childLiveUsagePath(
+        root,
+        address.workflowKey,
+        address.runRef,
+        address.child
+      )
+    : liveUsagePath(root, address.workflowKey, address.runRef);
+}
+export function parseRunAddressFromWorkingFile(
+  root: string,
+  filePath: string
+): RunAddress | undefined {
+  // Reject traversal even when normalization happens to bring it back inside the tree.
+  if (filePath.split(/[\\/]/).includes("..")) return undefined;
+  const parsed = parseTreeWorkingFileAddressFromPath(filePath);
+  if (!parsed?.runRef) return undefined;
+  const address: RunAddress = parsed.childPath?.length
+    ? {
+        workflowKey: parsed.workflowKey,
+        runRef: parsed.runRef,
+        child: parsed.childPath as ChildRunAddress["child"],
+      }
+    : { workflowKey: parsed.workflowKey, runRef: parsed.runRef };
+  return pathsEqual(
+    path.resolve(filePath),
+    path.resolve(runAddressFilePath(root, address))
+  )
+    ? address
+    : undefined;
+}
+export function parentAddressOf(address: ChildRunAddress): RunAddress {
+  const child = address.child.slice(0, -1);
+  const root: WorkflowRunAddress = {
+    workflowKey: address.workflowKey,
+    runRef: address.runRef,
+  };
+  return child.length
+    ? { ...root, child: [child[0], ...child.slice(1)] }
+    : root;
+}
+export function parentLinkOf(address: ChildRunAddress): SubWorkflowParentLink {
+  const parent = parentAddressOf(address);
+  const last = address.child[address.child.length - 1];
+  const segment = parseChildRunSegment(last.segment);
+  if (!segment) throw new Error("Invalid child run segment");
+  const base = {
+    workflowKey: parent.workflowKey,
+    runRef: parent.runRef,
+    ...(parent.child ? { child: parent.child } : {}),
+  };
+  return segment.pass === undefined
+    ? { ...base, phase: FINAL_STEP_PHASES.QUEUE, stepId: segment.segment }
+    : {
+        ...base,
+        phase: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: segment.pass - 1,
+      };
 }

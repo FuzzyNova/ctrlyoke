@@ -505,6 +505,10 @@ export async function removeRunDefinitionAnchors(
       continue;
     }
     await fs.promises.rm(anchorPath, { force: true });
+    await fs.promises.rm(anchorPath.slice(0, -".json".length), {
+      recursive: true,
+      force: true,
+    });
   }
   if (
     options.includeDraft &&
@@ -590,25 +594,25 @@ async function anchorUnrecordedHistory(runsRoot: string): Promise<number> {
     const lineageDir = path.join(runsRoot, lineage.name);
     for (const entry of await readDirIfPresent(lineageDir)) {
       if (!entry.isDirectory()) continue;
-      const workingFilePath = path.join(
-        lineageDir,
-        entry.name,
-        WorkflowPaths.WORKING_FILE_NAME
-      );
-      const anchorPath = definitionAnchorPath(workingFilePath);
-      if (
-        !anchorPath ||
-        fs.existsSync(anchorPath) ||
-        !fs.existsSync(workingFilePath)
-      ) {
-        continue;
-      }
-      try {
-        await anchorRunDefinitionOnDisk(workingFilePath);
-        anchored += 1;
-      } catch {
-        // Unreadable or written by a newer ctrlyoke: left unanchored, so it
-        // is reviewed like any other unrecorded run.
+      const runDir = path.join(lineageDir, entry.name);
+      const dirs = [runDir];
+      for await (const child of WorkflowPaths.listChildRunDirs(runDir))
+        dirs.push(child.dir);
+      for (const dir of dirs) {
+        const workingFilePath = path.join(dir, WorkflowPaths.WORKING_FILE_NAME);
+        const anchorPath = definitionAnchorPath(workingFilePath);
+        if (
+          !anchorPath ||
+          fs.existsSync(anchorPath) ||
+          !fs.existsSync(workingFilePath)
+        )
+          continue;
+        try {
+          await anchorRunDefinitionOnDisk(workingFilePath);
+          anchored += 1;
+        } catch {
+          // Unreadable or newer files remain unanchored for review.
+        }
       }
     }
   }
