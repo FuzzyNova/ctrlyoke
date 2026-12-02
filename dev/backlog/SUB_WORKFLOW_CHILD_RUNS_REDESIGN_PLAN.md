@@ -10,6 +10,11 @@ the started-wrapper read-only rule and test-run placement in
 `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`; update that doc as each phase lands.
 Related, independent: `dev/backlog/SYNC_WITH_FILE_PLAN.md`.
 
+**Companion:** `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md` is the reviewed detailed
+design for phases 1–2 (round 2–3 steps): the consumer inventory, `RunAddress`, parent-step
+records, the tree lock, scanners, deletions and persisted-format impact. Where it and this spec
+differ, this spec's **Decisions** win; otherwise implement phase 2 from it.
+
 ## Why
 
 Today a child has two homes. Its **definition** lives in the parent (an inline step, or the
@@ -87,6 +92,15 @@ inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-l
   `runArtifactStem` assume three levels today). Every scanner that walks `.runs/*/run-*` must
   recurse into `children/`: history search and its rebuild worker, workspace stats, lifetime
   usage, project-state inspection and the external watch glob (`*/runner.json`).
+- **Run address.** Engine code addresses a run as `RunAddress = WorkflowRunAddress |
+ChildRunAddress`, where `ChildRunAddress` is the root `{workflowKey, runRef}` plus a non-empty
+  `child: ChildRunPath` and `WorkflowRunAddress.child?: undefined`, so the compiler refuses a
+  child address wherever only a top-level run is handled (design note §2).
+- **Parent-step record.** The attempt directories are the attempt list. The step's `_runtime`
+  records only the attempt its current execution refers to: `childRun?: {attempt,
+resolvedWorkflowPath?}` on a queue step or member, `childRunsByPass?: {[pass]: …}` on the
+  finalStep slot. A new attempt is `1 + max(existing)`, published by renaming a staging dir;
+  `childWorkflowKey`/`childRunRef` stop being written (design note §3).
 - **Attempts today.** Nothing retries a workflow step (`attemptIndex` is always 0 and `onFail`
   has no `retry`), and a continue after a stop or failure resumes the recorded child (D6,
   `resolveRecordedChildRun`). A second attempt comes from a "continue from step N" rewind,
@@ -102,7 +116,11 @@ inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-l
   follow-up or direct continue while the parent executes in the same process goes through that
   live parent; while another process holds the tree, it's refused, as for any executing run.
   The stop-request sentinel (today one file per owner token, `stopRequestPath`) gains an
-  optional target address, so a stop can name one child.
+  optional target address, so a stop can name one child. Concretely (design note §4): the lock
+  gains `executingChildren?: ChildRunPath[]`; a child's `RunnerLockCoordinator` runs in member
+  mode on the root's lease (register/unregister, no acquire, no lock heartbeat, no stop
+  polling); one `lockCovers(lock, address)` helper answers "is this address executing"; stale
+  reclaim and startup recovery also stop active children in the reclaimed run's tree.
 
 ## Execution: the joined view
 
@@ -353,36 +371,40 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
 
 - **Pre-work (before the orchestrated rounds):** plan (`aacdb737b`, `3e07d690f`) and the phase 4
   probe tests (`da791e32c`). Baseline `npm test` green on 2026-12-02.
+- **Round 1 (reviewed 2026-12-02):**
+  - `48aacb096`: pure child-run address layer. `ChildRunPath`/`ChildRunAddress`/selector types
+    (`SubWorkflowTypes.ts`), `CHILD_RUN_LAYOUT`, `src/utils/ChildRunAddress.ts` (segment and
+    `--child` selector format/parse, inline-path conversion), `SafePathSegment.ts` (extracted
+    from `WorkflowPaths`), nested `WorkflowPaths` builders, `parseRunTreeArtifactPath`,
+    `parseTreeWorkingFileAddressFromPath`, `listChildRunDirs`, `childDefinitionAnchorLayout`.
+    Only tests call them. Review fix: the `CHILD_RUN_LAYOUT` constant had been inserted
+    between `STEP_KEY_FORMAT` and its doc comment.
+  - `8a20a1960`: the phase 2 design note (companion, see top). Its §0 lists fixes to the round 1
+    helpers; they are scheduled in round 2 step 1.
 
 ### Next
 
-Rounds are a forecast and are re-planned every pass.
+Rounds are a forecast and are re-planned every pass. Step numbers refer to design note §8.
 
-1. **Round 1 (queued 2026-12-02): foundations and the phase 2 design.**
-   - Child-run address and paths: `ChildRunPath` / `ChildRunAddress` types; segment and
-     `--child` spelling format/parse; `WorkflowPaths` nested builders and _new_ tree-aware
-     parsers; a recursive child-run enumerator. Pure, nothing launches children there yet.
-   - Phase 2 design note (`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md`): how a
-     relocated child is identified and addressed while phases 2–3 land, the inventory of
-     every consumer of a child's `{workflowKey, runRef}`, the tree-lock design, the per-pass
-     and per-attempt record on the parent step, and a step breakdown. The orchestrator folds
-     it into this spec.
-2. **Round 2: tree lock and scanners.** Lock record and `RunnerLockCoordinator` sharing for
-   in-process children; per-address stop requests; scanners (history search and rebuild
-   worker, workspace stats, lifetime usage, project-state inspection, retention, trash
-   sizing, definition anchors) recurse into `children/`. Dormant until round 3 switches
-   launching over.
-3. **Round 3: storage relocation (phase 2).** Launch children under the parent run, with the
-   run-address plumbing the design note prescribes; parent-step attempt/pass records;
-   delete the child half of the lineage index, the trash cascade, child retention, and
-   ancestry (`RunSummary.ancestorRuns`, `RunSummaryCache.resolveParentRun`); bundles
-   include `children/`. Test lineages keep their machinery.
-4. **Rounds 4–5: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
-   view with one breadcrumb first; then summary rows, runs-of-this-step, attention badge,
-   `--child` addressing, the `subWorkflowRuns` tree.
-5. **Rounds 6–7: one definition (phase 4)**, opening with the remaining spike scope.
-6. **Round 8: file snapshots (phase 5).**
-7. **Round 9: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 2 (queued 2026-12-02): dormant foundations.** Nothing writes under `children/` yet.
+   - 2a. Run addresses and tree-aware anchors (§8 step 1, plus the §0 fixes).
+   - 2b. Tree runner lock (§8 step 2).
+   - 2c. History search scanners (§8 step 3, search half: worker, document builder with
+     `INDEX_SCHEMA_VERSION` 3, index service, legacy search, deep scanner).
+   - 2d. Stats, usage and guards (§8 step 3, other half: workspace stats, lifetime usage,
+     `findActiveDescendant` in retention and trash, trash-expiry anchor removal,
+     `isReferencedAsPriorContext` child scan).
+2. **Round 3: switch-over (phase 2).** §8 step 4 (consumer plumbing on old storage), then step 5
+   (relocation; split into storage + D6 + queue identity + member-mode lock, then worktree
+   identity + prior-context parent + launch-context reader, if large), then step 6 (deletions
+   and bundles).
+3. **Rounds 4–5: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
+   view with one breadcrumb first (replaces the interim read-only RUN `child` view); then
+   summary rows, runs-of-this-step, attention badge (beyond round 3's simple root fold),
+   `--child` addressing everywhere, nested status listings.
+4. **Rounds 6–7: one definition (phase 4)**, opening with the remaining spike scope.
+5. **Round 8: file snapshots (phase 5).**
+6. **Round 9: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -399,4 +421,24 @@ Rounds are a forecast and are re-planned every pass.
 - **`--child` spelling generalised.** Any segment may carry `#<attempt>` (e.g.
   `final-2#1/p3#2`); a segment without one means its latest attempt. The spec's form is the
   special case of only the last segment carrying it.
-- **Open question for Nathan:** none yet.
+- **Design note questions, decided by the orchestrator (2026-12-02; Nathan may overrule):**
+  - Q1: a launcher-owned child's `QueueState` has `workflowKey`/`runRef` undefined and
+    `childRun: ChildRunAddress`; `WorkflowInstance.getRunAddress()` is the single accessor.
+  - Q2: direct child actions (continue, append, edit, Re-run from dashboard or CLI) are
+    refused with one typed `ChildRunDirectActionError` until phase 4. D6 re-entry and MCP
+    mutations from the child's own execution keep working.
+  - Q3: interim child view = the RUN view address with an internal read-only `child`,
+    removed in phase 3.
+  - Q4: D4b child worktree branch `ctrlyoke/<childName>/<rootRunRef>-c<hash12>` as proposed.
+  - Q5: lifetime usage and workspace stats fold children into the root run and lineage.
+  - Q6: round 3 hides any lineage descriptor that still has `parentLineage` from the catalog
+    (one filter in `RecentWorkflowCatalog`, removed in phase 6), so old dev child lineages
+    stay hidden as the spec says.
+- **`ChildRunAddress.path` is renamed `child`** (round 2a) so it is the narrowed `RunAddress`.
+- **Open question for Nathan: Windows path length.** Each nesting level adds ~49 characters
+  (`children/<uuid>/<n>/`), and anchors mirror it under the user state home; three levels in
+  user mode can pass 260. This can't be checked from the macOS sessions that run this
+  workflow. Before round 3's relocation step, either confirm on Windows that `fs`,
+  `writeFileAtomic`, `withFileLock` and VS Code watchers work past `MAX_PATH`, or say so and
+  level-1 segments will shorten to a 12-hex `stepId` prefix (design note §9). Absent an
+  answer, round 3 adopts the short segment, since it is cheap and safe.
