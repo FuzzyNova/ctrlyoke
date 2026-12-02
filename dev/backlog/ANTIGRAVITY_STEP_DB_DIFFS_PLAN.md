@@ -17,7 +17,7 @@ Made 1 replacement in /abs/path starting at line 12 (+1/-1 lines).
 
 `AntigravityToolEventBuilder.buildCodeAction` therefore builds `FILE_EDIT`
 events from the call's `Target`/`Replacement` arguments alone. That diff has no
-line numbers or context. Also, `edit_file` replaces *every* occurrence of
+line numbers or context. Also, `edit_file` replaces _every_ occurrence of
 `Target`, so one event can stand for several changes. Without a
 `structuredPatch`, `buildUndoDialogInputForSpecificEvent`
 (`src/ui/webview-react/utils/promptUndo.ts`) cannot reverse-patch the edit, so
@@ -171,8 +171,8 @@ All of this is provider-local to `src/core/harness/antigravity/`.
    - `write_file` create/overwrite: stays `FILE_WRITE` (snapshot-based undo
      already handles it). Deciding whether an overwrite should become a
      `FILE_EDIT` with the patch is an open question below.
-   The lookup must be synchronous or awaited before the event is built. The
-   transcript read path (`readNewTranscriptEvents`) is already async.
+     The lookup must be synchronous or awaited before the event is built. The
+     transcript read path (`readNewTranscriptEvents`) is already async.
 5. **Subagents.** `registerSubagentSources`'s `map` builds child events through
    the same builder. Pass the child's conversation ID so it reads
    `<childId>.db`.
@@ -182,7 +182,7 @@ All of this is provider-local to `src/core/harness/antigravity/`.
 ## Tests
 
 - **Unit tests for the payload reader** against fixture blobs. Build the
-  fixtures with a tiny protobuf *encoder* in the test helper, using the
+  fixtures with a tiny protobuf _encoder_ in the test helper, using the
   observed field layout, not real captured blobs (those embed local absolute
   paths and length prefixes that cannot be edited by hand). Cover kinds 1/2/3,
   a multi-occurrence edit, an append, a trailing-newline marker, a file without

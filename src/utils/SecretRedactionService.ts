@@ -88,7 +88,9 @@ export class SecretRedactionService {
     );
   }
 
-  private getRedactionGenerationWithHeuristic(heuristicEnabled: boolean): string {
+  private getRedactionGenerationWithHeuristic(
+    heuristicEnabled: boolean
+  ): string {
     const redactorVersions = [...this.activeRuns]
       .map((redactor) => redactor.getVersion())
       .join(",");
@@ -189,7 +191,13 @@ export class SecretRedactionService {
       seen.set(value, result);
       for (const item of value) {
         result.push(
-          this.redactValueInternal(item, seen, exactSecrets, heuristicEnabled, generation)
+          this.redactValueInternal(
+            item,
+            seen,
+            exactSecrets,
+            heuristicEnabled,
+            generation
+          )
         );
       }
       return result;

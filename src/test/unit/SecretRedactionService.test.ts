@@ -249,7 +249,10 @@ suite("SecretRedactionService", () => {
     const protectedGeneration = service.getRedactionGeneration();
     assert.notStrictEqual(protectedGeneration, afterAdd);
     releaseProtection();
-    assert.notStrictEqual(service.getRedactionGeneration(), protectedGeneration);
+    assert.notStrictEqual(
+      service.getRedactionGeneration(),
+      protectedGeneration
+    );
     const beforeRelease = service.getRedactionGeneration();
     releaseRun();
     assert.notStrictEqual(service.getRedactionGeneration(), beforeRelease);

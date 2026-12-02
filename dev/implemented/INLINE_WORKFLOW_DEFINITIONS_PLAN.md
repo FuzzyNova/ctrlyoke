@@ -2017,7 +2017,7 @@ expectedDefinitionRevision })` with typed `INLINE_TEST_RUN_REFUSAL_REASONS`;
   `npm test` green, 9695 + 5323).** One step committed (Claude Sonnet).
   - ~61d1fd8f9: `withInlineChildSettingsDefaults` (`src/core/InlineChildSettingsDefaults.ts`)
     overlays what `PromptFileLoader.populateSettingsDefaults` seeds onto the preview
-    *defaults* (never the root), used by the nested `subWorkflow.nested` preview and by an
+    _defaults_ (never the root), used by the nested `subWorkflow.nested` preview and by an
     open inline projection's Dry Run (`WorkflowOrchestrator.previewDefaults`). Five keys
     had the mismatch: `toolPermissions`, `endCondition`, `preCondition`, `errorBehavior`,
     `hooks`. Top-level previews and the `authoredWorkingRoot` rule are unchanged; an

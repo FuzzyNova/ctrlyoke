@@ -48,9 +48,7 @@ function answer(message: LoadRunViewPagesMessage) {
     requestId: message.requestId,
     address: ADDRESS,
     nextSequence: message.nextSequence,
-    pages: Object.fromEntries(
-      message.pageIds.map((id) => [id, { b: { id } }])
-    ),
+    pages: Object.fromEntries(message.pageIds.map((id) => [id, { b: { id } }])),
   });
 }
 
@@ -145,18 +143,16 @@ describe("RunViewPageFetcher.demand", () => {
 
   it("rejects when the page table is replaced before the pages arrive", async () => {
     const loading = fetcher.demand(["p1"]);
-    const rejected = expect(loading).rejects.toBeInstanceOf(
-      RunViewPageLoadError
-    );
+    const rejected =
+      expect(loading).rejects.toBeInstanceOf(RunViewPageLoadError);
     applyTable();
     await rejected;
   });
 
   it("rejects on an address change", async () => {
     const loading = fetcher.demand(["p1"]);
-    const rejected = expect(loading).rejects.toBeInstanceOf(
-      RunViewPageLoadError
-    );
+    const rejected =
+      expect(loading).rejects.toBeInstanceOf(RunViewPageLoadError);
     useRunViewPagesStore.getState().clear();
     await rejected;
   });
