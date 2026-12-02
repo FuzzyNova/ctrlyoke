@@ -12,9 +12,19 @@
  * Row keys never change, so the measurement cache, expansion state, find
  * decorations and the scroll anchor are untouched.
  */
-import type { CliEvent } from "@root/types/CliOutputTypes";
-import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
-import type { RunViewPages } from "@root/utils/RunViewPagedHistory";
+import type {
+  CliEvent,
+  FileEditData,
+  RunViewBodyRef,
+} from "@root/types/CliOutputTypes";
+import {
+  CLI_EVENT_TYPES,
+  OUTPUT_ROW_KINDS,
+} from "@root/types/DashboardConstants";
+import {
+  fillSnapshotFromPages,
+  type RunViewPages,
+} from "@root/utils/RunViewPagedHistory";
 import {
   fillPagedEventBody,
   type RunViewEventBody,
@@ -25,6 +35,8 @@ import {
   type StructuredEventLayoutInput,
   type StructuredEventRow,
 } from "./outputRows";
+import { isStructuredPatchMalformed } from "./diffUtils";
+import { resolveSnapshotFileMatch } from "./promptUndo";
 
 function isStubRow(row: OutputRenderRow): row is StructuredEventRow & {
   event: CliEvent & { body: NonNullable<CliEvent["body"]> };
@@ -52,14 +64,50 @@ export function hasUnloadedRunViewBody(
 }
 
 /**
- * The page a stub row's body lives in, or undefined for any row that is not a
- * stub. A filled row no longer carries its `body` ref, so a defined result
- * means the row is still waiting for that page.
+ * The snapshot page a filled file-edit row still needs: the diff card falls
+ * back to the workspace snapshot's patch when the event's own patch is empty or
+ * malformed (`getDisplayStructuredPatch`), and on a paged run that patch is a
+ * `structuredPatchBody` ref until its page is resident. Undefined when the row
+ * is not such a row, or the patch is already in hand.
+ */
+export function getSnapshotFallbackPatchRef(
+  row: OutputRenderRow
+): RunViewBodyRef | undefined {
+  if (
+    row.rowKind !== OUTPUT_ROW_KINDS.STRUCTURED_EVENT ||
+    row.event.type !== CLI_EVENT_TYPES.FILE_EDIT ||
+    row.event.body !== undefined ||
+    !row.workspaceSnapshot
+  ) {
+    return undefined;
+  }
+  const data = row.event.data as FileEditData;
+  const own = data.structuredPatch;
+  if (
+    !data.path ||
+    (own && own.length > 0 && !isStructuredPatchMalformed(own))
+  ) {
+    return undefined;
+  }
+  const change = resolveSnapshotFileMatch(
+    row.workspaceSnapshot.changedFiles,
+    data.path
+  );
+  return change?.structuredPatch ? undefined : change?.structuredPatchBody;
+}
+
+/**
+ * The page a row is still waiting for, or undefined when it has everything: a
+ * stub row waits for its body page; a filled file-edit row whose diff falls
+ * back to the snapshot's patch waits for that snapshot page. A filled row no
+ * longer carries its refs, so a defined result means the page is not resident.
  */
 export function getUnloadedRunViewBodyPageId(
   row: OutputRenderRow
 ): string | undefined {
-  return isStubRow(row) ? row.event.body.pageId : undefined;
+  return isStubRow(row)
+    ? row.event.body.pageId
+    : getSnapshotFallbackPatchRef(row)?.pageId;
 }
 
 interface FilledRowCacheEntry {
@@ -81,6 +129,13 @@ export class RunViewBodyRowSwapper {
   private rows: OutputRenderRow[] = [];
   /** Filled rows by base row, so a page evicted and fetched again reuses its rows. */
   private filledRows = new WeakMap<StructuredEventRow, FilledRowCacheEntry>();
+  /** Filled rows with their snapshot patch filled, by filled row. */
+  private patchedRows = new WeakMap<
+    StructuredEventRow,
+    { page: Record<string, RunViewEventBody>; row: StructuredEventRow }
+  >();
+  /** Whether `rowIndicesByPage` was copied since the last `apply` began. */
+  private indexCopied = false;
 
   /**
    * The rows to render: `baseRows` with every stub whose body is in `pages`
@@ -113,21 +168,22 @@ export class RunViewBodyRowSwapper {
       next[index] = row;
     };
 
-    for (const pageId of Object.keys(this.appliedPages)) {
-      if (pages[pageId] !== undefined) continue;
-      // Evicted: back to the stub rows the projection built.
+    this.indexCopied = false;
+    // Rows whose pages arrived, changed or were evicted since the last apply
+    // (an evicted page puts the stub rows the projection built back).
+    const touched = new Set<number>();
+    const touch = (pageId: string) => {
       for (const index of this.rowIndicesByPage.get(pageId) ?? []) {
-        write(index, baseRows[index]);
+        touched.add(index);
       }
+    };
+    for (const pageId of Object.keys(this.appliedPages)) {
+      if (pages[pageId] === undefined) touch(pageId);
     }
     for (const [pageId, page] of Object.entries(pages)) {
-      if (this.appliedPages[pageId] === page) continue;
-      for (const index of this.rowIndicesByPage.get(pageId) ?? []) {
-        const base = baseRows[index] as StructuredEventRow;
-        const body = page[base.event.body!.bodyId];
-        write(index, body ? this.filledRow(base, body) : base);
-      }
+      if (this.appliedPages[pageId] !== page) touch(pageId);
     }
+    for (const index of touched) write(index, this.resolveRow(index, pages));
     this.appliedPages = pages;
     if (next !== null) this.rows = next;
     return this.rows;
@@ -140,6 +196,61 @@ export class RunViewBodyRowSwapper {
    */
   getRowIndicesByPage(): ReadonlyMap<string, readonly number[]> {
     return this.rowIndicesByPage;
+  }
+
+  /** The row at `index` for the pages in hand: stub, filled, or filled with its snapshot patch. */
+  private resolveRow(index: number, pages: RunViewPages): OutputRenderRow {
+    const base = this.baseRows![index] as StructuredEventRow;
+    let filled = base;
+    // A file edit that carries its own (empty) event is no stub, but its
+    // snapshot fallback patch may still be one.
+    if (base.event.body) {
+      const body = pages[base.event.body.pageId]?.[base.event.body.bodyId];
+      if (!body) return base;
+      filled = this.filledRow(base, body);
+    }
+    const patchRef = getSnapshotFallbackPatchRef(filled);
+    if (!patchRef) return filled;
+    // Known only once the event is filled: the snapshot page now also feeds
+    // this row, so its arrival and eviction must reach it.
+    this.indexRowUnderPage(patchRef.pageId, index);
+    const page = pages[patchRef.pageId];
+    return page ? this.patchedRow(filled, patchRef.pageId, page) : filled;
+  }
+
+  private patchedRow(
+    row: StructuredEventRow,
+    pageId: string,
+    page: Record<string, RunViewEventBody>
+  ): StructuredEventRow {
+    const cached = this.patchedRows.get(row);
+    if (cached?.page === page) return cached.row;
+    const patched = rebuildStructuredEventRowWithEvent(
+      {
+        ...row,
+        workspaceSnapshot: fillSnapshotFromPages(row.workspaceSnapshot, {
+          [pageId]: page,
+        }),
+      },
+      row.event,
+      this.layoutInput!
+    );
+    this.patchedRows.set(row, { page, row: patched });
+    return patched;
+  }
+
+  /** Copy-on-write, so consumers holding the previous index see no change. */
+  private indexRowUnderPage(pageId: string, index: number): void {
+    const existing = this.rowIndicesByPage.get(pageId);
+    if (existing?.includes(index)) return;
+    if (!this.indexCopied) {
+      this.rowIndicesByPage = new Map(this.rowIndicesByPage);
+      this.indexCopied = true;
+    }
+    this.rowIndicesByPage.set(
+      pageId,
+      [...(existing ?? []), index].sort((left, right) => left - right)
+    );
   }
 
   private filledRow(
@@ -162,11 +273,18 @@ function indexStubRowsByPage(
   rows: readonly OutputRenderRow[]
 ): Map<string, number[]> {
   const byPage = new Map<string, number[]>();
-  rows.forEach((row, index) => {
-    if (!isStubRow(row)) return;
-    const indices = byPage.get(row.event.body.pageId);
+  const add = (pageId: string, index: number) => {
+    const indices = byPage.get(pageId);
     if (indices) indices.push(index);
-    else byPage.set(row.event.body.pageId, [index]);
+    else byPage.set(pageId, [index]);
+  };
+  rows.forEach((row, index) => {
+    if (isStubRow(row)) add(row.event.body.pageId, index);
+    // A complete file-edit event whose diff falls back to a stubbed snapshot patch.
+    else {
+      const patchRef = getSnapshotFallbackPatchRef(row);
+      if (patchRef) add(patchRef.pageId, index);
+    }
   });
   return byPage;
 }
