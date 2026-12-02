@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- History show and steps accept a read-only child selector under a specified run, and history search prints copyable child selectors.
+
 ### Fixed
 
 - In a large output pane, scrolling into the top or bottom and then turning the mouse wheel further (or dragging further on a touch screen) now shows the real output there at once. Before, the "Rendering…" placeholders stayed until you stopped turning the wheel, even though the pane could not scroll any further.

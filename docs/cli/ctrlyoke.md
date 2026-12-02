@@ -21,8 +21,8 @@ ctrlyoke history prune [--yes]
 ctrlyoke history relink <oldPath> <newPath> [--yes]
 ctrlyoke history list [--cwd <path>] [--all] [--include-tests] [--state <state...>] [--since <when>] [--sort latest|name] [--limit <n>] [--json]
 ctrlyoke history runs --workflow <key-or-name> [--cwd <path>] [--json]
-ctrlyoke history steps --workflow <key-or-name> [--run <ref|runId>] [--json] [--full-prompts]
-ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--step <selector>] [--attempt <n|latest|all>] [--json] [--summary|--events]
+ctrlyoke history steps --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--json] [--full-prompts]
+ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--step <selector>] [--attempt <n|latest|all>] [--json] [--summary|--events]
 ctrlyoke history search <query> [filters] [--json]
 ctrlyoke history trash list|restore <id>|purge <id>|empty [--yes]
 ctrlyoke export --workflow <key-or-name> [--run <ref|runId>] --out <dir> [--with-snapshots] [--with-stream-deltas] [--no-changes] [--force] [--cwd <path>] [--json]
@@ -721,7 +721,10 @@ array of the stable `RunSummary` records used by the dashboard.
 
 Show a compact overview sourced from the run's current workflow working file.
 The default prompt column contains only the first line; `--full-prompts` prints
-complete prompts. `--run` defaults to the lineage's latest run.
+complete prompts. `--run` defaults to the lineage's latest run. With an explicit
+`--run`, `--child <selector>` reads a child run. Each segment may include an
+attempt, such as `step-id#1/nested#2`; an omitted attempt selects the latest.
+Text output lists selectors for child attempts available under the selected run.
 
 ```bash
 ctrlyoke history steps --workflow release
@@ -754,7 +757,8 @@ time between attempts; `startedAt` and `completedAt` still bound the whole pass.
 
 ## `ctrlyoke history show`
 
-Print the recorded output for one run. `--run` accepts either the numeric run
+Print the recorded output for one run. With an explicit `--run`, use `--child`
+to select a child as described under `history steps`. `--run` accepts either the numeric run
 ID or its stable reference. `--step` accepts zero-based queue indices and
 inclusive ranges (`3,7,10-12`; spaces after commas are ignored), `final` for
 every final-step pass, `final:N` for one 1-based final-step pass,

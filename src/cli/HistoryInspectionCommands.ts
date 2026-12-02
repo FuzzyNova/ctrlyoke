@@ -18,6 +18,7 @@ import type {
 import {
   resolveCliWorkflowKey,
   resolveCliRunRef,
+  resolveCliChildRun,
   parseHistoryShowAttempt,
   parseHistoryShowStep,
   formatCliStepSelector,
@@ -620,6 +621,7 @@ export async function showHistoryCommand(
   );
   const pathNeedle = normalizeHistoryPathFilter(options.path);
 
+  if (options.child && !options.run) throw new Error("--child requires --run");
   const workspace = await (
     dependencies.bootstrapCliWorkspace ?? bootstrapCliWorkspace
   )(options);
@@ -629,10 +631,14 @@ export async function showHistoryCommand(
     options.workflow,
     options.run
   );
+  const address = await resolveCliChildRun(
+    workspace.workspaceRoot,
+    { workflowKey, runRef },
+    options.child
+  );
   const workingDefinition = await readRunWorkingDefinition(
     workspace.workspaceRoot,
-    workflowKey,
-    runRef
+    address
   );
   const stepCount =
     workingDefinition?.steps.length ??
@@ -665,16 +671,16 @@ export async function showHistoryCommand(
     }
   } else if (
     targetFilter?.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+    !options.child &&
     runSummary.hasFinalStep === false
   ) {
     throw new Error(
       `Invalid --step value "${options.step}". This run has no final step; ${formatValidStepIndexRange(stepCount)}.`
     );
   }
-  const manifestPath = WorkflowPaths.manifestPath(
+  const manifestPath = WorkflowPaths.runAddressManifestPath(
     workspace.workspaceRoot,
-    workflowKey,
-    runRef
+    address
   );
   const resolver =
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
@@ -1278,6 +1284,7 @@ export async function stepsHistoryCommand(
   io: HistoryInspectionCommandIo,
   dependencies: HistoryInspectionCommandDependencies = {}
 ): Promise<void> {
+  if (options.child && !options.run) throw new Error("--child requires --run");
   const workspace = await (
     dependencies.bootstrapCliWorkspace ?? bootstrapCliWorkspace
   )(options);
@@ -1287,10 +1294,14 @@ export async function stepsHistoryCommand(
     options.workflow,
     options.run
   );
+  const address = await resolveCliChildRun(
+    workspace.workspaceRoot,
+    { workflowKey, runRef },
+    options.child
+  );
   const definition = await readRunWorkingDefinition(
     workspace.workspaceRoot,
-    workflowKey,
-    runRef
+    address
   );
   if (!definition) {
     throw new Error(`Run "${runRef}" has no readable workflow working file.`);
@@ -1300,13 +1311,13 @@ export async function stepsHistoryCommand(
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
   const index = await collectHistoryAttemptIndex(
     resolver,
-    WorkflowPaths.manifestPath(workspace.workspaceRoot, workflowKey, runRef)
+    WorkflowPaths.runAddressManifestPath(workspace.workspaceRoot, address)
   );
   // The last attempt's recorded usage; a second streamed read, because the
   // lifecycle pre-pass above never parses output payloads.
   const usage = await collectLatestAttemptUsage(
     resolver.streamAttempts(
-      WorkflowPaths.manifestPath(workspace.workspaceRoot, workflowKey, runRef)
+      WorkflowPaths.runAddressManifestPath(workspace.workspaceRoot, address)
     )
   );
   const currentIndex = definition._runtime?.currentIndex;
@@ -1411,6 +1422,15 @@ export async function stepsHistoryCommand(
   io.writeOut(formatTableRow(headers, widths));
   for (const value of values) {
     io.writeOut(formatTableRow(value, widths));
+  }
+  for await (const child of WorkflowPaths.listChildRunDirs(
+    WorkflowPaths.runAddressDir(workspace.workspaceRoot, address)
+  )) {
+    if (child.path.length === 1) {
+      io.writeOut(
+        `  --child ${formatChildRunSelector([...(address.child ?? []), ...child.path])}`
+      );
+    }
   }
 }
 
@@ -1801,11 +1821,8 @@ function formatHistorySearchResult(
   const step = formatHistoryTargetSelector(result.target);
   const lines = [
     `${index + 1}. ${result.workflowName} · run ${result.runId} · ${result.matchContext} · ${result.eventKind}/${result.matchField} · ${formatDate(result.startedAt)}`,
-    `   --workflow ${result.workflowKey} --run ${result.runRef} --step ${step}`,
+    `   --workflow ${result.workflowKey} --run ${result.runRef}${result.childPath ? ` --child ${formatChildRunSelector(result.childPath)}` : ""} --step ${step}`,
   ];
-  if (result.childPath) {
-    lines.push(`   child ${formatChildRunSelector(result.childPath)}`);
-  }
   if (result.filePath) {
     lines.push(`   ${result.filePath}`);
   }
@@ -2259,13 +2276,12 @@ interface RunWorkingDefinition {
 
 async function readRunWorkingDefinition(
   workspaceRoot: string,
-  workflowKey: WorkflowKey,
-  runRef: RunRef
+  address: import("../types/SubWorkflowTypes").RunAddress
 ): Promise<RunWorkingDefinition | undefined> {
   try {
     const raw: unknown = JSON.parse(
       await fs.readFile(
-        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
+        WorkflowPaths.runAddressFilePath(workspaceRoot, address),
         "utf8"
       )
     );

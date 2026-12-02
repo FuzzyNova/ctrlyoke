@@ -1,3 +1,7 @@
+import {
+  parseChildRunSelector,
+  formatChildRunSelector,
+} from "../utils/ChildRunAddress";
 import * as fs from "node:fs/promises";
 import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
 import type { RunSummary } from "../types/WorkflowTimelineTypes";
@@ -159,4 +163,32 @@ export async function resolveCliRunRefAtLineage(
     () =>
       resolveCliRunRef(outputHistoryManager, workflowKey, selector, optionName)
   );
+}
+
+/** Resolve a read-only child selector relative to a root run. */
+export async function resolveCliChildRun(
+  workspaceRoot: string,
+  root: import("../types/SubWorkflowTypes").RunAddress,
+  value: string | undefined
+): Promise<import("../types/SubWorkflowTypes").RunAddress> {
+  if (value === undefined) return root;
+  const selector = parseChildRunSelector(value);
+  if (!selector) throw new Error(`Invalid --child selector "${value}"`);
+  const entries: import("../types/SubWorkflowTypes").ChildRunPathEntry[] = [];
+  for (const entry of selector) {
+    const parent = entries.length
+      ? WorkflowPaths.childAddressOf(root, entries)
+      : root;
+    const attempts = await WorkflowPaths.listChildAttempts(
+      WorkflowPaths.runAddressDir(workspaceRoot, parent),
+      entry.segment
+    );
+    const attempt = entry.attempt ?? attempts[attempts.length - 1];
+    if (attempt === undefined || !attempts.includes(attempt))
+      throw new Error(
+        `No child run "${formatChildRunSelector([entry])}" at that level`
+      );
+    entries.push({ segment: entry.segment, attempt });
+  }
+  return WorkflowPaths.childAddressOf(root, entries);
 }
