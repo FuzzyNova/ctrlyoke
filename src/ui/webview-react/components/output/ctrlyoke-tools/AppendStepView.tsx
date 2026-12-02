@@ -69,7 +69,7 @@ export const AppendStepBody: React.FC<AppendStepBodyProps> = ({
     <div className="space-y-2">
       {params ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[32rem] text-left text-(length:--cy-output-font-size-sm)">
+          <table className="w-full min-w-lg text-left text-(length:--cy-output-font-size-sm)">
             <thead>
               <tr className="text-description-foreground">
                 <th className="w-px whitespace-nowrap p-1 font-medium">#</th>

@@ -69,7 +69,7 @@ export const WorkflowStatusBody: React.FC<ToolViewBodyProps> = ({
         />
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[28rem] text-left">
+        <table className="w-full min-w-md text-left">
           <thead>
             <tr className="text-description-foreground">
               <th className="w-px whitespace-nowrap p-1">#</th>
