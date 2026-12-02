@@ -62,6 +62,34 @@ export function getIdleOverscanForViewport(
   );
 }
 
+/** Sub-pixel slack for fractional `scrollTop` at the scroll extents. */
+const OUTPUT_SCROLL_EDGE_TOLERANCE_PX = 1;
+
+/**
+ * Whether a wheel/touch input pushes past the extent the pane already rests
+ * at, so the browser will not scroll it. Such input must not keep scroll seek
+ * armed: nothing moves, yet every tick would re-arm fast-scroll and push the
+ * placeholder restore back, holding placeholders on screen for as long as the
+ * user keeps spinning the wheel against the top or bottom.
+ */
+export function isScrollInputAgainstEdge(
+  scrollTopPx: number,
+  clientHeightPx: number,
+  scrollHeightPx: number,
+  inputDeltaPx: number
+): boolean {
+  if (inputDeltaPx < 0) {
+    return scrollTopPx <= OUTPUT_SCROLL_EDGE_TOLERANCE_PX;
+  }
+  if (inputDeltaPx > 0) {
+    return (
+      scrollTopPx + clientHeightPx >=
+      scrollHeightPx - OUTPUT_SCROLL_EDGE_TOLERANCE_PX
+    );
+  }
+  return false;
+}
+
 interface UseOutputScrollSeekInput {
   applyScrollTargetRef: RefObject<
     (
@@ -206,19 +234,44 @@ export function useOutputScrollSeek({
     [rowsRef]
   );
 
+  const cancelOverscanRestoreTimers = useCallback(() => {
+    if (overscanRestoreTimerRef.current !== null) {
+      clearTimeout(overscanRestoreTimerRef.current);
+      overscanRestoreTimerRef.current = null;
+    }
+    if (fullOverscanRestoreTimerRef.current !== null) {
+      clearTimeout(fullOverscanRestoreTimerRef.current);
+      fullOverscanRestoreTimerRef.current = null;
+    }
+    if (overscanRestoreRafRef.current !== null) {
+      cancelAnimationFrame(overscanRestoreRafRef.current);
+      overscanRestoreRafRef.current = null;
+    }
+  }, []);
+
+  const restoreFromScrollSeek = useCallback(
+    (details?: Record<string, unknown>) => {
+      scrollSeekEntryRenderedIndicesRef.current = new Set();
+      if (scrollSeekPlaceholderRef.current) {
+        setOutputOverscanMode(
+          OUTPUT_SCROLL_SEEK_RESTORE_OVERSCAN,
+          "idle",
+          { phase: "restore-visible-rows", ...details },
+          false
+        );
+      } else {
+        setOutputOverscanMode(getIdleOverscan(), "idle", {
+          phase: "restore-full-overscan-direct",
+          ...details,
+        });
+      }
+    },
+    [getIdleOverscan, setOutputOverscanMode]
+  );
+
   const scheduleOverscanRestore = useCallback(
     (delayMs?: number) => {
-      if (overscanRestoreTimerRef.current !== null) {
-        clearTimeout(overscanRestoreTimerRef.current);
-      }
-      if (fullOverscanRestoreTimerRef.current !== null) {
-        clearTimeout(fullOverscanRestoreTimerRef.current);
-        fullOverscanRestoreTimerRef.current = null;
-      }
-      if (overscanRestoreRafRef.current !== null) {
-        cancelAnimationFrame(overscanRestoreRafRef.current);
-        overscanRestoreRafRef.current = null;
-      }
+      cancelOverscanRestoreTimers();
 
       overscanRestoreTimerRef.current = setTimeout(() => {
         overscanRestoreTimerRef.current = null;
@@ -235,26 +288,14 @@ export function useOutputScrollSeek({
           return;
         }
 
-        scrollSeekEntryRenderedIndicesRef.current = new Set();
-        if (scrollSeekPlaceholderRef.current) {
-          setOutputOverscanMode(
-            OUTPUT_SCROLL_SEEK_RESTORE_OVERSCAN,
-            "idle",
-            { phase: "restore-visible-rows" },
-            false
-          );
-        } else {
-          setOutputOverscanMode(getIdleOverscan(), "idle", {
-            phase: "restore-full-overscan-direct",
-          });
-        }
+        restoreFromScrollSeek();
       }, delayMs ?? OUTPUT_OVERSCAN_RESTORE_DELAY_MS);
     },
     [
-      getIdleOverscan,
+      cancelOverscanRestoreTimers,
       lastScrollEventAtRef,
       lastUserScrollInputAtRef,
-      setOutputOverscanMode,
+      restoreFromScrollSeek,
     ]
   );
 
@@ -369,6 +410,28 @@ export function useOutputScrollSeek({
       thresholdPx: number,
       phase: "wheel-pre-scroll" | "touch-pre-scroll"
     ) => {
+      if (
+        isScrollInputAgainstEdge(
+          scrollElement.scrollTop,
+          scrollElement.clientHeight,
+          scrollElement.scrollHeight,
+          inputDeltaPx
+        )
+      ) {
+        // The pane cannot move, so this is not scroll input: leave
+        // `lastUserScrollInputAtRef` alone (it would hold the restore timer
+        // and the anchor apply in their user-input grace) and swap the
+        // placeholders for real rows now rather than when the wheel stops.
+        if (
+          scrollSeekPlaceholderRef.current ||
+          overscanRestoreTimerRef.current !== null
+        ) {
+          cancelOverscanRestoreTimers();
+          restoreFromScrollSeek({ trigger: `${phase}-at-edge`, inputDeltaPx });
+        }
+        return;
+      }
+
       const now = performance.now();
       lastUserScrollInputAtRef.current = now;
       const absInputDeltaPx = Math.abs(inputDeltaPx);
@@ -394,9 +457,11 @@ export function useOutputScrollSeek({
       }
     },
     [
+      cancelOverscanRestoreTimers,
       isOutputVirtualizedRef,
       lastScrollEventAtRef,
       lastUserScrollInputAtRef,
+      restoreFromScrollSeek,
       rowsRef,
       scheduleOverscanRestore,
       setOutputOverscanMode,
@@ -546,23 +611,7 @@ export function useOutputScrollSeek({
     virtualRowsLength,
   ]);
 
-  useEffect(
-    () => () => {
-      if (overscanRestoreTimerRef.current !== null) {
-        clearTimeout(overscanRestoreTimerRef.current);
-        overscanRestoreTimerRef.current = null;
-      }
-      if (fullOverscanRestoreTimerRef.current !== null) {
-        clearTimeout(fullOverscanRestoreTimerRef.current);
-        fullOverscanRestoreTimerRef.current = null;
-      }
-      if (overscanRestoreRafRef.current !== null) {
-        cancelAnimationFrame(overscanRestoreRafRef.current);
-        overscanRestoreRafRef.current = null;
-      }
-    },
-    []
-  );
+  useEffect(() => cancelOverscanRestoreTimers, [cancelOverscanRestoreTimers]);
 
   return {
     handleTouchEnd,

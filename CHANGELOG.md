@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In a large output pane, scrolling into the top or bottom and then turning the mouse wheel further (or dragging further on a touch screen) now shows the real output there at once. Before, the "Rendering…" placeholders stayed until you stopped turning the wheel, even though the pane could not scroll any further.
 - The Claude context-window bar uses the window Claude Code reports for the model instead of a size ctrlyoke guessed from its name, so Haiku 5.5 now shows 1M instead of 200k, and a future change to a model's window needs no ctrlyoke update. ctrlyoke asks `claude` once per model (no turn, no tokens) and keeps the answer; until it arrives, or where `claude` cannot be run, the old name-based estimate applies, now treating bare `haiku` and Haiku 5+ as 1M.
 - Antigravity file reads, edits and writes show as file operations again, with the clickable path, line range and diff, instead of raw calls such as `read_file(Path: …, StartLine: …)`. agy 1.5 renamed its file tools to `read_file`, `edit_file` and `write_file`. The older tool names from earlier agy versions are still recognized.
 - A Copilot compaction now shows in the output pane and puts the compaction mark on the step's context-window bar. Copilot's newer CLI reports it as `session.compaction_complete`, which ctrlyoke did not read, so a step that compacted looked as if it had not.
