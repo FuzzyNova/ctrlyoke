@@ -1,6 +1,11 @@
+import type {
+  WorkflowPauseReason,
+  WorkflowUsageGuard,
+} from "../../../../types/CtrlYokeTypes";
 import {
   HARNESS_INFO,
   HARNESS_QUOTA_SOURCES,
+  PAUSE_REASON_CODES,
   type HarnessId,
 } from "../../../../types/DashboardConstants";
 import type {
@@ -33,7 +38,8 @@ export interface UsageSelectionWarning {
   message: string;
 }
 
-function isProviderQuotaFresh(
+/** Whether a provider quota was fetched and is not past its staleness window. */
+export function isProviderQuotaFresh(
   quota: HarnessQuotaSnapshot,
   now: number
 ): boolean {
@@ -46,6 +52,73 @@ function isProviderQuotaFresh(
 
 function normalizeThreshold(value: number): number {
   return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 80;
+}
+
+/** Select the highest fresh window meeting the normalized threshold. */
+export function findQuotaWindowAtThreshold(
+  quota: HarnessQuotaSnapshot,
+  threshold: number,
+  now: number
+): HarnessUsageWindow | undefined {
+  if (!isProviderQuotaFresh(quota, now)) return undefined;
+  const normalized = normalizeThreshold(threshold);
+  let highest: HarnessUsageWindow | undefined;
+  for (const window of quota.windows) {
+    if (
+      window.percentUsed !== undefined &&
+      !isHarnessUsageWindowStale(quota, window, now) &&
+      window.percentUsed >= normalized &&
+      (!highest ||
+        window.percentUsed > (highest.percentUsed ?? Number.NEGATIVE_INFINITY))
+    ) {
+      highest = window;
+    }
+  }
+  return highest;
+}
+
+/** How long after a window's reset the usage guard resumes a paused run. */
+export const USAGE_GUARD_RESUME_MARGIN_MS = 60_000;
+
+/**
+ * The pause reason the usage guard records when `window` of `harnessId` is at
+ * or over the guard's threshold. `resumeAt` is set only when the window
+ * reports its reset time and the guard resumes at reset. The message names an
+ * absolute reset time because it is persisted and read later.
+ */
+export function buildUsageGuardPauseReason(
+  harnessId: HarnessId,
+  window: HarnessUsageWindow,
+  guard: WorkflowUsageGuard
+): WorkflowPauseReason {
+  const percentUsed = window.percentUsed ?? 100;
+  const resumeAt =
+    window.resetAt !== undefined && guard.resumeAtReset !== false
+      ? window.resetAt + USAGE_GUARD_RESUME_MARGIN_MS
+      : undefined;
+  const harnessName = HARNESS_INFO[harnessId].name;
+  const usage = `${harnessName}'s ${window.label} window is ${percentUsed}% used (pause threshold ${guard.pauseAtPercentUsed}%)`;
+  const message =
+    window.resetAt === undefined
+      ? `Paused by the usage guard: ${usage}. The window reports no reset time, so the run won't resume on its own.`
+      : `Paused by the usage guard: ${usage}. It resets at ${formatAbsoluteTime(window.resetAt)}.`;
+  return {
+    code: PAUSE_REASON_CODES.USAGE_GUARD,
+    harnessId,
+    windowLabel: window.label,
+    percentUsed,
+    threshold: guard.pauseAtPercentUsed,
+    ...(window.resetAt !== undefined ? { resetAt: window.resetAt } : {}),
+    ...(resumeAt !== undefined ? { resumeAt } : {}),
+    message,
+  };
+}
+
+function formatAbsoluteTime(timestampMs: number): string {
+  return new Date(timestampMs).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 function formatResetTime(resetAt: number | undefined, now: number): string {
@@ -77,23 +150,15 @@ export function buildUsageSelectionWarning(
 
   let trigger: { harnessId: HarnessId; window: HarnessUsageWindow } | undefined;
   for (const snapshot of input.snapshots) {
+    if (!queuedHarnesses.has(snapshot.harnessId)) continue;
+    const window = findQuotaWindowAtThreshold(snapshot.quota, threshold, now);
     if (
-      !queuedHarnesses.has(snapshot.harnessId) ||
-      !isProviderQuotaFresh(snapshot.quota, now)
+      window &&
+      (!trigger ||
+        (window.percentUsed ?? Number.NEGATIVE_INFINITY) >
+          (trigger.window.percentUsed ?? Number.NEGATIVE_INFINITY))
     ) {
-      continue;
-    }
-    for (const window of snapshot.quota.windows) {
-      if (
-        window.percentUsed !== undefined &&
-        !isHarnessUsageWindowStale(snapshot.quota, window, now) &&
-        window.percentUsed >= threshold &&
-        (!trigger ||
-          window.percentUsed >
-            (trigger.window.percentUsed ?? Number.NEGATIVE_INFINITY))
-      ) {
-        trigger = { harnessId: snapshot.harnessId, window };
-      }
+      trigger = { harnessId: snapshot.harnessId, window };
     }
   }
 

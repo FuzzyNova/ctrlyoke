@@ -22,7 +22,7 @@ Only the orchestrator edits the spec, so the Progress section always reflects re
 
 The orchestrator decides how big each round is. It aims for about 4 to 6 steps, fewer when they are large and more when they are small. Each pass runs headless, so it needs no attention, but you can still follow its output and use [Send Steer Message](/workflows/error-handling#steer) to redirect it while it plans.
 
-It asks for the same `testCommand` and harness and model pairs as Spec-Driven Loop, with the same defaults. Its spec must be a Markdown or text file, because the orchestrator writes the Progress section into it.
+It asks for the same `testCommand` and harness and model pairs as Spec-Driven Loop, with the same defaults. Its spec must be a Markdown or text file, because the orchestrator writes the Progress section into it. The workflow it creates turns on the [usage guard](/workflows/usage-guard) at 95%, so a pass waits instead of starting on a harness whose quota window is nearly full; edit `usageGuard` in the file to change the threshold or remove it.
 
 Full Feature Pipeline asks for a harness and model for its two review steps, which give a second opinion on the plan and on the implementation. The default is `gpt-6.1-sol` on Codex CLI. Pick a different harness from the one that runs the rest of the workflow, so the reviewer is not the model that wrote the work.
 
@@ -110,7 +110,7 @@ Both ask for the same directories, so the hunt can fill a backlog that the drain
 
 Put a README or template in the backlog directory, or the directory above it, that describes your bug report format. The hunter follows it, so every report has the same sections. Without one, it writes a title, severity, reproduction steps, expected and actual behavior, evidence, and a suggested fix.
 
-Both templates also ask for `testCommand`, which every queued fix must pass, and a harness and model for each of two roles: the final step that reviews and queues, and the fix steps. Give the final step your most capable model; a cheaper model is usually enough for the fix steps, because each one gets a self-contained description of its fix. The defaults are `opus` on Claude Code for the final step and `gpt-6-luna` on Codex CLI for the fixes. Each model picker sits beside its harness and lists that harness's models; changing the harness switches the model to that harness's default model. Bug Hunt Loop has no natural end, so set `maxSteps` on the workflow or the `queue.maxSteps` setting if you want to cap how much it runs.
+Both templates also ask for `testCommand`, which every queued fix must pass, and a harness and model for each of two roles: the final step that reviews and queues, and the fix steps. Give the final step your most capable model; a cheaper model is usually enough for the fix steps, because each one gets a self-contained description of its fix. The defaults are `opus` on Claude Code for the final step and `gpt-6-luna` on Codex CLI for the fixes. Each model picker sits beside its harness and lists that harness's models; changing the harness switches the model to that harness's default model. Bug Hunt Loop has no natural end, so set `maxSteps` on the workflow or the `queue.maxSteps` setting if you want to cap how much it runs. Bug Hunt Loop also turns on the [usage guard](/workflows/usage-guard) at 95%, as Large Spec Loop does, so a run waits for a full quota window to reset rather than failing partway through.
 
 ## Variables in the body
 

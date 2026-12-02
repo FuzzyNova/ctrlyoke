@@ -25,6 +25,7 @@ import {
   CLI_EVENT_TYPES,
   FINAL_STEP_PHASES,
   GUARDRAIL_STOP_CODES,
+  PAUSE_REASON_CODES,
   HARNESS_IDS,
   OUTPUT_HISTORY_KINDS,
   PROMPT_TERMINAL_STATUS,
@@ -2522,6 +2523,58 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       const manifest = await recorder.readManifest(historyInit.filePath);
       assert.deepStrictEqual(manifest.stopReason, stopReason);
     }
+  });
+
+  test("records the pause reason on the runtime transition event", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-pause-reason"
+    );
+    const pauseReason = {
+      code: PAUSE_REASON_CODES.USAGE_GUARD,
+      harnessId: "claude-cli",
+      windowLabel: "5 hour",
+      percentUsed: 93,
+      threshold: 90,
+      resetAt: 1_000,
+      resumeAt: 61_000,
+      message: "Paused: claude-cli 5 hour window is 93% used",
+    };
+    await manager.appendRuntimeTransition(historyInit.filePath, {
+      command: WORKFLOW_RUNTIME_COMMANDS.CONFIRM_PAUSED,
+      previous: {
+        status: EXECUTION_STATES.PAUSING,
+        stopped: false,
+        totalPausedDuration: 0,
+        pauseReason,
+      },
+      current: {
+        status: EXECUTION_STATES.PAUSED,
+        stopped: false,
+        totalPausedDuration: 0,
+        pauseReason,
+      },
+      timestampMs: 300,
+    });
+
+    const events = await recorder.readEvents(historyInit.filePath);
+    const transition = events.find(
+      (event) =>
+        event.eventType ===
+          TIMELINE_EVENT_TYPES.WORKFLOW_RUNTIME_TRANSITION_RECORDED &&
+        event.payload.transition.command ===
+          WORKFLOW_RUNTIME_COMMANDS.CONFIRM_PAUSED
+    );
+    assert.ok(transition);
+    assert.ok(
+      transition.eventType ===
+        TIMELINE_EVENT_TYPES.WORKFLOW_RUNTIME_TRANSITION_RECORDED
+    );
+    assert.deepStrictEqual(
+      transition.payload.transition.current.pauseReason,
+      pauseReason
+    );
   });
 
   test("recordSubWorkflowSettled commits its definition revision before the settle event that references it", async () => {

@@ -60,6 +60,8 @@ import {
   WorkingFile,
   WorkflowAttemptTarget,
   WorkflowAttemptTransition,
+  WorkflowPauseReason,
+  WorkflowRuntimeState,
   WorkflowRuntimeTransition,
   WorkflowSummary,
   type WorktreeRunProjection,
@@ -98,6 +100,7 @@ import {
   ACTION_TYPES,
   ACTIVE_EXECUTION_STATES,
   COMPARE_SOURCES,
+  PAUSE_REASON_CODES,
   CONDITION_ACTIONS,
   DEFAULT_WORKFLOW_NAME,
   FINAL_STEP_PHASES,
@@ -380,6 +383,27 @@ export interface WorkflowInstanceExecutionOptions {
   prepareParsedWorkflow?: (workflow: PromptFile) => void;
   subWorkflowHost?: SubWorkflowHost;
   ancestorPaths?: readonly string[];
+  /**
+   * The usage guard's quota reader for hosts with no live usage service (the
+   * CLI reads the stored snapshots). Without it the instance answers from
+   * `getHarnessUsageSnapshots`' cache.
+   */
+  readHarnessQuota?: WorkflowExecutionContext["readHarnessQuota"];
+}
+
+/** `setTimeout` fires immediately for delays above this (2^31 - 1 ms). */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/** Whether two pause reasons describe the same usage-guard pause. */
+function isSameUsageGuardPause(
+  a: WorkflowPauseReason,
+  b: WorkflowPauseReason
+): boolean {
+  return (
+    a.code === b.code &&
+    a.harnessId === b.harnessId &&
+    a.resumeAt === b.resumeAt
+  );
 }
 
 export class WorkflowInstance
@@ -555,6 +579,18 @@ export class WorkflowInstance
    */
   private pendingRunAfterCancel: { harness: HarnessId | undefined } | null =
     null;
+  /**
+   * The usage guard's automatic resume: one timer per paused instance, keyed
+   * by the pause reason it was armed for.
+   */
+  private usageGuardResumeTimer:
+    { reason: WorkflowPauseReason; cancel: () => void } | undefined;
+  /**
+   * Harnesses the user resumed past a full quota window, with the epoch ms
+   * the override lasts until (undefined: until this instance is disposed).
+   * Memory only; never persisted.
+   */
+  private readonly usageGuardOverrides = new Map<string, number | undefined>();
   private readonly runnerLockCoordinator: RunnerLockCoordinator;
   /** Shared lease for the execution root used by this run. */
   private executionLease: ExecutionLeaseHandle | undefined;
@@ -1416,7 +1452,8 @@ export class WorkflowInstance
       this.getActiveStepIndices(),
       options?.asReplacement ? undefined : state.definitionRevision,
       this.promptFileLoader.getLastSchemaWarnings(),
-      state.stopReason
+      state.stopReason,
+      state.pauseReason
     );
     this.outputCaptureBuffer.replayTo(
       sink,
@@ -1479,6 +1516,8 @@ export class WorkflowInstance
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearUsageGuardResumeTimer();
+    this.usageGuardOverrides.clear();
     // Clear heartbeat interval (the finally block in startWorkflowExecution handles
     // releaseLock for normal termination; crash path is covered by staleness detection).
     this.runnerLockCoordinator.stopHeartbeat();
@@ -1704,6 +1743,7 @@ export class WorkflowInstance
     return {
       executionState: this.getAuthoritativeExecutionState(),
       stopReason: state.stopReason,
+      pauseReason: state.pauseReason,
       currentIndex: state.currentIndex,
       steps: state.steps,
       results: state.results,
@@ -2342,6 +2382,7 @@ export class WorkflowInstance
     }
     this.setupPromptFileWatcher(workingFilePath);
     this.propagateWorkflowNameToIntegrations();
+    this.syncUsageGuardResumeTimer();
   }
 
   /**
@@ -2411,6 +2452,7 @@ export class WorkflowInstance
     }
     this.setupPromptFileWatcher(workingFilePath);
     this.propagateWorkflowNameToIntegrations();
+    this.syncUsageGuardResumeTimer();
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -2706,6 +2748,21 @@ export class WorkflowInstance
     };
   }
 
+  /**
+   * The usage guard's quota reader: the host's own reader when it supplied
+   * one, else a lookup in the cached snapshots, which never refreshes.
+   */
+  private createHarnessQuotaReader(): WorkflowExecutionContext["readHarnessQuota"] {
+    if (this.executionOptions.readHarnessQuota) {
+      return this.executionOptions.readHarnessQuota;
+    }
+    const getSnapshots = this.getHarnessUsageSnapshots;
+    if (!getSnapshots) return undefined;
+    return async (harnessId) =>
+      getSnapshots().find((snapshot) => snapshot.harnessId === harnessId)
+        ?.quota;
+  }
+
   private createWorkflowStartupContextPort(): WorkflowStartupContextPort {
     const instance = this;
     return {
@@ -2813,6 +2870,9 @@ export class WorkflowInstance
       getScriptProcessRunner: (target) => this.getScriptProcessRunner(target),
       ensureHarnessReady: (harnessId) =>
         this.getHarnessReadinessError(harnessId),
+      readHarnessQuota: this.createHarnessQuotaReader(),
+      isUsageGuardOverridden: (harnessId, now) =>
+        this.isUsageGuardOverridden(harnessId, now),
       registerActiveTarget: (target, attemptIndex, subWorkflow) =>
         this.registerActiveTarget(target, attemptIndex, subWorkflow),
       registerTargetPtySession: (target, sessionId) =>
@@ -3329,11 +3389,171 @@ export class WorkflowInstance
     this.preDispatchStartup = undefined;
     startup.settle();
   }
+  // ─────────────────────────────────────────────────────────────────────────
+  // Usage guard: automatic resume at reset, and the manual-resume override
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /** The clock the usage guard's resume timer and overrides read. */
+  protected usageGuardNow(): number {
+    return Date.now();
+  }
+
   /**
-   * Pause current execution.
+   * Schedule `callback` after `delayMs` (never above `MAX_TIMER_DELAY_MS`) and
+   * return a canceller. Tests override this with a fake clock.
    */
-  async pause(): Promise<void> {
-    if (!this.workflowRuntime.pause()) {
+  protected scheduleUsageGuardTimer(
+    callback: () => void,
+    delayMs: number
+  ): () => void {
+    const handle = setTimeout(callback, delayMs);
+    handle.unref?.();
+    return () => clearTimeout(handle);
+  }
+
+  /**
+   * Keep the resume timer in step with the run state: armed exactly while the
+   * run is PAUSED with a usage-guard reason carrying `resumeAt`, cleared
+   * otherwise. Called on every runtime transition and after a working file is
+   * restored, which is how a paused run rehydrated by a new host re-arms (a
+   * past `resumeAt` fires at once). Ownership of the run is settled when the
+   * timer fires: `resume()` takes the runner lock and refuses if another host
+   * holds it.
+   */
+  private syncUsageGuardResumeTimer(
+    state: WorkflowRuntimeState = this.workflowRuntime.getSnapshot()
+  ): void {
+    const reason = state.pauseReason;
+    if (
+      this.disposed ||
+      isCli() ||
+      state.status !== EXECUTION_STATES.PAUSED ||
+      reason?.code !== PAUSE_REASON_CODES.USAGE_GUARD ||
+      reason.resumeAt === undefined
+    ) {
+      this.clearUsageGuardResumeTimer();
+      return;
+    }
+    if (
+      this.usageGuardResumeTimer &&
+      isSameUsageGuardPause(this.usageGuardResumeTimer.reason, reason)
+    ) {
+      return;
+    }
+    this.clearUsageGuardResumeTimer();
+    this.armUsageGuardResumeTimer(reason, reason.resumeAt);
+  }
+
+  private armUsageGuardResumeTimer(
+    reason: WorkflowPauseReason,
+    resumeAt: number
+  ): void {
+    const entry = { reason, cancel: () => {} };
+    this.usageGuardResumeTimer = entry;
+    // `setTimeout` fires early or wraps past 2^31-1 ms, so wake in chunks and
+    // re-read the clock until `resumeAt` has really passed.
+    const schedule = (): void => {
+      const remaining = resumeAt - this.usageGuardNow();
+      entry.cancel = this.scheduleUsageGuardTimer(
+        () => {
+          if (this.usageGuardResumeTimer !== entry) return;
+          if (resumeAt - this.usageGuardNow() > 0) {
+            schedule();
+            return;
+          }
+          this.usageGuardResumeTimer = undefined;
+          void this.resumeAtUsageGuardReset(reason);
+        },
+        Math.min(Math.max(remaining, 0), MAX_TIMER_DELAY_MS)
+      );
+    };
+    schedule();
+  }
+
+  private clearUsageGuardResumeTimer(): void {
+    this.usageGuardResumeTimer?.cancel();
+    this.usageGuardResumeTimer = undefined;
+  }
+
+  private isStillPausedFor(reason: WorkflowPauseReason): boolean {
+    const current = this.workflowRuntime.getSnapshot();
+    return (
+      !this.disposed &&
+      current.status === EXECUTION_STATES.PAUSED &&
+      current.pauseReason !== undefined &&
+      isSameUsageGuardPause(current.pauseReason, reason)
+    );
+  }
+
+  /**
+   * The timer's body: ask for a fresh quota reading of the harness, then take
+   * the normal resume path. A failed refresh never blocks the resume (the
+   * guard re-checks on dispatch, and stale data fails open), and no override
+   * is recorded, so a window that is still full pauses the run again.
+   */
+  private async resumeAtUsageGuardReset(
+    reason: WorkflowPauseReason
+  ): Promise<void> {
+    if (!this.isStillPausedFor(reason)) return;
+    if (this.refreshHarnessUsage) {
+      try {
+        await this.refreshHarnessUsage(reason.harnessId as HarnessId);
+      } catch (error) {
+        Log.warn(
+          `[inst:${this.id.slice(0, 8)}] Usage refresh before the usage-guard resume failed; resuming anyway: ${getErrorMessage(error)}`
+        );
+      }
+      // The user may have resumed, stopped or re-paused during the refresh.
+      if (!this.isStillPausedFor(reason)) return;
+    }
+    Log.info(
+      `[inst:${this.id.slice(0, 8)}] Resuming at the ${reason.harnessId} ${reason.windowLabel} window's reset`
+    );
+    try {
+      await this.resume(undefined, undefined, { automatic: true });
+    } catch (error) {
+      Log.warn(
+        `[inst:${this.id.slice(0, 8)}] Automatic usage-guard resume failed; the run stays paused: ${getErrorMessage(error)}`
+      );
+    }
+  }
+
+  /**
+   * Record that the user chose to push through a usage-guard pause: the guard
+   * skips `harnessId` until the window's `resetAt` (until this instance is
+   * disposed when there is none). `resume()` does this itself for the paused
+   * run's own reason; the CLI calls it directly with the reason it loaded.
+   */
+  recordUsageGuardOverride(state: {
+    status?: string;
+    pauseReason?: WorkflowPauseReason;
+  }): void {
+    const reason = state.pauseReason;
+    if (
+      reason?.code !== PAUSE_REASON_CODES.USAGE_GUARD ||
+      (state.status !== EXECUTION_STATES.PAUSED &&
+        state.status !== EXECUTION_STATES.PAUSING)
+    ) {
+      return;
+    }
+    this.usageGuardOverrides.set(reason.harnessId, reason.resetAt);
+  }
+
+  /** Whether the user overrode the usage guard for `harnessId` and it still applies. */
+  isUsageGuardOverridden(harnessId: string, now: number): boolean {
+    if (!this.usageGuardOverrides.has(harnessId)) return false;
+    const until = this.usageGuardOverrides.get(harnessId);
+    if (until === undefined || now < until) return true;
+    this.usageGuardOverrides.delete(harnessId);
+    return false;
+  }
+
+  /**
+   * Pause current execution. A `reason` marks a pause ctrlyoke requested itself
+   * (for example the usage guard) rather than one the user asked for.
+   */
+  async pause(reason?: WorkflowPauseReason): Promise<void> {
+    if (!this.workflowRuntime.pause(reason)) {
       return;
     }
 
@@ -3362,11 +3582,21 @@ export class WorkflowInstance
 
   /**
    * Resume execution from paused state.
+   *
+   * Every caller is a user resume unless it says otherwise: resuming a run the
+   * usage guard paused records an override for that harness (see
+   * `recordUsageGuardOverride`), so the guard does not pause again at once
+   * while the window is still full. Only the automatic resume at the window's
+   * reset passes `automatic: true`, which records none.
    */
   async resume(
     historyFilePath?: string,
-    targetRunIndices?: Map<string, number>
+    targetRunIndices?: Map<string, number>,
+    options: { automatic?: boolean } = {}
   ): Promise<void> {
+    if (!options.automatic) {
+      this.recordUsageGuardOverride(this.workflowRuntime.getSnapshot());
+    }
     if (this.workflowRuntime.status === EXECUTION_STATES.PAUSING) {
       await this.cancelPause();
       return;
@@ -6550,7 +6780,11 @@ export class WorkflowInstance
         ...this.liveReusableIntegrations.values(),
       ].some((integration) => integration.canReuseRunningTerminal());
     const preserveWorktreeReservation =
-      pausedWorktreeReservation || namedWorktreeReuseRetention;
+      pausedWorktreeReservation ||
+      namedWorktreeReuseRetention ||
+      (paused &&
+        isCli() &&
+        this.workflowRuntime.getSnapshot().pauseReason?.resumeAt !== undefined);
     const terminalWorktreeRun =
       !preserveWorktreeReservation && Boolean(this.activeWorktree);
     return {
@@ -7257,6 +7491,7 @@ export class WorkflowInstance
   }
 
   private onRuntimeTransition(transition: WorkflowRuntimeTransition): void {
+    this.syncUsageGuardResumeTimer(transition.current);
     if (
       transition.command === WORKFLOW_RUNTIME_COMMANDS.REOPEN_FOR_CONTINUATION
     ) {
@@ -7367,7 +7602,8 @@ export class WorkflowInstance
         executionState,
         undefined,
         this.getActiveStepIndices(),
-        transition.current.stopReason
+        transition.current.stopReason,
+        transition.current.pauseReason
       );
       if (transition.command === WORKFLOW_RUNTIME_COMMANDS.COMPLETE) {
         this.dashboardSink.updateExecutionCompleted?.();

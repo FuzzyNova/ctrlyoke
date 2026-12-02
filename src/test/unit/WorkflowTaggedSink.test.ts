@@ -98,6 +98,7 @@ suite("WorkflowTaggedSink", () => {
       workflowId: "wf-a",
       activeStepIndices: [],
       stopReason,
+      pauseReason: null,
     });
   });
 });

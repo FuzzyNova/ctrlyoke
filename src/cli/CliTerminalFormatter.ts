@@ -54,6 +54,7 @@ import {
   type DiffLine,
 } from "../utils/DiffLines";
 import {
+  type WorkflowPauseReason,
   type WorkflowStopReason,
   type ScriptVerdict,
 } from "../types/CtrlYokeTypes";
@@ -832,6 +833,14 @@ export class CliTerminalFormatter {
     writeLine: (line: string) => void = (line) => console.log(line)
   ): void {
     writeLine(chalk.yellow(stopReason.message));
+  }
+
+  /** Why ctrlyoke paused the run at a step boundary, in the run summary. */
+  static renderPauseReason(
+    pauseReason: WorkflowPauseReason,
+    writeLine: (line: string) => void = (line) => console.log(line)
+  ): void {
+    writeLine(chalk.yellow(pauseReason.message));
   }
 
   /**

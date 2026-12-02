@@ -438,11 +438,13 @@ export interface IHarnessAdapter {
    *
    * @param workingFilePath Active working file path used when the config was created
    * @param workspaceRoot Workspace root directory
+   * @param stepTarget Step target the config was written for, when it had one
    * @returns Absolute path to the config file, or null if no file is used
    */
   getMcpConfigFilePath?(
     workingFilePath: string | undefined,
-    workspaceRoot: string
+    workspaceRoot: string,
+    stepTarget?: string
   ): string | null;
 
   /**

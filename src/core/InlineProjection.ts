@@ -15,7 +15,12 @@ import {
 import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
 import { withPositionalStepIds } from "./StepIdentity";
 
-const SHORTHAND_ROOT_KEYS = ["worktree", "vars", "maxSteps"] as const;
+const SHORTHAND_ROOT_KEYS = [
+  "worktree",
+  "vars",
+  "maxSteps",
+  "usageGuard",
+] as const;
 
 /** Flatten authored topology without applying execution defaults or changing authored values. */
 export function projectInlineDefinition(

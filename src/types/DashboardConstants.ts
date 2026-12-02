@@ -58,6 +58,24 @@ export const GUARDRAIL_STOP_CODES = {
 export type GuardrailStopCode =
   (typeof GUARDRAIL_STOP_CODES)[keyof typeof GUARDRAIL_STOP_CODES];
 
+/** Stable codes for runs that ctrlyoke itself paused at a step boundary. */
+export const PAUSE_REASON_CODES = {
+  USAGE_GUARD: "usage-guard",
+} as const;
+
+export type PauseReasonCode =
+  (typeof PAUSE_REASON_CODES)[keyof typeof PAUSE_REASON_CODES];
+
+/** What the usage guard does with a prompt step before it dispatches. */
+export const USAGE_GUARD_ACTIONS = {
+  PROCEED: "proceed",
+  PAUSE: "pause",
+  FALL_BACK: "fall-back",
+} as const;
+
+export type UsageGuardAction =
+  (typeof USAGE_GUARD_ACTIONS)[keyof typeof USAGE_GUARD_ACTIONS];
+
 /** Host capability describing where interactive harness terminals are shown. */
 export const INTERACTIVE_TERMINAL_MODES = {
   EMBEDDED_PTY: "embedded-pty",
@@ -260,6 +278,7 @@ export type WorkflowFileFormat =
 /** Environment variable names shared by ctrlyoke-managed child processes. */
 export const CTRLYOKE_ENV_VARS = {
   WORKING_FILE: "CTRLYOKE_WORKING_FILE",
+  STEP_TARGET: "CTRLYOKE_STEP_TARGET",
   NOTIFY_AWAITING_INPUT: "CTRLYOKE_NOTIFY_AWAITING_INPUT",
   HOOK_CONTEXT_FILE: "CTRLYOKE_HOOK_CONTEXT_FILE",
 } as const;
@@ -5627,6 +5646,7 @@ export const PROMPT_PROPERTIES = {
   VARS: "vars",
   CONDITIONS: "conditions",
   WORKTREE_PRESETS: "worktreePresets",
+  USAGE_GUARD: "usageGuard",
   WORKTREE: "worktree",
   TRUSTED_EXTERNAL_ROOTS: "trustedExternalRoots",
   MAX_STEPS: "maxSteps",
@@ -5836,6 +5856,7 @@ export const WORKFLOW_PROPERTY_KEYS = [
   PROMPT_PROPERTIES.WORKTREE,
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
   PROMPT_PROPERTIES.MAX_STEPS,
+  PROMPT_PROPERTIES.USAGE_GUARD,
 ] as const;
 
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];

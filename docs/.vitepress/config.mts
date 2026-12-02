@@ -162,6 +162,7 @@ export default defineConfig({
             { text: "End conditions", link: "/workflows/end-conditions" },
             { text: "Variables", link: "/workflows/variables" },
             { text: "Error handling", link: "/workflows/error-handling" },
+            { text: "Usage guard", link: "/workflows/usage-guard" },
           ],
         },
         {

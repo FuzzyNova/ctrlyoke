@@ -48,6 +48,14 @@ harness: "{fixerHarness}"
 model: "{fixerModel}"
 executionMode: headless
 
+# Pause before a step starts when its harness's quota window is at or above 95%
+# used, and resume about a minute after that window resets (see the usage guard
+# guide). To change the threshold, edit pauseAtPercentUsed; to turn the guard
+# off, delete this block. Missing or stale quota never pauses the run.
+usageGuard:
+  pauseAtPercentUsed: 95
+  resumeAtReset: true
+
 # No up-front steps: the first pass finds an empty history, skips the review,
 # and goes straight to hunting. The loop ends only when a pass queues nothing,
 # so in practice it runs until you stop it or it reaches the step limit.

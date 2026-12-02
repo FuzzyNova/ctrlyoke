@@ -92,7 +92,9 @@ When a queued step cannot wait in the background, say so in its prompt. It must 
 </longRunningCommands>
 
 <harnessAndModel>
-Prefer the workflow's default harness and model — omit `harness`/`model` on queued steps unless the prompt asks you to optimize per step. If you do optimize, call `list_harnesses` first and use only harnesses and models it reports; never invent model names. Reserve the most capable models for planning, architecture, and review, and use cheaper, faster ones for mechanical work.
+Prefer the workflow's default harness and model — omit `harness`/`model` on queued steps unless the prompt asks you to optimize per step or quota pressure (below) applies. If you do optimize, call `list_harnesses` first and use only harnesses and models it reports; never invent model names. Reserve the most capable models for planning, architecture, and review, and use cheaper, faster ones for mechanical work.
+
+Quota pressure is the one other reason to leave the default. Check the `usage` that `list_harnesses` reports for the harness a step would use. If one of its windows is not `stale` and has a `percentUsed` at or above `usageWarningPercentUsed` (the user's warning level, reported alongside `harnesses`), and it resets after the step will likely finish, prefer another harness the workflow allows that offers the same model family (`modelFamilies`), using that harness's own model name from its `models` list. For example, Copilot's `claude-opus-5.5` in place of Claude Code's `opus`. Missing or stale `usage` gives no signal either way, so keep the default.
 </harnessAndModel>
 
 <reviewPass>
@@ -101,6 +103,7 @@ When you review work that has run:
 - **Inspect the actual work** — git log and diff, the changed files, the plan — rather than trusting step summaries. Use `read_output` if you need what a step reported.
 - Never put a guard in a queued prompt that says to stop because an earlier plan item is unticked. Have each step verify the code it builds on instead.
 - Before fixing a suspected bug during review, verify it with a failing test.
+- Finished steps show their `tokens`, `cost` and `contextWindow` in `workflow_status`. Use them to see which step cost the most and whether one stopped short with context to spare (below ~80% used), which means it quit for another reason.
 - Check each item it was meant to deliver: done at all, done correctly, consistent with existing patterns, covered by tests.
 - Name any condition preset you relied on in your review.
 - **Fix small problems yourself** and commit the cleanup. Queueing a step for a one-line fix wastes a session.

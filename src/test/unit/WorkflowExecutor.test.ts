@@ -33,6 +33,7 @@ import {
   type WorkflowStep,
   type SubWorkflowStep,
   isSubWorkflowStep,
+  getExecutionRuntime,
 } from "../../types/CtrlYokeTypes";
 import {
   CLI_EVENT_TYPES,
@@ -59,7 +60,17 @@ import {
   SNAPSHOT_UNAVAILABLE_REASONS,
   SCRIPT_OUTPUT_SOURCES,
   SCRIPT_SOURCE_LABELS,
+  HARNESS_QUOTA_SOURCES,
+  HARNESS_USAGE_WINDOW_KINDS,
+  HARNESS_USAGE_UNITS,
+  HARNESS_USAGE_CONFIDENCE,
+  PAUSE_REASON_CODES,
+  type HarnessId,
 } from "../../types/DashboardConstants";
+import type {
+  HarnessQuotaSnapshot,
+  HarnessUsageWindow,
+} from "../../types/UsageTypes";
 import { formatVerdictSummary } from "../../core/orchestration/ScriptExecutionReporter";
 import {
   TIMELINE_ATTEMPT_START_REASONS,
@@ -83,6 +94,10 @@ import { Log } from "../../utils/Log";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { ScriptProcessRunner } from "../../core/orchestration/ScriptProcessRunner";
 import { calculateAttemptCost } from "../../utils/ModelPricing";
+import {
+  LIVE_USAGE_READ_STATUS,
+  readLiveUsageFile,
+} from "../../utils/LiveUsageFile";
 import {
   SnapshotUnavailableError,
   WorkspaceSnapshotService,
@@ -5824,6 +5839,53 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     assert.deepStrictEqual(forwarded, [[0, 75000, 200000]]);
   });
 
+  test("writes a running attempt's context window to the run's live-usage.json", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-live-"));
+    try {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      const executor = makeExecutor(queue);
+      integration.onSend = async (prompt) => {
+        (integration as any).contextWindowUpdateEmitter.fire({
+          used: prompt.prompt === "final-live" ? 90000 : 40000,
+          size: 200000,
+        });
+        return { success: true, responseText: "done" };
+      };
+      const context = makeContext(integration);
+      context.historyFilePath = path.join(dir, "events.jsonl");
+      queue.loadPrompts({
+        steps: [{ prompt: "queue-live" }],
+        finalStep: { prompt: "final-live" },
+      });
+      const stepId = queue.getState().steps[0]._runtime?.stepId as string;
+
+      await executor.execute(integration, context);
+      // Attempt completion flushes without blocking the step; wait for it.
+      await Promise.all(
+        [...(executor as any).liveUsageRecorders.values()].map((recorder) =>
+          recorder.flush()
+        )
+      );
+
+      const result = await readLiveUsageFile(path.join(dir, "live-usage.json"));
+      assert.strictEqual(result.status, LIVE_USAGE_READ_STATUS.OK);
+      const steps =
+        result.status === LIVE_USAGE_READ_STATUS.OK ? result.file.steps : {};
+      assert.deepStrictEqual(steps[stepId]?.contextWindow, {
+        usedTokens: 40000,
+        size: 200000,
+      });
+      assert.strictEqual(steps[stepId]?.target, stepId);
+      assert.deepStrictEqual(steps["final:1"]?.contextWindow, {
+        usedTokens: 90000,
+        size: 200000,
+      });
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("fails the step on process exit by default and persists warning plus PTY tail", async () => {
     const queue = new PromptQueue();
     const integration = new MockHarnessIntegration(undefined, false);
@@ -8463,5 +8525,812 @@ suite("WorkflowExecutor dispatch substitution failures", () => {
       String(state.results[0]?.error)
     );
     assert.strictEqual(state.status, EXECUTION_STATES.COMPLETED);
+  });
+});
+
+suite("WorkflowExecutor usage guard", () => {
+  const NOW = Date.UTC(2026, 11, 1, 12, 0, 0);
+  const RESET_AT = NOW + 2 * 60 * 60 * 1000;
+
+  class ClockedWorkflowExecutor extends WorkflowExecutor {
+    constructor(
+      queue: PromptQueue,
+      evaluator: EndConditionEvaluator = new EndConditionEvaluator(
+        new MockPlatform()
+      )
+    ) {
+      const platform = new MockPlatform();
+      super(
+        queue,
+        new EndConditionHandler(
+          evaluator,
+          queue,
+          new StatusMessageReporter(
+            () => undefined,
+            () => undefined
+          )
+        ),
+        evaluator,
+        platform,
+        undefined,
+        { getDecision: () => "allow" }
+      );
+    }
+
+    protected override usageGuardNow(): number {
+      return NOW;
+    }
+
+    protected override usageGuardModelIds(
+      harnessId: HarnessId
+    ): readonly string[] {
+      return FALLBACK_MODELS[harnessId] ?? [];
+    }
+  }
+
+  const FALLBACK_MODELS: Partial<Record<HarnessId, readonly string[]>> = {
+    [HARNESS_IDS.COPILOT_CLI]: ["claude-sonnet-5.5", "claude-opus-5.5"],
+    [HARNESS_IDS.CODEX_CLI]: ["gpt-6.2-sol"],
+  };
+
+  /** Records the harness and model of every integration the executor selects. */
+  function recordSelections(
+    context: WorkflowExecutionContext
+  ): Array<[number | undefined, HarnessId, string | undefined]> {
+    const selections: Array<
+      [number | undefined, HarnessId, string | undefined]
+    > = [];
+    const select = context.getIntegrationForPrompt;
+    context.getIntegrationForPrompt = (prompt, properties, target, session) => {
+      selections.push([
+        target?.kind === FINAL_STEP_PHASES.QUEUE ? target.stepIndex : undefined,
+        properties.harness,
+        properties.model,
+      ]);
+      return select(prompt, properties, target, session);
+    };
+    return selections;
+  }
+
+  function quota(
+    harnessId: HarnessId,
+    percentUsed: number,
+    overrides: Partial<HarnessQuotaSnapshot> = {},
+    windowOverrides: Pick<HarnessUsageWindow, "resetAt"> = {}
+  ): HarnessQuotaSnapshot {
+    return {
+      harnessId,
+      source: HARNESS_QUOTA_SOURCES.PROVIDER_LIVE,
+      fetchedAt: NOW - 60_000,
+      staleAfterMs: 60 * 60 * 1000,
+      windows: [
+        {
+          id: "five_hour",
+          kind: HARNESS_USAGE_WINDOW_KINDS.ROLLING,
+          label: "5-hour",
+          percentUsed,
+          resetAt: RESET_AT,
+          unit: HARNESS_USAGE_UNITS.PERCENT,
+          confidence: HARNESS_USAGE_CONFIDENCE.EXACT,
+          ...windowOverrides,
+        },
+      ],
+      ...overrides,
+    };
+  }
+
+  /** A context whose quota reader answers from `quotas` and records each read. */
+  function guardedContext(
+    integration: MockHarnessIntegration,
+    quotas: Map<HarnessId, HarnessQuotaSnapshot | undefined>,
+    reads: HarnessId[] = [],
+    base: WorkflowExecutionContext = makeContext(integration)
+  ): WorkflowExecutionContext {
+    base.readHarnessQuota = async (harnessId) => {
+      reads.push(harnessId);
+      return quotas.get(harnessId);
+    };
+    return base;
+  }
+
+  function pauseReason(queue: PromptQueue) {
+    return queue.getRuntimeStateMachine().getSnapshot().pauseReason;
+  }
+
+  setup(() => {
+    configService.setCliOverlay({ usageTracking: { enabled: true } });
+  });
+
+  teardown(() => {
+    configService.setCliOverlay({});
+  });
+
+  test("pauses before a sequential step over the threshold and leaves it pending", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const quotas = new Map([
+      [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 93)],
+    ]);
+    const context = guardedContext(integration, quotas);
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    const state = queue.getState();
+    assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.strictEqual(state.currentIndex, 0);
+    assert.strictEqual(state.results[0]?.status, STEP_STATUS.PENDING);
+    assert.strictEqual(state.steps[0]?._runtime?.startedAt, undefined);
+    const reason = pauseReason(queue);
+    assert.ok(reason);
+    assert.strictEqual(reason.code, PAUSE_REASON_CODES.USAGE_GUARD);
+    assert.strictEqual(reason.harnessId, HARNESS_IDS.CLAUDE_CLI);
+    assert.strictEqual(reason.windowLabel, "5-hour");
+    assert.strictEqual(reason.percentUsed, 93);
+    assert.strictEqual(reason.threshold, 90);
+    assert.strictEqual(reason.resetAt, RESET_AT);
+    assert.strictEqual(reason.resumeAt, RESET_AT + 60_000);
+    assert.match(reason.message, /Claude Code's 5-hour window is 93% used/);
+
+    // Resuming once the window has room dispatches the same step.
+    quotas.set(HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 10));
+    await resumeQueueExecution(queue);
+    assert.strictEqual(pauseReason(queue), undefined);
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("skips an overridden harness but still pauses for another one", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [
+        { prompt: "on claude" },
+        { prompt: "on codex", harness: HARNESS_IDS.CODEX_CLI },
+      ],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const overrideChecks: Array<[HarnessId, number]> = [];
+    const context = guardedContext(
+      integration,
+      new Map([
+        [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)],
+        [HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 99)],
+      ])
+    );
+    context.isUsageGuardOverridden = (harnessId, now) => {
+      overrideChecks.push([harnessId, now]);
+      return harnessId === HARNESS_IDS.CLAUDE_CLI;
+    };
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, ["on claude"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.strictEqual(pauseReason(queue)?.harnessId, HARNESS_IDS.CODEX_CLI);
+    assert.ok(overrideChecks.every(([, now]) => now === NOW));
+  });
+
+  test("an override that no longer applies does not skip the guard", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)]])
+    );
+    context.isUsageGuardOverridden = () => false;
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+  });
+
+  test("pauses only at the step whose harness is over the threshold", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [
+        { prompt: "on claude" },
+        { prompt: "on codex", harness: HARNESS_IDS.CODEX_CLI },
+      ],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([
+        [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 50)],
+        [HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 95)],
+      ])
+    );
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, ["on claude"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.strictEqual(queue.getState().currentIndex, 1);
+    assert.strictEqual(pauseReason(queue)?.harnessId, HARNESS_IDS.CODEX_CLI);
+  });
+
+  test("records no resumeAt without a reset time or with resumeAtReset false", async () => {
+    for (const { guard, windowOverrides, expectMessage } of [
+      {
+        guard: { pauseAtPercentUsed: 80 },
+        windowOverrides: { resetAt: undefined },
+        expectMessage: /won't resume on its own/,
+      },
+      {
+        guard: { pauseAtPercentUsed: 80, resumeAtReset: false },
+        windowOverrides: {},
+        expectMessage: /resets at/,
+      },
+    ]) {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CLAUDE_CLI,
+        usageGuard: guard,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = new MockHarnessIntegration(undefined, false);
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        guardedContext(
+          integration,
+          new Map([
+            [
+              HARNESS_IDS.CLAUDE_CLI,
+              quota(HARNESS_IDS.CLAUDE_CLI, 85, {}, windowOverrides),
+            ],
+          ])
+        )
+      );
+      const reason = pauseReason(queue);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(reason?.resumeAt, undefined);
+      assert.match(reason?.message ?? "", expectMessage);
+    }
+  });
+
+  test("does not pause below the threshold", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const reads: HarnessId[] = [];
+    await new ClockedWorkflowExecutor(queue).execute(
+      integration,
+      guardedContext(
+        integration,
+        new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 89)]]),
+        reads
+      )
+    );
+
+    assert.deepStrictEqual(reads, [HARNESS_IDS.CLAUDE_CLI]);
+    assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("fails open on stale, missing or unreadable quota", async () => {
+    const readers: Array<WorkflowExecutionContext["readHarnessQuota"]> = [
+      async () =>
+        quota(HARNESS_IDS.CLAUDE_CLI, 99, { fetchedAt: NOW - 2 * 3_600_000 }),
+      async () =>
+        quota(HARNESS_IDS.CLAUDE_CLI, 99, {}, { resetAt: NOW - 1_000 }),
+      async () => undefined,
+      async () => {
+        throw new Error("snapshot file unreadable");
+      },
+    ];
+    for (const readHarnessQuota of readers) {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CLAUDE_CLI,
+        usageGuard: { pauseAtPercentUsed: 90 },
+        steps: [{ prompt: "first" }],
+      });
+      const integration = new MockHarnessIntegration(undefined, false);
+      const context = makeContext(integration);
+      context.readHarnessQuota = readHarnessQuota;
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    }
+  });
+
+  test("does nothing when usage tracking is off", async () => {
+    configService.setCliOverlay({ usageTracking: { enabled: false } });
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }, { prompt: "second" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const reads: HarnessId[] = [];
+    const warnings: string[] = [];
+    const originalWarn = Log.warn;
+    Log.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        guardedContext(
+          integration,
+          new Map([
+            [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)],
+          ]),
+          reads
+        )
+      );
+    } finally {
+      Log.warn = originalWarn;
+    }
+
+    assert.deepStrictEqual(reads, []);
+    assert.deepStrictEqual(integration.sentPrompts, ["first", "second"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    assert.strictEqual(
+      warnings.filter((message) => message.includes("usageTracking.enabled"))
+        .length,
+      1
+    );
+  });
+
+  test("does not repeat the tracking-disabled notice on resume", async () => {
+    configService.setCliOverlay({ usageTracking: { enabled: false } });
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ prompt: "first" }, { prompt: "second" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    integration.onSend = async (prompt) => ({
+      success: true,
+      responseText: "ok",
+      ...(prompt.prompt === "first"
+        ? { afterResponse: () => requestQueuePause(queue) }
+        : {}),
+    });
+    const executor = new ClockedWorkflowExecutor(queue);
+    const warnings: string[] = [];
+    const originalWarn = Log.warn;
+    Log.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      await executor.execute(integration, makeContext(integration));
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      await resumeQueueExecution(queue);
+      await executor.execute(integration, makeContext(integration));
+      assert.strictEqual(
+        warnings.filter((message) => message.includes("usageTracking.enabled"))
+          .length,
+        1
+      );
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CLAUDE_CLI,
+        usageGuard: { pauseAtPercentUsed: 90 },
+        steps: [{ prompt: "new run" }],
+      });
+      await executor.execute(integration, makeContext(integration));
+    } finally {
+      Log.warn = originalWarn;
+    }
+    assert.strictEqual(
+      warnings.filter((message) => message.includes("usageTracking.enabled"))
+        .length,
+      2
+    );
+    assert.deepStrictEqual(integration.sentPrompts, [
+      "first",
+      "second",
+      "new run",
+    ]);
+  });
+
+  test("checks a final pass before marking it running", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      finalStep: { prompt: "final pass" },
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const quotas = new Map([
+      [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)],
+    ]);
+    const context = guardedContext(integration, quotas);
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.notStrictEqual(
+      queue.getFinalStepRuntime()?.status,
+      STEP_STATUS.RUNNING
+    );
+    assert.strictEqual(pauseReason(queue)?.harnessId, HARNESS_IDS.CLAUDE_CLI);
+
+    quotas.set(HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 20));
+    await resumeQueueExecution(queue);
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.deepStrictEqual(integration.sentPrompts, ["final pass"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("pauses before a parallel group when any prompt member is over the threshold", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [
+        { prompt: "member on claude" },
+        { prompt: "member on codex", harness: HARNESS_IDS.CODEX_CLI },
+      ],
+      parallelGroups: [
+        { id: "guarded", startIndex: 0, endIndex: 1, failFast: false },
+      ],
+    });
+    const integrations = new Map([
+      [0, new MockHarnessIntegration(undefined, false)],
+      [1, new MockHarnessIntegration(undefined, false)],
+    ]);
+    const quotas = new Map([
+      [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 10)],
+      [HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 97)],
+    ]);
+    const reads: HarnessId[] = [];
+    const context = guardedContext(
+      integrations.get(0)!,
+      quotas,
+      reads,
+      makeParallelContext(integrations)
+    );
+
+    await new ClockedWorkflowExecutor(queue).execute(
+      integrations.get(0)!,
+      context
+    );
+
+    const state = queue.getState();
+    assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(reads, [
+      HARNESS_IDS.CLAUDE_CLI,
+      HARNESS_IDS.CODEX_CLI,
+    ]);
+    assert.deepStrictEqual(integrations.get(0)?.sentPrompts, []);
+    assert.deepStrictEqual(integrations.get(1)?.sentPrompts, []);
+    assert.deepStrictEqual(
+      state.steps.map((step) => step._runtime?.startedAt),
+      [undefined, undefined]
+    );
+    assert.strictEqual(pauseReason(queue)?.harnessId, HARNESS_IDS.CODEX_CLI);
+
+    quotas.set(HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 40));
+    await resumeQueueExecution(queue);
+    await new ClockedWorkflowExecutor(queue).execute(
+      integrations.get(0)!,
+      context
+    );
+
+    assert.deepStrictEqual(integrations.get(0)?.sentPrompts, [
+      "member on claude",
+    ]);
+    assert.deepStrictEqual(integrations.get(1)?.sentPrompts, [
+      "member on codex",
+    ]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("moves a sequential step to a fallback harness with the mapped model", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "opus",
+      usageGuard: {
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: [HARNESS_IDS.CODEX_CLI, HARNESS_IDS.COPILOT_CLI],
+      },
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([
+        [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)],
+        [HARNESS_IDS.COPILOT_CLI, quota(HARNESS_IDS.COPILOT_CLI, 10)],
+      ])
+    );
+    const selections = recordSelections(context);
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    const state = queue.getState();
+    assert.strictEqual(state.status, EXECUTION_STATES.COMPLETED);
+    assert.strictEqual(pauseReason(queue), undefined);
+    assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+    assert.deepStrictEqual(selections, [
+      [0, HARNESS_IDS.COPILOT_CLI, "claude-opus-5.5"],
+    ]);
+    assert.strictEqual(
+      getExecutionRuntime(state.steps[0])?.harness,
+      HARNESS_IDS.COPILOT_CLI
+    );
+    assert.strictEqual(
+      getExecutionRuntime(state.steps[0])?.model,
+      "claude-opus-5.5"
+    );
+    // The definition itself is not edited.
+    assert.strictEqual(queue.getWorkflowFile().harness, HARNESS_IDS.CLAUDE_CLI);
+    assert.strictEqual((state.steps[0] as PromptStep).harness, undefined);
+    assert.strictEqual((state.steps[0] as PromptStep).model, undefined);
+  });
+
+  test("keeps a step's retries on its fallback harness", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "opus",
+      usageGuard: {
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      },
+      steps: [
+        {
+          prompt: "first",
+          endCondition: {
+            script: "check-result",
+            onFail: CONDITION_ACTIONS.RETRY,
+            maxRetries: 1,
+            retryPrompt: "try again",
+          },
+        },
+      ],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const sends: Array<[string | undefined, string | undefined]> = [];
+    integration.onSend = async (_prompt, workflowContext) => {
+      sends.push([
+        workflowContext?.resolvedProperties?.harness,
+        workflowContext?.resolvedProperties?.model,
+      ]);
+      return { responseText: "ok" };
+    };
+    const evaluator = new RecordingShellEvaluator(new MockPlatform(), [
+      shellEvaluationResult(false),
+      shellEvaluationResult(true),
+    ]);
+    const context = guardedContext(
+      integration,
+      new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)]])
+    );
+
+    await new ClockedWorkflowExecutor(queue, evaluator).execute(
+      integration,
+      context
+    );
+
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    assert.deepStrictEqual(integration.sentPrompts.length, 2);
+    assert.deepStrictEqual(sends, [
+      [HARNESS_IDS.COPILOT_CLI, "claude-opus-5.5"],
+      [HARNESS_IDS.COPILOT_CLI, "claude-opus-5.5"],
+    ]);
+  });
+
+  test("moves a final pass to a fallback harness", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "sonnet",
+      usageGuard: {
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      },
+      finalStep: { prompt: "final pass" },
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)]])
+    );
+    const selections = recordSelections(context);
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    assert.deepStrictEqual(integration.sentPrompts, ["final pass"]);
+    assert.deepStrictEqual(selections, [
+      [undefined, HARNESS_IDS.COPILOT_CLI, "claude-sonnet-5.5"],
+    ]);
+  });
+
+  test("pauses rather than falling back for a step that resumes a session", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "opus",
+      usageGuard: {
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      },
+      steps: [
+        {
+          prompt: "resumed",
+          resumeSession: true,
+          sessionId: "existing-session",
+        },
+      ],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const context = guardedContext(
+      integration,
+      new Map([
+        [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)],
+        // A ready fallback with room and a same-family model: only the
+        // session rule keeps the step from moving.
+        [HARNESS_IDS.COPILOT_CLI, quota(HARNESS_IDS.COPILOT_CLI, 10)],
+      ])
+    );
+    const selections = recordSelections(context);
+
+    await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+    const state = queue.getState();
+    assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.deepStrictEqual(selections, []);
+    assert.strictEqual(getExecutionRuntime(state.steps[0])?.harness, undefined);
+    const reason = pauseReason(queue);
+    assert.ok(reason);
+    assert.strictEqual(reason.code, PAUSE_REASON_CODES.USAGE_GUARD);
+    assert.strictEqual(reason.harnessId, HARNESS_IDS.CLAUDE_CLI);
+    assert.strictEqual(queue.getWorkflowFile().harness, HARNESS_IDS.CLAUDE_CLI);
+  });
+
+  test("pauses a parallel group when one over-threshold member can't fall back", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "opus",
+      usageGuard: {
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      },
+      steps: [
+        { prompt: "member on claude" },
+        {
+          prompt: "member on codex",
+          harness: HARNESS_IDS.CODEX_CLI,
+          model: "custom-model",
+        },
+      ],
+      parallelGroups: [
+        { id: "guarded", startIndex: 0, endIndex: 1, failFast: false },
+      ],
+    });
+    const integrations = new Map([
+      [0, new MockHarnessIntegration(undefined, false)],
+      [1, new MockHarnessIntegration(undefined, false)],
+    ]);
+    const quotas = new Map([
+      [HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 95)],
+      [HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 95)],
+      [HARNESS_IDS.COPILOT_CLI, quota(HARNESS_IDS.COPILOT_CLI, 10)],
+    ]);
+    const context = guardedContext(
+      integrations.get(0)!,
+      quotas,
+      [],
+      makeParallelContext(integrations)
+    );
+    const selections = recordSelections(context);
+
+    await new ClockedWorkflowExecutor(queue).execute(
+      integrations.get(0)!,
+      context
+    );
+
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.strictEqual(pauseReason(queue)?.harnessId, HARNESS_IDS.CODEX_CLI);
+    assert.strictEqual(selections.length, 0);
+    assert.deepStrictEqual(integrations.get(0)?.sentPrompts, []);
+    assert.deepStrictEqual(integrations.get(1)?.sentPrompts, []);
+
+    // Once Codex has room, the Claude member still moves on its own.
+    quotas.set(HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 20));
+    await resumeQueueExecution(queue);
+    await new ClockedWorkflowExecutor(queue).execute(
+      integrations.get(0)!,
+      context
+    );
+
+    const state = queue.getState();
+    assert.strictEqual(state.status, EXECUTION_STATES.COMPLETED);
+    assert.ok(
+      selections.every(([stepIndex, harness, model]) =>
+        stepIndex === 0
+          ? harness === HARNESS_IDS.COPILOT_CLI && model === "claude-opus-5.5"
+          : harness === HARNESS_IDS.CODEX_CLI && model === "custom-model"
+      ),
+      JSON.stringify(selections)
+    );
+    assert.ok(selections.some(([stepIndex]) => stepIndex === 0));
+    assert.strictEqual(
+      getExecutionRuntime(state.steps[0])?.harness,
+      HARNESS_IDS.COPILOT_CLI
+    );
+    assert.strictEqual(
+      getExecutionRuntime(state.steps[1])?.harness,
+      HARNESS_IDS.CODEX_CLI
+    );
+  });
+
+  test("never checks a script step", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 90 },
+      steps: [{ type: "script", script: `node -e "process.exit(0)"` }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const reads: HarnessId[] = [];
+    await new ClockedWorkflowExecutor(queue).execute(
+      integration,
+      guardedContext(
+        integration,
+        new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)]]),
+        reads
+      )
+    );
+
+    assert.deepStrictEqual(reads, []);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("reads no quota when the workflow has no usageGuard", async () => {
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      steps: [{ prompt: "first" }],
+      finalStep: { prompt: "final" },
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const reads: HarnessId[] = [];
+    await new ClockedWorkflowExecutor(queue).execute(
+      integration,
+      guardedContext(
+        integration,
+        new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)]]),
+        reads
+      )
+    );
+
+    assert.deepStrictEqual(reads, []);
+    assert.deepStrictEqual(integration.sentPrompts, ["first", "final"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
   });
 });

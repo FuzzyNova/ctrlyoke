@@ -86,7 +86,10 @@ import {
   COPILOT_CLI_FLAGS,
   COPILOT_EVENT_TYPES,
 } from "./CopilotProtocolConstants";
-import { type SessionProbeResult } from "../../../types/DashboardConstants";
+import {
+  CTRLYOKE_ENV_VARS,
+  type SessionProbeResult,
+} from "../../../types/DashboardConstants";
 import { CopilotHeadlessControlChannel } from "./CopilotHeadlessControlChannel";
 import type { HeadlessControlChannelOptions } from "../shared/IHeadlessControlChannel";
 import { versionSatisfies } from "../../../utils/HarnessVersion";
@@ -1221,7 +1224,8 @@ export class CopilotHarnessAdapter implements IHarnessAdapter {
       // Write to temp directory — use unique name per execution to avoid parallel workflow collisions
       const configPath = this.getMcpConfigFilePath(
         workingFilePath,
-        workspaceRoot
+        workspaceRoot,
+        additionalEnv?.[CTRLYOKE_ENV_VARS.STEP_TARGET]
       )!;
       return {
         cliArgs: ["--additional-mcp-config", `@${configPath}`],
@@ -1246,12 +1250,14 @@ export class CopilotHarnessAdapter implements IHarnessAdapter {
    */
   getMcpConfigFilePath(
     workingFilePath: string | undefined,
-    workspaceRoot: string
+    workspaceRoot: string,
+    stepTarget?: string
   ): string {
     return CliMcpConfigGenerator.getConfigFilePath(
       workingFilePath,
       workspaceRoot,
-      "mcp-config"
+      "mcp-config",
+      stepTarget
     );
   }
 

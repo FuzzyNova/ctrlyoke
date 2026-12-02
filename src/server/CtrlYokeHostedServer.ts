@@ -965,13 +965,15 @@ export class CtrlYokeHostedServer
     state: string,
     workflowId?: string,
     activeStepIndices?: number[],
-    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason
+    stopReason?: import("../types/CtrlYokeTypes").WorkflowStopReason,
+    pauseReason?: import("../types/CtrlYokeTypes").WorkflowPauseReason
   ): void {
     this.sink.updateExecutionState(
       state,
       workflowId,
       activeStepIndices,
-      stopReason
+      stopReason,
+      pauseReason
     );
   }
   public updateActiveStepIndices(

@@ -195,6 +195,8 @@ export class CliIntegration extends HarnessIntegration {
   /** Hook env files live as long as the PTY configuration that references them. */
   private deferredHookEnvironmentFilePaths = new Set<string>();
   private deferredHookEnvironmentCleanup?: Promise<void>;
+  /** Step targets whose per-step MCP config file this integration may have written. */
+  private readonly mcpConfigStepTargets = new Set<string>();
 
   // NOTE: currentProcess field removed — the child process lives in processManager,
   // not on this class. See processManager.isActive() for process state.
@@ -963,6 +965,9 @@ export class CliIntegration extends HarnessIntegration {
   ): CliExecutionSession {
     this.lastExecutionSnapshot = undefined;
     this.activeSecretRedactor = workflowContext?.secretRedactor;
+    if (workflowContext?.stepTarget) {
+      this.mcpConfigStepTargets.add(workflowContext.stepTarget);
+    }
     this.lastWorkflowContext = workflowContext
       ? { ...workflowContext, stateRoot: this.getStateRoot() }
       : undefined;
@@ -2309,13 +2314,13 @@ export class CliIntegration extends HarnessIntegration {
     deferLiveProcessFiles: boolean
   ): Promise<void> {
     const tempMgr = new TempFileManager(workspaceRoot);
-    const configPath = this.provider.getMcpConfigFilePath?.(
+    for (const configPath of this.getMcpConfigFilePaths(
       workingFilePath,
       workspaceRoot
-    );
-    if (configPath) {
+    )) {
       await tempMgr.deleteFile(configPath);
     }
+    this.mcpConfigStepTargets.clear();
     if (
       deferLiveProcessFiles &&
       this.transportCoordinator.hasLivePtySession()
@@ -2342,6 +2347,24 @@ export class CliIntegration extends HarnessIntegration {
     );
   }
 
+  /** The run-wide MCP config path plus one per step target that wrote its own. */
+  private getMcpConfigFilePaths(
+    workingFilePath: string | undefined,
+    workspaceRoot: string
+  ): string[] {
+    const paths = [
+      this.provider.getMcpConfigFilePath?.(workingFilePath, workspaceRoot),
+      ...[...this.mcpConfigStepTargets].map((target) =>
+        this.provider.getMcpConfigFilePath?.(
+          workingFilePath,
+          workspaceRoot,
+          target
+        )
+      ),
+    ];
+    return [...new Set(paths.filter((p): p is string => Boolean(p)))];
+  }
+
   /** Delete live-process artifacts whose cleanup waited for the PTY to exit. */
   private async cleanupDeferredLiveProcessFiles(): Promise<void> {
     const deferred = [...this.deferredLiveProcessFilePaths];
@@ -2358,7 +2381,7 @@ export class CliIntegration extends HarnessIntegration {
   ): Promise<WorkflowArtifactCleanupResult> {
     const failures: string[] = [];
     const paths = [
-      this.provider.getMcpConfigFilePath?.(workingFilePath, workspaceRoot),
+      ...this.getMcpConfigFilePaths(workingFilePath, workspaceRoot),
       ...(this.provider.getAdditionalCleanupFilePaths?.(workspaceRoot) ?? []),
     ].filter((value): value is string => Boolean(value));
 

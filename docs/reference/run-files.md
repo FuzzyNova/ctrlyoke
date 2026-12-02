@@ -34,6 +34,7 @@ user-scope run history somewhere other than `~/.ctrlyoke`, set the
 | `run-<timestamp>/workflow.ctrlyoke.json` | The run's working copy, described on this page.                                                                                                                                                                                                                                                                          |
 | `run-<timestamp>/manifest.json`          | Run summary: state, timestamps, step count, and token totals.                                                                                                                                                                                                                                                            |
 | `run-<timestamp>/events.jsonl`           | The run's event log, one JSON event per line. AI output is derived from structured events; script output is stored in script execution records. Timeline format v2 omits the duplicate flattened response and prompt from output records. Existing v1 lines remain readable, including in runs continued with v2 writes. |
+| `run-<timestamp>/live-usage.json`        | The latest token and context-window reading for each step attempt while it runs, keyed by step ID or `final:<pass>`. A running step's usage is not in `events.jsonl` until the attempt completes.                                                                                                                        |
 
 ctrlyoke treats a `runner.json` lock as stale, and reclaims it, when its owning
 process has exited or its heartbeat has been silent for 30 seconds. Deleting it
@@ -166,6 +167,64 @@ Observed value in the unit named by `unit`.
 - **Required:** yes
 
 Canonical human-readable message for the stop.
+
+### `pauseReason` {#workflow-runtime-pausereason}
+
+- **Type:** `{ code, harnessId, windowLabel, … }`
+
+Why ctrlyoke itself paused the run at a step boundary. Present only while the run is pausing or paused, and cleared on resume.
+
+### `pauseReason.code` {#workflow-runtime-pausereason-code}
+
+- **Type:** `"usage-guard"`
+- **Required:** yes
+
+### `pauseReason.harnessId` {#workflow-runtime-pausereason-harnessid}
+
+- **Type:** `string`
+- **Required:** yes
+
+Harness whose quota window triggered the pause.
+
+### `pauseReason.windowLabel` {#workflow-runtime-pausereason-windowlabel}
+
+- **Type:** `string`
+- **Required:** yes
+
+Label of the quota window at or over the threshold.
+
+### `pauseReason.percentUsed` {#workflow-runtime-pausereason-percentused}
+
+- **Type:** `number`
+- **Required:** yes
+
+Percent of the window used when the pause was requested.
+
+### `pauseReason.threshold` {#workflow-runtime-pausereason-threshold}
+
+- **Type:** `number`
+- **Required:** yes
+
+Configured percent-used threshold.
+
+### `pauseReason.resetAt` {#workflow-runtime-pausereason-resetat}
+
+- **Type:** `number`
+
+Epoch milliseconds when the quota window resets, when known.
+
+### `pauseReason.resumeAt` {#workflow-runtime-pausereason-resumeat}
+
+- **Type:** `number`
+
+Epoch milliseconds when ctrlyoke will resume the run on its own; absent when it will not.
+
+### `pauseReason.message` {#workflow-runtime-pausereason-message}
+
+- **Type:** `string`
+- **Required:** yes
+
+Human-readable explanation of the pause.
 
 ### `activeParallelGroup` {#workflow-runtime-activeparallelgroup}
 

@@ -44,6 +44,7 @@ import {
   type ParallelGroupAdmission,
   type WorkflowValidationWarningCode,
   type GuardrailStopCode,
+  type PauseReasonCode,
   type PriorContextDetail,
   type HeadlessApprovalPolicy,
   type SandboxMode,
@@ -504,6 +505,13 @@ export const EXECUTION_PROPERTY_KEYS = [
   "hooks",
 ] as const satisfies readonly (keyof ExecutionProperties)[];
 
+export interface WorkflowUsageGuard {
+  pauseAtPercentUsed: number;
+  resumeAtReset?: boolean;
+  /** Harnesses tried in order, for that dispatch only, instead of pausing. */
+  fallbackHarnesses?: HarnessId[];
+}
+
 export interface PromptFile extends ExecutionProperties {
   /** Parser-only indication that the outermost source declared template metadata. */
   readonly outerTemplate?: boolean;
@@ -517,6 +525,8 @@ export interface PromptFile extends ExecutionProperties {
   name?: string;
   /** Maximum number of workflow steps for this run; omitted inherits settings. */
   maxSteps?: number;
+  /** Quota threshold for pausing at prompt step boundaries. */
+  usageGuard?: WorkflowUsageGuard;
   /** Worktree selection authored at the workflow root. */
   worktree?: WorktreeConfig;
   /** External roots requested for this workflow, or null to disable access. */
@@ -1141,6 +1151,8 @@ export interface WorkingFileRuntime extends PromptFileRuntime {
   executionEndTime?: number;
   /** Structured reason when a run ended because an execution guardrail fired. */
   stopReason?: WorkflowStopReason;
+  /** Why ctrlyoke itself paused the run; present only while PAUSING or PAUSED. */
+  pauseReason?: WorkflowPauseReason;
   /** Durable admission state for the currently executing parallel group. */
   activeParallelGroup?: ActiveParallelGroupRuntime;
   finalStep?: FinalStepRuntimeState;
@@ -1256,6 +1268,8 @@ export interface WorkflowRuntimeState {
   executionEndTime?: number;
   /** Structured reason when a run ended because an execution guardrail fired. */
   stopReason?: WorkflowStopReason;
+  /** Why ctrlyoke itself paused the run; present only while PAUSING or PAUSED. */
+  pauseReason?: WorkflowPauseReason;
 }
 
 /** Run-level execution guardrail stop details; thresholds use their native unit. */
@@ -1264,6 +1278,23 @@ export interface WorkflowStopReason {
   threshold: number;
   observed: number;
   unit: "steps" | "seconds";
+  message: string;
+}
+
+/**
+ * Why ctrlyoke paused a run at a step boundary, as opposed to a user Pause.
+ * Times are epoch milliseconds.
+ */
+export interface WorkflowPauseReason {
+  code: PauseReasonCode;
+  harnessId: string;
+  windowLabel: string;
+  percentUsed: number;
+  threshold: number;
+  /** When the quota window resets, if the harness reported it. */
+  resetAt?: number;
+  /** When ctrlyoke will resume the run on its own; absent when it won't. */
+  resumeAt?: number;
   message: string;
 }
 
@@ -1420,7 +1451,7 @@ export type SingleStepInlineDefinition = (
   Omit<PromptStep, "_runtime"> | Omit<ScriptStep, "_runtime">
 ) & {
   worktree?: WorktreeConfig;
-} & Pick<PromptFile, "vars" | "maxSteps">;
+} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
 
 /**
  * A workflow step authored as the inline definition itself
@@ -1429,7 +1460,7 @@ export type SingleStepInlineDefinition = (
  */
 export type WorkflowStepInlineDefinition = Omit<SubWorkflowStep, "_runtime"> & {
   worktree?: WorktreeConfig;
-} & Pick<PromptFile, "vars" | "maxSteps">;
+} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
 
 /** An authored workflow, retaining parallel containers rather than runtime topology. */
 export type MultiStepInlineDefinition = Omit<

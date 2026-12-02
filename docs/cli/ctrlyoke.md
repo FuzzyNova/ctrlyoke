@@ -93,7 +93,15 @@ arguments. Non-loopback access is subject to the Pro remote-access gate. When
 HTTPS is enabled without a certificate pair, ctrlyoke can generate a
 certificate; phones may need to trust it before opening the dashboard.
 
+## `ctrlyoke usage`
+
+Show stored quota windows and this workspace’s observed daily, weekly and monthly tokens and estimated cost. No harness is refreshed. Use `--harness <id>` to select one harness, `-d, --cwd <path>` to select the workspace, or `--json` for the versioned JSON envelope. Stale quota windows are marked. When usage tracking is disabled, usage data is omitted.
+
+JSON output has `schemaVersion` and `enabled`. When enabled it also has `harnesses[]`, each with `harness`, optional `quota` (stored quota windows and freshness), and `observed` daily, weekly and monthly usage (or `null` when absent).
+
 ## `ctrlyoke status`
+
+A paused run shows its pause reason when one is recorded; JSON rows include the additive `pauseReason` field.
 
 List workflows whose latest run is executing. The command checks the runner
 lock's process and heartbeat so a persisted `running` state with a dead or
@@ -303,6 +311,8 @@ properties. `append --harness` continues to select the harness for appended
 steps only.
 
 ## `ctrlyoke continue`
+
+Continuing a usage-guard pause pushes through the affected harness window until it resets. With automatic resume enabled, a CLI run waits in process until reset; Ctrl+C leaves it paused.
 
 Resume the unchanged pending work of a stopped, paused, or interrupted run:
 
@@ -732,6 +742,10 @@ non-terminal run also has `next: true`. Absent values are `null`.
 pass, each with its own `selector` (`final:1`, `final:2`, …), `pass`, `state`,
 `attempts`, `startedAt`, `completedAt`, and `elapsedSeconds`. Attempt and pass
 facts come from streamed attempt lifecycle records, not output payloads.
+A step whose last attempt recorded usage also carries `tokens` (counts only: `prompt`, `completion`, `cached`, `cacheCreated`, `reasoning`, `total` and `totalConfidence` when available), `cost`,
+`contextWindow` (`usedTokens`, `size`, `percentUsed`) and `compactionCount`;
+each final-step pass carries the same fields. A field is left out, not zeroed,
+when the attempt did not record it. The text output has no usage column.
 `finalStep.elapsedSeconds` is the sum of finished passes' elapsed time, or
 `null` when none have finished. A pending next final-step pass is reported as
 `finalStep.nextPass` (otherwise `null`); text output marks it as next too.

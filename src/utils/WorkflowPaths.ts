@@ -385,6 +385,18 @@ export function eventsPath(
   );
 }
 
+/** The run's `live-usage.json`, written while an attempt runs. */
+export function liveUsagePath(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef
+): string {
+  return path.join(
+    runDir(workspaceRoot, workflowKey, runRef),
+    TIMELINE_STORAGE_FILES.LIVE_USAGE
+  );
+}
+
 /** Hidden staging directory for a run being created, promoted via atomic rename. */
 export function stagingRunDir(
   workspaceRoot: string,

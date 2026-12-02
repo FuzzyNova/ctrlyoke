@@ -67,7 +67,10 @@ import {
   type UiAccessibilitySettings,
   type WorktreeDefaultConfig,
 } from "@root/types/CtrlYokeSettings";
-import type { WorktreeObjectConfig } from "@root/types/CtrlYokeTypes";
+import type {
+  WorkflowUsageGuard,
+  WorktreeObjectConfig,
+} from "@root/types/CtrlYokeTypes";
 import { effectiveWorktreeObjectConfig } from "@root/utils/WorktreeConfigShape";
 import type { CapabilitiesModel } from "@root/types/CapabilitiesTypes";
 
@@ -184,6 +187,7 @@ export interface GlobalSettings {
  * Workflow properties (from working file, can override global settings)
  */
 export interface WorkflowProperties {
+  usageGuard?: WorkflowUsageGuard;
   maxSteps?: number;
   harness?: string;
   model?: string;

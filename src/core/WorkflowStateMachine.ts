@@ -16,6 +16,7 @@ import type {
   WorkflowRuntimeCommand,
   WorkflowRuntimeState,
   WorkflowRuntimeTransition,
+  WorkflowPauseReason,
   WorkflowStopReason,
 } from "../types/CtrlYokeTypes";
 import { TypedEmitter } from "../utils/TypedEmitter";
@@ -48,6 +49,7 @@ export class WorkflowStateMachine {
   private _totalPausedDuration: number = 0;
   private _executionEndTime: number | undefined = undefined;
   private _stopReason: WorkflowStopReason | undefined = undefined;
+  private _pauseReason: WorkflowPauseReason | undefined = undefined;
   private _stopRequestCount = 0;
   private readonly onTransitionEmitter =
     new TypedEmitter<WorkflowRuntimeTransition>();
@@ -101,6 +103,7 @@ export class WorkflowStateMachine {
       totalPausedDuration: this._totalPausedDuration,
       executionEndTime: this._executionEndTime,
       stopReason: this._stopReason,
+      pauseReason: this._pauseReason,
     };
   }
 
@@ -480,6 +483,7 @@ export class WorkflowStateMachine {
 
     const previous = this.getSnapshot();
     this._stopReason = undefined;
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.RUNNING;
     this._stopped = false;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.START_EXECUTION, previous);
@@ -490,13 +494,17 @@ export class WorkflowStateMachine {
    * Request pause: RUNNING → PAUSING.
    * The executor will transition to PAUSED after the current step completes.
    * Call confirmPaused() at that boundary, or cancelPause() to abort.
+   * A `reason` records that ctrlyoke (not the user) requested the pause; it is
+   * kept through confirmPaused() and cleared by any transition out of
+   * PAUSING/PAUSED.
    */
-  pause(): boolean {
+  pause(reason?: WorkflowPauseReason): boolean {
     if (this._status !== EXECUTION_STATES.RUNNING) {
       return false;
     }
 
     const previous = this.getSnapshot();
+    this._pauseReason = reason;
     this._status = EXECUTION_STATES.PAUSING;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.PAUSE, previous);
     return true;
@@ -529,6 +537,7 @@ export class WorkflowStateMachine {
     }
 
     const previous = this.getSnapshot();
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.RUNNING;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.CANCEL_PAUSE, previous);
     return true;
@@ -551,6 +560,7 @@ export class WorkflowStateMachine {
     const previous = this.getSnapshot();
     this._stopReason = undefined;
     this._stopped = false;
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.RUNNING;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.RESUME, previous);
     return true;
@@ -571,6 +581,7 @@ export class WorkflowStateMachine {
     this.cancelActiveAttempts(undefined, timestampMs);
 
     const previous = this.getSnapshot();
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.CANCELLING;
     this._stopped = true;
     this.emitTransition(
@@ -591,6 +602,7 @@ export class WorkflowStateMachine {
 
     const previous = this.getSnapshot();
     this.finishExecutionTimer();
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.STOPPED;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.CONFIRM_STOPPED, previous);
     return true;
@@ -607,6 +619,7 @@ export class WorkflowStateMachine {
     const previous = this.getSnapshot();
     this.finishExecutionTimer();
     this._stopped = false;
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.COMPLETED;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.COMPLETE, previous);
     return true;
@@ -630,6 +643,7 @@ export class WorkflowStateMachine {
     this.finishExecutionTimer();
     this._stopped = false;
     this._stopReason = stopReason;
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.ERROR;
     this.emitTransition(WORKFLOW_RUNTIME_COMMANDS.FAIL, previous);
     return true;
@@ -649,6 +663,7 @@ export class WorkflowStateMachine {
       this._totalPausedDuration !== 0 ||
       this._executionEndTime !== undefined;
 
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.IDLE;
     this._stopped = false;
     this._startTime = undefined;
@@ -674,6 +689,7 @@ export class WorkflowStateMachine {
 
     const previous = this.getSnapshot();
     this._pausedTime = undefined;
+    this._pauseReason = undefined;
     this._status = EXECUTION_STATES.STOPPED;
     this._stopped = true;
     this.emitTransition(
@@ -731,6 +747,11 @@ export class WorkflowStateMachine {
     this._totalPausedDuration = snapshot.totalPausedDuration;
     this._executionEndTime = snapshot.executionEndTime;
     this._stopReason = snapshot.stopReason;
+    this._pauseReason =
+      snapshot.status === EXECUTION_STATES.PAUSING ||
+      snapshot.status === EXECUTION_STATES.PAUSED
+        ? snapshot.pauseReason
+        : undefined;
     this.attempts.clear();
     this.activeAttemptKeys.clear();
   }

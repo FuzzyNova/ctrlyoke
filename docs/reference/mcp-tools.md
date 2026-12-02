@@ -19,7 +19,7 @@ ctrlyoke's built-in MCP server gives a harness tools to inspect and adjust the r
 | `edit_step`             | Change a pending step's prompt or configuration            | `index` (required), `updates` (required), `clearProperties` |
 | `remove_step`           | Remove a pending step                                      | `index` (required)                                          |
 | `reorder_steps`         | Reorder the pending steps                                  | `indices` (required)                                        |
-| `list_harnesses`        | Installed harnesses and the models each supports           | none                                                        |
+| `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                        |
 | `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`                        |
 | `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                     |
 | `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                     |
@@ -35,10 +35,14 @@ Step indices are **zero-based** everywhere in these tools, except `sessionId` in
 Returns `workflowKey`, `runRef`, a `metadata` object, and `steps`.
 
 - `metadata`: `workflowName`, `harness`, `model`, `resumeSession`, `executionMode` (`interactive` or `headless`), `currentIndex`, `totalSteps`, `completedSteps`, `executionState`, `maxSteps` and `remainingSteps` (numbers; `-1` means unlimited), `conditionPresets`, `worktreePresets`, `workingFile`, `runDirectory`, `definitionRevision`, `descriptorRevision`. The limit fields report the effective cap after applying the workflow's `maxSteps` override to the global `queue.maxSteps` setting; `remainingSteps` is based on the current total step count.
+- `metadata.pauseReason` is present only while ctrlyoke itself has paused the run (for example, because a harness is near its usage limit), and is absent for a pause the user asked for. It has `code`, `harnessId`, `windowLabel`, `percentUsed`, `threshold` and `message`, plus `resetAt` and `resumeAt` (epoch milliseconds) when known. `resumeAt` is absent when ctrlyoke will not resume the run on its own.
 - `metadata.conditionPresets` lists every [condition preset](/workflows/end-conditions#condition-presets) the workflow declares, in order, as `{ name, script, params, maxRetries }`. `script` is the first line of the preset's script. `params` names every param the caller must supply. `maxRetries` is the preset's retry limit (`-1` means unlimited), which a caller's own `maxRetries` cannot exceed. The list is empty when the workflow declares no presets.
 - `metadata.worktreePresets` lists every [worktree preset](/workflows/sub-workflow-steps#agent-queued-lanes) the workflow declares, in order, as `{ name, merge, setup }`. `merge` says whether a lane's branch merges back into this run's checkout when it finishes. `setup` is the first line of the preset's setup command, or `""` when it has none. An empty list means the workflow declares no presets, so `append_step` cannot queue lanes.
 - `steps[]`: `index`, `prompt` for prompt steps, or `type: "script"` and `script` for script steps, `status` (`completed`, `failed`, `cancelled`, `skipped`, `noTurnStarted`, `running`, or `pending`), `resumeSession`, `sessionId`, and `harness`, `executionMode` and `model` for prompt steps. The workflow-level `harness`, `model`, `resumeSession` and `executionMode` are what an appended step inherits. A step that has started reports the harness and mode it actually ran with. A `ctrlyoke run` without a terminal runs interactive steps headless, for example. A pending step reports its configured value.
 - A workflow step, including a lane queued with `worktree`, has `type: "workflow"` and, once its child run exists, `childRun` with the child's `workflowKey` and `runRef`. While the child runs, `childRun` also has the child's `executionState` and, for a lane, `worktree` with its `mode` and `branchName`. Once the child settles, `childRun` has `outcome` instead: its `status`, and for a lane its `worktree` record with `branchName`, `finalBranchTip`, `landingOutcome` and `mergeOutcome` (`fast-forward`, `merge-commit`, `conflict` or `blocked`, for example). Pass `childRun` as `run` to `workflow_status` or `read_output` to inspect the child itself.
+- Finished prompt steps (`completed`, `failed` or `cancelled`) may include `tokens` (the last attempt's prompt, completion, cached, cacheCreated, reasoning and total counts, plus totalConfidence when known), `cost` (the estimate recorded for that attempt), `contextWindow` (`usedTokens`, `size` and `percentUsed`, where a reading taken after the step finished wins) and `compactionCount`. Each is left out when the attempt did not record it, so an absent field means "unknown", not zero. Pending and running steps never have them.
+- `finalStep` may carry the same usage fields for its latest finished pass; `usagePass` identifies that 1-based pass. Its `pass` and `childRun` describe the latest final-step child when present.
+- `self` describes the step making the call: `step` (its 1-based position, or `final:N` for pass N of the final step), `contextWindow` (`usedTokens`, `size` and `percentUsed`), `tokens`, `compactionCount` and `asOf` (epoch milliseconds of the reading). While the step runs, `self` carries ctrlyoke's latest reading, which is the same figure the dashboard shows, so a step can check how full its context is before deciding to stop early. Once its attempt has been recorded, `self` reports that attempt instead. Each field is left out when no reading exists. `self` is left out altogether when the call can't be tied to a step of this run, for example when `run` names a descendant run. A step continued in a terminal that an earlier step opened is still identified as itself, as long as it is the only step running. On Antigravity, `self` also depends on the CLI passing its environment on to MCP servers, so it may be missing there.
 - Finished prompt steps may include `gitOutcome` when git snapshots are available. `repositories` lists `headAtStart`, `headAtEnd` and `dirtyAtEnd` for each captured repository; top-level `dirtyAtEnd` is present only when every workspace root had a successful git status capture. This is advisory data and is omitted when unavailable, including filesystem snapshots and unfinished steps.
 
 A headless step cannot wait for background work: the harness process, and anything it started, exits when the agent ends its turn. Prompts queued for headless steps should run long commands in the foreground or poll until they finish. Codex cannot wait on background work in interactive mode either.
@@ -127,6 +131,46 @@ Each returns `success`, `operation`, `changed`, the arguments it was given, `new
 ## `list_harnesses`
 
 Returns `generatedAt` and `harnesses[]` with `id`, `displayName`, `available`, and `models` (model values). Only installed harnesses are listed. The data comes from `.ctrlyoke/capabilities.json`, which ctrlyoke writes during harness detection; if it does not exist yet the tool returns an error.
+
+When `usageTracking.enabled` is on, the response also has `usageWarningPercentUsed`, the user's `usageTracking.warningPercentUsed` level, to compare each window's `percentUsed` against.
+
+Each harness may also carry two optional fields:
+
+- `usage`: the harness's quota windows from the last stored reading. Each entry in `windows` has `label`, `unit`, `stale`, and, when known, `percentUsed`, `used`, `remaining`, `limit`, `resetsAt` (ISO time) and `windowMinutes`. `fetchedAt` says when the reading was taken, `stale` is `true` once it is older than the harness's refresh interval, and `source` says where it came from. A window is also stale once its `resetsAt` has passed. Use it to avoid starting a step on a harness that is nearly used up before its window resets. `usage` is left out when `usageTracking.enabled` is off or no reading is stored. The tool only reads the stored reading and never refreshes it.
+- `modelFamilies`: maps a listed model to its family, such as `claude-opus` for both Claude Code's `opus` and Copilot's `claude-opus-5.5`, so you can tell that two harnesses offer the same model. Models with no known family are left out, and the map is left out when it would be empty.
+
+<!-- no-validate -->
+
+```json
+{
+  "generatedAt": 1764600000000,
+  "usageWarningPercentUsed": 80,
+  "harnesses": [
+    {
+      "id": "claude-cli",
+      "displayName": "Claude CLI",
+      "available": true,
+      "models": ["opus", "sonnet"],
+      "modelFamilies": { "opus": "claude-opus", "sonnet": "claude-sonnet" },
+      "usage": {
+        "windows": [
+          {
+            "label": "5 hour",
+            "percentUsed": 92,
+            "unit": "percent",
+            "resetsAt": "2026-12-01T20:00:00.000Z",
+            "windowMinutes": 300,
+            "stale": false
+          }
+        ],
+        "fetchedAt": "2026-12-01T17:30:00.000Z",
+        "stale": false,
+        "source": "provider-live"
+      }
+    }
+  ]
+}
+```
 
 ## `read_output`
 

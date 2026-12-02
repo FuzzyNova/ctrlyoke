@@ -96,6 +96,16 @@ suite("createCliSubWorkflowInstance", () => {
     );
   });
 
+  test("gives a child the parent's usage-guard quota reader", () => {
+    const readHarnessQuota = async () => undefined;
+    const config = resolveCliSubWorkflowInstanceConfig(
+      { ...makeDependencies(), readHarnessQuota },
+      { concurrent: true, ancestorPaths: [] },
+      new UnusedSubWorkflowHost()
+    );
+    assert.strictEqual(config.dependencies.readHarnessQuota, readHarnessQuota);
+  });
+
   test("a file child applies the CLI's --var overrides over its own vars (D11)", () => {
     const config = resolveCliSubWorkflowInstanceConfig(
       { ...makeDependencies(), cliVarOverrides: { name: "x", extra: "y" } },

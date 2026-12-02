@@ -786,14 +786,24 @@ suite("DashboardSettingsSync", () => {
           response.generatedAt,
           writtenCapabilities.generatedAt
         );
-        assert.deepStrictEqual(response.harnesses, [
-          {
-            id: codex.id,
-            displayName: codex.displayName,
-            available: true,
-            models: codex.models.map((model) => model.value),
-          },
-        ]);
+        // `usage` and `modelFamilies` are optional additions to each entry;
+        // this contract is about the fields that were always there.
+        assert.deepStrictEqual(
+          response.harnesses.map(({ id, displayName, available, models }) => ({
+            id,
+            displayName,
+            available,
+            models,
+          })),
+          [
+            {
+              id: codex.id,
+              displayName: codex.displayName,
+              available: true,
+              models: codex.models.map((model) => model.value),
+            },
+          ]
+        );
       } finally {
         if (originalWorkingFile === undefined) {
           delete process.env.CTRLYOKE_WORKING_FILE;

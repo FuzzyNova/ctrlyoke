@@ -4,7 +4,14 @@ import { spawnSync } from "child_process";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, suite, suiteSetup, suiteTeardown, test } from "mocha";
+import {
+  afterEach,
+  beforeEach,
+  suite,
+  suiteSetup,
+  suiteTeardown,
+  test,
+} from "mocha";
 import {
   applyMcpSettingsFallbacks,
   CtrlYokeMCPServer,
@@ -15,6 +22,11 @@ import {
 import { getGlobalMaxSteps } from "../../utils/QueueLimitUtils";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import { providerSnapshotsPath } from "../../utils/UsagePaths";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 import { STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS } from "../../utils/TextUtils";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import { removeTempDir } from "../helpers/tempWorkspace";
@@ -130,6 +142,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
   let priorParticipantLabel: string | undefined;
   let priorMcpCliMode: string | undefined;
   let priorPromptIndex: string | undefined;
+  let priorStepTarget: string | undefined;
   let priorParallelGroupId: string | undefined;
   let priorMaxParallelSteps: string | undefined;
   let priorMaxSteps: string | undefined;
@@ -164,6 +177,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       delete process.env.CTRLYOKE_PROMPT_INDEX;
     } else {
       process.env.CTRLYOKE_PROMPT_INDEX = priorPromptIndex;
+    }
+    if (priorStepTarget === undefined) {
+      delete process.env.CTRLYOKE_STEP_TARGET;
+    } else {
+      process.env.CTRLYOKE_STEP_TARGET = priorStepTarget;
     }
     if (priorParallelGroupId === undefined) {
       delete process.env.CTRLYOKE_PARALLEL_GROUP_ID;
@@ -378,6 +396,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     priorParticipantLabel = process.env.CTRLYOKE_PARTICIPANT_LABEL;
     priorMcpCliMode = process.env.CTRLYOKE_MCP_CLI_MODE;
     priorPromptIndex = process.env.CTRLYOKE_PROMPT_INDEX;
+    priorStepTarget = process.env.CTRLYOKE_STEP_TARGET;
     priorParallelGroupId = process.env.CTRLYOKE_PARALLEL_GROUP_ID;
     priorMaxParallelSteps = process.env.CTRLYOKE_MAX_PARALLEL_STEPS;
     priorMaxSteps = process.env.CTRLYOKE_MAX_STEPS;
@@ -387,6 +406,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     delete process.env.CTRLYOKE_PARTICIPANT_LABEL;
     delete process.env.CTRLYOKE_MCP_CLI_MODE;
     delete process.env.CTRLYOKE_PROMPT_INDEX;
+    delete process.env.CTRLYOKE_STEP_TARGET;
     delete process.env.CTRLYOKE_PARALLEL_GROUP_ID;
     delete process.env.CTRLYOKE_MAX_PARALLEL_STEPS;
     delete process.env.CTRLYOKE_MAX_STEPS;
@@ -2075,6 +2095,323 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
     assert.ok(!("gitOutcome" in status.steps[1]));
     assert.ok(!("gitOutcome" in status.steps[2]));
+  });
+
+  test("workflow_status reports usage for finished steps only", async () => {
+    const server = await setup();
+    const run = await createRun("step-usage", "2026-01-01T00-00-00-000Z", {
+      stepCount: 3,
+      currentIndex: 1,
+      executionState: EXECUTION_STATES.RUNNING,
+    });
+    const manifestPath = WorkflowPaths.manifestPath(
+      workspaceRoot,
+      run.workflowKey,
+      run.runRef
+    );
+    const usageOutput = (used: number) => ({
+      structured: {
+        events: [{ type: "text", data: { text: "done" } }],
+        metadata: {},
+      },
+      elapsed: 1,
+      isStreaming: false,
+      tokens: {
+        prompt: 100,
+        completion: 20,
+        total: 120,
+        contextWindowUsed: used,
+        contextWindowSize: 1000,
+        compactionCount: 1,
+        cost: { usd: 0.5, source: "registry", confidence: "estimated" },
+      },
+    });
+    await new TimelineRecorder().appendEvents(manifestPath, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 3,
+        target: { kind: "queue", stepIndex: 0 },
+        runIndex: 0,
+        attemptIndex: 1,
+        definitionRevision: 1,
+        responseKind: "ai",
+        payload: { cliOutput: usageOutput(250) },
+      },
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 4,
+        target: { kind: "queue", stepIndex: 1 },
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+        responseKind: "ai",
+        payload: { cliOutput: usageOutput(900) },
+      },
+    ] as never);
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    delete workingFile.steps![1]._runtime?.completedAt;
+    delete workingFile.steps![2]._runtime?.completedAt;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+
+    assert.strictEqual(status.steps[0].status, "completed");
+    assert.notStrictEqual(status.steps[1].status, "completed");
+    assert.deepStrictEqual(status.steps[0].tokens, {
+      prompt: 100,
+      completion: 20,
+      total: 120,
+    });
+    assert.strictEqual(status.steps[0].cost.usd, 0.5);
+    assert.deepStrictEqual(status.steps[0].contextWindow, {
+      usedTokens: 250,
+      size: 1000,
+      percentUsed: 25,
+    });
+    assert.strictEqual(status.steps[0].compactionCount, 1);
+    for (const index of [1, 2]) {
+      for (const field of ["tokens", "cost", "contextWindow"]) {
+        assert.ok(!(field in status.steps[index]), `step ${index} ${field}`);
+      }
+    }
+  });
+
+  suite("workflow_status self", () => {
+    const attemptOutput = (used: number, total: number) => ({
+      structured: {
+        events: [{ type: "text", data: { text: "done" } }],
+        metadata: {},
+      },
+      elapsed: 1,
+      isStreaming: false,
+      timestampMs: 500,
+      tokens: {
+        prompt: total - 10,
+        completion: 10,
+        total,
+        contextWindowUsed: used,
+        contextWindowSize: 1000,
+      },
+    });
+
+    async function prepare(
+      suffix: string,
+      options: { finalStep?: boolean } = {}
+    ) {
+      const server = await setup();
+      const run = await createRun(suffix, "2026-01-01T00-00-00-000Z", {
+        stepCount: 2,
+        currentIndex: 1,
+        executionState: EXECUTION_STATES.RUNNING,
+        ...(options.finalStep
+          ? {
+              finalStep: {
+                phase: "finalStep",
+                loopCount: 1,
+              } as never,
+            }
+          : {}),
+      });
+      const workingFile = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      workingFile.steps![0]._runtime!.stepId = "step-id-a";
+      workingFile.steps![1]._runtime!.stepId = "step-id-b";
+      delete workingFile.steps![1]._runtime?.completedAt;
+      await writeTrustedRunFile(run.runFilePath, workingFile);
+      process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+      const liveFile = WorkflowPaths.liveUsagePath(
+        workspaceRoot,
+        run.workflowKey,
+        run.runRef
+      );
+      const writeLive = (key: string, attemptIndex: number, used: number) =>
+        fs.writeFile(
+          liveFile,
+          JSON.stringify({
+            schemaVersion: 1,
+            steps: {
+              [key]: {
+                target: key,
+                attemptIndex,
+                tokens: { prompt: 1, completion: 1, total: 2 },
+                contextWindow: { usedTokens: used, size: 1000 },
+                asOf: 900,
+              },
+            },
+          })
+        );
+      const record = (
+        target: object,
+        attemptIndex: number,
+        used: number,
+        total: number
+      ) =>
+        new TimelineRecorder().appendEvents(
+          WorkflowPaths.manifestPath(
+            workspaceRoot,
+            run.workflowKey,
+            run.runRef
+          ),
+          [
+            {
+              eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+              timestampMs: 3,
+              target,
+              runIndex: 0,
+              attemptIndex,
+              definitionRevision: 1,
+              responseKind: "ai",
+              payload: { cliOutput: attemptOutput(used, total) },
+            },
+          ] as never
+        );
+      return { server, run, writeLive, record };
+    }
+
+    test("reports the latest finished final pass usage", async () => {
+      const { server, record } = await prepare("final-usage", {
+        finalStep: true,
+      });
+      await record({ kind: "finalStep", loopIndex: 0 }, 0, 300, 70);
+      await record({ kind: "finalStep", loopIndex: 1 }, 0, 400, 80);
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+      assert.strictEqual(status.finalStep.usagePass, 2);
+      assert.deepStrictEqual(status.finalStep.tokens, {
+        prompt: 70,
+        completion: 10,
+        total: 80,
+      });
+      assert.strictEqual(status.finalStep.contextWindow.usedTokens, 400);
+    });
+
+    test("a running queue step reports its live reading", async () => {
+      const { server, writeLive } = await prepare("self-live");
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      await writeLive("step-id-b", 0, 800);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.deepStrictEqual(status.self, {
+        step: 2,
+        contextWindow: { usedTokens: 800, size: 1000, percentUsed: 80 },
+        tokens: { prompt: 1, completion: 1, total: 2 },
+        asOf: 900,
+      });
+    });
+
+    test("a recorded attempt replaces the live reading once it settles", async () => {
+      const { server, writeLive, record } = await prepare("self-recorded");
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      await writeLive("step-id-b", 0, 800);
+      await record({ kind: "queue", stepIndex: 1 }, 0, 950, 77);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.step, 2);
+      assert.strictEqual(status.self.tokens.total, 77);
+      assert.strictEqual(status.self.contextWindow.usedTokens, 950);
+      assert.strictEqual(status.self.asOf, 500);
+    });
+
+    test("a live reading for a later attempt beats the earlier recorded one", async () => {
+      const { server, writeLive, record } = await prepare("self-retry");
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      await record({ kind: "queue", stepIndex: 1 }, 0, 950, 77);
+      await writeLive("step-id-b", 1, 100);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.contextWindow.usedTokens, 100);
+      assert.strictEqual(status.self.asOf, 900);
+    });
+
+    test("a final pass reports its own reading under final:N", async () => {
+      const { server, writeLive } = await prepare("self-final", {
+        finalStep: true,
+      });
+      process.env.CTRLYOKE_STEP_TARGET = "final:2";
+      await writeLive("final:2", 0, 400);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.step, "final:2");
+      assert.strictEqual(status.self.contextWindow.percentUsed, 40);
+    });
+
+    test("a stale env target from a reused terminal resolves to the one running step", async () => {
+      const { server, writeLive } = await prepare("self-reused");
+      // step-id-a finished; the terminal it opened now serves step-id-b.
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-a";
+      await writeLive("step-id-b", 0, 800);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.strictEqual(status.self.step, 2);
+      assert.strictEqual(status.self.contextWindow.usedTokens, 800);
+    });
+
+    test("a stale env target with several running targets omits self", async () => {
+      const { server, writeLive } = await prepare("self-ambiguous", {
+        finalStep: true,
+      });
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-a";
+      await writeLive("step-id-b", 0, 800);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+
+      assert.ok(!("self" in status));
+    });
+
+    test("self is absent without the env and for another run", async () => {
+      const { server, run, writeLive } = await prepare("self-absent");
+      await writeLive("step-id-b", 0, 800);
+
+      let status = responseJson(await server.invokeTool("workflow_status", {}));
+      assert.ok(!("self" in status), "no env");
+
+      // A target that names nothing in this run yields to the one running
+      // step (a reused terminal keeps its first step's target).
+      for (const target of ["no-such-step", "final:1", "final:0"]) {
+        process.env.CTRLYOKE_STEP_TARGET = target;
+        status = responseJson(await server.invokeTool("workflow_status", {}));
+        assert.strictEqual(status.self.step, 2, target);
+      }
+
+      // The caller belongs to the attached run, never to a descendant.
+      process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
+      const child = await createRun("self-child", "2026-01-02T00-00-00-000Z", {
+        parentRun: {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          stepId: "step-id-a",
+          phase: "queue",
+        } as SubWorkflowParentLink,
+      });
+      status = responseJson(
+        await server.invokeTool("workflow_status", {
+          run: { workflowKey: child.workflowKey, runRef: child.runRef },
+        })
+      );
+      assert.ok(!("self" in status), "descendant run");
+    });
   });
 
   test("workflow_status reports the latest finalStep child with its pass number", async () => {
@@ -5414,6 +5751,199 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
   });
 
+  suite("list_harnesses usage and model families", () => {
+    let priorHome: string | undefined;
+    let stateHome: string;
+
+    async function writeCapabilities(): Promise<void> {
+      const dir = path.join(workspaceRoot, ".ctrlyoke");
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "capabilities.json"),
+        JSON.stringify({
+          generatedAt: 1,
+          harnesses: [
+            {
+              id: "claude-cli",
+              displayName: "Claude CLI",
+              available: true,
+              models: [{ value: "opus" }, { value: "custom-model" }],
+            },
+            {
+              id: "codex-cli",
+              displayName: "Codex CLI",
+              available: true,
+              models: [{ value: "custom-only" }],
+            },
+          ],
+        }),
+        "utf8"
+      );
+    }
+
+    async function writeSnapshot(
+      fetchedAt: number,
+      staleAfterMs: number
+    ): Promise<void> {
+      const file = providerSnapshotsPath();
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          schemaVersion:
+            CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.PROVIDER_USAGE],
+          snapshots: {
+            "claude-cli": {
+              harnessId: "claude-cli",
+              source: "provider-live",
+              fetchedAt,
+              staleAfterMs,
+              windows: [
+                {
+                  id: "five_hour",
+                  kind: "rolling",
+                  label: "5 hour",
+                  unit: "percent",
+                  confidence: "exact",
+                  percentUsed: 42,
+                  resetAt: Date.now() + 3_600_000,
+                  windowMinutes: 300,
+                },
+              ],
+            },
+          },
+        }),
+        "utf8"
+      );
+    }
+
+    async function listHarnesses(): Promise<{
+      usageWarningPercentUsed?: number;
+      harnesses: Array<Record<string, any>>;
+    }> {
+      const server = await setup();
+      const run = await createRun("list-usage", "2026-01-01T00-00-00-000Z");
+      process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+      await writeCapabilities();
+      return responseJson(await server.invokeTool("list_harnesses", {})) as {
+        usageWarningPercentUsed?: number;
+        harnesses: Array<Record<string, any>>;
+      };
+    }
+
+    beforeEach(async () => {
+      priorHome = process.env.CTRLYOKE_HOME;
+      stateHome = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-mcp-home-")
+      );
+      process.env.CTRLYOKE_HOME = stateHome;
+    });
+
+    afterEach(async () => {
+      if (priorHome === undefined) {
+        delete process.env.CTRLYOKE_HOME;
+      } else {
+        process.env.CTRLYOKE_HOME = priorHome;
+      }
+      await fs.rm(stateHome, { recursive: true, force: true });
+    });
+
+    test("includes usage from the stored snapshot", async () => {
+      await writeSnapshot(Date.now(), 3_600_000);
+      const { harnesses, usageWarningPercentUsed } = await listHarnesses();
+      assert.strictEqual(
+        usageWarningPercentUsed,
+        ConfigurationUtils.getHarnessUsageSettings().warningPercentUsed
+      );
+      const claude = harnesses.find((h) => h.id === "claude-cli")!;
+      assert.strictEqual(claude.usage.stale, false);
+      assert.strictEqual(claude.usage.windows[0].percentUsed, 42);
+      assert.strictEqual(claude.usage.windows[0].windowMinutes, 300);
+      assert.ok(!Number.isNaN(Date.parse(claude.usage.windows[0].resetsAt)));
+      assert.deepStrictEqual(claude.models, ["opus", "custom-model"]);
+      const codex = harnesses.find((h) => h.id === "codex-cli")!;
+      assert.strictEqual("usage" in codex, false);
+    });
+
+    test("marks usage stale when the snapshot has aged out", async () => {
+      await writeSnapshot(Date.now() - 10_000, 1_000);
+      const { harnesses } = await listHarnesses();
+      const claude = harnesses.find((h) => h.id === "claude-cli")!;
+      assert.strictEqual(claude.usage.stale, true);
+    });
+
+    test("leaves usage out when no snapshot file exists", async () => {
+      const { harnesses } = await listHarnesses();
+      for (const harness of harnesses) {
+        assert.strictEqual("usage" in harness, false);
+      }
+    });
+
+    test("leaves usage out when usageTracking is disabled", async () => {
+      // The bundled server has its own settings singleton, so run it as the
+      // one-shot CLI against a temp HOME whose user settings disable tracking.
+      await writeSnapshot(Date.now(), 3_600_000);
+      await setup();
+      // The spawned server checks this state home's project metadata.
+      await new ProjectStateRegistry().initialize(workspaceRoot);
+      const run = await createRun("list-usage-off", "2026-01-01T00-00-00-000Z");
+      await writeCapabilities();
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-mcp-hm-"));
+      try {
+        await fs.mkdir(path.join(home, ".ctrlyoke"), { recursive: true });
+        await fs.writeFile(
+          path.join(home, ".ctrlyoke", "settings.json"),
+          JSON.stringify({ usageTracking: { enabled: false } }),
+          "utf8"
+        );
+        const result = spawnSync(
+          "node",
+          [
+            path.resolve(__dirname, "../../mcp-server.js"),
+            "--tool",
+            "list_harnesses",
+            "--args",
+            "{}",
+            "--workspace",
+            workspaceRoot,
+            "--working-file",
+            run.runFilePath,
+          ],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              HOME: home,
+              USERPROFILE: home,
+              CTRLYOKE_HOME: stateHome,
+            },
+          }
+        );
+        assert.strictEqual(result.status, 0, result.stderr);
+        const parsed = JSON.parse(result.stdout) as {
+          harnesses: Array<Record<string, unknown>>;
+        };
+        const { harnesses } = parsed;
+        assert.strictEqual("usageWarningPercentUsed" in parsed, false);
+        assert.strictEqual(harnesses.length, 2);
+        for (const harness of harnesses) {
+          assert.strictEqual("usage" in harness, false);
+        }
+        assert.ok("modelFamilies" in harnesses[0]);
+      } finally {
+        await fs.rm(home, { recursive: true, force: true });
+      }
+    });
+
+    test("maps models to families and omits the map when empty", async () => {
+      const { harnesses } = await listHarnesses();
+      const claude = harnesses.find((h) => h.id === "claude-cli")!;
+      assert.deepStrictEqual(claude.modelFamilies, { opus: "claude-opus" });
+      const codex = harnesses.find((h) => h.id === "codex-cli")!;
+      assert.strictEqual("modelFamilies" in codex, false);
+    });
+  });
+
   test("reports flattened mixed topology and relocation in the append response", async () => {
     const server = await setup();
     const run = await createRun("mixed-append", "2026-01-01T00-00-00-000Z", {
@@ -5733,6 +6263,37 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
     assert.deepStrictEqual(status.metadata.stopReason, stopReason);
+  });
+
+  test("includes the pause reason in workflow_status only while one is set", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "pause-reason-status",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.PAUSED }
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const before = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.ok(!("pauseReason" in before.metadata));
+
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    const pauseReason = {
+      code: "usage-guard" as const,
+      harnessId: "claude-cli",
+      windowLabel: "5 hour",
+      percentUsed: 93,
+      threshold: 90,
+      resetAt: 1_000,
+      resumeAt: 61_000,
+      message: "Paused: claude-cli 5 hour window is 93% used",
+    };
+    workingFile._runtime!.pauseReason = pauseReason;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.deepStrictEqual(status.metadata.pauseReason, pauseReason);
   });
 
   test("reports unapproved secret grants in appended steps", async () => {

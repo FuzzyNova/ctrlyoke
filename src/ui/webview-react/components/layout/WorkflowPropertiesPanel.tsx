@@ -125,6 +125,8 @@ import {
   DEFAULT_MAX_STEPS,
   PICKER_SHORTCUT_TARGETS,
   type PickerShortcutTarget,
+  HARNESS_DISPLAY_ORDER,
+  HARNESS_INFO,
 } from "../../../../types/DashboardConstants";
 import { isUnlimited } from "../../../../utils/LimitUtils";
 import {
@@ -1369,6 +1371,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     // a new workflow property cannot be left out of the reset.
     const updates: Partial<WorkflowProperties> = {
       maxSteps: undefined,
+      usageGuard: undefined,
       harness: globalHarness,
       model: globalSettings.harnessDefaultModels[globalHarness],
       agent: globalSettings.agent,
@@ -2287,6 +2290,94 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   }
                 />
               </PropertyGroup>
+
+              <FormField
+                label="Quota guard"
+                schemaPath="usageGuard"
+                htmlFor="settings-usage-guard"
+              >
+                <input
+                  id="settings-usage-guard"
+                  type="number"
+                  min={1}
+                  max={100}
+                  placeholder="Off"
+                  value={
+                    workflowProperties.usageGuard?.pauseAtPercentUsed ?? ""
+                  }
+                  onChange={(event) => {
+                    const value = event.target.valueAsNumber;
+                    postWorkflowPropertiesUpdate({
+                      usageGuard:
+                        Number.isInteger(value) && value >= 1 && value <= 100
+                          ? {
+                              ...workflowProperties.usageGuard,
+                              pauseAtPercentUsed: value,
+                            }
+                          : undefined,
+                    });
+                  }}
+                />
+                {workflowProperties.usageGuard && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={
+                        workflowProperties.usageGuard.resumeAtReset !== false
+                      }
+                      onChange={(event) =>
+                        postWorkflowPropertiesUpdate({
+                          usageGuard: {
+                            ...workflowProperties.usageGuard!,
+                            resumeAtReset: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    Resume after reset
+                  </label>
+                )}
+                {workflowProperties.usageGuard && (
+                  <fieldset id="settings-usage-guard-fallbacks">
+                    <legend className="text-xs text-description-fg">
+                      Instead of pausing, move the step to (tried in the order
+                      checked):{" "}
+                      {workflowProperties.usageGuard.fallbackHarnesses
+                        ?.map((harnessId) => HARNESS_INFO[harnessId].name)
+                        .join(", ") ?? "none"}
+                    </legend>
+                    {HARNESS_DISPLAY_ORDER.map((harnessId) => (
+                      <label key={harnessId}>
+                        <input
+                          type="checkbox"
+                          checked={
+                            workflowProperties.usageGuard!.fallbackHarnesses?.includes(
+                              harnessId
+                            ) ?? false
+                          }
+                          onChange={(event) => {
+                            const current =
+                              workflowProperties.usageGuard!
+                                .fallbackHarnesses ?? [];
+                            const next = event.target.checked
+                              ? [...current, harnessId]
+                              : current.filter((id) => id !== harnessId);
+                            const { fallbackHarnesses: _previous, ...rest } =
+                              workflowProperties.usageGuard!;
+                            postWorkflowPropertiesUpdate({
+                              usageGuard:
+                                next.length > 0
+                                  ? { ...rest, fallbackHarnesses: next }
+                                  : rest,
+                            });
+                          }}
+                        />
+                        {HARNESS_INFO[harnessId].name}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </FormField>
 
               <FormField
                 label="Max Steps"

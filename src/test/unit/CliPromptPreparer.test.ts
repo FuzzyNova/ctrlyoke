@@ -2608,9 +2608,14 @@ suite("CliPromptPreparer", () => {
 
     const originalReadFile = fs.promises.readFile;
     let readFileCalls = 0;
+    // Only reads of the reference count: this stub is process-wide, and other
+    // code in a busy extension host reads files while the test awaits.
     fs.promises.readFile = (async (
-      ..._args: Parameters<typeof originalReadFile>
+      ...args: Parameters<typeof originalReadFile>
     ) => {
+      if (String(args[0]) !== referencePath) {
+        return originalReadFile(...args);
+      }
       readFileCalls++;
       throw new Error(
         "Tier 1 references over MAX_CONTENT_SIZE must never be read"

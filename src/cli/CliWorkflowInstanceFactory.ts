@@ -31,6 +31,11 @@ export interface CliWorkflowInstanceDependencies {
    */
   cliVarOverrides?: Readonly<Record<string, string>>;
   compatibilityRegistry?: HarnessCapabilityRegistry;
+  /**
+   * The usage guard's quota reader (the stored provider snapshots; the CLI
+   * never refreshes providers). Child instances get the same reader.
+   */
+  readHarnessQuota?: WorkflowInstanceExecutionOptions["readHarnessQuota"];
 }
 
 export function createCliWorkflowInstance(
@@ -48,6 +53,7 @@ export function createCliWorkflowInstance(
     runnerHostIdentity,
     workflowSessionIdFromOverride,
     compatibilityRegistry,
+    readHarnessQuota,
   } = dependencies;
 
   return new WorkflowInstance(
@@ -69,7 +75,10 @@ export function createCliWorkflowInstance(
     undefined,
     workflowSessionIdFromOverride,
     undefined,
-    executionOptions
+    {
+      ...executionOptions,
+      readHarnessQuota: executionOptions.readHarnessQuota ?? readHarnessQuota,
+    }
   );
 }
 

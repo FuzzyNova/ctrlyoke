@@ -34,6 +34,8 @@ import type { CliEvent, CliOutput, StatusMessage } from "./WebviewMessageTypes";
 export const TIMELINE_STORAGE_FILES = {
   MANIFEST: "manifest.json",
   EVENTS: "events.jsonl",
+  /** Live per-attempt usage readings for the running host (not part of the timeline). */
+  LIVE_USAGE: "live-usage.json",
 } as const;
 
 export const TIMELINE_STORAGE_KIND = "timeline" as const;

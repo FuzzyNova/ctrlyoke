@@ -151,6 +151,58 @@ describe("RunSummaryBanner", () => {
     }
   );
 
+  it("shows a pause reason and live countdown only while paused", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000_000);
+      const reason = {
+        code: "usage-guard" as const,
+        harnessId: "claude-cli",
+        windowLabel: "5h",
+        percentUsed: 90,
+        threshold: 90,
+        message: "Quota reached",
+        resumeAt: Date.now() + 72_000,
+      };
+      const props = {
+        executionState: EXECUTION_STATES.PAUSED,
+        pauseReason: reason,
+      };
+      const { rerender } = renderBanner(props);
+      expect(screen.getByTestId("run-pause-reason")).toHaveTextContent(
+        "Quota reached"
+      );
+      expect(
+        screen.getByText("Resumes automatically in 1m 12s")
+      ).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(
+        screen.getByText("Resumes automatically in 1m 10s")
+      ).toBeInTheDocument();
+      const base = {
+        runId: 14,
+        startedAt: 1,
+        isPinned: true,
+        onTogglePinned: vi.fn(),
+        showBackToLive: false,
+      };
+      rerender(
+        <RunSummaryBanner
+          {...base}
+          executionState={EXECUTION_STATES.RUNNING}
+          pauseReason={reason}
+        />
+      );
+      expect(screen.queryByTestId("run-pause-reason")).not.toBeInTheDocument();
+      rerender(
+        <RunSummaryBanner {...base} executionState={EXECUTION_STATES.PAUSED} />
+      );
+      expect(screen.queryByTestId("run-pause-reason")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps an ordinary execution error labeled error", () => {
     renderBanner({ executionState: EXECUTION_STATES.ERROR });
 

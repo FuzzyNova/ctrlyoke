@@ -18,7 +18,11 @@
 
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
-import { queueTargetKey } from "./utils/OutputTargetKeys";
+import {
+  finalTargetKey,
+  outputTargetKey,
+  queueTargetKey,
+} from "./utils/OutputTargetKeys";
 import { getWorkflowStepDisplayText } from "./utils/InlineWorkflowSummary";
 ensureMinFsThreadpoolSize(64);
 
@@ -47,6 +51,7 @@ import type {
 import type { WorkflowRunManifest } from "./types/WorkflowTimelineTypes";
 import {
   assertNever,
+  getFinalStepPassCount,
   getStepType,
   isPromptStep,
   isScriptStep,
@@ -129,6 +134,10 @@ import type { SubWorkflowParentLink } from "./types/SubWorkflowTypes";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
+import { readStoredHarnessQuotaSnapshots } from "./core/harness/shared/usage/HarnessUsageService";
+import { summarizeHarnessQuota } from "./core/harness/shared/usage/HarnessUsageSummary";
+import { getModelFamily } from "./utils/ModelConstants";
+import type { HarnessId } from "./types/DashboardConstants";
 import {
   createUserConfigBackend,
   createWorkspaceConfigBackend,
@@ -185,6 +194,17 @@ import {
   type ResolvedParallelItem,
 } from "./core/ParallelGroupTopology";
 import { RunOutputResolver } from "./core/orchestration/RunOutputResolver";
+import {
+  projectResolvedAttemptUsage,
+  type AttemptUsageProjection,
+} from "./core/orchestration/AttemptUsageProjection";
+import {
+  collectRunningPromptTargets,
+  resolveCallingStepAddress,
+  selectSelfUsage,
+  type SelfUsage,
+} from "./core/orchestration/SelfUsageResolver";
+import { readLiveUsageEntry } from "./utils/LiveUsageFile";
 import { buildPriorContextXmlFromItems } from "./core/HarnessIntegration";
 import type { PriorContextItem } from "./core/HarnessIntegration";
 import { getStepOutputText } from "./utils/StepOutputText";
@@ -1522,6 +1542,64 @@ export class CtrlYokeMCPServer {
   }
 
   /**
+   * The calling step's own usage, for `workflow_status.self`. Only the attached
+   * run has a caller: a `run` argument naming a descendant gets none. Advisory:
+   * any failure leaves `self` out rather than failing the status read.
+   */
+  private async resolveSelfUsage(
+    selected: { workflowKey: WorkflowKey; runRef: RunRef },
+    steps: readonly WorkflowStep[],
+    finalPassCount: number,
+    runningTargets: ReadonlySet<string>
+  ): Promise<SelfUsage | undefined> {
+    const attached = this.requireRunAddress(MCP_WORKFLOW_STATUS_TOOL_NAME);
+    if (
+      attached.workflowKey !== selected.workflowKey ||
+      attached.runRef !== selected.runRef
+    ) {
+      return undefined;
+    }
+    const address = resolveCallingStepAddress(
+      process.env[CTRLYOKE_ENV_VARS.STEP_TARGET],
+      steps,
+      finalPassCount,
+      runningTargets
+    );
+    if (!address) {
+      return undefined;
+    }
+    try {
+      const live = await readLiveUsageEntry(
+        WorkflowPaths.liveUsagePath(
+          this.workspaceRoot,
+          selected.workflowKey,
+          selected.runRef
+        ),
+        address.liveKey
+      );
+      const resolved = await new RunOutputResolver().resolveLatestAttempts(
+        WorkflowPaths.manifestPath(
+          this.workspaceRoot,
+          selected.workflowKey,
+          selected.runRef
+        ),
+        [address.target]
+      );
+      return (
+        selectSelfUsage(
+          address,
+          live,
+          resolved.get(outputTargetKey(address.target))
+        ) ?? {
+          step: address.step,
+        }
+      );
+    } catch {
+      return { step: address.step };
+    }
+  }
+
+  /**
    * Handle workflow_status tool invocation
    * Returns queue metadata and a one-row summary per step
    */
@@ -1627,6 +1705,81 @@ export class CtrlYokeMCPServer {
         );
       })
     );
+    // Token, cost and context-window facts for finished prompt steps: one
+    // streamed read of the timeline, advisory like the metadata above.
+    const finishedStepUsage = new Map<number, AttemptUsageProjection>();
+    const finishedPromptIndices = allSteps
+      .map((step, index) => ({ step, index }))
+      .filter(
+        ({ step, index }) =>
+          isPromptStep(step) &&
+          (stepStatuses[index] === STEP_STATUS.COMPLETED ||
+            stepStatuses[index] === STEP_STATUS.FAILED ||
+            stepStatuses[index] === STEP_STATUS.CANCELLED)
+      )
+      .map(({ index }) => index);
+    const finalPassCount = getFinalStepPassCount(runtime.finalStep);
+    const finalTargets = Array.from(
+      { length: finalPassCount },
+      (_, loopIndex) =>
+        ({
+          kind: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex,
+        }) as const
+    );
+    let finalPassUsage:
+      { pass: number; usage: AttemptUsageProjection } | undefined;
+    if (
+      selected.runRef &&
+      (finishedPromptIndices.length > 0 || finalTargets.length > 0)
+    ) {
+      try {
+        const resolved = await new RunOutputResolver().resolveLatestAttempts(
+          WorkflowPaths.manifestPath(
+            this.workspaceRoot,
+            selected.workflowKey,
+            selected.runRef
+          ),
+          [
+            ...finishedPromptIndices.map(
+              (stepIndex) =>
+                ({
+                  kind: FINAL_STEP_PHASES.QUEUE,
+                  stepIndex,
+                }) as const
+            ),
+            ...finalTargets,
+          ]
+        );
+        for (const { loopIndex } of finalTargets) {
+          const usage = projectResolvedAttemptUsage(
+            resolved.get(finalTargetKey(loopIndex))
+          );
+          if (usage) finalPassUsage = { pass: loopIndex + 1, usage };
+        }
+        for (const index of finishedPromptIndices) {
+          const usage = projectResolvedAttemptUsage(
+            resolved.get(queueTargetKey(index))
+          );
+          if (usage) {
+            finishedStepUsage.set(index, usage);
+          }
+        }
+      } catch {
+        // Usage is advisory; status stays available if history is missing.
+      }
+    }
+    const self = await this.resolveSelfUsage(
+      selected,
+      allSteps,
+      getFinalStepPassCount(runtime.finalStep),
+      collectRunningPromptTargets(
+        allSteps,
+        stepStatuses,
+        runtime.finalStep,
+        runtime.executionState
+      )
+    );
     // One row per step, so a long-running orchestrator's status stays small no
     // matter how many steps it has appended. Full prompts and scripts are a
     // read_output call away.
@@ -1659,6 +1812,7 @@ export class CtrlYokeMCPServer {
         harness: effective?.harness,
         executionMode: effective?.executionMode,
         model: effective?.model,
+        ...finishedStepUsage.get(index),
         sessionId: isPromptStep(p) ? (p.sessionId ?? null) : null,
         resumeSession: effective?.resumeSession ?? false,
         ...(liveChildRuns.has(index)
@@ -1713,6 +1867,7 @@ export class CtrlYokeMCPServer {
         maxSteps,
         remainingSteps: isUnlimited(maxSteps) ? -1 : maxSteps - allSteps.length,
         stopReason: runtime.stopReason ?? null,
+        ...(runtime.pauseReason ? { pauseReason: runtime.pauseReason } : {}),
         conditionPresets: summarizeMcpConditionPresets(
           queueData,
           ConfigurationUtils.getDefaultMaxRetries()
@@ -1724,21 +1879,31 @@ export class CtrlYokeMCPServer {
         descriptorRevision: selected.descriptorRevision,
       },
       steps,
-      ...(finalStepSubWorkflow
+      ...(self ? { self } : {}),
+      ...(finalStepSubWorkflow || finalPassUsage
         ? {
             finalStep: {
-              pass: finalStepSubWorkflow.passNumber,
-              childRun: {
-                ...(finalStepSubWorkflow.output.childWorkflowKey !== undefined
-                  ? {
-                      workflowKey: finalStepSubWorkflow.output.childWorkflowKey,
-                    }
-                  : {}),
-                ...(finalStepSubWorkflow.output.childRunRef !== undefined
-                  ? { runRef: finalStepSubWorkflow.output.childRunRef }
-                  : {}),
-                outcome: finalStepSubWorkflow.output.outcome,
-              },
+              pass: finalStepSubWorkflow?.passNumber ?? finalPassUsage!.pass,
+              ...(finalPassUsage
+                ? { usagePass: finalPassUsage.pass, ...finalPassUsage.usage }
+                : {}),
+              ...(finalStepSubWorkflow
+                ? {
+                    childRun: {
+                      ...(finalStepSubWorkflow.output.childWorkflowKey !==
+                      undefined
+                        ? {
+                            workflowKey:
+                              finalStepSubWorkflow.output.childWorkflowKey,
+                          }
+                        : {}),
+                      ...(finalStepSubWorkflow.output.childRunRef !== undefined
+                        ? { runRef: finalStepSubWorkflow.output.childRunRef }
+                        : {}),
+                      outcome: finalStepSubWorkflow.output.outcome,
+                    },
+                  }
+                : {}),
             },
           }
         : {}),
@@ -2411,18 +2576,45 @@ export class CtrlYokeMCPServer {
       );
     }
 
+    // Quota windows come from the stored snapshot file only; this process
+    // never refreshes providers.
+    const usageSettings = ConfigurationUtils.getHarnessUsageSettings();
+    const storedQuotas: Awaited<
+      ReturnType<typeof readStoredHarnessQuotaSnapshots>
+    > = usageSettings.enabled
+      ? await readStoredHarnessQuotaSnapshots().catch(() => ({}))
+      : {};
+    const now = Date.now();
+
     // Filter to available harnesses only
     const availableHarnesses = capabilities.harnesses
       .filter((h) => h.available)
-      .map((h) => ({
-        id: h.id,
-        displayName: h.displayName,
-        available: true,
-        models: h.models.map((m) => m.value),
-      }));
+      .map((h) => {
+        const models = h.models.map((m) => m.value);
+        const quota = storedQuotas[h.id as HarnessId];
+        const usage = quota ? summarizeHarnessQuota(quota, now) : undefined;
+        const modelFamilies: Record<string, string> = {};
+        for (const model of models) {
+          const family = getModelFamily(h.id, model);
+          if (family) modelFamilies[model] = family;
+        }
+        return {
+          id: h.id,
+          displayName: h.displayName,
+          available: true,
+          models,
+          ...(Object.keys(modelFamilies).length > 0 && { modelFamilies }),
+          ...(usage && { usage }),
+        };
+      });
 
     const response = {
       generatedAt: capabilities.generatedAt,
+      // The user's warning level, so agents compare `percentUsed` against it
+      // rather than a hardcoded default.
+      ...(usageSettings.enabled && {
+        usageWarningPercentUsed: usageSettings.warningPercentUsed,
+      }),
       harnesses: availableHarnesses,
     };
 

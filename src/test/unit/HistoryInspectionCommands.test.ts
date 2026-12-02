@@ -20,6 +20,7 @@ import {
   CLI_EVENT_TYPES,
 } from "../../types/DashboardConstants";
 import type { CliEvent, UniversalCliOutput } from "../../types/CliOutputTypes";
+import type { CliOutput, TokenStats } from "../../types/WebviewMessageTypes";
 import { SCRIPT_EVENT_KIND_BY_SOURCE } from "../../core/orchestration/HistoryCandidateExtractor";
 import type {
   RunRef,
@@ -691,6 +692,127 @@ suite("CLI history inspection command handlers", () => {
     }
     assert.deepStrictEqual(chunks, ["abcde"]);
     assert.match(io.output.join("\n"), /use --cursor 5/);
+  });
+
+  test("steps --json reports the last attempt's usage and omits it when unrecorded", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-steps-usage-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const workingFile = WorkflowPaths.runFilePath(workspaceRoot, key, runRef);
+      await fs.mkdir(path.dirname(workingFile), { recursive: true });
+      await fs.writeFile(
+        workingFile,
+        JSON.stringify({
+          steps: [{ prompt: "one" }, { prompt: "two" }, { prompt: "three" }],
+          finalStep: { prompt: "review" },
+          _runtime: {
+            executionState: EXECUTION_STATES.COMPLETED,
+            currentIndex: 3,
+          },
+        })
+      );
+      const manager = new TestHistoryManager(
+        new Map(),
+        new Map([
+          [
+            key,
+            [
+              {
+                workflowKey: key,
+                runRef,
+                runDirectory: path.dirname(workingFile),
+                runId: 1,
+                startedAt: 10,
+                executionState: EXECUTION_STATES.COMPLETED,
+                definitionRevision: 1,
+                stepCount: 3,
+                hasFinalStep: true,
+                hasMixedHarnesses: false,
+                hasMixedModels: false,
+              },
+            ],
+          ],
+        ])
+      );
+      const queue = (stepIndex: number) =>
+        ({ kind: FINAL_STEP_PHASES.QUEUE, stepIndex }) as const;
+      const tokens = {
+        prompt: 100,
+        completion: 20,
+        total: 120,
+        contextWindowUsed: 200,
+        contextWindowSize: 1000,
+        compactionCount: 2,
+        cost: { usd: 0.25, source: "registry", confidence: "estimated" },
+      } as unknown as TokenStats;
+      const output = (extra: Partial<CliOutput> = {}): CliOutput => ({
+        elapsed: 1,
+        isStreaming: false,
+        ...extra,
+      });
+      const resolver = new TestRunOutputResolver([
+        // Step 0: attempt 0 is superseded by attempt 1; a later follow-up
+        // reading wins the context window.
+        settledAttempt(queue(0), {
+          attemptIndex: 0,
+          output: output({ tokens: { prompt: 1, completion: 1 } }),
+        }),
+        settledAttempt(queue(0), {
+          attemptIndex: 1,
+          output: output({ tokens }),
+        }),
+        {
+          ...settledAttempt(queue(0), {
+            attemptIndex: 1,
+            output: output({ contextWindow: { used: 500, size: 1000 } }),
+          }),
+          continuation: true,
+          appendsOutput: true,
+        },
+        // Step 1 recorded no usage at all.
+        settledAttempt(queue(1), { output: output() }),
+        settledAttempt(
+          { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+          { output: output({ tokens: { prompt: 5, completion: 5 } }) }
+        ),
+      ]);
+      const io = new TestIo();
+
+      await stepsHistoryCommand(
+        { workflow: key, json: true },
+        io,
+        dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          manager,
+          resolver,
+          undefined,
+          workspaceRoot
+        )
+      );
+
+      const value = JSON.parse(io.output[0]);
+      const [first, second, third] = value.steps;
+      assert.strictEqual(first.tokens.total, 120);
+      assert.strictEqual(first.cost.usd, 0.25);
+      assert.strictEqual(first.compactionCount, 2);
+      assert.deepStrictEqual(first.contextWindow, {
+        usedTokens: 500,
+        size: 1000,
+        percentUsed: 50,
+      });
+      for (const row of [second, third]) {
+        for (const field of ["tokens", "cost", "contextWindow"]) {
+          assert.ok(!(field in row), field);
+        }
+      }
+      assert.strictEqual(value.finalStep.passes[0].tokens.prompt, 5);
+      assert.ok(!("cost" in value.finalStep.passes[0]));
+    } finally {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
   });
 
   test("shows working-file steps and counts retry and final-step lifecycle events", async () => {

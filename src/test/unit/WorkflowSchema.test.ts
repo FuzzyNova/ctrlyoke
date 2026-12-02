@@ -342,6 +342,60 @@ suite("Workflow template schema", () => {
     assert.deepStrictEqual(parsed.worktreePresets, { lane });
   });
 
+  test("validates and preserves the workflow usage guard", async () => {
+    const usageGuard = { pauseAtPercentUsed: 90, resumeAtReset: false };
+    const document = { steps: [{ prompt: "x" }], usageGuard };
+    assert.strictEqual(
+      validate(document),
+      true,
+      JSON.stringify(validate.errors)
+    );
+    const parsed = await new PromptFileParser().validateAndNormalize(
+      document,
+      process.cwd()
+    );
+    assert.deepStrictEqual(parsed.usageGuard, usageGuard);
+    for (const invalid of [
+      { pauseAtPercentUsed: 0 },
+      { pauseAtPercentUsed: 90, extra: true },
+    ]) {
+      assert.strictEqual(validate({ ...document, usageGuard: invalid }), false);
+    }
+  });
+
+  test("validates and preserves usage guard fallback harnesses", async () => {
+    const usageGuard = {
+      pauseAtPercentUsed: 90,
+      fallbackHarnesses: ["copilot-cli", "codex-cli"],
+    };
+    const document = { steps: [{ prompt: "x" }], usageGuard };
+    assert.strictEqual(
+      validate(document),
+      true,
+      JSON.stringify(validate.errors)
+    );
+    const parsed = await new PromptFileParser().validateAndNormalize(
+      document,
+      process.cwd()
+    );
+    assert.deepStrictEqual(parsed.usageGuard, usageGuard);
+    for (const fallbackHarnesses of [
+      [],
+      ["copilot-cli", "copilot-cli"],
+      ["not-a-harness"],
+      "copilot-cli",
+    ]) {
+      assert.strictEqual(
+        validate({
+          ...document,
+          usageGuard: { pauseAtPercentUsed: 90, fallbackHarnesses },
+        }),
+        false,
+        JSON.stringify(fallbackHarnesses)
+      );
+    }
+  });
+
   test("stamps every bundled workflow template with schemaVersion 1", () => {
     const workflowsDirectory = path.resolve(
       __dirname,

@@ -1,6 +1,8 @@
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
+import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
+import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
 import { Command } from "commander";
 import chalk from "chalk";
 import * as path from "path";
@@ -47,6 +49,7 @@ import type {
   FinalStepRuntimeState,
   RunnerHostIdentity,
 } from "./types/CtrlYokeTypes";
+import { readStoredHarnessQuota } from "./core/harness/shared/usage/HarnessUsageService";
 import {
   getFinalStepPassCount,
   projectWorktreeRuntime,
@@ -164,6 +167,8 @@ import {
   importRunCommand,
   registerImportCommand,
 } from "./cli/RunImportCommand";
+import { registerUsageCommand } from "./cli/UsageCommandDefinitions";
+import { usageCommand } from "./cli/UsageCommands";
 import { registerStatusCommand } from "./cli/StatusCommandDefinitions";
 import { registerServerCommand } from "./cli/ServerCommand";
 import { statusCommand } from "./cli/CliStatusCommand";
@@ -534,6 +539,15 @@ registerImportCommand(program, async (options) => {
   if (continuationExitCode !== undefined) {
     process.exit(continuationExitCode);
   }
+});
+
+registerUsageCommand(program, {
+  usage: (options) =>
+    handleHistoryCommand(
+      usageCommand(options, { writeOut: (message) => console.log(message) }),
+      options.json === true,
+      "usage"
+    ),
 });
 
 registerStatusCommand(program, {
@@ -1248,6 +1262,8 @@ async function runCommand(
     runnerHostIdentity: cliRunnerHostIdentity,
     workflowSessionIdFromOverride: options.sessionId !== undefined,
     cliVarOverrides: config.vars,
+    readHarnessQuota: (harnessId: HarnessId) =>
+      readStoredHarnessQuota(harnessId),
   };
   let subWorkflowLauncher: SubWorkflowLauncher;
   let registerChildProgressReporter = (
@@ -1310,6 +1326,7 @@ async function runCommand(
   // shutdown() requests a stop and waits for the execution to settle, which
   // guarantees the runner lock has been released before exit.
   let interrupted = false;
+  const waitAbort = new AbortController();
   const triggerGracefulShutdown = installTwoStageShutdown({
     signals: process,
     signalNames: [
@@ -1349,6 +1366,7 @@ async function runCommand(
     exitOnSuccess: false,
     onShutdownStarted: () => {
       interrupted = true;
+      waitAbort.abort();
     },
   });
   stopWorkflowOnClosedPipe(process.stdout, triggerGracefulShutdown);
@@ -1465,6 +1483,19 @@ async function runCommand(
       }
     }
 
+    await waitForUsageGuardResumes({
+      getState: () => instance.promptQueue.getState(),
+      resume: () => instance.resume(undefined, undefined, { automatic: true }),
+      signal: waitAbort.signal,
+      announce: (reason) => {
+        if (!options.quiet && !options.json) {
+          CliTerminalFormatter.renderPauseReason(reason);
+          console.log(
+            `Will resume at ${new Date(reason.resumeAt!).toISOString()} (Ctrl+C leaves the run paused).`
+          );
+        }
+      },
+    });
     releaseLiveOutputState();
 
     const state = instance.promptQueue.getState();
@@ -1518,6 +1549,8 @@ async function runCommand(
         console.log(chalk.green("✓ Workflow completed successfully"));
       } else if (state.stopReason) {
         CliTerminalFormatter.renderGuardrailStopReason(state.stopReason);
+      } else if (state.pauseReason) {
+        CliTerminalFormatter.renderPauseReason(state.pauseReason);
       } else {
         console.log(chalk.red("✗ Workflow ended: " + state.status));
       }
@@ -2340,6 +2373,9 @@ async function executeAddressedCliOperation(
     );
     return;
   }
+
+  const persisted = await readRunDefinition(workspaceRoot, workflowKey, runRef);
+  recordContinueUsageGuardOverride(instance, persisted);
 
   await instance.executeContinuationAtRun(
     workflowKey,

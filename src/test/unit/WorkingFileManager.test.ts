@@ -382,6 +382,63 @@ suite("WorkingFileManager", () => {
     assert.deepStrictEqual(persisted._runtime?.stopReason, stopReason);
   });
 
+  test("persists the pause reason and restores it on rehydrate; older files load without one", async () => {
+    const workingFilePath = tempFile("pause-reason");
+    await writeTempJson(workingFilePath, makeMinimalWorkingFile());
+    const pauseReason = {
+      code: "usage-guard" as const,
+      harnessId: "claude-cli",
+      windowLabel: "5 hour",
+      percentUsed: 93,
+      threshold: 90,
+      resetAt: 1_000,
+      resumeAt: 61_000,
+      message: "Paused: claude-cli 5 hour window is 93% used",
+    };
+    const access = makeMockAccess(workingFilePath);
+    access.getStatus = () => EXECUTION_STATES.PAUSED;
+    access.getRuntimeState = () => ({
+      status: EXECUTION_STATES.PAUSED,
+      stopped: false,
+      totalPausedDuration: 0,
+      pauseReason,
+    });
+    await new WorkingFileManager(access).updateWorkingFile();
+
+    const persisted = JSON.parse(
+      await fs.readFile(workingFilePath, "utf8")
+    ) as WorkingFile;
+    assert.deepStrictEqual(persisted._runtime?.pauseReason, pauseReason);
+
+    const queue = new PromptQueue();
+    await queue.restoreFromWorkingFile(workingFilePath);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(queue.getState().pauseReason, pauseReason);
+
+    // The reason is runtime-only: a state without one drops it from disk.
+    access.getStatus = () => EXECUTION_STATES.RUNNING;
+    access.getRuntimeState = () => ({
+      status: EXECUTION_STATES.RUNNING,
+      stopped: false,
+      totalPausedDuration: 0,
+    });
+    await new WorkingFileManager(access).updateWorkingFile();
+    const cleared = JSON.parse(
+      await fs.readFile(workingFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(cleared._runtime?.pauseReason, undefined);
+
+    const older = makeMinimalWorkingFile();
+    older._runtime = {
+      currentIndex: 0,
+      executionState: EXECUTION_STATES.PAUSED,
+    };
+    await writeTempJson(workingFilePath, older);
+    const olderQueue = new PromptQueue();
+    await olderQueue.restoreFromWorkingFile(workingFilePath);
+    assert.strictEqual(olderQueue.getState().pauseReason, undefined);
+  });
+
   test("persists a finalStep session ID through PromptQueue", async () => {
     const workingFilePath = tempFile("final-step-session");
     const workingFile = makeMinimalWorkingFile();

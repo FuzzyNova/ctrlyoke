@@ -92,7 +92,10 @@ function observedSince(period: HarnessObservedPeriod, now: number): number {
   return monday.getTime();
 }
 
-function observedKey(period: HarnessObservedPeriod, now: number): string {
+export function observedKey(
+  period: HarnessObservedPeriod,
+  now: number
+): string {
   const date = new Date(observedSince(period, now));
   return formatLocalDayKey(date);
 }
@@ -544,6 +547,26 @@ function stripPersistedQuota(
     ...cloneQuota(quota),
     message: undefined,
   };
+}
+
+/** Read stored quotas without locking, writing, quarantining or refreshing. */
+export async function readStoredHarnessQuotaSnapshots(
+  filePath: string = providerSnapshotsPath()
+): Promise<Partial<Record<HarnessId, HarnessQuotaSnapshot>>> {
+  try {
+    return (await readPersistedProviderUsage(filePath))?.snapshots ?? {};
+  } catch (error) {
+    if (isNewerSchemaError(error)) return {};
+    throw error;
+  }
+}
+
+/** One harness's stored quota, read the same way as `readStoredHarnessQuotaSnapshots`. */
+export async function readStoredHarnessQuota(
+  harnessId: HarnessId,
+  filePath: string = providerSnapshotsPath()
+): Promise<HarnessQuotaSnapshot | undefined> {
+  return (await readStoredHarnessQuotaSnapshots(filePath))[harnessId];
 }
 
 /**

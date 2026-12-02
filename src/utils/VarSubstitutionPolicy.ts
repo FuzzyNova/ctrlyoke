@@ -488,6 +488,10 @@ export const VAR_SUBSTITUTION_EXCLUDED_FIELDS = [
     reason:
       "Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
   },
+  {
+    path: "usageGuard",
+    reason: "Quota guard values are structural and are not substituted.",
+  },
   { path: "vars", reason: "Variables are not recursively expanded." },
   {
     path: "steps[].workflow",

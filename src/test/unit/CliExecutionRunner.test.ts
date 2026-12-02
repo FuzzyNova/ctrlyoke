@@ -980,6 +980,7 @@ suite("CliExecutionRunner", () => {
       prompt: { prompt: "group member" },
       workflowContext: {
         promptIndex: 1,
+        stepTarget: "queue-step-id",
         allPrompts: [{ prompt: "first" }, { prompt: "group member" }],
         workflowFile: {
           steps: [{ prompt: "first" }, { prompt: "group member" }],
@@ -992,7 +993,29 @@ suite("CliExecutionRunner", () => {
 
     assert.strictEqual(await runner.executeHeadless(session, []), true);
     assert.strictEqual(getHeadlessEnv()?.CTRLYOKE_PROMPT_INDEX, "1");
+    assert.strictEqual(
+      getHeadlessEnv()?.[CTRLYOKE_ENV_VARS.STEP_TARGET],
+      "queue-step-id"
+    );
     assert.strictEqual(getHeadlessEnv()?.CTRLYOKE_PARALLEL_GROUP_ID, "group-1");
+  });
+
+  test("exports the final pass target to the harness process", async () => {
+    const { runner, getHeadlessEnv } = createRunner();
+    const session = new CliExecutionSession({
+      prompt: { prompt: "final pass" },
+      workflowContext: {
+        promptIndex: 1,
+        stepTarget: "final:2",
+        allPrompts: [{ prompt: "queue" }],
+      },
+    });
+
+    assert.strictEqual(await runner.executeHeadless(session, []), true);
+    assert.strictEqual(
+      getHeadlessEnv()?.[CTRLYOKE_ENV_VARS.STEP_TARGET],
+      "final:2"
+    );
   });
 
   test("exports the active working file to the harness process", async () => {

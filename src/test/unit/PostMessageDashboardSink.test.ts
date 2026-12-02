@@ -4,6 +4,52 @@ import { MESSAGE_TYPES } from "../../types/DashboardConstants";
 import { PostMessageDashboardSink } from "../../ui/PostMessageDashboardSink";
 
 suite("PostMessageDashboardSink", () => {
+  test("serializes pause reasons on restore and state changes", async () => {
+    const messages: any[] = [];
+    const sink = new PostMessageDashboardSink((message) =>
+      messages.push(JSON.parse(JSON.stringify(message)))
+    );
+    const reason = {
+      code: "usage-guard" as const,
+      harnessId: "claude-cli",
+      windowLabel: "5h",
+      percentUsed: 90,
+      threshold: 90,
+      message: "Quota reached",
+      resumeAt: 1234,
+    };
+    await sink.updateSessionRestored(
+      "test",
+      [],
+      [],
+      "paused",
+      0,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      reason
+    );
+    sink.updateExecutionState(
+      "paused",
+      undefined,
+      undefined,
+      undefined,
+      reason
+    );
+    sink.updateExecutionState("running");
+    assert.deepEqual(
+      messages.map((message) => message.pauseReason),
+      [reason, reason, null]
+    );
+  });
+
   test("serializes settled sub-workflow metadata to the dashboard", () => {
     const messages: unknown[] = [];
     const sink = new PostMessageDashboardSink((message) =>

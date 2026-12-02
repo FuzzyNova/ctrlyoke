@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   getModelDisplayName,
+  getModelFamily,
   isKnownCopilotModel,
   getClaudeModelName,
   isPinnedClaudeModelId,
@@ -386,5 +387,42 @@ suite("ModelConstants", () => {
     test("MODEL_NONE is 'none'", () => {
       assert.strictEqual(MODEL_NONE, "none");
     });
+  });
+});
+
+suite("model families", () => {
+  test("normalizes cross-harness model names", () => {
+    for (const [harness, model] of [
+      ["claude-cli", "opus"],
+      ["claude-cli", "claude-opus-5"],
+      ["copilot-cli", "claude-opus-5.5"],
+      ["opencode-cli", "opencode/claude-opus-5-5"],
+      ["antigravity-cli", "claude-opus-5-5-high"],
+    ]) {
+      assert.strictEqual(getModelFamily(harness, model), "claude-opus");
+    }
+    assert.strictEqual(
+      getModelFamily("claude-cli", "claude-sonnet-4-6"),
+      "claude-sonnet"
+    );
+    assert.strictEqual(
+      getModelFamily("copilot-cli", "gpt-6.2-sol"),
+      getModelFamily("codex-cli", "gpt-6.2-sol")
+    );
+    assert.strictEqual(
+      getModelFamily("antigravity-cli", "gemini-4-neon-high"),
+      getModelFamily("copilot-cli", "gemini-4-neon")
+    );
+  });
+  test("does not guess unknown models", () => {
+    for (const model of [
+      "auto",
+      "unknown",
+      "gpt-999-unknown",
+      "gemini-4-unknown",
+      "claude-mystery-5",
+    ]) {
+      assert.strictEqual(getModelFamily("copilot-cli", model), undefined);
+    }
   });
 });

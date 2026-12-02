@@ -167,16 +167,18 @@ suite("ScriptProcessRunner", () => {
       const [timedOut, completed] = await Promise.all([
         timedOutRunner.run({
           cwd: root,
-          timeout: 300,
+          // Long enough for node to start and print under a loaded `npm test`;
+          // the 'slow' write stays far beyond it.
+          timeout: 3000,
           argv: [
             nodeExecutable,
             "-e",
-            "process.stdout.write('partial'); setTimeout(() => process.stdout.write('slow'), 2000)",
+            "process.stdout.write('partial'); setTimeout(() => process.stdout.write('slow'), 20000)",
           ],
         }),
         completingRunner.run({
           cwd: root,
-          timeout: 1000,
+          timeout: 10000,
           argv: [nodeExecutable, "-e", "process.stdout.write('fast')"],
         }),
       ]);

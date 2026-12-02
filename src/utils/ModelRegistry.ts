@@ -35,6 +35,7 @@ import {
   CODEX_CLI_MODEL_LABELS,
 } from "./ModelConstants";
 import type { CapabilitiesModel } from "../types/CapabilitiesTypes";
+import { HARNESS_IDS, type HarnessId } from "../types/DashboardConstants";
 import { CodexAppServerClient } from "../core/harness/codex/CodexAppServerClient";
 import { ClaudeModelCatalogClient } from "../core/harness/claude/ClaudeModelCatalogClient";
 import { collectQwenModelProviderIds } from "../core/harness/qwen/QwenModelProviders";
@@ -770,6 +771,32 @@ export function getQwenModelIdsSync(): string[] {
  */
 export function getAntigravityModelIdsSync(): string[] {
   return cachedAntigravityModelIds;
+}
+
+/**
+ * Model IDs a harness accepts, in its catalog order: the discovered list, or
+ * the static fallback while the cache is empty (the standalone CLI never runs
+ * discovery). Qwen has no static list, so it is empty until discovery runs.
+ */
+export function getHarnessModelIdsSync(
+  harnessId: HarnessId
+): readonly string[] {
+  const orFallback = (ids: readonly string[], fallback: readonly string[]) =>
+    ids.length > 0 ? ids : fallback;
+  switch (harnessId) {
+    case HARNESS_IDS.COPILOT_CLI:
+      return orFallback(cachedCopilotCliModelIds, FALLBACK_COPILOT_CLI_MODELS);
+    case HARNESS_IDS.CLAUDE_CLI:
+      return cachedClaudeModels.map((model) => model.value);
+    case HARNESS_IDS.CODEX_CLI:
+      return cachedCodexModels.map((model) => model.value);
+    case HARNESS_IDS.OPENCODE_CLI:
+      return orFallback(cachedOpenCodeModelIds, OPENCODE_CLI_FALLBACK_MODELS);
+    case HARNESS_IDS.QWEN_CLI:
+      return cachedQwenModelIds;
+    case HARNESS_IDS.ANTIGRAVITY_CLI:
+      return orFallback(cachedAntigravityModelIds, ANTIGRAVITY_CLI_MODELS);
+  }
 }
 
 /**

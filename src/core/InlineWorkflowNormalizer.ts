@@ -41,6 +41,7 @@ const SHORTHAND_ROOT_KEYS = [
   PROMPT_PROPERTIES.WORKTREE,
   PROMPT_PROPERTIES.VARS,
   PROMPT_PROPERTIES.MAX_STEPS,
+  PROMPT_PROPERTIES.USAGE_GUARD,
 ] as const;
 
 /** Trust belongs to the file the user approved, so an inline root never supplies it. */
