@@ -9,9 +9,11 @@ import { WorkflowVariableValue } from "@components/shared/WorkflowVariableValue"
 import type {
   ErrorBehavior,
   UserHookConfig,
+  WorkflowUsageGuard,
   WorktreeConfig,
 } from "@root/types/CtrlYokeTypes";
 import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
+import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
 import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
@@ -73,6 +75,8 @@ import {
   FieldDiagnostic,
   CompatibilitySummary,
   ErrorBehaviorEditor,
+  UsageGuardEditor,
+  initialUsageGuard,
   ScriptConditionEditor,
   type ScriptConditionValue,
   AdditionalArgsEditor,
@@ -125,8 +129,6 @@ import {
   DEFAULT_MAX_STEPS,
   PICKER_SHORTCUT_TARGETS,
   type PickerShortcutTarget,
-  HARNESS_DISPLAY_ORDER,
-  HARNESS_INFO,
 } from "../../../../types/DashboardConstants";
 import { isUnlimited } from "../../../../utils/LimitUtils";
 import {
@@ -355,6 +357,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
     workflowProperties.preCondition !== undefined
       ? workflowProperties.preCondition
       : globalSettings.defaultPreCondition;
+  // Omitted runs with the settings default; null turns the guard off over it.
+  const effectiveUsageGuard = resolveWorkflowUsageGuard(
+    workflowProperties.usageGuard,
+    globalSettings.defaultUsageGuard
+  );
 
   // Active drawer page — kept in uiStore (and persisted) so it survives the
   // panel unmounting when it is shown as a closable drawer in narrow layouts.
@@ -618,6 +625,21 @@ const WorkflowPropertiesPanelInner: React.FC<{
         return (
           JSON.stringify(normalize(workflowProperties.worktree)) !==
           JSON.stringify(normalize(globalSettings.worktree))
+        );
+      }
+      if (property === PROMPT_PROPERTIES.USAGE_GUARD) {
+        // null and undefined both mean "off"; resumeAtReset defaults to true.
+        const normalize = (v: WorkflowUsageGuard | null | undefined) =>
+          v == null
+            ? null
+            : {
+                pauseAtPercentUsed: v.pauseAtPercentUsed,
+                resumeAtReset: v.resumeAtReset !== false,
+                fallbackHarnesses: v.fallbackHarnesses ?? [],
+              };
+        return (
+          JSON.stringify(normalize(workflowProperties.usageGuard)) !==
+          JSON.stringify(normalize(globalSettings.defaultUsageGuard))
         );
       }
       if (!isExecutionPropertyKey(property)) {
@@ -1329,6 +1351,23 @@ const WorkflowPropertiesPanelInner: React.FC<{
       });
     },
     [syncWorkflowPropertiesForUndo, vscode]
+  );
+
+  const handleUsageGuardToggle = useCallback(
+    (enabled: boolean) => {
+      const settingsDefault =
+        useSettingsStore.getState().globalSettings.defaultUsageGuard;
+      postWorkflowPropertiesUpdate({
+        usageGuard: enabled
+          ? initialUsageGuard(settingsDefault)
+          : // null turns off a settings default; with none, clearing the key
+            // keeps the workflow file free of an explicit "off".
+            settingsDefault
+            ? null
+            : undefined,
+      });
+    },
+    [postWorkflowPropertiesUpdate]
   );
 
   const handleSetAsDefault = useCallback(
@@ -2291,93 +2330,53 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 />
               </PropertyGroup>
 
-              <FormField
-                label="Quota guard"
-                schemaPath="usageGuard"
-                htmlFor="settings-usage-guard"
-              >
-                <input
-                  id="settings-usage-guard"
-                  type="number"
-                  min={1}
-                  max={100}
-                  placeholder="Off"
-                  value={
-                    workflowProperties.usageGuard?.pauseAtPercentUsed ?? ""
-                  }
-                  onChange={(event) => {
-                    const value = event.target.valueAsNumber;
-                    postWorkflowPropertiesUpdate({
-                      usageGuard:
-                        Number.isInteger(value) && value >= 1 && value <= 100
-                          ? {
-                              ...workflowProperties.usageGuard,
-                              pauseAtPercentUsed: value,
-                            }
-                          : undefined,
-                    });
-                  }}
-                />
-                {workflowProperties.usageGuard && (
-                  <label>
+              {/* Quota Guard Section */}
+              <PropertyGroup>
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="settings-usage-guard-enabled"
+                    title={schemaFieldTitle("Quota Guard", "usageGuard")}
+                    className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg cursor-pointer"
+                  >
                     <input
                       type="checkbox"
-                      checked={
-                        workflowProperties.usageGuard.resumeAtReset !== false
-                      }
-                      onChange={(event) =>
-                        postWorkflowPropertiesUpdate({
-                          usageGuard: {
-                            ...workflowProperties.usageGuard!,
-                            resumeAtReset: event.target.checked,
-                          },
-                        })
-                      }
+                      id="settings-usage-guard-enabled"
+                      aria-label="Enable Quota Guard"
+                      checked={effectiveUsageGuard != null}
+                      onChange={(e) => handleUsageGuardToggle(e.target.checked)}
+                      className="w-4 h-4 accent-focus-border cursor-pointer mt-1"
                     />
-                    Resume after reset
+                    Quota Guard
                   </label>
-                )}
-                {workflowProperties.usageGuard && (
-                  <fieldset id="settings-usage-guard-fallbacks">
-                    <legend className="text-xs text-description-fg">
-                      Instead of pausing, move the step to (tried in the order
-                      checked):{" "}
-                      {workflowProperties.usageGuard.fallbackHarnesses
-                        ?.map((harnessId) => HARNESS_INFO[harnessId].name)
-                        .join(", ") ?? "none"}
-                    </legend>
-                    {HARNESS_DISPLAY_ORDER.map((harnessId) => (
-                      <label key={harnessId}>
-                        <input
-                          type="checkbox"
-                          checked={
-                            workflowProperties.usageGuard!.fallbackHarnesses?.includes(
-                              harnessId
-                            ) ?? false
-                          }
-                          onChange={(event) => {
-                            const current =
-                              workflowProperties.usageGuard!
-                                .fallbackHarnesses ?? [];
-                            const next = event.target.checked
-                              ? [...current, harnessId]
-                              : current.filter((id) => id !== harnessId);
-                            const { fallbackHarnesses: _previous, ...rest } =
-                              workflowProperties.usageGuard!;
-                            postWorkflowPropertiesUpdate({
-                              usageGuard:
-                                next.length > 0
-                                  ? { ...rest, fallbackHarnesses: next }
-                                  : rest,
-                            });
-                          }}
-                        />
-                        {HARNESS_INFO[harnessId].name}
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
-              </FormField>
+                  <SetAsDefaultButton
+                    property={PROMPT_PROPERTIES.USAGE_GUARD}
+                    show={isDifferentFromGlobal(PROMPT_PROPERTIES.USAGE_GUARD)}
+                    onSetDefault={() =>
+                      handleSetAsDefault(
+                        PROMPT_PROPERTIES.USAGE_GUARD,
+                        workflowProperties.usageGuard ?? null
+                      )
+                    }
+                  />
+                </div>
+                <p className="text-xs text-description-fg">
+                  Pause between steps before a harness runs out of quota, and
+                  resume when its window resets.
+                </p>
+                <AnimatedSection visible={effectiveUsageGuard != null}>
+                  {effectiveUsageGuard && (
+                    <UsageGuardEditor
+                      value={effectiveUsageGuard}
+                      onChange={(usageGuard) =>
+                        postWorkflowPropertiesUpdate({ usageGuard })
+                      }
+                      schemaPath="usageGuard"
+                      idPrefix="settings-usage-guard"
+                      primaryHarness={effectiveHarness as HarnessId}
+                    />
+                  )}
+                </AnimatedSection>
+              </PropertyGroup>
 
               <FormField
                 label="Max Steps"

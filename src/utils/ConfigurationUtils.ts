@@ -5,6 +5,7 @@ import {
   McpServerConfig,
   PreCondition,
   UserHookConfig,
+  WorkflowUsageGuard,
   WorktreeDefaultConfig,
 } from "../types/CtrlYokeTypes";
 import type {
@@ -162,6 +163,7 @@ export const CONFIG_KEYS = {
   DEFAULTS_PRIOR_CONTEXT: "defaults.priorContext",
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",
+  DEFAULTS_USAGE_GUARD: "defaults.usageGuard",
   DEFAULTS_WORKTREE: SETTING_PATHS.DEFAULTS_WORKTREE,
   WORKTREES_ROOT: "worktrees.root",
   COORDINATION_READ_NOTES_PAGE_SIZE: "coordination.readNotesPageSize",
@@ -553,6 +555,11 @@ export const ConfigurationUtils = {
     return configService.get(CONFIG_KEYS.DEFAULTS).preCondition;
   },
 
+  /** Get the quota guard for workflows that set no `usageGuard` (null/undefined = off). */
+  getDefaultUsageGuard(): WorkflowUsageGuard | null | undefined {
+    return configService.get(CONFIG_KEYS.DEFAULTS).usageGuard;
+  },
+
   /**
    * Get the default harness/session error behavior for new workflows.
    */
@@ -627,6 +634,14 @@ export const ConfigurationUtils = {
   /**
    * Set the default harness/session error behavior in settings.
    */
+  async setDefaultUsageGuard(value: WorkflowUsageGuard | null): Promise<void> {
+    await configService.set(
+      CONFIG_KEYS.DEFAULTS_USAGE_GUARD,
+      value,
+      CONFIG_SCOPE.USER
+    );
+  },
+
   async setDefaultErrorBehavior(value: ErrorBehavior | null): Promise<void> {
     await configService.set(
       CONFIG_KEYS.DEFAULTS_ERROR_BEHAVIOR,

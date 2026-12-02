@@ -78,8 +78,9 @@ Field details: [`worktree`](/reference/workflow-schema#worktree).
 
 ## Validation
 
-With nothing enabled, the Validation tab shows the **Pre-Condition** and **End
-Condition** toggles, plus the workflow's **Error Behavior** and **Max Steps**.
+With nothing enabled, the Validation tab shows the **Pre-Condition**, **End
+Condition** and **Quota Guard** toggles, plus the workflow's **Error Behavior**
+and **Max Steps**.
 
 ![Validation tab with no pre-condition or end condition enabled](/screenshots/validation-tab-none-800x1600.png){.panel-shot}
 
@@ -97,6 +98,11 @@ script's actual results.
 
 See [End conditions and pre-conditions](/workflows/end-conditions) for every
 option.
+
+Enable **Quota Guard** to pause between steps when a harness's quota window is
+nearly full. Set the percentage that pauses the run, and check the harnesses to
+move a step to instead, dragging them into the order they're tried in. See
+[Usage guard](/workflows/usage-guard).
 
 ## MCP
 

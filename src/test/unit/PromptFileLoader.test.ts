@@ -877,6 +877,10 @@ suite("PromptFileLoader Tests", () => {
       const endCondition = { script: "settings-end.js", expected: "true" };
       const hooks = [{ event: "stop" as const, command: "echo settings" }];
       const errorBehavior = { onError: "retry" as const, maxRetries: 2 };
+      const usageGuard = {
+        pauseAtPercentUsed: 85,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      };
       const toolPermissions = {
         mode: PERMISSION_MODES.CUSTOM,
         allowedTools: ["read"],
@@ -900,6 +904,7 @@ suite("PromptFileLoader Tests", () => {
           toolPermissions,
           preCondition,
           endCondition,
+          usageGuard,
         },
       });
 
@@ -918,6 +923,7 @@ suite("PromptFileLoader Tests", () => {
         preCondition,
         priorContext: "all",
         errorBehavior,
+        usageGuard,
         additionalArgs: "--settings-args",
         toolPermissions,
       });
@@ -937,6 +943,7 @@ suite("PromptFileLoader Tests", () => {
         preCondition: null,
         priorContext: "none",
         errorBehavior: null,
+        usageGuard: null,
         additionalArgs: null,
         toolPermissions: null,
       };

@@ -53,6 +53,7 @@ say what it does.
 | [Condition presets](#condition-presets) | Author-defined named conditions available to MCP steps. |
 | [Shared script fields](#script-fields) | Shared script execution properties used by endCondition, preCondition, and scriptStep. |
 | [Error behavior](#error-behavior) | Policy for internal errors in any step phase, including pre-conditions, prompts/harnesses, end-conditions, and script steps. |
+| [Usage guard](#usage-guard) | The value of a workflow's `usageGuard` and the `defaults.usageGuard` setting. |
 | [Prompt Markdown frontmatter](#prompt-file-frontmatter) | The optional YAML frontmatter block at the top of a `.prompt.md` file. |
 | [Worktree](#worktree) | Where the workflow runs: the working checkout or a Git worktree. |
 | [Variables](#vars) | Workflow-level variable defaults for <code v-pre>{{varName}}</code> substitution. |
@@ -124,31 +125,10 @@ Named condition presets that MCP agents may attach to steps by name. Authors def
 
 ### `usageGuard` {#workflow-file-usageguard}
 
-- **Type:** `{ pauseAtPercentUsed, resumeAtReset?, fallbackHarnesses? }`
+- **Type:** [Usage guard](#usage-guard) or `null`
+- **Settings default:** [`defaults.usageGuard`](/reference/settings#defaults-usageguard)
 
-Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard.
-
-### `usageGuard.pauseAtPercentUsed` {#workflow-file-usageguard-pauseatpercentused}
-
-- **Type:** `integer`
-- **Required:** yes
-- **Constraints:** minimum 1 · maximum 100
-
-Pause when a fresh quota window is at or above this percentage used.
-
-### `usageGuard.resumeAtReset` {#workflow-file-usageguard-resumeatreset}
-
-- **Type:** `boolean`
-- **Default:** `true`
-
-The host that owns the run resumes it about a minute after the window resets.
-
-### `usageGuard.fallbackHarnesses` {#workflow-file-usageguard-fallbackharnesses}
-
-- **Type:** array of [Harness IDs](#harness-ids)
-- **Constraints:** at least 1 item(s)
-
-Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.
+Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Omitted, the workflow uses `defaults.usageGuard` from settings (off unless you set one); `null` turns the guard off even when settings has a default. A child workflow uses its own value, or the settings default when it sets none; it never inherits its parent's. Stale or missing quota data, or disabled usageTracking.enabled, never pauses.
 
 ### `worktreePresets` {#workflow-file-worktreepresets}
 
@@ -1242,6 +1222,33 @@ Accepted forms:
 
 - `number` — Delay before retrying, in seconds.
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+## Usage guard {#usage-guard}
+
+The quota guard's settings: the pause threshold, whether to resume at the window's reset, and the harnesses to move a step to instead of pausing.
+
+### `pauseAtPercentUsed` {#usage-guard-pauseatpercentused}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Default:** `90`
+- **Constraints:** minimum 1 · maximum 100
+
+Pause when a fresh quota window is at or above this percentage used.
+
+### `resumeAtReset` {#usage-guard-resumeatreset}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+The host that owns the run resumes it about a minute after the window resets.
+
+### `fallbackHarnesses` {#usage-guard-fallbackharnesses}
+
+- **Type:** array of [Harness IDs](#harness-ids)
+- **Constraints:** at least 1 item(s)
+
+Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.
 
 ## Prompt Markdown frontmatter {#prompt-file-frontmatter}
 

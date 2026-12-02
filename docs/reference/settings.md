@@ -487,6 +487,20 @@ Fields:
 - `base` · `string` — Optional Git ref resolved to a commit when the worktree is created.
 - `setup` · `string` — Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
 
+### `defaults.usageGuard` {#defaults-usageguard}
+
+- **Type:** `{ pauseAtPercentUsed, resumeAtReset?, fallbackHarnesses? }` or `null`
+- **Default:** `null`
+- **Workflow field:** [`usageGuard`](/reference/workflow-schema#workflow-file-usageguard) — a workflow or step value overrides this default
+
+Quota guard that new workflows start with, and that a workflow file (or sub-workflow) setting no `usageGuard` of its own gets when it is loaded; changing it does not change workflows already created. Before each prompt step starts, the run pauses at its boundary (or moves the step to a `fallbackHarnesses` entry) when the step's harness has a fresh quota window at or above `pauseAtPercentUsed`. `null` (the default) turns the guard off; a workflow's own `usageGuard: null` turns it off over this default.
+
+Fields:
+
+- `pauseAtPercentUsed` · `integer` · required — Pause when a fresh quota window is at or above this percentage used.
+- `resumeAtReset` · `boolean` — The host that owns the run resumes it about a minute after the window resets.
+- `fallbackHarnesses` · array of `"copilot-cli" | "claude-cli" | "codex-cli" | "opencode-cli" | "qwen-cli" | "antigravity-cli"` — Harnesses to move a step to instead of pausing, tried in order. A fallback is used only when it is not the step's own harness, is ready, has no fresh quota window at or above the threshold (missing or stale quota counts as room), and offers a model of the same family as the step's model, such as Copilot's `claude-opus-5.5` for Claude Code's `opus`. The first model of that family in the fallback's model list is used. A step with no model, or a model with no known family, never falls back, and a step that would resume a session never falls back. The move applies to that dispatch and its retries only; the workflow is not edited, and the step's run record shows the harness and model that ran. In a parallel group each member falls back on its own, and the group pauses if any member over the threshold can't. When no fallback qualifies, the run pauses.
+
 ## `worktrees` {#worktrees}
 
 User-only worktree checkout placement configuration.

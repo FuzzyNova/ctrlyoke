@@ -274,8 +274,12 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
         "description": "Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `\"$BUG_FILE\"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts."
       },
       "usageGuard": {
-        "valueKind": "object",
-        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard."
+        "valueKind": "oneOf",
+        "alternatives": [
+          "object",
+          "null"
+        ],
+        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Omitted, the workflow uses `defaults.usageGuard` from settings (off unless you set one); `null` turns the guard off even when settings has a default. A child workflow uses its own value, or the settings default when it sets none; it never inherits its parent's. Stale or missing quota data, or disabled usageTracking.enabled, never pauses."
       },
       "worktreePresets": {
         "valueKind": "object",
@@ -978,8 +982,12 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
         "description": "Maximum number of entries in the run steps array. A whole-value {{name}} placeholder is coerced and validated at run start."
       },
       "usageGuard": {
-        "valueKind": "object",
-        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Stale or missing quota data, or disabled usageTracking.enabled, never pauses. A child workflow uses only its own guard."
+        "valueKind": "oneOf",
+        "alternatives": [
+          "object",
+          "null"
+        ],
+        "description": "Before each prompt step starts, pause at its boundary if its harness has a fresh quota window at or above the threshold, or move the step to a `fallbackHarnesses` entry with room. Omitted, the workflow uses `defaults.usageGuard` from settings (off unless you set one); `null` turns the guard off even when settings has a default. A child workflow uses its own value, or the settings default when it sets none; it never inherits its parent's. Stale or missing quota data, or disabled usageTracking.enabled, never pauses."
       },
       "conditions": {
         "valueKind": "object",

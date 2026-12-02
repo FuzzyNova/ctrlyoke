@@ -363,6 +363,20 @@ suite("Workflow template schema", () => {
     }
   });
 
+  test("accepts and preserves usageGuard: null, which turns off the settings default", async () => {
+    const document = { steps: [{ prompt: "x" }], usageGuard: null };
+    assert.strictEqual(
+      validate(document),
+      true,
+      JSON.stringify(validate.errors)
+    );
+    const parsed = await new PromptFileParser().validateAndNormalize(
+      document,
+      process.cwd()
+    );
+    assert.strictEqual(parsed.usageGuard, null);
+  });
+
   test("validates and preserves usage guard fallback harnesses", async () => {
     const usageGuard = {
       pauseAtPercentUsed: 90,

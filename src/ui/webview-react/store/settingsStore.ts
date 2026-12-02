@@ -174,6 +174,8 @@ export interface GlobalSettings {
   defaultErrorBehavior: ErrorBehavior | null;
   defaultEndCondition: EndCondition | null;
   defaultPreCondition: PreCondition | null;
+  /** Mirrored `defaults.usageGuard`; null = off. */
+  defaultUsageGuard: WorkflowUsageGuard | null;
   worktree?: WorktreeDefaultConfig;
   externalFileRootsByScope?: ExternalFileRootsByScope;
   terminal?: TerminalSettings;
@@ -187,7 +189,7 @@ export interface GlobalSettings {
  * Workflow properties (from working file, can override global settings)
  */
 export interface WorkflowProperties {
-  usageGuard?: WorkflowUsageGuard;
+  usageGuard?: WorkflowUsageGuard | null;
   maxSteps?: number;
   harness?: string;
   model?: string;
@@ -520,6 +522,7 @@ const initialGlobalSettings: GlobalSettings = {
   defaultErrorBehavior: null,
   defaultEndCondition: null,
   defaultPreCondition: null,
+  defaultUsageGuard: null,
   worktree: false,
   terminal: cloneDefaultTerminalSettings(),
   toastLevel: TOAST_LEVEL_MODES.ALL,

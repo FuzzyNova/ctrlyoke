@@ -50,6 +50,7 @@ const globalSettings: GlobalSettings = {
   defaultErrorBehavior: null,
   defaultEndCondition: null,
   defaultPreCondition: null,
+  defaultUsageGuard: null,
   sandbox: false,
   sandboxMode: "workspace-write",
   settingSources: {},

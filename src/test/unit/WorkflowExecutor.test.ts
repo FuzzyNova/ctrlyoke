@@ -9333,4 +9333,79 @@ suite("WorkflowExecutor usage guard", () => {
     assert.deepStrictEqual(integration.sentPrompts, ["first", "final"]);
     assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
   });
+
+  test("uses defaults.usageGuard when the workflow sets none", async () => {
+    configService.setCliOverlay({
+      usageTracking: { enabled: true },
+      defaults: { usageGuard: { pauseAtPercentUsed: 80 } },
+    });
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    await new ClockedWorkflowExecutor(queue).execute(
+      integration,
+      guardedContext(
+        integration,
+        new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 85)]])
+      )
+    );
+
+    assert.deepStrictEqual(integration.sentPrompts, []);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    assert.strictEqual(pauseReason(queue)?.threshold, 80);
+  });
+
+  test("a workflow's usageGuard: null turns off the settings default", async () => {
+    configService.setCliOverlay({
+      usageTracking: { enabled: true },
+      defaults: { usageGuard: { pauseAtPercentUsed: 80 } },
+    });
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: null,
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const reads: HarnessId[] = [];
+    await new ClockedWorkflowExecutor(queue).execute(
+      integration,
+      guardedContext(
+        integration,
+        new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 99)]]),
+        reads
+      )
+    );
+
+    assert.deepStrictEqual(reads, []);
+    assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("a workflow's own usageGuard replaces the settings default", async () => {
+    configService.setCliOverlay({
+      usageTracking: { enabled: true },
+      defaults: { usageGuard: { pauseAtPercentUsed: 50 } },
+    });
+    const queue = new PromptQueue();
+    queue.loadPrompts({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      usageGuard: { pauseAtPercentUsed: 95 },
+      steps: [{ prompt: "first" }],
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    await new ClockedWorkflowExecutor(queue).execute(
+      integration,
+      guardedContext(
+        integration,
+        new Map([[HARNESS_IDS.CLAUDE_CLI, quota(HARNESS_IDS.CLAUDE_CLI, 85)]])
+      )
+    );
+
+    assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
 });

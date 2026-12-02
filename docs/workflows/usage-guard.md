@@ -19,14 +19,50 @@ steps:
 The Large Spec Loop and Bug Hunt Loop [templates](/workflows/templates) write a `usageGuard` with `pauseAtPercentUsed: 95` into their workflows, so they are guarded by default.
 
 `usageGuard` is a workflow-level property. A
-[sub-workflow](/workflows/sub-workflow-steps) uses only its own `usageGuard`;
-it doesn't inherit its parent's.
+[sub-workflow](/workflows/sub-workflow-steps) uses only its own `usageGuard`
+(or the settings default below); it doesn't inherit its parent's.
 
 | Field                | What it does                                                                                                   |
 | -------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `pauseAtPercentUsed` | Required. Pause when a quota window of the step's harness is at or above this percentage used (1–100).         |
 | `resumeAtReset`      | Defaults to `true`. Resumes the run about a minute after the window resets. Works in VS Code and the CLI.      |
 | `fallbackHarnesses`  | Harnesses to move a step to instead of pausing, tried in order. See [Fallback harnesses](#fallback-harnesses). |
+
+## Turning it on in the dashboard
+
+In the workflow properties panel, open the **Validation** tab and check
+**Quota Guard**. It starts at 90%. When it's on you can:
+
+- set the percentage that pauses the run
+- turn off **Resume automatically after the window resets**
+- check the harnesses to fall back to, and drag them into the order they're
+  tried in (see [Fallback harnesses](#fallback-harnesses))
+
+**Set as Default** saves the guard as your settings default.
+
+## A default for every workflow
+
+The [`defaults.usageGuard`](/reference/settings#defaults-usageguard) setting
+is the guard a new workflow starts with, and the one a workflow file gets when
+it sets no `usageGuard` of its own. It's off unless you set it. Like the other
+workflow defaults, it's copied into a workflow when the workflow is created or
+loaded, so changing it doesn't change workflows already open in the dashboard. Set it in **Settings > Workflow Defaults > Validation**, with **Set as Default**
+in the properties panel, or in `.ctrlyoke/settings.json`:
+
+```json
+{
+  "defaults": {
+    "usageGuard": {
+      "pauseAtPercentUsed": 90,
+      "fallbackHarnesses": ["copilot-cli"]
+    }
+  }
+}
+```
+
+A workflow's own `usageGuard` replaces the default as a whole. To turn the
+default off for one workflow, set `usageGuard: null` in it; unchecking
+**Quota Guard** in the properties panel does that for you.
 
 ## When it pauses
 

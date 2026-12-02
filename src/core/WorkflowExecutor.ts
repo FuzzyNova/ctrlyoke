@@ -101,6 +101,7 @@ import {
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
+import { resolveWorkflowUsageGuard } from "../types/ExecutionPropertyResolver";
 import { assertContextResolutionDiagnosticsAllowed } from "../utils/ContextResolutionPolicy";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { formatParallelStepsLabel } from "../utils/FinalStepLabels";
@@ -4414,7 +4415,8 @@ export class WorkflowExecutor {
 
   /**
    * The usage guard's pre-dispatch check. When the run's workflow has a
-   * `usageGuard` and an enabled prompt step in `candidates` would dispatch to
+   * `usageGuard` (its own, or `defaults.usageGuard` when it sets none) and an
+   * enabled prompt step in `candidates` would dispatch to
    * a harness whose quota window is at or over the threshold, the step moves
    * to the first qualifying `fallbackHarnesses` entry for this dispatch, or,
    * when none qualifies, the run pauses at this boundary with a usage-guard
@@ -4433,7 +4435,10 @@ export class WorkflowExecutor {
         this.usageGuardFallbackKey(step, viewIndex)
       );
     }
-    const guard = this.getRunStartWorkflow(context).usageGuard;
+    const guard = resolveWorkflowUsageGuard(
+      this.getRunStartWorkflow(context).usageGuard,
+      ConfigurationUtils.getDefaultUsageGuard()
+    );
     if (!guard) return false;
     const prompts = candidates.flatMap(({ step, viewIndex }) =>
       isStepEnabled(step) && isPromptStep(step) ? [{ step, viewIndex }] : []

@@ -596,7 +596,7 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["hooks", ["hook-${index}-command"]],
   ["mcpServers", ["settings-mcp-servers"]],
   ["maxSteps", ["settings-max-steps"]],
-  ["usageGuard", ["settings-usage-guard"]],
+  ["usageGuard", ["settings-usage-guard-enabled"]],
   ["model", ["settings-model"]],
   ["onFail", ["${idPrefix}-on-fail", "sub-workflow-step-on-fail"]],
   ["onPass", ["${idPrefix}-on-pass"]],

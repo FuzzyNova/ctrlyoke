@@ -117,24 +117,170 @@ describe("WorkflowPropertiesPanel permissions", () => {
     );
   });
 
-  it("edits the usage guard's fallback harnesses in the order checked", () => {
-    useSettingsStore
-      .getState()
-      .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
-    render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+  describe("quota guard", () => {
+    const usageGuard = () =>
+      useSettingsStore.getState().workflowProperties.usageGuard;
+    const openValidation = () => {
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    };
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Copilot CLI" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
-    expect(useSettingsStore.getState().workflowProperties.usageGuard).toEqual({
-      pauseAtPercentUsed: 90,
-      fallbackHarnesses: ["copilot-cli", "codex-cli"],
+    it("turns on at 90% and shows the threshold as a percentage", () => {
+      openValidation();
+      const toggle = screen.getByRole("checkbox", {
+        name: "Enable Quota Guard",
+      });
+      expect(toggle).not.toBeChecked();
+      expect(
+        screen.queryByRole("spinbutton", { name: /Pause at percent used/ })
+      ).toBeNull();
+
+      fireEvent.click(toggle);
+
+      expect(usageGuard()).toEqual({ pauseAtPercentUsed: 90 });
+      const percent = screen.getByRole("spinbutton", {
+        name: /Pause at percent used/,
+      });
+      expect(percent).toHaveValue(90);
+      expect(percent.parentElement).toHaveTextContent("%");
     });
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Copilot CLI" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Codex" }));
-    expect(useSettingsStore.getState().workflowProperties.usageGuard).toEqual({
-      pauseAtPercentUsed: 90,
+    it("commits only whole percentages from 1 to 100", () => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
+      openValidation();
+      const percent = screen.getByRole("spinbutton", {
+        name: /Pause at percent used/,
+      });
+
+      fireEvent.change(percent, { target: { value: "" } });
+      expect(usageGuard()).toEqual({ pauseAtPercentUsed: 90 });
+      fireEvent.change(percent, { target: { value: "150" } });
+      expect(usageGuard()).toEqual({ pauseAtPercentUsed: 90 });
+      fireEvent.change(percent, { target: { value: "75" } });
+      expect(usageGuard()).toEqual({ pauseAtPercentUsed: 75 });
+    });
+
+    it("clears the key when turned off with no settings default", () => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
+      openValidation();
+
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Enable Quota Guard" })
+      );
+
+      expect(usageGuard()).toBeUndefined();
+    });
+
+    it("shows the settings default and writes null to turn it off", () => {
+      useSettingsStore.getState().updateGlobalSetting("defaultUsageGuard", {
+        pauseAtPercentUsed: 80,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      });
+      openValidation();
+      const toggle = screen.getByRole("checkbox", {
+        name: "Enable Quota Guard",
+      });
+      expect(toggle).toBeChecked();
+      expect(
+        screen.getByRole("spinbutton", { name: /Pause at percent used/ })
+      ).toHaveValue(80);
+      expect(
+        screen.getByRole("checkbox", { name: "Use Copilot CLI as a fallback" })
+      ).toBeChecked();
+
+      fireEvent.click(toggle);
+
+      expect(usageGuard()).toBeNull();
+    });
+
+    it("keeps checked fallbacks in the order they are tried", () => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
+      openValidation();
+      const fallback = (name: string) =>
+        screen.getByRole("checkbox", { name: `Use ${name} as a fallback` });
+
+      fireEvent.click(fallback("Copilot CLI"));
+      fireEvent.click(fallback("Codex"));
+      expect(usageGuard()).toEqual({
+        pauseAtPercentUsed: 90,
+        fallbackHarnesses: ["copilot-cli", "codex-cli"],
+      });
+      // Checked rows lead the list, each with a drag handle naming its position.
+      expect(
+        screen.getByRole("button", {
+          name: "Drag to reorder Copilot CLI, fallback 1",
+        })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "Drag to reorder Codex, fallback 2",
+        })
+      ).toBeInTheDocument();
+
+      fireEvent.click(fallback("Copilot CLI"));
+      fireEvent.click(fallback("Codex"));
+      expect(usageGuard()).toEqual({ pauseAtPercentUsed: 90 });
+    });
+
+    it("drops resumeAtReset when it goes back to its default", () => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("usageGuard", { pauseAtPercentUsed: 90 });
+      openValidation();
+      const resume = screen.getByRole("checkbox", {
+        name: /Resume automatically/,
+      });
+      expect(resume).toBeChecked();
+
+      fireEvent.click(resume);
+      expect(usageGuard()).toEqual({
+        pauseAtPercentUsed: 90,
+        resumeAtReset: false,
+      });
+      fireEvent.click(resume);
+      expect(usageGuard()).toEqual({ pauseAtPercentUsed: 90 });
+    });
+
+    it("sets the workflow's guard as the settings default", () => {
+      useSettingsStore.getState().updateWorkflowProperty("usageGuard", {
+        pauseAtPercentUsed: 85,
+        fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+      });
+      openValidation();
+
+      fireEvent.click(screen.getByRole("button", { name: "Set as Default" }));
+
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.SET_AS_DEFAULT,
+          property: PROMPT_PROPERTIES.USAGE_GUARD,
+          value: {
+            pauseAtPercentUsed: 85,
+            fallbackHarnesses: [HARNESS_IDS.COPILOT_CLI],
+          },
+        })
+      );
+    });
+
+    it("hides Set as Default when the guard matches the settings default", () => {
+      useSettingsStore.getState().updateGlobalSetting("defaultUsageGuard", {
+        pauseAtPercentUsed: 90,
+      });
+      useSettingsStore.getState().updateWorkflowProperty("usageGuard", {
+        pauseAtPercentUsed: 90,
+        resumeAtReset: true,
+      });
+      openValidation();
+
+      expect(
+        screen.queryByRole("button", { name: "Set as Default" })
+      ).toBeNull();
     });
   });
 

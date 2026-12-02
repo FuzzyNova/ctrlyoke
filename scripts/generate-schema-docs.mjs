@@ -73,6 +73,7 @@ const STRUCTURAL_WORKFLOW_DEFINITIONS = new Set([
   "agent",
   "errorBehaviorDefault",
   "endConditionDefault",
+  "usageGuardDefault",
   "maxStepsValue",
   "unlimitedValue",
   "mcpServerEntry",
@@ -204,6 +205,14 @@ const WORKFLOW_PAGES = [
         title: "Error behavior",
         refs: ["#/$defs/errorBehavior"],
         properties: [{ pointer: "#/$defs/errorBehavior/properties" }],
+      },
+      {
+        id: "usage-guard",
+        title: "Usage guard",
+        summary:
+          "The value of a workflow's `usageGuard` and the `defaults.usageGuard` setting. See [Usage guard](/workflows/usage-guard).",
+        refs: ["#/$defs/usageGuard"],
+        properties: [{ pointer: "#/$defs/usageGuard/properties" }],
       },
       {
         id: "prompt-file-frontmatter",

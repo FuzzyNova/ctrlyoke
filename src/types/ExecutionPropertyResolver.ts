@@ -26,6 +26,7 @@ import type {
   PromptStep,
   ToolPermissionsOverride,
   UserHookConfig,
+  WorkflowUsageGuard,
 } from "./CtrlYokeTypes";
 import type {
   ResolvedProperties,
@@ -323,6 +324,18 @@ export function resolveNullable<T>(
     defaultValue
   );
   return { value: selected.value ?? undefined, source: selected.source };
+}
+
+/**
+ * The quota guard a workflow runs with: its own `usageGuard`, or the settings
+ * `defaults.usageGuard` when it sets none. `null` at the workflow turns the
+ * guard off over a settings default; `undefined` means no guard.
+ */
+export function resolveWorkflowUsageGuard(
+  workflowValue: WorkflowUsageGuard | null | undefined,
+  defaultValue: WorkflowUsageGuard | null | undefined
+): WorkflowUsageGuard | undefined {
+  return resolveNullable(undefined, workflowValue, defaultValue).value;
 }
 
 /**

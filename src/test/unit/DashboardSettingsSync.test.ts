@@ -2336,6 +2336,7 @@ suite("DashboardSettingsSync", () => {
       "endCondition",
       "preCondition",
       "worktree",
+      "usageGuard",
     ]);
 
     async function captureSetAsDefaultWrite(
@@ -2497,6 +2498,21 @@ suite("DashboardSettingsSync", () => {
           value: 25,
           expectedKey: CONFIG_KEYS.QUEUE_MAX_STEPS,
           expectedValue: 25,
+        },
+        {
+          property: PROMPT_PROPERTIES.USAGE_GUARD,
+          value: { pauseAtPercentUsed: 85, fallbackHarnesses: ["copilot-cli"] },
+          expectedKey: CONFIG_KEYS.DEFAULTS_USAGE_GUARD,
+          expectedValue: {
+            pauseAtPercentUsed: 85,
+            fallbackHarnesses: ["copilot-cli"],
+          },
+        },
+        {
+          property: PROMPT_PROPERTIES.USAGE_GUARD,
+          value: undefined,
+          expectedKey: CONFIG_KEYS.DEFAULTS_USAGE_GUARD,
+          expectedValue: null,
         },
         {
           property: PROMPT_PROPERTIES.MAX_STEPS,

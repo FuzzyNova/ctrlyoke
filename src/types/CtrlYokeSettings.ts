@@ -52,6 +52,7 @@ import type {
   UserHookConfig,
   WorktreeConfig,
   PriorContext,
+  WorkflowUsageGuard,
 } from "./CtrlYokeTypes";
 import {
   DEFAULT_STATUS_LINE_FORMAT,
@@ -216,6 +217,8 @@ export interface CtrlYokeGlobalSettings {
     preCondition?: PreCondition | null;
     /** Default worktree behavior for workflows that omit a root worktree value. */
     worktree: WorktreeConfig;
+    /** Quota guard for workflows that set no `usageGuard`. null = off. */
+    usageGuard?: WorkflowUsageGuard | null;
   };
 
   /** User-only machine/repository placement configuration. */
@@ -564,6 +567,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
     endCondition: null,
     preCondition: null,
     worktree: false,
+    usageGuard: null,
   },
   worktrees: {
     root: "",

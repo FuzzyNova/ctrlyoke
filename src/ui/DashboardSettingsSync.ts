@@ -792,6 +792,8 @@ export class DashboardSettingsSync {
       await ConfigurationUtils.setDefaultErrorBehavior(value ?? null);
     } else if (property === PROMPT_PROPERTIES.MAX_STEPS) {
       await ConfigurationUtils.setMaxSteps(value as number);
+    } else if (property === PROMPT_PROPERTIES.USAGE_GUARD) {
+      await ConfigurationUtils.setDefaultUsageGuard(value ?? null);
     } else if (property === PROMPT_PROPERTIES.TOOL_PERMISSIONS) {
       const override = value as ToolPermissionsOverride | null;
       await ConfigurationUtils.updateSetting(
@@ -1025,6 +1027,7 @@ export class DashboardSettingsSync {
       priorContext: ConfigurationUtils.getPriorContext(),
       defaultEndCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
       defaultPreCondition: ConfigurationUtils.getDefaultPreCondition() ?? null,
+      defaultUsageGuard: ConfigurationUtils.getDefaultUsageGuard() ?? null,
       worktree: ConfigurationUtils.getDefaultWorktree(),
       externalFileRootsByScope: this.buildExternalFileRootsByScope(),
       worktrees: {

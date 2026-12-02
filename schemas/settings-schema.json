@@ -251,6 +251,11 @@
           "$ref": "../v1/workflow.json#/$defs/worktreeConfig",
           "description": "Default worktree behavior for workflows that omit a root worktree value. Uses the same false, shorthand, and object forms as workflow worktree; an inherited value degrades to ordinary execution when the workspace is not eligible. A workspace-scope value with a `setup` command or path-form `directory` takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies. A bare-name directory applies without asking. A value without setup or a path directory, or one whose setup command and path directory match your user value's, applies without asking.",
           "default": false
+        },
+        "usageGuard": {
+          "$ref": "../v1/workflow.json#/$defs/usageGuardDefault",
+          "description": "Quota guard that new workflows start with, and that a workflow file (or sub-workflow) setting no `usageGuard` of its own gets when it is loaded; changing it does not change workflows already created. Before each prompt step starts, the run pauses at its boundary (or moves the step to a `fallbackHarnesses` entry) when the step's harness has a fresh quota window at or above `pauseAtPercentUsed`. `null` (the default) turns the guard off; a workflow's own `usageGuard: null` turns it off over this default.",
+          "default": null
         }
       }
     },

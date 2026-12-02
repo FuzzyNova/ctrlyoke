@@ -41,6 +41,7 @@ export function useSettingsDrawerTabOverrides(
       validation: hasSourceOverride(sources, [
         "defaults.preCondition",
         "defaults.endCondition",
+        "defaults.usageGuard",
       ])
         ? FOCUS_TAB_OVERRIDE
         : undefined,

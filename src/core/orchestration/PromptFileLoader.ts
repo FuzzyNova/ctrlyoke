@@ -700,6 +700,9 @@ export class PromptFileLoader {
     if (explicitValues.errorBehavior === undefined) {
       defaults.errorBehavior = ConfigurationUtils.getDefaultErrorBehavior();
     }
+    if (explicitValues.usageGuard === undefined) {
+      defaults.usageGuard = ConfigurationUtils.getDefaultUsageGuard() ?? null;
+    }
     if (explicitValues.additionalArgs === undefined) {
       defaults.additionalArgs = ConfigurationUtils.getAdditionalArgsForHarness(
         effectiveHarness as Parameters<

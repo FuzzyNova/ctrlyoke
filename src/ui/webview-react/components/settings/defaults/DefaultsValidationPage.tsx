@@ -10,6 +10,8 @@ import {
   ScriptConditionEditor,
   type ScriptConditionValue,
   SettingResetButton,
+  UsageGuardEditor,
+  initialUsageGuard,
 } from "../../shared";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { hasSettingSourceBadge } from "../../shared/SettingResetButton";
@@ -75,6 +77,13 @@ export function DefaultsValidationPage({
       const initial = wf.preCondition ?? { script: "", onFail: "skipPrompt" };
       onUpdate("defaults.preCondition", initial);
     }
+  }
+
+  function handleUsageGuardToggle(enabled: boolean) {
+    onUpdate(
+      "defaults.usageGuard",
+      enabled ? initialUsageGuard(wf.usageGuard) : null
+    );
   }
 
   function handleEndConditionToggle(enabled: boolean) {
@@ -183,6 +192,44 @@ export function DefaultsValidationPage({
           onChange={(updated) => onUpdate("defaults.errorBehavior", updated)}
           idPrefix="global-default-error"
         />
+      </div>
+
+      {/* Default Quota Guard */}
+      <div className="border border-panel-border rounded-sm p-3 group">
+        <div
+          className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
+          title="Default quota guard for workflows that set none of their own."
+        >
+          <input
+            type="checkbox"
+            aria-label="Enable Default Quota Guard"
+            checked={wf.usageGuard != null}
+            onChange={(e) => handleUsageGuardToggle(e.target.checked)}
+            className="w-4 h-4 accent-focus-border cursor-pointer"
+          />
+          <ObjectSettingHeader
+            path="defaults.usageGuard"
+            label="Default Quota Guard"
+            sources={sources}
+            activeScope={activeScope}
+            onReset={onReset}
+          />
+        </div>
+        <p className="text-xs text-description-fg mb-2">
+          Pause between steps before a harness runs out of quota, and resume
+          when its window resets. Applies to every workflow that doesn&apos;t
+          set its own quota guard.
+        </p>
+        <AnimatedSection visible={wf.usageGuard != null}>
+          {wf.usageGuard && (
+            <UsageGuardEditor
+              value={wf.usageGuard}
+              onChange={(updated) => onUpdate("defaults.usageGuard", updated)}
+              schemaPath="defaults.usageGuard"
+              idPrefix="global-default-usage-guard"
+            />
+          )}
+        </AnimatedSection>
       </div>
     </div>
   );

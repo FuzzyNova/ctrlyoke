@@ -469,6 +469,9 @@ export const LIMIT_SELECTION_VALUES = {
 /** Default workflow step limit shared by settings and the standalone MCP server. */
 export const DEFAULT_MAX_STEPS = 100;
 
+/** The quota guard's pause threshold when it is first turned on (the schema `default`). */
+export const DEFAULT_USAGE_GUARD_PAUSE_PERCENT = 90;
+
 /** Feature keys unlocked by a Pro entitlement. Keep gate sites on these constants. */
 export const PRO_FEATURES = {
   HOSTED_DASHBOARD: "hosted-dashboard",

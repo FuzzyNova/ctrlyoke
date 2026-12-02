@@ -525,8 +525,11 @@ export interface PromptFile extends ExecutionProperties {
   name?: string;
   /** Maximum number of workflow steps for this run; omitted inherits settings. */
   maxSteps?: number;
-  /** Quota threshold for pausing at prompt step boundaries. */
-  usageGuard?: WorkflowUsageGuard;
+  /**
+   * Quota threshold for pausing at prompt step boundaries. Omitted uses
+   * `defaults.usageGuard`; null turns the guard off over that default.
+   */
+  usageGuard?: WorkflowUsageGuard | null;
   /** Worktree selection authored at the workflow root. */
   worktree?: WorktreeConfig;
   /** External roots requested for this workflow, or null to disable access. */

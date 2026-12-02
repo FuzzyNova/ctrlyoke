@@ -109,6 +109,7 @@ export {
 export { BranchNameEditor } from "./BranchNameEditor";
 export { WorktreeDirectoryEditor } from "./WorktreeDirectoryEditor";
 export { ErrorBehaviorEditor } from "./ErrorBehaviorEditor";
+export { UsageGuardEditor, initialUsageGuard } from "./UsageGuardEditor";
 export {
   SecretGrantsEditor,
   type SecretGrantsEditorProps,
