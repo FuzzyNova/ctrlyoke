@@ -19,8 +19,8 @@ import {
   readWorkflowLock,
   readWorkflowLockAtPath,
   readWorkflowLockInspection,
-  childPathKey,
 } from "./WorkflowLockInspector";
+import { childPathKey } from "./ChildRunSelector";
 import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import { withFileLock } from "./FileLockUtils";
 import {

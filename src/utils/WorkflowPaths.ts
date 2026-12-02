@@ -950,6 +950,7 @@ export function parentAddressOf(address: ChildRunAddress): RunAddress {
     ? { ...root, child: [child[0], ...child.slice(1)] }
     : root;
 }
+/** The queue link carries the stored segment; resolve it against the parent definition. */
 export function parentLinkOf(address: ChildRunAddress): SubWorkflowParentLink {
   const parent = parentAddressOf(address);
   const last = address.child[address.child.length - 1];

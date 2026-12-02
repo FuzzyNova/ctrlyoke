@@ -422,7 +422,13 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
   });
 
   test("a parallel group member reads only its own step's child and children of earlier steps", async () => {
-    const stepIds = ["lane-0", "lane-1", "lane-2", "lane-3", "lane-4"];
+    const stepIds = [
+      "lane-0",
+      "3f9c2a1b-7d4e-4000-8000-000000000001",
+      "lane-2",
+      "lane-3",
+      "lane-4",
+    ];
     const tree = await createTree({
       parentSteps: stepIds.map((id) => ({
         ...workflowStep(id, 1),
@@ -447,7 +453,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     await writeTrustedRunFile(tree.runFilePath, parentFile);
     for (const id of ["lane-1", "lane-3", "lane-4"]) {
       await writeRun(
-        tree.childFile([entry(id, 1)]),
+        tree.childFile([entry(id === "lane-1" ? "3f9c2a1b7d4e" : id, 1)]),
         tree.workflowKey,
         [promptStep(`${id} prompt`, `${id}-0`)],
         { output: `output-${id}` }
@@ -471,7 +477,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     const server = newServer();
 
     for (const [selector, expected] of [
-      ["lane-1", "output-lane-1"],
+      ["3f9c2a1b7d4e", "output-lane-1"],
       ["lane-3", "output-lane-3"],
       ["lane-3/g1", "output-own-grandchild"],
     ]) {

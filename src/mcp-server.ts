@@ -139,6 +139,7 @@ import type {
 import {
   formatChildRunSelector,
   parseChildRunSelector,
+  resolveChildSegmentStep,
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
 import { vouchForAttachedChildRun } from "./core/orchestration/ChildRunDirectAction";
@@ -3214,9 +3215,9 @@ export class CtrlYokeMCPServer {
         operation,
         attachedFilePath
       );
-      startingIndex = (attachedRun.steps ?? []).findIndex(
-        (step) => step._runtime?.stepId === topLevelLink.stepId
-      );
+      const steps = attachedRun.steps ?? [];
+      const step = resolveChildSegmentStep(steps, topLevelLink.stepId);
+      startingIndex = step ? steps.indexOf(step) : -1;
     }
     const allowed =
       boundary !== undefined &&

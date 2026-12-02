@@ -1,4 +1,8 @@
-import { formatChildRunSelector } from "../utils/ChildRunAddress";
+import {
+  formatChildRunSelector,
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../utils/ChildRunAddress";
 import { getWorkflowStepDisplayText } from "../utils/InlineWorkflowSummary";
 import {
   isTerminalExecutionState,
@@ -1427,6 +1431,10 @@ export async function stepsHistoryCommand(
     WorkflowPaths.runAddressDir(workspace.workspaceRoot, address)
   )) {
     if (child.path.length === 1) {
+      const segment = child.path[0].segment;
+      if (parseChildRunSegment(segment)?.pass === undefined) {
+        resolveChildSegmentStep(definition.steps, segment);
+      }
       io.writeOut(
         `  --child ${formatChildRunSelector([...(address.child ?? []), ...child.path])}`
       );
@@ -2263,6 +2271,7 @@ interface RunWorkingDefinition {
     prompt?: string;
     script?: string;
     _runtime?: {
+      stepId?: string;
       harness?: string;
       model?: string;
       startedAt?: number;

@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   childRunAddressOf,
+  runtimeChildKey,
   selectLatestSubWorkflowSettlements,
   subWorkflowChildKey,
   type SubWorkflowSettlement,
@@ -58,6 +59,15 @@ suite("SubWorkflowSettlements", () => {
       childRunAddressOf({ stepId: "step-a", childRun: { attempt: 2 } }, parent),
       { ...parent, child: [{ segment: "step-a", attempt: 2 }] }
     );
+    const uuidRuntime = {
+      stepId: "3f9c2a1b-7d4e-4000-8000-000000000001",
+      childRun: { attempt: 2 },
+    };
+    assert.deepStrictEqual(childRunAddressOf(uuidRuntime, parent), {
+      ...parent,
+      child: [{ segment: "3f9c2a1b7d4e", attempt: 2 }],
+    });
+    assert.strictEqual(runtimeChildKey(uuidRuntime), "3f9c2a1b7d4e#2");
     assert.deepStrictEqual(
       childRunAddressOf({ childRunsByPass: { 3: { attempt: 1 } } }, parent, 3),
       { ...parent, child: [{ segment: "final-3", attempt: 1 }] }
@@ -129,6 +139,25 @@ suite("SubWorkflowSettlements", () => {
         steps: [step],
       }).queue.get(0)?.childWorkflowKey,
       "other"
+    );
+  });
+
+  test("matches a short child segment to its UUID step", () => {
+    const id = "3f9c2a1b-7d4e-4000-8000-000000000001";
+    const prior: SubWorkflowSettlement = {
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      stepId: id,
+      timestampMs: 50,
+      output: {
+        child: { segment: "3f9c2a1b7d4e", attempt: 1 },
+        outcome: { status: "completed" },
+      },
+    };
+    assert.strictEqual(
+      selectLatestSubWorkflowSettlements([prior], {
+        steps: [workflowStep(id, { startedAt: 100, childRun: { attempt: 1 } })],
+      }).queue.size,
+      0
     );
   });
 

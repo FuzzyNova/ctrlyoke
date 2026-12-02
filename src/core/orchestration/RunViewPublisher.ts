@@ -45,7 +45,11 @@ import { childAddressOf } from "../../utils/WorkflowPaths";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { RunUnavailableError } from "./RunUnavailableError";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
-import { parseChildRunSegment } from "../../utils/ChildRunSelector";
+import {
+  ChildRunSegmentCollisionError,
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../../utils/ChildRunSelector";
 import { formatFinalPassLabel } from "../../utils/FinalStepLabels";
 import { wrapperLabel } from "./InlineProjectionResolution";
 import type {
@@ -656,7 +660,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           )
         ) as PromptFile;
         const stepKey =
-          pass === undefined ? segment : STEP_KEY_FORMAT.FINAL_STEP;
+          pass === undefined
+            ? (resolveChildSegmentStep(definition.steps ?? [], segment)
+                ?._runtime?.stepId ?? segment)
+            : STEP_KEY_FORMAT.FINAL_STEP;
         label = wrapperLabel(definition, stepKey);
         if (pass !== undefined) {
           label = `${label} · ${formatFinalPassLabel(pass)}`;
@@ -671,6 +678,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           ).length
         );
       } catch (error) {
+        if (error instanceof ChildRunSegmentCollisionError) throw error;
         Log.debug(
           `[RunViewPublisher] child crumb unreadable for ${segment}: ${getErrorMessage(error)}`
         );

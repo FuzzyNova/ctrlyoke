@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Child-run selectors use the first 12 hexadecimal digits of a UUID step ID, keeping nested paths shorter on Windows.
 - History show and steps accept a read-only child selector under a specified run, and history search prints copyable child selectors.
 
 ### Fixed

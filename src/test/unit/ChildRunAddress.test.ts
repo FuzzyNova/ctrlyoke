@@ -4,6 +4,32 @@ import { suite, test } from "mocha";
 import * as address from "../../utils/ChildRunAddress";
 
 suite("ChildRunAddress", () => {
+  test("maps UUIDs to short segments and refuses collisions", () => {
+    const id = "3F9C2A1B-7D4E-4000-8000-000000000001";
+    assert.strictEqual(address.childRunSegmentOfStep(id), "3f9c2a1b7d4e");
+    assert.strictEqual(address.childRunSegmentOfStep("p3.2"), "p3.2");
+    assert.strictEqual(address.childRunSegmentOfStep("final-2"), "final-2");
+    assert.strictEqual(
+      address.childRunSegmentOfStep("finalStep", 2),
+      "final-2"
+    );
+    const first = { _runtime: { stepId: id } };
+    assert.strictEqual(
+      address.resolveChildSegmentStep([first], "3f9c2a1b7d4e"),
+      first
+    );
+    assert.throws(
+      () =>
+        address.resolveChildSegmentStep(
+          [
+            first,
+            { _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000002" } },
+          ],
+          "3f9c2a1b7d4e"
+        ),
+      address.ChildRunSegmentCollisionError
+    );
+  });
   test("round trips segments, selectors, and inline selections", () => {
     assert.deepStrictEqual(
       address.parseChildRunSegment(

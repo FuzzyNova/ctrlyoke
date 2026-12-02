@@ -10,6 +10,7 @@ import {
 import {
   formatChildRunSelector,
   parseChildRunSegment,
+  stepMatchesChildSegment,
 } from "../../utils/ChildRunSelector";
 import {
   childRunAddressOf,
@@ -74,7 +75,9 @@ function linksChild(
       pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
     return (
       record?.attempt === output.child.attempt &&
-      (pass !== undefined || runtime?.stepId === output.child.segment)
+      (pass !== undefined ||
+        (runtime?.stepId !== undefined &&
+          stepMatchesChildSegment(runtime.stepId, output.child.segment)))
     );
   }
   // A settlement with no child identity (the step failed before a child run

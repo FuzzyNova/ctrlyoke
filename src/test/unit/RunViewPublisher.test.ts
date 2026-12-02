@@ -1584,7 +1584,7 @@ suite("RunViewPublisher run-history cache", () => {
   suite("a relocated sub-workflow child run", () => {
     const workflowKey = "parent-lineage" as WorkflowKey;
     const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
-    const childPath = [{ segment: "step-a", attempt: 1 }] as const;
+    const childPath = [{ segment: "3f9c2a1b7d4e", attempt: 1 }] as const;
     const childAddress: WorkflowViewAddress = {
       workflowKey,
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
@@ -1601,8 +1601,12 @@ suite("RunViewPublisher run-history cache", () => {
           steps: [
             {
               type: "workflow",
+              name: "Build child",
               workflow: { steps: [{ prompt: "child prompt" }] },
-              _runtime: { stepId: "step-a", childRun: { attempt: 1 } },
+              _runtime: {
+                stepId: "3f9c2a1b-7d4e-4000-8000-000000000001",
+                childRun: { attempt: 1 },
+              },
             },
           ],
         }
@@ -1647,6 +1651,7 @@ suite("RunViewPublisher run-history cache", () => {
           (message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED
         );
         assert.deepStrictEqual(snapshot.address, childAddress);
+        assert.strictEqual(snapshot.childCrumbs[0].label, "Build child");
         assert.strictEqual(
           snapshot.workingFile.steps[0].prompt,
           "child prompt"

@@ -11,7 +11,7 @@ import {
   type WorkflowLockLocality,
 } from "../types/DashboardConstants";
 import type { RunAddress } from "../types/SubWorkflowTypes";
-import { formatChildRunSelector } from "./ChildRunAddress";
+import { childPathKey } from "./ChildRunSelector";
 import * as WorkflowPaths from "./WorkflowPaths";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -210,12 +210,6 @@ export function inspectWorkflowLockOwnership(
 }
 
 /** The stable string identity of a child path, for dedupe and comparison. */
-export function childPathKey(
-  childPath: readonly { segment: string; attempt: number }[]
-): string {
-  return formatChildRunSelector(childPath);
-}
-
 /**
  * Whether `lock` covers `address`: same lineage and run, and either the
  * address is the root run itself or its child path is registered as

@@ -9,7 +9,7 @@ export interface ParsedChildRunSegment {
   readonly pass?: number;
 }
 
-function positiveInteger(value: number): boolean {
+export function positiveInteger(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
@@ -37,17 +37,58 @@ export function formatChildRunSegment(stepId: string, pass?: number): string {
   const segment =
     stepId === STEP_KEY_FORMAT.FINAL_STEP
       ? `${CHILD_RUN_LAYOUT.FINAL_PREFIX}${pass}`
-      : stepId;
+      : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            stepId
+          )
+        ? stepId
+            .replace(/-/g, "")
+            .slice(0, CHILD_RUN_LAYOUT.UUID_SEGMENT_LENGTH)
+            .toLowerCase()
+        : stepId;
   const parsed = parseChildRunSegment(segment);
   if (
     !parsed ||
     (stepId === STEP_KEY_FORMAT.FINAL_STEP
       ? pass === undefined || parsed.pass !== pass
-      : pass !== undefined || parsed.pass !== undefined)
+      : pass !== undefined)
   ) {
     throw new Error("Invalid child run segment");
   }
   return segment;
+}
+
+export const childRunSegmentOfStep = formatChildRunSegment;
+
+export function stepMatchesChildSegment(
+  stepId: string,
+  segment: string
+): boolean {
+  return childRunSegmentOfStep(stepId) === segment;
+}
+
+export class ChildRunSegmentCollisionError extends Error {
+  constructor(segment: string) {
+    super(`Multiple steps map to child run segment "${segment}"`);
+    this.name = "ChildRunSegmentCollisionError";
+  }
+}
+
+export function resolveChildSegmentStep<
+  T extends { _runtime?: { stepId?: string } },
+>(steps: readonly T[], segment: string): T | undefined {
+  const matches = steps.filter(
+    (step) =>
+      step._runtime?.stepId !== undefined &&
+      stepMatchesChildSegment(step._runtime.stepId, segment)
+  );
+  if (matches.length > 1) throw new ChildRunSegmentCollisionError(segment);
+  return matches[0];
+}
+
+export function childPathKey(
+  child: readonly { segment: string; attempt: number }[] | undefined
+): string {
+  return child?.length ? formatChildRunSelector(child) : "";
 }
 
 export function parseChildRunSelector(

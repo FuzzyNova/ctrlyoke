@@ -1,8 +1,6 @@
 import { inlinePathKey } from "./InlinePath";
-import {
-  formatChildRunSelector,
-  parseChildRunSegment,
-} from "./ChildRunSelector";
+import { childPathKey, parseChildRunSegment } from "./ChildRunSelector";
+export { childPathKey } from "./ChildRunSelector";
 import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import type {
   WorkflowLineageViewAddress,
@@ -42,14 +40,6 @@ export function sameViewAddress(
 }
 
 /** A stable key for a child path; the empty string for a top-level run. */
-export function childPathKey(child: ChildRunPath | undefined): string {
-  return child?.length
-    ? formatChildRunSelector(
-        child.map(({ segment, attempt }) => ({ segment, attempt }))
-      )
-    : "";
-}
-
 /** A well-formed child path received from a client, or undefined. */
 export function parseClientChildPath(value: unknown): ChildRunPath | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;

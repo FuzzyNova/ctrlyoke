@@ -1774,6 +1774,7 @@ export const FINAL_STEP_PHASES = {
 export const CHILD_RUN_LAYOUT = {
   CHILDREN_DIR: "children",
   FINAL_PREFIX: "final-",
+  UUID_SEGMENT_LENGTH: 12,
 } as const;
 
 // ============================================================================
