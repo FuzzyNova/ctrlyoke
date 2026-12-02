@@ -778,6 +778,27 @@ function createTestOrchestrator(
   return orchestrator;
 }
 
+suite("WorkflowOrchestrator run-view pin wiring", () => {
+  test("drops the client's pin on navigation and unregister", () => {
+    const orchestrator = createTestOrchestrator();
+    const internal = orchestrator as any;
+    const dropped: string[] = [];
+    internal.runViewPublisherInstance = {
+      dropClientPin: (id: string) => dropped.push(id),
+    };
+    internal.workflowInstanceRegistry.setViewAddress("client-a", {
+      workflowKey: "lineage-a",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    });
+    internal.workflowInstanceRegistry.setViewAddress("client-a", {
+      workflowKey: "lineage-b",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+    });
+    orchestrator.unregisterClient("client-a");
+    assert.deepStrictEqual(dropped, ["client-a", "client-a", "client-a"]);
+  });
+});
+
 suite("WorkflowOrchestrator execution preview definition sources", () => {
   // Reaches the private seam the dry run builds its request from.
   interface DefinitionSourcesSeam {

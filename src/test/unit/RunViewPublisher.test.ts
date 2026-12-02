@@ -882,6 +882,78 @@ suite("RunViewPublisher run-history cache", () => {
     }
   });
 
+  test("loads history without caching when the manifest stamp cannot be read", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      await seedRun(root);
+      (publisher as any).readHistoryCacheStamp = async () => {
+        throw new Error("unreadable manifest");
+      };
+      const first = await load(publisher, "a");
+      const second = await load(publisher, "b");
+      assert.ok(first.history);
+      assert.ok(second.history);
+      assert.notStrictEqual(first.history, second.history);
+      assert.strictEqual(loadHistoryCalls, 2);
+      assert.strictEqual(
+        publisher.getSerializedHistory(first.history as object),
+        undefined
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("initial bodies fit the budget and leave older pages available on request", async () => {
+    const { root, publisher } = await createPublisher({
+      pagingThresholdBytes: 0,
+    });
+    try {
+      const manager = await seedRun(root);
+      const events = Array.from({ length: 4 }, (_, i) => ({
+        type: CLI_EVENT_TYPES.FILE_READ,
+        data: { path: `file-${i}.ts`, content: String(i).repeat(700_000) },
+      }));
+      await manager.recordFollowUpResponse(
+        manager.getHistoryFilePath(workflowKey, runRef),
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        0,
+        0,
+        "",
+        events,
+        undefined
+      );
+      const loaded = await load(publisher, "client");
+      const ids = loaded.pageTable!.map((entry) => entry.id);
+      const initialIds = Object.keys(loaded.initialPages!);
+      assert.ok(ids.length >= 3);
+      assert.ok(initialIds.length > 0 && initialIds.length < ids.length);
+      assert.deepStrictEqual(
+        initialIds,
+        ids.slice(-initialIds.length).reverse()
+      );
+      assert.ok(
+        Buffer.byteLength(JSON.stringify(loaded.initialPages)) <=
+          2 * 1024 * 1024
+      );
+      const sent: any[] = [];
+      await publisher.loadRunViewPagesForClient(
+        pagesRequest(
+          loaded,
+          ids.filter((id) => !initialIds.includes(id))
+        ),
+        (message) => sent.push(message),
+        "client"
+      );
+      assert.deepStrictEqual(
+        Object.keys(sent[0].pages).sort(),
+        ids.filter((id) => !initialIds.includes(id)).sort()
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("two concurrent loads of one address read the history once", async () => {
     const { root, publisher } = await createPublisher();
     try {

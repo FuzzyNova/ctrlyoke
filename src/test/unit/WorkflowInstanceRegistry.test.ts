@@ -42,6 +42,28 @@ function fakeInstance(
 }
 
 suite("WorkflowInstanceRegistry", () => {
+  test("reports changed view addresses once per navigation", () => {
+    const host = new TestWorkflowInstanceRegistryHost();
+    const changed: string[] = [];
+    const registry = new WorkflowInstanceRegistry(
+      Object.assign(host, {
+        viewAddressChanged: (clientId: string) => changed.push(clientId),
+      })
+    );
+    const address = {
+      workflowKey: "lineage-a" as WorkflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-a" as RunRef,
+    } as const;
+    registry.setViewAddress("client-a", address);
+    registry.setViewAddress("client-a", { ...address });
+    registry.setViewAddress("client-a", {
+      ...address,
+      runRef: "run-b" as RunRef,
+    });
+    assert.deepStrictEqual(changed, ["client-a", "client-a"]);
+  });
+
   test("passes its launcher to externally created instances without viewing them", () => {
     const registry = new WorkflowInstanceRegistry(
       new TestWorkflowInstanceRegistryHost()
