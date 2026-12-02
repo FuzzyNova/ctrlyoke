@@ -17,6 +17,10 @@ function createState(
     caseSensitive: false,
     currentMatch: 0,
     matchCount: 0,
+    approximate: false,
+    approximateTotal: 0,
+    approximatePosition: 0,
+    truncated: false,
     ...overrides,
   };
 }

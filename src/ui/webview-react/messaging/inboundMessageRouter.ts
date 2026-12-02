@@ -77,6 +77,7 @@ import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
 import { useHistoryTrashStore } from "@store/historyTrashStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
+import { receiveRunViewFindResult } from "@utils/runViewRemoteFind";
 import { useRunViewPagesStore } from "@store/runViewPagesStore";
 import { expandPagedAggregateEvents } from "@root/utils/RunViewPagedHistory";
 import { useHarnessUsageStore } from "@store/harnessUsageStore";
@@ -122,6 +123,7 @@ import type {
   UserFeedbackMessage,
   BatchedDashboardMessage,
   RunViewPagesLoadedMessage,
+  FindInRunViewResultMessage,
 } from "@root/types/WebviewMessageTypes";
 import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
 import type { RunViewPageTableEntry } from "@root/utils/RunViewPagedHistory";
@@ -3068,6 +3070,10 @@ export function createMessageHandlers(
       `[RunViewPaging] pages arrived request=${requestId} pages=${ids.length} ` +
         `resident=${useRunViewPagesStore.getState().residentBytes}`
     );
+  };
+
+  handlers[MESSAGE_TYPES.FIND_IN_RUN_VIEW_RESULT] = (message) => {
+    receiveRunViewFindResult(message as FindInRunViewResultMessage);
   };
 
   // --------------------------------------------------------------------------

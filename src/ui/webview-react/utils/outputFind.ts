@@ -65,6 +65,12 @@ export interface OutputFindMatch {
   start: number;
   end: number;
   preview: string;
+  /**
+   * A placeholder for a stub row whose body the extension reported as a find
+   * candidate: `count` is the candidate's occurrence estimate. It is replaced
+   * by the row's real matches once its page is resident.
+   */
+  pending?: { pageId: string; bodyId: string; count: number };
 }
 
 export interface RowFindDecoration {
@@ -492,4 +498,48 @@ export function findOutputMatches(
   });
 
   return matches;
+}
+
+/**
+ * Merges the extension's candidate bodies into local matches. A candidate
+ * whose body belongs to a stub row (`event.body`, page not resident) adds one
+ * pending placeholder at that row, after the row's own local matches; rows
+ * already filled are searched locally only. Result is in row order.
+ */
+export function mergeCandidateMatches(
+  rows: readonly OutputRenderRow[],
+  local: OutputFindMatch[],
+  candidates: ReadonlyMap<string, { pageId: string; count: number }>,
+  skippedBodyIds?: ReadonlySet<string>
+): OutputFindMatch[] {
+  if (candidates.size === 0) return local;
+  const pending: OutputFindMatch[] = [];
+  rows.forEach((row, rowIndex) => {
+    if (row.rowKind !== OUTPUT_ROW_KINDS.STRUCTURED_EVENT) return;
+    const ref = row.event.body;
+    if (!ref || skippedBodyIds?.has(ref.bodyId)) return;
+    const candidate = candidates.get(ref.bodyId);
+    if (!candidate) return;
+    pending.push({
+      matchId: `${rowIndex}-pending-${ref.bodyId}`,
+      rowKey: row.key,
+      rowIndex,
+      rowKind: row.rowKind,
+      target: row.target,
+      field: OUTPUT_FIND_TOOL_CONTENT_FIELD,
+      start: 0,
+      end: 0,
+      preview: "",
+      pending: {
+        pageId: ref.pageId,
+        bodyId: ref.bodyId,
+        count: candidate.count,
+      },
+    });
+  });
+  if (pending.length === 0) return local;
+  return [...local, ...pending]
+    .map((match, order) => ({ match, order }))
+    .sort((a, b) => a.match.rowIndex - b.match.rowIndex || a.order - b.order)
+    .map(({ match }) => match);
 }

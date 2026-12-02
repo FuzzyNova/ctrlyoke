@@ -11,9 +11,22 @@ import type { OutputMessageTarget } from "@utils/outputProjection";
 import type { OutputRenderRow } from "@utils/outputRows";
 import {
   findOutputMatches,
+  mergeCandidateMatches,
   type OutputFindMatch,
   type RowFindDecoration,
 } from "@utils/outputFind";
+import { useRunViewPagesStore } from "@store/runViewPagesStore";
+import {
+  clearRunViewFind,
+  requestRunViewFind,
+  RUN_VIEW_FIND_DEBOUNCE_MS,
+  useRunViewFindStore,
+  type RunViewFindResult,
+} from "@utils/runViewRemoteFind";
+import {
+  ensureRunViewPages,
+  reportRunViewBodiesFailure,
+} from "@utils/runViewPageLoader";
 
 export interface OutputFindState {
   isOpen: boolean;
@@ -21,6 +34,17 @@ export interface OutputFindState {
   matchCount: number;
   currentMatch: number;
   caseSensitive: boolean;
+  /**
+   * Paged runs only: some matches are unconfirmed candidates in bodies that
+   * are not loaded (or the candidate list was cut), so the totals below are
+   * estimates. `approximateTotal`/`approximatePosition` weigh each pending
+   * candidate by its occurrence count; `matchCount`/`currentMatch` still index
+   * the match list.
+   */
+  approximate: boolean;
+  approximateTotal: number;
+  approximatePosition: number;
+  truncated: boolean;
 }
 
 const INITIAL_STATE: OutputFindState = {
@@ -29,7 +53,71 @@ const INITIAL_STATE: OutputFindState = {
   matchCount: 0,
   currentMatch: 0,
   caseSensitive: false,
+  approximate: false,
+  approximateTotal: 0,
+  approximatePosition: 0,
+  truncated: false,
 };
+
+/** The remote candidates for this query, or null when none apply. */
+function useRunViewRemoteFind(
+  query: string,
+  caseSensitive: boolean,
+  enabled: boolean
+): RunViewFindResult | null {
+  const paged = useRunViewPagesStore((s) => s.paged);
+  const table = useRunViewPagesStore((s) => s.pageTable);
+  const result = useRunViewFindStore((s) => s.result);
+
+  useEffect(() => {
+    if (!enabled || !paged || !query) {
+      clearRunViewFind();
+      return;
+    }
+    const timer = setTimeout(
+      () => requestRunViewFind(query, caseSensitive),
+      RUN_VIEW_FIND_DEBOUNCE_MS
+    );
+    return () => clearTimeout(timer);
+  }, [enabled, paged, query, caseSensitive, table]);
+
+  return result &&
+    paged &&
+    result.tableRef === table &&
+    result.query === query &&
+    result.caseSensitive === caseSensitive
+    ? result
+    : null;
+}
+
+interface PendingConfirmation {
+  rowKey: string;
+  rowIndex: number;
+  direction: 1 | -1;
+}
+
+function summarizeMatches(
+  matches: readonly OutputFindMatch[],
+  currentMatch: number,
+  truncated: boolean
+) {
+  let total = 0;
+  let before = 0;
+  let anyPending = false;
+  matches.forEach((match, index) => {
+    const weight = match.pending ? match.pending.count : 1;
+    anyPending ||= match.pending !== undefined;
+    if (index < currentMatch - 1) before += weight;
+    total += weight;
+  });
+  const approximate = anyPending || truncated;
+  return {
+    approximate,
+    approximateTotal: approximate ? total : 0,
+    approximatePosition: approximate && currentMatch > 0 ? before + 1 : 0,
+    truncated,
+  };
+}
 
 export interface OutputFindOpenRequest {
   query: string;
@@ -71,8 +159,37 @@ export function useOutputFind(
     stateRef.current = state;
   }, [state]);
 
+  const remote = useRunViewRemoteFind(
+    state.query,
+    state.caseSensitive,
+    state.isOpen
+  );
+  // Candidates whose page failed to load are skipped until a new result.
+  const [skipped, setSkipped] = useState<{
+    result: RunViewFindResult | null;
+    ids: ReadonlySet<string>;
+  }>({ result: null, ids: new Set() });
+  const skippedIds = skipped.result === remote ? skipped.ids : undefined;
+  const confirmRef = useRef<PendingConfirmation | null>(null);
+
+  const buildMatches = useCallback(
+    (query: string, caseSensitive: boolean) => {
+      const local = findOutputMatches(rows, query, caseSensitive);
+      return remote && remote.query === query
+        ? mergeCandidateMatches(rows, local, remote.candidates, skippedIds)
+        : local;
+    },
+    [remote, rows, skippedIds]
+  );
+
+  const matches = useMemo(
+    () => buildMatches(state.query, state.caseSensitive),
+    [buildMatches, state.query, state.caseSensitive]
+  );
+  const truncated = remote?.truncated ?? false;
+
   const revealMatch = useCallback(
-    (match: OutputFindMatch | undefined) => {
+    (match: OutputFindMatch | undefined, direction: 1 | -1 = 1) => {
       if (!match) {
         return;
       }
@@ -80,13 +197,31 @@ export function useOutputFind(
       requestAnimationFrame(() => {
         onRevealMatch(match);
       });
+      const pending = match.pending;
+      if (!pending) {
+        return;
+      }
+      // An unconfirmed candidate: the row exists as a stub, so the scroll
+      // above lands now; load its page and let the effect below step onto the
+      // real match (or past a false positive).
+      const confirmation: PendingConfirmation = {
+        rowKey: match.rowKey,
+        rowIndex: match.rowIndex,
+        direction,
+      };
+      confirmRef.current = confirmation;
+      ensureRunViewPages([pending.pageId]).catch(() => {
+        reportRunViewBodiesFailure();
+        setSkipped((previous) => {
+          const ids = new Set(
+            previous.result === remote ? previous.ids : undefined
+          );
+          ids.add(pending.bodyId);
+          return { result: remote, ids };
+        });
+      });
     },
-    [onRevealMatch]
-  );
-
-  const matches = useMemo(
-    () => findOutputMatches(rows, state.query, state.caseSensitive),
-    [rows, state.query, state.caseSensitive]
+    [onRevealMatch, remote]
   );
 
   // Keep matchCount/currentMatch in sync as rows/query/caseSensitive change,
@@ -102,10 +237,15 @@ export function useOutputFind(
       } else if (nextCurrentMatch < 1 || nextCurrentMatch > nextMatchCount) {
         nextCurrentMatch = 1;
       }
+      const summary = summarizeMatches(matches, nextCurrentMatch, truncated);
 
       if (
         previous.matchCount === nextMatchCount &&
-        previous.currentMatch === nextCurrentMatch
+        previous.currentMatch === nextCurrentMatch &&
+        previous.approximate === summary.approximate &&
+        previous.approximateTotal === summary.approximateTotal &&
+        previous.approximatePosition === summary.approximatePosition &&
+        previous.truncated === summary.truncated
       ) {
         return previous;
       }
@@ -114,9 +254,52 @@ export function useOutputFind(
         ...previous,
         matchCount: nextMatchCount,
         currentMatch: nextCurrentMatch,
+        ...summary,
       };
     });
-  }, [matches]);
+  }, [matches, truncated]);
+
+  // Finish stepping onto a candidate once its row is no longer a placeholder
+  // (page arrived, or the load failed and it was skipped): land on the row's
+  // first (or, stepping backwards, last) real match; with none - a false
+  // positive - keep stepping in the same direction.
+  useEffect(() => {
+    const confirmation = confirmRef.current;
+    if (!confirmation) {
+      return;
+    }
+    if (matches.some((m) => m.rowKey === confirmation.rowKey && m.pending)) {
+      return;
+    }
+    confirmRef.current = null;
+    const { rowKey, rowIndex, direction } = confirmation;
+    const inRow: number[] = [];
+    matches.forEach((m, i) => {
+      if (m.rowKey === rowKey) inRow.push(i);
+    });
+    let targetIndex = -1;
+    if (inRow.length > 0) {
+      targetIndex = direction > 0 ? inRow[0] : inRow[inRow.length - 1];
+    } else if (matches.length > 0) {
+      if (direction > 0) {
+        targetIndex = matches.findIndex((m) => m.rowIndex > rowIndex);
+        if (targetIndex < 0) targetIndex = 0;
+      } else {
+        for (let i = matches.length - 1; i >= 0; i--) {
+          if (matches[i].rowIndex < rowIndex) {
+            targetIndex = i;
+            break;
+          }
+        }
+        if (targetIndex < 0) targetIndex = matches.length - 1;
+      }
+    }
+    if (targetIndex < 0) {
+      return;
+    }
+    setState((previous) => ({ ...previous, currentMatch: targetIndex + 1 }));
+    revealMatch(matches[targetIndex], direction);
+  }, [matches, revealMatch]);
 
   const search = useCallback(
     (
@@ -124,7 +307,7 @@ export function useOutputFind(
       caseSensitive = stateRef.current.caseSensitive,
       options?: { preferredTarget?: OutputMessageTarget | null }
     ) => {
-      const nextMatches = findOutputMatches(rows, query, caseSensitive);
+      const nextMatches = buildMatches(query, caseSensitive);
       const nextMatchIndex = getInitialMatchIndex(
         nextMatches,
         options?.preferredTarget
@@ -139,7 +322,7 @@ export function useOutputFind(
       revealMatch(nextMatches[nextMatchIndex]);
       return nextMatches;
     },
-    [revealMatch, rows]
+    [buildMatches, revealMatch]
   );
 
   const open = useCallback(
@@ -178,7 +361,7 @@ export function useOutputFind(
       const nextIndex =
         (currentZeroBased + direction + matches.length) % matches.length;
 
-      revealMatch(matches[nextIndex]);
+      revealMatch(matches[nextIndex], direction);
       setState((previous) => ({
         ...previous,
         currentMatch: nextIndex + 1,
@@ -212,6 +395,7 @@ export function useOutputFind(
   const rowDecorations = useMemo(() => {
     const decorations = new Map<string, RowFindDecoration>();
     matches.forEach((match, index) => {
+      if (match.pending) return;
       const decoration = decorations.get(match.rowKey) ?? { matches: [] };
       decoration.matches.push({
         start: match.start,
@@ -223,8 +407,9 @@ export function useOutputFind(
     return decorations;
   }, [matches, state.currentMatch]);
 
-  const activeMatch =
+  const currentEntry =
     state.currentMatch > 0 ? (matches[state.currentMatch - 1] ?? null) : null;
+  const activeMatch = currentEntry?.pending ? null : currentEntry;
 
   useEffect(() => {
     if (externalRequest?.query.trim()) {

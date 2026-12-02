@@ -83,8 +83,14 @@ export function OutputFindBar({
     return null;
   }
 
-  const counterLabel =
-    state.matchCount > 0
+  const approxSuffix = state.truncated ? "+" : "";
+  const counterLabel = state.approximate
+    ? state.matchCount > 0
+      ? isNarrow
+        ? `${state.approximatePosition}/≈${state.approximateTotal}${approxSuffix}`
+        : `${state.approximatePosition} of ≈${state.approximateTotal}${approxSuffix}`
+      : "0"
+    : state.matchCount > 0
       ? isNarrow
         ? `${state.currentMatch}/${state.matchCount}`
         : `${state.currentMatch} of ${state.matchCount}`
@@ -112,7 +118,7 @@ export function OutputFindBar({
         aria-label="Find in output"
         className="cy-find-widget-input"
       />
-      <span className={`cy-find-widget-count ${isNarrow ? "w-8" : "w-16"}`}>
+      <span className={`cy-find-widget-count ${isNarrow ? "w-12" : "w-24"}`}>
         {counterLabel}
       </span>
       <button
