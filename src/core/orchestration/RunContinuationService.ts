@@ -24,6 +24,10 @@ import type {
 import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import { assertChildRunActionAllowed } from "./ChildRunDirectAction";
 import {
+  RUN_CONTINUATION_ACTIONS,
+  type RunContinuationAction,
+} from "./RunContinuationActions";
+import {
   EXECUTION_STATES,
   ACTIVE_EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -123,14 +127,7 @@ import {
 import { assertStepIndex } from "./StepIndexValidation";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 
-export const RUN_CONTINUATION_ACTIONS = {
-  APPEND: "append",
-  CONTINUE: "continue",
-  EDIT: "edit",
-} as const;
-
-type RunContinuationAction =
-  (typeof RUN_CONTINUATION_ACTIONS)[keyof typeof RUN_CONTINUATION_ACTIONS];
+export { RUN_CONTINUATION_ACTIONS };
 
 /**
  * A completed run has no pending work, so continuing it would only start

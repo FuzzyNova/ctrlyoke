@@ -3957,6 +3957,29 @@ const CHILD_RUN_VIEW_READ_ONLY_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW,
 ]);
 
+/**
+ * Reads that answer from the run's recorded state or the client's bound
+ * instance and change nothing, so a child view offers them like any run view.
+ */
+const CHILD_RUN_VIEW_RECORD_READ_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
+  MESSAGE_TYPES.SHOW_OUTPUT,
+  MESSAGE_TYPES.EXPORT_OUTPUT,
+  MESSAGE_TYPES.VIEW_WORKTREE_DIFF,
+  MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
+]);
+
+/**
+ * Controls on a live headless turn. They act on the client's bound instance,
+ * so they are safe in a child view only while that instance is the live child
+ * itself; against anything else they would steer the root run.
+ */
+const CHILD_RUN_VIEW_LIVE_CONTROL_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
+  MESSAGE_TYPES.SEND_STEER_MESSAGE,
+  MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
+]);
+
 /** Messages that read a child run through its address and never change it. */
 const CHILD_RUN_ADDRESS_READ_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.LOAD_RUN_VIEW,
@@ -3972,12 +3995,22 @@ export function mayNameChildRunAddress(type: unknown): boolean {
 /**
  * The gate for a client viewing an interim child run. Anything that edits,
  * runs or continues would act on the root run through the client's bound
- * executor, so only workspace-global, switching and read-only types pass.
+ * executor, so only workspace-global, switching and read-only types pass,
+ * plus the recorded-state reads, and the live controls while the client is
+ * bound to the live child (`boundToLiveChild`). Definition mutations stay
+ * refused.
  */
-export function isChildRunViewAllowedRequest(message: unknown): boolean {
+export function isChildRunViewAllowedRequest(
+  message: unknown,
+  options: { boundToLiveChild?: boolean } = {}
+): boolean {
   const { type } = (message ?? {}) as { type?: unknown };
   if (!isClientMessageType(type)) return false;
   if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
+  if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
+  if (CHILD_RUN_VIEW_LIVE_CONTROL_TYPES.has(type)) {
+    return options.boundToLiveChild === true;
+  }
   switch (INLINE_PROJECTION_MESSAGE_POLICY[type]) {
     case INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL:
     case INLINE_PROJECTION_POLICY.SWITCHES:

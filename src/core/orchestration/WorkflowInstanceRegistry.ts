@@ -1,5 +1,7 @@
 import { isSameRunAddress } from "../../utils/WorkflowPaths";
 import * as path from "path";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import { foldDescendantAttention } from "../../utils/DescendantAttention";
 import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
 import { HarnessIntegration } from "../HarnessIntegration";
@@ -252,6 +254,7 @@ export class WorkflowInstanceRegistry
     if (!this.launcherOwnedInstanceIds.delete(child.id)) return;
     const instance = this.instances.get(child.id);
     if (!instance || instance.isDisposed) return;
+    const childRun = instance.getQueueState().childRun;
     const status = instance.getQueueState().status;
     const inFlight =
       isExecutionOwnerState(status) && status !== EXECUTION_STATES.PAUSED;
@@ -261,6 +264,51 @@ export class WorkflowInstanceRegistry
     ) {
       this.retireWorkflow(instance.id);
     }
+    // A retired child no longer asks for anything.
+    if (childRun) this.foldDescendantAttention(childRun);
+  }
+
+  /**
+   * Recompute what a root run's launcher-owned children want from the user and
+   * publish it on the root's summary when it changed. Children are summarized
+   * nowhere else, so this is the dashboard's only sign that one is waiting.
+   */
+  private foldDescendantAttention(childRun: ChildRunAddress): void {
+    const root = this.findInstanceForRunAddress({
+      workflowKey: childRun.workflowKey,
+      runRef: childRun.runRef,
+    });
+    if (!root) return;
+    const ptyManager = getPtyProcessManager();
+    const descendants = [...this.instances.values()]
+      .filter((candidate) => {
+        const address = candidate.getQueueState().childRun;
+        return (
+          address?.workflowKey === childRun.workflowKey &&
+          address.runRef === childRun.runRef
+        );
+      })
+      .map((candidate) => ({
+        state: candidate.getQueueState().status,
+        waitingOnTerminal:
+          ptyManager
+            ?.getSessionsForWorkflow(candidate.id)
+            .some(
+              (session) => session.status === TERMINAL_SESSION_STATUS.RUNNING
+            ) ?? false,
+      }));
+    const attention = foldDescendantAttention(descendants);
+    const previous = root.getSummary().descendantAttention;
+    if (
+      previous?.state === attention?.state &&
+      previous?.waitingOnTerminal === attention?.waitingOnTerminal
+    ) {
+      return;
+    }
+    root.setDescendantAttention(attention);
+    this.host.dashboardBroadcast.notifyWorkflowSummaryUpdated(
+      root.getSummary()
+    );
   }
 
   private get panelClientId(): string {
@@ -732,6 +780,12 @@ export class WorkflowInstanceRegistry
       host.ensureCoordinationWatchSession(instance.getExecutionRoot());
       if (host.getActiveWorkflowId() === instance.id) {
         host.fireActiveQueueStateChanged(state);
+      }
+      if (state.childRun) {
+        // A sub-workflow child has no row of its own (§2.2): nothing is
+        // announced for it, and what needs the user folds onto its root run.
+        this.foldDescendantAttention(state.childRun);
+        return;
       }
       const summary = instance.getSummary();
       host.observeWorkflowActivity(summary);

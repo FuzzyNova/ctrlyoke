@@ -47,6 +47,7 @@ import {
   INLINE_PROJECTION_MESSAGE_POLICY,
   INLINE_PROJECTION_POLICY,
   isInlineProjectionAllowedRequest,
+  APPROVAL_DECISIONS,
 } from "../../types/DashboardConstants";
 import type { HarnessId, WorkingFile } from "../../types/CtrlYokeTypes";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -4759,5 +4760,86 @@ suite("DashboardMessageRouter — FIND_IN_RUN_VIEW", () => {
     );
     assert.strictEqual(calls.length, 1);
     assert.strictEqual(calls[0][2], "browser:1");
+  });
+});
+
+suite("DashboardMessageRouter — child run view gate", () => {
+  function makeRouter(boundToLiveChild: boolean) {
+    const reached: string[] = [];
+    const router = new DashboardMessageRouter(
+      () => {},
+      { sendWorkflowPropertiesToSettings: async () => {} } as any,
+      {} as any,
+      () =>
+        ({
+          hasInlineProjectionFrames: () => false,
+          isViewingChildRun: () => true,
+          isBoundToLiveChildRun: () => boundToLiveChild,
+          publishViewIdentityToViewers: async () => undefined,
+          sendSteerMessage: async () => {
+            reached.push(MESSAGE_TYPES.SEND_STEER_MESSAGE);
+          },
+          respondToHeadlessApproval: () => {
+            reached.push(MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL);
+            return true;
+          },
+        }) as any,
+      {} as any,
+      { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+    );
+    return { router, reached };
+  }
+  const failures = (replies: any[]) =>
+    replies
+      .filter((reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED)
+      .map((reply) => reply.action);
+
+  test("a headless approval and a steer reach the handler when bound to the live child", async () => {
+    const { router, reached } = makeRouter(true);
+    const replies: any[] = [];
+    const ctx = {
+      clientTag: "browser:child-live",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route(
+      {
+        type: MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
+        decision: APPROVAL_DECISIONS.DENY,
+      },
+      ctx
+    );
+    await router.route({ type: MESSAGE_TYPES.SEND_STEER_MESSAGE }, ctx);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    assert.deepStrictEqual(reached, [
+      MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
+      MESSAGE_TYPES.SEND_STEER_MESSAGE,
+    ]);
+    assert.deepStrictEqual(failures(replies), []);
+  });
+
+  test("live controls are refused when the client is not bound to the live child", async () => {
+    const { router, reached } = makeRouter(false);
+    const replies: any[] = [];
+    const ctx = {
+      clientTag: "browser:child-settled",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route({ type: MESSAGE_TYPES.SEND_STEER_MESSAGE }, ctx);
+    assert.deepStrictEqual(reached, []);
+    assert.deepStrictEqual(failures(replies), [
+      MESSAGE_TYPES.SEND_STEER_MESSAGE,
+    ]);
+  });
+
+  test("a definition edit is refused in a child view even when bound to the live child", async () => {
+    const { router, reached } = makeRouter(true);
+    const replies: any[] = [];
+    const ctx = {
+      clientTag: "browser:child-edit",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route({ type: MESSAGE_TYPES.UPDATE_PROMPT }, ctx);
+    assert.deepStrictEqual(reached, []);
+    assert.deepStrictEqual(failures(replies), [MESSAGE_TYPES.UPDATE_PROMPT]);
   });
 });

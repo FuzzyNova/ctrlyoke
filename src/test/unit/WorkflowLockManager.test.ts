@@ -1124,6 +1124,53 @@ suite("WorkflowLockManager executing children", () => {
     );
   });
 
+  test("one malformed entry neither throws nor blocks registering and unregistering the others", async () => {
+    await acquire("owner");
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        ...lock,
+        executingChildren: [[{ segment: 7 }], "junk", pathA],
+      }),
+      "utf8"
+    );
+    assert.strictEqual(
+      await WorkflowLockManager.registerExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "owner",
+        pathB
+      ),
+      true
+    );
+    assert.strictEqual(
+      await WorkflowLockManager.unregisterExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "owner",
+        pathA
+      ),
+      true
+    );
+    const after = (await readWorkflowLock(workspaceRoot, workflowKey))
+      ?.executingChildren;
+    assert.ok(
+      after?.some(
+        (entry) =>
+          entry === (pathB as unknown) ||
+          JSON.stringify(entry) === JSON.stringify(pathB)
+      )
+    );
+    assert.ok(
+      !after?.some((entry) => JSON.stringify(entry) === JSON.stringify(pathA))
+    );
+  });
+
   test("a token mismatch or a missing lock is refused and changes nothing", async () => {
     assert.strictEqual(
       await WorkflowLockManager.registerExecutingChild(

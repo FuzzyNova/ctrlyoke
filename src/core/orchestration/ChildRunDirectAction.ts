@@ -6,6 +6,7 @@ import type {
 import { WORKFLOW_VIEW_ADDRESS_KIND } from "../../types/DashboardConstants";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
+import { RUN_CONTINUATION_ACTIONS } from "./RunContinuationActions";
 
 /**
  * A direct action (continue, append, edit, remove, reorder, Re-run) aimed at a
@@ -22,27 +23,66 @@ export class ChildRunDirectActionError extends Error {
   }
 }
 
-const attachedChildRuns = new WeakSet<ChildRunAddress>();
+/**
+ * Who is acting on a child run. A child run is written only by its own
+ * execution until its definition moves into its parent run; everyone else
+ * continues the parent instead.
+ */
+export const CHILD_RUN_ACTION_ORIGINS = {
+  /** The run's own execution: the MCP server attached to it, or the host running it. */
+  OWN_EXECUTION: "own-execution",
+} as const;
 
 /**
- * Mark a child address as the caller's own execution (the run an MCP server
- * is attached to), the one direct action still allowed: dynamic queue
- * extension. Only an address object passed through here is accepted by
- * `assertChildRunActionAllowed`; a rebuilt or copied address is not.
+ * A child address whose caller is that child's own execution. Only
+ * {@link ownExecutionOf} makes one: the origin is explicit and typed, so an
+ * address a user, the dashboard or the CLI names (which never carries it) is
+ * refused.
  */
-export function vouchForAttachedChildRun(
-  address: ChildRunAddress
-): ChildRunAddress {
-  attachedChildRuns.add(address);
-  return address;
+export interface OwnChildRunAddress extends ChildRunAddress {
+  readonly origin: typeof CHILD_RUN_ACTION_ORIGINS.OWN_EXECUTION;
 }
 
-/** Refuse a child address that was not vouched for as the caller's own run. */
+/**
+ * What a child's own execution may do to its own queue: dynamic extension
+ * (append) and editing, which covers remove and reorder. These are the
+ * validation actions `RunContinuationService` passes for those operations.
+ * It may never `continue` itself (its parent's step owns that, D6) and is
+ * never re-run or edited from outside.
+ */
+const OWN_EXECUTION_ACTIONS: ReadonlySet<string> = new Set([
+  RUN_CONTINUATION_ACTIONS.APPEND,
+  RUN_CONTINUATION_ACTIONS.EDIT,
+]);
+
+/** Mark a child address as acted on by that child's own execution. */
+export function ownExecutionOf(address: ChildRunAddress): OwnChildRunAddress {
+  return { ...address, origin: CHILD_RUN_ACTION_ORIGINS.OWN_EXECUTION };
+}
+
+function isOwnExecution(
+  address: ChildRunAddress
+): address is OwnChildRunAddress {
+  return (
+    (address as Partial<OwnChildRunAddress>).origin ===
+    CHILD_RUN_ACTION_ORIGINS.OWN_EXECUTION
+  );
+}
+
+/**
+ * Refuse a child address unless its own execution is appending or editing.
+ * A call that names no action is an inner writer (the transaction behind an
+ * already validated action), so it needs only the origin.
+ */
 export function assertChildRunActionAllowed(
   address: RunAddress,
   action?: string
 ): void {
-  if (isChildRunAddress(address) && !attachedChildRuns.has(address)) {
+  if (!isChildRunAddress(address)) return;
+  if (
+    !isOwnExecution(address) ||
+    (action !== undefined && !OWN_EXECUTION_ACTIONS.has(action))
+  ) {
     throw new ChildRunDirectActionError(action);
   }
 }

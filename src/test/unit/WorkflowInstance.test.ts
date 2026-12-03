@@ -38,7 +38,16 @@ import {
   type TerminalEndReason,
   INTERACTIVE_TERMINAL_MODES,
 } from "../../types/DashboardConstants";
-import { PromptStep, WorkflowStep } from "../../types/CtrlYokeTypes";
+import {
+  PromptStep,
+  WorkflowStep,
+  type RunRef,
+  type WorkflowKey,
+} from "../../types/CtrlYokeTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+} from "../../types/SubWorkflowTypes";
 import type {
   UserFeedback,
   UserFeedbackSink,
@@ -413,6 +422,69 @@ suite("WorkflowInstance target resources", () => {
       await instance.stop();
       assert.ok(Date.now() - stopStartedAt < 8000);
       assert.ok(calls.includes("stop"));
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild stops exactly the named descendant and hands a deeper path down", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const workflowKey = "root-lineage" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    instance.getRunAddress = () => ({ workflowKey, runRef });
+    const calls: string[] = [];
+    const handleFor = (segment: string) => ({
+      address: {
+        workflowKey,
+        runRef,
+        child: [{ segment, attempt: 1 }],
+      } as ChildRunAddress,
+      done: new Promise(() => {}),
+      async stop() {
+        calls.push(`stop:${segment}`);
+      },
+      async pause() {},
+      async cancelPause() {},
+      async stopChild(childPath: ChildRunPath) {
+        calls.push(
+          `below:${segment}:${childPath.map((entry) => entry.segment).join("/")}`
+        );
+      },
+    });
+    try {
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        0,
+        handleFor("member-a")
+      );
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+        0,
+        handleFor("member-b")
+      );
+
+      await instance.stopChild([{ segment: "member-b", attempt: 1 }]);
+      assert.deepStrictEqual(calls, ["stop:member-b"]);
+
+      await instance.stopChild([
+        { segment: "member-a", attempt: 1 },
+        { segment: "p2", attempt: 1 },
+      ]);
+      assert.deepStrictEqual(calls, ["stop:member-b", "below:member-a:p2"]);
+
+      // A different attempt, or a child that already settled, is a no-op.
+      await instance.stopChild([{ segment: "member-b", attempt: 2 }]);
+      await instance.stopChild([{ segment: "gone", attempt: 1 }]);
+      assert.strictEqual(calls.length, 2);
     } finally {
       instance.dispose();
     }

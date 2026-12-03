@@ -2155,6 +2155,17 @@ export interface ExternalExecutionOwnerSummary {
  * Summary of a workflow instance — used by WorkflowOrchestrator to expose
  * lightweight status information without leaking the full WorkflowInstance.
  */
+/**
+ * The most urgent thing a run's sub-workflow children want from the user.
+ * Children have no rows of their own, so it rides on the root run's summary.
+ */
+export interface DescendantAttention {
+  /** The needy descendant's own state. */
+  state: ExecutionState;
+  /** That descendant is waiting on an interactive terminal. */
+  waitingOnTerminal: boolean;
+}
+
 export interface WorkflowSummary {
   /** In-memory instance identity, retained only for live execution/terminal ownership. */
   id: string;
@@ -2194,6 +2205,11 @@ export interface WorkflowSummary {
   /** Run-navigation metadata for this lineage's list row. Not yet populated for running workflows. */
   runNav?: WorkflowRunNavigationSummary;
   tokenTotals?: WorkflowTokenTotals;
+  /**
+   * The most urgent need among this run's sub-workflow children (waiting on a
+   * terminal, paused, failed). Children have no rows, so it folds in here.
+   */
+  descendantAttention?: DescendantAttention;
 }
 
 /**

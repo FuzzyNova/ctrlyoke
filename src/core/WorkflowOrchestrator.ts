@@ -5675,6 +5675,22 @@ export class WorkflowOrchestrator
     );
   }
 
+  /**
+   * Whether the client views a child run and is bound to that child's live
+   * instance, the one case where a headless approval, steer or interrupt
+   * reaches the child rather than the root run.
+   */
+  isBoundToLiveChildRun(clientId: string): boolean {
+    const viewed = this.getViewAddress(clientId);
+    if (viewed?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN || !viewed.child) {
+      return false;
+    }
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(
+      runAddressOfView(viewed)
+    );
+    return live !== undefined && live === this.getBoundInstance(clientId);
+  }
+
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
   }

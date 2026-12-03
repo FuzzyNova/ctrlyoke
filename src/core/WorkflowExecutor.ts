@@ -84,6 +84,7 @@ import {
   WorkspaceSnapshot,
 } from "../types/OutputHistoryTypes";
 import type {
+  RunnerTreeLease,
   SubWorkflowControl,
   SubWorkflowHost,
 } from "../types/SubWorkflowTypes";
@@ -288,6 +289,8 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
   testIsolation?: boolean;
   delegationChain?: readonly string[];
   getExecutionLeaseOwnerToken?(): string | undefined;
+  /** The runner lock this run executes under, for its children to register on. */
+  getRunTreeLease?(): RunnerTreeLease | undefined;
   statusReporter: StatusMessageReporter;
   dashboardProvider?: IDashboardSink;
   reportCompatibilityDiagnostics?: WorkflowContext["reportCompatibilityDiagnostics"];

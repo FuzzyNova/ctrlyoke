@@ -16,6 +16,7 @@ import {
 } from "../../types/DashboardConstants";
 import {
   assertEditableDuringExecution,
+  RUN_CONTINUATION_ACTIONS,
   RunContinuationService,
 } from "../../core/orchestration/RunContinuationService";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -27,7 +28,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   ChildRunDirectActionError,
-  vouchForAttachedChildRun,
+  ownExecutionOf,
 } from "../../core/orchestration/ChildRunDirectAction";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
@@ -2862,16 +2863,29 @@ suite("RunContinuationService child run addresses", () => {
     );
   });
 
-  test("accepts only the address object vouched for as the attached run, not a copy", async () => {
-    const vouched = vouchForAttachedChildRun(childAddress());
+  test("accepts a child address only from the run's own execution, and not for continue", async () => {
+    const vouched = ownExecutionOf(childAddress());
+    // An address rebuilt from the same fields carries no origin.
+    const { origin: _origin, ...rebuilt } = vouched;
     await assert.rejects(
       () =>
         RunContinuationService.appendStepsToRun(
           workspaceRoot,
-          { ...vouched },
+          rebuilt,
           [{ prompt: "more" }],
           1,
           100
+        ),
+      ChildRunDirectActionError
+    );
+    // The own execution may append and edit its queue, never continue itself.
+    await assert.rejects(
+      () =>
+        RunContinuationService.validateContinuationTarget(
+          workspaceRoot,
+          vouched,
+          new WorkflowLineageRepository(),
+          RUN_CONTINUATION_ACTIONS.CONTINUE
         ),
       ChildRunDirectActionError
     );
@@ -2930,7 +2944,7 @@ suite("RunContinuationService child run addresses", () => {
     const before = await fs.readFile(childFile, "utf8");
     // The child shares its root's key and runRef, but the rewind is the
     // root run's, not the child's own: even the attached child is refused.
-    const vouched = vouchForAttachedChildRun(childAddress());
+    const vouched = ownExecutionOf(childAddress());
     await assert.rejects(
       () =>
         RunContinuationService.editStepAtRun(

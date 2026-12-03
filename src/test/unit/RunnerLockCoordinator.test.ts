@@ -9,7 +9,10 @@ import type {
   RunnerHostIdentity,
   WorkflowRunnerLock,
 } from "../../types/CtrlYokeTypes";
-import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+} from "../../types/SubWorkflowTypes";
 import { writeWorkflowStopRequest } from "../../utils/WorkflowStopRequest";
 import {
   HeartbeatFailureReporter,
@@ -56,6 +59,11 @@ class TestRunnerLockHost implements RunnerLockCoordinatorPort {
       workflowKey,
       runRef,
     };
+  }
+
+  /** Make this host a relocated child run, as a launcher-owned child's queue is. */
+  setChildRun(address: ChildRunAddress): void {
+    this.queueState.childRun = address;
   }
 
   getQueueState(): QueueState {
@@ -229,6 +237,66 @@ suite("RunnerLockCoordinator", () => {
       const afterRelease = await readWorkflowLock(workspaceRoot, workflowKey);
       assert.strictEqual(afterRelease?.ownerToken, rootToken);
       assert.strictEqual(afterRelease?.executingChildren, undefined);
+      await root.releaseRunnerLock();
+    });
+
+    test("a launcher-joined child registers its own run address, parallel members share the one lock, and each unregisters alone", async () => {
+      const { workflowKey, runRef, root } = await holdRoot();
+      const lease = root.getTreeLease()!;
+      const rootToken = lease.ownerToken;
+      const memberFor = (segment: string) => {
+        const host = new TestRunnerLockHost(
+          workspaceRoot,
+          undefined,
+          undefined
+        );
+        host.setChildRun({
+          workflowKey,
+          runRef,
+          child: [{ segment, attempt: 1 }],
+        });
+        const member = new RunnerLockCoordinator(host);
+        member.joinTree(lease);
+        return member;
+      };
+      const first = memberFor("member-a");
+      const second = memberFor("member-b");
+      await Promise.all([
+        first.ensureRunnerLock("a.json"),
+        second.ensureRunnerLock("b.json"),
+      ]);
+
+      const held = await readWorkflowLock(workspaceRoot, workflowKey);
+      // One lock, still the root's run and token, listing both children.
+      assert.strictEqual(held?.ownerToken, rootToken);
+      assert.strictEqual(held?.runRef, runRef);
+      assert.deepStrictEqual(
+        [...(held?.executingChildren ?? [])]
+          .map((entry) => entry[0].segment)
+          .sort(),
+        ["member-a", "member-b"]
+      );
+
+      await first.releaseRunnerLock();
+      const afterFirst = await readWorkflowLock(workspaceRoot, workflowKey);
+      assert.deepStrictEqual(
+        afterFirst?.executingChildren?.map((entry) => entry[0].segment),
+        ["member-b"]
+      );
+      await second.releaseRunnerLock();
+      await root.releaseRunnerLock();
+    });
+
+    test("a joined child with no run address yet registers nothing", async () => {
+      const { workflowKey, root } = await holdRoot();
+      const member = new RunnerLockCoordinator(
+        new TestRunnerLockHost(workspaceRoot, undefined, undefined)
+      );
+      member.joinTree(root.getTreeLease());
+      await member.ensureRunnerLock("staged.json");
+      assert.strictEqual(member.ownsLock(), false);
+      const held = await readWorkflowLock(workspaceRoot, workflowKey);
+      assert.strictEqual(held?.executingChildren, undefined);
       await root.releaseRunnerLock();
     });
 

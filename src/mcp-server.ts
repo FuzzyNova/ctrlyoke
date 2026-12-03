@@ -141,7 +141,7 @@ import {
   resolveChildSegmentStep,
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
-import { vouchForAttachedChildRun } from "./core/orchestration/ChildRunDirectAction";
+import { ownExecutionOf } from "./core/orchestration/ChildRunDirectAction";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
@@ -2995,7 +2995,7 @@ export class CtrlYokeMCPServer {
       );
     }
     // The attached run is the one child run allowed to extend its own queue.
-    return address.child ? vouchForAttachedChildRun(address) : address;
+    return address.child ? ownExecutionOf(address) : address;
   }
 
   /**

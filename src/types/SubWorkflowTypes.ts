@@ -72,6 +72,8 @@ export interface SubWorkflowLaunchRequest {
         parentDefinition: InlineParentDefinition;
       };
   parent: SubWorkflowParentLink;
+  /** The parent's tree lock; the child executes under it instead of taking its own. */
+  treeLease?: RunnerTreeLease;
   /**
    * What the child run records about how it was launched, computed once at
    * dispatch. Absent when continuing a recorded child (`resumeChildRun`),
@@ -236,9 +238,19 @@ export interface ChildRunLaunchContext {
   };
 }
 
+/** The runner lock a tree of runs executes under, shared with in-process children. */
+export interface RunnerTreeLease {
+  readonly workspaceRoot: string;
+  readonly workflowKey: WorkflowKey;
+  readonly runRef: RunRef;
+  readonly ownerToken: string;
+}
+
 /** Load-time inputs a parent hands to the child instance it launches. */
 export interface SubWorkflowLoadOptions {
   parentRun?: SubWorkflowParentLink;
+  /** The root run's runner lock, which this child registers on (member mode). */
+  treeLease?: RunnerTreeLease;
   /** Recorded on the child's first manifest write. */
   launchContext?: ChildRunLaunchContext;
   parentExecution?: SubWorkflowLaunchRequest["parentExecution"];
@@ -282,6 +294,13 @@ export function isSameSubWorkflowParentLink(
 
 /** The stop/pause controls a parent forwards to the child its step runs. */
 export interface SubWorkflowControl {
+  /** The child run this control reaches, once it exists. */
+  readonly address?: RunAddress;
+  /**
+   * Stop one descendant of this child, named by its path relative to the
+   * child's own run. Absent on a control that cannot reach below the child.
+   */
+  stopChild?(path: ChildRunPath): Promise<void>;
   pause(): Promise<void>;
   /** Resume a pausing or paused child; never awaits the child's remaining run. */
   cancelPause(): Promise<void>;
@@ -373,6 +392,8 @@ export interface SubWorkflowInstance {
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined>;
   executeLoadedPromptFile(): Promise<void>;
+  /** Stop one live descendant, named relative to this instance's run. */
+  stopChild?(path: ChildRunPath): Promise<void>;
   /**
    * Give back the child lineage reservation a load took (I5) when the launch
    * fails before a run consumes it. A no-op once a run was promoted.
@@ -384,6 +405,7 @@ export interface SubWorkflowInstance {
     onPrepared?: () => Promise<void>,
     options?: {
       parentRun: SubWorkflowParentLink;
+      treeLease?: RunnerTreeLease;
       parentExecution: SubWorkflowLaunchRequest["parentExecution"];
       delegationChain: readonly string[];
       parentDefinition?: InlineParentDefinition;

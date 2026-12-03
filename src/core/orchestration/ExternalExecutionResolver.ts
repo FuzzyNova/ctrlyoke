@@ -28,6 +28,7 @@ import {
   type WorkflowLockInspection,
   type WorkflowLockInspectionOptions,
 } from "../../utils/WorkflowLockInspector";
+import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
 /** Stable reasons why a working file is not eligible for external execution. */
@@ -101,8 +102,15 @@ export class ExternalExecutionResolver {
    * The lock is read twice so the returned inspection proves one stable acquisition.
    */
   async resolve(workingFilePath: string): Promise<ExternalExecutionResolution> {
-    const address =
-      WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
+    // A relocated child's own run file is a valid target: the persisted
+    // state read below is that child's, and the root's lock covers it only
+    // while it lists the child as executing (`lockCovers`).
+    const address: ResolvedWorkingFileAddress | undefined =
+      WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath) ??
+      WorkflowPaths.parseRunAddressFromWorkingFile(
+        this.workspaceRoot,
+        workingFilePath
+      );
     const decision: ExternalExecutionDecisionLog = {
       event: "external-execution-resolution",
       workflowKey: address?.workflowKey,
@@ -305,17 +313,21 @@ function isExecutionState(value: unknown): value is ExecutionState {
   return Object.values(EXECUTION_STATES).includes(value as ExecutionState);
 }
 
+/** What a working-file path names: a top-level file (a draft has no run) or a child run. */
+type ResolvedWorkingFileAddress =
+  | { workflowKey: WorkflowKey; runRef?: RunRef; child?: undefined }
+  | ChildRunAddress;
+
 function sameAddress(
   lock: WorkflowRunnerLock,
-  address: { workflowKey: WorkflowKey; runRef?: RunRef }
+  address: ResolvedWorkingFileAddress
 ): boolean {
-  return (
-    address.runRef !== undefined &&
-    lockCovers(lock, {
-      workflowKey: address.workflowKey,
-      runRef: address.runRef,
-    })
-  );
+  if (address.runRef === undefined) return false;
+  return lockCovers(lock, {
+    workflowKey: address.workflowKey,
+    runRef: address.runRef,
+    ...(address.child ? { child: address.child } : {}),
+  } as RunAddress);
 }
 
 function getNotExternalReason(

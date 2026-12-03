@@ -13,6 +13,7 @@ import type {
   QueueState,
   RunRef,
   WorkflowKey,
+  WorkflowSummary,
 } from "../../types/CtrlYokeTypes";
 
 function fakeInstance(
@@ -464,6 +465,91 @@ suite("WorkflowInstanceRegistry", () => {
         undefined
       );
       assert.strictEqual(registry.findInstanceForLineage(rootKey), undefined);
+    });
+  });
+
+  suite("launcher-owned sub-workflow children", () => {
+    const rootKey = "lineage-root" as WorkflowKey;
+    const rootRun = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const childAddress: ChildRunAddress = {
+      workflowKey: rootKey,
+      runRef: rootRun,
+      child: [{ segment: "3f9c2a1b7d4e", attempt: 1 }],
+    };
+
+    function build() {
+      const host = new TestWorkflowInstanceRegistryHost();
+      const added: string[] = [];
+      const updated: WorkflowSummary[] = [];
+      host.dashboardBroadcast.notifyWorkflowAdded = (summary) => {
+        added.push(summary.id);
+      };
+      host.dashboardBroadcast.notifyWorkflowSummaryUpdated = (summary) => {
+        updated.push(summary);
+      };
+      const registry = new WorkflowInstanceRegistry(host);
+      const root = registry.createExternalWorkflowInstance();
+      const rootState = root.promptQueue.getState.bind(root.promptQueue);
+      root.promptQueue.getState = () => ({
+        ...rootState(),
+        workflowKey: rootKey,
+        runRef: rootRun,
+      });
+      const child = registry.createLauncherOwnedInstance({
+        concurrent: false,
+        ancestorPaths: [],
+      });
+      const setChildStatus = (status: QueueState["status"]) => {
+        const base = child.promptQueue.getState.bind(child.promptQueue);
+        child.promptQueue.getState = () => ({
+          ...base(),
+          status,
+          childRun: childAddress,
+        });
+        // Any queue change publishes the state the handler reads.
+        child.promptQueue.setWorkflowName("child");
+      };
+      return { registry, root, child, added, updated, setChildStatus };
+    }
+
+    test("announces no row for a child and folds its need onto the root's summary", () => {
+      const { root, child, added, updated, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.PAUSED);
+        assert.ok(!added.includes(child.id), "no WORKFLOW_ADDED for a child");
+        assert.ok(
+          !updated.some((summary) => summary.id === child.id),
+          "no dropdown summary for a child"
+        );
+        const rootUpdate = updated.filter((summary) => summary.id === root.id);
+        assert.deepStrictEqual(rootUpdate.at(-1)?.descendantAttention, {
+          state: EXECUTION_STATES.PAUSED,
+          waitingOnTerminal: false,
+        });
+        assert.deepStrictEqual(root.getSummary().descendantAttention, {
+          state: EXECUTION_STATES.PAUSED,
+          waitingOnTerminal: false,
+        });
+
+        // The need clears when the child settles quietly.
+        setChildStatus(EXECUTION_STATES.COMPLETED);
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("a running child asks for nothing", () => {
+      const { root, child, updated, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+        assert.ok(!updated.some((summary) => summary.id === child.id));
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
     });
   });
 });

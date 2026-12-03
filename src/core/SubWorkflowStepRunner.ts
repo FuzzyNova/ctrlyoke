@@ -37,10 +37,7 @@ import type {
 } from "../types/SubWorkflowTypes";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import { childRunAddressOf } from "../utils/ChildRunIdentity";
-import {
-  queueRunAddress,
-  runAddressFilePath,
-} from "../utils/WorkflowPaths";
+import { queueRunAddress, runAddressFilePath } from "../utils/WorkflowPaths";
 import { WorkingFileManager } from "./WorkingFileManager";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import {
@@ -412,6 +409,9 @@ export class SubWorkflowStepRunner {
             parent,
             ...(launchContext ? { launchContext } : {}),
             ...(resumeChildRun ? { resumeChildRun } : {}),
+            ...(context.getRunTreeLease?.()
+              ? { treeLease: context.getRunTreeLease() }
+              : {}),
             stateRoot: context.executionWorkspace.stateRoot,
             parentExecution: {
               executionRoot: context.executionWorkspace.executionRoot,
@@ -1154,8 +1154,7 @@ export class SubWorkflowStepRunner {
     const slot = this.deps.promptQueue.getState().steps.length;
     return (
       (this.deps.promptQueue.getRuntimeStepRuntime(slot) as
-        | SubWorkflowRuntimeMetadata
-        | undefined) ?? authoredStep._runtime
+        SubWorkflowRuntimeMetadata | undefined) ?? authoredStep._runtime
     );
   }
 
@@ -1179,8 +1178,7 @@ export class SubWorkflowStepRunner {
     if (pass === undefined) return { childRun: record };
     const existing = (
       this.deps.promptQueue.getRuntimeStepRuntime(runtimeIndex) as
-        | SubWorkflowRuntimeMetadata
-        | undefined
+        SubWorkflowRuntimeMetadata | undefined
     )?.childRunsByPass;
     return { childRunsByPass: { ...existing, [pass]: record } };
   }

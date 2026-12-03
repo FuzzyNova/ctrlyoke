@@ -254,6 +254,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
           undefined,
           {
             parentRun: request.parent,
+            ...(request.treeLease ? { treeLease: request.treeLease } : {}),
             parentExecution: request.parentExecution,
             delegationChain: request.delegationChain,
             // The restored run applies its own recorded definition base and
@@ -278,6 +279,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
           request.source.parsed,
           {
             parentRun: request.parent,
+            ...(request.treeLease ? { treeLease: request.treeLease } : {}),
             parentExecution: request.parentExecution,
             delegationChain: request.delegationChain,
             ...(request.launchContext
@@ -291,6 +293,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
           request.source.displayName,
           {
             parentRun: request.parent,
+            ...(request.treeLease ? { treeLease: request.treeLease } : {}),
             parentExecution: request.parentExecution,
             delegationChain: request.delegationChain,
             parentDefinition: request.source.parentDefinition,
@@ -398,6 +401,10 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     return {
       address: identity,
       done,
+      stopChild: async (path) => {
+        if (settled) return;
+        await instance.stopChild?.(path);
+      },
       pause: async () => {
         if (settled) return;
         if (!watch.hasStarted) {

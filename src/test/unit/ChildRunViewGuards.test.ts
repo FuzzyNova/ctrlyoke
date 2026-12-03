@@ -63,6 +63,40 @@ suite("child run view guards", () => {
     );
   });
 
+  test("the child view allows record reads always and live controls only when bound to the live child", () => {
+    const reads = [
+      MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
+      MESSAGE_TYPES.SHOW_OUTPUT,
+      MESSAGE_TYPES.EXPORT_OUTPUT,
+      MESSAGE_TYPES.VIEW_WORKTREE_DIFF,
+      MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
+    ];
+    const controls = [
+      MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
+      MESSAGE_TYPES.SEND_STEER_MESSAGE,
+      MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
+    ];
+    for (const type of reads) {
+      assert.strictEqual(isChildRunViewAllowedRequest({ type }), true, type);
+    }
+    for (const type of controls) {
+      assert.strictEqual(isChildRunViewAllowedRequest({ type }), false, type);
+      assert.strictEqual(
+        isChildRunViewAllowedRequest({ type }, { boundToLiveChild: true }),
+        true,
+        type
+      );
+    }
+    // Mutations stay refused even bound to the live child.
+    assert.strictEqual(
+      isChildRunViewAllowedRequest(
+        { type: MESSAGE_TYPES.UPDATE_PROMPT },
+        { boundToLiveChild: true }
+      ),
+      false
+    );
+  });
+
   test("messageNamesChildRunAddress finds a child in address, source or mutation", () => {
     assert.strictEqual(messageNamesChildRunAddress({ address: base }), false);
     assert.strictEqual(

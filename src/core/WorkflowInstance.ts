@@ -85,8 +85,12 @@ import type {
   SubWorkflowLoadOptions,
   SubWorkflowParentLink,
   InlineParentDefinition,
+  ChildRunAddress,
+  ChildRunPath,
+  RunnerTreeLease,
 } from "../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import type { DescendantAttention } from "../types/CtrlYokeTypes";
 import { ChildRunDirectActionError } from "./orchestration/ChildRunDirectAction";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
@@ -314,6 +318,7 @@ export type {
 /** What a launching parent hands a continued child run (D6). */
 interface ContinuationSubWorkflowOptions {
   parentRun: SubWorkflowParentLink;
+  treeLease?: RunnerTreeLease;
   parentExecution: { executionRoot: string; executionCheckoutRoot: string };
   delegationChain: readonly string[];
   parentDefinition?: InlineParentDefinition;
@@ -502,6 +507,7 @@ export class WorkflowInstance
    * it; while set, this instance holds a lock for a run that does not exist.
    */
   private reservedChildRunRef?: RunRef;
+  private descendantAttention: DescendantAttention | undefined;
   private inheritedParentExecution?: {
     executionRoot: string;
     executionCheckoutRoot: string;
@@ -919,6 +925,7 @@ export class WorkflowInstance
       getWorkspaceRoot: () => this.getStateRoot(),
       stop: () => this.stop(),
       getExecutionLease: () => this.executionLease,
+      stopChild: (childPath) => this.stopChild(childPath),
     });
     this.worktreeManager = new WorktreeManager({
       updateWorktreeRuntime: (patch) =>
@@ -1864,7 +1871,15 @@ export class WorkflowInstance
           >)
         : undefined,
       tokenTotals: state.tokenTotals,
+      ...(this.descendantAttention
+        ? { descendantAttention: this.descendantAttention }
+        : {}),
     };
+  }
+
+  /** Set by the registry as this run's children change; shown on this run's summary. */
+  setDescendantAttention(attention: DescendantAttention | undefined): void {
+    this.descendantAttention = attention;
   }
 
   getCurrentPromptFile(): { fileName: string; steps: unknown[] } | null {
@@ -1923,6 +1938,8 @@ export class WorkflowInstance
     this.inheritedParentExecution = options?.parentExecution;
     this.loadedDelegationChain = options?.delegationChain ?? [];
     this.inheritedParentDefinition = options?.parentDefinition;
+    // A launched child executes under its root run's lock (member mode).
+    this.runnerLockCoordinator.joinTree(options?.treeLease);
   }
 
   /**
@@ -2140,8 +2157,8 @@ export class WorkflowInstance
     const testRun = options?.testRun;
     if (parentRun) {
       // A child run lives under its parent run, staged until it starts. It
-      // takes no lineage lock: the root run's lock covers its tree. TODO(4e):
-      // register on the root's lock in member mode (`RunnerLockCoordinator`).
+      // takes no lineage lock: it registers on the root run's lock when it
+      // executes (member mode, `RunnerLockCoordinator.joinTree`).
       return { childRun: WorkflowPaths.childLaunchTargetOf(parentRun) };
     }
     if (!testRun) return undefined;
@@ -2858,6 +2875,7 @@ export class WorkflowInstance
       get delegationChain() {
         return instance.loadedDelegationChain;
       },
+      getRunTreeLease: () => this.runnerLockCoordinator.getTreeLease(),
       getExecutionLeaseOwnerToken: () => this.executionLease?.ownerToken,
       abortSignal: this.disposedExecutionAbort.signal,
       statusReporter: this.statusMessageReporter,
@@ -3201,8 +3219,8 @@ export class WorkflowInstance
     // A child run is continued by one owner: its parent's step (D6), a
     // direct continue (I7) or nobody, while a newer parent's launch into the
     // same lineage waits on the same lock. Take it before the run changes.
-    // A relocated child takes no lock of its own: its root run's lock covers
-    // it (TODO(4e): register on that lock in member mode).
+    // A relocated child takes no lock of its own: it registers on its root
+    // run's lock (member mode) when its execution starts.
     const claimsChildRun = Boolean(subWorkflowOptions) || directChild;
     const claimedLock =
       claimsChildRun &&
@@ -6675,6 +6693,35 @@ export class WorkflowInstance
             err
           )
         );
+    }
+  }
+
+  /**
+   * Stop exactly one live descendant, named by its path relative to this
+   * instance's run (a targeted stop request, or a child view's Stop). The
+   * first entry names a step's child here; the rest is handed down to it.
+   * A path naming nothing live is a no-op: the child already settled.
+   */
+  async stopChild(childPath: ChildRunPath): Promise<void> {
+    const [head, ...rest] = childPath;
+    const own = this.getRunAddress();
+    if (!head || !own) return;
+    const wanted = {
+      workflowKey: own.workflowKey,
+      runRef: own.runRef,
+      child: [...(own.child ?? []), head],
+    } as ChildRunAddress;
+    for (const resource of [...this.activeTargetResources.values()]) {
+      const control = resource.subWorkflow;
+      if (
+        !control?.address ||
+        !WorkflowPaths.isSameRunAddress(control.address, wanted)
+      ) {
+        continue;
+      }
+      if (rest.length) await control.stopChild?.(rest);
+      else await forwardSubWorkflowControl(control, "stop", "WorkflowInstance");
+      return;
     }
   }
 

@@ -956,7 +956,11 @@ export class DashboardMessageRouter {
       ((messageNamesChildRunAddress(message) &&
         !mayNameChildRunAddress(message?.type)) ||
         (this.getOrchestrator()?.isViewingChildRun?.(ctx.clientId) &&
-          !isChildRunViewAllowedRequest(message)))
+          !isChildRunViewAllowedRequest(message, {
+            boundToLiveChild: this.getOrchestrator()?.isBoundToLiveChildRun?.(
+              ctx.clientId
+            ),
+          })))
     ) {
       const refusal = new ChildRunDirectActionError();
       Log.warn(
