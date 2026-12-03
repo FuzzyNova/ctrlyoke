@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useUiStore } from "@store/uiStore";
 import { PresetReferenceSummary } from "@components/shared/PresetReferenceSummary";
 import type {
   ConditionPreset,
@@ -8,7 +9,6 @@ import type {
 import {
   CONDITION_PRESET_USED_AS,
   CONDITION_USE_SITES,
-  MESSAGE_TYPES,
 } from "@root/types/DashboardConstants";
 
 const conditions: Record<string, ConditionPreset> = {
@@ -184,11 +184,12 @@ describe("PresetReferenceSummary", () => {
     }
   );
 
-  it("opens the workflow file from Edit preset", () => {
+  it("opens the workflow presets from Edit preset", () => {
     renderSummary({ use: "committed" });
     fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));
-    expect(window.vscodeApi?.postMessage).toHaveBeenCalledWith({
-      type: MESSAGE_TYPES.EDIT_FILE,
-    });
+    expect(useUiStore.getState().conditionPresetRevealRequest?.name).toBe(
+      "committed"
+    );
+    expect(useUiStore.getState().settingsCollapsed).toBe(false);
   });
 });

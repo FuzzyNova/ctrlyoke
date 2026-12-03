@@ -1,7 +1,36 @@
 import * as assert from "assert";
+import { applyWorkflowPropertyWrites } from "../../core/WorkingFileManager";
 import { restoreClearedWorkflowProperties } from "../../utils/WorkflowPropertyPatch";
 
 suite("WorkflowPropertyPatch", () => {
+  test("persists preset additions, edits, empty maps and deletion without touching other keys", () => {
+    const target: Record<string, unknown> = {
+      name: "workflow",
+      steps: [{ prompt: "hello" }],
+    };
+    const originalSteps = target.steps;
+    for (const conditions of [
+      { check: { usedAs: "any", script: "true", onFail: "stopWorkflow" } },
+      { check: { usedAs: "any", script: "false", onFail: "stopWorkflow" } },
+      {},
+    ]) {
+      applyWorkflowPropertyWrites(
+        target,
+        restoreClearedWorkflowProperties({ conditions }, []),
+        { allowDeletes: true }
+      );
+      assert.deepStrictEqual(target.conditions, conditions);
+      assert.strictEqual(target.name, "workflow");
+      assert.strictEqual(target.steps, originalSteps);
+    }
+    applyWorkflowPropertyWrites(
+      target,
+      restoreClearedWorkflowProperties({}, ["conditions"]),
+      { allowDeletes: true }
+    );
+    assert.ok(!("conditions" in target));
+  });
+
   test("re-materializes the deletes JSON stripped off the patch", () => {
     // What the sender built and what actually crossed the wire.
     const sent = { worktree: false, trustedExternalRoots: undefined };

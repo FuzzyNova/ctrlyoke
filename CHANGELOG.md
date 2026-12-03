@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add and edit workflow condition presets in the properties panel.
+
 - The script step editor's Source select and the workflow and step properties editors' Pre-Condition and End Condition selects list the workflow's condition presets that fit the field. Choosing one writes a `{ use: name }` reference and shows the preset read-only with its params and, for an end condition, retry overrides; **Customize** turns it into a custom condition, and a missing or non-fitting preset shows a warning. A multi-step selection can be given a preset too.
 
 - MCP agents can queue script steps from workflow condition presets marked `usedAs: any`, including alongside prompts and in parallel groups.

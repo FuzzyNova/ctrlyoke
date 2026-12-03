@@ -229,14 +229,18 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     ).toBeUndefined();
   });
 
-  it("resets every key by clearing it, not by writing the settings values", () => {
+  it("clears inline overrides while preserving condition presets", () => {
     openProjection([frame(1, "Step 2")]);
     useSettingsStore.getState().setInheritedWorkflowProperties({
       harness: { value: "claude-cli", fromDepth: 0 },
     });
     useSettingsStore
       .getState()
-      .setWorkflowProperties({ harness: "codex-cli", model: "opus" });
+      .setWorkflowProperties({
+        harness: "codex-cli",
+        model: "opus",
+        conditions: { verify: { usedAs: "endCondition", script: "true" } },
+      });
 
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(
@@ -244,7 +248,12 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     );
 
     const update = lastPropertiesUpdate();
-    expect(update?.clearedProperties).toEqual([...WORKFLOW_PROPERTY_KEYS]);
+    expect(update?.clearedProperties).toEqual(
+      WORKFLOW_PROPERTY_KEYS.filter((key) => key !== "conditions")
+    );
+    expect(useSettingsStore.getState().workflowProperties.conditions).toEqual({
+      verify: { usedAs: "endCondition", script: "true" },
+    });
     expect(
       Object.values(update?.properties as Record<string, unknown>).every(
         (value) => value === undefined

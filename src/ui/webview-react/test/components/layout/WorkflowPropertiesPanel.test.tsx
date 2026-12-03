@@ -90,6 +90,36 @@ describe("WorkflowPropertiesPanel permissions", () => {
 
   afterEach(cleanup);
 
+  it("navigates from a preset reference and the empty hint to the presets editor", () => {
+    useSettingsStore.getState().updateWorkflowProperty("conditions", {
+      verify: { usedAs: "endCondition", script: "npm test" },
+    });
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("endCondition", { use: "verify" });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));
+    expect(
+      screen.getByRole("button", { name: /Condition presets \(1\)/i })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText("Changes apply to every step that uses this preset.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "verify preset" })
+    ).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Condition presets \(1\)/i })
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "No presets for this field" })
+    );
+    expect(
+      screen.getByRole("button", { name: /Condition presets \(1\)/i })
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("exposes the open panel as a named region", () => {
     render(<WorkflowPropertiesPanel />);
 

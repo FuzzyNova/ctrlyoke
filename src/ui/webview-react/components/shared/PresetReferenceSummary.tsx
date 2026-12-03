@@ -11,7 +11,6 @@ import {
   CONDITION_ACTIONS,
   CONDITION_USE_SITES,
   DEFAULT_ERROR_BEHAVIOR_RETRIES,
-  MESSAGE_TYPES,
   UNLIMITED_LIMIT,
   type ConditionUseSite,
 } from "@root/types/DashboardConstants";
@@ -19,7 +18,8 @@ import { describeComparison } from "@root/utils/ScriptComparison";
 import { formatRetryDenominator, isUnlimited } from "@root/utils/LimitUtils";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
 import { resolveRetryBudgetMaxRetries } from "@root/utils/RetryBudget";
-import { sendMessage } from "@messaging/sendMessage";
+import { useIsMobile } from "@hooks/useMediaQuery";
+import { useUiStore } from "@store/uiStore";
 import { useSettingsStore } from "@store/settingsStore";
 import {
   customizeReference,
@@ -84,8 +84,8 @@ function withField(
  * Read-only view of the preset a `{ use }` reference points at, plus the only
  * fields a reference may set: one input per declared param and, for an end
  * condition, the retry overrides. The reference stays a reference; Customize is
- * the explicit way to a tweakable copy, and Edit preset opens the workflow file
- * until the dashboard edits presets itself.
+ * the explicit way to a tweakable copy, and Edit preset opens the workflow
+ * properties panel.
  */
 export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
   reference,
@@ -96,6 +96,7 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
   idPrefix,
   disabled,
 }) => {
+  const isMobile = useIsMobile();
   const defaultMaxRetries = useSettingsStore(
     (s) =>
       s.globalSettings.defaultEndCondition?.maxRetries ??
@@ -136,7 +137,10 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
     if (condition) onCustomize(condition);
   };
 
-  const editPreset = () => sendMessage(MESSAGE_TYPES.EDIT_FILE);
+  const editPreset = () =>
+    useUiStore
+      .getState()
+      .revealConditionPresets(reference.use, { mobile: isMobile });
 
   return (
     <div
@@ -272,7 +276,7 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
           label="Edit preset"
           icon="go-to-file"
           onClick={editPreset}
-          title="Open the workflow file. A change to the preset applies to every step that uses it."
+          title="Edit this workflow preset."
         />
       </div>
     </div>

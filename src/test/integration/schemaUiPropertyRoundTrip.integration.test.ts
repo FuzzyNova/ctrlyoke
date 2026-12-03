@@ -108,10 +108,6 @@ const NOT_AUTHORABLE = new Map<string, string>([
   ["_runtime", "engine-written runtime block"],
   ["_templateMeta", "template-authoring surface, not a workflow property"],
   [
-    "conditions",
-    "author-defined MCP preset catalog; preserved as workflow metadata and tested below, not edited as a dashboard execution property",
-  ],
-  [
     "worktreePresets",
     "author-defined MCP lane preset catalog; preserved as workflow metadata and tested below, not edited as a dashboard execution property",
   ],
@@ -601,6 +597,7 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["agent", ["settings-agent"]],
   ["compareSource", ["${idPrefix}-compare-source"]],
   ["color", ["${idPrefix}-color"]],
+  ["conditions", ["settings-condition-presets"]],
   ["endCondition", ["settings-end-condition-mode"]],
   ["env", ["${idPrefix}-env"]],
   ["errorBehavior", ["settings-error"]],

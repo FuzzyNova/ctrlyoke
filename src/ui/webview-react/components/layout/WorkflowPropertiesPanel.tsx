@@ -1,3 +1,8 @@
+import {
+  countPresetReferences,
+  type PresetUsageSource,
+} from "@root/types/ConditionPresetUsage";
+import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import React, {
   useState,
   useCallback,
@@ -476,6 +481,28 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const sandboxSupport = sandboxSupportDiagnostic(compatibility.diagnostics);
   const steps = useWorkflowStore((s) => s.steps);
   const finalStep = useWorkflowStore((s) => s.finalStep);
+  const [presetsExpanded, setPresetsExpanded] = useState(false);
+  const [expandedPresetName, setExpandedPresetName] = useState<string>();
+  const [presetRevealNonce, setPresetRevealNonce] = useState(0);
+  const presetReveal = useUiStore((s) => s.conditionPresetRevealRequest);
+  useEffect(() => {
+    if (!presetReveal) return;
+    setActivePage(DRAWER_PAGES.VALIDATION);
+    setPresetsExpanded(true);
+    setExpandedPresetName(presetReveal.name);
+    setPresetRevealNonce((nonce) => nonce + 1);
+    window.requestAnimationFrame(() =>
+      document.getElementById("settings-condition-presets")?.focus()
+    );
+    useUiStore.getState().clearConditionPresetRevealRequest();
+  }, [presetReveal, setActivePage]);
+  const presetUseCounts = countPresetReferences({
+    steps: steps as unknown as PresetUsageSource["steps"],
+    finalStep: (finalStep ??
+      undefined) as unknown as PresetUsageSource["finalStep"],
+    endCondition: workflowProperties.endCondition,
+    preCondition: workflowProperties.preCondition,
+  });
   const sandboxModeVisible = workflowSandboxModeVisible(
     resolveSandboxRequest(workflowProperties.sandbox, globalSettings.sandbox),
     workflowProperties.sandboxMode,
@@ -1307,7 +1334,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
       setSessionIdInput("");
       postWorkflowPropertiesUpdate(
         Object.fromEntries(
-          WORKFLOW_PROPERTY_KEYS.map((key) => [key, undefined])
+          WORKFLOW_PROPERTY_KEYS.filter(
+            (key) => key !== PROMPT_PROPERTIES.CONDITIONS
+          ).map((key) => [key, undefined])
         ) as Partial<WorkflowProperties>
       );
       return;
@@ -1346,9 +1375,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
       sandboxMode: undefined,
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
-      // Named so the inventory stays complete, but never posted below: the
-      // preset map is read-only here. Stage 5 of CONDITION_PRESETS_UX_PLAN
-      // decides how a reset treats it.
+      // Named for the complete inventory, but not posted: stage 5 of
+      // CONDITION_PRESETS_UX_PLAN decides how reset treats presets.
       conditions: undefined,
     } satisfies Record<keyof WorkflowProperties, unknown>;
     const { conditions: unchangedConditions, ...updates } = resetValues;
@@ -2231,6 +2259,36 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       idPrefix="settings-end"
                     />
                   )}
+              </PropertyGroup>
+
+              <PropertyGroup>
+                <button
+                  id="settings-condition-presets"
+                  type="button"
+                  aria-expanded={presetsExpanded}
+                  onClick={() => setPresetsExpanded(!presetsExpanded)}
+                  className="text-xs font-semibold uppercase text-description-fg"
+                >
+                  Condition presets (
+                  {Object.keys(workflowProperties.conditions ?? {}).length})
+                </button>
+                {presetsExpanded && (
+                  <>
+                    <p className="text-xs text-description-fg">
+                      Changes apply to every step that uses this preset.
+                    </p>
+                    <ConditionPresetsEditor
+                      key={presetRevealNonce}
+                      value={workflowProperties.conditions ?? {}}
+                      onChange={(conditions) =>
+                        postWorkflowPropertiesUpdate({ conditions })
+                      }
+                      useCounts={presetUseCounts}
+                      expandedName={expandedPresetName}
+                      narrow={isNarrow}
+                    />
+                  </>
+                )}
               </PropertyGroup>
 
               {/* Error Behavior Section */}

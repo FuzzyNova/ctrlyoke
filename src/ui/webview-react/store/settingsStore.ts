@@ -212,12 +212,7 @@ export interface WorkflowProperties {
   // at the call sites that write them.
   endCondition?: EndCondition | ConditionPresetReference | null;
   preCondition?: PreCondition | ConditionPresetReference | null;
-  /**
-   * The workflow's condition presets. Read-only in the dashboard for now: it is
-   * carried so `{ use }` references can be resolved, and is not part of
-   * `WORKFLOW_PROPERTY_KEYS` (undo/redo and resets never write it). Inside an
-   * inline projection it is the inline workflow's own map.
-   */
+  /** The workflow’s own condition presets, including in inline projections. */
   conditions?: Record<string, ConditionPreset>;
   priorContext?: PriorContext;
   priorContextDetail?: PriorContextDetail;

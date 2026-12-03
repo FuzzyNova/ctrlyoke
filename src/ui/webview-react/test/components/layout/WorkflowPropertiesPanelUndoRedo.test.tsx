@@ -431,6 +431,17 @@ function seedEndConditionOnly(
 
 const VALIDATION_CASES: UndoCase[] = [
   {
+    name: "condition preset creation",
+    tab: "Validation",
+    run: () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /Condition presets \(0\)/i })
+      );
+      commitInput(screen.getByLabelText("New preset name"), "verify");
+      fireEvent.click(screen.getByRole("button", { name: /Add preset/i }));
+    },
+  },
+  {
     name: "pre-condition enable checkbox",
     tab: "Validation",
     setup: () => {

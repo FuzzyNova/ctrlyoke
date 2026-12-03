@@ -5918,6 +5918,7 @@ export const WORKFLOW_PROPERTY_KEYS = [
   PROMPT_PROPERTIES.HOOKS,
   PROMPT_PROPERTIES.END_CONDITION,
   PROMPT_PROPERTIES.PRE_CONDITION,
+  PROMPT_PROPERTIES.CONDITIONS,
   PROMPT_PROPERTIES.ERROR_BEHAVIOR,
   PROMPT_PROPERTIES.PRIOR_CONTEXT,
   PROMPT_PROPERTIES.PRIOR_CONTEXT_DETAIL,
@@ -5933,16 +5934,8 @@ export const WORKFLOW_PROPERTY_KEYS = [
 
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];
 
-/**
- * Workflow properties the dashboard receives but does not edit yet. `conditions`
- * (the preset map) is carried so editors can resolve `{ use }` references
- * against it. They are deliberately not in `WORKFLOW_PROPERTY_KEYS`: that list
- * also drives undo/redo writes and the inline-projection reset, which would
- * otherwise overwrite or clear the map.
- */
-export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [
-  PROMPT_PROPERTIES.CONDITIONS,
-] as const;
+/** Reserved for workflow properties carried without an editor. */
+export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [] as const;
 
 export type WorkflowReadOnlyPropertyKey =
   (typeof WORKFLOW_READ_ONLY_PROPERTY_KEYS)[number];

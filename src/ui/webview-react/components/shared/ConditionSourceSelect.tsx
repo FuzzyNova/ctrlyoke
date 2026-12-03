@@ -1,4 +1,6 @@
 import React from "react";
+import { useIsMobile } from "@hooks/useMediaQuery";
+import { useUiStore } from "@store/uiStore";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
   NONE_OPTION,
@@ -68,6 +70,7 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   disabled,
   triggerTitle,
 }) => {
+  const isMobile = useIsMobile();
   const fitting = fittingPresets(conditions, site);
   const warning =
     value.kind === CONDITION_SOURCE_KINDS.PRESET
@@ -133,9 +136,17 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
         warningId={warning ? `${id}-warning` : undefined}
       />
       {fitting.length === 0 && (
-        <p className="text-xxs text-description-fg">
+        <button
+          type="button"
+          className="text-xxs text-link-fg underline"
+          onClick={() =>
+            useUiStore
+              .getState()
+              .revealConditionPresets(undefined, { mobile: isMobile })
+          }
+        >
           No presets for this field
-        </p>
+        </button>
       )}
     </>
   );

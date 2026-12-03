@@ -1002,6 +1002,7 @@ interface UiState {
 
   // Transient, not persisted: consumed by WorkflowPropertiesPanel.
   workflowVariableRevealRequest: WorkflowVariableRevealRequest | null;
+  conditionPresetRevealRequest: { name?: string; nonce: number } | null;
 
   // Transient, not persisted: claimed by the targeted picker.
   pickerShortcutRequest: PickerShortcutRequest | null;
@@ -1400,6 +1401,11 @@ interface UiActions {
    */
   revealWorkflowVariable: (name: string, options: { mobile: boolean }) => void;
   clearWorkflowVariableRevealRequest: () => void;
+  revealConditionPresets: (
+    name: string | undefined,
+    options: { mobile: boolean }
+  ) => void;
+  clearConditionPresetRevealRequest: () => void;
   /**
    * Record a picker shortcut press. A workflow-level target also opens the
    * workflow properties panel (the mobile overlay when `mobile`), so its
@@ -1567,6 +1573,7 @@ const initialState: UiState = {
   mobileStepsMode: "fullwidth",
   mobileWorkflowPropsOpen: false,
   workflowVariableRevealRequest: null,
+  conditionPresetRevealRequest: null,
   pickerShortcutRequest: null,
   globalSettingsOpen: false,
   globalSettingsActiveTab: "general",
@@ -2970,6 +2977,19 @@ export const useUiStore = create<UiState & UiActions>()(
       clearWorkflowVariableRevealRequest: () =>
         set({ workflowVariableRevealRequest: null }),
 
+      revealConditionPresets: (name, { mobile }) =>
+        set((state) => ({
+          conditionPresetRevealRequest: {
+            name,
+            nonce: (state.conditionPresetRevealRequest?.nonce ?? 0) + 1,
+          },
+          ...(mobile
+            ? { mobileWorkflowPropsOpen: true }
+            : { settingsCollapsed: false }),
+        })),
+      clearConditionPresetRevealRequest: () =>
+        set({ conditionPresetRevealRequest: null }),
+
       requestPickerShortcut: (target, { mobile }) =>
         set((state) => ({
           pickerShortcutRequest: {
@@ -3087,6 +3107,7 @@ export const useUiStore = create<UiState & UiActions>()(
           pendingHistorySearchNavigation: null,
           pendingFindRequest: null,
           workflowVariableRevealRequest: null,
+          conditionPresetRevealRequest: null,
           pickerShortcutRequest: null,
           recentWorkflows: [],
           recentWorkflowsLoaded: false,
