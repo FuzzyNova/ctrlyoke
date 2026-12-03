@@ -1,3 +1,4 @@
+import { pathsEqual } from "../../utils/PathCasing";
 import { childPathKey } from "../../utils/ChildRunSelector";
 import { isSameRunAddress } from "../../utils/WorkflowPaths";
 import * as path from "path";
@@ -254,10 +255,12 @@ export class WorkflowInstanceRegistry
 
   /**
    * A joined child's definition was committed into its root's run file: the
-   * live root and the live child adopt it now rather than on their watchers'
-   * next event (design §5.4). Other runs are untouched.
+   * active root and child in this state root adopt it before their watchers'
+   * next event (design §5.4). Idle residents reconcile when next addressed;
+   * reloading them here could adopt another process's RUNNING state.
    */
   private async adoptChildDefinitionCommit({
+    stateRoot,
     address,
     root,
   }: ChildDefinitionCommitted): Promise<void> {
@@ -269,7 +272,11 @@ export class WorkflowInstanceRegistry
       live
         .filter((instance) => {
           const own = instance.getRunAddress();
+          const instanceRoot = instance.getStateRoot();
           return (
+            instanceRoot !== undefined &&
+            pathsEqual(instanceRoot, stateRoot) &&
+            ACTIVE_EXECUTION_STATES.has(instance.getQueueState().status) &&
             own !== undefined &&
             (isSameRunAddress(own, root) || isSameRunAddress(own, address))
           );

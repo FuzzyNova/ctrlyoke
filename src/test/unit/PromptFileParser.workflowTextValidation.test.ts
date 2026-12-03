@@ -3,7 +3,10 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { setup, suite, teardown, test } from "mocha";
-import { PromptFileParser } from "../../core/PromptFileParser";
+import {
+  inlineForbiddenKeyIssues,
+  PromptFileParser,
+} from "../../core/PromptFileParser";
 import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
@@ -364,6 +367,38 @@ suite("PromptFileParser.validateWorkflowText", () => {
         ],
       });
       assert.strictEqual(await parseAt(filePath, onItem), null);
+    });
+
+    test("run-file identities belong only to step boundaries, never definition roots", () => {
+      for (const workflow of [
+        { prompt: "shorthand", _runtime: { stepId: "p1" } },
+        { steps: [{ prompt: "queue" }], _runtime: { stepId: "p1" } },
+        { steps: [{ prompt: "queue" }], _runtime: { groupId: "inline-1" } },
+      ]) {
+        assert.ok(
+          inlineForbiddenKeyIssues(
+            { type: "workflow", workflow },
+            "",
+            false,
+            true
+          ).length > 0,
+          JSON.stringify(workflow)
+        );
+      }
+      assert.strictEqual(
+        parser.validateWorkflowSteps(
+          [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [{ prompt: "queue", _runtime: { stepId: "p1" } }],
+              },
+            },
+          ],
+          { runFile: true }
+        ).valid,
+        true
+      );
     });
 
     test("a finalStep never carries an id", async () => {

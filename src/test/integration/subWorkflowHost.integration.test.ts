@@ -5802,6 +5802,273 @@ suite("Sub-workflow host end to end", () => {
     return { parent, address: recordedChildAddress(parent, 0) };
   }
 
+  test("an unreadable launch level refuses own-execution mutation and retries a transient read", async () => {
+    const workspace = makeTempDir("ctrlyoke-unreadable-level-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const original = TimelineRecorder.prototype.readManifest;
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const manifestPath = WorkflowPaths.runAddressManifestPath(
+        workspace,
+        address
+      );
+      const before = await fs.readFile(
+        WorkflowPaths.runAddressFilePath(workspace, address),
+        "utf8"
+      );
+      let fail = true;
+      TimelineRecorder.prototype.readManifest = async function (filePath) {
+        if (filePath === manifestPath && fail)
+          throw new Error("transient manifest read");
+        return original.call(this, filePath);
+      };
+      await assert.rejects(
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          ownExecutionOf(address),
+          [{ type: "script", script: "true" }],
+          1,
+          100,
+          undefined,
+          true
+        ),
+        /manifest.*unreadable/i
+      );
+      assert.strictEqual(
+        await fs.readFile(
+          WorkflowPaths.runAddressFilePath(workspace, address),
+          "utf8"
+        ),
+        before
+      );
+      fail = false;
+      assert.strictEqual(
+        await ChildRunStore.isJoined(workspace, address),
+        true,
+        "a failed read must not poison the unchanged manifest stamp"
+      );
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, address)).trusted,
+        true
+      );
+    } finally {
+      TimelineRecorder.prototype.readManifest = original;
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("fresh child restore paths read the join before inspecting the derived copy", async () => {
+    shadowCheckExemption = "the test deliberately replaces the derived copy";
+    const workspace = makeTempDir("ctrlyoke-fresh-join-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      const root = await readRunFileAt(workspace, rootOf(address));
+      await RunContinuationService.appendStepsToRun(
+        workspace,
+        rootOf(address),
+        [{ type: "script", script: "true" }],
+        root.definitionRevision ?? 1,
+        100,
+        undefined,
+        true
+      );
+      const joined = await ChildRunStore.readJoined(workspace, address);
+      assert.notStrictEqual(joined.rootRevision, joined.timelineRevision);
+      await fs.writeFile(
+        copyPath,
+        JSON.stringify({
+          steps: [{ type: "script", script: "wrong copy" }],
+          definitionRevision: 99,
+        })
+      );
+      for (const auto of [false, true]) {
+        const fresh = createInstance();
+        instances.push(fresh);
+        Object.defineProperty(fresh, "workspaceFolderPath", {
+          value: undefined,
+        });
+        const read = fresh.promptQueue.readWorkingFile.bind(fresh.promptQueue);
+        fresh.promptQueue.readWorkingFile = async (filePath) => {
+          const file = await read(filePath);
+          assert.deepStrictEqual(
+            scriptsOf(file.steps),
+            scriptsOf(joined.workingFile.steps),
+            "every read, including the first inspection, must use the join"
+          );
+          return file;
+        };
+        if (auto) await fresh.autoLoadFromWorkingFile(copyPath);
+        else await fresh.restoreWorkflowFromWorkingFile(copyPath);
+        assert.deepStrictEqual(
+          scriptsOf(fresh.promptQueue.getState().steps),
+          scriptsOf(joined.workingFile.steps)
+        );
+        assert.strictEqual(
+          fresh.promptQueue.getTimelineRevision(),
+          joined.timelineRevision
+        );
+        assert.strictEqual(
+          scriptsOf((await fresh.readWorkingFile(copyPath)).steps)[0],
+          scriptsOf(joined.workingFile.steps)[0]
+        );
+      }
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("the production commit listener nudges only active residents in the committed state root", async () => {
+    const workspace = makeTempDir("ctrlyoke-commit-nudge-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const registry = new WorkflowInstanceRegistry(
+      new TestWorkflowInstanceRegistryHost()
+    );
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const adopted: string[] = [];
+      for (const [id, status, root, retired] of [
+        ["active", EXECUTION_STATES.RUNNING, workspace, false],
+        ["pausing", EXECUTION_STATES.PAUSING, workspace, true],
+        ["paused", EXECUTION_STATES.PAUSED, workspace, false],
+        ["cancelling", EXECUTION_STATES.CANCELLING, workspace, false],
+        ["idle", EXECUTION_STATES.IDLE, workspace, false],
+        ["retired", EXECUTION_STATES.COMPLETED, workspace, true],
+        ["other-root", EXECUTION_STATES.RUNNING, workspace + "-other", false],
+      ] as const) {
+        const instance = createInstance();
+        instances.push(instance);
+        const base = instance.getQueueState();
+        instance.getQueueState = () => ({ ...base, status });
+        instance.getRunAddress = () => address;
+        instance.getStateRoot = () => root;
+        instance.adoptDiskDefinition = async () => {
+          adopted.push(id);
+        };
+        (retired
+          ? registry.getRetiredInstances()
+          : registry.getInstances()
+        ).set(instance.id, instance);
+      }
+      const revision = (await ChildRunStore.readJoined(workspace, address))
+        .rootRevision;
+      await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: "true" }],
+        revision,
+        100,
+        undefined,
+        true
+      );
+      assert.deepStrictEqual(adopted.sort(), [
+        "active",
+        "cancelling",
+        "paused",
+        "pausing",
+      ]);
+    } finally {
+      registry.dispose();
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("D6 relaunches a legacy inline child as a new attempt", async () => {
+    shadowCheckExemption =
+      "the test replaces a joined child with its phase 2-3 fixture";
+    const workspace = makeTempDir("ctrlyoke-legacy-relaunch-");
+    const shared = new MockHarnessIntegration(undefined, false);
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      perInstanceHarnesses(
+        shared,
+        () => new MockHarnessIntegration(undefined, false),
+        ["sentPrompts"]
+      )
+    );
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { prompt: "new legacy attempt" },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      await parent.stop();
+      await execution;
+      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      await Promise.all(
+        instances.map((instance) =>
+          instance.outputHistoryManager.flushPendingIndexRefresh()
+        )
+      );
+      await fs.rm(path.dirname(copyPath), { recursive: true, force: true });
+      await writeChildRunFixture({
+        stateRoot: workspace,
+        workflowKey: address.workflowKey,
+        runRef: address.runRef,
+        child: address.child,
+        state: EXECUTION_STATES.STOPPED,
+        launchContext: { sourceDefinitionPath: "parent.ctrlyoke.json" },
+      });
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, address)).legacy,
+        true
+      );
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      const state = parent.promptQueue.getState();
+      await parent.executeContinuationAtRun(
+        state.workflowKey!,
+        state.runRef!,
+        state.definitionRevision
+      );
+      const relaunched = recordedChildAddress(parent, 0);
+      assert.strictEqual(relaunched.child[0].attempt, 2);
+      assert.deepStrictEqual(shared.sentPrompts, ["new legacy attempt"]);
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, address)).legacy,
+        true
+      );
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, relaunched)).trusted,
+        true
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("the engine reads a joined child from its root's wrapper and run.json, never from the derived copy", async () => {
     const workspace = makeTempDir("ctrlyoke-child-engine-join-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
@@ -6064,10 +6331,10 @@ suite("Sub-workflow host end to end", () => {
       );
       // A second attempt under the same wrapper, in the phase 2–3 layout:
       // a self-contained copy, no run.json, no `definitionInputs`.
-      const legacy = {
+      const legacy: ChildRunAddress = {
         ...address,
         child: [{ segment: address.child[0].segment, attempt: 2 }],
-      } as unknown as ChildRunAddress;
+      };
       await writeChildRunFixture({
         stateRoot: workspace,
         workflowKey: legacy.workflowKey,

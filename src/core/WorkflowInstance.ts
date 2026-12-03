@@ -1855,7 +1855,7 @@ export class WorkflowInstance
    * Callers that would write must treat `undefined` as "refuse", never fall
    * back to the process cwd.
    */
-  private getStateRoot(): string | undefined {
+  getStateRoot(): string | undefined {
     return this.workspaceFolderPath ?? this.platform.getWorkspaceRoot();
   }
 
@@ -2146,6 +2146,7 @@ export class WorkflowInstance
   }
 
   async readWorkingFile(workingFilePath: string): Promise<WorkingFile> {
+    this.promptQueue.setWorkingFileWorkspaceRoot(this.getStateRoot());
     return this.promptQueue.readWorkingFile(workingFilePath);
   }
 
@@ -2505,7 +2506,7 @@ export class WorkflowInstance
   ): Promise<void> {
     // Read working file FIRST so this.filePath is correct when queue state fires
     // (onDidChangeState → getSummary() → filePath must already be set)
-    const workingFile = await this.promptQueue.readWorkingFile(workingFilePath);
+    const workingFile = await this.readWorkingFile(workingFilePath);
     const source = await this.readRunSourceDefinition(
       workingFilePath,
       workingFile
@@ -2530,7 +2531,7 @@ export class WorkflowInstance
       workingFilePath,
       "replace",
       true,
-      this.workspaceFolderPath,
+      this.getStateRoot(),
       loadOptions
     );
     const restoredAddress = this.getRunAddress();
@@ -2573,7 +2574,7 @@ export class WorkflowInstance
    */
   async autoLoadFromWorkingFile(workingFilePath: string): Promise<void> {
     // Read working file FIRST so this.filePath is correct when queue state fires
-    const workingFile = await this.promptQueue.readWorkingFile(workingFilePath);
+    const workingFile = await this.readWorkingFile(workingFilePath);
     const source = await this.readRunSourceDefinition(
       workingFilePath,
       workingFile
@@ -2598,7 +2599,7 @@ export class WorkflowInstance
       workingFilePath,
       "replace",
       true,
-      this.workspaceFolderPath
+      this.getStateRoot()
     );
     const autoLoadedAddress = this.getRunAddress();
     if (autoLoadedAddress) {
@@ -7548,7 +7549,7 @@ export class WorkflowInstance
       this.getStateRoot()
     );
 
-    const workingFile = await this.promptQueue.readWorkingFile(changedFilePath);
+    const workingFile = await this.readWorkingFile(changedFilePath);
     if (workingFile?.steps) {
       const fp =
         (await this.readRunSourceDefinition(changedFilePath, workingFile))
@@ -8057,7 +8058,7 @@ export class WorkflowInstance
 
     let promptFile: PromptFile;
     if (workingFilePath) {
-      promptFile = await this.promptQueue.readWorkingFile(workingFilePath);
+      promptFile = await this.readWorkingFile(workingFilePath);
       if (!promptFile.steps || promptFile.steps.length === 0) {
         promptFile = {
           ...promptFile,

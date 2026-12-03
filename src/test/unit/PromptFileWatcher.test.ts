@@ -2,9 +2,22 @@ import * as assert from "assert";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { PromptFileWatcher } from "../../core/orchestration/PromptFileWatcher";
-import type { PromptQueue } from "../../core/PromptQueue";
+import type { PromptFileWatcherQueue } from "../../core/orchestration/PromptFileWatcher";
+import type { QueueState } from "../../types/CtrlYokeTypes";
 import type { FileWatcher, FileWatcherFactory } from "../../core/HostPorts";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
+
+class TestQueue implements PromptFileWatcherQueue {
+  constructor(
+    private readonly state: Pick<QueueState, "status" | "workingFilePath">
+  ) {}
+  getState() {
+    return this.state;
+  }
+  onDidChangeState() {
+    return { dispose() {} };
+  }
+}
 
 class TestFileWatcher implements FileWatcher {
   private changeListener?: (filePath: string) => void;
@@ -52,10 +65,10 @@ suite("PromptFileWatcher", () => {
     const rootPath = path.join(dir, "workflow.ctrlyoke.json");
     const statePath = path.join(dir, "child", "run.json");
     const set = new WatcherSet();
-    const queue = {
-      getState: () => ({ status: EXECUTION_STATES.RUNNING, workingFilePath }),
-      onDidChangeState: () => ({ dispose() {} }),
-    } as unknown as PromptQueue;
+    const queue = new TestQueue({
+      status: EXECUTION_STATES.RUNNING,
+      workingFilePath,
+    });
     const watcher = new PromptFileWatcher(queue, undefined, set.factory, () => [
       dir,
     ]);
@@ -84,10 +97,10 @@ suite("PromptFileWatcher", () => {
   test("a run with no companion files watches only its working file", () => {
     const workingFilePath = path.join(path.sep, "workspace", "working.json");
     const set = new WatcherSet();
-    const queue = {
-      getState: () => ({ status: EXECUTION_STATES.RUNNING, workingFilePath }),
-      onDidChangeState: () => ({ dispose() {} }),
-    } as unknown as PromptQueue;
+    const queue = new TestQueue({
+      status: EXECUTION_STATES.RUNNING,
+      workingFilePath,
+    });
     const watcher = new PromptFileWatcher(queue, undefined, set.factory, () => [
       path.dirname(workingFilePath),
     ]);
@@ -111,13 +124,10 @@ suite("PromptFileWatcher", () => {
       create: () => fileWatcher,
       createForFile: () => fileWatcher,
     };
-    const queue = {
-      getState: () => ({
-        status: EXECUTION_STATES.PAUSING,
-        workingFilePath,
-      }),
-      onDidChangeState: () => ({ dispose() {} }),
-    } as unknown as PromptQueue;
+    const queue = new TestQueue({
+      status: EXECUTION_STATES.PAUSING,
+      workingFilePath,
+    });
     const watcher = new PromptFileWatcher(queue, undefined, factory, () => [
       path.dirname(workingFilePath),
     ]);

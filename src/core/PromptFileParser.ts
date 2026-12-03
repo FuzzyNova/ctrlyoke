@@ -225,6 +225,7 @@ export function inlineForbiddenKeyIssues(
         if (!hasOwn(node, key)) continue;
         if (
           runFile &&
+          kind === INLINE_BOUNDARY_KINDS.STEP &&
           key === PROMPT_PROPERTIES.RUNTIME &&
           isStableIdRuntime(
             node,

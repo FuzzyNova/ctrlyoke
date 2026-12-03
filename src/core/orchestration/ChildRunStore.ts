@@ -322,11 +322,11 @@ export class ChildRunStore {
               : {}),
         };
       } catch (error) {
-        level = {
-          address: levelAddress,
-          claimsJoined: false,
-          rejection: `its manifest is unreadable (${getErrorMessage(error)})`,
-        };
+        // An unreadable level cannot prove this chain is self-contained.
+        // Do not cache I/O failures: the same stamp may succeed on retry.
+        throw new Error(
+          `Cannot read child run: its manifest is unreadable (${manifestPath}): ${getErrorMessage(error)}`
+        );
       }
       remember(manifestCache, manifestPath, { stamp, level });
       levels.push(level);

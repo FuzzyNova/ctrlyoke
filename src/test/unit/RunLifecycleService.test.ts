@@ -633,11 +633,11 @@ suite("RunLifecycleService resident reconciliation", () => {
   });
 
   test("resyncs a resident joined child, a cache of its root file and run.json, unless it executes", async () => {
-    const childAddress = {
+    const childAddress: ChildRunAddress = {
       workflowKey,
       runRef,
       child: [{ segment: "p-abcdef012345", attempt: 1 }],
-    } as unknown as ChildRunAddress;
+    };
     const idle = new FakeInstance({
       ...queueState(EXECUTION_STATES.COMPLETED),
       childRun: childAddress,
@@ -662,7 +662,7 @@ suite("RunLifecycleService resident reconciliation", () => {
       childRun: {
         ...childAddress,
         child: [{ segment: "p-abcdef012345", attempt: 2 }],
-      } as unknown as ChildRunAddress,
+      },
     });
     await service.reconcileResidentWithRunFile(other, childAddress);
     assert.strictEqual(other.resyncCount, 1);

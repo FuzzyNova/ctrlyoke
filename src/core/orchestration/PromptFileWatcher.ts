@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { PromptQueue } from "../PromptQueue";
+import type { QueueState } from "../../types/CtrlYokeTypes";
 import { ACTIVE_EXECUTION_STATES } from "../../types/DashboardConstants";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { Log } from "../../utils/Log";
@@ -8,6 +8,14 @@ import { isPathWithinAnyDirectory } from "../../utils/PathSecurity";
 import type { FileWatcher, FileWatcherFactory } from "../HostPorts";
 import { NODE_ERROR_CODES } from "../../types/DashboardConstants";
 import { getErrnoCode } from "../../utils/ErrorUtils";
+
+/** The queue state and subscription used by file monitoring. */
+export interface PromptFileWatcherQueue {
+  getState(): Pick<QueueState, "status" | "workingFilePath">;
+  onDidChangeState(
+    listener: (state: Pick<QueueState, "status" | "workingFilePath">) => void
+  ): { dispose(): void };
+}
 
 /**
  * PromptFileWatcher
@@ -38,7 +46,7 @@ export class PromptFileWatcher {
   private companionPollingInFlight = false;
 
   constructor(
-    private promptQueue: PromptQueue,
+    private promptQueue: PromptFileWatcherQueue,
     private getDashboard: () => IDashboardSink | undefined = () => undefined,
     /**
      * Host file watcher. Omitted by headless hosts (the CLI), which then rely

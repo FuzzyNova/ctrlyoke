@@ -1,3 +1,4 @@
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import * as assert from "assert";
 import { executionStepText, executionRuntime } from "../helpers/stepAssertions";
 import * as fs from "fs/promises";
@@ -2865,6 +2866,15 @@ suite("RunContinuationService child run addresses", () => {
         ...childPath,
       ]),
       child
+    );
+    await new TimelineRecorder().initializeRunAt(
+      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, [
+        ...childPath,
+      ]),
+      workflowKey,
+      1,
+      0,
+      EXECUTION_STATES.IDLE
     );
   });
 

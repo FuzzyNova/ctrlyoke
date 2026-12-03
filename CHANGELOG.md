@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Joined child runs restore from their parent definition, refuse mutations when a launch manifest is unreadable, and refresh only active residents in the same state root. Inline definition roots continue to reject runtime fields.
+
 - When awaiting-input notifications are enabled, ctrlyoke also runs its hook before and after each tool call and on prompt submit to clear the waiting state.
 
 - Child-run deletion now coordinates with new attempts, cleans up orphaned definition anchors, and preserves navigation and Runs menus when views change concurrently.

@@ -1,3 +1,4 @@
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import { execFileSync } from "child_process";
@@ -7572,6 +7573,27 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         parentRoot,
         finalStep ? 1 : undefined
       ) as ChildRunAddress;
+      await writeTrustedRunFile(
+        WorkflowPaths.runAddressFilePath(tempRoot, parentRoot),
+        {
+          steps: run.queue.getState().steps,
+          ...(finalStep ? { finalStep: workflowStep } : {}),
+          definitionRevision: 1,
+          _runtime: {
+            currentIndex: 0,
+            executionState: EXECUTION_STATES.RUNNING,
+          },
+        }
+      );
+      // Every published attempt has a manifest, including self-contained runs.
+      // A missing manifest is unreadable, never evidence of a file child.
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runAddressDir(tempRoot, recordedAddress),
+        parentRoot.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.STOPPED
+      );
       return { ...run, history, queueParent, workflowStep, recordedAddress };
     }
 
@@ -7882,7 +7904,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       assert.strictEqual(step._runtime?.resolvedWorkflowPath, undefined);
     });
 
-    test("an inline child recorded with no resolved path reattaches", async () => {
+    test("a legacy inline child recorded with no resolved path launches a new attempt", async () => {
       const run = await setupRecordedRun(
         false,
         { prompt: "inline child" },
@@ -7895,10 +7917,8 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       await run.executor.execute(run.integration, run.context);
 
       assert.strictEqual(host.requests.length, 1);
-      assert.deepStrictEqual(
-        host.requests[0]?.resumeChildRun,
-        run.recordedAddress
-      );
+      assert.strictEqual(host.requests[0]?.resumeChildRun, undefined);
+      assert.strictEqual(recordedChildRun(run.queue)?.attempt, FRESH_ATTEMPT);
     });
 
     test("a file child recorded with no resolved path cannot be confirmed and launches a new attempt", async () => {
