@@ -1,7 +1,5 @@
 import { useCallback, useEffect } from "react";
 import {
-  CHILD_RUN_TEST_TARGET_KINDS,
-  SUB_WORKFLOW_DASHBOARD_LABELS,
   EXECUTION_STATES,
   INLINE_PROJECTION_UI_TEXT,
   INLINE_TEST_RUN_ICON,
@@ -11,12 +9,9 @@ import {
   type WorkflowExecutionControlAction,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
-import { useWorkflowStore } from "@store/workflowStore";
-import { useDisplayedChildRun } from "@hooks/useDisplayedChildRun";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
-  childRunTargetKey,
   useInlineTestRunStore,
 } from "@store/inlineTestRunStore";
 import {
@@ -196,89 +191,4 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     isPausing: false,
     onAction,
   };
-}
-
-/**
- * The header's Run slot on a sub-workflow child run, or null on any other
- * view. A child lineage only runs as a step of its parent, so its Run slot
- * never re-runs it: it starts a Test run of the inline workflow it ran (the
- * definition its top-level run holds), disabled with the reason when the
- * child comes from a workflow file or a run above it is gone. Pause, Resume
- * and Stop keep acting on the run on screen.
- */
-export interface ChildRunTestSlot {
-  slot: InlineTestRunControls["slot1"];
-  /** Starts the Test run; a no-op while the slot is disabled. */
-  launch: () => void;
-}
-
-export function useChildRunTestSlot(): ChildRunTestSlot | null {
-  const childRun = useDisplayedChildRun();
-  const workflowName = useWorkflowStore((s) => s.workflowName);
-  const run = childRun
-    ? { workflowKey: childRun.workflowKey, runRef: childRun.runRef }
-    : null;
-  const key = run ? childRunTargetKey(run) : null;
-  const entry = useInlineTestRunStore((s) =>
-    key ? s.childRunTargets[key] : undefined
-  );
-  const launching = useInlineTestRunStore((s) => s.launching);
-  const hasEntry = entry !== undefined;
-
-  useEffect(() => {
-    if (run && !hasEntry) {
-      useInlineTestRunStore.getState().requestChildRunTarget(run);
-    }
-    // `run` is rebuilt per render; its key is its identity.
-  }, [key, hasEntry]);
-
-  if (!childRun || !run) return null;
-  const target =
-    entry?.status === INLINE_TEST_RUN_LIST_STATUSES.LOADED
-      ? entry.target
-      : undefined;
-  const slot = (
-    enabled: boolean,
-    title: string,
-    launch: () => void = () => undefined
-  ): ChildRunTestSlot => ({
-    slot: {
-      action: enabled
-        ? WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN
-        : WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
-      label: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-      icon: `codicon-${INLINE_TEST_RUN_ICON}`,
-      enabled,
-      title,
-    },
-    launch,
-  });
-  if (!target) {
-    return slot(false, INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_STARTING);
-  }
-  if (target.kind === CHILD_RUN_TEST_TARGET_KINDS.FILE) {
-    return slot(false, SUB_WORKFLOW_DASHBOARD_LABELS.testRunFileChild);
-  }
-  if (target.kind !== CHILD_RUN_TEST_TARGET_KINDS.INLINE) {
-    return slot(false, SUB_WORKFLOW_DASHBOARD_LABELS.testRunChildUnavailable);
-  }
-  if (launching) {
-    return slot(false, INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_STARTING);
-  }
-  // Breadcrumb labels for the levels below the top-level run: each ancestor
-  // under the root, then this run's own workflow.
-  const frameLabels = [
-    ...(childRun.ancestorRuns ?? []).slice(1).map((a) => a.workflowName),
-    workflowName ?? childRun.workflowKey,
-  ];
-  return slot(true, SUB_WORKFLOW_DASHBOARD_LABELS.testRunChildTooltip, () =>
-    useInlineTestRunStore.getState().launch(
-      {
-        address: target.address,
-        expectedDefinitionRevision: target.definitionRevision,
-        fromChildRun: run,
-      },
-      frameLabels
-    )
-  );
 }

@@ -12,6 +12,9 @@ contains the workflow as authored, a step summary, and the recorded timeline.
 Referenced attachments are copied into `assets/`; a generated prompt body with
 no file of its own is included inline. A run with pending work also includes
 its runtime state and, by default, the workspace changes needed to continue.
+When the run launched [sub-workflow](/workflows/sub-workflow-steps) child runs,
+the bundle also holds each child run's timeline and run state under `children/`,
+redacted like the run itself, and importing restores them under the imported run.
 
 Paths inside the workspace (including a managed or named worktree) use the
 `${workspaceFolder}/…` token. Paths under your home folder use `~/…`. Paths

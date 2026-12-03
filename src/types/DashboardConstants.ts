@@ -929,8 +929,6 @@ export const MESSAGE_TYPES = {
   INLINE_TEST_RUN_RESULT: "inlineTestRunResult", // Extension -> Webview: { status: launched | refused | needsConfirmation, ... } the answer to RUN_INLINE_TEST
   LOAD_INLINE_TEST_RUNS: "loadInlineTestRuns", // Webview -> Extension: { requestId, address: INLINE } list the Test runs of that inline path
   INLINE_TEST_RUNS_LOADED: "inlineTestRunsLoaded", // Extension -> Webview: request-correlated Test run list of one inline path, each labelled "Test run"
-  RESOLVE_CHILD_RUN_TEST: "resolveChildRunTest", // Webview -> Extension: { requestId, run } which inline workflow a sub-workflow child run's Test run would test (read-only)
-  CHILD_RUN_TEST_RESOLVED: "childRunTestResolved", // Extension -> Webview: request-correlated answer to RESOLVE_CHILD_RUN_TEST
   INLINE_TEST_RUN_BADGES: "inlineTestRunBadges", // Extension -> Webview: { address, badges } wrapper rows of the viewed definition with a live or paused Test run at or below them
   COPY_INLINE_DEFINITION: "copyInlineDefinition", // Webview -> Extension: { requestId, address, source: { kind: lineage, workflowKey } | { kind: file, path } } build an inline copy of a workflow (writes nothing)
   INLINE_DEFINITION_COPIED: "inlineDefinitionCopied", // Extension -> Webview: { requestId, address, ok: true, definition, report } | { ok: false, code, message } the answer to COPY_INLINE_DEFINITION
@@ -3369,18 +3367,6 @@ export const INLINE_TEST_RUN_REFUSAL_REASONS = {
 export type InlineTestRunRefusalReason =
   (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];
 
-/** What a sub-workflow child run's Test run would test (`CHILD_RUN_TEST_RESOLVED.target.kind`). */
-export const CHILD_RUN_TEST_TARGET_KINDS = {
-  /** Every level from the top-level run down is inline: Test run tests that path. */
-  INLINE: "inline",
-  /** A level on the way is a workflow file, which has no Test run. */
-  FILE: "file",
-  /** Not a child run, or a run on the way up is gone or unreadable. */
-  UNAVAILABLE: "unavailable",
-} as const;
-export type ChildRunTestTargetKind =
-  (typeof CHILD_RUN_TEST_TARGET_KINDS)[keyof typeof CHILD_RUN_TEST_TARGET_KINDS];
-
 /** Placement of an inline workflow Test run. */
 export const TEST_RUN_PLACEMENT_KINDS = {
   ISOLATED: "isolated",
@@ -3633,7 +3619,6 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
   [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
-  [MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST]: IP.SERVED, // read-only: walks the child run's parent links
   [MESSAGE_TYPES.COPY_INLINE_DEFINITION]: IP.SERVED, // read-only: builds a copy for the editor draft and never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE]: IP.SERVED, // read-only: reads the parent lineage's copy-source record
   [MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION]: IP.SERVED, // its commit edits through the projection commit when the address is INLINE, never through the bound parent
@@ -6398,8 +6383,6 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   /** Replaces "Open run →" once the child run is known to be deleted. */
   runDeleted: "Run deleted",
   warning: "Completed with a warning",
-  startedBy: "Started by",
-  unavailable: "unavailable",
   /** Accessible name of a child run's breadcrumb (`ChildRunBreadcrumb`). */
   breadcrumbNav: "Sub-workflow breadcrumb",
   /** A child run's breadcrumb root when its parent run is gone. */
@@ -6432,15 +6415,6 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "Runs as a child run with this workflow's settings and variables. Its earlier-step references address the child run.",
   previewDisabledChildNote:
     "The child's step is disabled, so the child starts, skips it and runs nothing.",
-  /** The Run slot's tooltip on a sub-workflow child run whose definition is a file (no Test run). */
-  testRunFileChild:
-    "This sub-workflow runs from a workflow file. Open that file to run it on its own, or re-run its top-level workflow.",
-  /** The Run slot's tooltip on a sub-workflow child run whose top-level run is gone. */
-  testRunChildUnavailable:
-    "This sub-workflow's top-level run is no longer available, so there is nothing to test it from.",
-  /** The Run slot's tooltip on a sub-workflow child run while its Test run can start. */
-  testRunChildTooltip:
-    "Runs this sub-workflow's inline definition on its own, isolated from its parent run, as a Test run.",
 } as const;
 
 /**

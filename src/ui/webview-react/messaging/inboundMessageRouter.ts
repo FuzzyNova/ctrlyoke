@@ -2648,8 +2648,8 @@ export function createMessageHandlers(
     if (answersPendingRequest) {
       uiStore.rollbackRunViewLoad();
     }
-    // A link into a deleted run (a sub-workflow step's "Open run →", a
-    // child's "Started by") is stale, not broken: say so calmly, stay on the
+    // A link into a deleted run (a sub-workflow step's "Open run →") is
+    // stale, not broken: say so calmly, stay on the
     // view the user was on, and stop offering that link.
     if (message.reason === WORKFLOW_ACTION_FAILURE_REASONS.RUN_UNAVAILABLE) {
       if (requestedAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {

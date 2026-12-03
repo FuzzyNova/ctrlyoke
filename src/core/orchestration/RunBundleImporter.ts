@@ -37,6 +37,10 @@ import {
   type ReadRunBundleOptions,
 } from "./RunBundleReader";
 import {
+  importBundleChildren,
+  rewriteWorkingDirectories,
+} from "./RunBundleChildImporter";
+import {
   ATTEMPT_RUNTIME_EVENT_TYPES,
   projectAttemptRuntime,
   RunMaterializer,
@@ -177,19 +181,10 @@ export class RunBundleImporter {
         const { sequence: _sequence, ...draft } = event as RunBundleEvent & {
           sequence?: number;
         };
-        const rewriteWorkingDirectories = (value: unknown): unknown => {
-          if (Array.isArray(value)) return value.map(rewriteWorkingDirectories);
-          if (!value || typeof value !== "object") return value;
-          return Object.fromEntries(
-            Object.entries(value).map(([key, child]) => [
-              key,
-              key === "workingDirectory"
-                ? executionRoot
-                : rewriteWorkingDirectories(child),
-            ])
-          );
-        };
-        yield rewriteWorkingDirectories(draft) as WorkflowTimelineEventDraft;
+        yield rewriteWorkingDirectories(
+          draft,
+          executionRoot
+        ) as WorkflowTimelineEventDraft;
       }
     }
     try {
@@ -217,6 +212,14 @@ export class RunBundleImporter {
         parentRun: header.runManifest.parentRun,
         launchContext: header.runManifest.launchContext,
         provenance,
+        afterPublish: (root) =>
+          importBundleChildren({
+            workspaceRoot: options.workspaceRoot,
+            header,
+            root,
+            executionRoot,
+            options,
+          }).then(() => undefined),
         ...(header.manifest.continuation
           ? {
               beforeEvents: async ({ workflowKey, runRef }) => {

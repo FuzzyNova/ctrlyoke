@@ -764,9 +764,7 @@ that completes but whose
 `merge: true` ends `conflict` or `blocked` keeps its completed status and gets a
 **Merge conflict** or **Merge blocked** badge; hover it for the reason and any
 conflicting files. A clean merge adds no badge. In a parallel group's output,
-each lane's chip filters its outcome block like any member's output. The child's
-run row shows **Started by** _parent_, linked to the parent run; the link is
-unavailable when that parent is not present in the current project.
+each lane's chip filters its outcome block like any member's output.
 
 ### Viewing a child run {#viewing-a-child-run}
 
@@ -777,13 +775,10 @@ started the level below it, and **Back** returns to the direct parent's run.
 When the parent run is gone, the bar says **Parent run unavailable** instead.
 
 A child workflow only runs as a step of its parent, so the header never offers
-**Re-run** on it. In its place is **Test run**, which runs the inline workflow
-the child ran, as its top-level run holds it, on its own, the same as
-[Test run](#test-run) inside the inline workflow, and adds it to that inline
-workflow's Test runs. It works even though the step has already started.
-It reads no output from the parent run, so a step that reads `$parent:` output
-asks before it starts. A child that runs a workflow file has no Test run: open
-that file to run it on its own. **Resume** and **Stop** still act on the child
+**Re-run** on it. To run an inline child on its own, open it inline from its
+parent and use [Test run](#test-run) there; that works even though the step has
+already started. A child that runs a workflow file has no Test run: open that
+file to run it on its own. **Resume** and **Stop** still act on the child
 run itself, and you can still [continue a stopped child run](#continuing-a-child-run-directly).
 A re-run of a child workflow is refused from every surface, including
 `ctrlyoke rerun`; re-run its top-level workflow instead.

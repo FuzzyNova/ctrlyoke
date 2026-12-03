@@ -21,6 +21,7 @@ import {
   type TimelineAttemptTerminalState,
 } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { removeRunDefinitionAnchors } from "../../utils/RunDefinitionAnchor";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { TimelineRecorder } from "./TimelineRecorder";
@@ -47,6 +48,14 @@ export interface RunMaterializationInput {
   /** Kept for display only; an imported run never acts on it. */
   launchContext?: ChildRunLaunchContext;
   provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]>;
+  /**
+   * Runs after the run is published and anchored. A failure here discards the
+   * whole imported lineage, as one earlier in the pipeline would.
+   */
+  afterPublish?: (identity: {
+    workflowKey: WorkflowKey;
+    runRef: import("../../types/CtrlYokeTypes").RunRef;
+  }) => Promise<void>;
   beforeEvents?: (identity: {
     workflowKey: WorkflowKey;
     runRef: import("../../types/CtrlYokeTypes").RunRef;
@@ -202,6 +211,21 @@ export class RunMaterializer {
         // reader still only displays it (`LAUNCH_CONTEXT_PURPOSES.DISPLAY`).
         input.launchContext
       );
+      if (input.afterPublish) {
+        try {
+          await input.afterPublish({
+            workflowKey: created.workflowKey,
+            runRef: allocation.runRef,
+          });
+        } catch (error) {
+          await this.discardPublishedLineage(
+            input.workspaceRoot,
+            created.workflowKey,
+            allocation.runRef
+          );
+          throw error;
+        }
+      }
       await history.refreshSearchIndex();
       return {
         workflowKey: created.workflowKey,
@@ -238,6 +262,23 @@ export class RunMaterializer {
       }
       throw error;
     }
+  }
+
+  /** Undo a published run (and its anchors) whose later import step failed. */
+  private async discardPublishedLineage(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    runRef: import("../../types/CtrlYokeTypes").RunRef
+  ): Promise<void> {
+    await fs.promises
+      .rm(WorkflowPaths.lineageDir(workspaceRoot, workflowKey), {
+        recursive: true,
+        force: true,
+      })
+      .catch(() => undefined);
+    await removeRunDefinitionAnchors(workspaceRoot, workflowKey, [runRef], {
+      includeDraft: true,
+    }).catch(() => undefined);
   }
 }
 

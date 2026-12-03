@@ -10,28 +10,18 @@ import {
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import {
-  childRunTargetKey,
-  INLINE_TEST_RUN_LIST_STATUSES,
-  useInlineTestRunStore,
-} from "@store/inlineTestRunStore";
-import { useChildRunTestSlot } from "@hooks/useInlineTestRunControls";
+import { useInlineTestRunStore } from "@store/inlineTestRunStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { MESSAGE_TYPES } from "@/types/messages";
 import {
-  CHILD_RUN_TEST_TARGET_KINDS,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
-  INLINE_PROJECTION_UI_TEXT,
-  INLINE_TEST_RUN_RESULT_STATUSES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import type { RunSummary } from "@root/types/WorkflowTimelineTypes";
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import { InlineBreadcrumbBar } from "../../../components/layout/InlineBreadcrumbBar";
-import { registerInlineTestRunHandlers } from "../../../messaging/inlineTestRunMessageHandlers";
-import type { MessageHandlerMap } from "../../../messaging/inboundMessageRouter";
 
 const ROOT = { workflowKey: "root" as never, runRef: "run-root" as never };
 const MIDDLE = { workflowKey: "middle" as never, runRef: "run-mid" as never };
@@ -40,13 +30,6 @@ const LEAF = { workflowKey: "leaf" as never, runRef: "run-leaf" as never };
 const LEAF_ADDRESS: WorkflowViewAddress = {
   ...LEAF,
   kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-};
-
-const INLINE_TARGET: Extract<WorkflowViewAddress, { kind: "inline" }> = {
-  workflowKey: ROOT.workflowKey,
-  kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-  base: { ...ROOT, kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN },
-  inlinePath: ["step-2", "p2"],
 };
 
 function leafSummary(overrides: Partial<RunSummary> = {}): RunSummary {
@@ -164,120 +147,6 @@ describe("sub-workflow child run navigation", () => {
       );
       const { container } = render(<InlineBreadcrumbBar />);
       expect(container).toBeEmptyDOMElement();
-    });
-  });
-
-  describe("Run slot", () => {
-    function SlotHarness() {
-      const childSlot = useChildRunTestSlot();
-      if (!childSlot) return <span>no child slot</span>;
-      return (
-        <button
-          type="button"
-          disabled={!childSlot.slot.enabled}
-          title={childSlot.slot.title}
-          aria-label={childSlot.slot.label}
-          onClick={childSlot.launch}
-        />
-      );
-    }
-
-    const resolve = (target: unknown) =>
-      useInlineTestRunStore.setState({
-        childRunTargets: {
-          [childRunTargetKey(LEAF)]: {
-            status: INLINE_TEST_RUN_LIST_STATUSES.LOADED,
-            requestId: "r1",
-            target: target as never,
-          },
-        },
-      });
-
-    it("is absent on a top-level run", () => {
-      viewLeaf(leafSummary({ parentRun: undefined }));
-      render(<SlotHarness />);
-      expect(screen.getByText("no child slot")).toBeInTheDocument();
-    });
-
-    it("asks the host what the child run's Test run would test", () => {
-      viewLeaf();
-      render(<SlotHarness />);
-
-      const request = postMessage.mock.calls
-        .map(
-          ([message]: unknown[]) => message as { type: string; run?: unknown }
-        )
-        .find(
-          (message: { type: string }) =>
-            message.type === MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST
-        );
-      expect(request?.run).toEqual(LEAF);
-      expect(
-        screen.getByRole("button", {
-          name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-        })
-      ).toBeDisabled();
-    });
-
-    it("is a disabled Test run, with the reason, for a file-referenced child", () => {
-      viewLeaf();
-      resolve({ kind: CHILD_RUN_TEST_TARGET_KINDS.FILE });
-      render(<SlotHarness />);
-
-      const button = screen.getByRole("button", {
-        name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-      });
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute(
-        "title",
-        SUB_WORKFLOW_DASHBOARD_LABELS.testRunFileChild
-      );
-    });
-
-    it("launches a Test run of the inline path from the child run, and opens it", () => {
-      viewLeaf();
-      resolve({
-        kind: CHILD_RUN_TEST_TARGET_KINDS.INLINE,
-        address: INLINE_TARGET,
-        definitionRevision: 4,
-      });
-      render(<SlotHarness />);
-
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-        })
-      );
-      const sent = postMessage.mock.calls
-        .map(([message]: unknown[]) => message as Record<string, unknown>)
-        .find(
-          (message: Record<string, unknown>) =>
-            message.type === MESSAGE_TYPES.RUN_INLINE_TEST
-        );
-      expect(sent).toMatchObject({
-        address: INLINE_TARGET,
-        expectedDefinitionRevision: 4,
-        fromChildRun: LEAF,
-      });
-
-      // The answer applies to the child run on screen, not to the inline
-      // address it names, and opens the Test run as a frame of the root run.
-      const handlers: MessageHandlerMap = {};
-      registerInlineTestRunHandlers(handlers);
-      handlers[MESSAGE_TYPES.INLINE_TEST_RUN_RESULT]({
-        type: MESSAGE_TYPES.INLINE_TEST_RUN_RESULT,
-        requestId: sent?.requestId,
-        address: INLINE_TARGET,
-        status: INLINE_TEST_RUN_RESULT_STATUSES.LAUNCHED,
-        testRun: { workflowKey: "test-lineage", runRef: "run-t1" },
-      });
-      expect(useInlineTestRunStore.getState().opened).toMatchObject({
-        workflowKey: "test-lineage",
-        runRef: "run-t1",
-        base: INLINE_TARGET.base,
-        inlinePath: INLINE_TARGET.inlinePath,
-        frameLabels: ["inline test 1", "2nd level baby"],
-      });
     });
   });
 });

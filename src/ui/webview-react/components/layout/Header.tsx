@@ -24,10 +24,7 @@ import {
   usePauseRequestStore,
 } from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
-import {
-  useChildRunTestSlot,
-  useInlineTestRunControls,
-} from "@hooks/useInlineTestRunControls";
+import { useInlineTestRunControls } from "@hooks/useInlineTestRunControls";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
 import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
@@ -169,8 +166,6 @@ export const Header: React.FC<{
   const isInlineProjectionOpen = useIsViewingInlineProjection();
   const isChildRunView = useIsViewingChildRun();
   const testRunControls = useInlineTestRunControls();
-  // On a sub-workflow's child run the Run slot is Test run, never Re-run.
-  const childRunTestSlot = useChildRunTestSlot();
   const titleControl = (className: string): React.ReactNode => (
     <WorkflowSwitcher className={className} />
   );
@@ -532,18 +527,7 @@ export const Header: React.FC<{
   const blockedByLock = parentGated && isLineageReadOnly;
   const slots = isInlineProjectionOpen
     ? testRunControls
-    : childRunTestSlot
-      ? {
-          slot1: childRunTestSlot.slot,
-          slot2,
-          slot3,
-          isPausing,
-          onAction: (action: WorkflowExecutionControlAction) =>
-            action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN
-              ? childRunTestSlot.launch()
-              : handleSlotAction(action),
-        }
-      : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
+    : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const slot1Enabled =
     !isChildRunView &&
     slots.slot1.enabled &&

@@ -49,6 +49,7 @@ import type {
 import type { CliEvent } from "../../types/CliOutputTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeChildRunFixture } from "../helpers/childRunTree";
 import type {
   RunRef,
   WorkflowKey,
@@ -2156,6 +2157,76 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       new Set(await manager.getRunsForWorkflow(workflowKey)),
       new Set([newest, pausedParent])
     );
+  });
+
+  test("retention prunes a settled tree whole and keeps a run whose grandchild is paused", async () => {
+    const workflowKey = (
+      await new WorkflowLineageRepository().createLineage(
+        tempWorkspace,
+        "wf-prune-tree",
+        "wf-prune-tree"
+      )
+    ).workflowKey;
+    const settledParent = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      1,
+      1_000
+    );
+    const deepPaused = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      2,
+      2_000
+    );
+    const newest = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      3,
+      3_000
+    );
+    const child = [{ segment: "step-a", attempt: 1 }];
+    const grandchild = [...child, { segment: "p0", attempt: 1 }];
+    const written = [];
+    for (const [runRef, path, state] of [
+      [settledParent, child, EXECUTION_STATES.COMPLETED],
+      [settledParent, grandchild, EXECUTION_STATES.COMPLETED],
+      [deepPaused, child, EXECUTION_STATES.COMPLETED],
+      [deepPaused, grandchild, EXECUTION_STATES.PAUSED],
+    ] as const) {
+      written.push(
+        await writeChildRunFixture({
+          stateRoot: tempWorkspace,
+          workflowKey,
+          runRef,
+          child: path,
+          state,
+          commands: ["retention tree"],
+        })
+      );
+    }
+    const settledAnchors = [written[0], written[1]].map(
+      (file) =>
+        WorkflowPaths.childDefinitionAnchorLayout(file.runFilePath)?.anchorPath
+    );
+    assert.ok(settledAnchors.every(Boolean));
+
+    await manager.pruneOldRuns(workflowKey, 1);
+
+    assert.deepStrictEqual(
+      new Set(await manager.getRunsForWorkflow(workflowKey)),
+      new Set([newest, deepPaused])
+    );
+    for (const file of [written[0], written[1]]) {
+      await assert.rejects(() => fs.access(file.dir), /ENOENT/);
+    }
+    for (const anchor of settledAnchors) {
+      await assert.rejects(() => fs.access(anchor as string), /ENOENT/);
+    }
+    await fs.access(written[3].runFilePath);
   });
 
   test("finite retention skips an old in-flight source or append target instead of retargeting it", async () => {

@@ -79,7 +79,6 @@ import {
   messageNamesChildRunAddress,
   messageNamesInlineAddress,
   parseClientViewAddress,
-  parseClientRunAddress,
 } from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { WorkspaceSnapshotContentMessage } from "../types/WebviewMessageTypes";
@@ -153,7 +152,6 @@ import type {
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
-  ResolveChildRunTestMessage,
   AppendInlineSubWorkflowMessage,
   CopyInlineDefinitionMessage,
   ExtractInlineDefinitionMessage,
@@ -2637,21 +2635,12 @@ export class DashboardMessageRouter {
               "A Test run needs the inline workflow's address and the parent revision it last saw"
             );
           }
-          const fromChildRun = message.fromChildRun
-            ? parseClientRunAddress(message.fromChildRun)
-            : undefined;
-          if (message.fromChildRun && !fromChildRun) {
-            throw new Error(
-              "A Test run from a sub-workflow run needs its run address"
-            );
-          }
           ctx.emit(
             await orchestrator.runInlineTest(ctx.clientId, {
               type: MESSAGE_TYPES.RUN_INLINE_TEST,
               requestId: message.requestId,
               address,
               expectedDefinitionRevision: message.expectedDefinitionRevision,
-              ...(fromChildRun ? { fromChildRun } : {}),
               confirmWorkspaceCheckout:
                 message.confirmWorkspaceCheckout === true,
               acknowledgeParentOutputReads:
@@ -2668,34 +2657,6 @@ export class DashboardMessageRouter {
             reason: INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
             error: getErrorMessage(error),
           });
-        }
-      }
-    );
-
-    table.set(
-      MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST,
-      async (message: ResolveChildRunTestMessage, ctx) => {
-        try {
-          const orchestrator = this.getOrchestrator();
-          if (!orchestrator) return;
-          const run = parseClientRunAddress(message.run);
-          if (!run) {
-            throw new Error("Resolving a Test run needs a run address");
-          }
-          ctx.emit(
-            await orchestrator.resolveChildRunTest({
-              type: MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST,
-              requestId: message.requestId,
-              run,
-            })
-          );
-        } catch (error) {
-          await this.mutationCoordinator.reportActionFailure(
-            ctx,
-            "resolve a sub-workflow Test run",
-            error,
-            message.requestId
-          );
         }
       }
     );

@@ -18,8 +18,6 @@ import {
 import type { RunSummary } from "@root/types/WorkflowTimelineTypes";
 
 vi.mock("@hooks/useVsCodeApi", () => ({ getVsCodeApi: () => ({}) }));
-vi.mock("@utils/runNavigation", () => ({ navigateToWorkflowAddress: vi.fn() }));
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
 
 const summary = {
   workflowKey: "wf" as never,
@@ -62,65 +60,35 @@ function renderRow(tier: WorkflowRowTier) {
 }
 
 describe("RunSummaryRow", () => {
-  it("omits Started by for a root run", () => {
-    renderRow("stacked");
+  it("shows no parent link, even for a run that still records a parent", () => {
+    render(
+      <RunSummaryRow
+        row={{
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+          summary: {
+            ...summary,
+            parentRun: {
+              workflowKey: "parent" as never,
+              runRef: "parent-run" as never,
+              phase: "queue" as const,
+              stepId: "step-id",
+            },
+            parentRunName: "Parent workflow",
+          },
+        }}
+        rowKey="run:wf:run-14"
+        isViewed={false}
+        isPending={false}
+        isLive={false}
+        canDelete={false}
+        onSelect={vi.fn()}
+      />
+    );
+
     expect(screen.queryByText(/Started by/)).toBeNull();
-  });
-
-  it("links Started by to the parent run when that workflow is available", () => {
-    const parentRun = {
-      workflowKey: "parent" as never,
-      runRef: "parent-run" as never,
-      phase: "queue" as const,
-      stepId: "step-id",
-    };
-    render(
-      <RunSummaryRow
-        row={{
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          summary: { ...summary, parentRun, parentRunName: "Parent workflow" },
-        }}
-        rowKey="run:wf:run-14"
-        isViewed={false}
-        isPending={false}
-        isLive={false}
-        canDelete={false}
-        onSelect={vi.fn()}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Parent workflow" }));
-    expect(navigateToWorkflowAddress).toHaveBeenCalledWith(
-      {},
-      { workflowKey: "parent", kind: "run", runRef: "parent-run" },
-      "Parent workflow"
-    );
-  });
-
-  it("shows an unavailable Started by label without a broken link", () => {
-    const parentRun = {
-      workflowKey: "external-parent" as never,
-      runRef: "parent-run" as never,
-      phase: "queue" as const,
-      stepId: "step-id",
-    };
-    render(
-      <RunSummaryRow
-        row={{
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          summary: { ...summary, parentRun },
-        }}
-        rowKey="run:wf:run-14"
-        isViewed={false}
-        isPending={false}
-        isLive={false}
-        canDelete={false}
-        onSelect={vi.fn()}
-      />
-    );
-
-    expect(screen.getByText("Started by unavailable")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "unavailable" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Parent workflow" })
+    ).toBeNull();
   });
 
   it("shows the run's settled run time after its usage", () => {

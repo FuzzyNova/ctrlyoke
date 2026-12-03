@@ -27,6 +27,7 @@ import {
 } from "../../types/RunBundleTypes";
 import {
   TIMELINE_EVENT_TYPES,
+  TIMELINE_STORAGE_FILES,
   type WorkflowTimelineEvent,
   type WorkflowTimelineEventType,
 } from "../../types/WorkflowTimelineTypes";
@@ -55,9 +56,11 @@ import { analyzeWorkflowBundle } from "../../utils/WorkflowBundleAnalyzer";
 import { writeWorkflowBundle } from "../../utils/WorkflowBundleWriter";
 import { getTerminalFailureRetry } from "../../utils/StepStatusDerivation";
 import {
+  ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   WORKTREE_MODES,
+  type ExecutionState,
 } from "../../types/DashboardConstants";
 import {
   execGit,
@@ -69,6 +72,11 @@ import {
 import { settleInterruptedRun } from "../../utils/InterruptedRunSettlement";
 import { assertRunHasWorkToContinue } from "./RunContinuationService";
 import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
+import { childRunRelativeDir } from "../../utils/ChildRunAddress";
+import { formatChildRunSelector } from "../../utils/ChildRunSelector";
+import { isRecord } from "../../utils/JsonTypeGuards";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import type { RunBundleChildEntry } from "../../types/RunBundleTypes";
 
 /**
  * Exports one settled run as a portable, redacted run bundle
@@ -563,6 +571,12 @@ export async function exportRunBundle(
         },
       };
     }
+    const children = await writeChildRuns(
+      options,
+      stagingDir,
+      transform,
+      recorder
+    );
     const warnings = [
       ...analysis.plan.blockers.map((blocker) => blocker.message),
       ...analysis.plan.warnings.map((warning) => warning.message),
@@ -616,6 +630,7 @@ export async function exportRunBundle(
       externalPaths: transform.externalPaths(),
       ...(writeResult.files.length > 0 ? { assets: writeResult.files } : {}),
       ...(continuation ? { continuation } : {}),
+      ...(children.length > 0 ? { children } : {}),
     };
     await writeJson(
       path.join(stagingDir, RUN_BUNDLE_FILES.BUNDLE),
@@ -635,6 +650,116 @@ export async function exportRunBundle(
     await fs.promises.rm(stagingDir, { recursive: true, force: true });
     throw error;
   }
+}
+
+/**
+ * Writes every child run under the exported run into `children/` (same
+ * redaction as the root, nested like the run storage), parents before their
+ * children. A child that was live when its owner died is exported settled,
+ * exactly as the root is (`readExportableWorkingFile`); `.staging-*`
+ * directories are never listed.
+ */
+async function writeChildRuns(
+  options: RunBundleExportOptions,
+  stagingDir: string,
+  transform: BundleTransform,
+  recorder: TimelineRecorder
+): Promise<RunBundleChildEntry[]> {
+  const entries: RunBundleChildEntry[] = [];
+  const rootDir = WorkflowPaths.runDir(
+    options.stateRoot,
+    options.workflowKey,
+    options.runRef
+  );
+  for await (const child of WorkflowPaths.listChildRunDirs(rootDir)) {
+    const label = formatChildRunSelector(child.path);
+    const manifestFile = path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST);
+    const runFile = await readChildRunFile(child.dir);
+    if (!runFile || !fs.existsSync(manifestFile)) continue;
+    const outDir = path.join(stagingDir, childRunRelativeDir(child.path));
+    await fs.promises.mkdir(outDir, { recursive: true });
+    const relative = (name: string): string =>
+      `${RUN_BUNDLE_FILES.CHILDREN_DIR}/${label}/${name}`;
+
+    const childManifest = await recorder.readManifest(manifestFile);
+    const settled = settleChildRunFile(runFile);
+    const collapsed =
+      options.includeStreamDeltas === true
+        ? new Set<number>()
+        : await findSupersededChunkSequences(
+            recorder.streamEvents(manifestFile)
+          );
+    const eventCount = await writeEvents(
+      recorder.streamEvents(manifestFile),
+      path.join(outDir, RUN_BUNDLE_FILES.EVENTS),
+      transform,
+      options.includeSnapshots === true,
+      collapsed,
+      options.includeStreamDeltas === true
+    );
+    const {
+      workflowId: _workflowId,
+      runId: _runId,
+      parentRun: _parentRun,
+      ...portable
+    } = childManifest;
+    portable.eventCount = eventCount;
+    if (settled.state) portable.executionState = settled.state;
+    await writeJson(
+      path.join(outDir, RUN_BUNDLE_FILES.MANIFEST),
+      transform.apply<RunBundleRunManifest>(
+        portable,
+        relative(RUN_BUNDLE_FILES.MANIFEST)
+      )
+    );
+    await writeJson(
+      path.join(outDir, RUN_BUNDLE_FILES.RUNTIME),
+      transform.apply(settled.file, relative(RUN_BUNDLE_FILES.RUNTIME))
+    );
+    const liveUsage = await readJsonRecord(
+      path.join(child.dir, TIMELINE_STORAGE_FILES.LIVE_USAGE)
+    );
+    if (liveUsage) {
+      await writeJson(
+        path.join(outDir, RUN_BUNDLE_FILES.LIVE_USAGE),
+        transform.apply(liveUsage, relative(RUN_BUNDLE_FILES.LIVE_USAGE))
+      );
+    }
+    entries.push({ path: child.path as ChildRunPath });
+  }
+  return entries;
+}
+
+async function readJsonRecord(
+  filePath: string
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(
+      await fs.promises.readFile(filePath, "utf8")
+    );
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readChildRunFile(
+  dir: string
+): Promise<Record<string, unknown> | undefined> {
+  return readJsonRecord(path.join(dir, WorkflowPaths.WORKING_FILE_NAME));
+}
+
+/** A live child with no owner is exported stopped, as an orphaned root is. */
+function settleChildRunFile(runFile: Record<string, unknown>): {
+  file: Record<string, unknown>;
+  state?: ExecutionState;
+} {
+  const file = runFile as unknown as WorkingFile;
+  const state = file._runtime?.executionState;
+  if (!state || !ACTIVE_EXECUTION_STATES.has(state)) return { file: runFile };
+  file._runtime!.executionState = EXECUTION_STATES.STOPPED;
+  settleInterruptedRun(file);
+  return { file: runFile, state: EXECUTION_STATES.STOPPED };
 }
 
 /** Redact UTF-8 text assets; binary attachment bytes remain byte-for-byte. */

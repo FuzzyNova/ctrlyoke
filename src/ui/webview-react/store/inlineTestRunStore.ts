@@ -13,8 +13,6 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import type {
-  ChildRunTestResolvedMessage,
-  ChildRunTestTarget,
   InlineTestRunBadge,
   InlineTestRunEntry,
   InlineTestRunsLoadedMessage,
@@ -58,7 +56,6 @@ export interface PendingTestRunConfirmation {
     | "expectedDefinitionRevision"
     | "confirmWorkspaceCheckout"
     | "acknowledgeParentOutputReads"
-    | "fromChildRun"
   >;
   /** Breadcrumb context captured when the test was requested. */
   frameLabels: string[];
@@ -82,23 +79,6 @@ export type InlineTestRunList =
       runs: InlineTestRunEntry[];
     };
 
-/** What a child run's Test run would test: asked for, or answered. */
-export type ChildRunTestTargetEntry =
-  | { status: typeof INLINE_TEST_RUN_LIST_STATUSES.LOADING; requestId: string }
-  | {
-      status: typeof INLINE_TEST_RUN_LIST_STATUSES.LOADED;
-      requestId: string;
-      target: ChildRunTestTarget;
-    };
-
-/** Key of one run in `childRunTargets`. */
-export function childRunTargetKey(run: {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
-}): string {
-  return workflowViewAddressKey(testRunViewAddress(run));
-}
-
 interface InlineTestRunState {
   /** The address the badges were computed for. */
   badgesAddress: WorkflowViewAddress | null;
@@ -112,8 +92,6 @@ interface InlineTestRunState {
   launchFrameLabels: string[];
   /** The view the launch in flight was pressed on; its answer applies only while it is still on screen. */
   launchOriginKey: string | null;
-  /** What each sub-workflow child run's Test run would test, keyed by {@link childRunTargetKey}. */
-  childRunTargets: Record<string, ChildRunTestTargetEntry>;
   /** The request last sent, so a `needsConfirmation` answer can re-send it. */
   lastRequest: PendingTestRunConfirmation["request"] | null;
   confirmation: PendingTestRunConfirmation | null;
@@ -132,12 +110,6 @@ interface InlineTestRunState {
     frameLabels: string[]
   ) => void;
   settleLaunch: () => void;
-  /** Ask the host what a child run's Test run would test. */
-  requestChildRunTarget: (run: {
-    workflowKey: WorkflowKey;
-    runRef: RunRef;
-  }) => void;
-  resolveChildRunTarget: (message: ChildRunTestResolvedMessage) => void;
   setConfirmation: (confirmation: PendingTestRunConfirmation | null) => void;
   /** The user agreed to the pending question: re-send with its acknowledgement set. */
   confirmPending: () => void;
@@ -154,7 +126,6 @@ const INITIAL: Pick<
   | "pendingRequestId"
   | "launchFrameLabels"
   | "launchOriginKey"
-  | "childRunTargets"
   | "lastRequest"
   | "confirmation"
   | "opened"
@@ -166,7 +137,6 @@ const INITIAL: Pick<
   pendingRequestId: null,
   launchFrameLabels: [],
   launchOriginKey: null,
-  childRunTargets: {},
   lastRequest: null,
   confirmation: null,
   opened: null,
@@ -214,14 +184,11 @@ export const useInlineTestRunStore = create<InlineTestRunState>((set, get) => ({
 
   launch: (request, frameLabels) => {
     const requestId = nextRequestId("inline-test-run");
-    const origin = request.fromChildRun
-      ? testRunViewAddress(request.fromChildRun)
-      : request.address;
     set({
       launching: true,
       pendingRequestId: requestId,
       launchFrameLabels: frameLabels,
-      launchOriginKey: workflowViewAddressKey(origin),
+      launchOriginKey: workflowViewAddressKey(request.address),
       lastRequest: request,
       confirmation: null,
     });
@@ -232,39 +199,6 @@ export const useInlineTestRunStore = create<InlineTestRunState>((set, get) => ({
   },
 
   settleLaunch: () => set({ launching: false, pendingRequestId: null }),
-
-  requestChildRunTarget: (run) => {
-    const requestId = nextRequestId("child-run-test");
-    set((state) => ({
-      childRunTargets: {
-        ...state.childRunTargets,
-        [childRunTargetKey(run)]: {
-          status: INLINE_TEST_RUN_LIST_STATUSES.LOADING,
-          requestId,
-        },
-      },
-    }));
-    sendMessage(MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST, {
-      requestId,
-      run: { workflowKey: run.workflowKey, runRef: run.runRef },
-    });
-  },
-
-  resolveChildRunTarget: (message) => {
-    const key = childRunTargetKey(message.run);
-    const current = get().childRunTargets[key];
-    if (!current || current.requestId !== message.requestId) return;
-    set((state) => ({
-      childRunTargets: {
-        ...state.childRunTargets,
-        [key]: {
-          status: INLINE_TEST_RUN_LIST_STATUSES.LOADED,
-          requestId: message.requestId,
-          target: message.target,
-        },
-      },
-    }));
-  },
 
   setConfirmation: (confirmation) => set({ confirmation }),
 
