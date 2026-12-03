@@ -4,6 +4,7 @@ import type {
   InlinePendingWrapper,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
+  InlineViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_FRAME_MODES,
@@ -86,8 +87,6 @@ export interface InlineProjectionFrame {
    */
   publishedView?: string;
 }
-
-type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
 /**
  * The INLINE view address a frame stands for, or null while the frame hangs

@@ -785,6 +785,7 @@ suite("WorkflowOrchestrator run-view pin wiring", () => {
     const dropped: string[] = [];
     internal.runViewPublisherInstance = {
       dropClientPin: (id: string) => dropped.push(id),
+      forgetClient: (id: string) => dropped.push(id),
     };
     internal.workflowInstanceRegistry.setViewAddress("client-a", {
       workflowKey: "lineage-a",

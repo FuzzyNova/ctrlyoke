@@ -119,6 +119,7 @@ export interface PromptEditorOutputHistoryPort {
 
 export interface PromptEditorOrchestratorPort extends ViewDefinitionSource {
   getViewAddress(clientId: string): WorkflowViewAddress | null;
+  getShownChildRunAddress(clientId: string): ChildRunAddress | undefined;
   getViewFilePath(clientId: string): string | null;
   getViewSourceDefinitionPath(clientId: string): Promise<string | null>;
   updateWorkflowTrustedExternalRootsForClient(
@@ -1552,7 +1553,13 @@ export class PromptEditorSupportService {
     if (!orchestrator) return undefined;
     // A projection's definition is never a file, and the bound instance's
     // queue is its parent's: neither may answer for it.
-    if (orchestrator.viewsInlineProjection(clientId)) return undefined;
+    if (orchestrator.viewsInlineProjection(clientId)) {
+      const child = orchestrator.getShownChildRunAddress(clientId);
+      const root = this.getWorkspaceRoot();
+      return child && root
+        ? WorkflowPaths.runAddressFilePath(root, child)
+        : undefined;
+    }
     const viewFilePath = orchestrator.getViewFilePath(clientId);
     if (viewFilePath && fs.existsSync(viewFilePath)) {
       return viewFilePath;
@@ -1583,7 +1590,10 @@ export class PromptEditorSupportService {
     const isParentRef = Boolean(parsed && isParentPriorContextRef(parsed.ref));
     const parentNote = `<!-- $${ref}: ${PARENT_OUTPUT_PREVIEW_NOTE} -->`;
     const orchestrator = this.getOrchestrator();
-    if (orchestrator?.viewsInlineProjection(ctx.clientId)) {
+    if (
+      orchestrator?.viewsInlineProjection(ctx.clientId) &&
+      !orchestrator.getShownChildRunAddress(ctx.clientId)
+    ) {
       // A projection has no run of its own and its steps have never executed:
       // local step refs have no output to show, exactly as in a draft.
       // Parent refs keep their note.

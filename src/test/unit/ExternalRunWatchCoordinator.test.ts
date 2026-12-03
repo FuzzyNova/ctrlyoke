@@ -55,11 +55,13 @@ class TestLineageRepository implements ExternalRunWatchLineageRepository {
 
 class TestFileWatcher implements FileWatcher {
   disposed = false;
+  change?: (filePath: string) => void;
   onDidCreate(): { dispose(): void } {
     return { dispose: () => undefined };
   }
 
-  onDidChange(): { dispose(): void } {
+  onDidChange(callback: (filePath: string) => void): { dispose(): void } {
+    this.change = callback;
     return { dispose: () => undefined };
   }
 
@@ -279,6 +281,28 @@ function fakeInstance(
     getQueueState: () => ({ status: executionState }) as QueueState,
   };
 }
+
+suite("shown child run watch", () => {
+  test("refreshes during continuous changes and disposes the watch", async () => {
+    const { coordinator, host } = createCoordinator(os.tmpdir());
+    let calls = 0;
+    coordinator.watchShownChildRun("client", os.tmpdir(), () => calls++);
+    const watcher = host.fileWatcherFactory.watchers[0];
+    const interval = setInterval(() => watcher.change?.("file"), 50);
+    try {
+      watcher.change?.("file");
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      assert.ok(calls >= 1);
+      coordinator.unwatchShownChildRun("client");
+      assert.ok(
+        host.fileWatcherFactory.watchers.every((item) => item.disposed)
+      );
+    } finally {
+      clearInterval(interval);
+      coordinator.dispose();
+    }
+  });
+});
 
 suite("ExternalRunWatchCoordinator dashboard state", () => {
   test("broadcasts streamed changes and the completed aggregate for one attempt", async () => {

@@ -11,6 +11,7 @@ import {
   type WorkflowKey,
   type WorkflowLineageViewAddress,
   type WorkflowViewAddress,
+  type InlineViewAddress,
   type WorkingFile,
   type WorkflowSummary,
   type WorkflowRunAddress,
@@ -221,8 +222,6 @@ export function runAddressOfView(
 ): WorkflowRunAddress {
   return { workflowKey: address.workflowKey, runRef: address.runRef };
 }
-
-type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
 /**
  * The run whose data a view address shows, or undefined when it shows none: a
@@ -456,13 +455,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
    * the client was last shown a child.
    */
   async bindClientToShownRun(
-    target: ChildRunAddress | WorkflowLineageViewAddress,
-    send: (message: unknown) => void,
+    target: ChildRunAddress,
+    _send: (message: unknown) => void,
     clientId: string
   ): Promise<string | null> {
-    if ("kind" in target) {
-      return this.bindClientToAddressedLineage(target, send, clientId);
-    }
     this.childViewClients.add(clientId);
     const child = this.host.registry.findInstanceForRunAddress(target);
     if (child) {
@@ -528,7 +524,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       await this.loadRunViewForClient(base, send, clientId);
       return;
     }
-    const boundWorkflowId = await this.bindClientToShownRun(
+    const boundWorkflowId = await this.bindClientToAddressedLineage(
       base,
       send,
       clientId
@@ -536,6 +532,13 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     if (!boundWorkflowId) return;
     this.announceBinding(send, boundWorkflowId);
     this.host.replayTerminalSessionsTo(boundWorkflowId, send, clientId);
+  }
+
+  /** Release state retained for a disconnected or navigating client. */
+  forgetClient(clientId: string): void {
+    this.childViewClients.delete(clientId);
+    this.shownRuns.delete(clientId);
+    this.dropClientPin(clientId);
   }
 
   /** Tell a client which workflow it is now bound to. */

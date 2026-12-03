@@ -124,6 +124,18 @@ suite("InlineChildRunResolver", () => {
       (await resolve(root, { ...final, levels: [{ pass: 3 }] })).runAddress,
       undefined
     );
+    await write([], { finalStep: { _runtime: {} } });
+    const explicit = await resolve(root, {
+      ...final,
+      levels: [{ pass: 2, attempt: 1 }],
+    });
+    assert.strictEqual(explicit.runAddress?.child[0].attempt, 1);
+    assert.strictEqual(
+      (await resolve(root, { ...final, levels: [{ pass: 2 }] })).runAddress
+        ?.child[0].attempt,
+      1
+    );
+    assert.strictEqual((await resolve(root, final)).runAddress, undefined);
     await write([], {
       steps: [
         { _runtime: { stepId: id } },

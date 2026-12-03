@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Child run views refresh during streaming, retain explicitly selected runs after rewinds, and show their prior-context output.
+
 - Child attempt allocation tolerates malformed timeline records, and prior context reports invalid child selectors without failing.
 
 - Run bundles skip damaged child subtrees (including a corrupt child manifest or a missing or unreadable child timeline) with a warning, limit total child runs and events, and publish imported child trees atomically.

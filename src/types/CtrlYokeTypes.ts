@@ -725,16 +725,17 @@ export interface InlinePendingWrapper {
  * A client's addressed view: the lineage's mutable draft, one promoted run, or
  * an in-memory projection of an inline definition inside either.
  */
+export type InlineViewAddress = {
+  /** Always `base.workflowKey`, so lineage-keyed UI keeps working. */
+  workflowKey: WorkflowKey;
+  kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+  base: WorkflowLineageViewAddress;
+  inlinePath: InlinePath;
+  levels?: readonly ChildRunLevelSelection[];
+};
+
 export type WorkflowViewAddress =
-  | WorkflowLineageViewAddress
-  | {
-      /** Always `base.workflowKey`, so lineage-keyed UI keeps working. */
-      workflowKey: WorkflowKey;
-      kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
-      base: WorkflowLineageViewAddress;
-      inlinePath: InlinePath;
-      levels?: readonly ChildRunLevelSelection[];
-    };
+  WorkflowLineageViewAddress | InlineViewAddress;
 
 /** Addresses exactly one promoted run within a lineage. */
 export interface WorkflowRunAddress {

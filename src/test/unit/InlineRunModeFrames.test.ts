@@ -197,6 +197,50 @@ suite("InlineProjectionService run-mode frames", () => {
       undefined
     );
   });
+  test("disconnect and switching release child run state and watches", async () => {
+    await markLaunched();
+    await writeChild();
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    const internal = orchestrator as any;
+    const publisher = internal.runViewPublisherInstance;
+    const coordinator = internal.externalRunWatchCoordinator;
+    assert.ok(publisher.shownRuns.has(CLIENT));
+    assert.ok(coordinator.shownChildRunWatches.has(CLIENT));
+    await orchestrator.leaveInlineProjectionForSwitch(CLIENT, () => {});
+    assert.ok(!publisher.shownRuns.has(CLIENT));
+    assert.ok(!publisher.childViewClients.has(CLIENT));
+    assert.ok(!coordinator.shownChildRunWatches.has(CLIENT));
+    await orchestrator.loadRunViewForClient(runAddress, () => {}, CLIENT);
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    orchestrator.unregisterClient(CLIENT);
+    assert.ok(!publisher.shownRuns.has(CLIENT));
+    assert.ok(!publisher.childViewClients.has(CLIENT));
+    assert.ok(!coordinator.shownChildRunWatches.has(CLIENT));
+  });
+
+  test("a watch refresh with a missing sink does not throw", async () => {
+    await markLaunched();
+    await writeChild();
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    const internal = orchestrator as any;
+    const coordinator = internal.externalRunWatchCoordinator;
+    let callback: (() => void) | undefined;
+    coordinator.unwatchShownChildRun(CLIENT);
+    coordinator.watchShownChildRun = (
+      _client: string,
+      _dir: string,
+      onChange: () => void
+    ) => {
+      callback = onChange;
+    };
+    internal.watchShownChildRun(
+      CLIENT,
+      orchestrator.getShownChildRunAddress(CLIENT)
+    );
+    internal.viewMessageSinks.delete(CLIENT);
+    assert.doesNotThrow(() => callback!());
+    await new Promise((resolve) => setImmediate(resolve));
+  });
 });
 
 void EXECUTION_STATES;

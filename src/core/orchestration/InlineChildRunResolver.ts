@@ -3,7 +3,7 @@ import type {
   InlinePathSegment,
   PromptFile,
   SubWorkflowRuntimeMetadata,
-  WorkflowViewAddress,
+  InlineViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_CHILD_RUN_NOTICES,
@@ -23,10 +23,6 @@ import {
 } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
-type InlineViewAddress = Extract<
-  WorkflowViewAddress,
-  { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
->;
 export interface ResolvedLevel {
   segment: InlinePathSegment;
   childSegment?: string;
@@ -121,7 +117,6 @@ export async function resolve(
         ? runtime?.childRunsByPass?.[pass!]
         : runtime?.childRun;
       level.recordedAttempt = record?.attempt;
-      if (isFinal && selection?.pass !== undefined && !record) break;
       const fallback =
         record && level.attempts.includes(record.attempt)
           ? record.attempt
@@ -139,7 +134,10 @@ export async function resolve(
         selection?.attempt !== undefined &&
         level.attempts.includes(selection.attempt)
           ? selection.attempt
-          : fallback;
+          : (fallback ??
+            (selection?.pass !== undefined && selection.attempt === undefined
+              ? level.attempts.at(-1)
+              : undefined));
       if (level.selected === undefined) {
         if (record && fallback === undefined)
           result.notice = INLINE_CHILD_RUN_NOTICES.RUN_DELETED;

@@ -10,6 +10,7 @@ import type {
   WorkflowKey,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
+  InlineViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_CHILD_RUN_NOTICE_MESSAGES,
@@ -329,8 +330,6 @@ function lineageKey(base: WorkflowLineageViewAddress | null, clientId: string) {
   // A chain under an unaddressed workflow has no base to serialize on.
   return base ? describeViewAddress(base) : `unaddressed:${clientId}`;
 }
-
-type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
 /** How one frame's address resolved against the child runs on disk. */
 interface FrameResolution {
@@ -758,12 +757,16 @@ export class InlineProjectionService {
    * client's own channel just before the new workflow's state, so that state
    * applies normally and the base is never reloaded in between.
    */
-  leaveForSwitch(clientId: string, send: (message: unknown) => void): void {
+  async leaveForSwitch(
+    clientId: string,
+    send: (message: unknown) => void
+  ): Promise<void> {
     if (!this.registry.top(clientId)) return;
     const base = this.registry.frames(clientId)[0]?.base ?? null;
     this.registry.clear(clientId);
-    // The switch's own lineage bind re-announces the client's binding.
-    this.shownRuns.delete(clientId);
+    if (base && this.shownRuns.delete(clientId)) {
+      await this.port.leaveRunMode(clientId, base, { reloadBase: false }, send);
+    }
     const left: InlineProjectionViewMessage = {
       ...emptyView(base),
       address: null,

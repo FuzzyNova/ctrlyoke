@@ -2,6 +2,8 @@ import { inlinePathKey } from "./InlinePath";
 import {
   parseChildRunSegment,
   childRunLevelsKey,
+  formatChildRunLevel,
+  type ChildRunLevelSelection,
   parseChildRunLevels,
 } from "./ChildRunSelector";
 export { childPathKey } from "./ChildRunSelector";
@@ -203,7 +205,7 @@ export function parseClientViewAddress(
   ) {
     return undefined;
   }
-  let levels: import("./ChildRunSelector").ChildRunLevelSelection[] | undefined;
+  let levels: ChildRunLevelSelection[] | undefined;
   if (candidate.levels !== undefined) {
     if (
       base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
@@ -228,12 +230,7 @@ export function parseClientViewAddress(
     )
       return undefined;
     levels = parseChildRunLevels(
-      raw
-        .map(
-          ({ pass, attempt }) =>
-            `${pass ?? ""}${attempt === undefined ? "" : `#${attempt}`}`
-        )
-        .join("/"),
+      (raw as ChildRunLevelSelection[]).map(formatChildRunLevel).join("/"),
       candidate.inlinePath as string[]
     );
     if (!levels) return undefined;

@@ -904,6 +904,10 @@ suite("PromptEditorSupportService", () => {
 
     class FakeOrchestrator implements PromptEditorOrchestratorPort {
       viewAddress: WorkflowViewAddress | null = null;
+      shownChild?: import("../../types/SubWorkflowTypes").ChildRunAddress;
+      getShownChildRunAddress() {
+        return this.shownChild;
+      }
       /** A working file the view resolves to beneath its address (a child run's own file). */
       viewFilePathOverride?: string;
       queueWorkingFilePath?: string;
@@ -1216,6 +1220,63 @@ suite("PromptEditorSupportService", () => {
           0
         );
       assert.match(await localRef(), /no executed run output is available/);
+
+      const childManifest = WorkflowPaths.runAddressManifestPath(
+        workspaceRoot,
+        {
+          workflowKey: parentKey,
+          runRef: parentRunRef,
+          child:
+            scopedChild as unknown as import("../../types/SubWorkflowTypes").ChildRunAddress["child"],
+        }
+      );
+      await recorder.appendEvents(childManifest, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: 210,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          payload: { kind: "ai", startReason: "initial", prompt: "child step" },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: 211,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [
+                  { type: "text", data: { text: "child execution result" } },
+                ],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ]);
+      // A run-mode frame resolves the shown child's own launch scope.
+      orchestrator.shownChild = {
+        workflowKey: parentKey,
+        runRef: parentRunRef,
+        child:
+          scopedChild as unknown as import("../../types/SubWorkflowTypes").ChildRunAddress["child"],
+      };
+      assert.match(await previewFor(), /parent architectural plan/);
+      const childPreview = await service.buildPriorContextContent(
+        createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
+        "previous",
+        1
+      );
+      assert.match(childPreview, /child execution result/);
+      orchestrator.shownChild = undefined;
 
       // 8. Frames under an unaddressed workflow never fall back to the queue.
       orchestrator.viewAddress = null;

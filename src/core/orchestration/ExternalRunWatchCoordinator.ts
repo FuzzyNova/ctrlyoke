@@ -38,7 +38,7 @@ import {
 import type { CliOutput } from "../../types/WebviewMessageTypes";
 import { TIMELINE_STORAGE_FILES } from "../../types/WorkflowTimelineTypes";
 import type { IDashboardSink } from "../../types/IDashboardSink";
-import type { FileWatcherFactory } from "../HostPorts";
+import type { FileWatcher, FileWatcherFactory } from "../HostPorts";
 import {
   deriveStepStatusesFromRuntime,
   type StepWithRuntimeStatus,
@@ -70,13 +70,15 @@ import { getErrnoCode } from "../../utils/ErrorUtils";
 
 /** Quiet time after a shown child run's files change before its view is re-published. */
 const SHOWN_CHILD_RUN_DEBOUNCE_MS = 250;
+const SHOWN_CHILD_RUN_MAX_WAIT_MS = 1000;
 
 /** A client's watch on the files of the child run it is shown. */
 interface ShownChildRunWatch {
   /** The run directory watched; a watch on another directory is replaced. */
   runDirectory: string;
-  watchers: import("../HostPorts").FileWatcher[];
+  watchers: FileWatcher[];
   timer?: ReturnType<typeof setTimeout>;
+  maxTimer?: ReturnType<typeof setTimeout>;
 }
 
 const RUNNER_JSON_DISCOVERY_POLL_INTERVAL_MS = 10_000;
@@ -206,7 +208,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     ExternalRunWatchEntry
   >();
   private readonly pendingStarts = new Map<string, Promise<boolean>>();
-  private runnerJsonCreateWatcher?: import("../HostPorts").FileWatcher;
+  private runnerJsonCreateWatcher?: FileWatcher;
   private runnerJsonDiscoveryPollInterval?: ReturnType<typeof setInterval>;
   private runnerJsonDiscoveryPollInProgress = false;
   private readonly polledRunnerJsonMtimes = new Map<string, number>();
@@ -233,12 +235,17 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     if (existing?.runDirectory === runDirectory) return;
     this.unwatchShownChildRun(clientId);
     const watch: ShownChildRunWatch = { runDirectory, watchers: [] };
+    const fire = (): void => {
+      if (watch.timer) clearTimeout(watch.timer);
+      if (watch.maxTimer) clearTimeout(watch.maxTimer);
+      watch.timer = undefined;
+      watch.maxTimer = undefined;
+      onChange();
+    };
     const schedule = (): void => {
       if (watch.timer) clearTimeout(watch.timer);
-      watch.timer = setTimeout(() => {
-        watch.timer = undefined;
-        onChange();
-      }, SHOWN_CHILD_RUN_DEBOUNCE_MS);
+      watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
+      watch.maxTimer ??= setTimeout(fire, SHOWN_CHILD_RUN_MAX_WAIT_MS);
     };
     for (const fileName of [
       TIMELINE_STORAGE_FILES.MANIFEST,
@@ -259,6 +266,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     const watch = this.shownChildRunWatches.get(clientId);
     if (!watch) return;
     if (watch.timer) clearTimeout(watch.timer);
+    if (watch.maxTimer) clearTimeout(watch.maxTimer);
     for (const watcher of watch.watchers) watcher.dispose();
     this.shownChildRunWatches.delete(clientId);
   }

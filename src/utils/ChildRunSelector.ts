@@ -183,6 +183,13 @@ export function inlineSegmentOfChildSegment(
   }
 }
 
+export function formatChildRunLevel({
+  pass,
+  attempt,
+}: ChildRunLevelSelection): string {
+  return `${pass ?? ""}${attempt === undefined ? "" : `#${attempt}`}`;
+}
+
 /** Canonical route/key spelling, omitting an all-default selection. */
 export function childRunLevelsKey(
   levels: readonly ChildRunLevelSelection[] | undefined
@@ -193,12 +200,7 @@ export function childRunLevelsKey(
     )
   )
     return "";
-  return levels
-    .map(
-      ({ pass, attempt }) =>
-        `${pass ?? ""}${attempt === undefined ? "" : `#${attempt}`}`
-    )
-    .join("/");
+  return levels.map(formatChildRunLevel).join("/");
 }
 
 export function parseChildRunLevels(

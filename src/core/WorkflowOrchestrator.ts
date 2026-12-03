@@ -3098,7 +3098,7 @@ export class WorkflowOrchestrator
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<void> {
-    this.leaveInlineProjectionForSwitch(clientId, send);
+    await this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
   }
@@ -3115,7 +3115,7 @@ export class WorkflowOrchestrator
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<WorkflowInstance> {
-    this.leaveInlineProjectionForSwitch(clientId, send);
+    await this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadFromTemplate(promptFile, displayName);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
@@ -3138,7 +3138,7 @@ export class WorkflowOrchestrator
     clientId: string,
     interactionPort?: UserInteractionPort
   ): Promise<WorkflowInstance> {
-    this.leaveInlineProjectionForSwitch(clientId, send);
+    await this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadPromptFile(filePath);
     const pendingRoots =
@@ -4155,7 +4155,10 @@ export class WorkflowOrchestrator
     // Loading a draft or run view is switching workflows: any inline
     // projection this client had open is left (design §1). Its edits are
     // already committed, so nothing is lost.
+    const leavingChildRun =
+      !!this.inlineProjectionService.shownRunAddress(clientId);
     this.inlineProjectionService.clear(clientId);
+    this.runViewPublisher.forgetClient(clientId);
     this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,
@@ -4163,7 +4166,7 @@ export class WorkflowOrchestrator
       clientId,
       requestId,
       definitionRollback,
-      announceReplayBoundary,
+      announceReplayBoundary || leavingChildRun,
       skipTerminalReplay
     );
   }
@@ -4417,7 +4420,10 @@ export class WorkflowOrchestrator
    */
   private prepareInlineMutation(
     mutation: WorkflowDefinitionMutation,
-    address: Extract<WorkflowViewAddress, { kind: "inline" }>,
+    address: Extract<
+      WorkflowViewAddress,
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+    >,
     clientId: string,
     viewed: WorkflowViewAddress | null
   ): void {
@@ -4831,7 +4837,12 @@ export class WorkflowOrchestrator
     from: WorkflowViewAddress,
     segment: string,
     reply?: (message: unknown) => void
-  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }>> {
+  ): Promise<
+    Extract<
+      WorkflowViewAddress,
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+    >
+  > {
     return this.inlineProjectionService.open(clientId, from, segment, reply);
   }
 
@@ -4844,7 +4855,10 @@ export class WorkflowOrchestrator
     from: WorkflowViewAddress | null,
     pending: InlinePendingWrapper,
     reply?: (message: unknown) => void
-  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }> | null> {
+  ): Promise<Extract<
+    WorkflowViewAddress,
+    { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+  > | null> {
     return this.inlineProjectionService.openPending(
       clientId,
       from,
@@ -5695,12 +5709,14 @@ export class WorkflowOrchestrator
           coordinator.unwatchShownChildRun(clientId);
           return;
         }
-        void this.runViewPublisher
-          .loadShownRunViewForClient(
-            address,
-            runAddress,
-            this.requireViewSink(clientId),
-            clientId
+        void Promise.resolve()
+          .then(() =>
+            this.runViewPublisher.loadShownRunViewForClient(
+              address,
+              runAddress,
+              this.requireViewSink(clientId),
+              clientId
+            )
           )
           .catch((error: unknown) => {
             Log.warn(
@@ -5728,7 +5744,10 @@ export class WorkflowOrchestrator
   async openInlineAddress(
     clientId: string,
     request: {
-      address?: Extract<WorkflowViewAddress, { kind: "inline" }>;
+      address?: Extract<
+        WorkflowViewAddress,
+        { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+      >;
       child?: ChildRunAddress;
     },
     reply?: (message: unknown) => void
@@ -5802,11 +5821,11 @@ export class WorkflowOrchestrator
    * it has open, without reloading the projection's parent first. Run views
    * do the same in {@link loadRunViewForClient}.
    */
-  leaveInlineProjectionForSwitch(
+  async leaveInlineProjectionForSwitch(
     clientId: string,
     send: (message: unknown) => void
-  ): void {
-    this.inlineProjectionService.leaveForSwitch(clientId, send);
+  ): Promise<void> {
+    await this.inlineProjectionService.leaveForSwitch(clientId, send);
   }
 
   /** The lineage the client's open inline projection belongs to, if any. */
@@ -8147,7 +8166,8 @@ export class WorkflowOrchestrator
     this.sentTestRunBadges.delete(clientId);
     this.testRunBadgeSequence.delete(clientId);
     this.forcedTestRunBadgeClients.delete(clientId);
-    this.runViewPublisherInstance?.dropClientPin(clientId);
+    this.inlineProjectionServiceInstance?.clear(clientId);
+    this.runViewPublisherInstance?.forgetClient(clientId);
     this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
