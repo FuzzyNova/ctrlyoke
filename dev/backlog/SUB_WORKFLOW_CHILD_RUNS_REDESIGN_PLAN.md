@@ -14,6 +14,10 @@ Related, independent: `dev/backlog/SYNC_WITH_FILE_PLAN.md`.
 design for phases 1–2 (round 2–3 steps): the consumer inventory, `RunAddress`, parent-step
 records, the tree lock, scanners, deletions and persisted-format impact. Where it and this spec
 differ, this spec's **Decisions** win; otherwise implement phase 2 from it.
+`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE3_DESIGN.md` is the same for phase 3 (rounds 8–9):
+the INLINE `levels`, `InlineChildRunResolver`, frame modes, one breadcrumb, summary rows,
+child undo, runs-of-this-step, attention badge and the CLI/MCP gaps. Its §8 is the step
+breakdown; its §10 amendments are applied below.
 
 ## Why
 
@@ -83,11 +87,16 @@ run-<ts>/
   **attempts**: every launch of that step in this parent run.
 - **Address.** Extend the INLINE view address (`{workflowKey, kind: "inline", base,
 inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-level
-  `{pass?, attempt?}` selects which execution the view shows (default: latest attempt; for
-  `finalStep`, latest pass). That one address drives the merged view, the breadcrumb, MCP and
+  `{pass?, attempt?}` (`levels`) selects which execution the view shows. Default: the attempt
+  the step's runtime records; with none (never launched, or rewound) the step shows its
+  definition, and earlier attempts stay reachable from the breadcrumb and **Runs of this
+  step**. For `finalStep`, the view defaults to the latest pass. The address keeps its kind;
+  each frame is in **definition** or **run** mode depending on what is on disk. That one address drives the merged view, the breadcrumb, MCP and
   the CLI. A `ChildRunAddress` helper converts it to the directory path.
-- **CLI spelling (proposal).** `--run <runRef> --child <segment>[/<segment>…][#<attempt>]`,
-  e.g. `--child final-2/p3#1`. `history steps`, `continue`, `append`, `read-output` accept it.
+- **CLI spelling.** `--run <runRef> --child <segment>[/<segment>…][#<attempt>]`, e.g.
+  `--child final-2/p3#1`. `history show`/`history steps` accept it; `continue` and `append`
+  accept it from phase 4 (refused until then). There is no `read-output` command:
+  `history show --child --step` covers it.
 - **`WorkflowPaths`.** New builders and parsers for nested run dirs
   (`parseRunArtifactPath`, `parseWorkingFileAddressFromPath`, `definitionAnchorLayout`,
   `runArtifactStem` assume three levels today). Every scanner that walks `.runs/*/run-*` must
@@ -178,6 +187,8 @@ member like other launch data.
 - **Follow-ups** in a file child edit the snapshot in that parent run. The file is never
   written. The parent step row shows the snapshot's step count.
 - **Test run** works on file children: the target is the snapshot.
+- **Before phase 5** a file child is reachable in the dashboard view only once it has run
+  (run mode); there is no definition to project until the snapshot exists.
 - **Dry Run** before launch still reads the file.
 
 ## Test runs
@@ -199,13 +210,14 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
 - **One breadcrumb** (`BreadcrumbTrail` and the breadcrumb bar stay; `ChildRunBreadcrumb` and
   the bar's child-run branch are folded into it): root run → each inline level, each crumb
   navigating to that level, with pass/attempt shown when there's more than one. **Back** goes
-  up one level.
+  up one level. An opened Test run is a separate lineage and keeps its `TestRunBreadcrumb`.
 - **Child summary rows in the parent's output pane.** Today the parent's output shows only a
   one-line status message when a child settles (`SUB_WORKFLOW_SETTLED` rendered by
   `outputProjection.ts`). Replace it with a summary row per child attempt, placed where the
   workflow step's output belongs, modelled on `ParallelGroupHeaderRowView`:
   - the child's name, status icon, pass/member label, and `steps run / total`;
-  - duration, tokens and cost, summed over the child's attempts, as step headers show them;
+  - duration, tokens and cost for that attempt, including its descendants, as step headers
+    show them;
   - the last line of the child's final response (or the failure message), collapsed to one line;
   - worktree branch and merge outcome, and conflict files, which the status message shows today;
   - a **View N changes** button (`PromptChangesButton`) over the child's file changes, opening
@@ -217,7 +229,8 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
     managed worktree whose directory has been removed (the same as a top-level worktree run
     today; `validateRecordedWorktree`);
   - **Open →**, which drills into the child (the merged view at its address);
-  - a "+N follow-ups" note when steps were appended in the child after it settled.
+  - from phase 4, a "+N follow-ups" note when steps were appended in the child after it
+    settled (the count needs phase 4's runtime-only `run.json`).
 
   The row is live while the child runs (current step and its activity line), from the child's
   own runtime, which the parent's view publisher can read directly because the child lives in
@@ -226,24 +239,29 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
   in the row.
 
 - **Runs of this step** on a workflow step row (replacing **Open run →**): the step's child runs
-  in this parent run (attempts, passes) and, below, in the lineage's other runs, newest first,
-  built by listing the parent lineage's runs. Selecting one opens the merged view at that
+  in this parent run (attempts, passes) and, below, for level-1 steps only, in the lineage's
+  other runs, newest first, built by listing the parent lineage's runs (deeper positional
+  segments are positions, not identities across runs). Selecting one opens the merged view at that
   address.
-- **Attention badge** on the parent's dropdown row while any descendant needs input (waiting on
-  a terminal, paused for usage, awaiting a decision), since children no longer have rows.
-- **Deleting a child run** (from the runs list) removes that attempt's directory only; the
-  step's definition is untouched. The step shows the remaining attempts, or none.
+- **Attention badge** on the parent's dropdown row while any descendant needs input (an
+  awaiting-input signal or a pending approval, not merely a running terminal; paused for
+  usage; failed), since children no longer have rows.
+- **Deleting a child run** (from the runs list) removes that attempt's directory only, after a
+  confirmation, permanently (not trashed); the step's definition is untouched. The step shows
+  the remaining attempts, or none.
 
 ## CLI and MCP
 
-- `history list` drops child nesting (test lineages keep `--include-tests`).
+- `history list` drops child nesting (test lineages keep `--include-tests`). Done.
 - `run --json` `subWorkflowRuns` entries become `{ child: <segment path>, attempt, status,
 subWorkflowRuns? }` under the parent's `{workflowKey, runRef}`: a tree, so a CI script sees
-  grandchildren without a second call.
+  grandchildren without a second call. Done (round 5).
 - MCP `read_output` / `workflow_status` select descendants by child path; "a parallel member
   can read only descendants of steps before its group or of its own step" becomes a path-prefix
-  check. `workflow_status` reports running descendants nested under the parent.
-- `GlobalWorkflowStatusService` stops listing children as lineages; it nests them.
+  check. `workflow_status` reports running descendants nested under the parent
+  (`childRun.activeChildren`).
+- `GlobalWorkflowStatusService` stops listing children as lineages; it nests active
+  descendants as `children` on the root row (MCP `global_status`, `ctrlyoke status`).
 
 ## Bundles, trash, retention
 
@@ -586,7 +604,7 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
   `npm test` green (extension 10060, ui 5513).
   - `740eb6400` (6a): launch-time segment-collision refusal (in `SubWorkflowStepRunner` via
     `childLaunchTargetOf(parent, steps)`); attempts never reused (`1 + max(disk, _runtime
-    records, settlement events)` under the segment lock); stale targeted stop ignored for a
+records, settlement events)` under the segment lock); stale targeted stop ignored for a
     recorded attempt; a fresh parent re-run clears the previous run's `finalStep` runtime;
     DRY (one address formatter, `recordedChildIdentity` via `ChildRunIdentity`,
     `PromptQueue` via `parseRunAddressFromWorkingFile`, `relativeChildEntry` via
@@ -611,7 +629,7 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
   - Carried into round 7 (verified by reading the code):
     - **Stop dropped on resume.** `WorkflowInstance.stopChild`'s stale-attempt check
       (`recorded.attempt >= head.attempt`, ~:6768) also skips the latch while the recorded
-      attempt is being *resumed* (`resumeChildRun`), so a stop naming that attempt during load
+      attempt is being _resumed_ (`resumeChildRun`), so a stop naming that attempt during load
       is ignored.
     - **Timeline scan per launch.** Attempt allocation (`WorkingFileManager` ~:1480) parses the
       whole parent `events.jsonl` under the segment lock on every launch (O(n²) over a loop,
@@ -637,25 +655,51 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
       missing tests: anchors gone after rollback, round-trip contents (child run file,
       manifest, live-usage, events' `workingDirectory` rewrite).
 
+- **Round 7 (reviewed 2026-12-03): phase 2 leftovers, dropdown removal, phase 3 design.**
+  `npm test` green (extension 10057, ui 5502).
+  - `10a9d543d` (7a, partial): attempt allocation prefilters the parent timeline on the
+    settled event type and skips malformed lines; `_runtime`-only and `final-<pass>`
+    allocation tests; the collision error names the colliding step ids; restoring a child
+    without a workspace root throws; `relativeChildEntry` uses `isChildRunAddress`; a
+    malformed persisted `child.segment` renders `<childRunUnavailable>` instead of throwing.
+    **Not done:** stop dropped on resume, the settlement-after-deleting-the-newest-attempt
+    test, the collision step-failure/nothing-published test (round 8, 8a).
+  - `5cfd20281` (7b): legacy manifest `parentRun` readers deleted (`mcp-server.ts` walk,
+    `AddressedPriorContextResolver` branch, `readRunChildLaunch`, `WorkflowInstance`
+    `loadedParentRun`); old manifests with `parentRun` still load. Bundle export skips a
+    child subtree with a corrupt manifest or missing/unreadable `events.jsonl` (warning);
+    rollback, round-trip and no-`warnings` tests; post-publish failure documented as safe.
+    Also fixed `PromptEditorSupportService.buildPriorContextContent` previewing a relocated
+    child against its root (CHANGELOG Fixed). The remaining `parentRun` names are the launch
+    request's `SubWorkflowParentLink`, not persisted.
+  - `4b5297fb1` (7c): dropdown child tree deleted (`ChildLineageDisclosure`,
+    `WorkflowSwitcher` tree, `RecentWorkflowTree.ts`, `parentLineage` in webview types/store,
+    `isSubWorkflowLineage`, child-only menu exclusions); `docs/guide/dashboard.md`.
+  - `49204ce3f` (7d): phase 3 design note (companion, see top). Its amendments are applied
+    to this spec; its open questions are decided below.
+  - Review fix (this pass): stale `parentRun` wording in the
+    `PARENT_OUTPUT_UNAVAILABLE_MESSAGE` comment.
+  - Carried into round 8: `WorkflowInstance.stopChild` (~:6578) still skips latching a stop
+    that names the attempt being resumed (`recorded.attempt >= head.attempt`), and has an
+    inline `import(...)` cast; `find-dead-methods` lists 33 zero-reference methods, none in
+    round 7 code (phase 6 pass).
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 7 (queued 2026-12-03): phase 2 leftovers, dropdown removal, phase 3 design.**
-   - 7a. Execution leftovers from the round 6 review (stop on resume, timeline scan,
-     collision coverage, `restoreFromWorkingFile`, cast, prior-context malformed segment).
-   - 7b. Legacy manifest `parentRun` readers and bundle leftovers.
-   - 7c. Dropdown child-tree deletion (spec "Dashboard" delete list: `ChildLineageDisclosure`,
-     `WorkflowSwitcher` child tree, `RecentWorkflowTree.ts`, `RecentWorkflowCatalog`
-     parent-link, the `parentLineage` fields in `WebviewMessageTypes`/`uiStore`/
-     `copyWorkflowOptions`/`subWorkflowDisplay`).
-   - 7d. Phase 3 design note (`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE3_DESIGN.md`), like
-     the phase 2 one: the INLINE address's per-level `{pass?, attempt?}` and selector-segment
-     resolution against the definition, the merged view replacing the interim RUN `child`
-     view, one breadcrumb, **Edit in a new run**, summary rows, runs-of-this-step, attention
-     badge, CLI/MCP addressing gaps, deletions, and a step breakdown for rounds 8–9.
-2. **Rounds 8–9: phase 3 implementation** from the design note.
-3. **Rounds 10–11: one definition (phase 4)**, opening with the remaining spike scope.
+1. **Round 8 (queued 2026-12-03): 7a leftovers and the merged view** (phase 3 design note §8
+   round 8).
+   - 8a. 7a leftovers: stop on resume, settlement-after-delete and collision tests.
+   - 8b. INLINE `levels`, segment helpers, `InlineChildRunResolver` (§8 step 1).
+   - 8c. Run-mode frames on the host, router gate, record reads on the shown run (step 2).
+   - 8d. Webview merged view and one breadcrumb (step 3).
+   - 8e. Delete the interim RUN `child` view (step 4).
+   - 8f. Edit in a new run; Test run on started wrappers (step 5).
+2. **Round 9: summary rows, child undo, runs-of-this-step, attention badge, CLI/MCP** (§8
+   round 9).
+3. **Rounds 10–11: one definition (phase 4)**, opening with the remaining spike scope, plus
+   "+N follow-ups" and child follow-ups in the merged view.
 4. **Round 12: file snapshots (phase 5).**
 5. **Round 13: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
@@ -751,3 +795,15 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   ordinary hidden lineages" in "Bundles, trash, retention" now reads "ordinary lineages".
 - **A fresh parent re-run starts with no `finalStep` runtime** (6a). A re-run gets a new
   `runRef` and its own `children/`, so pass numbering and attempts restart cleanly.
+- **Phase 3 design note questions, decided by the orchestrator (2026-12-03; Nathan may
+  overrule).** All take the note's recommendation: Q1 the default attempt is the recorded
+  one (no record: definition view); Q2 `finalStep` defaults to the latest pass with a picker,
+  the CLI still requires a pass; Q3 file children open in run mode only before phase 5; Q4
+  **Edit in a new run** reuses the newest unstarted run only when its wrapper's authored
+  definition equals the one on screen, else seeds from the viewed run; Q5 deleting an attempt
+  is permanent with confirmation; Q6 Test run is allowed on a started wrapper (removes
+  `InlineTestRunLauncher`'s refusal); Q7 row totals are per attempt including descendants;
+  Q8 "View N changes" counts the attempt's own steps; Q9 "+N follow-ups" is defined in phase
+  4; Q10 the follow-up composer is shown disabled in run mode; Q11 "awaiting input" uses the
+  awaiting-input hook when installed plus pending approvals, without changing hook
+  installation. The spec body above was amended to match.

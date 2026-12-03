@@ -5078,9 +5078,9 @@ export const PRIOR_CONTEXT_PARENT_KEY = "parent";
 /**
  * Raised at dispatch when a step reads its parent's output (`$parent:…` or
  * `priorContext: { parent }`) but this run has no verifiable record of what
- * its parent looked like at launch: an imported run with only a `parentRun`
- * backlink, a run launched before launch contexts existed, or a parent run
- * that no longer exists. Never falls back to the parent's latest run.
+ * its parent looked like at launch: a run launched before launch contexts
+ * existed, or a parent run that no longer exists. Never falls back to the
+ * parent's latest run.
  */
 export const PARENT_OUTPUT_UNAVAILABLE_MESSAGE =
   "Parent output is unavailable: this run has no recorded view of its parent workflow at launch, or the parent run no longer exists";
