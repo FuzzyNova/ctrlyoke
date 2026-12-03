@@ -122,7 +122,7 @@ import {
   findStepIndexById,
   resetStepRuntimeForRewind,
 } from "./StepIdentity";
-import { withInlineIdentities } from "./InlineIdentity";
+import { withInlineIdentities, type InlineIdAllocator } from "./InlineIdentity";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
 import {
   assertWritableSchema,
@@ -207,6 +207,80 @@ export function applyWorkflowPropertyWrites(
   }
   if (options.cliVarNames) recordCliVarNames(target, options.cliVarNames);
   return appliedKeys;
+}
+
+/**
+ * Replace a run's steps with an undo/redo snapshot: the pure half of
+ * {@link WorkingFileManager.syncStepsForUndoRedoAtRun}, so a joined child's
+ * transaction runs the same guards on its joined view (design §6.6). Preserves
+ * `_runtime` from the source step with the same `stepId`; for incoming steps
+ * without an ID, it falls back to the same index. Otherwise it trusts whatever
+ * `_runtime` the restored snapshot carries. `ids` mints ids in the child
+ * body's scheme; omitted, new steps get random ones as a top-level run's
+ * always have. The caller bumps `definitionRevision`.
+ */
+export function transformUndoRedo(
+  source: WorkingFile,
+  newSteps: WorkflowStep[],
+  parallelGroups?: ParallelGroupDefinition[],
+  ids?: InlineIdAllocator
+): { workingFile: WorkingFile; result: undefined } {
+  const existingTopology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const incomingTopology = normalizeParallelGroupTopology({
+    steps: newSteps,
+    parallelGroups: parallelGroups ?? existingTopology.parallelGroups,
+  });
+  const failureRetry = getTerminalFailureRetry({
+    executionState: source._runtime?.executionState,
+    currentIndex: source._runtime?.currentIndex,
+    steps: existingTopology.steps,
+    parallelGroups: existingTopology.parallelGroups,
+  });
+  assertUndoRedoPreservesExecutedSteps(
+    existingTopology.steps,
+    incomingTopology.steps,
+    new Set(failureRetry?.resetIndices ?? [])
+  );
+  const identifiedSteps = ensureStepIds(
+    incomingTopology.steps,
+    existingTopology.steps,
+    ids
+  );
+  const nextSteps = identifiedSteps.map((newStep, index) => {
+    const persistableStep = stripViewOnlyWorkflowStepFields(newStep);
+    const hasExecutionRuntime = Object.keys(
+      persistableStep._runtime ?? {}
+    ).some((key) => key !== "stepId");
+    if (hasExecutionRuntime) {
+      return persistableStep;
+    }
+    const stepId = persistableStep._runtime?.stepId;
+    const existing =
+      (stepId === undefined
+        ? undefined
+        : findStepById(existingTopology.steps, stepId)) ??
+      (stepId === undefined ? existingTopology.steps[index] : undefined);
+    return existing?._runtime
+      ? {
+          ...persistableStep,
+          _runtime: {
+            ...existing._runtime,
+            ...(stepId === undefined ? {} : { stepId }),
+          },
+        }
+      : persistableStep;
+  });
+  return {
+    workingFile: {
+      ...source,
+      steps: nextSteps,
+      parallelGroups: incomingTopology.parallelGroups,
+    },
+    result: undefined,
+  };
 }
 
 /** What the `cliVarNames` helpers read and write: any working-file shape, typed loosely. */
@@ -2996,63 +3070,7 @@ export class WorkingFileManager {
       workflowKey,
       runRef,
       expectedDefinitionRevision,
-      (source) => {
-        const existingTopology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const incomingTopology = normalizeParallelGroupTopology({
-          steps: newSteps,
-          parallelGroups: parallelGroups ?? existingTopology.parallelGroups,
-        });
-        const failureRetry = getTerminalFailureRetry({
-          executionState: source._runtime?.executionState,
-          currentIndex: source._runtime?.currentIndex,
-          steps: existingTopology.steps,
-          parallelGroups: existingTopology.parallelGroups,
-        });
-        assertUndoRedoPreservesExecutedSteps(
-          existingTopology.steps,
-          incomingTopology.steps,
-          new Set(failureRetry?.resetIndices ?? [])
-        );
-        const identifiedSteps = ensureStepIds(
-          incomingTopology.steps,
-          existingTopology.steps
-        );
-        const nextSteps = identifiedSteps.map((newStep, index) => {
-          const persistableStep = stripViewOnlyWorkflowStepFields(newStep);
-          const hasExecutionRuntime = Object.keys(
-            persistableStep._runtime ?? {}
-          ).some((key) => key !== "stepId");
-          if (hasExecutionRuntime) {
-            return persistableStep;
-          }
-          const stepId = persistableStep._runtime?.stepId;
-          const existing =
-            (stepId === undefined
-              ? undefined
-              : findStepById(existingTopology.steps, stepId)) ??
-            (stepId === undefined ? existingTopology.steps[index] : undefined);
-          return existing?._runtime
-            ? {
-                ...persistableStep,
-                _runtime: {
-                  ...existing._runtime,
-                  ...(stepId === undefined ? {} : { stepId }),
-                },
-              }
-            : persistableStep;
-        });
-        return {
-          workingFile: {
-            ...source,
-            steps: nextSteps,
-            parallelGroups: incomingTopology.parallelGroups,
-          },
-          result: undefined,
-        };
-      },
+      (source) => transformUndoRedo(source, newSteps, parallelGroups),
       { lineageRepository }
     );
   }

@@ -36,6 +36,11 @@ import {
 } from "../helpers/childRunTree";
 import { PromptQueue } from "../../core/PromptQueue";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import { inlineAddressOf } from "../../core/orchestration/InlineChildRunResolver";
+import {
+  createInlineTestOrchestrator,
+  inlineMutation,
+} from "../helpers/inlineProjectionHarness";
 import {
   RunOutputResolver,
   type ResolvedRunAttempt,
@@ -8026,6 +8031,230 @@ suite("Sub-workflow host end to end", () => {
     } finally {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  // ── Host-level undo of a joined child's append (design §6.6, 16c) ──
+
+  /** What an undo must leave byte for byte when it is refused. */
+  async function childFilesOnDisk(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<string[]> {
+    return Promise.all([
+      fs.readFile(
+        WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+        "utf8"
+      ),
+      fs.readFile(WorkflowPaths.runAddressFilePath(workspace, address), "utf8"),
+      fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
+    ]);
+  }
+
+  test("undoing a child's append is a wrapper replacement in its root, and a redo restores the same stable id", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-undo-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const orchestrator = createInlineTestOrchestrator(workspace, "child-undo");
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const inline = await inlineAddressOf(workspace, address);
+      assert.ok(inline, "the child has an INLINE address");
+      const appended = await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: touchScript("appended.txt") }],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        100
+      );
+      const withAppend = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      assert.strictEqual(withAppend.steps?.length, 2);
+      const appendedId = withAppend.steps![1]._runtime?.stepId;
+      assert.ok(appendedId, "the appended step has a stable id");
+      assert.strictEqual(
+        wrapperBodyItems(
+          (await readRunFileAt(workspace, rootOf(address))).steps![0]
+        ).length,
+        2
+      );
+
+      // Undo: the client's earlier list, ids included.
+      const undone = await orchestrator.syncStepsForUndoRedo(
+        inlineMutation(inline, appended.definitionRevision),
+        withAppend.steps!.slice(0, 1),
+        null,
+        "client"
+      );
+      assert.ok(undone);
+      assert.strictEqual(
+        undone.definitionRevision,
+        appended.definitionRevision + 1
+      );
+      const afterUndo = await readRunFileAt(workspace, rootOf(address));
+      assert.strictEqual(
+        afterUndo.definitionRevision,
+        undone.definitionRevision
+      );
+      assert.deepStrictEqual(scriptsOf(wrapperBodyItems(afterUndo.steps![0])), [
+        touchScript("child-done.txt"),
+      ]);
+      const joinedAfterUndo = (
+        await ChildRunStore.readJoined(workspace, address)
+      ).workingFile;
+      assert.strictEqual(joinedAfterUndo.steps?.length, 1);
+      assert.strictEqual(
+        (await readRunFileAt(workspace, address)).steps?.length,
+        1,
+        "the derived copy follows the join"
+      );
+
+      // Redo: the later list, with the removed step's id.
+      const redone = await orchestrator.syncStepsForUndoRedo(
+        inlineMutation(inline, undone.definitionRevision),
+        withAppend.steps!,
+        null,
+        "client"
+      );
+      assert.ok(redone);
+      assert.strictEqual(
+        redone.definitionRevision,
+        undone.definitionRevision + 1
+      );
+      const joinedAfterRedo = (
+        await ChildRunStore.readJoined(workspace, address)
+      ).workingFile;
+      assert.deepStrictEqual(
+        joinedAfterRedo.steps?.map((step) => step._runtime?.stepId),
+        [withAppend.steps![0]._runtime?.stepId, appendedId]
+      );
+      assert.deepStrictEqual(
+        scriptsOf(joinedAfterRedo.steps),
+        scriptsOf(withAppend.steps)
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("undoing a joined child past an executed step is refused and writes nothing", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-undo-executed-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const orchestrator = createInlineTestOrchestrator(
+      workspace,
+      "child-undo-executed"
+    );
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const inline = await inlineAddressOf(workspace, address);
+      assert.ok(inline);
+      const revision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+      const joined = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      const before = await childFilesOnDisk(workspace, address);
+
+      // The executed step removed, and the executed step edited.
+      for (const steps of [
+        [] as WorkflowStep[],
+        [{ ...joined.steps![0], script: "true" } as WorkflowStep],
+      ]) {
+        await assert.rejects(
+          orchestrator.syncStepsForUndoRedo(
+            inlineMutation(inline, revision),
+            steps,
+            null,
+            "client"
+          ),
+          /already run/
+        );
+        assert.deepStrictEqual(
+          await childFilesOnDisk(workspace, address),
+          before,
+          "the root, the derived copy and run.json are untouched"
+        );
+      }
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("undoing a joined child's definition while its run executes is refused and writes nothing", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-undo-running-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const orchestrator = createInlineTestOrchestrator(
+      workspace,
+      "child-undo-running"
+    );
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const inline = await inlineAddressOf(workspace, address);
+      assert.ok(inline);
+      const appended = await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [
+          { type: "script", script: HELD_FOLLOW_UP_SCRIPT },
+          { type: "script", script: touchScript("tail.txt") },
+        ],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        100
+      );
+      const direct = createInstance();
+      instances.push(direct);
+      const run = direct.continueChildRunDirectly(
+        address,
+        appended.definitionRevision
+      );
+      await waitForFile(path.join(workspace, "direct-started"));
+      try {
+        const joined = (await ChildRunStore.readJoined(workspace, address))
+          .workingFile;
+        const rootBefore = await fs.readFile(
+          WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+          "utf8"
+        );
+        // The pending tail is the only step this undo would drop.
+        await assert.rejects(
+          orchestrator.syncStepsForUndoRedo(
+            inlineMutation(
+              inline,
+              joined.definitionRevision ?? appended.definitionRevision
+            ),
+            joined.steps!.slice(0, -1),
+            null,
+            "client"
+          ),
+          /Cannot undo or redo while the child run is in state running/
+        );
+        assert.strictEqual(
+          await fs.readFile(
+            WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+            "utf8"
+          ),
+          rootBefore,
+          "the root run file is untouched"
+        );
+      } finally {
+        await fs.writeFile(path.join(workspace, "direct-go"), "0");
+        await run;
+      }
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "direct-go"), "0")
         .catch(() => {});
       await disposeAll(instances, workspace);
     }

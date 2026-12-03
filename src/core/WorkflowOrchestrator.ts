@@ -15,9 +15,12 @@ import {
 import {
   WorkingFileManager,
   applyWorkflowPropertyWrites,
+  transformUndoRedo,
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
+import { ChildDefinitionTransaction } from "./orchestration/ChildDefinitionTransaction";
+import { ChildRunStore } from "./orchestration/ChildRunStore";
 import {
   isTreeExecuting,
   type RunTreeLockHosts,
@@ -108,6 +111,7 @@ import {
   INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
+  RUN_CONTINUATION_ACTIONS,
   PROMPT_PROPERTIES,
   STEP_TYPES,
   getHarnessDisplayName,
@@ -7155,6 +7159,16 @@ export class WorkflowOrchestrator
   ): Promise<
     { definitionRevision: number; descriptorRevision: number } | undefined
   > {
+    const joinedChild = await this.resolveJoinedChildTarget(mutation);
+    if (joinedChild) {
+      return this.syncJoinedChildUndoRedo(
+        joinedChild,
+        mutation!,
+        steps,
+        finalStep,
+        parallelGroups
+      );
+    }
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         await instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups);
@@ -7223,6 +7237,108 @@ export class WorkflowOrchestrator
         return undefined;
       },
     });
+  }
+
+  /**
+   * The joined child run a mutation's INLINE address shows in run mode, if
+   * any. A file child, or a child below one, keeps its own definition and is
+   * not edited through the root's wrapper (phase 5), so it is not returned.
+   */
+  private async resolveJoinedChildTarget(
+    mutation: WorkflowDefinitionMutation | undefined
+  ): Promise<ChildRunAddress | undefined> {
+    const address = mutation?.address;
+    if (
+      address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
+      address.base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN
+    ) {
+      return undefined;
+    }
+    const stateRoot = this.requireWorkspaceRoot();
+    const { runAddress } = await resolveInlineChildRuns(stateRoot, address);
+    if (!runAddress || !(await ChildRunStore.isJoined(stateRoot, runAddress))) {
+      return undefined;
+    }
+    return runAddress;
+  }
+
+  /**
+   * An undo/redo of a joined child's definition (design §6.6): a wrapper
+   * replacement in its root run. A session queue is built from the join, so
+   * `PromptQueue.syncStepsForUndoRedo`'s executed-step guard runs against the
+   * child's own runtime, and the result is committed through
+   * `ChildDefinitionTransaction`, which re-checks that guard under the locks
+   * with `transformUndoRedo`. The child's live queue (and its `runtimeArchive`)
+   * is untouched: an undo can only bring back a pending step, which has no
+   * runtime to restore. A refused undo writes nothing.
+   */
+  private async syncJoinedChildUndoRedo(
+    address: ChildRunAddress,
+    mutation: WorkflowDefinitionMutation,
+    steps: WorkflowStep[],
+    finalStep: WorkflowStep | null,
+    parallelGroups?: import("../types/CtrlYokeTypes").ParallelGroupDefinition[]
+  ): Promise<{ definitionRevision: number; descriptorRevision: number }> {
+    const stateRoot = this.requireWorkspaceRoot();
+    const joined = await ChildRunStore.readJoined(stateRoot, address);
+    if (!joined.trusted) {
+      throw new Error(
+        `Cannot undo or redo in this child run: ${joined.reason ?? "it is not trusted"}`
+      );
+    }
+    const session = new PromptQueue();
+    session.loadJoinedRun(joined.workingFile);
+    await session.syncStepsForUndoRedo(
+      steps,
+      parallelGroups ?? session.getState().parallelGroups
+    );
+    const staged = session.getState();
+    const commit = await ChildDefinitionTransaction.mutate(
+      stateRoot,
+      address,
+      mutation.expectedDefinitionRevision,
+      (current, ids) => {
+        const state = current._runtime?.executionState;
+        if (state !== undefined && IN_FLIGHT_EXECUTION_STATES.has(state)) {
+          throw new Error(
+            `Cannot undo or redo while the child run is in state ${state}`
+          );
+        }
+        const { workingFile } = transformUndoRedo(
+          current,
+          staged.steps,
+          staged.parallelGroups,
+          ids
+        );
+        return {
+          workingFile:
+            finalStep === null
+              ? workingFile
+              : {
+                  ...workingFile,
+                  finalStep: {
+                    ...stripViewOnlyWorkflowStepFields(finalStep),
+                    ...(current.finalStep?._runtime
+                      ? { _runtime: current.finalStep._runtime }
+                      : {}),
+                  },
+                },
+          result: undefined,
+        };
+      },
+      {
+        action: RUN_CONTINUATION_ACTIONS.EDIT,
+        lineageRepository: this.lineageRepository,
+      }
+    );
+    const root = { workflowKey: address.workflowKey, runRef: address.runRef };
+    // Before the invalidation, never after (see `applyRunAddressedMutation`).
+    await this.publishRunRevisionsToViewers(root.workflowKey, root.runRef);
+    await this.invalidateRunViews(root.workflowKey, root.runRef);
+    return {
+      definitionRevision: commit.definitionRevision,
+      descriptorRevision: commit.descriptorRevision,
+    };
   }
 
   /**

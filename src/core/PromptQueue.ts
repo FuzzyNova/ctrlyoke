@@ -488,6 +488,19 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   }
 
   /**
+   * Load a joined child run's view (`ChildRunStore.readJoined`) into this
+   * queue as an in-memory session: steps with their `_runtime`, the current
+   * index, results and execution state, so the queue's own guards (undo/redo's
+   * executed-step check, in-flight refusals) run against the child's runtime.
+   * It reads and writes no file; a session queue has no working file path.
+   */
+  loadJoinedRun(joined: WorkingFile): void {
+    this.loadPrompts(structuredClone(joined));
+    this.adoptDiskRuntime(joined);
+    this.state.definitionRevision = joined.definitionRevision ?? 1;
+  }
+
+  /**
    * Restore queue state from a working file (including runtime state)
    * This is used when resuming a previous session from run storage.
    * @param workingFilePath Path to the working file
