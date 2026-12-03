@@ -299,7 +299,11 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * (until 17b) and is never read here.
  *
  * Recovery. Everything that can refuse (guards, validation, the rebuild of
- * the new chain) runs before the first write. The root write is then the
+ * the new chain) runs before this mutation's first write. The one exception
+ * is `reconcileLaggingChild`, which runs first and may rewrite a child that
+ * lags its root even when the mutation is then refused: that write only
+ * catches the child up to a root that already committed, so it is the
+ * recovery, not part of the refused change. The root write is then the
  * commit point, and the child's copy, `run.json` and timeline follow it,
  * derived from the root. A failure (or a crash) between them leaves the child
  * lagging its root, never ahead of it: the engine already loads the join, and

@@ -1112,6 +1112,64 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       parser's run-file relaxation also accepts `_runtime: {stepId}` at a definition root.
       `as unknown as` in `childRunTree.ts` and the 15d test fakes.
 
+- **Round 16 (reviewed 2026-12-03): phase 4 spike, second half; the gate passed.** All five
+  steps landed; `npm test` green (extension 10296, ui 5628, packaging). Reviewed by two
+  independent subagent passes over the diffs, plus spot checks of the findings.
+  - `aaf5ba207` (16-fix1): `transformRemove`/`transformReorder` extracted (top-level unchanged);
+    a joined child's own MCP remove and reorder commit through the transaction; partial
+    commits recover forward (`reconcileLaggingChild` catches a lagging child up from the root at
+    the start of the next transaction; the engine already loads the join); `finalStep` counts as
+    started only in its own phase or after a pass; every step and group id checked; new
+    `assertOnlyAddressedBodyChanged`; `validateContinuationTarget` reads a joined child's
+    revision from the join (pulled forward from 17a). All the missing tests added.
+  - `9289e21c0` (16-fix2): `ChildRunStore` fails closed on an unreadable manifest and does not
+    cache it (a published child always has a manifest, so no legitimate path broke); restore
+    paths set the state root first; the commit nudge matches state root and active execution
+    states, tested through the production listener; the parser's stable-id relaxation is
+    `STEP` boundaries only (`InlineIdentity` writes no definition-root ids); legacy relaunch
+    test; typed test doubles.
+  - `950b5b2a5` (16a): `src/core/orchestration/RunTreeLockHost.ts` (acquire/join/release,
+    heartbeat, targeted and tree stops), built by `WorkflowInstanceRegistry` and
+    `CliWorkflowInstanceFactory`, handed to instances through `executionOptions`;
+    `WorkflowInstance.continueChildRunDirectly`; Q6/Q7 messages in `ChildRunDirectAction.ts`;
+    `isTreeExecuting` behind `isRunInFlight`, undo and `GlobalWorkflowStatusService`.
+  - `a1db542d8` (16b): CLI `continue --child` and `append --child` for joined children, JSON
+    `child` root-relative (nested `subWorkflowRuns` selectors prefixed from the root); spike
+    acceptance test (append lands in the root wrapper, runs, and `seedNewRun` carries it
+    without `_runtime` or ids); docs and CHANGELOG.
+  - `92da3d742` (16c): `transformUndoRedo` extracted in `WorkingFileManager.ts`;
+    `PromptQueue.loadJoinedRun`; `WorkflowOrchestrator.syncJoinedChildUndoRedo` commits a
+    joined child's undo/redo through the transaction.
+  - **Gate (§10 of the phase 4 note): passed, no fallback.** The shadow comparison
+    (`assertChildJoinMatchesLegacy`, now strict: it fails unless the child is genuinely
+    orphaned) holds across both integration suites with only §11's exclusions plus `name`
+    (accepted in round 15), and a `parallelWithCurrent` promotion in a running child keeps
+    the running step's id and runtime (15c test).
+  - Review fix (this pass): the `ChildDefinitionTransaction` class comment now says
+    `reconcileLaggingChild` may write a lagging child before a refusal.
+  - Carried into round 17 (verified by reading the code):
+    - **Important: a crashed direct continue is never settled.**
+      `WorkflowLockManager.normalizeStaleLocks` skips a lineage whose root run file is not in
+      an active state before it walks children, and a direct continue always runs under an
+      idle root, so a dead owner's child stays `running`.
+    - Undo (`syncJoinedChildUndoRedo`) builds its session from an unlocked `readJoined`, and
+      `transformUndoRedo` keeps that snapshot's `_runtime`, so a child that settles in between
+      gets its old runtime written back; rebase runtime from the locked current state.
+    - A paused direct-continued child keeps a released lease (`joinedLease`), so an in-place
+      resume fails with "no longer held"; `stopPath` drops a stop aimed at an ancestor of the
+      running member although `isTreeExecuting` reports that ancestor executing; `enter`
+      refuses only an exact duplicate path.
+    - Q7 covers continue only: a Re-run or new run of the lineage while a child holds the tree
+      fails after ~5 s with the generic "Timed out waiting for runner lock".
+    - `readContinuationTarget` swallows every `readJoined` error (including fail-closed
+      manifest errors) and falls back to the copy; `reconcileLaggingChild` touches the child
+      timeline on every transaction, even refused ones.
+    - A direct continue runs in the parent's recorded execution root without a lease on a
+      managed worktree; a removed worktree is unhandled.
+    - Nits: `assertChildRunContinuable(…, action = "continue")` and `mcp-server.ts`'s `"edit"`
+      literals; hardcoded `schemaVersion: 2` in test locks; the CLI's `RunTreeLockHosts` never
+      disposed; `docs/cli/ci.md` lacks the `child` field; no depth-2 transaction test.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
@@ -1119,24 +1177,28 @@ Rounds are a forecast and are re-planned every pass. For phase 4, the step break
 §12 lists the spec amendments that land with the work (applied to the body above in phase 6,
 or earlier where a pass finds the body misleading).
 
-1. **Round 16 (queued 2026-12-03): round 15 fixes, spike second half** (note §11, round 16).
-   - 16-fix1. Transaction: remove and reorder through the transaction (pulled forward from
-     17c for MCP own execution only; CLI `step … --child` stays 17c), commit-failure
-     ordering, guard fixes and the missing tests.
-   - 16-fix2. Store and engine: fail closed on unreadable manifests, restore paths on the
-     join, commit nudge scoped to state root and execution state, parser boundary nit,
-     legacy relaunch test, cast cleanup.
-   - 16a. `RunTreeLockHost`, direct continue, Q6/Q7, tree-executing checks.
-   - 16b. CLI `continue --child`/`append --child` and the spike acceptance test.
-   - 16c. Host-level undo of the append.
-   - Then the gate: review rounds 15–16 against §10's fallback condition.
-2. **Round 17: reader fan-out, the flip to `run.json` only, the full mutation arm.** Before
-   17b (the flip), the 15d deferrals must land: the in-memory launch (§4.3, no staging copy)
-   and the orphan fallback to the manifest's `initialDefinition`, since after the flip an
-   orphaned child would otherwise be unreadable everywhere.
-3. **Round 18: dashboard host and webview, "+N follow-ups", Q11 inheritance switch, cleanup.**
-4. **Round 19: file snapshots (phase 5).**
-5. **Round 20: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 17 (queued 2026-12-03): round 16 fixes, flip prerequisites, reader fan-out, full
+   mutation arm.**
+   - 17-fix1. Tree lock: stale reclaim of a crashed direct continue, paused lease, ancestor
+     stop, Q7 for Re-run/new run, CLI host disposal.
+   - 17-fix2. Transaction and undo: runtime rebase in undo, `readContinuationTarget` fails
+     closed, reconcile only when lagging, literals to constants, `ci.md`, depth-2 test.
+   - 17-pre. The 15d deferrals: in-memory launch (§4.3) and the orphan fallback to the
+     manifest's `initialDefinition` (§4.2). Both must land before the flip.
+   - 17a1. Reader fan-out, CLI/MCP/context side (§5.2): CLI history and `run --json` levels,
+     MCP reads and attached run, `CTRLYOKE_WORKING_FILE` → `run.json`,
+     `AddressedPriorContextResolver`, `RunLaunchContextReader`, `readParentStepRecords`.
+   - 17a2. Reader fan-out, scanners and storage: status and descendant scanners, row reader
+     stamp, bundles (`CHILD_STATE`), shown-child watch, `ExternalExecutionResolver`, stale
+     reclaim, `UndoRedoCoordinator`, `OutputHistoryManager`.
+   - 17c. The full mutation arm: final-step edits, MCP descendant `run` argument, CLI
+     `step edit|remove|reorder --child`.
+2. **Round 18: the flip (17b), then the dashboard host (18a).** 17b first, alone, because a
+   missed reader then fails with `ENOENT`; 18a after it.
+3. **Round 19: webview (18b), "+N follow-ups" (18c), Q11 inheritance switch (18d), cleanup
+   (18e).**
+4. **Round 20: file snapshots (phase 5).**
+5. **Round 21: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1377,3 +1439,25 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   - MCP `remove_step`/`reorder_steps` from a child's own execution move from 17c into round 16
     (fix1), because since 15d they silently lose the change. 17c keeps the CLI
     `step … --child` surface and the descendant `run` argument.
+- **Round 16 deviations, accepted (orchestrator, 2026-12-03; Nathan may overrule).**
+  - Partial child commits recover forward only: the root write is the commit point and a
+    lagging child is regenerated from it. An interrupted transform's runtime side effects (a
+    promoted group's admission, a `currentIndex` shift) are not replayed.
+  - A child commit that fails after the root write is reported as an error that says the
+    change landed. An MCP agent that retries may append twice; accepted until it causes
+    trouble (it matches a top-level append whose response is lost).
+  - The tree lock host reaches instances through `executionOptions.runTreeLockHosts`, not
+    `SubWorkflowLauncher`'s host. Q6 is refused by the engine and `RunContinuationService`,
+    not `RunLifecycleService` (which takes top-level addresses only).
+  - A pause inside a direct-continued child releases the tree lock when its cycle ends, as a
+    paused top-level run holds none; it is picked up again by another direct continue.
+  - A lock kept after the root finished (a named worktree holding its terminal) refuses a
+    direct continue with the "parent run is running" message. Safe; the wording is loose.
+  - Only one direct continue per tree at a time: the validators refuse a second while the lock
+    lists another child, so §6.4's "a second child joins the same lease" is unreachable from
+    validated callers. Accepted for phase 4.
+  - Joined-child undo is allowed while the child is `PAUSED` (top-level undo refuses it):
+    it matches appends on a paused run, and the commit nudge updates the live instance.
+  - 16c's undo arm sits in `WorkflowOrchestrator.syncStepsForUndoRedo` and resolves the child
+    from the INLINE address, bypassing `InlineProjectionService`; 18a moves it behind
+    `commitChildDefinition` when run-mode frames get sessions.
