@@ -1039,29 +1039,54 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       9330, 10887, 11028, 11282). They pass only because each step re-creates its
       integration; the test rule and `MockIntegrationFactory`'s comment name child runs.
 
+- **Round 14 (reviewed 2026-12-03): phase 4 design amended, round 13 carry closed.** All five
+  steps landed.
+  - `3dfd8e812` (14a): `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` amended with
+    every correction of the round 14 Decision; none reversed. Stable ids live under
+    `_runtime: { stepId }` / `_runtime: { groupId }` in the run file's inline bodies (the
+    `run.json` id list was not needed). It swapped 15c and 15d (the append transaction lands
+    before the engine reads the join, so own-execution MCP edits are not overwritten) and
+    found that launches give a child's groups random UUIDs while projection says `inline-k`
+    (15a fixes it). `f67ed4223` (Nathan) marked Q5 and Q11 confirmed.
+  - `edf324111` (14b): `postToolUse` is a busy event; a busy artifact older than the latest
+    awaiting-input one cannot clear it; the three test seams on `WorkflowInstance` are
+    `protected`, reached through an `instanceFactory` constructor parameter on
+    `WorkflowInstanceRegistry`; CHANGELOG notes the extra hook runs.
+  - `ae1aaed98` (14c): `ChildRunDeleter` no longer recreates a deleted parent run's
+    `children/`; the summary retry timer is tracked and cleared on release and `dispose()`;
+    `CHILD_RUN_ROWS_UPDATED` on `isSameRunAddress` against the applied address;
+    `InlineProjectionRegistry.revisions` pruned on `dropClient`. The retry still fires for
+    any non-terminal push, bounded to one; accepted.
+  - `2ce12abcd` (14d): the "Continuing a child run directly" section and the Unreleased
+    entries describe child runs as read-only, continued through the parent.
+  - `adcea2741` (14e): `perInstanceHarnesses` in `src/test/helpers/mockHarness.ts`; the
+    shared-harness host cases converted.
+  - Review fix (this pass, `38c403999`): `npm test` caught 14c's new dispose test failing:
+    a `dispose()` landing while the first summary read was in flight let the retry be
+    armed afterwards. `RunViewPublisher` now tracks disposal. After the fix `npm test` was
+    green apart from that case (extension 10190, ui 5628), which passes in isolation.
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass.
+Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
+`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` §11 is the authoritative plan, and its
+§12 lists the spec amendments that land with the work (applied to the body above in phase 6,
+or earlier where a pass finds the body misleading).
 
-1. **Round 14 (queued 2026-12-03): phase 4 design amendments, round 13 carry.**
-   - 14a. Amend the phase 4 note (Decisions, round 14): stable ids, file children, defaults
-     semantics, trust hole, wrapper hash, timeline snapshots, tree-executing checks,
-     `RunTreeLockHost` location, CLI surfaces, `CTRLYOKE_WORKING_FILE`, a re-ordered step
-     breakdown that keeps `npm test` green.
-   - 14b. Attention follow-ups (carry above).
-   - 14c. Host nits (carry above).
-   - 14d. Docs and CHANGELOG (carry above).
-   - 14e. Test fixtures (carry above).
-2. **Round 15: phase 4 spike, first half** (as the amended note's breakdown says; forecast:
-   stable ids, builder + launch inputs + shadow `run.json`, `ChildRunStore` and the engine on
-   the join with a derived legacy copy kept, the append transaction with the parent idle
-   and running, `finalStep` adoption).
-3. **Round 16: spike second half and the gate** (`RunTreeLockHost`, `continue`/`append
---child`, Q7 refusal, tree-executing checks, New Run (Don't Start) carry, host-level undo;
-   then the fallback decision).
-4. **Rounds 17–18: rest of phase 4** (reader fan-out and the flip to `run.json` only, full
-   mutation arm, dashboard host and webview, "+N follow-ups", Q11 inheritance switch,
-   cleanup).
+1. **Round 15 (queued 2026-12-03): phase 4 spike, first half** (note §11, round 15).
+   - 15a. Stable inline ids (behaviour-neutral).
+   - 15b. `ChildDefinitionBuilder`, launch `definitionInputs`, shadow `run.json` with the
+     `assertChildJoinMatchesLegacy` check in the two integration suites.
+   - 15c. `ChildRunStore` (read side) and `ChildDefinitionTransaction`: own-execution MCP
+     append and edit commit to the root wrapper, parent idle and running; `finalStep`
+     adoption on merge.
+   - 15d. The engine on the join (`WorkingFileManager` child mode), a derived legacy copy
+     kept; child timeline snapshot dedup.
+2. **Round 16: spike second half and the gate** (note §11: 16a `RunTreeLockHost`, direct
+   continue, Q6/Q7, tree-executing checks; 16b CLI `continue`/`append --child` and the
+   acceptance test; 16c host-level undo). Then the fallback decision.
+3. **Round 17: reader fan-out, the flip to `run.json` only, the full mutation arm.**
+4. **Round 18: dashboard host and webview, "+N follow-ups", Q11 inheritance switch, cleanup.**
 5. **Round 19: file snapshots (phase 5).**
 6. **Round 20: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
@@ -1283,3 +1308,9 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     the parent's authored root), the Q6 reversal, and `CTRLYOKE_WORKING_FILE` naming an
     inline child's `run.json` (a deliberate change to a released env var's meaning in
     children; document it in the hooks and MCP docs when it lands).
+- **Round 14 note findings, accepted (orchestrator, 2026-12-03; Nathan may overrule).** An
+  inline child below a file child keeps the self-contained phase 2 layout until phase 5, like
+  the file child itself. `history search --this-workflow` refusing child paths is fixed by 17a
+  (reader fan-out) rather than filed separately. The bundle entry for a child's `run.json` gets
+  its own name (the note's `child-state.json`), since `run.json` already names a bundle's
+  descriptor. 15c lands before 15d, as the note orders them.
