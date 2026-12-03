@@ -1,5 +1,8 @@
 import * as path from "path";
-import { getExecutionRuntime } from "../types/CtrlYokeTypes";
+import {
+  getExecutionRuntime,
+  getScriptStepDisplayText,
+} from "../types/CtrlYokeTypes";
 import { relativePathEscapes } from "../utils/PathSecurity";
 
 import {
@@ -566,7 +569,7 @@ function buildStepResult(
     ...(isScript
       ? {
           script: buildScriptOutput(
-            isScriptStep(step) ? step.script : "",
+            isScriptStep(step) ? getScriptStepDisplayText(step) : "",
             scriptOutput?.stdout ?? result?.scriptOutput,
             scriptOutput?.stderr,
             scriptOutput?.exitCode
@@ -642,7 +645,7 @@ function buildFinalStep(
     ...(isScript
       ? {
           script: buildScriptOutput(
-            isScriptStep(step) ? step.script : "",
+            isScriptStep(step) ? getScriptStepDisplayText(step) : "",
             latestScriptOutput?.stdout,
             latestScriptOutput?.stderr,
             latestScriptOutput?.exitCode
@@ -684,7 +687,7 @@ function buildFinalPass(
     ...(isScript
       ? {
           script: buildScriptOutput(
-            isScriptStep(step) ? step.script : "",
+            isScriptStep(step) ? getScriptStepDisplayText(step) : "",
             scriptOutput?.stdout,
             scriptOutput?.stderr,
             scriptOutput?.exitCode

@@ -26,9 +26,11 @@ const undoRedoRuntimeCache = new Map<string, RuntimeSnapshot>();
 function stepText(step: WorkflowStep): string {
   return "script" in step && typeof step.script === "string"
     ? step.script
-    : "prompt" in step && typeof step.prompt === "string"
-      ? step.prompt
-      : "";
+    : "use" in step && typeof step.use === "string"
+      ? step.use
+      : "prompt" in step && typeof step.prompt === "string"
+        ? step.prompt
+        : "";
 }
 
 function runtimeCacheKeys(step: WorkflowStep, index: number): string[] {

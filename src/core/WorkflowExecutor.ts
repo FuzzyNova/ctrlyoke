@@ -23,6 +23,9 @@ import {
   isSubWorkflowStep,
   PromptStep,
   ScriptStep,
+  type AuthoredScriptStep,
+  isScriptStepReference,
+  getScriptStepLabelText,
   SubWorkflowStep,
   WorkflowStep,
   type ErrorBehavior,
@@ -101,7 +104,10 @@ import {
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
-import { resolveWorkflowUsageGuard } from "../types/ExecutionPropertyResolver";
+import {
+  resolveScriptStepReference,
+  resolveWorkflowUsageGuard,
+} from "../types/ExecutionPropertyResolver";
 import { assertContextResolutionDiagnosticsAllowed } from "../utils/ContextResolutionPolicy";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { formatParallelStepsLabel } from "../utils/FinalStepLabels";
@@ -151,6 +157,7 @@ import { summarizeCompactionEvents } from "../utils/TokenUsage";
 import { VAR_SUBSTITUTION_PHASES } from "../utils/VarSubstitutionPolicy";
 import {
   VarSubstitutionValidationError,
+  ScriptStepReferenceError,
   VarSubstitutor,
 } from "../utils/VarSubstitutor";
 import {
@@ -616,6 +623,7 @@ function getErrorBehaviorDecision(
 
 /** Phase label for a dispatch-phase variable substitution failure. */
 const VAR_SUBSTITUTION_PHASE_LABEL = "Variable substitution";
+const SCRIPT_STEP_PRESET_PHASE_LABEL = "Script step preset";
 
 /**
  * A dispatch substitution failure as an errored evaluation, so it takes the
@@ -2793,7 +2801,7 @@ export class WorkflowExecutor {
     switch (authoredStepType) {
       case STEP_TYPES.SCRIPT:
         return this.executeScriptStep(
-          authoredStep as ScriptStep,
+          authoredStep as AuthoredScriptStep,
           viewIndex,
           context,
           target
@@ -3463,7 +3471,9 @@ export class WorkflowExecutor {
         case STEP_TYPES.PROMPT:
           return (step as PromptStep).name || "prompt";
         case STEP_TYPES.SCRIPT:
-          return (step as ScriptStep).script.split(/\s+/)[0];
+          return getScriptStepLabelText(step as AuthoredScriptStep).split(
+            /\s+/
+          )[0];
         case STEP_TYPES.WORKFLOW:
           return isSubWorkflowStep(step)
             ? getSubWorkflowDisplayName(step)
@@ -3524,7 +3534,7 @@ export class WorkflowExecutor {
    * @returns true to continue the workflow, false to stop
    */
   private async executeScriptStep(
-    authoredStep: ScriptStep,
+    authoredStepOrReference: AuthoredScriptStep,
     stepIndex: number,
     context: WorkflowExecutionContext,
     target: ExecutionTarget
@@ -3533,8 +3543,15 @@ export class WorkflowExecutor {
     const scriptVars = this.getRunStartView(context).vars;
     const scriptWorkflow = this.getRunStartWorkflow(context);
     const substituteForDispatch = () => {
+      // A `use` reference resolves against this workflow's own `conditions`
+      // before anything reads a script from it; an unresolved one is an
+      // internal error, never a skipped gate.
+      const resolvedStep = this.resolveScriptStepForDispatch(
+        authoredStepOrReference,
+        scriptWorkflow
+      );
       const step = VarSubstitutor.substituteStepView(
-        authoredStep,
+        resolvedStep,
         scriptVars,
         VAR_SUBSTITUTION_PHASES.DISPATCH,
         stepIndex
@@ -3580,7 +3597,7 @@ export class WorkflowExecutor {
           error,
           context,
           target,
-          authoredStep,
+          authoredStepOrReference,
           scriptVars,
           attemptIndex,
           errorRetryCount
@@ -5250,6 +5267,33 @@ export class WorkflowExecutor {
    * the step and moves on; any other error than
    * {@link VarSubstitutionValidationError} is rethrown.
    */
+  /**
+   * The script step to run: the step itself, or a `use` reference resolved
+   * against the workflow's own `conditions`.
+   * @throws ScriptStepReferenceError when the reference cannot be resolved
+   */
+  private resolveScriptStepForDispatch(
+    step: AuthoredScriptStep,
+    workflow: PromptFile
+  ): ScriptStep {
+    if (!isScriptStepReference(step)) return step;
+    const result = resolveScriptStepReference(workflow, step);
+    if (!result.resolved) {
+      throw new ScriptStepReferenceError(
+        `Script step preset '${step.use}': ${result.message}`
+      );
+    }
+    return result.value;
+  }
+
+  private substitutionFailurePhaseLabel(
+    error: VarSubstitutionValidationError
+  ): string {
+    return error instanceof ScriptStepReferenceError
+      ? SCRIPT_STEP_PRESET_PHASE_LABEL
+      : VAR_SUBSTITUTION_PHASE_LABEL;
+  }
+
   private async routeVarSubstitutionFailure(
     error: unknown,
     context: WorkflowExecutionContext,
@@ -5266,7 +5310,7 @@ export class WorkflowExecutor {
       context,
       target,
       signedStepIndex,
-      VAR_SUBSTITUTION_PHASE_LABEL,
+      this.substitutionFailurePhaseLabel(error),
       evaluationErrorResult(error.message),
       this.resolveSubstitutionFailureErrorBehavior(authoredStep, context, vars),
       attemptIndex,
@@ -5286,7 +5330,7 @@ export class WorkflowExecutor {
         target,
         signedStepIndex,
         attemptIndex,
-        `${VAR_SUBSTITUTION_PHASE_LABEL}: ${error.message}`
+        `${this.substitutionFailurePhaseLabel(error)}: ${error.message}`
       );
     }
     return disposition;

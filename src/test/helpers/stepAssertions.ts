@@ -3,9 +3,11 @@ import {
   isExecutionStep,
   isPromptStep,
   isScriptStep,
+  isScriptStepReference,
   type PromptRuntimeMetadata,
   type PromptStep,
   type ScriptStep,
+  type ScriptStepReference,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 
@@ -17,7 +19,19 @@ export function asPromptStep(step: WorkflowStep): PromptStep {
 
 /** Assert the authored kind before a test reads script-only properties. */
 export function asScriptStep(step: WorkflowStep): ScriptStep {
-  assert.ok(isScriptStep(step), "expected a script step");
+  assert.ok(
+    isScriptStep(step) && !isScriptStepReference(step),
+    "expected a script step"
+  );
+  return step;
+}
+
+/** Assert the step is a script step that names a preset with `use`. */
+export function asScriptStepReference(step: WorkflowStep): ScriptStepReference {
+  assert.ok(
+    isScriptStep(step) && isScriptStepReference(step),
+    "expected a script step reference"
+  );
   return step;
 }
 

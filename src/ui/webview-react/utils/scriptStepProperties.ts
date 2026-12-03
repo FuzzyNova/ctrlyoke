@@ -8,6 +8,10 @@ import type { ScriptStep } from "@root/types/CtrlYokeTypes";
 import { stepEnabledPatch, type StepEnabledValue } from "./wholeValueVariables";
 
 export interface ScriptStepEditorValues {
+  /** Preset a reference script step names; check fields are then left out. */
+  use?: string;
+  params?: Record<string, string>;
+  mcpLiteralEnvKeys?: string[];
   env: Record<string, string> | undefined;
   secrets: ScriptStep["secrets"] | undefined;
   errorBehavior: ScriptStep["errorBehavior"];
@@ -30,10 +34,59 @@ export interface ScriptStepPropertyUpdate {
   clearProperties: string[];
 }
 
+/**
+ * A reference step keeps only the step fields beside `use`; the check fields
+ * belong to the preset and are never written, so the reference saves back as
+ * it was loaded.
+ */
+function getScriptStepReferenceUpdate(
+  editor: ScriptStepEditorValues
+): ScriptStepPropertyUpdate {
+  const properties: Record<string, unknown> = {
+    type: STEP_TYPES.SCRIPT,
+    use: editor.use,
+    ...(editor.params && Object.keys(editor.params).length > 0
+      ? { params: editor.params }
+      : {}),
+    ...(editor.mcpLiteralEnvKeys?.length
+      ? { mcpLiteralEnvKeys: editor.mcpLiteralEnvKeys }
+      : {}),
+    ...(editor.secrets === null
+      ? { secrets: null }
+      : Array.isArray(editor.secrets) && editor.secrets.length > 0
+        ? { secrets: editor.secrets }
+        : {}),
+    ...(editor.errorBehavior !== undefined
+      ? { errorBehavior: editor.errorBehavior }
+      : {}),
+    ...(editor.executionMode !== undefined
+      ? { executionMode: editor.executionMode }
+      : {}),
+    ...(editor.color !== undefined ? { color: editor.color } : {}),
+    ...stepEnabledPatch(editor.enabled),
+  };
+  const clearProperties = [
+    ...(!editor.params || Object.keys(editor.params).length === 0
+      ? ["params"]
+      : []),
+    ...(editor.secrets === undefined ||
+    (Array.isArray(editor.secrets) && editor.secrets.length === 0)
+      ? ["secrets"]
+      : []),
+    ...(editor.errorBehavior === undefined ? ["errorBehavior"] : []),
+    ...(editor.executionMode === undefined ? ["executionMode"] : []),
+    ...(editor.color === undefined ? ["color"] : []),
+    ...(editor.enabled === true ? ["enabled"] : []),
+    ...(!editor.promptName.trim() ? ["name"] : []),
+  ];
+  return { properties, clearProperties };
+}
+
 /** Build the script-step property update used by both save and preview paths. */
 export function getScriptStepPropertyUpdate(
   editor: ScriptStepEditorValues
 ): ScriptStepPropertyUpdate {
+  if (editor.use !== undefined) return getScriptStepReferenceUpdate(editor);
   const properties: Record<string, unknown> = {
     type: STEP_TYPES.SCRIPT,
     ...(editor.env && Object.keys(editor.env).length > 0
@@ -106,6 +159,9 @@ export function getScriptStepPropertyUpdate(
  * so callers pass the store's state.
  */
 export interface ScriptStepEditorContent {
+  scriptUse?: string;
+  scriptParams?: Record<string, string>;
+  scriptMcpLiteralEnvKeys?: string[];
   scriptEnv: ScriptStepEditorValues["env"];
   properties: {
     secrets?: ScriptStepEditorValues["secrets"];
@@ -134,6 +190,9 @@ export function getScriptStepEditorValues(
   editor: ScriptStepEditorContent
 ): ScriptStepEditorValues {
   return {
+    use: editor.scriptUse,
+    params: editor.scriptParams,
+    mcpLiteralEnvKeys: editor.scriptMcpLiteralEnvKeys,
     env: editor.scriptEnv,
     secrets: editor.properties.secrets,
     errorBehavior: editor.properties.errorBehavior,

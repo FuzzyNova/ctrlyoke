@@ -2131,6 +2131,54 @@ suite("ExecutionPreviewService", () => {
       return step.subWorkflow.nested;
     }
 
+    test("resolves a script step reference to its preset's command and warns when it dangles", async () => {
+      const preview = await createService().build({
+        workflow: {
+          vars: { dir: "src" },
+          conditions: {
+            typecheck: {
+              usedAs: "any",
+              script: "npm run typecheck -- --project tsconfig.json",
+              params: ["TARGET"],
+              onFail: "stopWorkflow",
+            },
+            gate: { usedAs: "endCondition", script: "true" },
+          },
+          steps: [
+            {
+              type: "script",
+              use: "typecheck",
+              params: { TARGET: "{{dir}}" },
+              name: "Type check",
+            },
+            { type: "script", use: "missing" },
+            { type: "script", use: "gate" },
+          ],
+        },
+      });
+
+      const [resolved, missing, wrongKind] = preview.steps;
+      assert.strictEqual(resolved.type, "script");
+      assert.strictEqual(resolved.stepName, "Type check");
+      assert.ok(
+        resolved.command?.displayCommand.includes("npm run typecheck") ?? false
+      );
+      assert.strictEqual(
+        resolved.diagnostics.some(({ message }) => message.startsWith("use:")),
+        false
+      );
+      for (const [step, text] of [
+        [missing, /unknown condition preset 'missing'/],
+        [wrongKind, /used as an end condition/],
+      ] as const) {
+        const warning = step.diagnostics.find(({ message }) =>
+          message.startsWith("use:")
+        );
+        assert.strictEqual(warning?.severity, "warning");
+        assert.match(warning?.message ?? "", text);
+      }
+    });
+
     test("resolves authored references in every prompt location with inline-local presets", async () => {
       const preview = await createService().build({
         workflow: {

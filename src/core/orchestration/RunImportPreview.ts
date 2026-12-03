@@ -5,9 +5,11 @@ import {
   assertNever,
   getExecutionRuntime,
   getStepType,
+  getScriptStepDisplayText,
   getWorkflowStepText,
   isPromptStep,
   isScriptStep,
+  isScriptStepReference,
 } from "../../types/CtrlYokeTypes";
 import { CliSessionResolverAdapter } from "../harness/shared/CliSessionResolverAdapter";
 import {
@@ -255,9 +257,9 @@ export class RunImportPreviewService {
             if (isScriptStep(step))
               stepContent = {
                 script: {
-                  script: step.script,
-                  env: step.env,
-                  shell: step.shell,
+                  script: getScriptStepDisplayText(step),
+                  env: isScriptStepReference(step) ? undefined : step.env,
+                  shell: isScriptStepReference(step) ? undefined : step.shell,
                 },
               };
             break;

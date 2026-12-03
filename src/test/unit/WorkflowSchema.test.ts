@@ -55,6 +55,102 @@ suite("Workflow template schema", () => {
     }
   });
 
+  test("script step references allow only step fields beside use", () => {
+    const conditions = {
+      typecheck: { usedAs: "any", script: "true", onFail: "stopWorkflow" },
+    };
+    const withStep = (step: Record<string, unknown>) => ({
+      conditions,
+      steps: [{ prompt: "work" }, step],
+      finalStep: step,
+    });
+    const reference = { type: "script", use: "typecheck" };
+
+    for (const step of [
+      reference,
+      { ...reference, params: { TARGET: "src" } },
+      {
+        ...reference,
+        name: "Type check",
+        enabled: false,
+        color: "#336699",
+        executionMode: "headless",
+        errorBehavior: { onError: "continue" },
+        secrets: ["TOKEN"],
+        mcpLiteralEnvKeys: ["TARGET"],
+      },
+    ]) {
+      assert.strictEqual(
+        validate(withStep(step)),
+        true,
+        JSON.stringify(validate.errors)
+      );
+    }
+    assert.strictEqual(
+      validate({
+        conditions,
+        steps: [{ parallel: [{ prompt: "a" }, reference] }],
+      }),
+      true,
+      JSON.stringify(validate.errors)
+    );
+
+    for (const extra of [
+      { script: "echo hi" },
+      { env: { A: "b" } },
+      { compareSource: "stdout" },
+      { returns: "x" },
+      { operator: "eq" },
+      { expected: "0" },
+      { ignoreCase: true },
+      { timeoutSec: 5 },
+      { shell: "bash" },
+      { onPass: "continue" },
+      { onFail: "continue" },
+    ]) {
+      assert.strictEqual(
+        validate(withStep({ ...reference, ...extra })),
+        false,
+        JSON.stringify(extra)
+      );
+    }
+    // `params` means nothing without `use`.
+    assert.strictEqual(
+      validate(
+        withStep({ type: "script", script: "true", params: { A: "b" } })
+      ),
+      false
+    );
+    assert.strictEqual(validate(withStep({ type: "script" })), false);
+  });
+
+  test("a root script step file and an authored script step cannot use a reference", () => {
+    assert.strictEqual(
+      validate({ type: "script", use: "typecheck" }),
+      false,
+      "root script step file"
+    );
+    assert.strictEqual(
+      validate({
+        conditions: {
+          typecheck: { usedAs: "any", script: "true", onFail: "stopWorkflow" },
+        },
+        steps: [
+          {
+            type: "workflow",
+            workflow: { type: "script", use: "typecheck" },
+          },
+        ],
+      }),
+      false,
+      "single-step inline definition"
+    );
+    assert.strictEqual(
+      validate({ type: "script", script: "true", use: "typecheck" }),
+      false
+    );
+  });
+
   test("reports inline harness placeholders only outside templates", () => {
     const parser = new PromptFileParser();
     const workflow = {

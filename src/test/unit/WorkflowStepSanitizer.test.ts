@@ -11,12 +11,14 @@ import {
   normalizeAgentSelection,
   stripTimelineDuplicatedWorkingFileOutput,
   buildWorkflowStepFromProperties,
+  mergeWorkflowStepUpdate,
 } from "../../core/WorkflowStepSanitizer";
 import {
   getSubWorkflowDisplayName,
   getWorkflowStepText,
   isInlineSubWorkflowDefinition,
   type SubWorkflowStep,
+  type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 
 suite("WorkflowStepSanitizer clipboard helpers", () => {
@@ -592,6 +594,89 @@ suite("buildAuthoredWorkflow inline definitions", () => {
       harness: "codex-cli",
     };
 
+    assert.deepStrictEqual(
+      copyAuthoredInlineDefinition(definition),
+      definition
+    );
+  });
+});
+
+suite("WorkflowStepSanitizer script step references", () => {
+  const reference = {
+    type: STEP_TYPES.SCRIPT,
+    use: "typecheck",
+    params: { TARGET: "src" },
+    name: "Type check",
+  } as const;
+
+  test("builds a reference from editor properties without check fields", () => {
+    assert.deepStrictEqual(
+      buildWorkflowStepFromProperties(
+        "typecheck",
+        {
+          type: STEP_TYPES.SCRIPT,
+          use: "typecheck",
+          params: { TARGET: "src" },
+          script: "echo stale",
+          env: { A: "b" },
+          onFail: "continue",
+        },
+        "Type check"
+      ),
+      reference
+    );
+  });
+
+  test("round-trips a reference through the clipboard", () => {
+    assert.deepStrictEqual(
+      parseClipboardWorkflowStep(serializeWorkflowStepForClipboard(reference)),
+      reference
+    );
+  });
+
+  test("keeps a reference's own name and params when an edit sends only step fields", () => {
+    const merged = mergeWorkflowStepUpdate(reference, {
+      type: STEP_TYPES.SCRIPT,
+      use: "typecheck",
+      enabled: false,
+    } as WorkflowStep);
+    assert.deepStrictEqual(merged, { ...reference, enabled: false });
+  });
+
+  test("replaces rather than merges when a step switches between a script and a reference", () => {
+    const inline = {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+      env: { A: "b" },
+    };
+    const toScript = mergeWorkflowStepUpdate(reference, {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+    } as WorkflowStep);
+    assert.deepStrictEqual(toScript, {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+    });
+    const toReference = mergeWorkflowStepUpdate(inline, {
+      type: STEP_TYPES.SCRIPT,
+      use: "typecheck",
+    } as WorkflowStep);
+    assert.deepStrictEqual(toReference, {
+      type: STEP_TYPES.SCRIPT,
+      use: "typecheck",
+    });
+  });
+
+  test("keeps use, params and mcpLiteralEnvKeys on an authored step copy", () => {
+    const definition = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: {
+        conditions: {
+          typecheck: { usedAs: "any", script: "true", onFail: "stopWorkflow" },
+        },
+        steps: [{ ...reference, mcpLiteralEnvKeys: ["TARGET"] }],
+      },
+    };
     assert.deepStrictEqual(
       copyAuthoredInlineDefinition(definition),
       definition

@@ -4,7 +4,8 @@ import {
   getStepType,
   isSubWorkflowStep,
   getWorkflowStepText,
-  type ScriptStep,
+  type AuthoredScriptStep,
+  isScriptStepReference,
   type PromptStep,
 } from "@root/types/CtrlYokeTypes";
 import type { WorkflowStep } from "@store/workflowStore";
@@ -27,12 +28,16 @@ export function buildWorkflowStepEnabledUpdate(
   const stepType = getStepType(step);
   switch (stepType) {
     case STEP_TYPES.SCRIPT: {
-      const scriptStep = step as ScriptStep;
+      const scriptStep = step as AuthoredScriptStep;
+      // A reference carries `use`, not a script: sending a script here would
+      // turn the preset reference into a script step named after the preset.
+      const reference = isScriptStepReference(scriptStep);
       return {
-        text: scriptStep.script,
+        text: reference ? scriptStep.use : scriptStep.script,
         promptName: scriptStep.name ?? "",
         properties: {
           type: STEP_TYPES.SCRIPT,
+          ...(reference && { use: scriptStep.use }),
           ...(!enabled && { enabled: false }),
         },
         ...(enabled ? { clearProperties: ["enabled"] } : {}),

@@ -1,7 +1,11 @@
-import { resolveAuthoredCondition } from "../types/ExecutionPropertyResolver";
+import {
+  resolveAuthoredCondition,
+  resolveScriptStepReference,
+} from "../types/ExecutionPropertyResolver";
 import {
   isExecutionStep,
   isScriptStep,
+  isScriptStepReference,
   type ExecutionProperties,
   type McpServerConfig,
   type PromptFile,
@@ -472,7 +476,11 @@ function getProcessMaps(
   // pre/end-conditions are not evaluated. Only their own process environment
   // can contribute process-map secret grants.
   if (isScriptStep(step)) {
-    return [step.env];
+    if (!isScriptStepReference(step)) return [step.env];
+    // A reference's env is the preset's plus its params; fall back to the
+    // params alone when the preset is missing so a grant there still counts.
+    const resolved = resolveScriptStepReference(workflow, step);
+    return [resolved.resolved ? resolved.value.env : step.params];
   }
 
   const mcpServers =

@@ -54,7 +54,9 @@ import {
   getFinalStepPassCount,
   getStepType,
   isPromptStep,
+  getScriptStepDisplayText,
   isScriptStep,
+  isScriptStepReference,
   isSubWorkflowStep,
 } from "./types/CtrlYokeTypes";
 import { mergeWorkflowStepUpdate } from "./core/WorkflowStepSanitizer";
@@ -81,7 +83,9 @@ function stepOutputContent(step: WorkflowStep) {
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
       if (!isScriptStep(step)) return {};
-      return { type: STEP_TYPES.SCRIPT, script: step.script };
+      return isScriptStepReference(step)
+        ? { type: STEP_TYPES.SCRIPT, use: step.use }
+        : { type: STEP_TYPES.SCRIPT, script: step.script };
     case STEP_TYPES.PROMPT:
       return isPromptStep(step) ? { prompt: step.prompt } : {};
     case STEP_TYPES.WORKFLOW:
@@ -98,7 +102,7 @@ function getWorkflowStatusStepText(step: WorkflowStep): string {
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
       if (!isScriptStep(step)) return "";
-      return step.script;
+      return getScriptStepDisplayText(step);
     case STEP_TYPES.PROMPT:
       if (!isPromptStep(step)) return "";
       return step.prompt;

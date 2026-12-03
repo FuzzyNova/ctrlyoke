@@ -13,6 +13,7 @@ import {
 import type {
   PromptStep,
   ScriptStep,
+  ScriptStepReference,
   SubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 import {
@@ -32,7 +33,9 @@ import {
  * Overlay a script or sub-workflow step's property update on its saved step,
  * the way the save merges it: set properties win, cleared ones are removed.
  */
-function overlayStepUpdate<T extends ScriptStep | SubWorkflowStep>(
+function overlayStepUpdate<
+  T extends ScriptStep | ScriptStepReference | SubWorkflowStep,
+>(
   base: T,
   update: { properties: Record<string, unknown>; clearProperties: string[] },
   content: Partial<T>,
@@ -93,14 +96,17 @@ export function getExecutionPreviewEditorSnapshot():
 
   switch (editor.stepType) {
     case STEP_TYPES.SCRIPT: {
-      const base: ScriptStep =
+      // A reference step holds no script; only its step fields are overlaid.
+      const base: ScriptStep | ScriptStepReference =
         existingStep && isScriptStep(existingStep)
           ? existingStep
-          : { type: STEP_TYPES.SCRIPT, script: "" };
+          : editor.scriptUse !== undefined
+            ? { type: STEP_TYPES.SCRIPT, use: editor.scriptUse }
+            : { type: STEP_TYPES.SCRIPT, script: "" };
       const step = overlayStepUpdate(
         base,
         getScriptStepUpdateFromEditor(editor),
-        { script: editor.scriptCommand },
+        editor.scriptUse !== undefined ? {} : { script: editor.scriptCommand },
         editor.promptName
       );
       return {

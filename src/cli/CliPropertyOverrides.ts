@@ -9,6 +9,7 @@ import {
   getStepType,
   isPromptStep,
   isScriptStep,
+  isScriptStepReference,
   isExecutionStep,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
@@ -283,7 +284,8 @@ function applyForcedFlagToStep(
         const stepType = getStepType(step);
         switch (stepType) {
           case STEP_TYPES.SCRIPT:
-            if (isScriptStep(step)) {
+            // A preset reference has no timeout of its own to override.
+            if (isScriptStep(step) && !isScriptStepReference(step)) {
               step.timeoutSec = overrides.scriptTimeout;
             }
             break;

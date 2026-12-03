@@ -1,5 +1,11 @@
-import { resolveAuthoredCondition } from "../types/ExecutionPropertyResolver";
-import type { ConditionPresetReference } from "../types/CtrlYokeTypes";
+import {
+  resolveAuthoredCondition,
+  resolveScriptStepReference,
+} from "../types/ExecutionPropertyResolver";
+import type {
+  ConditionPresetReference,
+  ScriptStepReference,
+} from "../types/CtrlYokeTypes";
 import * as fs from "fs/promises";
 import * as path from "path";
 import {
@@ -22,6 +28,7 @@ import {
   WorkflowStep,
   SubWorkflowStep,
   isScriptStep,
+  isScriptStepReference,
   isPromptStep,
   isParentPriorContext,
   isSubWorkflowStep,
@@ -1042,6 +1049,23 @@ export class PromptFileParser {
       const scope = scopes.get(
         inlineAt < 0 ? "" : pointer.slice(0, inlineAt + "/workflow".length)
       );
+      if (
+        scope &&
+        node.type === STEP_TYPES.SCRIPT &&
+        typeof node.use === "string"
+      ) {
+        const result = resolveScriptStepReference(
+          scope,
+          node as unknown as ScriptStepReference
+        );
+        if (!result.resolved) {
+          warnings.push({
+            code: WORKFLOW_VALIDATION_WARNING_CODES.CONDITION_PRESET_UNRESOLVED,
+            message: result.message,
+            propertyPointer: `${pointer}/use`,
+          });
+        }
+      }
       for (const field of ["preCondition", "endCondition"] as const) {
         const reference = node[field];
         if (!scope || !isObject(reference) || typeof reference.use !== "string")
@@ -1900,7 +1924,10 @@ export class PromptFileParser {
     // A script step *is* the comparison; only a prompt step wraps one in a
     // pre/end condition, and the two shapes are disjoint.
     if (isScriptStep(step)) {
-      return [{ config: step, pointer: stepPointer }];
+      // A preset reference has no comparison of its own.
+      return isScriptStepReference(step)
+        ? []
+        : [{ config: step, pointer: stepPointer }];
     }
     if (!isPromptStep(step)) return [];
 
@@ -2223,7 +2250,8 @@ export class PromptFileParser {
 
       // Script steps only require a non-empty script field
       if (isScriptStep(item)) {
-        if (!item.script || item.script.trim().length === 0) {
+        const scriptText = isScriptStepReference(item) ? item.use : item.script;
+        if (!scriptText || scriptText.trim().length === 0) {
           rejectStep(index, `Step ${index + 1}: Empty script command`);
         }
         return;

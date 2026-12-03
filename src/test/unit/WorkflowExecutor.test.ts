@@ -26,6 +26,7 @@ import { StatusMessageReporter } from "../../core/orchestration/StatusMessageRep
 import type { UserFeedbackSink } from "../../core/UserFeedbackSink";
 import {
   PromptFile,
+  type ConditionPreset,
   type SubWorkflowOutput,
   PromptStep,
   type ScriptProperties,
@@ -4258,6 +4259,137 @@ suite("WorkflowExecutor finalStep phase 2", () => {
       queue.getState().results[0].status,
       STEP_STATUS.COMPLETED
     );
+  });
+
+  suite("script step preset references", () => {
+    const echoPreset: ConditionPreset = {
+      usedAs: "any",
+      script: `node -e "process.stdout.write(process.env.GREETING || '')"`,
+      params: ["GREETING"],
+      compareSource: "stdout",
+      expected: "hello-world",
+      onFail: "stopWorkflow",
+    };
+
+    test("runs a referenced preset, substituting authored params", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        vars: { greeting: "hello-world" },
+        conditions: { echo: echoPreset },
+        steps: [
+          { type: "script", use: "echo", params: { GREETING: "{{greeting}}" } },
+        ],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.COMPLETED
+      );
+    });
+
+    test("leaves params named in mcpLiteralEnvKeys literal", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        vars: { greeting: "hello-world" },
+        conditions: {
+          echo: {
+            ...echoPreset,
+            operator: "matches",
+            expected: "^[{][{]greeting[}][}]$",
+          },
+        },
+        steps: [
+          {
+            type: "script",
+            use: "echo",
+            params: { GREETING: "{{greeting}}" },
+            mcpLiteralEnvKeys: ["GREETING"],
+          },
+        ],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.COMPLETED
+      );
+    });
+
+    test("applies the preset's check: a failing comparison stops the workflow", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        conditions: { echo: echoPreset },
+        steps: [
+          { type: "script", use: "echo", params: { GREETING: "nope" } },
+          { prompt: "after" },
+        ],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.FAILED
+      );
+      assert.deepStrictEqual(integration.sentPrompts, []);
+    });
+
+    test("an unresolved reference is an internal error under errorBehavior, never skipped", async () => {
+      const unresolved = [
+        {
+          name: "missing",
+          conditions: {},
+          message: /unknown condition preset 'missing'/,
+        },
+        {
+          name: "gate",
+          conditions: { gate: { usedAs: "endCondition", script: "true" } },
+          message: /used as an end condition/,
+        },
+      ];
+      for (const { name, conditions, message } of unresolved) {
+        for (const keepGoing of [false, true]) {
+          const queue = new PromptQueue();
+          const integration = new MockHarnessIntegration(undefined, false);
+          queue.loadPrompts({
+            conditions,
+            steps: [
+              {
+                type: "script",
+                use: name,
+                ...(keepGoing
+                  ? { errorBehavior: { onError: "continue" } }
+                  : {}),
+              },
+              { prompt: "after" },
+            ],
+          } as unknown as PromptFile);
+
+          await makeExecutor(queue).execute(
+            integration,
+            makeContext(integration)
+          );
+
+          const result = queue.getState().results[0];
+          assert.deepStrictEqual(
+            integration.sentPrompts,
+            keepGoing ? ["after"] : [],
+            `${name} keepGoing=${keepGoing}`
+          );
+          if (!keepGoing) {
+            assert.strictEqual(result.status, STEP_STATUS.FAILED);
+            assert.match(result.error ?? "", message);
+          }
+        }
+      }
+    });
   });
 
   test("passes the active working file to script-step processes", async () => {

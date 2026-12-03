@@ -23,6 +23,7 @@ import {
 import {
   isScriptStep,
   type ScriptStep,
+  type ScriptStepReference,
   type SubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 import { isWorkflowRunning, isWorkflowActive } from "../utils/status";
@@ -53,7 +54,7 @@ interface StepRuntimeStatus {
  * to avoid _runtime type incompatibility with CtrlYokeTypes.PromptStep.
  */
 export type WorkflowStep =
-  | ((PromptStep | ScriptStep) & StepRuntimeStatus)
+  | ((PromptStep | ScriptStep | ScriptStepReference) & StepRuntimeStatus)
   | (SubWorkflowStep & StepRuntimeStatus);
 
 /**

@@ -12,7 +12,8 @@ import {
   isPromptStep,
   isSubWorkflowStep,
   type PromptStep,
-  type ScriptStep,
+  type AuthoredScriptStep,
+  getScriptStepDisplayText,
 } from "@root/types/CtrlYokeTypes";
 import { useInlineTestRunBadge } from "@hooks/useInlineTestRunBadge";
 import {
@@ -117,7 +118,7 @@ function getStepText(step: WorkflowStep): string {
     case STEP_TYPES.PROMPT:
       return (step as PromptStep).prompt;
     case STEP_TYPES.SCRIPT:
-      return (step as ScriptStep).script;
+      return getScriptStepDisplayText(step as AuthoredScriptStep);
     case STEP_TYPES.WORKFLOW:
       return isSubWorkflowStep(step) ? getWorkflowStepDisplayText(step) : "";
     default:

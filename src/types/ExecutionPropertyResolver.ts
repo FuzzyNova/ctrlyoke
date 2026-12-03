@@ -32,6 +32,8 @@ import type {
   PriorContext,
   PromptFile,
   PromptStep,
+  ScriptStep,
+  ScriptStepReference,
   ToolPermissionsOverride,
   UserHookConfig,
   WorkflowUsageGuard,
@@ -146,6 +148,29 @@ export function resolveAuthoredCondition<Site extends ConditionField>(
       message: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * Resolve a script step reference against its workflow's `conditions`. The
+ * result is an ordinary script step: the step fields stay as authored and the
+ * check fields come from the `any` preset, with `params` merged into `env`.
+ * Never throws; an unresolved result carries the reason.
+ */
+export function resolveScriptStepReference(
+  workflow: Pick<PromptFile, "conditions">,
+  step: ScriptStepReference
+): ConditionPresetResolution<ScriptStep> {
+  const result = resolveConditionPreset(
+    workflow.conditions,
+    { use: step.use, ...(step.params && { params: step.params }) },
+    CONDITION_USE_SITES.SCRIPT_STEP
+  );
+  if (!result.resolved) return result;
+  const { use: _use, params: _params, ...stepFields } = step;
+  return {
+    resolved: true,
+    value: { ...stepFields, ...result.value },
+  };
 }
 
 export interface ResolvedExecutionTarget {

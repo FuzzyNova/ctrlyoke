@@ -2311,6 +2311,56 @@ suite("PromptFileParser Tests", () => {
     assert.match(warnings[1].message, /unknown condition preset 'committed'/);
   });
 
+  test("loads script step references and warns where they fail to resolve", async () => {
+    const parsed = await parser.validateAndNormalize(
+      {
+        schemaVersion: 2,
+        conditions: {
+          typecheck: {
+            usedAs: "any",
+            script: "npm run typecheck",
+            onFail: "stopWorkflow",
+          },
+          gate: { usedAs: "endCondition", script: "true" },
+        },
+        steps: [
+          { type: "script", use: "typecheck", name: "Type check" },
+          { type: "script", use: "gate" },
+          {
+            parallel: [{ prompt: "work" }, { type: "script", use: "missing" }],
+          },
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ type: "script", use: "typecheck" }],
+            },
+          },
+        ],
+      },
+      "script-references.ctrlyoke.yaml"
+    );
+    assert.deepStrictEqual(parsed.steps?.[0], {
+      type: "script",
+      use: "typecheck",
+      name: "Type check",
+    });
+    const warnings = parsed.warnings.filter(
+      ({ code }) =>
+        code === WORKFLOW_VALIDATION_WARNING_CODES.CONDITION_PRESET_UNRESOLVED
+    );
+    assert.deepStrictEqual(
+      warnings.map(({ propertyPointer }) => propertyPointer),
+      [
+        "/steps/1/use",
+        "/steps/2/parallel/1/use",
+        "/steps/3/workflow/steps/0/use",
+      ]
+    );
+    assert.match(warnings[0].message, /used as an end condition/);
+    assert.match(warnings[1].message, /unknown condition preset 'missing'/);
+    assert.match(warnings[2].message, /unknown condition preset 'typecheck'/);
+  });
+
   suite("validateWorkflowSteps", () => {
     test("should validate valid prompt items", () => {
       const items = [{ prompt: "First prompt" }, { prompt: "Second prompt" }];

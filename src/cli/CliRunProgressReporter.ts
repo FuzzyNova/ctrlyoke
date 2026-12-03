@@ -2,6 +2,7 @@ import type { WorkflowInstance } from "../core/WorkflowInstance";
 import type { PromptQueue } from "../core/PromptQueue";
 import { resolveStepHarnessAndModel } from "../types/ExecutionPropertyResolver";
 import {
+  getScriptStepLabelText,
   isPromptStep,
   isScriptStep,
   type HarnessId,
@@ -437,7 +438,7 @@ function getCliOutputStepName(
       : workflow.finalStep;
   if (step?.name?.trim()) return step.name.trim();
   if (step && isScriptStep(step))
-    return step.script.split(/\s+/)[0] ?? "script";
+    return getScriptStepLabelText(step).split(/\s+/)[0] ?? "script";
   return target.kind === FINAL_STEP_PHASES.QUEUE
     ? `Step ${target.stepIndex + 1}`
     : formatFinalPassLabel(target.loopIndex + 1);

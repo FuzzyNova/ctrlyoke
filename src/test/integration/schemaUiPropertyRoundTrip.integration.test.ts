@@ -115,6 +115,18 @@ const NOT_AUTHORABLE = new Map<string, string>([
     "worktreePresets",
     "author-defined MCP lane preset catalog; preserved as workflow metadata and tested below, not edited as a dashboard execution property",
   ],
+  [
+    "use",
+    "a script step reference's content (the preset name): it travels in the message's `text` like `script`, its editor block is checked by `CONTENT_CONTROLS`, and the reference form as a whole by the dedicated round-trip test below",
+  ],
+  [
+    "params",
+    "a script step reference's preset parameters; only valid beside `use`, so a per-property seed (which carries a `script`) cannot exercise it. Preserved and tested by the reference round-trip test below",
+  ],
+  [
+    "mcpLiteralEnvKeys",
+    "MCP-written provenance for literal agent values, like `_runtime`; carried through saves by the reference round-trip test below",
+  ],
   ["runtimeMetadata", "engine-written runtime block"],
   ["startedAt", "engine-written timestamp"],
   ["definitionRevision", "engine-written optimistic-concurrency counter"],
@@ -668,6 +680,13 @@ const CONTENT_CONTROLS: ReadonlyMap<
       renderSuite: "components/editor/SubWorkflowStepFields.test.tsx",
     },
   ],
+  [
+    "use",
+    {
+      ids: ["script-step-preset-reference"],
+      renderSuite: "components/editor/StepEditor.test.tsx",
+    },
+  ],
 ]);
 
 const UI_ENUM_META = [
@@ -786,6 +805,73 @@ suite("Schema -> dashboard property round trip", () => {
     const saved = await harness.readRunDefinition();
     assert.deepStrictEqual(saved.steps?.[0]?.endCondition, reference);
     assert.deepStrictEqual(saved.conditions, conditions);
+  });
+
+  test("a script step reference survives dashboard saves unchanged", async () => {
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-script-reference-")
+    );
+    const conditions = {
+      typecheck: {
+        usedAs: "any",
+        script: "npm run typecheck",
+        params: ["TARGET"],
+        onFail: "stopWorkflow",
+      },
+    };
+    const reference = {
+      type: "script",
+      use: "typecheck",
+      params: { TARGET: "{{dir}}" },
+      name: "Type check",
+      errorBehavior: { onError: "continue" },
+    };
+    const ajv = new Ajv({ allErrors: true, strict: false });
+    const validate = ajv.compile(schema);
+    assert.strictEqual(
+      validate({ conditions, steps: [reference] }),
+      true,
+      JSON.stringify(validate.errors)
+    );
+
+    const run = await createPromotedRun(workspace, {
+      steps: [reference as never],
+    });
+    const harness = createRoundTripHarness(workspace, run);
+    await harness.patchRunDefinition((head) => {
+      head.conditions = conditions as never;
+    });
+
+    // The payload StepEditor posts for a reference: the preset name is the
+    // message text, and only step fields sit beside `use`.
+    await harness.routeUpdatePrompt({
+      index: 0,
+      text: "typecheck",
+      properties: { ...reference, enabled: false },
+      promptName: "Type check",
+    });
+    await harness.routeWorkflowPropertyUpdate("model", "sonnet");
+    let saved = await harness.readRunDefinition();
+    assert.deepStrictEqual(saved.steps?.[0], {
+      ...reference,
+      enabled: false,
+      _runtime: saved.steps?.[0]?._runtime,
+    });
+    assert.deepStrictEqual(saved.conditions, conditions);
+
+    // The enable toggle sends only the kind, `use` and `enabled`.
+    await harness.routeUpdatePrompt({
+      index: 0,
+      text: "typecheck",
+      properties: { type: "script", use: "typecheck" },
+      clearProperties: ["enabled"],
+      promptName: "Type check",
+    });
+    saved = await harness.readRunDefinition();
+    assert.deepStrictEqual(saved.steps?.[0], {
+      ...reference,
+      _runtime: saved.steps?.[0]?._runtime,
+    });
   });
 
   test("worktree presets validate and survive a dashboard save", async () => {

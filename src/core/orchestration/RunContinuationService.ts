@@ -13,6 +13,7 @@ import {
   getStepType,
   isPromptStep,
   isScriptStep,
+  isScriptStepReference,
   isSubWorkflowStep,
   describeInvalidInlineSubWorkflowDefinition,
 } from "../../types/CtrlYokeTypes";
@@ -1702,8 +1703,9 @@ function assertStepHasRequiredContent(step: WorkflowStep): void {
     case STEP_TYPES.SCRIPT:
       if (
         !isScriptStep(step) ||
-        typeof step.script !== "string" ||
-        step.script.trim().length === 0
+        (isScriptStepReference(step)
+          ? step.use.trim().length === 0
+          : typeof step.script !== "string" || step.script.trim().length === 0)
       ) {
         throw new Error("A script step must keep a non-empty script");
       }

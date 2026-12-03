@@ -37,7 +37,8 @@ import {
   isScriptStep,
   isSubWorkflowStep,
   type PromptStep,
-  type ScriptStep,
+  type AuthoredScriptStep,
+  getScriptStepDisplayText,
 } from "@root/types/CtrlYokeTypes";
 import { Icon } from "../shared/Icon";
 import { truncateNormalized } from "@utils/string";
@@ -58,7 +59,7 @@ function getStepDisplayText(step: WorkflowStep, name?: string): string {
     case STEP_TYPES.PROMPT:
       return step.name ?? (step as PromptStep).prompt;
     case STEP_TYPES.SCRIPT:
-      return (step as ScriptStep).script;
+      return getScriptStepDisplayText(step as AuthoredScriptStep);
     case STEP_TYPES.WORKFLOW:
       // A workflow step is titled by its own name, as its queue card is.
       return name?.trim()

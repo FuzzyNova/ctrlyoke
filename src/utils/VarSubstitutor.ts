@@ -55,6 +55,19 @@ export class VarSubstitutionValidationError extends Error {
   }
 }
 
+/**
+ * A script step's `use` reference that cannot be resolved against its
+ * workflow's `conditions` when the step runs. It routes through the same
+ * internal-error path as a substitution failure, under the step's
+ * `errorBehavior`, so a gate is never silently dropped.
+ */
+export class ScriptStepReferenceError extends VarSubstitutionValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ScriptStepReferenceError";
+  }
+}
+
 /** `stepIndex` that labels a step view as the workflow's `finalStep`. */
 const FINAL_STEP_INDEX = -1;
 const NUMERIC_STRING_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)$/;

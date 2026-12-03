@@ -1653,6 +1653,44 @@ describe("StepEditor — script-step properties", () => {
     );
   });
 
+  it("shows a script step reference as its preset and saves it back as a reference", async () => {
+    useEditorStore.setState({
+      selectionTarget: { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
+      stepType: STEP_TYPES.SCRIPT,
+      scriptCommand: "",
+      scriptUse: "typecheck",
+      scriptParams: { TARGET: "src" },
+    });
+    render(<StepEditor />);
+
+    const block = screen.getByTestId("script-step-preset-reference");
+    expect(block).toHaveAttribute("id", "script-step-preset-reference");
+    expect(block).toHaveTextContent("typecheck");
+    expect(block).toHaveTextContent("TARGET");
+    expect(screen.queryByLabelText("Script command")).not.toBeInTheDocument();
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Update" }));
+
+    const message = postMessageSpy.mock.calls.find(
+      ([msg]) => (msg as { type?: string }).type === MESSAGE_TYPES.UPDATE_PROMPT
+    )?.[0] as Record<string, unknown> | undefined;
+    expect(message).toMatchObject({
+      type: MESSAGE_TYPES.UPDATE_PROMPT,
+      text: "typecheck",
+      properties: {
+        type: STEP_TYPES.SCRIPT,
+        use: "typecheck",
+        params: { TARGET: "src" },
+      },
+    });
+    const sent = message?.properties as Record<string, unknown>;
+    for (const field of ["script", "env", "onFail", "operator", "expected"]) {
+      expect(sent).not.toHaveProperty(field);
+    }
+  });
+
   it("writes script-step color through the shared property path", async () => {
     prepareScriptEditor();
     render(<StepEditor />);

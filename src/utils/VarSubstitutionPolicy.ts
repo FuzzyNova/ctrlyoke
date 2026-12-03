@@ -450,13 +450,17 @@ export const VAR_SUBSTITUTION_POLICY = {
   "scriptStep.script": textField(DISPATCH, ADVISORY, VIEW.SCRIPT_STEP, [
     "script",
   ]),
-  "scriptStep.env.*": textField(
-    DISPATCH,
-    ADVISORY,
-    VIEW.SCRIPT_STEP,
-    ["env", EACH_KEY],
-    LITERAL_ENV_OPTIONS
-  ),
+  "scriptStep.env.*": {
+    ...textField(
+      DISPATCH,
+      ADVISORY,
+      VIEW.SCRIPT_STEP,
+      ["env", EACH_KEY],
+      LITERAL_ENV_OPTIONS
+    ),
+    // A script step reference's params become env values when it resolves.
+    conditionReferenceFields: ["params", EACH_KEY],
+  },
   "worktree.setup": textField(DISPATCH, ADVISORY, VIEW.WORKFLOW_WORKTREE, [
     "setup",
   ]),

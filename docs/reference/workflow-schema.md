@@ -480,7 +480,26 @@ Optional authored identity colour for this step. Not substituted: This structura
 
 ## Script step {#script-step}
 
-A workflow step that runs a shell script/command with no AI interaction.
+A workflow step that runs a shell script/command with no AI interaction. Give it either a `script` (with its optional comparison fields) or `use`, the name of an `any` preset in this workflow's `conditions` map, but not both: with `use` the check fields (script, env, compareSource, returns, operator, expected, ignoreCase, timeoutSec, shell, onPass, onFail) come from the preset and are not allowed beside it, while `name`, `enabled`, `color`, `executionMode`, `errorBehavior` and `secrets` stay on the step. A preset used by a script step must have `usedAs: any`.
+
+### `use` {#script-step-use}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s)
+
+Name of an `any` preset in this workflow's `conditions` map that supplies this step's script and check. Resolved against the workflow that contains the step (an inline workflow uses its own map); a missing name or a preset that is not `usedAs: any` is a warning when the workflow loads and an internal error, handled by `errorBehavior`, when the step runs. Not allowed with script, env, compareSource, returns, operator, expected, ignoreCase, timeoutSec, shell, onPass or onFail. Not substituted: This structural field or identity value stays as authored.
+
+### `params` {#script-step-params}
+
+- **Type:** map of `string`
+
+Values for the preset's declared `params`, supplied to the script as environment variables. Only allowed with `use`. Values take <code v-pre>{{var}}</code> substitution like env values do.
+
+### `mcpLiteralEnvKeys` {#script-step-mcpliteralenvkeys}
+
+- **Type:** `string[]`
+
+Internal provenance for MCP supplied literal env values.
 
 ### `type` {#script-step-type}
 
@@ -503,7 +522,6 @@ Accepted forms:
 ### `script` {#script-step-script}
 
 - **Type:** `string`
-- **Required:** yes
 
 Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.
 
@@ -1395,7 +1413,7 @@ Optional setup command run in the named worktree at the start of every run, such
 
 ## Variables {#vars}
 
-Workflow-level variable defaults for <code v-pre>{{varName}}</code> substitution. CLI --var key=value flags override these at runtime. Substituted at run start: defaults.worktree.base, defaults.worktree.branch, defaults.worktree.directory, harness, maxSteps, steps[].enabled, steps[].harness, worktree.base, worktree.branch, worktree.directory. Substituted at dispatch: defaults.worktree.setup, endCondition.compareSource, endCondition.env.\*, endCondition.ignoreCase, endCondition.maxRetries, endCondition.onFail, endCondition.onPass, endCondition.operator, endCondition.passRetryPrompt, endCondition.retryPrompt, endCondition.script, endCondition.timeoutSec, errorBehavior.maxRetries, errorBehavior.onError, errorBehavior.retryDelaySec, executionMode, hooks[].command, hooks[].env.\*, preCondition.compareSource, preCondition.env.\*, preCondition.ignoreCase, preCondition.onFail, preCondition.onPass, preCondition.operator, preCondition.script, preCondition.timeoutSec, priorContextDetail, resumeSession, scriptStep.env.\*, scriptStep.script, steps[].additionalArgs, steps[].agent, steps[].compareSource, steps[].errorBehavior.maxRetries, steps[].errorBehavior.onError, steps[].errorBehavior.retryDelaySec, steps[].executionMode, steps[].expected, steps[].ignoreCase, steps[].model, steps[].name, steps[].onFail, steps[].onPass, steps[].operator, steps[].priorContext.run, steps[].priorContext.workflow, steps[].prompt, steps[].sessionId, steps[].shell, steps[].skills[], steps[].timeoutSec, worktree.setup. Fields without a steps[] prefix (executionMode, errorBehavior.\*, preCondition.\*, endCondition.\* and the rest) are substituted in the effective value, so they cover a placeholder authored on a step, the finalStep, the workflow root or a settings default. Condition references substitute preCondition.params.\* and endCondition.params.\* as environment values, and their retry overrides use the endCondition fields listed above. Values are validated against the field schema after substitution. Excluded fields include approval and permission settings, MCP server definitions, condition preset contracts, vars themselves, and structural or identity fields.
+Workflow-level variable defaults for <code v-pre>{{varName}}</code> substitution. CLI --var key=value flags override these at runtime. Substituted at run start: defaults.worktree.base, defaults.worktree.branch, defaults.worktree.directory, harness, maxSteps, steps[].enabled, steps[].harness, worktree.base, worktree.branch, worktree.directory. Substituted at dispatch: defaults.worktree.setup, endCondition.compareSource, endCondition.env.\*, endCondition.ignoreCase, endCondition.maxRetries, endCondition.onFail, endCondition.onPass, endCondition.operator, endCondition.passRetryPrompt, endCondition.retryPrompt, endCondition.script, endCondition.timeoutSec, errorBehavior.maxRetries, errorBehavior.onError, errorBehavior.retryDelaySec, executionMode, hooks[].command, hooks[].env.\*, preCondition.compareSource, preCondition.env.\*, preCondition.ignoreCase, preCondition.onFail, preCondition.onPass, preCondition.operator, preCondition.script, preCondition.timeoutSec, priorContextDetail, resumeSession, scriptStep.env.\*, scriptStep.script, steps[].additionalArgs, steps[].agent, steps[].compareSource, steps[].errorBehavior.maxRetries, steps[].errorBehavior.onError, steps[].errorBehavior.retryDelaySec, steps[].executionMode, steps[].expected, steps[].ignoreCase, steps[].model, steps[].name, steps[].onFail, steps[].onPass, steps[].operator, steps[].priorContext.run, steps[].priorContext.workflow, steps[].prompt, steps[].sessionId, steps[].shell, steps[].skills[], steps[].timeoutSec, worktree.setup. Fields without a steps[] prefix (executionMode, errorBehavior.\*, preCondition.\*, endCondition.\* and the rest) are substituted in the effective value, so they cover a placeholder authored on a step, the finalStep, the workflow root or a settings default. Condition references substitute preCondition.params.\* and endCondition.params.\* as environment values, and their retry overrides use the endCondition fields listed above. A script step reference substitutes scriptStep.params.\* as environment values, like scriptStep.env.\*. Values are validated against the field schema after substitution. Excluded fields include approval and permission settings, MCP server definitions, condition preset contracts, vars themselves, and structural or identity fields.
 
 - **Type:** map of `string`
 

@@ -594,6 +594,18 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
   },
   "scriptStep": {
     "properties": {
+      "use": {
+        "valueKind": "string",
+        "description": "Name of an `any` preset in this workflow's `conditions` map that supplies this step's script and check. Resolved against the workflow that contains the step (an inline workflow uses its own map); a missing name or a preset that is not `usedAs: any` is a warning when the workflow loads and an internal error, handled by `errorBehavior`, when the step runs. Not allowed with script, env, compareSource, returns, operator, expected, ignoreCase, timeoutSec, shell, onPass or onFail. Not substituted: This structural field or identity value stays as authored."
+      },
+      "params": {
+        "valueKind": "object",
+        "description": "Values for the preset's declared `params`, supplied to the script as environment variables. Only allowed with `use`. Values take {{var}} substitution like env values do."
+      },
+      "mcpLiteralEnvKeys": {
+        "valueKind": "array",
+        "description": "Internal provenance for MCP supplied literal env values."
+      },
       "type": {
         "valueKind": "string",
         "enum": [

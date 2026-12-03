@@ -15,7 +15,7 @@ import {
   type ParallelGroupDefinition,
   type PromptFile,
   type PromptStep,
-  type ScriptStep,
+  type AuthoredScriptStep,
   type StepDisplayProperties,
   type SubWorkflowStep,
   type WorkflowStep,
@@ -72,8 +72,13 @@ export function copyExecutionProperties(
 /** Build a ScriptStep from its authored object, keeping only defined properties. */
 export function buildScriptStepFromSource(
   source: Record<string, any>
-): ScriptStep {
-  const step: ScriptStep = { type: STEP_TYPES.SCRIPT, script: source.script };
+): AuthoredScriptStep {
+  // A `use` reference carries no script of its own.
+  const step = (
+    typeof source.use === "string" && source.script === undefined
+      ? { type: STEP_TYPES.SCRIPT, use: source.use }
+      : { type: STEP_TYPES.SCRIPT, script: source.script }
+  ) as AuthoredScriptStep;
   copyStepDisplayProperties(source, step);
   for (const field of SCRIPT_STEP_COPY_FIELDS) {
     if (source[field] !== undefined) {

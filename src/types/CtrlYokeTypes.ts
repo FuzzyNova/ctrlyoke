@@ -1439,7 +1439,56 @@ export interface ScriptStep extends ScriptProperties, StepDisplayProperties {
   onPass?: ScriptStepAction;
   /** What to do when the script fails. Default: "stopWorkflow". */
   onFail?: ScriptStepAction;
+  /** Internal MCP provenance: env keys supplied as literal agent values. */
+  mcpLiteralEnvKeys?: string[];
   _runtime?: PromptRuntimeMetadata; // Reuse for startedAt/completedAt/terminalStatus
+}
+
+/**
+ * A script step whose check comes from an `any` preset in the workflow's
+ * `conditions` map: `{ type: script, use, params? }`. The check fields
+ * (script, env, comparison, onPass/onFail) are not allowed beside `use`; the
+ * step fields stay on the step. Resolve it with `resolveScriptStepReference`
+ * before reading a script from it.
+ */
+export interface ScriptStepReference
+  extends
+    StepDisplayProperties,
+    Pick<ConditionPresetReference, "use" | "params"> {
+  type: typeof STEP_TYPES.SCRIPT;
+  executionMode?: ExecutionMode;
+  secrets?: string[] | null;
+  errorBehavior?: ErrorBehavior | null;
+  /** Internal MCP provenance: param keys supplied as literal agent values. */
+  mcpLiteralEnvKeys?: string[];
+  _runtime?: PromptRuntimeMetadata;
+}
+
+/** A script step as authored: a full script or a preset reference. */
+export type AuthoredScriptStep = ScriptStep | ScriptStepReference;
+
+/**
+ * The text that stands for a script step in a label or editor: its script, or
+ * for a preset reference the preset name (`use`).
+ */
+export function getScriptStepLabelText(step: AuthoredScriptStep): string {
+  return isScriptStepReference(step) ? step.use : step.script;
+}
+
+/**
+ * What stands in for a script step's script where the full text is shown (a
+ * history header, JSON output, an import preview). A preset reference has no
+ * script of its own, so it reads `preset: <name>`.
+ */
+export function getScriptStepDisplayText(step: AuthoredScriptStep): string {
+  return isScriptStepReference(step) ? `preset: ${step.use}` : step.script;
+}
+
+/** Whether a script step names a preset instead of carrying its own check. */
+export function isScriptStepReference(
+  step: AuthoredScriptStep
+): step is ScriptStepReference {
+  return typeof (step as ScriptStepReference).use === "string";
 }
 
 /** A step that executes another workflow as a child run. */
@@ -1638,7 +1687,8 @@ export function isParentRunPriorContext(value: unknown): boolean {
 }
 
 /** Union type for all workflow steps */
-export type WorkflowStep = PromptStep | ScriptStep | SubWorkflowStep;
+export type WorkflowStep =
+  PromptStep | ScriptStep | ScriptStepReference | SubWorkflowStep;
 
 /**
  * Normalized topology for one authored `parallel:` item.
@@ -1719,7 +1769,7 @@ export function getExecutionRuntime(
  */
 export function getWorkflowStepText(step: WorkflowStep): string {
   if (isPromptStep(step)) return step.prompt;
-  if (isScriptStep(step)) return step.script;
+  if (isScriptStep(step)) return getScriptStepLabelText(step);
   if (typeof step.workflow === "string") return step.workflow;
   return getInlineDefinitionText(step.workflow);
 }
@@ -1735,7 +1785,9 @@ function getInlineDefinitionText(
       ? definition.workflow
       : getInlineDefinitionText(definition.workflow);
   }
-  return isPromptStep(definition) ? definition.prompt : definition.script;
+  return isPromptStep(definition)
+    ? definition.prompt
+    : getScriptStepLabelText(definition);
 }
 
 /** Display a child by its authored name, or the inner prompt/script text. */

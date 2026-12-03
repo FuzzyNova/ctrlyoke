@@ -28,6 +28,8 @@ import {
   EXECUTION_PROPERTY_KEYS,
   assertNever,
   getStepType,
+  isScriptStep,
+  isScriptStepReference,
   isParentPriorContext,
   isPreviousStepsPriorContext,
   isPriorContextRunSource,
@@ -44,6 +46,8 @@ import {
   type PriorContext,
   type PromptStep,
   type ScriptStep,
+  type ScriptStepReference,
+  type AuthoredScriptStep,
   type ScriptStepAction,
   type SubWorkflowStep,
   type ToolPermissionsOverride,
@@ -196,6 +200,9 @@ const AUTHORED_STEP_FIELDS = [
   PROMPT_PROPERTIES.STEP_TYPE,
   PROMPT_PROPERTIES.PROMPT,
   PROMPT_PROPERTIES.SCRIPT,
+  PROMPT_PROPERTIES.USE,
+  PROMPT_PROPERTIES.PARAMS,
+  PROMPT_PROPERTIES.MCP_LITERAL_ENV_KEYS,
   PROMPT_PROPERTIES.WORKFLOW_REF,
   PROMPT_PROPERTIES.ENV,
   PROMPT_PROPERTIES.TIMEOUT,
@@ -842,6 +849,9 @@ export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
   }
 
   if (stepType === STEP_TYPES.SCRIPT) {
+    if (typeof step.use === "string" && step.script === undefined) {
+      return buildScriptStepReference(step, step.name as string | undefined);
+    }
     if (typeof step.script !== "string") {
       throw new Error("Clipboard script step is missing a script string");
     }
@@ -969,6 +979,19 @@ export function mergeWorkflowStepUpdate(
     return incomingStep as WorkflowStep;
   }
 
+  // A script step switching between a full script and a preset reference is
+  // a different shape: the check fields cannot ride along beside `use`.
+  if (
+    incomingType === STEP_TYPES.SCRIPT &&
+    isScriptStep(existingStep) &&
+    isScriptStepReference(existingStep) !==
+      (typeof (incomingStep as { use?: unknown }).use === "string") &&
+    (typeof (incomingStep as { use?: unknown }).use === "string" ||
+      Object.prototype.hasOwnProperty.call(incomingStep, "script"))
+  ) {
+    return incomingStep as WorkflowStep;
+  }
+
   return {
     ...existingStep,
     ...incomingStep,
@@ -1054,12 +1077,48 @@ export function buildFinalStepUpdate(finalStep: WorkflowStep): WorkflowStep {
   return stripStepRuntime([stripViewOnlyWorkflowStepFields(normalized)])[0];
 }
 
+/**
+ * Build a script step reference (`{ type: script, use, params? }`) from
+ * authored or editor properties. Only the step fields may sit beside `use`;
+ * check fields are dropped so a stale script never rides along.
+ */
+function buildScriptStepReference(
+  props: Record<string, unknown>,
+  name?: string
+): ScriptStepReference {
+  const params = cloneStringRecord(props.params);
+  const secrets = cloneStringArray(props.secrets);
+  const mcpLiteralEnvKeys = cloneStringArray(props.mcpLiteralEnvKeys);
+  return {
+    type: STEP_TYPES.SCRIPT,
+    use: props.use as string,
+    ...(params && { params }),
+    ...(mcpLiteralEnvKeys && { mcpLiteralEnvKeys }),
+    ...((props.executionMode === EXECUTION_MODES.INTERACTIVE ||
+      props.executionMode === EXECUTION_MODES.HEADLESS) && {
+      executionMode: props.executionMode as ExecutionMode,
+    }),
+    ...(name?.trim() ? { name: name.trim() } : {}),
+    ...(typeof props.color === "string" && { color: props.color }),
+    ...((secrets !== undefined || props.secrets === null) && {
+      secrets: secrets ?? null,
+    }),
+    ...(props.enabled !== undefined && { enabled: props.enabled as boolean }),
+    ...((props.errorBehavior !== undefined || props.errorBehavior === null) && {
+      errorBehavior: cloneErrorBehavior(props.errorBehavior),
+    }),
+  };
+}
+
 /** Build a ScriptStep from properties sent in an EXECUTE_PROMPT / UPDATE_PROMPT message. */
 export function buildScriptStepFromProperties(
   script: string,
   props: Record<string, unknown>,
   name?: string
-): ScriptStep {
+): AuthoredScriptStep {
+  if (typeof props.use === "string") {
+    return buildScriptStepReference(props, name);
+  }
   const secrets = cloneStringArray(props.secrets);
 
   return {

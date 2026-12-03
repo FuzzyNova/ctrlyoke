@@ -66,8 +66,10 @@ import {
   isMultiStepInlineDefinition,
   isPromptStep,
   isScriptStep,
+  isScriptStepReference,
   isSubWorkflowStep,
   getWorkflowStepText,
+  type AuthoredScriptStep,
   type DynamicQueueConfig,
   type MultiStepInlineDefinition,
 } from "../types/CtrlYokeTypes";
@@ -87,7 +89,10 @@ import type {
   ExecutionPropertyDefaults,
   ResolvedExecutionTarget,
 } from "../types/ExecutionPropertyResolver";
-import { resolveExecutionProperties } from "../types/ExecutionPropertyResolver";
+import {
+  resolveExecutionProperties,
+  resolveScriptStepReference,
+} from "../types/ExecutionPropertyResolver";
 import type { ResolvedProperties } from "../types/ExecutionPropertyTypes";
 import {
   type CommandPreview,
@@ -498,7 +503,11 @@ export class ExecutionPreviewService {
     for (const target of allTargets) {
       if (blockers.has(target.stepIndex)) continue;
       try {
-        const step = this.substituteDispatchStep(target, variables);
+        const step = this.substituteDispatchStep(
+          target,
+          variables,
+          preparedWorkflow
+        );
         VarSubstitutor.applyToResolvedProperties(
           this.resolveTarget(step, preparedWorkflow, variables).properties,
           variables
@@ -745,13 +754,31 @@ export class ExecutionPreviewService {
       : workflow.steps?.[target.stepIndex];
   }
 
+  /**
+   * A script step's `use` reference as the script step a run would execute,
+   * with its script and env substituted like an authored one. An unresolved
+   * reference is returned as written; the preview reports it as a warning.
+   */
+  private resolveScriptReference(
+    step: WorkflowStep,
+    workflow: PromptFile,
+    variables: Readonly<Record<string, string>>
+  ): WorkflowStep {
+    if (!isScriptStep(step) || !isScriptStepReference(step)) return step;
+    const result = resolveScriptStepReference(workflow, step);
+    return result.resolved
+      ? VarSubstitutor.applyToScriptStep(result.value, variables)
+      : step;
+  }
+
   /** `target`'s step with its dispatch step-view fields substituted. */
   private substituteDispatchStep(
     target: PreviewStepTarget,
-    variables: Readonly<Record<string, string>>
+    variables: Readonly<Record<string, string>>,
+    workflow: PromptFile
   ): WorkflowStep {
     return VarSubstitutor.substituteStepView(
-      target.step,
+      this.resolveScriptReference(target.step, workflow, variables),
       variables,
       VAR_SUBSTITUTION_PHASES.DISPATCH,
       target.isFinalStep ? FINAL_STEP_VIEW_INDEX : target.stepIndex
@@ -791,7 +818,7 @@ export class ExecutionPreviewService {
     worktreeExecutionWorkspace: ExecutionWorkspace | undefined,
     authoredStep: WorkflowStep | undefined
   ): Promise<StepExecutionPreview> {
-    const step = this.substituteDispatchStep(target, variables);
+    const step = this.substituteDispatchStep(target, variables, workflow);
     const promptStep = isPromptStep(step) ? step : this.scriptAsPrompt(step);
     const targetResolution =
       resolvedTarget ?? this.resolveTarget(step, workflow, variables);
@@ -874,6 +901,11 @@ export class ExecutionPreviewService {
       ...mcpNormalizationDiagnostics,
       ...parallelDiagnostics,
       ...secretDiagnostics,
+      ...this.unresolvedScriptReferenceDiagnostics(
+        target.step,
+        workflow,
+        properties.harness
+      ),
       ...Object.entries(properties.unresolvedConditions ?? {}).map(
         ([field, unresolved]): CompatibilityDiagnostic => ({
           code: COMPATIBILITY_DIAGNOSTIC_CODES.CONDITION_PRESET_UNRESOLVED,
@@ -1271,7 +1303,7 @@ export class ExecutionPreviewService {
     subWorkflow: SubWorkflowStepPreview
   ): StepExecutionPreview {
     const parallelGroupId = this.parallelGroupId(workflow, target.stepIndex);
-    const step = this.substituteDispatchStep(target, variables);
+    const step = this.substituteDispatchStep(target, variables, workflow);
     const resolution = this.resolveTarget(step, workflow);
     // The child has its own conditions, so the parent's are not shown.
     const conditions = this.buildConditions(undefined, undefined, undefined);
@@ -1459,7 +1491,9 @@ export class ExecutionPreviewService {
     }
   }
 
-  private scriptAsPrompt(step: ScriptStep | SubWorkflowStep): PromptStep {
+  private scriptAsPrompt(
+    step: AuthoredScriptStep | SubWorkflowStep
+  ): PromptStep {
     if (!isScriptStep(step)) {
       return {
         prompt: getWorkflowStepText(step),
@@ -2057,13 +2091,38 @@ export class ExecutionPreviewService {
       .join(", ");
   }
 
+  private unresolvedScriptReferenceDiagnostics(
+    step: WorkflowStep,
+    workflow: PromptFile,
+    harnessId: HarnessId
+  ): CompatibilityDiagnostic[] {
+    if (!isScriptStep(step) || !isScriptStepReference(step)) return [];
+    const result = resolveScriptStepReference(workflow, step);
+    if (result.resolved) return [];
+    return [
+      {
+        code: COMPATIBILITY_DIAGNOSTIC_CODES.CONDITION_PRESET_UNRESOLVED,
+        severity: "warning",
+        harnessId,
+        capability: "use",
+        state: {
+          fidelity: CAPABILITY_FIDELITIES.UNSUPPORTED,
+          mechanism: CAPABILITY_MECHANISMS.NONE,
+          verification: CAPABILITY_VERIFICATION_STATUSES.VERIFIED,
+        },
+        message: `use: ${result.message}`,
+      },
+    ];
+  }
+
   private buildScriptCommand(
-    step: ScriptStep,
+    step: AuthoredScriptStep,
     worktreePreview: WorktreeExecutionPreview | undefined
   ): CommandPreview {
+    // An unresolved reference has no script; the preview warns about it.
     const invocation = resolveShellInvocation(
-      step.script,
-      step.shell,
+      isScriptStepReference(step) ? "" : step.script,
+      isScriptStepReference(step) ? undefined : step.shell,
       this.options.platform ?? process.platform
     );
     const { executable, args, shellKind } = invocation;

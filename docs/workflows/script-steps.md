@@ -175,6 +175,47 @@ only for an exit-code comparison, because a stdout or stderr value is already
 shown in full above it. A timed-out or errored script adds `timedOut="true"` or
 a `reason`.
 
+## Using a preset as a step {#use-a-preset}
+
+A script step can take its script and check from a preset instead of writing
+them out. Give the step `use`, the name of a preset in the workflow's
+`conditions` map, and `params` for any parameters the preset declares:
+
+```yaml
+conditions:
+  typecheck:
+    usedAs: any
+    script: npm run typecheck -- --project "$TARGET"
+    params: [TARGET]
+    onFail: stopWorkflow
+steps:
+  - prompt: Implement the next planned change
+  - type: script
+    use: typecheck
+    name: Type check
+    params: { TARGET: tsconfig.json }
+```
+
+The preset supplies `script`, `env`, `compareSource`, `operator`, `expected`,
+`ignoreCase`, `timeoutSec`, `shell`, `onPass` and `onFail`, so none of those may
+sit beside `use`. The step fields stay on the step: `name`, `enabled`, `color`,
+`executionMode`, `errorBehavior` and `secrets`. Params become environment
+variables and take `{{var}}` substitution like `env` values.
+
+Only presets with `usedAs: any` can be used as a script step: an end-condition
+preset's retry needs a prompt, and a pre-condition preset's `skipPrompt` has
+none to skip. The same step form works as a parallel member and as `finalStep`.
+A root script step file and a script step inside a single-step inline workflow
+cannot use `use`.
+
+The preset is looked up in the workflow that contains the step; an inline
+workflow uses its own `conditions` map. If the name is missing, or the preset
+is not `usedAs: any`, loading and dry runs warn and the step fails with an
+internal error when it runs, handled by its
+[error behavior](/reference/workflow-schema#error-behavior). It is never
+skipped. See [condition presets](/workflows/end-conditions#condition-presets)
+for declaring presets.
+
 ## Errors are not failures
 
 A script that cannot be run at all — for example an unsupported file type or a

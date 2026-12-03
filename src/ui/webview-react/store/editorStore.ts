@@ -3,6 +3,7 @@ import type { VsCodeApi } from "../types/vscode";
 import {
   assertNever,
   getStepType,
+  isScriptStepReference,
   type AuthoredInlineWorkflowDefinition,
   type ConditionPresetReference,
   type EndCondition,
@@ -346,6 +347,14 @@ interface EditorState {
   scriptEnv: Record<string, string> | undefined;
   scriptExecutionMode: ExecutionMode | undefined;
   scriptShell: string | undefined;
+  /**
+   * Preset a reference script step names (`use`). While set, the step holds
+   * no script of its own: `scriptCommand` and the check fields stay at rest,
+   * and the reference round-trips through save unchanged.
+   */
+  scriptUse: string | undefined;
+  scriptParams: Record<string, string> | undefined;
+  scriptMcpLiteralEnvKeys: string[] | undefined;
 
   // Sub-workflow (Workflow mode) step content
   /** The file-form `workflow` reference; "" for a new or inline step. */
@@ -411,6 +420,9 @@ const NEW_STEP_DRAFT_FIELDS = [
   "scriptEnv",
   "scriptExecutionMode",
   "scriptShell",
+  "scriptUse",
+  "scriptParams",
+  "scriptMcpLiteralEnvKeys",
   "subWorkflowPath",
   "subWorkflowOnFail",
   "subWorkflowInline",
@@ -744,6 +756,9 @@ type StepKindField =
   | "scriptEnv"
   | "scriptExecutionMode"
   | "scriptShell"
+  | "scriptUse"
+  | "scriptParams"
+  | "scriptMcpLiteralEnvKeys"
   | "subWorkflowPath"
   | "subWorkflowOnFail"
   | "subWorkflowInline"
@@ -774,6 +789,9 @@ function resetStepKindFields(
     scriptEnv: undefined,
     scriptExecutionMode: undefined,
     scriptShell: undefined,
+    scriptUse: undefined,
+    scriptParams: undefined,
+    scriptMcpLiteralEnvKeys: undefined,
     subWorkflowPath: "",
     subWorkflowPathValidationRequest: null,
     subWorkflowOnFail: CONDITION_ACTIONS.STOP_WORKFLOW,
@@ -806,6 +824,23 @@ function loadStepFields(step: WorkflowStep): LoadedStepFields {
         WorkflowStep,
         { type: typeof STEP_TYPES.SCRIPT }
       >;
+      if (isScriptStepReference(script)) {
+        return {
+          ...resetStepKindFields(STEP_TYPES.SCRIPT),
+          ...shared,
+          promptText: "",
+          scriptUse: script.use,
+          scriptParams: script.params,
+          scriptMcpLiteralEnvKeys: script.mcpLiteralEnvKeys,
+          scriptExecutionMode: script.executionMode,
+          properties: {
+            ...PROPERTY_DEFAULTS,
+            color: script.color,
+            secrets: script.secrets,
+            errorBehavior: normalizePromptErrorBehavior(script.errorBehavior),
+          },
+        };
+      }
       return {
         ...resetStepKindFields(STEP_TYPES.SCRIPT),
         ...shared,

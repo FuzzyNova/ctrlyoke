@@ -37,6 +37,8 @@ import type {
 } from "../types/CtrlYokeTypes";
 import {
   assertNever,
+  getScriptStepDisplayText,
+  getScriptStepLabelText,
   getStepType,
   isPromptStep,
   isScriptStep,
@@ -1940,7 +1942,7 @@ function historyStepName(
     if (workingName?.trim()) return workingName.trim();
   }
   if (step && isScriptStep(step)) {
-    return step.script.split(/\s+/)[0] ?? "script";
+    return getScriptStepLabelText(step).split(/\s+/)[0] ?? "script";
   }
   return attempt.target.kind === FINAL_STEP_PHASES.QUEUE
     ? `Step ${attempt.target.stepIndex + 1}`
@@ -1957,7 +1959,7 @@ function historyAttemptPrompt(attempt: ResolvedRunAttemptValue): string {
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
       if (!isScriptStep(step)) return "";
-      return step.script;
+      return getScriptStepDisplayText(step);
     case STEP_TYPES.PROMPT:
       return isPromptStep(step) ? step.prompt : "";
     case STEP_TYPES.WORKFLOW:

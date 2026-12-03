@@ -1,4 +1,5 @@
 import React, {
+  Fragment,
   useCallback,
   useRef,
   useEffect,
@@ -231,6 +232,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     stepType,
     stepEnabled,
     scriptCommand,
+    scriptUse,
+    scriptParams,
     scriptTimeoutSec,
     scriptOnPass,
     scriptOnFail,
@@ -261,6 +264,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     pendingPromptEditorFocus,
     consumePromptEditorFocus,
   } = useEditorStore();
+  /** What stands for the script: a reference step's preset name, or its command. */
+  const scriptContent = (scriptUse ?? scriptCommand).trim();
 
   const {
     steps: prompts,
@@ -1037,7 +1042,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       }
 
       if (isScriptMode) {
-        const command = scriptCommand.trim();
+        const command = scriptContent;
         if (!command) return;
 
         lastSubmittedTextRef.current = command;
@@ -1073,7 +1078,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     [
       isScriptMode,
       isSubWorkflowMode,
-      scriptCommand,
+      scriptContent,
       buildScriptUpdate,
       buildSubWorkflowUpdate,
       promptText,
@@ -1114,7 +1119,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
       propertyValues = update.properties;
     } else if (isScriptMode) {
-      text = scriptCommand.trim();
+      text = scriptContent;
       if (!text) return;
 
       propertyValues = buildScriptUpdate().properties;
@@ -1149,7 +1154,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     isSubWorkflowMode,
     promptName,
     promptText,
-    scriptCommand,
+    scriptContent,
     vscode,
     workflowName,
   ]);
@@ -1222,9 +1227,12 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         })()
       : isScriptMode
         ? {
-            contentKey: PROMPT_PROPERTIES.SCRIPT,
-            text: scriptCommand.trim(),
-            content: scriptCommand.trim(),
+            contentKey:
+              scriptUse !== undefined
+                ? PROMPT_PROPERTIES.USE
+                : PROMPT_PROPERTIES.SCRIPT,
+            text: scriptContent,
+            content: scriptContent,
             ...buildScriptUpdate(),
           }
         : null;
@@ -1334,7 +1342,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     isSubWorkflowMode,
     buildSubWorkflowUpdate,
     buildScriptUpdate,
-    scriptCommand,
+    scriptContent,
+    scriptUse,
     stepEnabled,
     selectionTarget,
     promptText,
@@ -1598,7 +1607,33 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       {/* Script step fields (script mode only) */}
       {isScriptMode && (
         <div className="flex flex-col flex-1 min-h-0 overflow-auto px-3 py-3 bg-editor-bg">
-          {!isBulkMode && (
+          {!isBulkMode && scriptUse !== undefined && (
+            <div
+              className="space-y-2 rounded-sm border border-panel-border p-3 text-sm"
+              id="script-step-preset-reference"
+              data-testid="script-step-preset-reference"
+            >
+              <div className="text-xs font-semibold uppercase text-description-fg">
+                Preset
+              </div>
+              <div className="font-mono">{scriptUse}</div>
+              {scriptParams && Object.keys(scriptParams).length > 0 && (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-xs">
+                  {Object.entries(scriptParams).map(([name, value]) => (
+                    <Fragment key={name}>
+                      <dt className="text-description-fg">{name}</dt>
+                      <dd className="break-all">{value}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              )}
+              <p className="text-xs text-description-fg">
+                The script and its check come from this preset in the workflow's
+                conditions.
+              </p>
+            </div>
+          )}
+          {!isBulkMode && scriptUse === undefined && (
             <ScriptConditionEditor
               variant="scriptStep"
               schemaPath="steps[]"
@@ -1747,6 +1782,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             stepType,
             promptText,
             scriptCommand,
+            scriptUse,
             subWorkflowPath,
             subWorkflowInline,
           }).trim().length > 0

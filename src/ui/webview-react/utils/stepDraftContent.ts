@@ -11,6 +11,8 @@ export interface StepDraftContentFields {
   stepType: WorkflowStepType;
   promptText: string;
   scriptCommand: string;
+  /** The preset a reference script step names; it stands in for the command. */
+  scriptUse?: string;
   subWorkflowPath: string;
   /** Workflow mode's Inline form (D13), or null for the File form. */
   subWorkflowInline: InlineSubWorkflowEditorShell | null;
@@ -26,7 +28,7 @@ export function getStepDraftContent(draft: StepDraftContentFields): string {
     case STEP_TYPES.PROMPT:
       return draft.promptText;
     case STEP_TYPES.SCRIPT:
-      return draft.scriptCommand;
+      return draft.scriptUse ?? draft.scriptCommand;
     case STEP_TYPES.WORKFLOW:
       if (draft.subWorkflowInline === null) return draft.subWorkflowPath;
       return draft.subWorkflowInline.definition === undefined

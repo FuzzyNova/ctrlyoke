@@ -5718,6 +5718,11 @@ export const PROMPT_PROPERTIES = {
 
   // Script step properties
   SCRIPT: "script",
+  /** A script step's preset reference (`{ type: script, use, params? }`). */
+  USE: "use",
+  PARAMS: "params",
+  /** Internal MCP provenance: env/param keys supplied as literal values. */
+  MCP_LITERAL_ENV_KEYS: "mcpLiteralEnvKeys",
   WORKFLOW_REF: "workflow",
   ENV: "env",
   TIMEOUT: "timeoutSec",
@@ -5829,6 +5834,9 @@ export type WorkflowObjectKind =
 
 /** Script-step fields copied from authored workflow files into normalized steps. */
 export const SCRIPT_STEP_COPY_FIELDS = [
+  PROMPT_PROPERTIES.USE,
+  PROMPT_PROPERTIES.PARAMS,
+  PROMPT_PROPERTIES.MCP_LITERAL_ENV_KEYS,
   PROMPT_PROPERTIES.EXECUTION_MODE,
   PROMPT_PROPERTIES.SECRETS,
   PROMPT_PROPERTIES.ENV,
