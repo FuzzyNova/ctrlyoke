@@ -18,6 +18,9 @@ differ, this spec's **Decisions** win; otherwise implement phase 2 from it.
 the INLINE `levels`, `InlineChildRunResolver`, frame modes, one breadcrumb, summary rows,
 child undo, runs-of-this-step, attention badge and the CLI/MCP gaps. Its §8 is the step
 breakdown; its §10 amendments are applied below.
+`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` is the same for phase 4 (rounds 15–18),
+as corrected by the Decision "Phase 4 design note review (round 14)"; its §12 amendments are
+applied here once the corrected note is reviewed.
 
 ## Why
 
@@ -986,26 +989,81 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       still hand one recorder harness to concurrent children (`recorder.onSend`,
       `prepareSentPrompt` cases): the same latent hang.
 
+- **Round 13 (reviewed 2026-12-03): phase 3 close-out, phase 4 design.** All five steps
+  landed. `npm test` green (extension 10185, ui 5626).
+  - `b9239fd22` (13a): busy events (`preToolUse`, `userPromptSubmit`) installed as
+    install-only alongside an awaiting-input source (`HookNotificationPlan.busyEvents`), never
+    emitted as notifications; `hookAwaitingInput` reset on leaving `RUNNING`; cycle-start
+    clear pushes the summary; retired entries dropped on retire/dispose. All five hook
+    scripts forward both events (Qwen checked in review).
+  - `4849550c1` (13b): `ChildRunDeleter` under the launcher's segment `withFileLock`, anchor
+    cleanup when the attempt is gone, `restoreAfterRebind` reinstates only unchanged frames,
+    menu unmount scoped to its request (a parent change closes the menu rather than
+    refetching; accepted), label formatters in `DashboardConstants.ts`.
+  - `d187795ed` (13c): missing `executionState` treated as idle, `SHOWN_RUN_SUMMARY_UPDATED`
+    on `isSameRunAddress` against the applied address, `import type`, `isImportedRootRun` by
+    key and ref, one bounded summary retry.
+  - `eb7b0e0dc` (13d): `sub-workflow-steps.md` and comments describe children inside the
+    parent run. It converted no test fixtures (claimed none was concurrent; see below).
+  - `bca8f3173` (13e): `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md`. An independent
+    review confirmed its code claims (launch vs projection inheritance, `finalStep` not
+    adopted by a live parent, live-parent edits strip the wrapper record, a direct child
+    continue takes no lock, lazily saved revisions) but found blocking defects; see
+    Decisions, round 14.
+  - Review fixes (this pass, `a7913a4cf`): `HookEventMonitor` dispatches a poll's artifacts
+    in timestamp order (readdir order is not name order on APFS/ext4, so a busy artifact
+    could clear a later awaiting one); a Runs button shows the shared list's count only for
+    its own request; the tech-support agent template no longer names **Open run →**.
+  - Carried into round 14 (verified by reading the code):
+    - **Attention.** `preToolUse` fires before the permission prompt for the same tool, so
+      after an approval nothing clears the state until the next tool or prompt; add
+      `postToolUse` as a busy event. The test seams `handleHookArtifact`,
+      `requestHeadlessApproval`, `notifyExecutionCycleStarted` were made public on
+      `WorkflowInstance`; make them protected behind a test subclass (the registry needs an
+      instance factory seam, it calls `new WorkflowInstance` at ~:798). CHANGELOG note that
+      a hook process now runs per tool call when awaiting-input is on.
+    - **Host nits.** `ChildRunDeleter` `mkdir(..., {recursive: true})` of the segment's
+      parent recreates `run-…/children/` for a deleted parent run (a phantom run dir);
+      `RunViewPublisher`'s summary retry timer is not tracked for `dispose()` and runs for
+      every non-terminal push, not only on settle, and the bounded case is untested;
+      `CHILD_RUN_ROWS_UPDATED` still compares `describeRunAddress` with
+      `displayedViewAddress`; `InlineProjectionRegistry.revisions` is not pruned on
+      `dropClient`.
+    - **Docs.** `docs/workflows/sub-workflow-steps.md` ~:907–934 ("Continuing a child run
+      directly"), ~:190–194 and ~:880–881 describe a direct child continue that the code
+      refuses (`ChildRunDirectActionError`); `CHANGELOG.md` Unreleased contradicts itself
+      (~:35 refused vs ~:72 works) and ~:67 still describes child workflows in Recently
+      deleted and a dropdown group.
+    - **Test fixtures.** About 12 `subWorkflowHost.integration.test.ts` cases hand one
+      harness to a parent and its child (~4567, 5184, 5272, 5380, 5492, 5785, 5887, 6020,
+      9330, 10887, 11028, 11282). They pass only because each step re-creates its
+      integration; the test rule and `MockIntegrationFactory`'s comment name child runs.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 13 (queued 2026-12-03): phase 3 close-out, phase 4 design.**
-   - 13a. Attention fixes (carry above).
-   - 13b. Deletion and runs-menu hardening (carry above).
-   - 13c. Host/dashboard nits (carry above).
-   - 13d. Docs, comments and test fixtures (carry above).
-   - 13e. Phase 4 design note `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` (the
-     "Phase 4 spike" remaining scope, the mutation arm, launch record, "+N follow-ups",
-     child follow-ups in the merged view, step breakdown).
-2. **Round 14: review the phase 4 design** (apply its amendments to this spec, decide its
-   questions), then its first implementation round (the spike scope: runtime-only
-   `run.json`, join-on-read, child `append` into the parent run).
-3. **Round 15–16: rest of phase 4** (mutation arm for edit/remove/reorder, undo, launch
-   record, `continue`/`append --child` on the CLI, "+N follow-ups", follow-ups in the
-   merged view).
-4. **Round 17: file snapshots (phase 5).**
-5. **Round 18: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 14 (queued 2026-12-03): phase 4 design amendments, round 13 carry.**
+   - 14a. Amend the phase 4 note (Decisions, round 14): stable ids, file children, defaults
+     semantics, trust hole, wrapper hash, timeline snapshots, tree-executing checks,
+     `RunTreeLockHost` location, CLI surfaces, `CTRLYOKE_WORKING_FILE`, a re-ordered step
+     breakdown that keeps `npm test` green.
+   - 14b. Attention follow-ups (carry above).
+   - 14c. Host nits (carry above).
+   - 14d. Docs and CHANGELOG (carry above).
+   - 14e. Test fixtures (carry above).
+2. **Round 15: phase 4 spike, first half** (as the amended note's breakdown says; forecast:
+   stable ids, builder + launch inputs + shadow `run.json`, `ChildRunStore` and the engine on
+   the join with a derived legacy copy kept, the append transaction with the parent idle
+   and running, `finalStep` adoption).
+3. **Round 16: spike second half and the gate** (`RunTreeLockHost`, `continue`/`append
+--child`, Q7 refusal, tree-executing checks, New Run (Don't Start) carry, host-level undo;
+   then the fallback decision).
+4. **Rounds 17–18: rest of phase 4** (reader fan-out and the flip to `run.json` only, full
+   mutation arm, dashboard host and webview, "+N follow-ups", Q11 inheritance switch,
+   cleanup).
+5. **Round 19: file snapshots (phase 5).**
+6. **Round 20: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1172,3 +1230,55 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
 - **A failed child's retired attention lasts until the root's next execution or terminal
   state (round 12).** A later attempt at the same path in the same root execution does not
   clear it. Accepted as the spec words it.
+- **Phase 4 design note review (round 14, orchestrator; Nathan may overrule).** The note
+  stands, with these corrections, which step 14a applies to the note before any phase 4 code:
+  - **Stable step and group ids are required.** `withPositionalStepIds` and
+    `projectInlineDefinition` renumber from the current topology, and `parallelWithCurrent`
+    promotes a running step into a new group (`p3` becomes `p3.1`, the group becomes
+    `inline-k`), orphaning its runtime key and `activeParallelGroup`. Decided: persist each
+    step's id and each group's id in the run file's inline bodies (run-file only, stripped by
+    Save, Save As, Extract and `seedNewRun` like `resolvedWorkflow`), so ids commit atomically
+    with the definition. A new step gets the next unused id, never a recomputed one. The
+    alternative, an id list in `run.json`, cannot commit atomically with the root write. 14a
+    may reverse this only with a concrete blocker, documented.
+  - **File children keep the phase 2 self-contained layout until phase 5.** Phase 4 converts
+    inline children only; the self-contained reader is live code, not legacy, until then, and
+    the 16c "no child `workflow.ctrlyoke.json`" invariant waits for phase 5.
+  - **Recorded settings defaults overwrite their keys** in the rebuild: `populateSettingsDefaults`
+    returns a merged `toolPermissions` for a partial authored object, so "only where
+    undefined" loses settings-sourced tool rules.
+  - **Rebuilding for execution requires `anchor.launchContextHash`.** An anchor without one is
+    untrusted for execution (`verifyLaunchContextAnchor` trusts it today).
+  - **Record a wrapper body hash at launch** to know "unchanged since launch"; a built-hash
+    mismatch is a logged warning, not permanent untrust (a later builder may legitimately
+    differ; version the builder).
+  - **A child timeline commits a definition snapshot only when the child's built definition
+    changes**, not on every root revision; `RunOutputResolver`'s hard-coded initial revision
+    1 must follow.
+  - **`isRunInFlight`, undo's in-flight refusal and status count a lock's
+    `executingChildren`**, so a direct-continued child under an idle root reads as executing.
+  - **`RunTreeLockHost` lives in a core module the CLI also uses**, not in
+    `WorkflowInstanceRegistry`.
+  - **Q6 reversed: a direct child continue while the root executes is refused in phase 4**
+    ("the parent is running"). Running it concurrently bypasses the parallel-group checkout
+    protections. Q7 (root continue refused while a direct-continued child runs) lands with
+    `RunTreeLockHost`, as does Stop for a direct-continued child.
+  - **CLI:** `append` always continues; `step edit/remove/reorder --child` are in scope
+    (spec "The model" item 1). Q12 is moot: `run --run` is refused already.
+  - **`CTRLYOKE_WORKING_FILE` inside an inline child names its `run.json`** (a released
+    env var whose documented meaning is the run's workflow copy): the hooks and MCP docs
+    say so when it lands.
+  - **The spike must keep `npm test` green between steps**: keep writing a derived legacy
+    `workflow.ctrlyoke.json` from the join through the spike, and do the ~40-reader fan-out
+    and the flip to `run.json` only after the gate. The Q11 inheritance switch is its own
+    step, not part of a behaviour-neutral one. Host-level undo is in the spike; the
+    dashboard undo arm waits for the dashboard host step.
+  - **Not applied:** the note's "a nested file child stores its snapshot in its own launch
+    record". The launch record is immutable, so a follow-up could not edit it; left to the
+    phase 5 design.
+  - Accepted as recommended: Q1 (launch record in the manifest's
+    `launchContext.definitionInputs`), Q2, Q3, Q4, Q8 (with the snapshot dedup), Q9, Q10.
+    **Need Nathan's confirmation (user-visible), proceeding as recommended meanwhile:** Q5
+    (a `finalStep` child's own appends persist into later passes) and Q11 (a child launch
+    inherits the parent's authored root, so a resumed parent's new child sees current
+    settings while the parent keeps its frozen ones).
