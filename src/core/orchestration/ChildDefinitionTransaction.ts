@@ -53,7 +53,7 @@ import {
 } from "../InlineProjection";
 import { inlineWorkflowIssues } from "../PromptFileParser";
 import { assertStartedStepPositionsPreserved } from "../StepIdentity";
-import { WorkingFileManager } from "../WorkingFileManager";
+import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
 import {
   buildDefinitionSnapshot,
   stripViewOnlyWorkflowStepFields,
@@ -467,7 +467,7 @@ export class ChildDefinitionTransaction {
             if (unchangedDefinition) {
               return {
                 result,
-                workingFile: withoutName(copy),
+                workingFile: withoutChildRunName(copy),
                 definitionRevision: rootRevision,
                 rootDefinitionRevision: rootRevision,
                 descriptorRevision: descriptor.revision,
@@ -586,13 +586,6 @@ export class ChildDefinitionTransaction {
   }
 }
 
-/** A child's copy shape: a run file never holds `name` (the manifest names a child). */
-function withoutName(file: WorkingFile): WorkingFile {
-  const { name: _displayName, ...rest } = file;
-  void _displayName;
-  return rest;
-}
-
 /** Record `timelineRevision` on the child's timeline; a no-op once it is there. */
 async function commitChildTimeline(
   stateRoot: string,
@@ -640,7 +633,7 @@ async function reconcileLaggingChild(
   joined: WorkingFile,
   state: ChildRunState
 ): Promise<ChildRunState> {
-  const shape = withoutName(joined);
+  const shape = withoutChildRunName(joined);
   const expected = childRunStateOf(shape, state);
   const lagging = expected.definitionHash !== state.definitionHash;
   if (lagging) {
@@ -650,16 +643,15 @@ async function reconcileLaggingChild(
     await WorkingFileManager.writeWorkingFileAtomic(copyPath, shape, {
       skipLock: true,
     });
+    await commitChildTimeline(
+      stateRoot,
+      address,
+      expected.timelineRevision,
+      shape,
+      joined.name
+    );
   }
-  const settled = lagging ? expected : state;
-  await commitChildTimeline(
-    stateRoot,
-    address,
-    settled.timelineRevision,
-    shape,
-    joined.name
-  );
-  return settled;
+  return lagging ? expected : state;
 }
 
 /**
@@ -866,10 +858,8 @@ function rewriteCopy(
   });
   // A run file never holds `name` (the manifest names a child), so the copy
   // regenerated from the join does not either.
-  const { name: _displayName, ...copyWithoutName } = copy;
-  void _displayName;
   const newCopy: WorkingFile = {
-    ...copyWithoutName,
+    ...withoutChildRunName(copy),
     steps,
     parallelGroups: rebuilt.parallelGroups ?? [],
     definitionRevision: rootRevision,

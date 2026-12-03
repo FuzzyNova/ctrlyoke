@@ -209,6 +209,13 @@ export function applyWorkflowPropertyWrites(
   return appliedKeys;
 }
 
+/** Remove the display name from a child's derived run file. */
+export function withoutChildRunName(file: WorkingFile): WorkingFile {
+  const { name: _displayName, ...rest } = file;
+  void _displayName;
+  return rest;
+}
+
 /**
  * Replace a run's steps with an undo/redo snapshot: the pure half of
  * {@link WorkingFileManager.syncStepsForUndoRedoAtRun}, so a joined child's
@@ -1033,9 +1040,7 @@ export class WorkingFileManager {
     this.queueAccess.setTimelineRevision?.(joined.timelineRevision);
     // A run file never holds `name` (the lineage owns it, and a child's is its
     // manifest's), so neither does the copy the engine's next write derives.
-    const { name: _displayName, ...workingFile } = joined.workingFile;
-    void _displayName;
-    return workingFile;
+    return withoutChildRunName(joined.workingFile);
   }
 
   /**

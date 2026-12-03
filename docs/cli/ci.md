@@ -69,7 +69,10 @@ Exit code `3` means only that the harness's executable wasn't found.
 
 ### The JSON result
 
-`run --json` writes one object (`schemaVersion: 1`) when the run ends:
+`run --json` writes one object (`schemaVersion: 1`) when the run ends. The
+JSON results of `continue --child` and `append --child` also include an
+optional top-level `child`: its root-relative selector can be pasted directly
+into `--child` with the same `workflowKey` and `runRef`.
 
 | Field                      | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

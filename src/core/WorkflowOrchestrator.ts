@@ -7304,9 +7304,29 @@ export class WorkflowOrchestrator
             `Cannot undo or redo while the child run is in state ${state}`
           );
         }
+        const runtimeById = new Map(
+          (current.steps ?? []).map((step) => [
+            step._runtime?.stepId,
+            step._runtime,
+          ])
+        );
+        const rebasedSteps = staged.steps.map((step) => {
+          const id = step._runtime?.stepId;
+          const { _runtime: _staleRuntime, ...definition } = step;
+          void _staleRuntime;
+          const runtime = id === undefined ? undefined : runtimeById.get(id);
+          return {
+            ...definition,
+            ...(runtime
+              ? { _runtime: runtime }
+              : id
+                ? { _runtime: { stepId: id } }
+                : {}),
+          } as WorkflowStep;
+        });
         const { workingFile } = transformUndoRedo(
           current,
-          staged.steps,
+          rebasedSteps,
           staged.parallelGroups,
           ids
         );

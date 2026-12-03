@@ -983,10 +983,7 @@ export class RunContinuationService {
     address: RunAddress
   ): Promise<WorkingFile> {
     if (isChildRunAddress(address)) {
-      const joined = await ChildRunStore.readJoined(
-        workspaceRoot,
-        address
-      ).catch(() => undefined);
+      const joined = await ChildRunStore.readJoined(workspaceRoot, address);
       if (joined && !joined.selfContained && joined.trusted)
         return joined.workingFile;
     }

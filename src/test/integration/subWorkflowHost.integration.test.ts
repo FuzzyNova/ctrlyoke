@@ -70,7 +70,10 @@ import {
   TIMELINE_EVENT_TYPES,
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
-import { WorkingFileManager } from "../../core/WorkingFileManager";
+import {
+  WorkingFileManager,
+  transformUndoRedo,
+} from "../../core/WorkingFileManager";
 import {
   isSubWorkflowStep,
   type AuthoredInlineWorkflowDefinition,
@@ -8124,6 +8127,217 @@ suite("Sub-workflow host end to end", () => {
       fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
     ]);
   }
+
+  test("undo rebases runtime observed after the session read", async () => {
+    const workspace = makeTempDir("ctrlyoke-undo-runtime-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const orchestrator = createInlineTestOrchestrator(
+      workspace,
+      "undo-runtime"
+    );
+    const original = ChildDefinitionTransaction.mutate;
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const inline = await inlineAddressOf(workspace, address);
+      assert.ok(inline);
+      const appended = await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: "true" }],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        100
+      );
+      const joined = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      const id = joined.steps![0]._runtime!.stepId!;
+      ChildDefinitionTransaction.mutate = (async (
+        ...args: Parameters<typeof original>
+      ) => {
+        const statePath = WorkflowPaths.childRunStatePath(workspace, address);
+        const state = JSON.parse(await fs.readFile(statePath, "utf8"));
+        state.stepRuntime[id].completedAt = 123456789;
+        await fs.writeFile(statePath, JSON.stringify(state));
+        return original(...args);
+      }) as typeof original;
+      await orchestrator.syncStepsForUndoRedo(
+        inlineMutation(inline, appended.definitionRevision),
+        joined.steps!.slice(0, 1),
+        null,
+        "client"
+      );
+      const after = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      assert.strictEqual(after.steps![0]._runtime?.completedAt, 123456789);
+    } finally {
+      ChildDefinitionTransaction.mutate = original;
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a continuation propagates an unreadable child manifest", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-bad-manifest-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      await fs.writeFile(
+        WorkflowPaths.runAddressManifestPath(workspace, address),
+        "{"
+      );
+      await assert.rejects(
+        RunContinuationService.validateContinuationTarget(
+          workspace,
+          directContinuationOf(address)
+        ),
+        /manifest is unreadable/
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a stale revision leaves a current child's timeline untouched", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-stale-timeline-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const paths = [
+        WorkflowPaths.runAddressEventsPath(workspace, address),
+        WorkflowPaths.runAddressManifestPath(workspace, address),
+      ];
+      const manifest = JSON.parse(await fs.readFile(paths[1], "utf8"));
+      await fs.writeFile(
+        paths[1],
+        JSON.stringify({ ...manifest, schemaVersion: 999 })
+      );
+      const before = await Promise.all(
+        paths.map((p) => fs.readFile(p, "utf8"))
+      );
+      const revision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+      await assert.rejects(
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          ownExecutionOf(address),
+          [{ type: "script", script: "true" }],
+          revision + 1,
+          100
+        ),
+        /revision/i
+      );
+      assert.deepStrictEqual(
+        await Promise.all(paths.map((p) => fs.readFile(p, "utf8"))),
+        before
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("the locked undo transform rejects a staged edit of an executed step", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-undo-recheck-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const joined = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile;
+      const staged = [{ ...joined.steps![0], script: "true" } as WorkflowStep];
+      const before = await childFilesOnDisk(workspace, address);
+      await assert.rejects(
+        ChildDefinitionTransaction.mutate(
+          workspace,
+          address,
+          joined.definitionRevision ?? 1,
+          (current, ids) => transformUndoRedo(current, staged, undefined, ids),
+          { action: RUN_CONTINUATION_ACTIONS.EDIT }
+        ),
+        /already run/
+      );
+      assert.deepStrictEqual(
+        await childFilesOnDisk(workspace, address),
+        before
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a nested child transaction appends and removes in the root wrapper", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-nested-transaction-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                {
+                  type: "workflow",
+                  workflow: { steps: [{ type: "script", script: "true" }] },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await rerunParent(parent);
+      const child = launchedChild(instances, parent);
+      const address = recordedChildAddress(child, 0);
+      const revision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+      const appended = await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: touchScript("nested.txt") }],
+        revision,
+        100
+      );
+      const root = await readRunFileAt(workspace, rootOf(address));
+      const nested = wrapperBodyItems(
+        wrapperBodyItems(root.steps![0])[0] as WorkflowStep
+      );
+      assert.strictEqual(nested.length, 2);
+      assert.deepStrictEqual(scriptsOf(nested), [
+        "true",
+        touchScript("nested.txt"),
+      ]);
+      await RunContinuationService.removeStepsAtRun(
+        workspace,
+        ownExecutionOf(address),
+        [1],
+        appended.definitionRevision
+      );
+      const after = await readRunFileAt(workspace, rootOf(address));
+      assert.deepStrictEqual(
+        scriptsOf(
+          wrapperBodyItems(wrapperBodyItems(after.steps![0])[0] as WorkflowStep)
+        ),
+        ["true"]
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
 
   test("undoing a child's append is a wrapper replacement in its root, and a redo restores the same stable id", async () => {
     const workspace = makeTempDir("ctrlyoke-child-undo-");

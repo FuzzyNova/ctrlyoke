@@ -174,6 +174,7 @@ import {
   StepOutputTextMode,
   LOGS_DIR,
   QUEUE_POSITION,
+  RUN_CONTINUATION_ACTIONS,
   STEP_TYPES,
   SCRIPT_STEP_COPY_FIELDS,
   PROMPT_PROPERTIES,
@@ -2357,7 +2358,7 @@ export class CtrlYokeMCPServer {
       this.workspaceRoot,
       selected.address,
       lineageRepository,
-      "edit",
+      RUN_CONTINUATION_ACTIONS.EDIT,
       true
     );
     const workingFile = await this.readAttachedRun(
@@ -2482,7 +2483,7 @@ export class CtrlYokeMCPServer {
       this.workspaceRoot,
       selected.address,
       lineageRepository,
-      "edit",
+      RUN_CONTINUATION_ACTIONS.EDIT,
       true
     );
     const removed = await RunContinuationService.removeStepsAtRun(
@@ -2515,7 +2516,7 @@ export class CtrlYokeMCPServer {
       this.workspaceRoot,
       selected.address,
       lineageRepository,
-      "edit",
+      RUN_CONTINUATION_ACTIONS.EDIT,
       true
     );
     const reordered = await RunContinuationService.reorderStepsAtRun(

@@ -1,5 +1,8 @@
 import type { JoinedChildRun } from "./ChildRunStore";
-import { RUN_CONTINUATION_ACTIONS } from "../../types/DashboardConstants";
+import {
+  RUN_CONTINUATION_ACTIONS,
+  type RunContinuationAction,
+} from "../../types/DashboardConstants";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
 
@@ -83,7 +86,7 @@ export function childRunNotContinuableMessage(reason: string): string {
 /** Shared execution eligibility for CLI append/continue and the engine. */
 export function assertChildRunContinuable(
   joined: JoinedChildRun,
-  action = "continue"
+  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
 ): void {
   if (joined.selfContained && !joined.legacy)
     throw new ChildRunDirectActionError(action);
