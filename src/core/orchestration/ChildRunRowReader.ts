@@ -1,7 +1,6 @@
 import * as fs from "fs/promises";
-import { createReadStream } from "fs";
-import { streamFileLines } from "../../utils/TextLines";
-import { settlementChildKey } from "../../utils/ChildRunIdentity";
+import type { FileHandle } from "fs/promises";
+import { childAttemptKey } from "../../utils/ChildRunIdentity";
 import * as path from "path";
 import type { WorkingFile, SubWorkflowOutput } from "../../types/CtrlYokeTypes";
 import {
@@ -22,11 +21,107 @@ import {
 } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { formatStepTargetLabel } from "../../utils/FinalStepLabels";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
+import { Log } from "../../utils/Log";
 import { sumWorkflowTokenTotals } from "./WorkflowTokenTotalsReducer";
 
 const MAX_ATTEMPTS_PER_SEGMENT = 50;
 
 type Settlement = { eventType: string; payload: SubWorkflowOutput };
+
+interface LineTail {
+  parts: Buffer[];
+  length: number;
+  skipLf: boolean;
+}
+
+interface TimelineCursor {
+  offset: number;
+  dev: number;
+  ino: number;
+  mtimeMs: number;
+  tail: LineTail;
+}
+
+const EMPTY_TAIL = (): LineTail => ({ parts: [], length: 0, skipLf: false });
+const SETTLEMENT_BYTES = Buffer.from(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED);
+const CHANGE_BYTES = [
+  TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED,
+  TIMELINE_EVENT_TYPES.UNDO_APPLIED,
+  TIMELINE_EVENT_TYPES.REDO_APPLIED,
+].map((type) => Buffer.from(type));
+
+/**
+ * Scan a byte range, retaining an unfinished line without decoding it. CRLF,
+ * lone CR and lone LF match TextLines' line boundaries.
+ */
+export async function scanTimelineLines(
+  handle: FileHandle,
+  start: number,
+  end: number,
+  tail: LineTail | undefined,
+  needles: readonly Buffer[],
+  onLine: (line: string) => void,
+  flushTail = false
+): Promise<LineTail> {
+  const pending: LineTail = {
+    parts: [...(tail?.parts ?? [])],
+    length: tail?.length ?? 0,
+    skipLf: tail?.skipLf ?? false,
+  };
+  const emit = () => {
+    const line =
+      pending.parts.length === 1
+        ? pending.parts[0]
+        : Buffer.concat(pending.parts, pending.length);
+    pending.parts = [];
+    pending.length = 0;
+    if (needles.some((needle) => line.includes(needle)))
+      onLine(line.toString("utf8"));
+  };
+  if (end > start) {
+    let bytesRead = 0;
+    const stream = handle.createReadStream({
+      start,
+      end: end - 1,
+      autoClose: false,
+    });
+    for await (const chunk of stream) {
+      const buffer = chunk as Buffer;
+      bytesRead += buffer.length;
+      let from = 0;
+      if (pending.skipLf) {
+        if (buffer[0] === 10) from = 1;
+        pending.skipLf = false;
+      }
+      let lf = buffer.indexOf(10, from);
+      let cr = buffer.indexOf(13, from);
+      while (lf >= 0 || cr >= 0) {
+        const next = lf < 0 ? cr : cr < 0 ? lf : Math.min(lf, cr);
+        if (next > from) {
+          pending.parts.push(buffer.subarray(from, next));
+          pending.length += next - from;
+        }
+        emit();
+        from = next + 1;
+        if (buffer[next] === 13) {
+          if (from === buffer.length) pending.skipLf = true;
+          else if (buffer[from] === 10) from++;
+        }
+        if (lf >= 0 && lf < from) lf = buffer.indexOf(10, from);
+        if (cr >= 0 && cr < from) cr = buffer.indexOf(13, from);
+      }
+      if (from < buffer.length) {
+        pending.parts.push(buffer.subarray(from));
+        pending.length += buffer.length - from;
+      }
+    }
+    if (bytesRead !== end - start)
+      throw new Error("Timeline changed while reading");
+  }
+  if (flushTail && pending.length) emit();
+  return pending;
+}
 
 /** Reads child rows without replaying child output. File stamps include descendants. */
 export class ChildRunRowReader {
@@ -37,19 +132,91 @@ export class ChildRunRowReader {
 
   private readonly changeCache = new Map<
     string,
-    { offset: number; changed: Set<string>; undone: Set<string> }
+    { cursor: TimelineCursor; changed: Set<string>; undone: Set<string> }
   >();
 
+  private readonly settlementCache = new Map<
+    string,
+    { cursor: TimelineCursor; values: Map<string, SubWorkflowOutput> }
+  >();
+
+  private readonly fileQueues = new Map<string, Promise<void>>();
+  private generation = 0;
+
+  /** Evict all cached rows and timeline projections. */
   clear(): void {
+    this.generation++;
     this.cache.clear();
     this.settlementCache.clear();
     this.changeCache.clear();
   }
 
-  private readonly settlementCache = new Map<
-    string,
-    { stamp: string; values: Map<string, SubWorkflowOutput> }
-  >();
+  /** Evict a run and its descendants without discarding unrelated runs. */
+  clearRun(runDir: string): void {
+    this.generation++;
+    const contains = (file: string) => {
+      const relative = path.relative(runDir, file);
+      return (
+        relative === "" ||
+        (!relative.startsWith(`..${path.sep}`) &&
+          relative !== ".." &&
+          !path.isAbsolute(relative))
+      );
+    };
+    for (const cache of [this.cache, this.settlementCache, this.changeCache])
+      for (const key of cache.keys()) if (contains(key)) cache.delete(key);
+  }
+
+  private async withTimeline<T>(
+    file: string,
+    previous: TimelineCursor | undefined,
+    project: (
+      cursor: TimelineCursor,
+      reset: boolean,
+      handle: FileHandle,
+      size: number
+    ) => Promise<T>
+  ): Promise<T> {
+    const handle = await fs.open(file, "r");
+    try {
+      const stat = await handle.stat();
+      const reset =
+        !previous ||
+        previous.dev !== stat.dev ||
+        previous.ino !== stat.ino ||
+        stat.size < previous.offset ||
+        (stat.size === previous.offset && stat.mtimeMs !== previous.mtimeMs);
+      const cursor: TimelineCursor = reset
+        ? {
+            offset: 0,
+            dev: stat.dev,
+            ino: stat.ino,
+            mtimeMs: stat.mtimeMs,
+            tail: EMPTY_TAIL(),
+          }
+        : { ...previous };
+      cursor.mtimeMs = stat.mtimeMs;
+      return await project(cursor, reset, handle, stat.size);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  private async serialize<T>(file: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.fileQueues.get(file);
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.fileQueues.set(file, next);
+    if (previous) await previous;
+    try {
+      return await task();
+    } finally {
+      release();
+      if (this.fileQueues.get(file) === next) this.fileQueues.delete(file);
+    }
+  }
 
   async read(
     stateRoot: string,
@@ -105,7 +272,7 @@ export class ChildRunRowReader {
             ? (step?._runtime?.stepId ?? segment)
             : STEP_KEY_FORMAT.FINAL_STEP;
         const settlement = settlements.get(
-          settlementChildKey({ child: { segment, attempt: attempt.attempt } })!
+          childAttemptKey(segment, attempt.attempt)
         );
         const row = await this.readAttempt(
           attempt.dir,
@@ -136,37 +303,57 @@ export class ChildRunRowReader {
     dir: string
   ): Promise<Map<string, SubWorkflowOutput>> {
     const file = path.join(dir, TIMELINE_STORAGE_FILES.EVENTS);
-    let stamp: string;
-    try {
-      const stat = await fs.stat(file);
-      stamp = `${stat.mtimeMs}:${stat.size}`;
-    } catch {
-      return new Map();
-    }
-    const cached = this.settlementCache.get(file);
-    if (cached?.stamp === stamp) return cached.values;
-    const settlements = new Map<string, SubWorkflowOutput>();
-    try {
-      for await (const line of streamFileLines(file)) {
-        if (!line.includes(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED)) continue;
-        try {
-          const event = JSON.parse(line) as Settlement;
-          if (
-            event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
-            event.payload?.child
-          ) {
-            const key = settlementChildKey(event.payload);
-            if (key) settlements.set(key, event.payload);
+    return this.serialize(file, async () => {
+      const generation = this.generation;
+      const cached = this.settlementCache.get(file);
+      try {
+        return await this.withTimeline(
+          file,
+          cached?.cursor,
+          async (cursor, reset, handle, size) => {
+            const values = reset
+              ? new Map<string, SubWorkflowOutput>()
+              : new Map(cached?.values);
+            cursor.tail = await scanTimelineLines(
+              handle,
+              cursor.offset,
+              size,
+              cursor.tail,
+              [SETTLEMENT_BYTES],
+              (line) => {
+                try {
+                  const event = JSON.parse(line) as Settlement;
+                  if (
+                    event.eventType ===
+                      TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
+                    event.payload?.child
+                  ) {
+                    const { segment, attempt } = event.payload.child;
+                    values.set(
+                      childAttemptKey(segment, attempt),
+                      event.payload
+                    );
+                  }
+                } catch {
+                  /* tolerate malformed timeline lines */
+                }
+              }
+            );
+            cursor.offset = size;
+            if (generation === this.generation)
+              this.settlementCache.set(file, { cursor, values });
+            return values;
           }
-        } catch {
-          /* tolerate an incomplete timeline line */
-        }
+        );
+      } catch (error) {
+        if (!hasErrnoCode(error, "ENOENT"))
+          Log.warn(
+            `[ChildRunRowReader] Could not read settlements: ${getErrorMessage(error)}`
+          );
+        this.settlementCache.delete(file);
+        return new Map();
       }
-    } catch {
-      /* a new run need not have a timeline yet */
-    }
-    this.settlementCache.set(file, { stamp, values: settlements });
-    return settlements;
+    });
   }
 
   private async readAttempt(
@@ -178,6 +365,7 @@ export class ChildRunRowReader {
     settlement: SubWorkflowOutput | undefined,
     attemptsTruncated: boolean
   ): Promise<ChildRunRowData | undefined> {
+    const generation = this.generation;
     const descendants: string[] = [];
     for await (const entry of WorkflowPaths.listChildRunDirs(dir))
       descendants.push(entry.dir);
@@ -195,7 +383,7 @@ export class ChildRunRowReader {
         files.map(async (file) => {
           try {
             const stat = await fs.stat(file);
-            return [file, stat.mtimeMs, stat.size];
+            return [file, stat.dev, stat.ino, stat.mtimeMs, stat.size];
           } catch {
             return [file];
           }
@@ -263,7 +451,7 @@ export class ChildRunRowReader {
         descendantCount: descendants.length,
         changeCount,
       };
-      this.cache.set(dir, { stamp, row });
+      if (generation === this.generation) this.cache.set(dir, { stamp, row });
       return row;
     } catch {
       return undefined;
@@ -273,68 +461,68 @@ export class ChildRunRowReader {
   private async readChanges(
     file: string
   ): Promise<ChildRunRowData["changeCount"]> {
-    try {
-      const stat = await fs.stat(file);
-      let state = this.changeCache.get(file);
-      if (!state || stat.size < state.offset) {
-        state = { offset: 0, changed: new Set(), undone: new Set() };
-      }
-      let pending = Buffer.alloc(0);
-      if (stat.size > state.offset) {
-        const stream = createReadStream(file, {
-          start: state.offset,
-          end: stat.size - 1,
-        });
-        for await (const chunk of stream) {
-          pending = Buffer.concat([pending, chunk as Buffer]);
-          let newline: number;
-          while ((newline = pending.indexOf(10)) !== -1) {
-            const line = pending.subarray(0, newline).toString("utf8");
-            state.offset += newline + 1;
-            pending = pending.subarray(newline + 1);
-            if (
-              !line.includes(
-                TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED
-              ) &&
-              !line.includes(TIMELINE_EVENT_TYPES.UNDO_APPLIED) &&
-              !line.includes(TIMELINE_EVENT_TYPES.REDO_APPLIED)
-            )
-              continue;
-            try {
-              const event = JSON.parse(line);
-              if (
-                event.eventType ===
-                TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED
-              ) {
-                for (const change of event.payload.workspaceSnapshot
-                  .changedFiles ?? [])
-                  if (typeof change.path === "string")
-                    state.changed.add(change.path);
-              } else if (
-                event.eventType === TIMELINE_EVENT_TYPES.UNDO_APPLIED ||
-                event.eventType === TIMELINE_EVENT_TYPES.REDO_APPLIED
-              ) {
-                for (const filePath of event.payload.undoRecord.restoredFiles ??
-                  []) {
-                  if (event.eventType === TIMELINE_EVENT_TYPES.UNDO_APPLIED)
-                    state.undone.add(filePath);
-                  else state.undone.delete(filePath);
+    return this.serialize(file, async () => {
+      const generation = this.generation;
+      const cached = this.changeCache.get(file);
+      try {
+        return await this.withTimeline(
+          file,
+          cached?.cursor,
+          async (cursor, reset, handle, size) => {
+            const changed = reset
+              ? new Set<string>()
+              : new Set(cached?.changed);
+            const undone = reset ? new Set<string>() : new Set(cached?.undone);
+            cursor.tail = await scanTimelineLines(
+              handle,
+              cursor.offset,
+              size,
+              cursor.tail,
+              CHANGE_BYTES,
+              (line) => {
+                try {
+                  const event = JSON.parse(line);
+                  if (
+                    event.eventType ===
+                    TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED
+                  ) {
+                    for (const change of event.payload.workspaceSnapshot
+                      .changedFiles ?? [])
+                      if (typeof change.path === "string")
+                        changed.add(change.path);
+                  } else if (
+                    event.eventType === TIMELINE_EVENT_TYPES.UNDO_APPLIED ||
+                    event.eventType === TIMELINE_EVENT_TYPES.REDO_APPLIED
+                  ) {
+                    for (const filePath of event.payload.undoRecord
+                      .restoredFiles ?? []) {
+                      if (event.eventType === TIMELINE_EVENT_TYPES.UNDO_APPLIED)
+                        undone.add(filePath);
+                      else undone.delete(filePath);
+                    }
+                  }
+                } catch {
+                  /* tolerate malformed timeline lines */
                 }
               }
-            } catch {
-              /* tolerate malformed lines */
-            }
+            );
+            cursor.offset = size;
+            if (generation === this.generation)
+              this.changeCache.set(file, { cursor, changed, undone });
+            return {
+              total: changed.size,
+              undone: [...undone].filter((item) => changed.has(item)).length,
+            };
           }
-        }
+        );
+      } catch (error) {
+        if (!hasErrnoCode(error, "ENOENT"))
+          Log.warn(
+            `[ChildRunRowReader] Could not read changes: ${getErrorMessage(error)}`
+          );
+        this.changeCache.delete(file);
+        return undefined;
       }
-      this.changeCache.set(file, state);
-      return {
-        total: state.changed.size,
-        undone: [...state.undone].filter((item) => state.changed.has(item))
-          .length,
-      };
-    } catch {
-      return undefined;
-    }
+    });
   }
 }

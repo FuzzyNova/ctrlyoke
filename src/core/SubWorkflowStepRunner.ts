@@ -1,4 +1,4 @@
-import { streamFileLines } from "../utils/TextLines";
+import { splitLines } from "../utils/TextLines";
 import { getFinalAssistantText } from "../utils/StepOutputText";
 import {
   TIMELINE_EVENT_TYPES,
@@ -56,7 +56,7 @@ import {
   parentAddressOf,
 } from "../utils/WorkflowPaths";
 import { WorkingFileManager } from "./WorkingFileManager";
-import { getErrorMessage } from "../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
@@ -78,6 +78,7 @@ import { computeParentLaunchScope } from "./SubWorkflowLaunchContext";
 import { announceSubWorkflowChildLaunch } from "./SubWorkflowChildLaunchNotice";
 import { toOutputExecutionTarget as toWorkflowOutputExecutionTarget } from "./orchestration/StatusMessageReporter";
 import { SubWorkflowControlRelay } from "./orchestration/SubWorkflowControlRelay";
+import { scanTimelineLines } from "./orchestration/ChildRunRowReader";
 import {
   type ParallelGroupPreflightMember,
   type ParallelGroupPreflightResult,
@@ -1269,33 +1270,49 @@ async function readChildSummaryLine(
 ): Promise<string | undefined> {
   try {
     let response: string | undefined;
-    for await (const line of streamFileLines(
+    const handle = await fs.open(
       path.join(
         runAddressDir(stateRoot, address),
         TIMELINE_STORAGE_FILES.EVENTS
-      )
-    )) {
-      if (!line.includes(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)) continue;
-      try {
-        const event = JSON.parse(line);
-        if (event.eventType !== TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)
-          continue;
-        const events = event.payload?.cliOutput?.structured?.events;
-        if (Array.isArray(events)) {
-          const value = getFinalAssistantText(events);
-          const tail = value
-            .split(/\r?\n/)
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .at(-1);
-          if (tail) response = tail.slice(0, 200);
-        }
-      } catch {
-        /* tolerate an incomplete event */
-      }
+      ),
+      "r"
+    );
+    try {
+      const { size } = await handle.stat();
+      await scanTimelineLines(
+        handle,
+        0,
+        size,
+        undefined,
+        [Buffer.from(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)],
+        (line) => {
+          try {
+            const event = JSON.parse(line);
+            if (event.eventType !== TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)
+              return;
+            const events = event.payload?.cliOutput?.structured?.events;
+            if (Array.isArray(events)) {
+              const tail = splitLines(getFinalAssistantText(events))
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .at(-1);
+              if (tail) response = tail.replace(/\s+/g, " ").slice(0, 200);
+            }
+          } catch {
+            /* tolerate malformed or incomplete events */
+          }
+        },
+        true
+      );
+    } finally {
+      await handle.close();
     }
     return response;
-  } catch {
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT"))
+      Log.warn(
+        `[SubWorkflowStepRunner] Could not read child summary: ${getErrorMessage(error)}`
+      );
     return undefined;
   }
 }

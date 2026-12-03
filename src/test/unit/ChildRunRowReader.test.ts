@@ -5,8 +5,12 @@ import { suite, setup, teardown, test } from "mocha";
 import { ChildRunRowReader } from "../../core/orchestration/ChildRunRowReader";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import type { WorkingFile, WorkflowStep } from "../../types/CtrlYokeTypes";
-import { TIMELINE_STORAGE_FILES } from "../../types/WorkflowTimelineTypes";
+import {
+  TIMELINE_EVENT_TYPES,
+  TIMELINE_STORAGE_FILES,
+} from "../../types/WorkflowTimelineTypes";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import { childAddressOf } from "../../utils/WorkflowPaths";
 import { writeChildRunFixture } from "../helpers/childRunTree";
 import {
   createRunParent,
@@ -205,6 +209,366 @@ suite("ChildRunRowReader", () => {
       rows.find(
         (row) => row.child.segment === segment && row.child.attempt === 1
       )
+    );
+  });
+
+  test("orders rows by step, pass and attempt and drops the oldest attempts", async () => {
+    const parent = await createRunParent(
+      root,
+      [
+        { type: "workflow", workflow: { steps: [] } } as WorkflowStep,
+        { type: "workflow", workflow: { steps: [] } } as WorkflowStep,
+      ],
+      0
+    );
+    const working = await readWorkingFile(parent.runPath);
+    const first = childSegmentOfInlineSegment(
+      working.steps![0]._runtime!.stepId!
+    );
+    const second = childSegmentOfInlineSegment(
+      working.steps![1]._runtime!.stepId!
+    );
+    const fixture = {
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+    };
+    for (const [segment, attempt] of [
+      [second, 2],
+      [second, 1],
+      ["final-3", 1],
+      ["final-1", 2],
+      ["final-1", 1],
+      ...Array.from({ length: 52 }, (_, index) => [first, 52 - index] as const),
+    ] as const) {
+      await writeChildRunFixture({ ...fixture, child: [{ segment, attempt }] });
+    }
+    const rows = await new ChildRunRowReader().read(
+      root,
+      parent.runAddress,
+      working
+    );
+    assert.deepStrictEqual(
+      rows.map((row) => [row.child.segment, row.child.attempt]),
+      [
+        ...Array.from({ length: 50 }, (_, index) => [first, index + 3]),
+        [second, 1],
+        [second, 2],
+        ["final-1", 1],
+        ["final-1", 2],
+        ["final-3", 1],
+      ]
+    );
+    assert.ok(rows.slice(0, 50).every((row) => row.attemptsTruncated));
+    assert.ok(rows.slice(50).every((row) => !row.attemptsTruncated));
+  });
+
+  test("incrementally reads settlements and changes, including partial records and rewrites", async () => {
+    const parent = await createRunParent(
+      root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const child = await writeChildRunFixture({
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: [{ segment, attempt: 1 }],
+      state: EXECUTION_STATES.PAUSED,
+    });
+    const parentEvents = path.join(
+      path.dirname(parent.runPath),
+      TIMELINE_STORAGE_FILES.EVENTS
+    );
+    const childEvents = path.join(child.dir, TIMELINE_STORAGE_FILES.EVENTS);
+    const settlement = (summaryLine: string) =>
+      JSON.stringify({
+        eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+        payload: {
+          child: { segment, attempt: 1 },
+          summaryLine,
+          outcome: { status: "completed" },
+        },
+      });
+    const snapshot = (filePath: string) =>
+      JSON.stringify({
+        eventType: TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED,
+        payload: { workspaceSnapshot: { changedFiles: [{ path: filePath }] } },
+      });
+    const undo = (type: string, filePath: string) =>
+      JSON.stringify({
+        eventType: type,
+        payload: { undoRecord: { restoredFiles: [filePath] } },
+      });
+    const working = await readWorkingFile(parent.runPath);
+    const reader = new ChildRunRowReader();
+    const read = async () =>
+      (await reader.read(root, parent.runAddress, working))[0];
+    const run = JSON.parse(await fs.readFile(child.runFilePath, "utf8"));
+    run._runtime.currentIndex = 0;
+    await fs.writeFile(child.runFilePath, JSON.stringify(run));
+
+    await fs.writeFile(parentEvents, `${settlement("first")}\n`);
+    await fs.writeFile(childEvents, `${snapshot("one.ts")}\n`);
+    assert.strictEqual((await read()).summaryLine, "first");
+    assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
+    assert.ok((await read()).currentStep, "paused child has a current step");
+
+    // Alter the already-consumed prefix in place, then append. The cached
+    // projection must survive: an append must not rescan the old bytes.
+    for (const [file, original, replacement] of [
+      [parentEvents, "first", "other"],
+      [childEvents, "one.ts", "bad.ts"],
+    ] as const) {
+      const contents = await fs.readFile(file);
+      const handle = await fs.open(file, "r+");
+      try {
+        await handle.write(
+          Buffer.from(replacement),
+          0,
+          replacement.length,
+          contents.indexOf(original)
+        );
+      } finally {
+        await handle.close();
+      }
+    }
+    const nextSettlement = Buffer.from(settlement("second \u2028 café"));
+    const nextSnapshot = Buffer.from(snapshot("two-😀.ts"));
+    const settlementSplit = nextSettlement.indexOf(Buffer.from("é")) + 1;
+    const snapshotSplit = nextSnapshot.indexOf(Buffer.from("😀")) + 2;
+    await fs.appendFile(
+      parentEvents,
+      Buffer.concat([
+        Buffer.from(`malformed ${TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED}\n`),
+        nextSettlement.subarray(0, settlementSplit),
+      ])
+    );
+    await fs.appendFile(
+      childEvents,
+      Buffer.concat([
+        Buffer.from(
+          `malformed ${TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED}\n`
+        ),
+        nextSnapshot.subarray(0, snapshotSplit),
+      ])
+    );
+    assert.strictEqual((await read()).summaryLine, "first");
+    assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
+    for (const [file, original, replacement] of [
+      [parentEvents, "second", "edited"],
+      [childEvents, "two-", "bad-"],
+    ] as const) {
+      const contents = await fs.readFile(file);
+      const handle = await fs.open(file, "r+");
+      try {
+        await handle.write(
+          Buffer.from(replacement),
+          0,
+          replacement.length,
+          contents.indexOf(original)
+        );
+      } finally {
+        await handle.close();
+      }
+    }
+    await fs.appendFile(
+      parentEvents,
+      Buffer.concat([
+        nextSettlement.subarray(settlementSplit),
+        Buffer.from("\r"),
+      ])
+    );
+    await fs.appendFile(
+      childEvents,
+      Buffer.concat([nextSnapshot.subarray(snapshotSplit), Buffer.from("\r")])
+    );
+    assert.strictEqual((await read()).summaryLine, "second \u2028 café");
+    assert.deepStrictEqual((await read()).changeCount, { total: 2, undone: 0 });
+    await fs.appendFile(parentEvents, "\n");
+    await fs.appendFile(
+      childEvents,
+      `\n${undo(TIMELINE_EVENT_TYPES.UNDO_APPLIED, "one.ts")}\n${undo(TIMELINE_EVENT_TYPES.UNDO_APPLIED, "two-😀.ts")}\n`
+    );
+    assert.deepStrictEqual((await read()).changeCount, { total: 2, undone: 2 });
+    await fs.appendFile(
+      childEvents,
+      `${undo(TIMELINE_EVENT_TYPES.REDO_APPLIED, "one.ts")}\n`
+    );
+    assert.deepStrictEqual((await read()).changeCount, { total: 2, undone: 1 });
+
+    await fs.writeFile(parentEvents, `${settlement("reset")}\n`);
+    await fs.writeFile(childEvents, `${snapshot("reset.ts")}\n`);
+    assert.strictEqual((await read()).summaryLine, "reset");
+    assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
+
+    const longSettlement = JSON.stringify({
+      padding: "x".repeat(200_000),
+      ...JSON.parse(settlement("long line")),
+    });
+    const longSnapshot = JSON.stringify({
+      padding: "x".repeat(200_000),
+      ...JSON.parse(snapshot("long.ts")),
+    });
+    await fs.appendFile(
+      parentEvents,
+      `${"irrelevant".repeat(20_000)}\n${longSettlement}\n`
+    );
+    await fs.appendFile(
+      childEvents,
+      `${"irrelevant".repeat(20_000)}\n${longSnapshot}\n`
+    );
+    const concurrent = await Promise.all([read(), read(), read()]);
+    for (const row of concurrent) {
+      assert.strictEqual(row.summaryLine, "long line");
+      assert.deepStrictEqual(row.changeCount, { total: 2, undone: 0 });
+    }
+
+    // Atomic replacement with a larger file has a new identity, not an append.
+    const replacement = `${parentEvents}.replacement`;
+    const parentSize = (await fs.stat(parentEvents)).size;
+    await fs.writeFile(
+      replacement,
+      `${settlement("replacement")}\n${" ".repeat(parentSize + 1)}\n`
+    );
+    await fs.rename(replacement, parentEvents);
+    assert.strictEqual((await read()).summaryLine, "replacement");
+    const childReplacement = `${childEvents}.replacement`;
+    const childSize = (await fs.stat(childEvents)).size;
+    await fs.writeFile(
+      childReplacement,
+      `${snapshot("replacement.ts")}\n${" ".repeat(childSize + 1)}\n`
+    );
+    await fs.rename(childReplacement, childEvents);
+    assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
+  });
+
+  test("clearRun evicts only that run and its descendants", async () => {
+    const parent = await createRunParent(
+      root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const fixture = {
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+    };
+    const first = await writeChildRunFixture({
+      ...fixture,
+      child: [{ segment, attempt: 1 }],
+    });
+    const second = await writeChildRunFixture({
+      ...fixture,
+      child: [{ segment, attempt: 2 }],
+    });
+    const nestedRuns = [];
+    for (const child of [first, second]) {
+      nestedRuns.push(
+        await writeChildRunFixture({
+          ...fixture,
+          child: [
+            { segment, attempt: child === first ? 1 : 2 },
+            { segment: "nested", attempt: 1 },
+          ],
+        })
+      );
+      await fs.writeFile(
+        path.join(child.dir, TIMELINE_STORAGE_FILES.EVENTS),
+        `${JSON.stringify({
+          eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+          payload: {
+            child: { segment: "nested", attempt: 1 },
+            summaryLine: "old",
+            outcome: { status: "completed" },
+          },
+        })}\n`
+      );
+    }
+    for (const nested of nestedRuns) {
+      await fs.writeFile(
+        path.join(nested.dir, TIMELINE_STORAGE_FILES.EVENTS),
+        `${JSON.stringify({
+          eventType: TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED,
+          payload: {
+            workspaceSnapshot: { changedFiles: [{ path: "old.ts" }] },
+          },
+        })}\n`
+      );
+    }
+    const working = await readWorkingFile(parent.runPath);
+    const reader = new ChildRunRowReader();
+    const firstAddress = childAddressOf(parent.runAddress, [
+      { segment, attempt: 1 },
+    ]);
+    const secondAddress = childAddressOf(parent.runAddress, [
+      { segment, attempt: 2 },
+    ]);
+    const firstWorking = await readWorkingFile(first.runFilePath);
+    const secondWorking = await readWorkingFile(second.runFilePath);
+    assert.strictEqual(
+      (await reader.read(root, firstAddress, firstWorking))[0].summaryLine,
+      "old"
+    );
+    assert.strictEqual(
+      (await reader.read(root, secondAddress, secondWorking))[0].summaryLine,
+      "old"
+    );
+    for (const file of [
+      ...[first, second].map((child) =>
+        path.join(child.dir, TIMELINE_STORAGE_FILES.EVENTS)
+      ),
+      ...nestedRuns.map((child) =>
+        path.join(child.dir, TIMELINE_STORAGE_FILES.EVENTS)
+      ),
+    ]) {
+      const contents = await fs.readFile(file);
+      const handle = await fs.open(file, "r+");
+      try {
+        await handle.write(Buffer.from("new"), 0, 3, contents.indexOf("old"));
+      } finally {
+        await handle.close();
+      }
+      const isNested = nestedRuns.some(
+        (child) => path.dirname(file) === child.dir
+      );
+      await fs.appendFile(
+        file,
+        isNested
+          ? `${JSON.stringify({
+              eventType: TIMELINE_EVENT_TYPES.UNDO_APPLIED,
+              payload: { undoRecord: { restoredFiles: ["old.ts"] } },
+            })}\n`
+          : "\n"
+      );
+    }
+    const firstRow = (await reader.read(root, firstAddress, firstWorking))[0];
+    const secondRow = (
+      await reader.read(root, secondAddress, secondWorking)
+    )[0];
+    assert.strictEqual(firstRow.summaryLine, "old");
+    assert.deepStrictEqual(firstRow.changeCount, { total: 1, undone: 1 });
+    assert.strictEqual(secondRow.summaryLine, "old");
+    assert.deepStrictEqual(secondRow.changeCount, { total: 1, undone: 1 });
+    const parentRows = await reader.read(root, parent.runAddress, working);
+    reader.clearRun(first.dir);
+    const firstAfter = (await reader.read(root, firstAddress, firstWorking))[0];
+    assert.notStrictEqual(firstAfter, firstRow);
+    assert.strictEqual(firstAfter.summaryLine, "new");
+    assert.deepStrictEqual(firstAfter.changeCount, { total: 1, undone: 0 });
+    assert.strictEqual(
+      (await reader.read(root, secondAddress, secondWorking))[0],
+      secondRow
+    );
+    const after = await reader.read(root, parent.runAddress, working);
+    assert.notStrictEqual(after[0], parentRows[0]);
+    assert.strictEqual(after[1], parentRows[1]);
+    reader.clear();
+    assert.notStrictEqual(
+      (await reader.read(root, secondAddress, secondWorking))[0],
+      secondRow
     );
   });
 });

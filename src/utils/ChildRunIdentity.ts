@@ -83,7 +83,14 @@ export function runtimeChildKey(
 export function settlementChildKey(
   output: Pick<SubWorkflowOutput, "child">
 ): string | undefined {
-  return output.child ? formatChildRunSelector([output.child]) : undefined;
+  return output.child
+    ? childAttemptKey(output.child.segment, output.child.attempt)
+    : undefined;
+}
+
+/** The shared selector for a known child attempt. */
+export function childAttemptKey(segment: string, attempt: number): string {
+  return formatChildRunSelector([{ segment, attempt }]);
 }
 
 /** A settlement written for a step that failed before any child run existed. */
