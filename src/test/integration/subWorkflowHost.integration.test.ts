@@ -85,9 +85,18 @@ import {
 } from "../../core/orchestration/RunContinuationService";
 import {
   ChildRunDirectActionError,
+  directContinuationOf,
   ownExecutionOf,
+  PARENT_RUN_RUNNING_MESSAGE,
+  SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "../../core/orchestration/ChildRunDirectAction";
 import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
+import {
+  isTreeExecuting,
+  RunTreeLockHosts,
+} from "../../core/orchestration/RunTreeLockHost";
+import { GlobalWorkflowStatusService } from "../../core/orchestration/GlobalWorkflowStatusService";
+import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
 import { readRunLaunchContext } from "../../core/orchestration/RunLaunchContextReader";
 import {
   gitCommonDir,
@@ -358,7 +367,8 @@ suite("Sub-workflow host end to end", () => {
     detector: MockHarnessIntegration,
     launcher: SubWorkflowLauncher,
     childOptions?: Pick<SubWorkflowInstanceOptions, "ancestorPaths">,
-    userFeedbackSink?: UserFeedbackSink
+    userFeedbackSink?: UserFeedbackSink,
+    runTreeLockHosts?: RunTreeLockHosts
   ): StartupHookedWorkflowInstance {
     return new StartupHookedWorkflowInstance(
       platform,
@@ -379,7 +389,7 @@ suite("Sub-workflow host end to end", () => {
       undefined,
       false,
       undefined,
-      { subWorkflowHost: launcher, ...childOptions }
+      { subWorkflowHost: launcher, runTreeLockHosts, ...childOptions }
     );
   }
 
@@ -440,6 +450,8 @@ suite("Sub-workflow host end to end", () => {
     const launchChains: (readonly string[])[] = [];
     /** Child instances in launch order, keyed by depth (1 = child, 2 = grandchild). */
     const childrenAtDepth = new Map<number, WorkflowInstance[]>();
+    /** This test process's run tree locks, shared like a host's. */
+    const runTreeLockHosts = new RunTreeLockHosts();
     let launcher: SubWorkflowLauncher;
     const createInstance = (
       childOptions?: Pick<SubWorkflowInstanceOptions, "ancestorPaths">
@@ -451,7 +463,8 @@ suite("Sub-workflow host end to end", () => {
         detector,
         launcher,
         childOptions,
-        userFeedbackSink
+        userFeedbackSink,
+        runTreeLockHosts
       );
     launcher = new SubWorkflowLauncher(({ ancestorPaths, concurrent }) => {
       concurrentLaunches.push(concurrent);
@@ -493,6 +506,7 @@ suite("Sub-workflow host end to end", () => {
       concurrentLaunches,
       launchChains,
       detector,
+      runTreeLockHosts,
     };
   }
 
@@ -7717,6 +7731,16 @@ suite("Sub-workflow host end to end", () => {
         direct.executeContinuationAtAddress(child, revision),
         ChildRunDirectActionError
       );
+      // A file child keeps the phase 2 layout: no direct continue either.
+      await assert.rejects(
+        direct.continueChildRunDirectly(child, revision),
+        ChildRunDirectActionError
+      );
+      assert.strictEqual(
+        await readWorkflowLock(workspace, child.workflowKey),
+        null,
+        "the refusal took no tree lock"
+      );
       // The dashboard's Continue on a loaded child run: load it, then resume.
       const resident = createInstance();
       instances.push(resident);
@@ -7749,6 +7773,256 @@ suite("Sub-workflow host end to end", () => {
       );
       // A child takes no runner lock of its own: there is no child lineage.
       assert.deepStrictEqual(await lineageKeys(workspace), [child.workflowKey]);
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  /**
+   * A follow-up step that marks `direct-started`, then waits for `direct-go`
+   * and exits with the code written there.
+   */
+  const HELD_FOLLOW_UP_SCRIPT =
+    "node -e \"const fs=require('fs');fs.writeFileSync('direct-started','x');const t=setInterval(()=>{if(fs.existsSync('direct-go')){clearInterval(t);const code=Number(fs.readFileSync('direct-go','utf8'));if(!code)fs.writeFileSync('direct-done','x');process.exit(code)}},50)\"";
+
+  /** Append the held follow-up to a joined child through its transaction. */
+  async function appendHeldFollowUp(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<number> {
+    const appended = await RunContinuationService.appendStepsToRun(
+      workspace,
+      ownExecutionOf(address),
+      [{ type: "script", script: HELD_FOLLOW_UP_SCRIPT }],
+      (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+      100
+    );
+    return appended.definitionRevision;
+  }
+
+  /** What a direct continue must leave alone in the parent run. */
+  async function parentRunRecord(
+    workspace: string,
+    root: { workflowKey: WorkflowKey; runRef: RunRef }
+  ): Promise<unknown[]> {
+    const file = await readRunFileAt(workspace, root);
+    return [
+      file._runtime,
+      (file.steps ?? []).map((step) => step._runtime),
+      await fs.readFile(
+        WorkflowPaths.runAddressEventsPath(workspace, root),
+        "utf8"
+      ),
+    ];
+  }
+
+  test("a finished joined child continued directly runs its follow-up under its idle root's tree lock and records nothing in the parent", async () => {
+    const workspace = makeTempDir("ctrlyoke-direct-child-continue-");
+    const { createInstance, instances, runTreeLockHosts } =
+      makeInstanceFactory(workspace);
+    try {
+      const { parent, address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const root = rootOf(address);
+      const revision = await appendHeldFollowUp(workspace, address);
+      const parentBefore = await parentRunRecord(workspace, root);
+
+      const direct = createInstance();
+      instances.push(direct);
+      const run = direct.continueChildRunDirectly(address, revision);
+      await waitForFile(path.join(workspace, "direct-started"));
+
+      // The root's lock names the root run and lists the child (§7.2).
+      const lock = await readWorkflowLock(workspace, root.workflowKey);
+      assert.strictEqual(lock?.runRef, root.runRef);
+      assert.deepStrictEqual(lock?.executingChildren, [address.child]);
+      assert.strictEqual(
+        await isTreeExecuting(workspace, root, { hosts: runTreeLockHosts }),
+        true
+      );
+      // Q7: the root is not continued while its child runs directly.
+      await assert.rejects(
+        RunContinuationService.validateContinuationTarget(workspace, root),
+        { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+      );
+      // The same child cannot be continued twice at once.
+      const second = createInstance();
+      instances.push(second);
+      await assert.rejects(
+        second.continueChildRunDirectly(address, revision),
+        /already running/
+      );
+      // Status reports the child nested under its idle root.
+      const status = await new GlobalWorkflowStatusService(
+        workspace,
+        new WorkflowLineageRepository()
+      ).getStatus();
+      assert.strictEqual(status.workflowCount, 1);
+      assert.strictEqual(
+        status.workflows[0].executionState,
+        EXECUTION_STATES.COMPLETED
+      );
+      assert.deepStrictEqual(
+        status.workflows[0].children?.map((row) => row.executionState),
+        [EXECUTION_STATES.RUNNING]
+      );
+
+      await fs.writeFile(path.join(workspace, "direct-go"), "0");
+      await run;
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(direct.promptQueue.getState().results)
+      );
+      await fs.access(path.join(workspace, "direct-done"));
+      assert.strictEqual(
+        await readWorkflowLock(workspace, root.workflowKey),
+        null,
+        "the last member released the tree lock"
+      );
+      assert.deepStrictEqual(
+        await parentRunRecord(workspace, root),
+        parentBefore,
+        "the parent run's runtime and timeline are untouched"
+      );
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      // With the lock gone the root is continuable again.
+      await RunContinuationService.validateContinuationTarget(
+        workspace,
+        root,
+        undefined,
+        RUN_CONTINUATION_ACTIONS.APPEND
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "direct-go"), "0")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a direct child continue releases the tree lock when the child is stopped or fails", async () => {
+    const workspace = makeTempDir("ctrlyoke-direct-child-release-");
+    const { createInstance, instances, runTreeLockHosts } =
+      makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const root = rootOf(address);
+      let revision = await appendHeldFollowUp(workspace, address);
+
+      // Stop, routed in process through the host the child runs under.
+      const direct = createInstance();
+      instances.push(direct);
+      const stopped = direct.continueChildRunDirectly(address, revision);
+      await waitForFile(path.join(workspace, "direct-started"));
+      await withoutStopFallback(async () => {
+        assert.strictEqual(
+          await runTreeLockHosts.stopChild(workspace, address),
+          true
+        );
+        await stopped;
+      });
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        EXECUTION_STATES.STOPPED
+      );
+      assert.strictEqual(
+        await readWorkflowLock(workspace, root.workflowKey),
+        null
+      );
+
+      // A failure: the interrupted follow-up re-runs and exits non-zero.
+      await fs.rm(path.join(workspace, "direct-started"));
+      await fs.writeFile(path.join(workspace, "direct-go"), "3");
+      revision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+      const failing = createInstance();
+      instances.push(failing);
+      await failing.continueChildRunDirectly(address, revision);
+      assert.strictEqual(
+        failing.promptQueue.getState().status,
+        EXECUTION_STATES.ERROR,
+        JSON.stringify(failing.promptQueue.getState().results)
+      );
+      assert.strictEqual(
+        await readWorkflowLock(workspace, root.workflowKey),
+        null
+      );
+      assert.strictEqual(
+        await isTreeExecuting(workspace, root, { hosts: runTreeLockHosts }),
+        false
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "direct-go"), "0")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined child is not continued directly while its root runs (Q6)", async () => {
+    const workspace = makeTempDir("ctrlyoke-direct-child-q6-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ type: "script", script: touchScript("child.txt") }],
+            },
+          },
+          { type: "script", script: startFinishScript("sentinel") },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const execution = parent.executeLoadedPromptFile();
+      await waitForFile(path.join(workspace, "marker"));
+      const address = recordedChildAddress(parent, 0);
+      const revision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+
+      const direct = createInstance();
+      instances.push(direct);
+      await assert.rejects(direct.continueChildRunDirectly(address, revision), {
+        message: PARENT_RUN_RUNNING_MESSAGE,
+      });
+      await assert.rejects(
+        RunContinuationService.validateContinuationTarget(
+          workspace,
+          directContinuationOf(address)
+        ),
+        { message: PARENT_RUN_RUNNING_MESSAGE }
+      );
+      // The refusal left the root's own lock alone.
+      assert.strictEqual(
+        (await readWorkflowLock(workspace, address.workflowKey))
+          ?.executingChildren,
+        undefined
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
     } finally {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")

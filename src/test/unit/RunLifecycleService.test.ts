@@ -28,6 +28,8 @@ import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRep
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
+import { SUB_WORKFLOW_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
@@ -549,6 +551,77 @@ suite("RunLifecycleService continuation validation", () => {
         ),
       /This workflow has a draft or pending continuation/
     );
+  });
+
+  test("refuses continuing a run while a child continued directly holds its tree lock (Q7)", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-lifecycle-q7-")
+    );
+    try {
+      const runFile = WorkflowPaths.runFilePath(workspace, workflowKey, runRef);
+      await fs.mkdir(path.dirname(runFile), { recursive: true });
+      await fs.writeFile(
+        runFile,
+        JSON.stringify({
+          definitionRevision: 1,
+          steps: [{ prompt: "root" }],
+          _runtime: { executionState: EXECUTION_STATES.COMPLETED },
+        })
+      );
+      const service = new RunLifecycleService({
+        ...createHost(
+          new FakeRegistry(),
+          new FakeViews(),
+          new FakeLineageRepository(descriptor())
+        ),
+        getWorkspaceRoot: () => workspace,
+      });
+      // Held by this window's run tree lock host or another process: both
+      // are refused, and neither is taken for the root's own execution.
+      for (const hostInstanceId of ["test-host", "another-process"]) {
+        const ownerToken = `q7-${hostInstanceId}`;
+        await WorkflowLockManager.acquireLock(workspace, workflowKey, {
+          schemaVersion: 2,
+          workflowKey,
+          runRef,
+          runner: "vscode",
+          pid: process.pid,
+          hostInstanceId,
+          executionInstanceId: "tree-lock-host",
+          ownerToken,
+          startedAt: Date.now(),
+          lastHeartbeat: Date.now(),
+          executingChildren: [[{ segment: "p1", attempt: 1 }]],
+        });
+        try {
+          await assert.rejects(
+            () =>
+              service.validateExplicitContinuationTarget(
+                { workflowKey, runRef },
+                1,
+                1,
+                "panel"
+              ),
+            { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+          );
+        } finally {
+          await WorkflowLockManager.releaseLock(
+            workspace,
+            workflowKey,
+            ownerToken
+          );
+        }
+      }
+      const validated = await service.validateExplicitContinuationTarget(
+        { workflowKey, runRef },
+        1,
+        1,
+        "panel"
+      );
+      assert.strictEqual(validated.targetState, EXECUTION_STATES.COMPLETED);
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
   });
 
   test("rejects when another resident run owns the lineage", async () => {

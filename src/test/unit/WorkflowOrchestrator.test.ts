@@ -38,7 +38,10 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { RunDidNotPrepareError } from "../../core/orchestration/RunLifecycleService";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunLaunchContext,
+} from "../../types/SubWorkflowTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -48,6 +51,9 @@ import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { ExternalExecutionResolver } from "../../core/orchestration/ExternalExecutionResolver";
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import { DashboardUserInteractionPort } from "../../ui/DashboardUserInteractionPort";
+import { UndoRedoCoordinator } from "../../ui/UndoRedoCoordinator";
+import type { PostMessageFn } from "../../ui/DashboardClientEndpoint";
+import { IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE } from "../../utils/InFlightRunUndo";
 import {
   initPtyProcessManager,
   PtySession,
@@ -81,6 +87,7 @@ import {
   QUEUE_POSITION,
   RUNNER_IDS,
   SCHEDULER_CLIENT_ID,
+  UNDO_FILE_ACTIONS,
   VSCODE_CONTEXT_KEYS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
@@ -568,6 +575,118 @@ suite("WorkflowOrchestrator run in flight", () => {
     } finally {
       await WorkflowLockManager.releaseLock(workspace, workflowKey, ownerToken);
       await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("a child continued directly under an idle root puts the tree in flight and refuses undo", async () => {
+    const workspace = makeTempDir("ctrlyoke-in-flight-direct-child-");
+    const workflowKey = "direct-child-in-flight" as WorkflowKey;
+    const runRef = "run-2026-12-01T00-00-00-000Z" as RunRef;
+    const address = { workflowKey, runRef };
+    const childPath: ChildRunAddress["child"] = [{ segment: "p1", attempt: 1 }];
+    const child: ChildRunAddress = { ...address, child: childPath };
+    const sibling: ChildRunAddress = {
+      ...address,
+      child: [{ segment: "p2", attempt: 1 }],
+    };
+    const ownerToken = "external-direct-child-owner";
+    const orchestrator = createTestOrchestrator();
+    (orchestrator as any).currentWorkspaceFolderPath = workspace;
+    const hosts = orchestrator.getRunTreeLockHosts();
+    try {
+      const runFilePath = WorkflowPaths.runFilePath(
+        workspace,
+        workflowKey,
+        runRef
+      );
+      await fs.mkdir(path.dirname(runFilePath), { recursive: true });
+      await fs.writeFile(
+        runFilePath,
+        JSON.stringify({
+          steps: [],
+          _runtime: { executionState: EXECUTION_STATES.COMPLETED },
+        }),
+        "utf8"
+      );
+      assert.strictEqual(await orchestrator.isRunInFlight(address), false);
+
+      const undo = async (): Promise<string[]> => {
+        const messages: Array<Record<string, any>> = [];
+        await new UndoRedoCoordinator(
+          () => orchestrator,
+          () => ({ executionRoot: workspace, namedWorkspaceRoots: [] })
+        ).handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "undo-direct-child",
+              target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+              workflowKey,
+              runRef,
+              child: childPath,
+              files: [{ path: "a.txt", action: UNDO_FILE_ACTIONS.DELETE }],
+            },
+          },
+          ((message: Record<string, any>) => {
+            messages.push(message);
+          }) as PostMessageFn
+        );
+        const result = messages.find(
+          (message) => message.type === MESSAGE_TYPES.UNDO_PROMPT_RESULT
+        );
+        return (
+          (
+            result?.data.failedFiles as Array<{ error: string }> | undefined
+          )?.map((file) => file.error) ?? []
+        );
+      };
+
+      // This window continues the child directly: the root's run file stays idle.
+      const membership = await hosts.enter(workspace, child, {
+        runnerHostIdentity: {
+          runner: RUNNER_IDS.VSCODE,
+          hostInstanceId: "direct-child-host",
+          pid: process.pid,
+        },
+        stop: async () => undefined,
+        stopChild: async () => false,
+      });
+      try {
+        assert.strictEqual(await orchestrator.isRunInFlight(address), true);
+        assert.strictEqual(await orchestrator.isRunInFlight(child), true);
+        assert.strictEqual(await orchestrator.isRunInFlight(sibling), false);
+        assert.deepStrictEqual(await undo(), [
+          IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE,
+        ]);
+      } finally {
+        await membership.leave();
+      }
+      assert.strictEqual(await orchestrator.isRunInFlight(address), false);
+
+      // Another process continues it: only its lock lists the child.
+      await WorkflowLockManager.acquireLock(workspace, workflowKey, {
+        schemaVersion: 2,
+        workflowKey,
+        runRef,
+        runner: RUNNER_IDS.CLI,
+        pid: process.ppid,
+        ownerToken,
+        hostInstanceId: "another-process",
+        executionInstanceId: "another-instance",
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+        executingChildren: [childPath],
+      });
+      assert.strictEqual(await orchestrator.isRunInFlight(address), true);
+      assert.strictEqual(await orchestrator.isRunInFlight(child), true);
+      assert.strictEqual(await orchestrator.isRunInFlight(sibling), false);
+      assert.deepStrictEqual(await undo(), [
+        IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE,
+      ]);
+    } finally {
+      await WorkflowLockManager.releaseLock(workspace, workflowKey, ownerToken);
+      await hosts.dispose();
+      removeTempDir(workspace);
     }
   });
 });

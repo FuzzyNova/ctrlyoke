@@ -18,6 +18,10 @@ import {
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
+import {
+  isTreeExecuting,
+  type RunTreeLockHosts,
+} from "./orchestration/RunTreeLockHost";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
   buildEphemeralWorkflowStep,
@@ -204,10 +208,7 @@ import type { StepChildRunEntry } from "../types/WebviewMessageTypes";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
-  isSelfOwnedLock,
-  lockCovers,
   readWorkflowLockInspection,
-  readWorkflowLockOwnershipInspection,
 } from "../utils/WorkflowLockInspector";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
@@ -4275,8 +4276,16 @@ export class WorkflowOrchestrator
    * When a CLI or another window owns the run, the local instance is retired
    * and only the runner lock and run file show it, so a live lock held by
    * anyone else that names the run is judged by the run file's execution
-   * state, the same state the dashboard shows for a watched run.
+   * state, the same state the dashboard shows for a watched run. A child
+   * continued directly runs under an idle root (design §7.3), so the tree's
+   * executing children count too: this window's `RunTreeLockHosts` and a
+   * foreign lock's `executingChildren`.
    */
+  /** This window's run tree locks, under which joined children are continued directly. */
+  getRunTreeLockHosts(): RunTreeLockHosts {
+    return this.workflowInstanceRegistry.runTreeLockHosts;
+  }
+
   async isRunInFlight(address: RunAddress): Promise<boolean> {
     const state = this.workflowInstanceRegistry
       .findInstanceForRunAddress(address)
@@ -4286,35 +4295,10 @@ export class WorkflowOrchestrator
     }
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!workspaceRoot) return false;
-    const inspection = await readWorkflowLockOwnershipInspection(
-      workspaceRoot,
-      address.workflowKey,
-      this.runnerHostIdentity
-    );
-    if (
-      !isActiveLock(inspection) ||
-      isSelfOwnedLock(inspection) ||
-      !lockCovers(inspection.lock, address)
-    ) {
-      return false;
-    }
-    try {
-      const runFile = JSON.parse(
-        await fs.promises.readFile(
-          WorkflowPaths.runAddressFilePath(workspaceRoot, address),
-          "utf8"
-        )
-      ) as WorkingFile;
-      const executionState = runFile._runtime?.executionState;
-      // An owner that has not written a state yet is starting the run.
-      return (
-        executionState === undefined ||
-        IN_FLIGHT_EXECUTION_STATES.has(executionState)
-      );
-    } catch {
-      // Unreadable mid-write: another process holds the run, so refuse.
-      return true;
-    }
+    return isTreeExecuting(workspaceRoot, address, {
+      hosts: this.workflowInstanceRegistry.runTreeLockHosts,
+      observer: this.runnerHostIdentity,
+    });
   }
 
   async getWorkspaceSnapshotFileContent(
@@ -6004,7 +5988,15 @@ export class WorkflowOrchestrator
       workflowKey: shown.workflowKey,
       runRef: shown.runRef,
     });
-    if (!root || !(await root.stopChild(shown.child))) {
+    // A child continued directly has no executing root to route through;
+    // the tree lock host it runs under stops it (design §7.2).
+    const stopped =
+      (root && (await root.stopChild(shown.child))) ||
+      (await this.workflowInstanceRegistry.runTreeLockHosts.stopChild(
+        this.currentWorkspaceFolderPath ?? "",
+        shown
+      ));
+    if (!stopped) {
       throw new Error("This sub-workflow run is no longer running");
     }
   }

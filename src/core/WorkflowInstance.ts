@@ -79,6 +79,7 @@ import {
   type SubWorkflowRuntimeMetadata,
 } from "../types/CtrlYokeTypes";
 import type {
+  ChildRunAddress,
   RunAddress,
   SubWorkflowControl,
   SubWorkflowHost,
@@ -99,11 +100,16 @@ import {
   formatChildRunSegment,
   formatChildRunSelector,
 } from "../utils/ChildRunSelector";
-import { ChildRunDirectActionError } from "./orchestration/ChildRunDirectAction";
 import {
+  ChildRunDirectActionError,
+  childRunNotContinuableMessage,
+} from "./orchestration/ChildRunDirectAction";
+import {
+  ChildRunStore,
   hostVarsOf,
   recordChildDefinitionInputs,
 } from "./orchestration/ChildRunStore";
+import type { RunTreeLockHosts } from "./orchestration/RunTreeLockHost";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   isRestoredTestIsolation,
@@ -415,6 +421,20 @@ export interface WorkflowInstanceExecutionOptions {
    * `getHarnessUsageSnapshots`' cache.
    */
   readHarnessQuota?: WorkflowExecutionContext["readHarnessQuota"];
+  /**
+   * The process's run tree locks, under which a joined child is continued
+   * directly (design §7.2). Without it a direct continue is refused.
+   */
+  runTreeLockHosts?: RunTreeLockHosts;
+}
+
+/**
+ * A direct continue of a joined child (design §7.2): it runs under its
+ * root's tree lock, held by a {@link RunTreeLockHost}, with no parent step
+ * to settle into.
+ */
+export interface ChildContinuationOptions {
+  readonly treeLease: RunnerTreeLease;
 }
 
 /** `setTimeout` fires immediately for delays above this (2^31 - 1 ms). */
@@ -519,6 +539,14 @@ export class WorkflowInstance
     executionRoot: string;
     executionCheckoutRoot: string;
   };
+  /** Who this instance's runner locks name as their holder. */
+  private readonly runnerHostIdentity: RunnerHostIdentity;
+  /**
+   * This run is a child continued directly under its root's tree lock
+   * (design §7.2): it has no launching parent, so its recorded launch
+   * context alone says where it executes.
+   */
+  private directChildContinuation = false;
   /**
    * The owner tokens of every blocked ancestor, root first. The launch
    * request is its only source (via the load options or the continuation
@@ -965,6 +993,7 @@ export class WorkflowInstance
       hostInstanceId: crypto.randomUUID(),
       pid: process.pid,
     };
+    this.runnerHostIdentity = resolvedRunnerHostIdentity;
     this.id = crypto.randomUUID();
     this.createdAt = Date.now();
     this.dashboardSink = dashboardSink
@@ -2023,6 +2052,7 @@ export class WorkflowInstance
     this.restoredLaunchContext = undefined;
     this.restoredTestIsolation = false;
     this.inheritedParentExecution = options?.parentExecution;
+    this.directChildContinuation = false;
     this.loadedDelegationChain = options?.delegationChain ?? [];
     this.inheritedParentDefinition = options?.parentDefinition;
     // A launched child executes under its root run's lock (member mode).
@@ -3217,6 +3247,7 @@ export class WorkflowInstance
     this.loadedParentRun = undefined;
     this.loadedLaunchContext = undefined;
     this.restoredLaunchContext = undefined;
+    this.directChildContinuation = false;
     await this.closeRetainedTerminalsForFreshRun();
     await this.loadWorkingFile(seeded.workingFilePath, {
       refuseEmptyInlineWorkflows: true,
@@ -3265,24 +3296,100 @@ export class WorkflowInstance
   }
 
   /**
+   * Continue a joined child run directly, with no parent step re-entering it
+   * (design §7.2): enter its root's tree lock through this process's
+   * {@link RunTreeLockHosts} (refused while the root executes, Q6), run it
+   * under that lease and leave once its execution settles, whether it
+   * completed, failed or was stopped. Records nothing in the parent run.
+   */
+  async continueChildRunDirectly(
+    address: ChildRunAddress,
+    expectedDefinitionRevision: number,
+    onPrepared?: () => Promise<void>
+  ): Promise<void> {
+    const hosts = this.executionOptions.runTreeLockHosts;
+    const stateRoot = this.getStateRoot();
+    if (!hosts || !stateRoot) {
+      throw new ChildRunDirectActionError("continue");
+    }
+    await this.assertDirectlyContinuable(stateRoot, address);
+    const membership = await hosts.enter(stateRoot, address, {
+      runnerHostIdentity: this.runnerHostIdentity,
+      stop: () => this.stop(),
+      stopChild: (path) => this.stopChild(path),
+    });
+    try {
+      await this.executeContinuationAtAddress(
+        address,
+        expectedDefinitionRevision,
+        onPrepared,
+        undefined,
+        { treeLease: membership.lease }
+      );
+      await this.whenExecutionSettled();
+    } finally {
+      await membership.leave();
+    }
+  }
+
+  /**
+   * Only a trusted joined inline child (every ancestor inline) is continued
+   * directly. A file child or anything below one keeps the phase 2 layout,
+   * a phase 2–3 inline child is read-only, and an untrusted or orphaned
+   * one cannot be rebuilt.
+   */
+  private async assertDirectlyContinuable(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<void> {
+    const joined = await ChildRunStore.readJoined(stateRoot, address);
+    if (joined.selfContained && !joined.legacy) {
+      throw new ChildRunDirectActionError("continue");
+    }
+    if (joined.legacy) {
+      throw new Error(
+        childRunNotContinuableMessage(
+          "it was recorded before sub-workflow runs joined their parent run and is read-only"
+        )
+      );
+    }
+    if (!joined.trusted) {
+      throw new Error(
+        childRunNotContinuableMessage(joined.reason ?? "it is not trusted")
+      );
+    }
+  }
+
+  /**
    * {@link executeContinuationAtRun} for any run address. A child run is
-   * continued only by its parent's step (D6, with `subWorkflowOptions`);
-   * anything else is refused until a child's definition moves into its
-   * parent run (Q2).
+   * continued by its parent's step (D6, with `subWorkflowOptions`) or
+   * directly under its root's tree lock (`childContinuation`, through
+   * {@link continueChildRunDirectly}); anything else is refused.
    */
   async executeContinuationAtAddress(
     address: RunAddress,
     expectedDefinitionRevision: number,
     onPrepared?: () => Promise<void>,
-    subWorkflowOptions?: ContinuationSubWorkflowOptions
+    subWorkflowOptions?: ContinuationSubWorkflowOptions,
+    childContinuation?: ChildContinuationOptions
   ): Promise<void> {
-    if (address.child && !subWorkflowOptions) {
+    if (
+      address.child
+        ? !subWorkflowOptions === !childContinuation
+        : childContinuation
+    ) {
       throw new ChildRunDirectActionError("continue");
     }
     // A continuation without a launching parent carries no parent hand-off:
     // a resident instance a parent once launched must not keep that
     // launch's delegation chain or parent execution for a direct continue.
-    this.adoptSubWorkflowLoadOptions(subWorkflowOptions);
+    // A direct child continue hands over only the tree lease it runs under.
+    this.adoptSubWorkflowLoadOptions(
+      childContinuation
+        ? { treeLease: childContinuation.treeLease }
+        : subWorkflowOptions
+    );
+    this.directChildContinuation = Boolean(childContinuation);
     const workspaceRoot = this.getStateRoot();
     if (!workspaceRoot) {
       throw new Error("No workspace folder is open");
@@ -3307,6 +3414,21 @@ export class WorkflowInstance
         this.adoptInheritedParentDefinition(this.inheritedParentDefinition);
       }
       this.inheritParentExecutionRoot(this.promptQueue.getWorkflowFile());
+    } else if (childContinuation) {
+      // D4a with no parent to hand it over: the run's own launch record says
+      // which checkout its parent executed in.
+      const recorded = this.restoredLaunchContext;
+      if (!recorded?.definitionInputs) {
+        throw new ChildRunDirectActionError("continue");
+      }
+      if (recorded.executionRoot) {
+        this.inheritedParentExecution = {
+          executionRoot: recorded.executionRoot,
+          executionCheckoutRoot:
+            recorded.executionCheckoutRoot ?? recorded.executionRoot,
+        };
+        this.inheritParentExecutionRoot(this.promptQueue.getWorkflowFile());
+      }
     }
     const state = this.promptQueue.getState();
     const bound = this.getRunAddress();
@@ -3320,7 +3442,7 @@ export class WorkflowInstance
 
     // A relocated child takes no lock of its own: it registers on its root
     // run's lock (member mode) when its execution starts.
-    const claimsChildRun = Boolean(subWorkflowOptions);
+    const claimsChildRun = Boolean(subWorkflowOptions || childContinuation);
     await onPrepared?.();
 
     await this.promptQueue.rewindTerminalFailureForContinuation();
@@ -6526,7 +6648,10 @@ export class WorkflowInstance
   ): Promise<void> {
     const config = this.worktreeResolution.config;
     if (!config) {
-      if (this.inheritedParentExecution && this.loadedParentRun) {
+      if (
+        this.inheritedParentExecution &&
+        (this.loadedParentRun || this.directChildContinuation)
+      ) {
         return;
       }
       await this.abandonActiveWorktree();

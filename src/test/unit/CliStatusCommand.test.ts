@@ -148,6 +148,58 @@ suite("CliStatusCommand", () => {
     assert.strictEqual(result.workflows[0].currentStep, 1);
   });
 
+  test("reports a child continued directly nested under its idle root", async () => {
+    const child = [{ segment: "first", attempt: 1 }];
+    const workspace = await createWorkspace(
+      true,
+      { lastHeartbeat: Date.now(), executingChildren: [child] },
+      EXECUTION_STATES.COMPLETED
+    );
+    const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const file = WorkflowPaths.childRunFilePath(
+      root,
+      workflowKey,
+      runRef,
+      child
+    );
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        steps: [{ prompt: "follow-up" }],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      })
+    );
+    const output: string[] = [];
+    const deps = { bootstrapCliWorkspace: async () => workspace };
+    await statusCommand(
+      { json: true },
+      { writeOut: (value) => output.push(value) },
+      deps
+    );
+    const result = JSON.parse(output[0]);
+    assert.strictEqual(result.workflowCount, 1);
+    const [row] = result.workflows;
+    assert.strictEqual(row.executionState, EXECUTION_STATES.COMPLETED);
+    assert.deepStrictEqual(
+      row.children.map((entry: { child: string; executionState: string }) => [
+        entry.child,
+        entry.executionState,
+      ]),
+      [["first#1", EXECUTION_STATES.RUNNING]]
+    );
+
+    // Once the continue releases the lock, the idle root is not listed.
+    await fs.rm(WorkflowPaths.runnerLockPath(root, workflowKey));
+    await statusCommand(
+      { json: true },
+      { writeOut: (value) => output.push(value) },
+      deps
+    );
+    assert.strictEqual(JSON.parse(output[1]).workflowCount, 0);
+  });
+
   test("prints and serializes active child trees", async () => {
     const child = [{ segment: "first", attempt: 1 }];
     const grandchild = [...child, { segment: "p1", attempt: 1 }];

@@ -347,6 +347,92 @@ suite("GlobalWorkflowStatusService", () => {
     );
   });
 
+  test("global_status reports a child continued directly under its idle root, nested in the root's own state", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const { workflowKey } = await repository.createLineage(
+      root,
+      "direct",
+      "Direct"
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    await repository.updateDescriptor(root, workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+    const runFile = WorkflowPaths.runFilePath(root, workflowKey, runRef);
+    await fs.mkdir(path.dirname(runFile), { recursive: true });
+    await fs.writeFile(
+      runFile,
+      JSON.stringify({
+        steps: [{ prompt: "root" }],
+        _runtime: {
+          executionState: EXECUTION_STATES.COMPLETED,
+          currentIndex: 1,
+        },
+      })
+    );
+    const child = [{ segment: "p1", attempt: 1 }];
+    const childFile = WorkflowPaths.childRunFilePath(
+      root,
+      workflowKey,
+      runRef,
+      child
+    );
+    await fs.mkdir(path.dirname(childFile), { recursive: true });
+    await fs.writeFile(
+      childFile,
+      JSON.stringify({
+        steps: [{ prompt: "child" }, { prompt: "follow-up" }],
+        _runtime: { executionState: EXECUTION_STATES.RUNNING, currentIndex: 1 },
+      })
+    );
+    const service = new GlobalWorkflowStatusService(root, repository);
+    assert.strictEqual((await service.getStatus()).workflowCount, 0);
+
+    const lockPath = WorkflowPaths.runnerLockPath(root, workflowKey);
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        schemaVersion: 2,
+        workflowKey,
+        runRef,
+        runner: RUNNER_IDS.VSCODE,
+        pid: process.pid,
+        hostInstanceId: "direct-host",
+        executionInstanceId: "direct-host-lease",
+        ownerToken: "direct",
+        startedAt: 1,
+        lastHeartbeat: Date.now(),
+        executingChildren: [child],
+      })
+    );
+    const status = await service.getStatus();
+    assert.strictEqual(status.workflowCount, 1);
+    const [row] = status.workflows;
+    assert.strictEqual(row.runRef, runRef);
+    assert.strictEqual(row.executionState, EXECUTION_STATES.COMPLETED);
+    assert.deepStrictEqual(
+      row.children?.map((entry) => [
+        entry.child,
+        entry.executionState,
+        entry.currentStep,
+      ]),
+      [["p1#1", EXECUTION_STATES.RUNNING, 2]]
+    );
+
+    // A stale lock admits nothing.
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        ...JSON.parse(await fs.readFile(lockPath, "utf8")),
+        lastHeartbeat: 1,
+        pid: 2147483647,
+      })
+    );
+    assert.strictEqual((await service.getStatus()).workflowCount, 0);
+  });
+
   test("keeps a colliding step and its descendant in the status tree", async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
     const repository = new WorkflowLineageRepository();

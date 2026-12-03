@@ -57,6 +57,8 @@ import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
 import { Log } from "../../utils/Log";
 import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
+import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockHost";
+import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { getPtyProcessManager } from "../harness/PtyProcessManager";
 import { isExecutionOwnerState } from "./WorkflowInstanceRegistry";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
@@ -940,6 +942,15 @@ export class RunLifecycleService {
         : undefined;
     const activeLock = activeInspection?.lock;
     const lockNamesTarget = activeLock?.runRef === address.runRef;
+    // Q7 (design §7.2): a child continued directly holds this run's tree
+    // lock over its idle run file; continuing the run would take it over.
+    if (
+      lockNamesTarget &&
+      (await classifyRunTreeLock(workspaceRoot, address, activeLock)) ===
+        RUN_TREE_LOCK_STATES.CHILDREN
+    ) {
+      throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+    }
     if (activeLock && !activeInstance) {
       if (activeInspection.locality === WORKFLOW_LOCK_LOCALITIES.SELF) {
         const retainedResident = lockNamesTarget

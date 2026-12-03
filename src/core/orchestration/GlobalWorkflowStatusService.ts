@@ -253,7 +253,18 @@ export class GlobalWorkflowStatusService {
             currentIndex: 0,
             executionState: EXECUTION_STATES.IDLE,
           };
-          if (!ACTIVE_EXECUTION_STATES.has(runtime.executionState)) {
+          // A child continued directly runs under an idle root (design
+          // §7.3): the root is reported, in its own state, for the live
+          // lock that lists its executing children.
+          const hostsChildren =
+            runRef !== null &&
+            isActiveLock(lockInspection) &&
+            lockInspection.lock.runRef === runRef &&
+            executingChildPaths(lockInspection.lock).length > 0;
+          if (
+            !ACTIVE_EXECUTION_STATES.has(runtime.executionState) &&
+            !hostsChildren
+          ) {
             if (narrowed) {
               notes.push(
                 `${workflowKey}${runRef ? `/${runRef}` : " (never run)"} exists but is not executing (state: ${runtime.executionState}), so it is not listed here.`

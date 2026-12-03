@@ -24,7 +24,12 @@ import {
   type SubWorkflowWorktreePlan,
 } from "../../types/SubWorkflowTypes";
 import { formatChildRunSelector } from "../../utils/ChildRunAddress";
-import { assertChildRunActionAllowed } from "./ChildRunDirectAction";
+import {
+  assertChildRunActionAllowed,
+  PARENT_RUN_RUNNING_MESSAGE,
+  SUB_WORKFLOW_RUNNING_MESSAGE,
+} from "./ChildRunDirectAction";
+import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockHost";
 import {
   ChildDefinitionTransaction,
   type ChildDefinitionCommit,
@@ -276,6 +281,30 @@ export class RunContinuationService {
         : undefined;
     const lockNamesTarget =
       activeLock !== undefined && lockCovers(activeLock, address);
+    // A child continued directly runs under its idle root's tree lock
+    // (design §7.2). Starting the root then would take over that lock (Q7);
+    // a direct child continue while the root executes is refused (Q6).
+    // Kept in step with `RunLifecycleService.validateExplicitContinuationTarget`.
+    const treeLock = await classifyRunTreeLock(
+      workspaceRoot,
+      address,
+      activeLock
+    );
+    if (!address.child && treeLock === RUN_TREE_LOCK_STATES.CHILDREN) {
+      throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+    }
+    if (
+      address.child &&
+      action === RUN_CONTINUATION_ACTIONS.CONTINUE &&
+      !lockNamesTarget
+    ) {
+      if (treeLock === RUN_TREE_LOCK_STATES.ROOT) {
+        throw new Error(PARENT_RUN_RUNNING_MESSAGE);
+      }
+      if (treeLock === RUN_TREE_LOCK_STATES.CHILDREN) {
+        throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+      }
+    }
     // The executing step of a live run may still shape its own queue. Pause
     // means "let the current step finish, then pause", and queuing follow-up
     // work can be part of that step, so PAUSING keeps the exception: appended

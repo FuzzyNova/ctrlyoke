@@ -1,4 +1,5 @@
 import { pathsEqual } from "../../utils/PathCasing";
+import { RunTreeLockHosts } from "./RunTreeLockHost";
 import { childPathKey } from "../../utils/ChildRunSelector";
 import { isSameRunAddress } from "../../utils/WorkflowPaths";
 import * as path from "path";
@@ -36,6 +37,7 @@ import { workflowDisplayStep } from "../../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
+  IN_FLIGHT_EXECUTION_STATES,
   TERMINAL_SESSION_STATUS,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type HarnessId,
@@ -235,6 +237,16 @@ export class WorkflowInstanceRegistry
    */
   private readonly launcherOwnedInstanceIds = new Set<string>();
 
+  /**
+   * This window's run tree locks: a joined child continued directly runs
+   * under its root's lock through these (design §7.2). A root with a step in
+   * flight here refuses such a continue (Q6).
+   */
+  readonly runTreeLockHosts = new RunTreeLockHosts((root) => {
+    const status = this.findInstanceForRunAddress(root)?.getQueueState().status;
+    return status !== undefined && IN_FLIGHT_EXECUTION_STATES.has(status);
+  });
+
   constructor(
     private readonly host: WorkflowInstanceRegistryHost,
     private readonly instanceFactory: (
@@ -288,6 +300,7 @@ export class WorkflowInstanceRegistry
   /** Stop listening for joined-child commits (host shutdown). */
   dispose(): void {
     this.childDefinitionCommits.dispose();
+    void this.runTreeLockHosts.dispose();
   }
 
   /**
@@ -869,7 +882,7 @@ export class WorkflowInstanceRegistry
       host.fileWatcherFactory,
       false,
       host.dashboardHostActions,
-      executionOptions
+      { runTreeLockHosts: this.runTreeLockHosts, ...executionOptions }
     );
     Log.debug(
       `[WorkflowOrchestrator] buildWorkflowInstance: created inst:${instance.id.slice(0, 8)}`
