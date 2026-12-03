@@ -2194,7 +2194,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       onCustomize={(condition) =>
                         updateCondition(
                           PROMPT_PROPERTIES.PRE_CONDITION,
-                          condition as unknown as WorkflowProperties["preCondition"]
+                          condition
                         )
                       }
                       idPrefix="settings-pre"
@@ -2270,7 +2270,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       onCustomize={(condition) =>
                         updateCondition(
                           PROMPT_PROPERTIES.END_CONDITION,
-                          condition as unknown as WorkflowProperties["endCondition"]
+                          condition
                         )
                       }
                       idPrefix="settings-end"

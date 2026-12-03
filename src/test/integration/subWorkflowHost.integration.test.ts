@@ -1088,7 +1088,16 @@ suite("Sub-workflow host end to end", () => {
     });
     assert.strictEqual(await parent.loadPromptFile(parentPath), true);
     const execution = parent.executeLoadedPromptFile();
-    await waitForFile(path.join(workspace, "marker"));
+    const marker = path.join(workspace, "marker");
+    await waitForFile(marker);
+    const deadline = Date.now() + 10000;
+    while ((await fs.readFile(marker, "utf8")) !== "start\n") {
+      assert.ok(
+        Date.now() < deadline,
+        "Timed out waiting for child start marker"
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     await withoutStopFallback(async () => {
       await parent.stop();
       await execution;

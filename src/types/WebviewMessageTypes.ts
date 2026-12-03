@@ -2143,6 +2143,11 @@ export interface ExternalFileRootsByScope {
 export interface FullGlobalSettings {
   settings: CtrlYokeGlobalSettings;
   sources: Record<string, SettingSource>;
+  conditionPresetsByScope?: Record<
+    SettingWriteScope,
+    NonNullable<CtrlYokeGlobalSettings["conditionPresets"]>
+  >;
+  defaultConditionsByScope?: Record<SettingWriteScope, string[]>;
   modelPricingByScope?: Record<
     SettingWriteScope,
     CtrlYokeGlobalSettings["modelPricing"]

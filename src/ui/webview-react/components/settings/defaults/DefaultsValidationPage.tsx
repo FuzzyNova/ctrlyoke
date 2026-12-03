@@ -89,13 +89,16 @@ function ConditionPresetsCard({
   onReset,
 }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
-  const library = settings.settings.conditionPresets ?? {};
-  const checked = settings.settings.defaults.conditions ?? [];
+  const library = settings.conditionPresetsByScope?.[activeScope] ?? {};
+  const otherScope = activeScope === "user" ? "workspace" : "user";
+  const otherLibrary = settings.conditionPresetsByScope?.[otherScope] ?? {};
+  const checked = settings.defaultConditionsByScope?.[activeScope] ?? [];
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
   // Built-ins are listed first and win over a hand-edited library entry of the
   // same name (decision 7); the schema reserves their names.
   const combined: Record<string, ConditionPreset> = {
     ...BUILT_IN_PRESETS,
+    ...libraryFromCombined(otherLibrary),
     ...libraryFromCombined(library),
   };
   const unknownNames = checked.filter((name) => !hasOwn(combined, name));
@@ -105,7 +108,11 @@ function ConditionPresetsCard({
   }
 
   function handleChange(next: Record<string, ConditionPreset>) {
-    const nextLibrary = libraryFromCombined(next);
+    const nextLibrary = Object.fromEntries(
+      Object.entries(libraryFromCombined(next)).filter(
+        ([name]) => hasOwn(library, name) || !hasOwn(otherLibrary, name)
+      )
+    );
     const removed = Object.keys(library).filter(
       (name) => !hasOwn(nextLibrary, name)
     );
@@ -119,7 +126,9 @@ function ConditionPresetsCard({
       added.length === 1 &&
       checked.includes(removed[0])
     ) {
-      writeDefaults(checked.map((n) => (n === removed[0] ? added[0] : n)));
+      writeDefaults([
+        ...new Set(checked.map((n) => (n === removed[0] ? added[0] : n))),
+      ]);
     }
   }
 
@@ -193,22 +202,36 @@ function ConditionPresetsCard({
           idPrefix="global-condition-presets"
           value={combined}
           onChange={handleChange}
-          readOnly={BUILT_IN_NAMES}
+          readOnly={[
+            ...BUILT_IN_NAMES,
+            ...Object.keys(otherLibrary).filter(
+              (name) => !hasOwn(library, name)
+            ),
+          ]}
           narrow={narrow}
           renderLeading={(name) => (
-            <input
-              type="checkbox"
-              aria-label={`Use ${name} as a default for new workflows`}
-              checked={checked.includes(name)}
-              onChange={(e) =>
-                writeDefaults(
-                  e.target.checked
-                    ? [...checked, name]
-                    : checked.filter((n) => n !== name)
-                )
-              }
-              className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
-            />
+            <>
+              {hasOwn(otherLibrary, name) &&
+                !hasOwn(library, name) &&
+                !BUILT_IN_NAMES.includes(name) && (
+                  <span className="text-xs">
+                    {otherScope === "user" ? "User" : "Workspace"}
+                  </span>
+                )}
+              <input
+                type="checkbox"
+                aria-label={`Use ${name} as a default for new workflows`}
+                checked={checked.includes(name)}
+                onChange={(e) =>
+                  writeDefaults(
+                    e.target.checked
+                      ? [...checked, name]
+                      : checked.filter((n) => n !== name)
+                  )
+                }
+                className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
+              />
+            </>
           )}
         />
       </div>

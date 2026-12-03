@@ -19,6 +19,7 @@ import type { UserFeedback } from "../../core/UserFeedbackSink";
 import {
   PromptFile,
   WorkflowStep,
+  WorkflowKey,
   isPromptStep,
 } from "../../types/CtrlYokeTypes";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
@@ -69,6 +70,60 @@ suite("PromptFileLoader Tests", () => {
       ),
       /Validation failed:[\s\S]*Empty script command/i
     );
+  });
+
+  test("seeds file children but not inline definition children", async () => {
+    configService.setCliOverlay({ defaults: { conditions: ["committed"] } });
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-child-seeding-")
+    );
+    tempDirs.push(workspace);
+    const lineage = {
+      childLineage: {
+        parentWorkflowKey: "parent" as WorkflowKey,
+        stepKey: "step",
+        reserve: async () => {},
+      },
+    } as Parameters<PromptFileLoader["loadPromptFile"]>[3];
+    for (const inline of [false, true]) {
+      const queue = new PromptQueue();
+      queue.createWorkingFile = async () =>
+        path.join(workspace, "working.json");
+      const writes: Record<string, unknown>[] = [];
+      queue.updateWorkingFileProperties = async (values) => {
+        writes.push(values);
+        return null;
+      };
+      const loader = new PromptFileLoader(new PromptFileParser(), queue);
+      const definition = {
+        steps: [{ type: "script" as const, script: "echo hi" }],
+      };
+      if (inline) {
+        await loader.loadFromMemoryOrThrow(
+          definition,
+          "inline",
+          workspace,
+          undefined,
+          undefined,
+          lineage
+        );
+      } else {
+        await loader.loadPromptFile(
+          path.join(workspace, "child.ctrlyoke.json"),
+          workspace,
+          { ...definition, warnings: [] },
+          lineage
+        );
+      }
+      const defaults = writes.find((value) =>
+        Object.prototype.hasOwnProperty.call(value, "harness")
+      );
+      assert.ok(defaults);
+      assert.strictEqual(
+        Object.prototype.hasOwnProperty.call(defaults, "conditions"),
+        !inline
+      );
+    }
   });
 
   suite("operational feedback", () => {
@@ -870,6 +925,14 @@ suite("PromptFileLoader Tests", () => {
         Object.prototype.hasOwnProperty.call(defaults, "errorBehavior"),
         "errorBehavior should be seeded even when null"
       );
+    });
+
+    test("seeds conditions for file runs but can omit them for inline children", () => {
+      configService.setCliOverlay({ defaults: { conditions: ["committed"] } });
+      assert.ok(PromptFileLoader.populateSettingsDefaults({}).conditions);
+      const inline = PromptFileLoader.populateSettingsDefaults({}, false);
+      assert.strictEqual(inline.conditions, undefined);
+      assert.ok(Object.prototype.hasOwnProperty.call(inline, "harness"));
     });
 
     test("should materialize every settings-backed execution property", () => {

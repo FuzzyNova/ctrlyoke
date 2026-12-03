@@ -1,7 +1,7 @@
-import React from "react";
 import {
   USE_SITE_LABELS,
   presetAllowsUseSite,
+  type ResolvedConditionByUseSite,
 } from "@root/types/ConditionPresetResolver";
 import type {
   ConditionPreset,
@@ -28,17 +28,17 @@ import {
 import { ActionButton } from "./ActionButton";
 import { LocalNumberInput, LocalTextInput, LocalTextarea } from "./LocalInputs";
 
-export interface PresetReferenceSummaryProps {
+export interface PresetReferenceSummaryProps<T extends ConditionUseSite> {
   reference: ConditionPresetReference;
   conditions: ConditionPresets | undefined;
-  site: ConditionUseSite;
+  site: T;
   onChange: (next: ConditionPresetReference) => void;
   /**
    * Receives the plain condition the reference stands for (no `usedAs` or
    * `params`, param values in `env`). The caller writes it and switches its
    * source select to Custom.
    */
-  onCustomize: (condition: Record<string, unknown>) => void;
+  onCustomize: (condition: ResolvedConditionByUseSite[T]) => void;
   /** Prefix for input ids. */
   idPrefix: string;
   disabled?: boolean;
@@ -87,7 +87,7 @@ function withField(
  * the explicit way to a tweakable copy, and Edit preset opens the workflow
  * properties panel.
  */
-export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
+export function PresetReferenceSummary<T extends ConditionUseSite>({
   reference,
   conditions,
   site,
@@ -95,7 +95,7 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
   onCustomize,
   idPrefix,
   disabled,
-}) => {
+}: PresetReferenceSummaryProps<T>) {
   const isMobile = useIsMobile();
   const defaultMaxRetries = useSettingsStore(
     (s) =>
@@ -281,4 +281,4 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
       </div>
     </div>
   );
-};
+}

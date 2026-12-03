@@ -1177,6 +1177,17 @@ export class DashboardSettingsSync {
         settings: {
           settings: allSettings,
           sources,
+          conditionPresetsByScope: {
+            user: configService.getScoped("conditionPresets", "user") ?? {},
+            workspace:
+              configService.getScoped("conditionPresets", "workspace") ?? {},
+          },
+          defaultConditionsByScope: {
+            user: configService.getScoped("defaults", "user")?.conditions ?? [],
+            workspace:
+              configService.getScoped("defaults", "workspace")?.conditions ??
+              [],
+          },
           modelPricingByScope: {
             user: configService.getScoped("modelPricing", "user") ?? {},
             workspace:

@@ -303,7 +303,10 @@ export class PromptFileLoader {
           // not explicitly specified in the source file. Apply to both the on-disk
           // working file AND the in-memory promptFile so getWorkflowFile() reflects
           // the full resolved configuration (e.g. toolPermissions from --headless).
-          const defaults = PromptFileLoader.populateSettingsDefaults(updates);
+          const defaults = PromptFileLoader.populateSettingsDefaults(
+            updates,
+            !(lineageOptions?.childLineage && !originalFilePath)
+          );
 
           if (Object.keys(defaults).length > 0) {
             await this.promptQueue.updateWorkingFileProperties(defaults, {
@@ -649,7 +652,8 @@ export class PromptFileLoader {
    * ExecutionProperties not already provided in `explicitValues`.
    */
   static populateSettingsDefaults(
-    explicitValues: Record<string, unknown>
+    explicitValues: Record<string, unknown>,
+    seedConditions = true
   ): Record<string, unknown> {
     const effectiveHarness =
       (explicitValues.harness as string | undefined) ??
@@ -687,7 +691,7 @@ export class PromptFileLoader {
     if (explicitValues.hooks === undefined) {
       defaults.hooks = ConfigurationUtils.getDefaultHooks();
     }
-    if (explicitValues.conditions === undefined) {
+    if (seedConditions && explicitValues.conditions === undefined) {
       const seeded = seedConditionPresets(
         ConfigurationUtils.getConditionPresets(),
         ConfigurationUtils.getDefaultConditions()

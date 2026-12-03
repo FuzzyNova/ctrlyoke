@@ -108,7 +108,7 @@ Settings can hold a `conditionPresets` library and a `defaults.conditions` list 
 
 The built-in `committed` preset checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Templates can copy it into a new workflow with `_templateMeta.conditions: [committed]`; the workflow holds an editable copy.
 
-In **Settings > Workflow Defaults > Validation**, the **Condition Presets** card lists the built-ins first, read-only, then your library. Add, edit, rename or delete library presets under the drawer's User or Workspace scope. **Duplicate** copies a built-in into the library under a new name. The checkbox on each row means "default for new workflows": it adds or removes the name in `defaults.conditions`. A checked name that is neither built-in nor in the library is flagged as unknown and ignored, with a **Remove** button. In a wide drawer the list sits beside the selected preset's editor; in a narrow one each row expands in place. Workspace-scope presets are scripts copied into every new workflow, so they need workspace trust like the other workspace condition defaults.
+In **Settings > Workflow Defaults > Validation**, the **Condition Presets** card lists the built-ins first, read-only, then your library. Add, edit, rename or delete presets in the drawer's active User or Workspace scope; presets from the other scope are labelled and read-only. Default checkboxes edit the active scope's own list. **Duplicate** copies a built-in into the library under a new name. The checkbox on each row means "default for new workflows": it adds or removes the name in `defaults.conditions`. A checked name that is neither built-in nor in the library is flagged as unknown and ignored, with a **Remove** button. In a wide drawer the list sits beside the selected preset's editor; in a narrow one each row expands in place. Workspace-scope presets are scripts copied into every new workflow, so they need workspace trust like the other workspace condition defaults.
 
 In Workflow Properties, open Validation and expand **Condition presets** to add, edit, or remove presets. **Edit preset** in a reference opens its row there. Changes apply to every step that uses the preset; removing it leaves existing references with a warning. **Reset all to defaults** restores the seeded defaults and keeps referenced workflow presets, including their edits; inline workflows keep only referenced presets.
 
@@ -152,7 +152,7 @@ variables. Authored params and retry overrides support `{{var}}` substitution.
 
 Authored references are saved as written. They resolve against the current
 workflow's `conditions` map, including when a step inherits a root reference.
-An inline workflow uses its own map for the references it writes. A root
+An inline workflow uses its own map for the references it writes; its child run does not seed that map from settings. A root
 `endCondition` or `preCondition` reference that an inline workflow inherits is
 written in the parent, so it uses the parent's preset, even when the inline
 workflow declares no presets or declares a different preset of the same name.

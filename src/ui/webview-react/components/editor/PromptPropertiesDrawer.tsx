@@ -1335,10 +1335,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                       setProperty(PROMPT_PROPERTIES.PRE_CONDITION, next)
                     }
                     onCustomize={(condition) =>
-                      setProperty(
-                        PROMPT_PROPERTIES.PRE_CONDITION,
-                        condition as unknown as PropertyValues["preCondition"]
-                      )
+                      setProperty(PROMPT_PROPERTIES.PRE_CONDITION, condition)
                     }
                     idPrefix="prop-pre"
                   />
@@ -1400,10 +1397,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                       setProperty(PROMPT_PROPERTIES.END_CONDITION, next)
                     }
                     onCustomize={(condition) =>
-                      setProperty(
-                        PROMPT_PROPERTIES.END_CONDITION,
-                        condition as unknown as PropertyValues["endCondition"]
-                      )
+                      setProperty(PROMPT_PROPERTIES.END_CONDITION, condition)
                     }
                     idPrefix="prop-end"
                   />

@@ -1,3 +1,4 @@
+import type { ResolvedConditionByUseSite } from "@root/types/ConditionPresetResolver";
 /**
  * Dashboard helpers for choosing a condition source: inherit, none, a
  * workflow preset (written as a `{ use }` reference), or a custom condition.
@@ -175,7 +176,7 @@ export function customizeReference<T extends ConditionUseSite>(
   conditions: ConditionPresets | undefined,
   site: T,
   defaultMaxRetries = 0
-): Record<string, unknown> | undefined {
+): ResolvedConditionByUseSite[T] | undefined {
   const preset = getDeclaredPreset(conditions, reference.use);
   if (!preset) return undefined;
   const result = resolveConditionPreset(
@@ -198,7 +199,7 @@ export function customizeReference<T extends ConditionUseSite>(
       ? {}
       : { maxRetries: reference.maxRetries }),
     env: { ...(preset.env ?? {}), ...(reference.params ?? {}) },
-  };
+  } as ResolvedConditionByUseSite[T];
 }
 
 /** The one place that labels a preset's `usedAs`. */

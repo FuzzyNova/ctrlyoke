@@ -1670,7 +1670,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                     handleScriptChange({
                       ...condition,
                       executionMode: scriptExecutionMode,
-                    } as ScriptConditionValue);
+                    });
                     useEditorStore.setState({
                       scriptUse: undefined,
                       scriptParams: undefined,

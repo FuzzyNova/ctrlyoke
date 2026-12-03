@@ -1190,6 +1190,45 @@ suite("DashboardSettingsSync", () => {
   });
 
   suite("handleGlobalSettingsLoadRequest", () => {
+    test("includes condition libraries and defaults by scope", async () => {
+      const original = configService.getScoped;
+      configService.getScoped = ((key, scope) => {
+        if (key === "conditionPresets")
+          return {
+            [scope]: { usedAs: "any", script: scope, onFail: "stopWorkflow" },
+          };
+        if (key === "defaults") return { conditions: [scope] };
+        return original.call(configService, key, scope);
+      }) as typeof configService.getScoped;
+      try {
+        const messages: any[] = [];
+        const sync = new DashboardSettingsSync(
+          (message) => messages.push(message),
+          () => undefined
+        );
+        await sync.handleGlobalSettingsLoadRequest((message) =>
+          messages.push(message)
+        );
+        const loaded = messages.find(
+          (message) => message.type === MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED
+        );
+        assert.deepStrictEqual(
+          Object.keys(loaded.settings.conditionPresetsByScope.user),
+          ["user"]
+        );
+        assert.deepStrictEqual(
+          Object.keys(loaded.settings.conditionPresetsByScope.workspace),
+          ["workspace"]
+        );
+        assert.deepStrictEqual(loaded.settings.defaultConditionsByScope, {
+          user: ["user"],
+          workspace: ["workspace"],
+        });
+      } finally {
+        configService.getScoped = original;
+      }
+    });
+
     test("includes user and workspace template variable defaults separately", async () => {
       const originalGetScoped = configService.getScoped;
       configService.getScoped = ((key, scope) => {

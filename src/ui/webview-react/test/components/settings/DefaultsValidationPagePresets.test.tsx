@@ -54,6 +54,8 @@ function renderPage(
   options: {
     library?: Record<string, ConditionPreset>;
     defaultNames?: string[];
+    otherLibrary?: Record<string, ConditionPreset>;
+    scope?: "user" | "workspace";
   } = {}
 ) {
   const onUpdate = vi.fn();
@@ -66,13 +68,23 @@ function renderPage(
         conditions: options.defaultNames ?? [],
       },
     },
+    conditionPresetsByScope: {
+      [options.scope ?? "workspace"]: options.library ?? {},
+      [options.scope === "user" ? "workspace" : "user"]:
+        options.otherLibrary ?? {},
+    } as NonNullable<FullGlobalSettings["conditionPresetsByScope"]>,
+    defaultConditionsByScope: {
+      user: [],
+      workspace: [],
+      [options.scope ?? "workspace"]: options.defaultNames ?? [],
+    },
     sources: {},
     isMultiRoot: false,
   };
   render(
     <DefaultsValidationPage
       settings={settings}
-      activeScope={SETTING_SCOPES.WORKSPACE}
+      activeScope={options.scope ?? SETTING_SCOPES.WORKSPACE}
       onUpdate={onUpdate}
       onReset={() => undefined}
     />
@@ -81,6 +93,54 @@ function renderPage(
 }
 
 describe("DefaultsValidationPage condition presets card", () => {
+  for (const scope of ["user", "workspace"] as const) {
+    it(`keeps ${scope} edits and defaults scoped`, () => {
+      const onUpdate = renderPage({
+        scope,
+        library: { typecheck },
+        otherLibrary: { other: typecheck },
+        defaultNames: ["typecheck"],
+      });
+      expect(screen.queryByLabelText("Delete preset other")).toBeNull();
+      fireEvent.change(screen.getByLabelText("New preset name"), {
+        target: { value: "lint" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+      expect(Object.keys(onUpdate.mock.calls[0][1])).toEqual([
+        "typecheck",
+        "lint",
+      ]);
+      onUpdate.mockClear();
+      fireEvent.click(
+        screen.getByLabelText("Use other as a default for new workflows")
+      );
+      expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_CONDITIONS, [
+        "typecheck",
+        "other",
+      ]);
+      onUpdate.mockClear();
+      fireEvent.click(screen.getByLabelText("Delete preset typecheck"));
+      expect(onUpdate).toHaveBeenCalledWith(
+        SETTING_PATHS.CONDITION_PRESETS,
+        {}
+      );
+    });
+  }
+
+  it("deduplicates defaults when renaming to an already selected unknown name", () => {
+    const onUpdate = renderPage({
+      library: { typecheck },
+      defaultNames: ["typecheck", "lint"],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "typecheck preset" }));
+    const input = screen.getByLabelText("Name");
+    fireEvent.change(input, { target: { value: "lint" } });
+    fireEvent.blur(input);
+    expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_CONDITIONS, [
+      "lint",
+    ]);
+  });
+
   it("lists built-ins first, read-only, with Duplicate and no use counts", () => {
     renderPage({ library: { typecheck } });
     const rows = screen.getAllByTestId(/^global-condition-presets-row-/);
