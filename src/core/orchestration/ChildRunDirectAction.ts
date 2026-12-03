@@ -3,10 +3,12 @@ import type {
   WorkflowKey,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "../../types/DashboardConstants";
+import {
+  RUN_CONTINUATION_ACTIONS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "../../types/DashboardConstants";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
-import { RUN_CONTINUATION_ACTIONS } from "./RunContinuationActions";
 
 /**
  * A direct action (continue, append, edit, remove, reorder, Re-run) aimed at a
@@ -24,24 +26,20 @@ export class ChildRunDirectActionError extends Error {
 }
 
 /**
- * Who is acting on a child run. A child run is written only by its own
- * execution until its definition moves into its parent run; everyone else
- * continues the parent instead.
- */
-export const CHILD_RUN_ACTION_ORIGINS = {
-  /** The run's own execution: the MCP server attached to it, or the host running it. */
-  OWN_EXECUTION: "own-execution",
-} as const;
-
-/**
  * A child address whose caller is that child's own execution. Only
- * {@link ownExecutionOf} makes one: the origin is explicit and typed, so an
- * address a user, the dashboard or the CLI names (which never carries it) is
- * refused.
+ * {@link ownExecutionOf} makes one. The vouching lives in a module-private
+ * `WeakSet` of the exact objects it returned, so it is not a field: an
+ * address parsed from JSON, one a user, the dashboard or the CLI names, and
+ * one derived by spreading an own-execution address (a grandchild's) all
+ * lack it and are refused.
  */
 export interface OwnChildRunAddress extends ChildRunAddress {
-  readonly origin: typeof CHILD_RUN_ACTION_ORIGINS.OWN_EXECUTION;
+  readonly [ownExecutionBrand]: true;
 }
+
+declare const ownExecutionBrand: unique symbol;
+
+const ownExecutionAddresses = new WeakSet<ChildRunAddress>();
 
 /**
  * What a child's own execution may do to its own queue: dynamic extension
@@ -57,16 +55,15 @@ const OWN_EXECUTION_ACTIONS: ReadonlySet<string> = new Set([
 
 /** Mark a child address as acted on by that child's own execution. */
 export function ownExecutionOf(address: ChildRunAddress): OwnChildRunAddress {
-  return { ...address, origin: CHILD_RUN_ACTION_ORIGINS.OWN_EXECUTION };
+  const own = { ...address } as OwnChildRunAddress;
+  ownExecutionAddresses.add(own);
+  return own;
 }
 
 function isOwnExecution(
   address: ChildRunAddress
 ): address is OwnChildRunAddress {
-  return (
-    (address as Partial<OwnChildRunAddress>).origin ===
-    CHILD_RUN_ACTION_ORIGINS.OWN_EXECUTION
-  );
+  return ownExecutionAddresses.has(address);
 }
 
 /**

@@ -283,7 +283,7 @@ export interface SubWorkflowControl {
    * Stop one descendant of this child, named by its path relative to the
    * child's own run. Absent on a control that cannot reach below the child.
    */
-  stopChild?(path: ChildRunPath): Promise<void>;
+  stopChild?(path: ChildRunPath): Promise<boolean>;
   pause(): Promise<void>;
   /** Resume a pausing or paused child; never awaits the child's remaining run. */
   cancelPause(): Promise<void>;
@@ -376,7 +376,7 @@ export interface SubWorkflowInstance {
   ): Promise<string | undefined>;
   executeLoadedPromptFile(): Promise<void>;
   /** Stop one live descendant, named relative to this instance's run. */
-  stopChild?(path: ChildRunPath): Promise<void>;
+  stopChild?(path: ChildRunPath): Promise<boolean>;
   /**
    * Give back the child lineage reservation a load took (I5) when the launch
    * fails before a run consumes it. A no-op once a run was promoted.

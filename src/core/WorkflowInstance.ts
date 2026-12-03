@@ -85,12 +85,18 @@ import type {
   SubWorkflowLoadOptions,
   SubWorkflowParentLink,
   InlineParentDefinition,
-  ChildRunAddress,
   ChildRunPath,
   RunnerTreeLease,
 } from "../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
-import type { DescendantAttention } from "../types/CtrlYokeTypes";
+import type {
+  CoordinationParticipant,
+  DescendantAttention,
+} from "../types/CtrlYokeTypes";
+import {
+  formatChildRunSegment,
+  formatChildRunSelector,
+} from "../utils/ChildRunSelector";
 import { ChildRunDirectActionError } from "./orchestration/ChildRunDirectAction";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
@@ -1279,16 +1285,12 @@ export class WorkflowInstance
   private getCoordinationAddress(
     target: WorkflowAttemptTarget,
     parallelGroupId?: string
-  ):
-    | {
-        workflowKey: WorkflowKey;
-        runRef: RunRef;
-        stepIndex?: number;
-        parallelGroupId?: string;
-      }
-    | undefined {
+  ): NonNullable<CoordinationParticipant["address"]> | undefined {
     const state = this.promptQueue.getState();
-    if (!state.workflowKey || !state.runRef) return undefined;
+    // A launcher-owned child has no queue key/ref of its own: its identity is
+    // the root run plus its child selector (`getRunAddress`).
+    const runAddress = this.getRunAddress();
+    if (!runAddress) return undefined;
     const targetGroupId =
       target.kind === FINAL_STEP_PHASES.QUEUE
         ? state.parallelGroups.find(
@@ -1299,8 +1301,11 @@ export class WorkflowInstance
         : undefined;
     const resolvedParallelGroupId = parallelGroupId ?? targetGroupId;
     return {
-      workflowKey: state.workflowKey,
-      runRef: state.runRef,
+      workflowKey: runAddress.workflowKey,
+      runRef: runAddress.runRef,
+      ...(runAddress.child
+        ? { child: formatChildRunSelector(runAddress.child) }
+        : {}),
       ...(target.kind === FINAL_STEP_PHASES.QUEUE
         ? { stepIndex: target.stepIndex }
         : {}),
@@ -1539,6 +1544,15 @@ export class WorkflowInstance
     // releaseLock for normal termination; crash path is covered by staleness detection).
     this.runnerLockCoordinator.stopHeartbeat();
     this.stopStopRequestPolling();
+    // A child that is disposed (retired while paused, or abandoned) is no
+    // longer executing: take it off the root's list now, since nothing else
+    // will. A root's lock is left to stale detection, as above.
+    void this.runnerLockCoordinator.unregisterMembership().catch((error) =>
+      Log.warn(
+        `[inst:${this.id.slice(0, 8)}] Failed to unregister child run from the tree lock on dispose:`,
+        error
+      )
+    );
     this.promptFileWatcher.dispose();
     this.endConditionEvaluator.dispose();
     this.headlessApprovalPolicyService.dispose();
@@ -3633,6 +3647,13 @@ export class WorkflowInstance
     await this.promptQueue.commitRuntimeTransition();
   }
 
+  /** Refuse resuming a relocated child run in place; its parent owns re-entry. */
+  private assertNotDirectChildResume(): void {
+    if (this.getRunAddress()?.child) {
+      throw new ChildRunDirectActionError("continue");
+    }
+  }
+
   /** Settles when the current execution cycle ends (`SubWorkflowInstance`). */
   whenExecutionSettled(): Promise<void> {
     return this.executionSettledPromise;
@@ -3679,6 +3700,7 @@ export class WorkflowInstance
       this.workflowRuntime.status === EXECUTION_STATES.IDLE &&
       this.promptQueue.getState().currentIndex > 0
     ) {
+      this.assertNotDirectChildResume();
       await this.executeLoadedPromptFile(undefined, true);
       return;
     }
@@ -3691,10 +3713,15 @@ export class WorkflowInstance
       this.workflowRuntime.status === EXECUTION_STATES.STOPPED ||
       this.workflowRuntime.status === EXECUTION_STATES.ERROR
     ) {
-      // A stopped or failed child run continued from its own view is a
-      // direct continue (I7): same claim, restore and interrupted-step
-      // rewind as `executeContinuationAtRun`, which it is routed through.
-      // Imported and top-level runs restored no launch and keep this path.
+      // A relocated child is re-entered only by its parent's step (D6, via
+      // `executeContinuationAtAddress`), never resumed in place here, whether
+      // or not its launch context was restored: it is identified by its
+      // address under the parent run, not by what it recorded.
+      this.assertNotDirectChildResume();
+      // A stopped or failed legacy child lineage continued from its own view
+      // takes the same claim, restore and interrupted-step rewind as
+      // `executeContinuationAtRun`, which it is routed through. Imported and
+      // top-level runs restored no launch and keep this path.
       const queued = this.promptQueue.getState();
       const queuedAddress = this.getRunAddress();
       if (
@@ -6702,26 +6729,49 @@ export class WorkflowInstance
    * first entry names a step's child here; the rest is handed down to it.
    * A path naming nothing live is a no-op: the child already settled.
    */
-  async stopChild(childPath: ChildRunPath): Promise<void> {
+  async stopChild(childPath: ChildRunPath): Promise<boolean> {
     const [head, ...rest] = childPath;
     const own = this.getRunAddress();
-    if (!head || !own) return;
-    const wanted = {
-      workflowKey: own.workflowKey,
-      runRef: own.runRef,
-      child: [...(own.child ?? []), head],
-    } as ChildRunAddress;
+    if (!head || !own) return false;
+    const wanted = WorkflowPaths.childAddressOf(own, [
+      ...(own.child ?? []),
+      head,
+    ]);
     for (const resource of [...this.activeTargetResources.values()]) {
       const control = resource.subWorkflow;
-      if (
-        !control?.address ||
-        !WorkflowPaths.isSameRunAddress(control.address, wanted)
-      ) {
-        continue;
+      if (!control) continue;
+      if (!control.address) {
+        // The step is still loading its child or preparing its worktree, so
+        // there is no handle to match yet. Match it by the segment it will
+        // launch under and latch the stop on its relay: the relay replays it
+        // once the handle binds. Nothing exists below a launching child.
+        if (rest.length || this.segmentOfTarget(resource.target) !== head.segment)
+          continue;
+        await forwardSubWorkflowControl(control, "stop", "WorkflowInstance");
+        return true;
       }
-      if (rest.length) await control.stopChild?.(rest);
-      else await forwardSubWorkflowControl(control, "stop", "WorkflowInstance");
-      return;
+      if (!WorkflowPaths.isSameRunAddress(control.address, wanted)) continue;
+      if (rest.length) return (await control.stopChild?.(rest)) ?? false;
+      await forwardSubWorkflowControl(control, "stop", "WorkflowInstance");
+      return true;
+    }
+    return false;
+  }
+
+  /** The child run segment a sub-workflow step at `target` publishes under. */
+  private segmentOfTarget(target: WorkflowAttemptTarget): string | undefined {
+    try {
+      if (target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+        return formatChildRunSegment(
+          STEP_KEY_FORMAT.FINAL_STEP,
+          target.loopIndex + 1
+        );
+      }
+      const stepId =
+        this.promptQueue.getState().steps[target.stepIndex]?._runtime?.stepId;
+      return stepId ? formatChildRunSegment(stepId) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -7297,6 +7347,16 @@ export class WorkflowInstance
       await this.releaseRunnerLock().catch((err) =>
         Log.warn(
           `[inst:${this.id.slice(0, 8)}] startWorkflowExecution: failed to release lock:`,
+          err
+        )
+      );
+    } else {
+      // A paused or terminal-retaining child keeps its worktree and lease but
+      // is not executing, so it leaves the root's executing list. A resume
+      // registers it again (`ensureRunnerLock`).
+      await this.runnerLockCoordinator.unregisterMembership().catch((err) =>
+        Log.warn(
+          `[inst:${this.id.slice(0, 8)}] startWorkflowExecution: failed to unregister child run from the tree lock:`,
           err
         )
       );

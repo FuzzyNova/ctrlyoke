@@ -10,8 +10,8 @@ import {
   WORKFLOW_LOCK_LOCALITIES,
   type WorkflowLockLocality,
 } from "../types/DashboardConstants";
-import type { RunAddress } from "../types/SubWorkflowTypes";
-import { childPathKey } from "./ChildRunSelector";
+import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
+import { childPathKey, safeChildPathKey } from "./ChildRunSelector";
 import * as WorkflowPaths from "./WorkflowPaths";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -209,7 +209,6 @@ export function inspectWorkflowLockOwnership(
   };
 }
 
-/** The stable string identity of a child path, for dedupe and comparison. */
 /**
  * Whether `lock` covers `address`: same lineage and run, and either the
  * address is the root run itself or its child path is registered as
@@ -229,13 +228,19 @@ export function lockCovers(
     return false;
   if (!address.child) return true;
   const wanted = childPathKey(address.child);
-  return (lock.executingChildren ?? []).some((entry) => {
-    try {
-      return childPathKey(entry) === wanted;
-    } catch {
-      return false;
-    }
-  });
+  return executingChildPaths(lock).some(
+    (entry) => safeChildPathKey(entry) === wanted
+  );
+}
+
+/**
+ * The lock's executing child paths. A lock file is shared state, so a field
+ * that is not an array (written by something else) reads as no children.
+ */
+export function executingChildPaths(
+  lock: Pick<WorkflowRunnerLock, "executingChildren">
+): ChildRunPath[] {
+  return Array.isArray(lock.executingChildren) ? lock.executingChildren : [];
 }
 
 function isWorkflowRunnerLock(value: unknown): value is WorkflowRunnerLock {
@@ -263,9 +268,7 @@ function isWorkflowRunnerLock(value: unknown): value is WorkflowRunnerLock {
     (candidate.hostInstanceId === undefined ||
       typeof candidate.hostInstanceId === "string") &&
     (candidate.executionInstanceId === undefined ||
-      typeof candidate.executionInstanceId === "string") &&
-    (candidate.executingChildren === undefined ||
-      Array.isArray(candidate.executingChildren))
+      typeof candidate.executionInstanceId === "string")
   );
 }
 

@@ -897,6 +897,77 @@ suite("ExecutionRootCoordination", function () {
     }
   });
 
+  test("closing a run's participants is scoped to its child path: a child, its sibling and the root are independent", async () => {
+    const root = await tempDirectory();
+    try {
+      const registry = new CoordinationParticipantRegistry(root, {
+        now: () => 10_000,
+        processLivenessCheck: () => true,
+      });
+      const runAddress = {
+        workflowKey: "workflow" as WorkflowKey,
+        runRef: "run-1" as RunRef,
+      };
+      const join = async (label: string, child?: string) => {
+        const lease = await registry.registerParticipant({
+          kind: "ctrlyoke-step",
+          label,
+          via: COORDINATION_PARTICIPANT_VIA.CLI,
+          address: { ...runAddress, ...(child ? { child } : {}), stepIndex: 0 },
+        });
+        await lease.claim([`src/${label}.ts`]);
+      };
+      const labels = async () =>
+        (await registry.fold()).participants.map((p) => p.label).sort();
+      await join("root");
+      await join("a", "aaaaaaaaaaaa#1");
+      await join("b", "bbbbbbbbbbbb#1");
+
+      // A child closes only its own participants.
+      await registry.closeRunParticipants({
+        ...runAddress,
+        child: "aaaaaaaaaaaa#1",
+        stepIndex: 0,
+      });
+      assert.deepStrictEqual(await labels(), ["b", "root"]);
+
+      // The root's close leaves the remaining child alone.
+      await registry.closeRunParticipants({ ...runAddress, stepIndex: 0 });
+      assert.deepStrictEqual(await labels(), ["b"]);
+
+      // And a child's group release/close never reaches the root's group.
+      await join("root-g");
+      await join("child-g", "bbbbbbbbbbbb#1");
+      const group = { ...runAddress, parallelGroupId: "g1" };
+      const addGroup = async (label: string, child?: string) => {
+        const lease = await registry.registerParticipant({
+          kind: "ctrlyoke-step",
+          label,
+          via: COORDINATION_PARTICIPANT_VIA.CLI,
+          address: { ...group, ...(child ? { child } : {}), stepIndex: 1 },
+        });
+        await lease.claim([`g/${label}.ts`]);
+      };
+      await addGroup("rg");
+      await addGroup("cg", "bbbbbbbbbbbb#1");
+      await registry.releaseClaimsForGroup({
+        ...group,
+        child: "bbbbbbbbbbbb#1",
+      });
+      await registry.closeGroupParticipants({
+        ...group,
+        child: "bbbbbbbbbbbb#1",
+      });
+      const after = await registry.fold();
+      assert.ok(after.participants.some((p) => p.label === "rg"));
+      assert.ok(!after.participants.some((p) => p.label === "cg"));
+      assert.ok(after.claims.some((c) => c.path === "g/rg.ts"));
+      assert.ok(!after.claims.some((c) => c.path === "g/cg.ts"));
+    } finally {
+      await removeDirectory(root);
+    }
+  });
+
   test("releases and closes an unattested CLI group member at the join", async () => {
     const root = await tempDirectory();
     try {

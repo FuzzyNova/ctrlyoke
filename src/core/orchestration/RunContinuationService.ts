@@ -26,7 +26,7 @@ import { assertChildRunActionAllowed } from "./ChildRunDirectAction";
 import {
   RUN_CONTINUATION_ACTIONS,
   type RunContinuationAction,
-} from "./RunContinuationActions";
+} from "../../types/DashboardConstants";
 import {
   EXECUTION_STATES,
   ACTIVE_EXECUTION_STATES,

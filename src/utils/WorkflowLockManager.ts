@@ -19,8 +19,9 @@ import {
   readWorkflowLock,
   readWorkflowLockAtPath,
   readWorkflowLockInspection,
+  executingChildPaths,
 } from "./WorkflowLockInspector";
-import { childPathKey } from "./ChildRunSelector";
+import { childPathKey, safeChildPathKey } from "./ChildRunSelector";
 import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import { withFileLock } from "./FileLockUtils";
 import {
@@ -111,18 +112,6 @@ async function stopInterruptedRunFile(runFilePath: string): Promise<boolean> {
  * first and compare `ownerToken` before writing/deleting, so a stale process can never
  * refresh or unlink a successor's lock.
  */
-/**
- * A lock file is shared state: one malformed `executingChildren` entry must
- * not make every later register/unregister throw. It never matches anything.
- */
-function safeChildPathKey(entry: unknown): string | undefined {
-  try {
-    return childPathKey(entry as ChildRunPath);
-  } catch {
-    return undefined;
-  }
-}
-
 export class WorkflowLockManager {
   static getLockPath(workspaceRoot: string, workflowKey: WorkflowKey): string {
     return WorkflowPaths.runnerLockPath(workspaceRoot, workflowKey);
@@ -340,7 +329,7 @@ export class WorkflowLockManager {
         );
         return false;
       }
-      const executingChildren = edit(existing.executingChildren ?? []);
+      const executingChildren = edit(executingChildPaths(existing));
       const { executingChildren: _previous, ...rest } = existing;
       const updated: WorkflowRunnerLock = {
         ...rest,

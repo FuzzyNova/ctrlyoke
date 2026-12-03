@@ -18,6 +18,7 @@ import {
   isActiveLock,
   isExternalOwnedLock,
   isSelfOwnedLock,
+  executingChildPaths,
   lockCovers,
   type WorkflowLockInspection,
 } from "../../utils/WorkflowLockInspector";
@@ -328,11 +329,22 @@ suite("WorkflowLockInspector executingChildren", () => {
     );
   });
 
-  test("a non-array field is not a valid lock", () => {
+  test("a non-array field leaves the lock live and reads as no executing children", () => {
     const bad = inspect(
       { ...makeLock(), executingChildren: "step-a#1" },
       observer
     );
-    assert.strictEqual(bad.liveness, WORKFLOW_LOCK_LIVENESS.ABSENT);
+    assert.strictEqual(bad.liveness, WORKFLOW_LOCK_LIVENESS.ACTIVE);
+    assert.ok(bad.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE);
+    const lock = bad.lock;
+    assert.deepStrictEqual(executingChildPaths(lock), []);
+    assert.strictEqual(
+      lockCovers(lock, {
+        workflowKey: lock.workflowKey,
+        runRef: lock.runRef,
+        child: [{ segment: "step-a", attempt: 1 }],
+      }),
+      false
+    );
   });
 });

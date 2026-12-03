@@ -1124,6 +1124,42 @@ suite("WorkflowLockManager executing children", () => {
     );
   });
 
+  test("a non-array executingChildren reads as empty and is replaced by a registration", async () => {
+    await acquire("owner");
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({ ...lock, executingChildren: "junk" }),
+      "utf8"
+    );
+    assert.strictEqual(
+      await WorkflowLockManager.unregisterExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "owner",
+        pathA
+      ),
+      true
+    );
+    assert.strictEqual(
+      await WorkflowLockManager.registerExecutingChild(
+        workspaceRoot,
+        workflowKey,
+        "owner",
+        pathA
+      ),
+      true
+    );
+    assert.deepStrictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.executingChildren,
+      [pathA]
+    );
+  });
+
   test("one malformed entry neither throws nor blocks registering and unregistering the others", async () => {
     await acquire("owner");
     const lockPath = WorkflowLockManager.getLockPath(

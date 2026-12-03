@@ -2865,19 +2865,31 @@ suite("RunContinuationService child run addresses", () => {
 
   test("accepts a child address only from the run's own execution, and not for continue", async () => {
     const vouched = ownExecutionOf(childAddress());
-    // An address rebuilt from the same fields carries no origin.
-    const { origin: _origin, ...rebuilt } = vouched;
-    await assert.rejects(
-      () =>
-        RunContinuationService.appendStepsToRun(
-          workspaceRoot,
-          rebuilt,
-          [{ prompt: "more" }],
-          1,
-          100
-        ),
-      ChildRunDirectActionError
+    // A rebuilt copy, and a JSON-parsed one (even with a forged `origin`
+    // field), are not the vouched object.
+    const rebuilt = { ...vouched };
+    const parsed: unknown = JSON.parse(
+      JSON.stringify({ ...vouched, origin: "own-execution" })
     );
+    // A grandchild address derived from an own-execution address by
+    // spreading does not inherit the vouching.
+    const grandchild = {
+      ...vouched,
+      child: [...vouched.child, { segment: "p1", attempt: 1 }],
+    } as ChildRunAddress;
+    for (const candidate of [rebuilt, parsed as ChildRunAddress, grandchild]) {
+      await assert.rejects(
+        () =>
+          RunContinuationService.appendStepsToRun(
+            workspaceRoot,
+            candidate,
+            [{ prompt: "more" }],
+            1,
+            100
+          ),
+        ChildRunDirectActionError
+      );
+    }
     // The own execution may append and edit its queue, never continue itself.
     await assert.rejects(
       () =>

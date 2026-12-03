@@ -78,8 +78,12 @@ class TestRunnerLockHost implements RunnerLockCoordinatorPort {
     this.stopCalls += 1;
   }
 
-  async stopChild(path: ChildRunPath): Promise<void> {
+  /** What `stopChild` reports: false means the path named no live child. */
+  stopChildResult = true;
+
+  async stopChild(path: ChildRunPath): Promise<boolean> {
     this.stoppedChildren.push(path);
+    return this.stopChildResult;
   }
 
   getExecutionLease(): ExecutionLeaseHandle | undefined {
@@ -350,6 +354,82 @@ suite("RunnerLockCoordinator", () => {
         globalThis.setInterval = originalSet;
         await root.releaseRunnerLock();
       }
+    });
+
+    test("a failed unregister keeps the membership so release can be retried, and a paused member leaves the list without ending its heartbeat", async () => {
+      const { workflowKey, root } = await holdRoot();
+      const lease = root.getTreeLease()!;
+      const member = new RunnerLockCoordinator(
+        new TestRunnerLockHost(workspaceRoot, undefined, undefined),
+        { lease, childPath }
+      );
+      await member.ensureRunnerLock("child-working-file.json");
+      const original = WorkflowLockManager.unregisterExecutingChild;
+      let fail = true;
+      WorkflowLockManager.unregisterExecutingChild = async (...args) => {
+        if (fail) throw new Error("transient");
+        return original.apply(WorkflowLockManager, args);
+      };
+      try {
+        await assert.rejects(member.releaseRunnerLock(), /transient/);
+        assert.strictEqual(member.ownsLock(), true);
+        assert.deepStrictEqual(
+          (await readWorkflowLock(workspaceRoot, workflowKey))
+            ?.executingChildren,
+          [childPath]
+        );
+        fail = false;
+        await member.releaseRunnerLock();
+        assert.strictEqual(member.ownsLock(), false);
+        assert.strictEqual(
+          (await readWorkflowLock(workspaceRoot, workflowKey))
+            ?.executingChildren,
+          undefined
+        );
+
+        // The cached membership was cleared, yet the constructor's
+        // membership re-registers on the next ensure (a resumed child).
+        await member.ensureRunnerLock("child-working-file.json");
+        assert.deepStrictEqual(
+          (await readWorkflowLock(workspaceRoot, workflowKey))
+            ?.executingChildren,
+          [childPath]
+        );
+        await member.unregisterMembership();
+        assert.strictEqual(member.ownsLock(), false);
+        assert.strictEqual(
+          (await readWorkflowLock(workspaceRoot, workflowKey))
+            ?.executingChildren,
+          undefined
+        );
+        // Unregistering twice, or a root holder, is a no-op.
+        await member.unregisterMembership();
+        await root.unregisterMembership();
+        assert.strictEqual(root.ownsLock(), true);
+      } finally {
+        WorkflowLockManager.unregisterExecutingChild = original;
+        await root.releaseRunnerLock();
+      }
+    });
+
+    test("a targeted stop naming no live or launching child is dropped, not left behind", async () => {
+      const { workflowKey, host, root } = await holdRoot();
+      const ownerToken = root.getTreeLease()!.ownerToken;
+      host.stopChildResult = false;
+      await writeWorkflowStopRequest(
+        workspaceRoot,
+        workflowKey,
+        ownerToken,
+        "gone",
+        childPath
+      );
+      await root.pollStopRequest();
+      assert.deepStrictEqual(host.stoppedChildren, [childPath]);
+      assert.strictEqual(
+        await readWorkflowStopRequest(workspaceRoot, workflowKey, ownerToken),
+        undefined
+      );
+      await root.releaseRunnerLock();
     });
 
     test("a member ignores stop requests; the root routes a targeted one to stopChild and an untargeted one to stop", async () => {

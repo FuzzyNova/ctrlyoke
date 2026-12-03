@@ -28,7 +28,7 @@ import {
   type WorkflowLockInspection,
   type WorkflowLockInspectionOptions,
 } from "../../utils/WorkflowLockInspector";
-import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
 /** Stable reasons why a working file is not eligible for external execution. */
@@ -322,12 +322,12 @@ function sameAddress(
   lock: WorkflowRunnerLock,
   address: ResolvedWorkingFileAddress
 ): boolean {
-  if (address.runRef === undefined) return false;
-  return lockCovers(lock, {
-    workflowKey: address.workflowKey,
-    runRef: address.runRef,
-    ...(address.child ? { child: address.child } : {}),
-  } as RunAddress);
+  const { workflowKey, runRef, child } = address;
+  if (runRef === undefined) return false;
+  return lockCovers(
+    lock,
+    child ? { workflowKey, runRef, child } : { workflowKey, runRef }
+  );
 }
 
 function getNotExternalReason(

@@ -91,6 +91,21 @@ export function childPathKey(
   return child?.length ? formatChildRunSelector(child) : "";
 }
 
+/**
+ * `childPathKey` for a value read from shared state (a lock file): a
+ * malformed entry yields `undefined` instead of throwing, so it never
+ * matches anything.
+ */
+export function safeChildPathKey(entry: unknown): string | undefined {
+  try {
+    return childPathKey(entry as readonly ChildRunPathEntryLike[]);
+  } catch {
+    return undefined;
+  }
+}
+
+type ChildRunPathEntryLike = { segment: string; attempt: number };
+
 export function parseChildRunSelector(
   value: string
 ): ChildRunSelector | undefined {

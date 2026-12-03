@@ -85,7 +85,8 @@ function hasRunAddress(
   return (
     participant.kind === COORDINATION_PARTICIPANT_KINDS.CTRL_YOKE_STEP &&
     participant.address?.workflowKey === address.workflowKey &&
-    participant.address?.runRef === address.runRef
+    participant.address?.runRef === address.runRef &&
+    participant.address?.child === address.child
   );
 }
 

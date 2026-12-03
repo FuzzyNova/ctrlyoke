@@ -50,8 +50,8 @@ export class SubWorkflowControlRelay implements SubWorkflowControl {
   }
 
   /** Stop a descendant below the attached child. */
-  async stopChild(path: ChildRunPath): Promise<void> {
-    await this.handle?.stopChild?.(path);
+  async stopChild(path: ChildRunPath): Promise<boolean> {
+    return (await this.handle?.stopChild?.(path)) ?? false;
   }
 
   /** A stop arrived, whether or not a handle was attached yet. */

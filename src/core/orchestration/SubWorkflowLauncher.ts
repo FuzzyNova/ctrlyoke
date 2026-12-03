@@ -402,8 +402,8 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
       address: identity,
       done,
       stopChild: async (path) => {
-        if (settled) return;
-        await instance.stopChild?.(path);
+        if (settled) return false;
+        return (await instance.stopChild?.(path)) ?? false;
       },
       pause: async () => {
         if (settled) return;
