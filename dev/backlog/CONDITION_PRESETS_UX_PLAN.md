@@ -13,137 +13,353 @@ the steps it queues. Today:
   edits `preCondition` and `endCondition` but not `conditions`, and the
   dashboard store and `WorkflowProperties` don't carry the field.
 - There is no shared library, so every workflow declares its own presets. The
-  built-in loop templates each repeat the same `committed` gate, and share it
-  with their own plan and review steps through a YAML anchor.
+  five built-in loop templates and the four workspace loops each repeat the
+  same `committed` gate, and share it with their own orchestrator steps through
+  a YAML anchor.
 - A preset doesn't say whether it is an end condition or a pre-condition. An
   agent can attach a retrying preset as a `preCondition`, and nothing rejects it
   (`materializeMcpConditionPreset` copies it onto whichever field was named).
-- Authored steps can't name a preset; `{ use }` is MCP-only.
+- Authored steps can't name a preset; `{ use }` is MCP-only. An author who
+  wants the same gate on five steps fills in the same form five times, or
+  hand-writes a YAML anchor.
+- Agents can't queue a script step at all (`append_step` rejects them), even
+  one the author has already approved, so an orchestrator that wants "run the
+  type check now" has to queue a prompt step and ask an agent to run it.
 
-## Today's state (verified 2026-11-01)
+## Today's state (verified 2026-12-02)
 
-- **Schema:** `conditions` is a root-only map of `$defs/conditionPreset`
+- **Schema:** `conditions` is a map of `$defs/conditionPreset`
   (`schemas/workflow-schema.json`), which has `unevaluatedProperties: false`.
   Its `onPass`/`onFail` enums are the union of the end-condition and
-  pre-condition actions.
+  pre-condition actions. It is allowed on the workflow root and on an
+  `inlineWorkflowDefinition`, so an inline workflow can declare its own map. A
+  root script step file (`rootScriptStep`) and an `authoredScriptStep` can't
+  declare one.
+- **Where conditions live:** `endCondition`/`preCondition` on the root, steps,
+  parallel members and `finalStep` all come from
+  `$defs/executionProperties/properties/{endCondition,preCondition}`, each
+  `oneOf [$defs/endCondition | $defs/preCondition, null]`. The same
+  `$defs/endCondition` and `$defs/preCondition` also back the settings
+  `defaults.endCondition`/`preCondition`, through `endConditionDefault`/
+  `preConditionDefault` and a `../v1/workflow.json#/$defs/...` reference in
+  `schemas/settings-schema.json`.
+- **Default actions differ by kind.** `onPass` defaults to `continue`
+  everywhere. An omitted `onFail` is `stopWorkflow` on an end condition (or
+  retry, when it has a `retryPrompt` and a retry budget) and on a script step
+  (`$defs/stepOnFail`), but `skipPrompt` on a pre-condition.
+- **Script steps** (`$defs/scriptStep`) share `script`, `env`,
+  `compareSource`, `returns`, `operator`, `expected`, `ignoreCase`,
+  `timeoutSec` and `shell` with conditions, and allow only
+  `continue`/`stopWorkflow` for `onPass`/`onFail`. On top of that they have
+  step fields that are not part of the check: `name`, `enabled`, `color`,
+  `executionMode`, `errorBehavior` and `secrets`.
 - **Resolution:** `src/utils/McpConditionPresetResolver.ts` reads only
-  `workingFile.conditions` and copies the preset onto the step at append time.
+  `workingFile.conditions` and copies the preset onto the step at append time
+  (`append_step` and `edit_step`, both in `src/mcp-server.ts`). Caller-supplied
+  `params` become `env` entries listed in `mcpLiteralEnvKeys`, which
+  `VarSubstitutionPolicy` uses to exempt them from `{{var}}` substitution. The
+  module imports `McpToolDefinitions`, which imports from `src/core/`, so it
+  can't be used by the webview as it is.
+- **MCP and script steps:** `append_step` rejects any script step;
+  `edit_step` allows only display fields and `executionMode` on one (the
+  update schema has no `script` or `env`).
+- **Property resolution** is `resolveExecutionProperties` in
+  `src/types/ExecutionPropertyResolver.ts`: pure, never throws, and shared by
+  the engine (`ExecutionPreviewService`, `ParallelGroupPreflight`,
+  `SettingsPropertyResolver`) and the webview (`stepOverrideChips`,
+  `replyToStep`, `useCompatibilityDiagnostics`). It falls back to
+  `defaults.endCondition`/`preCondition` through `resolveNullable`. The webview
+  builds its `PromptFile` from the store, which has no `conditions`.
+- **Condition editors:**
+  - `PromptPropertiesDrawer` (Validation page) shows a mode select per
+    condition, **Inherit** / **None** / **Custom**
+    (`CONDITION_SELECTION_OPTIONS_META`), with `ScriptConditionEditor` beneath
+    for Custom. Condition editing is disabled for a multi-step selection.
+  - `WorkflowPropertiesPanel` shows an enable checkbox per condition, with
+    `ScriptConditionEditor` beneath. Unchecking writes `null` (an explicit
+    "no condition"); checking seeds the form from the settings default or the
+    built-in defaults. There is no inherit state at the root: the settings
+    default is copied in when the working file is created. **Set as default**
+    saves the panel's condition as the settings default.
+  - `StepEditor` edits a script step with `ScriptConditionEditor` in the
+    `scriptStep` variant, synced into separate script fields in the editor
+    store.
+  - `ScriptConditionEditor` takes
+    `variant: endCondition | preCondition | scriptStep`. The `scriptStep`
+    variant offers only `continue`/`stopWorkflow` with no retry fields, which
+    is exactly the `any` action set below.
 - **Defaults:** `PromptFileLoader.populateSettingsDefaults` seeds `defaults.*`
   into a new working file for any key the source file leaves undefined; an
-  explicit value, including `null`, wins whole. `ExecutionPropertyResolver`
-  also falls back to `defaults.endCondition`/`preCondition` at run time.
+  explicit value, including `null`, wins whole.
 - **Trust:** `defaults.endCondition`/`preCondition` are workspace-sensitive
-  (`src/config/WorkspaceSensitiveSettings.ts`).
+  (`SENSITIVE_WORKSPACE_SETTINGS` in `src/config/WorkspaceSensitiveSettings.ts`).
 - **Template dialog order:** fields appear in the order
   `TemplateManager.extractVariables` first finds each `{variable}` in the file;
-  `_templateMeta.variables` order is ignored. This is why the loop templates
-  define their gate after the plan step's prompt.
-- **Schema versions:** the workflow schema has never been bumped
-  (`schemas/archive/` doesn't exist yet), so this is the first run of the
-  "Changing the schemas" flow in `CONTRIBUTING.md`.
+  `_templateMeta.variables` order is ignored (`mergeVariablesWithMeta` maps over
+  the extracted list). This is why the loop templates put their gate after the
+  prompt.
+- **The loops' gate.** The built-in loops are `bug-drain-loop`,
+  `bug-hunt-loop`, `large-spec-loop` (gate on `finalStep` only),
+  `feature-driven-loop` and `spec-driven-loop` (gate on the `plan` step and on
+  `finalStep`). The workspace loops in `.ctrlyoke/templates/` are `bug-drain`,
+  `bug-hunt`, `smell-hunt` and `yoke-driven`, all gating `finalStep`. Every one
+  defines the gate inline with `&committed`, reuses it in `conditions`, and has
+  a retry prompt that names the test command: `{testCommand}` in the built-in
+  templates, a literal `npm test` in the workspace ones. Every loop also repeats
+  the same clean-tree `preCondition` (`git status --porcelain`, `isEmpty`,
+  `onFail: stopWorkflow`).
+- **Migrations run on working files too.** `PromptFileParser` applies the
+  `WORKFLOW_DEFINITION` migrations to every parsed file, working files included,
+  before the `RUN_FILE` ones, so a run started before the bump picks up a
+  migrated `conditions` when it resumes.
+- **Schema versions:** `schemas/archive/v1/` exists and holds only
+  `settings-schema.json`; the settings schema is at v2
+  (`migrateSettingsV1ToV2`, commit `b260425b2`). The workflow schema has never
+  been bumped and `MIGRATIONS[WORKFLOW_DEFINITION]` is empty, so this is the
+  first workflow bump, not the first run of "Changing the schemas" in
+  `CONTRIBUTING.md`. `schema:bump` also re-points the settings schema's
+  `../v1/workflow.json` references to `v2`.
+- **Extraction:** `InlineWorkflowExtract` and `InlineWorkflowCopy` don't carry
+  `conditions` into the inline workflow they create.
 
 ## Decisions
 
 1. **Presets declare what they are used as.** A new `usedAs` field on
-   `conditionPreset`: `endCondition`, `preCondition`, or `both`. It narrows the
-   valid actions:
+   `conditionPreset`: `endCondition`, `preCondition`, or `any`. It narrows the
+   valid actions and where the preset can be used:
 
-   | `usedAs`       | `onPass`/`onFail` actions          | End-only fields allowed |
-   | -------------- | ---------------------------------- | ----------------------- |
-   | `endCondition` | continue, retry, stopWorkflow      | yes                     |
-   | `preCondition` | continue, skipPrompt, stopWorkflow | no                      |
-   | `both`         | continue, stopWorkflow             | no                      |
+   | `usedAs`       | Usable as                                 | `onPass`/`onFail` actions          | End-only fields | `onFail` |
+   | -------------- | ----------------------------------------- | ---------------------------------- | --------------- | -------- |
+   | `endCondition` | end condition                             | continue, retry, stopWorkflow      | yes             | optional |
+   | `preCondition` | pre-condition                             | continue, skipPrompt, stopWorkflow | no              | optional |
+   | `any`          | end condition, pre-condition, script step | continue, stopWorkflow             | no              | required |
 
    End-only fields are `maxRetries`, `retryPrompt`, `passRetryPrompt` and
-   `resumeSessionOnRetry`. The schema enforces the table with `if`/`then` on
-   `usedAs`. Attaching a preset to a field it isn't used as is an error, from
-   MCP and from an authored step alike, e.g. "preset 'committed' is used as an
-   end condition; attach it as endCondition". A retry-prompt or `maxRetries`
-   override on a pre-condition reference is rejected the same way. `usedAs` is
-   stripped when a preset is copied onto a step, as `params` already is.
-   `usedAs` is required: an older preset has no reliable answer, so the
-   migration infers one (see stage 1).
+   `resumeSessionOnRetry`. An `any` preset has exactly a script step's shape,
+   which is why it can also be a script step (decision 3). The name is `any`,
+   not `both` or `all`: a preset is used as one of these at a time, and `all`
+   reads as if it were all three at once. The UI labels it "Any (pre, end or
+   script step)".
+
+   `any` requires `onFail` because an omitted `onFail` means `stopWorkflow` as
+   an end condition or script step but `skipPrompt` as a pre-condition, so the
+   same preset would behave differently depending on where it was used. The
+   schema enforces the table with `if`/`then` on `usedAs`. Using a preset where
+   it isn't allowed is an error, from MCP and from an authored step alike, e.g.
+   "preset 'committed' is used as an end condition; attach it as
+   endCondition". A retry-prompt or `maxRetries` override on a pre-condition or
+   script step reference is rejected the same way. `usedAs` is stripped when a
+   preset is copied onto a step, as `params` already is. `usedAs` is required;
+   the migration infers it for older presets (stage 1).
 
 2. **Any condition can name a preset.** `endCondition` and `preCondition`, on
    a step, a parallel member, the final step, or the workflow root, accept
    `{ use, params?, retryPrompt?, passRetryPrompt?, maxRetries? }` as well as a
    full condition. This is the same reference object `append_step` takes, and
    it goes through the same resolver, so the override and `params` rules are
-   identical. Authored references stay references in the workflow and working
-   file and are resolved in `ExecutionPropertyResolver` when a step runs, so the
-   step editor, dry run and history all see the same resolved condition.
-   Agent-appended steps keep being materialized at append time, so a later
-   preset edit doesn't change work already queued. Settings defaults
-   (`defaults.endCondition`) stay plain conditions: they have no `conditions`
-   map to resolve against.
-3. **A reference resolves only against the workflow's own `conditions`.**
+   identical.
+   - **Schema placement.** The reference is added to the `oneOf` in
+     `executionProperties.endCondition`/`preCondition`, not to
+     `$defs/endCondition`/`preCondition`. Those defs also validate the settings
+     defaults, which must stay plain conditions: settings have no
+     `conditions` map to resolve against. Keeping the defs unchanged also means
+     re-pointing the settings schema to workflow v2 changes nothing it
+     accepts.
+   - **When it resolves.** Authored references stay references in the workflow
+     and working file. `resolveExecutionProperties` resolves them against the
+     workflow's `conditions`, so the step editor, dry run, preflight and the
+     run all see the same condition. It stays pure and never throws: a
+     reference that can't be resolved comes back as an unresolved result with
+     a reason, and each caller decides what that means (decision 4). Every
+     caller must therefore pass `conditions`, the webview included.
+   - **Agent-appended steps** keep being materialized at append time, so a
+     later preset edit doesn't change work already queued.
+   - **Substitution.** An authored reference's `params` values and override
+     prompts are author text, so they take `{{var}}` substitution like `env`
+     values and `retryPrompt` do, and need entries in `VarSubstitutionPolicy`
+     (its test requires every schema location to be covered). MCP-supplied
+     `params` stay literal through `mcpLiteralEnvKeys`.
+
+3. **A script step can name an `any` preset.** A queued script step or
+   parallel member may be `{ type: script, use, params? }` instead of a full
+   script. The reference replaces the check fields (`script`, `env`,
+   `compareSource`, `returns`, `operator`, `expected`, `ignoreCase`,
+   `timeoutSec`, `shell`, `onPass`, `onFail`), which are then not allowed
+   beside `use`. The step fields (`name`, `enabled`, `color`, `executionMode`,
+   `errorBehavior`, `secrets`) stay on the step, because they describe the
+   step, not the check. Only `any` presets qualify: an `endCondition` preset's
+   retry means nothing without a prompt, and a `preCondition` preset's
+   `skipPrompt` has no prompt to skip. A root script step file and an
+   `authoredScriptStep` have no `conditions` map, so they can't use a
+   reference. Resolution, dangling references and substitution work as in
+   decisions 2 and 4: a script step whose preset is missing fails as an
+   internal error under its `errorBehavior`.
+
+4. **A reference resolves only against its own workflow's `conditions`.**
    There is no run-time fallback to settings or built-ins, so a workflow file
    means the same thing on every machine and every ctrlyoke version. Deleting
    or editing a settings library entry therefore never changes an existing
    workflow, finished or not; there is nothing to block. A run's working file
    is a copy of the workflow file, so it carries the snapshot of `conditions`
-   it started with.
+   it started with. A step inside an inline workflow resolves against that
+   inline workflow's own `conditions`, never the enclosing file's, just as a
+   child workflow never inherits its parent's settings.
 
-   A reference can only dangle when the workflow's own map lacks the name:
-   someone removed the preset from that workflow, or hand-edited the file. That
-   is allowed, and treated like the stale dropdown values in
-   `dev/implemented/DROPDOWN_VALIDATION_STYLING_PLAN.md`:
-   - the condition section shows the shared warning border and a message
-     ("Preset 'committed' isn't defined in this workflow"), and the reference
-     stays as written until the author changes it;
+   A reference can only dangle when the map lacks the name: someone removed the
+   preset from that workflow, hand-edited the file, or copied a step from
+   another workflow. That is allowed, and treated like the stale dropdown
+   values in `dev/implemented/DROPDOWN_VALIDATION_STYLING_PLAN.md`:
+   - the editor shows the shared warning border and a message ("Preset
+     'committed' isn't defined in this workflow"), and the reference stays as
+     written until the author changes it;
    - loading the file and the dry run report it as a warning, not an error;
-   - when the step runs, the unresolvable condition is an internal error for
-     that phase, handled by the step's `errorBehavior` (default: stop). It is
-     never skipped, because silently dropping a gate is worse than stopping.
+   - when the step runs, the unresolvable condition or script is an internal
+     error for that phase, handled by the step's `errorBehavior` (default:
+     stop). It is never skipped, because silently dropping a gate is worse than
+     stopping.
 
-4. **Built-in presets are defined once in code and can't be edited.**
-   `committed` is the first. Their names are reserved: a settings library entry
+   Extracting steps into an inline workflow (`InlineWorkflowExtract`,
+   `InlineWorkflowCopy`) copies the presets those steps reference into the new
+   inline workflow's `conditions`, so extraction never creates a dangling
+   reference.
+
+5. **Picking a preset in an editor writes a reference, not a copy.** Every
+   place that edits an end condition, a pre-condition or a script step offers
+   the workflow's presets next to a custom script:
+   - **Drawer** (`PromptPropertiesDrawer`): the mode select becomes
+     **Inherit** / **None** / one entry per fitting preset / **Custom**. The
+     Inherit label names an inherited preset, e.g. "Inherit (committed)".
+   - **Properties panel** (`WorkflowPropertiesPanel`): the enable checkbox
+     is replaced by the same kind of select, **None** / one entry per fitting
+     preset / **Custom**. It has no Inherit entry because the root has no
+     inherit state. None writes `null` and Custom seeds the form from the
+     settings default, as unchecking and checking do today. **Set as default**
+     is hidden while a preset is selected, because settings defaults must stay
+     plain conditions (decision 2).
+   - **Script step editor** (`StepEditor`): a **Source** select above the
+     script lists the `any` presets and **Custom script**.
+
+   "Fitting" means the preset's `usedAs` allows that field. When the workflow
+   has no fitting presets, the preset entries are absent and the editor looks
+   as it does today, plus a muted "No presets for this field" hint linking to
+   the panel's presets section.
+
+   With a preset selected, the full form is replaced by:
+   - a read-only summary of the resolved preset: the script in monospace, the
+     comparison in one line ("stdout is empty"), and the pass/fail actions and
+     retry limit;
+   - the fields a reference may set: one required input per declared param,
+     and for an end condition the `retryPrompt`, `passRetryPrompt` and
+     `maxRetries` overrides, each showing the preset's value as its
+     placeholder;
+   - **Customize**, which copies the resolved preset into the Custom form
+     (dropping `usedAs` and `params`, with the param values put into `env`)
+     and switches the select to Custom. This is the only way a step's check
+     stops following the preset, and it is visible in the select afterwards;
+   - **Edit preset**, which opens the panel's presets section at that preset,
+     with a note that the change applies to every step that uses it.
+
+   Why not pre-fill an editable form? It would make the reference pointless:
+   the step would hold a copy, so fixing the preset later fixes nothing, and a
+   tweaked copy looks the same as the preset in the editor. Why not hide the
+   form with no way out? Tweaking a preset for one step is common, and
+   Customize keeps that one click away while making the divergence explicit.
+   The overrides cover the tweaks the reference contract already allows
+   without leaving the preset.
+
+   **Bulk editing.** Choosing a preset for a multi-step selection in the drawer
+   is allowed, even though a custom condition still isn't: every selected step
+   gets the same reference, so there is nothing to merge. Overrides and params
+   stay single-step.
+
+6. **Agents can append script steps from `any` presets.** `append_step` takes
+   a new queue item, `{ type: "script", use, params?, name? }`, alongside
+   prompt items, so one call can queue "implement, type-check, review" in
+   order, and a script item can be a parallel member. It is not a separate
+   tool: a separate `append_script_step` couldn't interleave with prompt steps
+   in one atomic append. The step is materialized at append time like an
+   appended condition, with its `params` listed in `mcpLiteralEnvKeys`, which
+   `scriptStep` gains for this. Agents can't supply a script, `env`,
+   `secrets`, `errorBehavior`, `executionMode` or a `worktree`, so an appended
+   script step inherits those from the workflow as an authored script step
+   that sets none would. A non-`any` or unknown preset is rejected with the
+   list of usable ones. `workflow_status` adds `usedAs` to each
+   `metadata.conditionPresets` entry. `edit_step` keeps rejecting script
+   fields; an agent that wants a different script step removes it and appends
+   another. All of this is additive within the current MCP contract.
+
+7. **Built-in presets are defined once in code and can't be edited.**
+   `committed` is the first. Its names are reserved: a settings library entry
    can't use one. Built-ins reach a workflow only by being copied into its
    `conditions`:
    - a template lists them in `_templateMeta.conditions: [committed]`, and
      `TemplateManager` copies each into the created workflow (`_templateMeta`
      is stripped from the output, so this is template-only);
    - checking one as a default in settings seeds it into new workflows.
-5. **Workflows hold copies.** The settings library and built-ins are where new
+
+   A built-in can't contain a template variable, so the built-in `committed`
+   has a generic retry prompt: "You left uncommitted changes. Finish the work,
+   make sure the project's tests pass, and commit your own files with a plain
+   conventional commit message." followed by `$endCondition:stdout`. The loops
+   already name the test command in every orchestrator and queued-step prompt,
+   and a retry resumes that session, so the agent still knows which command to
+   run. A template that wants the command in the retry prompt can override it
+   on the reference (`{ use: committed, retryPrompt: ... }`).
+
+   The repeated clean-tree `preCondition` is a natural second built-in
+   (`cleanTree`, `usedAs: preCondition`), but it isn't needed for this plan; add
+   it only if a template conversion would otherwise repeat it.
+
+8. **Workflows hold copies.** The settings library and built-ins are where new
    workflows get presets, not what they point at. A workflow's copy is
    editable and only affects that workflow. The editor badges a copy that
    differs from the library or built-in entry of the same name and offers a
    reset. This keeps workflow files self-contained for the CLI, CI and other
    machines.
-6. **Seed like the other defaults.** `populateSettingsDefaults` fills
+9. **Seed like the other defaults.** `populateSettingsDefaults` fills
    `conditions` only when the source file leaves it undefined. A file's own
    `conditions`, even `{}`, wins whole, which is what lets a workflow opt out.
-7. **The template dialog follows `_templateMeta.variables` order.** Declared
-   variables come first in declared order; undeclared ones follow in the order
-   they appear. With built-ins, the templates no longer define `committed` at
-   all, but this also frees authors to put `conditions:` or any other block
-   wherever it reads best.
-8. **One shared editor, single column.** `ConditionPresetsEditor`
-   (`components/shared/`) is a vertical list of accordion rows, so it fits the
-   narrow panel and a phone:
-   - collapsed row: checkbox, name, a `usedAs` chip, and the script in
-     monospace, truncated;
-   - expanded row: a **Used as** selector, then `ScriptConditionEditor`
-     narrowed to that kind, then a `params` list editor;
-   - built-in rows are read-only with **Duplicate**.
+10. **The template dialog follows `_templateMeta.variables` order.** Declared
+    variables come first in declared order; undeclared ones follow in the order
+    they appear. With built-ins, the templates no longer define `committed` at
+    all, but this also frees authors to put `conditions:` or any other block
+    wherever it reads best.
+11. **One shared presets editor, single column.** `ConditionPresetsEditor`
+    (`components/shared/`) is a vertical list of accordion rows, so it fits the
+    narrow panel and a phone:
+    - collapsed row: checkbox, name, a `usedAs` chip, the number of steps
+      using it, and the script in monospace, truncated;
+    - expanded row: a **Used as** selector, then `ScriptConditionEditor` with
+      the matching variant (`endCondition`, `preCondition`, or the existing
+      `scriptStep` action set for `any`, with `onFail` required), then a
+      `params` list editor;
+    - changing **Used as** to a value that no longer fits a step using the
+      preset is allowed, and those steps show the dangling-style warning
+      ("preset 'x' can't be used as a pre-condition");
+    - built-in rows are read-only with **Duplicate**.
 
-   On the settings page, the same component switches to a list beside an editor
-   when the container is wide enough (`useElementNarrow`), like the workspace
-   viewer's side column. The checkbox means "default for new workflows" there,
-   and "included in this workflow" in the properties panel.
+    On the settings page, the same component switches to a list beside an
+    editor when the container is wide enough (`useElementNarrow`), like the
+    workspace viewer's side column. The checkbox means "default for new
+    workflows" there, and "included in this workflow" in the properties panel.
 
-9. **The library is sensitive.** Workspace-scope values of the new settings
-   join `SENSITIVE_WORKSPACE_SETTINGS`: they are scripts copied into every new
-   workflow.
+12. **The library is sensitive.** Workspace-scope values of the new settings
+    join `SENSITIVE_WORKSPACE_SETTINGS`: they are scripts copied into every new
+    workflow.
 
 ## Settings shape
 
 ```jsonc
 {
-  // Library: name -> preset, the same $defs/conditionPreset as the workflow
-  // schema (referenced, not copied). Built-in names are reserved.
+  // Library: name -> preset, referencing the workflow schema's
+  // $defs/conditionPreset (../v2/workflow.json after stage 1). Built-in names
+  // are reserved.
   "conditionPresets": {
-    "typecheck": { "usedAs": "endCondition", "script": "npm run typecheck" },
+    "typecheck": {
+      "usedAs": "any",
+      "script": "npm run typecheck",
+      "onFail": "stopWorkflow",
+    },
   },
   // Library or built-in names copied into new workflows' `conditions`.
   "defaults": { "conditions": [] },
@@ -158,74 +374,157 @@ step in a folder that isn't a git repository.
 
 ## Stages
 
-### Stage 0: Confirm the dashboard doesn't drop `conditions`
+### Stage 0: Carry `conditions` through the dashboard
 
-The webview's `WorkflowProperties` has no `conditions` field. Add a test that
-editing a workflow property in the panel and saving leaves the file's
-`conditions` untouched. Fix it first if it doesn't.
+Stage 1 needs this: the webview resolves step conditions with
+`resolveExecutionProperties`, and without `conditions` in the store every
+authored reference would show as dangling.
 
-### Stage 1: Schema bump — `usedAs` and authored references
+1. Add `conditions` to `WorkflowProperties`, the properties payload
+   (`WORKFLOW_PROPERTIES_UPDATE`) and the store, read-only for now. The reset
+   handler in `WorkflowPropertiesPanel` must name every `WorkflowProperties`
+   key (it uses `satisfies Record<...>`), so it must handle `conditions`
+   explicitly and leave it out of what it posts until stage 5 decides how reset
+   treats it.
+2. Test that editing a workflow property in the panel and saving leaves the
+   file's `conditions` untouched. The panel posts only the changed keys
+   through `handleUpdateWorkflowProperties`, so this should already hold; the
+   test guards it.
+
+### Stage 1: Schema bump: `usedAs` and authored references
 
 The first workflow schema bump; follow "Changing the schemas" in
-`CONTRIBUTING.md` and write down anything unclear in it as you go.
+`CONTRIBUTING.md` and write down anything unclear in it as you go. The script
+step reference is additive, but it ships in the same bump so the schema
+changes once.
 
-1. `npm run schema:bump -- workflow` on the committed schema.
-2. Add `usedAs` to `conditionPreset` with the `if`/`then` rules above, and a
-   `conditionReference` definition accepted by every `endCondition` and
-   `preCondition` (`oneOf` a full condition or a reference).
-3. Migration `1 → 2` in `src/utils/FormatMigrations.ts`: give each preset a
-   `usedAs` inferred from its fields — `endCondition` if it uses `retry` or an
-   end-only field, `preCondition` if it uses `skipPrompt`, otherwise `both`.
+1. `npm run schema:bump -- workflow` on the committed schema. Check that the
+   re-pointed settings schema still accepts exactly what it did.
+2. Add `usedAs` to `conditionPreset` with the `if`/`then` rules above. Add a
+   `conditionReference` definition to the `oneOf` of
+   `executionProperties.endCondition` and `preCondition` only (decision 2),
+   and a script step reference form to `scriptStep` (decision 3), plus
+   `mcpLiteralEnvKeys` on `scriptStep`.
+3. Migration `1 → 2` in `src/utils/FormatMigrations.ts`, applied to each
+   `conditions` map at the root and in every inline workflow. Infer `usedAs`
+   from each preset's fields:
+   - `retry` or an end-only field → `endCondition`;
+   - `skipPrompt` → `preCondition`;
+   - otherwise, an explicit `onFail` → `any`;
+   - otherwise → `endCondition`. With no `onFail`, the preset's meaning
+     already depended on where it was attached, and the end condition is the
+     only field the MCP guidance and loop templates name.
+
    A preset that uses both `retry` and `skipPrompt` was never valid as either
-   kind and fails the migration with a message naming it. Add the fixture.
-4. Move the resolver from `McpConditionPresetResolver.ts` to a shared
-   `ConditionPresetResolver.ts`, add the `usedAs` check, and call it from
-   `ExecutionPropertyResolver` for authored references and from the MCP layer
-   for appended ones. An unknown name is a load-time and dry-run warning and
-   a run-time internal error under `errorBehavior` (decision 3).
-5. Built-in presets (`src/types/BuiltInConditionPresets.ts`),
+   kind and fails the migration with a message naming it. Add the fixture,
+   including a working file with `_runtime`, since old runs migrate on resume.
+
+4. Move the resolver to a webview-safe `src/types/ConditionPresetResolver.ts`
+   that imports nothing from `src/core/` or `McpToolDefinitions`. Move
+   `McpConditionPresetUse` to `CtrlYokeTypes.ts` as the shared reference type.
+   Add the `usedAs` check, with the use site (end condition, pre-condition or
+   script step) as an input. The shared resolver returns a resolved condition
+   or script, or an unresolved result with a reason. The MCP layer keeps
+   `summarizeMcpConditionPresets`, the ungated-steps warning and the
+   tool-specific error text (pointing at `workflow_status`) and throws on an
+   unresolved result. `resolveExecutionProperties` calls the shared resolver
+   for authored condition references and reports an unresolved one through its
+   result; the script step runner and the dry run call it for script step
+   references. The loader and dry run turn an unresolved result into a
+   warning; `WorkflowExecutor` turns it into an internal error under
+   `errorBehavior` (decision 4).
+5. `VarSubstitutionPolicy` entries for the condition reference's `params.*`,
+   `retryPrompt`, `passRetryPrompt` and `maxRetries`, and for the script step
+   reference's `params.*`.
+6. Copy referenced presets when extracting to an inline workflow
+   (`InlineWorkflowExtract`, `InlineWorkflowCopy`).
+7. Built-in presets (`src/types/BuiltInConditionPresets.ts`),
    `_templateMeta.conditions` support in `TemplateManager`, and the
-   `_templateMeta.variables` ordering change.
-6. Convert the four built-in loops and the workspace loops: drop the YAML
-   anchors and the inline gate, list `committed` in `_templateMeta.conditions`,
-   and put `endCondition: { use: committed }` on the plan, review and
-   bug-hunting steps.
-7. Tests: migration and fixture, `usedAs` rejection from MCP and from an
-   authored step, authored-reference resolution (step, parallel member, root
-   inheritance), template instantiation, dialog order.
-8. Docs: regenerate the reference pages with `npm run schema:update`; update
-   `docs/workflows/end-conditions.md` (presets and references) and
-   `docs/reference/mcp-tools.md`. CHANGELOG: the bump under **Changed**,
-   presets and references under **Added**, dialog order under **Changed**.
+   `_templateMeta.variables` ordering change in `mergeVariablesWithMeta`.
+8. Convert the five built-in loops and the four workspace loops: drop the
+   `&committed` anchor, the inline gate and the `conditions` block, list
+   `committed` in `_templateMeta.conditions`, and put
+   `endCondition: { use: committed }` where the gate was (`finalStep` in all
+   nine; the `plan` step too in `feature-driven-loop` and `spec-driven-loop`).
+   Remove the comments that explain placing the gate after the prompt for
+   dialog order. No loop overrides the retry prompt: the built-in loops'
+   `{testCommand}` and the workspace loops' literal `npm test` both give way
+   to the built-in's generic prompt (decision 7).
+9. Tests: migration and fixtures (workflow file and working file), `usedAs`
+   rejection from MCP and from an authored step, `any` without `onFail`
+   rejected, authored-reference resolution (step, parallel member, final step,
+   root inheritance, inline workflow using its own map), script step
+   references (run, dry run, non-`any` preset rejected, check fields beside
+   `use` rejected), dangling reference as load warning and run-time error,
+   template instantiation, dialog order, extraction copying presets.
+10. Docs: regenerate the reference pages with `npm run schema:update`; update
+    `docs/workflows/end-conditions.md` (presets and references), the script
+    steps page, and `docs/reference/mcp-tools.md`. CHANGELOG: the bump under
+    **Changed**, presets and references under **Added**, dialog order under
+    **Changed**.
 
-### Stage 2: Edit a workflow's presets in the dashboard
+### Stage 2: Agents append script steps
 
-- Add `conditions` to the workflow properties payload and store.
-- Build `ConditionPresetsEditor` and the `usedAs`-narrowed variant of
-  `ScriptConditionEditor`.
+Depends only on stage 1 (decision 6).
+
+1. Add the `{ type: "script", use, params?, name? }` item to
+   `MCP_APPEND_QUEUE_ITEM_FLAT_SCHEMA` and its parallel form, and to
+   `McpAppendStepArguments`. Replace the blanket script-step rejection in
+   `append_step` with materialization through the shared resolver.
+2. Add `usedAs` to `McpConditionPresetSummary` and the `workflow_status`
+   description; update the `append_step` description and the
+   `workflow-orchestrator` agent template and `ctrlyoke-syntax` skill where
+   they describe what an orchestrator can queue.
+3. Tests in `McpServer.test.ts`: appending a script item alone, between prompt
+   items and as a parallel member; params validation and literal env; non-`any`
+   and unknown presets rejected; inherited execution fields; disallowed fields
+   rejected by the input schema.
+4. Docs: `docs/reference/mcp-tools.md`. CHANGELOG under **Added**.
+
+### Stage 3: Pick presets in the editors
+
+Decision 5. Reads presets from the stage 0 store field; authors can already
+define them in the file.
+
+- A shared `ConditionSourceSelect` and `PresetReferenceSummary` (read-only
+  summary, param inputs, overrides, Customize, Edit preset) in
+  `components/shared/`, used by all three editors.
+- `PromptPropertiesDrawer`: preset entries in the mode select, the
+  "Inherit (preset)" label, and preset selection for multi-step selections.
+- `WorkflowPropertiesPanel`: replace each condition's enable checkbox with
+  the None / presets / Custom select, and hide **Set as default** for a
+  preset. Update the panel tests that toggle the checkbox.
+- `StepEditor`: the Source select for script steps, with `use` and `params`
+  added to the editor store's script fields so a reference round-trips.
+- A reference to a name the workflow doesn't define, or a preset whose
+  `usedAs` no longer fits, keeps its value and shows the shared warning border
+  and message from `utils/dropdownValidation.ts` (decision 4); the select
+  shows the missing name as its value.
+- Until stage 4 lands, Edit preset opens the workflow file at the preset.
+
+### Stage 4: Edit a workflow's presets in the dashboard
+
+- Build `ConditionPresetsEditor` on top of the existing
+  `ScriptConditionEditor` variants (decision 11).
 - Add a collapsed "Condition presets (N)" section under End Condition in
-  `WorkflowPropertiesPanel`. Every listed entry is in the workflow, so no
-  checkbox yet.
-- In the step editor's and the properties panel's end/pre-condition sections,
-  add a **Preset** choice next to a custom script: picking one writes
-  `{ use }`, with the override fields beneath.
-- A reference to a name the workflow doesn't define keeps its value and shows
-  the shared warning border and message from `utils/dropdownValidation.ts`
-  (decision 3).
+  `WorkflowPropertiesPanel`, writing `conditions` through the stage 0 field.
+  Every listed entry is in the workflow, so no checkbox yet. Point Edit preset
+  here.
 - Removing a preset that steps still reference is allowed; those steps then
   show the warning.
 
-### Stage 3: Settings library and defaults
+### Stage 5: Settings library and defaults
 
 - `conditionPresets` and `defaults.conditions` in
   `schemas/settings-schema.json`, `CtrlYokeSettings.ts`, `ConfigurationUtils`
   and `SETTING_PATHS`, marked sensitive.
 - A "Condition presets" card on `DefaultsValidationPage` with built-ins first,
   read-only.
-- Seed in `populateSettingsDefaults`; include `conditions` in "Reset all to
-  default".
+- Seed in `populateSettingsDefaults`. "Reset all to default" replaces
+  `conditions` with the seeded defaults but keeps any preset a step or the
+  root still references, so a reset never leaves a dangling reference.
 
-### Stage 4: The library in the properties panel
+### Stage 6: The library in the properties panel
 
 - The panel lists the union of built-in, library and workflow names; the
   checkbox copies an entry in or removes it. Workflow-only entries are
@@ -237,9 +536,16 @@ The first workflow schema bump; follow "Changing the schemas" in
 ## Resolved questions
 
 1. **Removing a preset a step still references** is allowed, in settings and
-   in a workflow. A settings removal can't affect any workflow (decision 3). A
+   in a workflow. A settings removal can't affect any workflow (decision 4). A
    removal from a workflow's own map leaves its references dangling, and they
    show the stale-value warning until the author changes them.
 2. **A preset reference on the workflow root** is allowed. It's the author's
    choice, and many presets work fine across parallel steps. The docs say why
    the loop templates don't use a root clean-tree gate.
+3. **Inline workflows** resolve against their own `conditions`, and extraction
+   copies what the extracted steps reference (decision 4).
+4. **Selecting a preset in the UI** writes a reference and shows a read-only
+   summary with the allowed overrides; Customize is the explicit way to a
+   tweakable copy (decision 5).
+5. **Script steps from MCP** go through `append_step`, not a new tool
+   (decision 6).
