@@ -1,4 +1,6 @@
 import {
+  ConditionPreset,
+  ConditionPresetReference,
   DynamicQueueConfig,
   ErrorBehavior,
   EndCondition,
@@ -27,6 +29,7 @@ import type { PriorContext } from "../types/CtrlYokeTypes";
 import type { ToolPermissionConfig } from "../types/ExecutionPropertyTypes";
 import type { StatusLineSegment } from "./StatuslineFormat";
 import {
+  CONDITION_USE_SITES,
   HARNESS_IDS,
   DEFAULT_MODELS,
   DEFAULT_TRASH_RETENTION_DAYS,
@@ -64,6 +67,13 @@ import {
   type SandboxRequest,
 } from "../types/DashboardConstants";
 import { configService } from "../config/CtrlYokeConfigService";
+import { Log } from "./Log";
+import {
+  resolveDefaultCondition,
+  type DefaultConditionSetting,
+  type DefaultConditionSite,
+} from "../types/SettingsDefaultConditions";
+import type { ResolvedConditionByUseSite } from "../types/ConditionPresetResolver";
 import { isUnlimited } from "./LimitUtils";
 import { harnessAvailability } from "./HarnessAvailability";
 import {
@@ -368,6 +378,26 @@ export const PATH_CONSTANTS = {
  * Configuration utility functions for ctrlyoke settings.
  * Centralizes all settings access for consistency and testability.
  */
+/** Unresolvable default messages already logged, so a getter read in a loop warns once. */
+const reportedDefaultConditionWarnings = new Set<string>();
+
+/** A settings default condition as a plain condition (see `resolveDefaultCondition`). */
+function resolveConfiguredDefault<Site extends DefaultConditionSite>(
+  value: DefaultConditionSetting<Site>,
+  site: Site,
+  library: Record<string, ConditionPreset>
+): ResolvedConditionByUseSite[Site] | null | undefined {
+  const result = resolveDefaultCondition(value, site, library);
+  if (
+    result.unresolved !== undefined &&
+    !reportedDefaultConditionWarnings.has(result.unresolved)
+  ) {
+    reportedDefaultConditionWarnings.add(result.unresolved);
+    Log.warn(`[ConfigurationUtils] ${result.unresolved}`);
+  }
+  return result.value;
+}
+
 export const ConfigurationUtils = {
   secondsToMs,
 
@@ -552,16 +582,43 @@ export const ConfigurationUtils = {
     return configService.get(CONFIG_KEYS.DEFAULTS).conditions;
   },
 
-  /** Get the default end condition for new workflows (null/undefined = disabled). */
-  getDefaultEndCondition(): EndCondition | null | undefined {
+  /**
+   * The default end condition as stored: a condition, a built-in or library
+   * preset reference, or null/undefined for none. Only seeding a new run and
+   * the settings UI need this form; everything else reads
+   * `getDefaultEndCondition`.
+   */
+  getDefaultEndConditionSetting():
+    EndCondition | ConditionPresetReference | null | undefined {
     return configService.get(CONFIG_KEYS.DEFAULTS).endCondition;
   },
 
-  /**
-   * Get the default pre-condition for new workflows (null/undefined = disabled)
-   */
-  getDefaultPreCondition(): PreCondition | null | undefined {
+  /** The default pre-condition as stored; see `getDefaultEndConditionSetting`. */
+  getDefaultPreConditionSetting():
+    PreCondition | ConditionPresetReference | null | undefined {
     return configService.get(CONFIG_KEYS.DEFAULTS).preCondition;
+  },
+
+  /**
+   * The default end condition as a plain condition (null/undefined = none). A
+   * preset reference is resolved against built-ins and the library; one that
+   * can't be resolved gives `undefined` and a warning.
+   */
+  getDefaultEndCondition(): EndCondition | null | undefined {
+    return resolveConfiguredDefault(
+      this.getDefaultEndConditionSetting(),
+      CONDITION_USE_SITES.END_CONDITION,
+      this.getConditionPresets()
+    );
+  },
+
+  /** The default pre-condition as a plain condition; see `getDefaultEndCondition`. */
+  getDefaultPreCondition(): PreCondition | null | undefined {
+    return resolveConfiguredDefault(
+      this.getDefaultPreConditionSetting(),
+      CONDITION_USE_SITES.PRE_CONDITION,
+      this.getConditionPresets()
+    );
   },
 
   /** Get the quota guard for workflows that set no `usageGuard` (null/undefined = off). */
@@ -594,9 +651,7 @@ export const ConfigurationUtils = {
    * Get default max retries for end conditions (reads from endCondition)
    */
   getDefaultMaxRetries(): number {
-    return (
-      configService.get(CONFIG_KEYS.DEFAULTS).endCondition?.maxRetries ?? 0
-    );
+    return this.getDefaultEndCondition()?.maxRetries ?? 0;
   },
 
   /**
@@ -621,7 +676,9 @@ export const ConfigurationUtils = {
   /**
    * Set the default end condition in settings
    */
-  async setDefaultEndCondition(value: EndCondition | null): Promise<void> {
+  async setDefaultEndCondition(
+    value: EndCondition | ConditionPresetReference | null
+  ): Promise<void> {
     await configService.set(
       CONFIG_KEYS.DEFAULTS_END_CONDITION,
       value,
@@ -632,7 +689,9 @@ export const ConfigurationUtils = {
   /**
    * Set the default pre-condition in settings
    */
-  async setDefaultPreCondition(value: PreCondition | null): Promise<void> {
+  async setDefaultPreCondition(
+    value: PreCondition | ConditionPresetReference | null
+  ): Promise<void> {
     await configService.set(
       CONFIG_KEYS.DEFAULTS_PRE_CONDITION,
       value,

@@ -6,6 +6,7 @@ import { countPresetReferences } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import { Button } from "../shared/Button";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
+import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
 import {
   PresetIncludeCheckbox,
   PresetRowControls,
@@ -746,7 +747,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
         const normalize = (v: unknown) => (v == null ? null : v);
         return (
           JSON.stringify(normalize(workflowValue)) !==
-          JSON.stringify(normalize(globalSettings.defaultEndCondition))
+          JSON.stringify(
+            normalize(
+              globalSettings.defaultEndConditionSetting ??
+                globalSettings.defaultEndCondition
+            )
+          )
         );
       }
       // Deep comparison for preCondition — null/undefined both mean "no condition"
@@ -754,7 +760,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
         const normalize = (v: unknown) => (v == null ? null : v);
         return (
           JSON.stringify(normalize(workflowValue)) !==
-          JSON.stringify(normalize(globalSettings.defaultPreCondition))
+          JSON.stringify(
+            normalize(
+              globalSettings.defaultPreConditionSetting ??
+                globalSettings.defaultPreCondition
+            )
+          )
         );
       }
       // Deep comparison for errorBehavior — null/undefined both fall back to
@@ -1266,6 +1277,16 @@ const WorkflowPropertiesPanelInner: React.FC<{
     };
   const preConditionSource = conditionSourceOf(effectivePreCondition ?? null);
   const endConditionSource = conditionSourceOf(effectiveEndCondition ?? null);
+  // A preset can become the settings default only when settings know the same
+  // preset by that name (a workflow-only or edited copy would change meaning).
+  const canSetConditionAsDefault = (source: ConditionSource) =>
+    source.kind === CONDITION_SOURCE_KINDS.CUSTOM ||
+    (source.kind === CONDITION_SOURCE_KINDS.PRESET &&
+      canSaveReferenceAsDefault(
+        source.name,
+        workflowProperties.conditions,
+        globalSettings.conditionPresets
+      ));
 
   const handleErrorBehaviorChange = useCallback(
     (updated: ErrorBehavior) => {
@@ -2147,8 +2168,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   >
                     Pre-Condition
                   </label>
-                  {preConditionSource.kind ===
-                    CONDITION_SOURCE_KINDS.CUSTOM && (
+                  {canSetConditionAsDefault(preConditionSource) && (
                     <SetAsDefaultButton
                       property={PROMPT_PROPERTIES.PRE_CONDITION}
                       show={isDifferentFromGlobal(
@@ -2223,8 +2243,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   >
                     End Condition
                   </label>
-                  {endConditionSource.kind ===
-                    CONDITION_SOURCE_KINDS.CUSTOM && (
+                  {canSetConditionAsDefault(endConditionSource) && (
                     <SetAsDefaultButton
                       property={PROMPT_PROPERTIES.END_CONDITION}
                       show={isDifferentFromGlobal(

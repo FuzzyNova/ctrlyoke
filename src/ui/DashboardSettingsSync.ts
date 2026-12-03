@@ -1032,6 +1032,10 @@ export class DashboardSettingsSync {
       defaultConditions: ConfigurationUtils.getDefaultConditions(),
       defaultEndCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
       defaultPreCondition: ConfigurationUtils.getDefaultPreCondition() ?? null,
+      defaultEndConditionSetting:
+        ConfigurationUtils.getDefaultEndConditionSetting() ?? null,
+      defaultPreConditionSetting:
+        ConfigurationUtils.getDefaultPreConditionSetting() ?? null,
       defaultUsageGuard: ConfigurationUtils.getDefaultUsageGuard() ?? null,
       worktree: ConfigurationUtils.getDefaultWorktree(),
       externalFileRootsByScope: this.buildExternalFileRootsByScope(),

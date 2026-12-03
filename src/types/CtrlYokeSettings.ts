@@ -46,6 +46,7 @@ import {
 } from "./IconColorDefaults";
 import type {
   ConditionPreset,
+  ConditionPresetReference,
   ErrorBehavior,
   EndCondition,
   McpServerConfig,
@@ -216,10 +217,15 @@ export interface CtrlYokeGlobalSettings {
     } | null;
     /** Preset names copied into workflows that omit conditions. */
     conditions: string[];
-    /** Default end condition applied to all new workflows. null/undefined = disabled. */
-    endCondition?: EndCondition | null;
-    /** Default pre-condition applied to all new workflows. null/undefined = disabled. */
-    preCondition?: PreCondition | null;
+    /**
+     * Default end condition applied to all new workflows: a condition, a
+     * built-in or library preset reference (settings v3), or null/undefined
+     * for none. Read it through `ConfigurationUtils.getDefaultEndCondition`
+     * for the plain condition.
+     */
+    endCondition?: EndCondition | ConditionPresetReference | null;
+    /** Default pre-condition; same forms as `endCondition`. */
+    preCondition?: PreCondition | ConditionPresetReference | null;
     /** Default worktree behavior for workflows that omit a root worktree value. */
     worktree: WorktreeConfig;
     /** Quota guard for workflows that set no `usageGuard`. null = off. */

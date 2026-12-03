@@ -37,6 +37,7 @@ import {
 } from "@root/types/DashboardConstants";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
 import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
+import { isConditionPresetReference } from "@root/types/SettingsDefaultConditions";
 
 export const CONDITION_SOURCE_KINDS = {
   INHERIT: "inherit",
@@ -104,15 +105,7 @@ export function conditionSourceFromValue(value: string): ConditionSource {
 }
 
 /** Whether an authored condition value is a preset reference. */
-export function isConditionReference(
-  value: unknown
-): value is ConditionPresetReference {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { use?: unknown }).use === "string"
-  );
-}
+export const isConditionReference = isConditionPresetReference;
 
 /**
  * The source of a stored condition: `undefined` inherits, `null` is an

@@ -301,7 +301,8 @@ suite("FormatMigrations", () => {
           },
         }),
         {
-          schemaVersion: 2,
+          // v2 → v3 only moves the version stamp.
+          schemaVersion: 3,
           defaults: { model: "m", sandboxMode: expected },
           permissions: { trustedPaths: ["/a"] },
         },

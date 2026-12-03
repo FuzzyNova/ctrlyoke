@@ -42,6 +42,13 @@ export interface PresetReferenceSummaryProps<T extends ConditionUseSite> {
   /** Prefix for input ids. */
   idPrefix: string;
   disabled?: boolean;
+  /**
+   * Where Edit preset goes. Defaults to the workflow properties panel's
+   * presets section; the settings page passes its own library card.
+   */
+  onEditPreset?: () => void;
+  /** Tooltip for Edit preset, matching where `onEditPreset` goes. */
+  editPresetTitle?: string;
 }
 
 const INPUT_CLASS =
@@ -85,7 +92,7 @@ function withField(
  * fields a reference may set: one input per declared param and, for an end
  * condition, the retry overrides. The reference stays a reference; Customize is
  * the explicit way to a tweakable copy, and Edit preset opens the workflow
- * properties panel.
+ * properties panel (or `onEditPreset`).
  */
 export function PresetReferenceSummary<T extends ConditionUseSite>({
   reference,
@@ -95,6 +102,8 @@ export function PresetReferenceSummary<T extends ConditionUseSite>({
   onCustomize,
   idPrefix,
   disabled,
+  onEditPreset,
+  editPresetTitle = "Edit this workflow preset.",
 }: PresetReferenceSummaryProps<T>) {
   const isMobile = useIsMobile();
   const defaultMaxRetries = useSettingsStore(
@@ -137,10 +146,12 @@ export function PresetReferenceSummary<T extends ConditionUseSite>({
     if (condition) onCustomize(condition);
   };
 
-  const editPreset = () =>
-    useUiStore
-      .getState()
-      .revealConditionPresets(reference.use, { mobile: isMobile });
+  const editPreset =
+    onEditPreset ??
+    (() =>
+      useUiStore
+        .getState()
+        .revealConditionPresets(reference.use, { mobile: isMobile }));
 
   return (
     <div
@@ -276,7 +287,7 @@ export function PresetReferenceSummary<T extends ConditionUseSite>({
           label="Edit preset"
           icon="go-to-file"
           onClick={editPreset}
-          title="Edit this workflow preset."
+          title={editPresetTitle}
         />
       </div>
     </div>

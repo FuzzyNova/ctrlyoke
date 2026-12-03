@@ -12,6 +12,7 @@ import {
   type WorkflowValidationWarning,
 } from "../../types/CtrlYokeTypes";
 import type {
+  ConditionPreset,
   ParsedPromptFile,
   WorkflowLineageCreationOptions,
 } from "../../types/CtrlYokeTypes";
@@ -19,7 +20,15 @@ import { ChildLineageBusyError } from "./ChildLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
-import { USER_FEEDBACK_SEVERITY } from "../../types/DashboardConstants";
+import {
+  CONDITION_USE_SITES,
+  USER_FEEDBACK_SEVERITY,
+} from "../../types/DashboardConstants";
+import {
+  seedDefaultCondition,
+  type DefaultConditionSetting,
+  type DefaultConditionSite,
+} from "../../types/SettingsDefaultConditions";
 import {
   FINAL_STEP_PHASES,
   WORKFLOW_PROPERTY_KEYS,
@@ -691,26 +700,46 @@ export class PromptFileLoader {
     if (explicitValues.hooks === undefined) {
       defaults.hooks = ConfigurationUtils.getDefaultHooks();
     }
-    if (seedConditions && explicitValues.conditions === undefined) {
+    const library = ConfigurationUtils.getConditionPresets();
+    const explicitConditions = explicitValues.conditions as
+      Record<string, ConditionPreset> | undefined;
+    let conditions: Readonly<Record<string, ConditionPreset>> | undefined =
+      explicitConditions;
+    if (seedConditions && explicitConditions === undefined) {
       const seeded = seedConditionPresets(
-        ConfigurationUtils.getConditionPresets(),
+        library,
         ConfigurationUtils.getDefaultConditions()
       );
       if (seeded.unknownNames.length)
         Log.warn(
           `[PromptFileLoader] Unknown default condition presets: ${seeded.unknownNames.join(", ")}`
         );
-      if (Object.keys(seeded.conditions).length)
-        defaults.conditions = seeded.conditions;
+      if (Object.keys(seeded.conditions).length) conditions = seeded.conditions;
     }
-    if (explicitValues.endCondition === undefined) {
-      defaults.endCondition =
-        ConfigurationUtils.getDefaultEndCondition() ?? null;
-    }
-    if (explicitValues.preCondition === undefined) {
-      defaults.preCondition =
-        ConfigurationUtils.getDefaultPreCondition() ?? null;
-    }
+    // A default that names a preset brings the preset with it, even into a
+    // file's own `conditions` map, so the run's reference resolves there.
+    const seedDefault = (
+      key: "endCondition" | "preCondition",
+      site: DefaultConditionSite,
+      value: DefaultConditionSetting<DefaultConditionSite>
+    ) => {
+      if (explicitValues[key] !== undefined) return;
+      const seeded = seedDefaultCondition(value, site, library, conditions);
+      if (seeded.warning) Log.warn(`[PromptFileLoader] ${seeded.warning}`);
+      defaults[key] = seeded.condition;
+      conditions = seeded.conditions;
+    };
+    seedDefault(
+      "endCondition",
+      CONDITION_USE_SITES.END_CONDITION,
+      ConfigurationUtils.getDefaultEndConditionSetting()
+    );
+    seedDefault(
+      "preCondition",
+      CONDITION_USE_SITES.PRE_CONDITION,
+      ConfigurationUtils.getDefaultPreConditionSetting()
+    );
+    if (conditions !== explicitConditions) defaults.conditions = conditions;
     if (explicitValues.priorContext === undefined) {
       defaults.priorContext = ConfigurationUtils.getPriorContext();
     }

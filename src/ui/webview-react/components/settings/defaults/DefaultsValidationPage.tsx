@@ -1,14 +1,29 @@
-import { useState } from "react";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
   BUILT_IN_CONDITION_PRESETS,
   getReservedConditionPresetNames,
 } from "@root/types/BuiltInConditionPresets";
 import {
+  CONDITION_ACTIONS,
+  CONDITION_USE_SITES,
   SETTING_PATHS,
   SETTING_SCOPES,
   SETTING_WRITE_SCOPE_LABELS,
 } from "@root/types/DashboardConstants";
+import {
+  isConditionPresetReference,
+  settingsConditionLibrary,
+  type DefaultConditionSite,
+} from "@root/types/SettingsDefaultConditions";
+import {
+  CONDITION_SOURCE_KINDS,
+  conditionSourceOf,
+  type ConditionSource,
+} from "@utils/conditionPresetUi";
+import { useUiStore } from "@store/uiStore";
+import { SETTINGS_CATALOG } from "../settingsCatalog";
+import { ConditionSourceSelect } from "../../shared/ConditionSourceSelect";
+import { PresetReferenceSummary } from "../../shared/PresetReferenceSummary";
 import type {
   FullGlobalSettings,
   SettingSource,
@@ -246,6 +261,118 @@ function ConditionPresetsCard({
   );
 }
 
+/** The settings path, empty custom value and editor variant for each site. */
+const DEFAULT_CONDITION_FIELDS = {
+  [CONDITION_USE_SITES.PRE_CONDITION]: {
+    key: "preCondition",
+    path: SETTING_PATHS.DEFAULTS_PRE_CONDITION,
+    emptyCustom: { script: "", onFail: CONDITION_ACTIONS.SKIP_PROMPT },
+  },
+  [CONDITION_USE_SITES.END_CONDITION]: {
+    key: "endCondition",
+    path: SETTING_PATHS.DEFAULTS_END_CONDITION,
+    emptyCustom: { script: "" },
+  },
+} as const;
+
+const PRESETS_CARD_TARGET =
+  SETTINGS_CATALOG["landmark:validation.conditionPresets"];
+
+/**
+ * A default pre- or end condition: None, a built-in or library preset that
+ * fits the field (stored as a `{ use }` reference, settings v3), or a custom
+ * condition. The same source select as the workflow properties panel, without
+ * Inherit: a settings default has nothing above it.
+ */
+function DefaultConditionCard<Site extends DefaultConditionSite>({
+  site,
+  label,
+  title,
+  description,
+  idPrefix,
+  settings,
+  activeScope,
+  onUpdate,
+  onReset,
+}: Props & {
+  site: Site;
+  label: string;
+  title: string;
+  description: string;
+  idPrefix: string;
+}) {
+  const sources = settings.sources as Record<string, SettingSource>;
+  const { key, path, emptyCustom } = DEFAULT_CONDITION_FIELDS[site];
+  const value = settings.settings.defaults[key] ?? null;
+  const presets = settingsConditionLibrary(settings.settings.conditionPresets);
+  const source = conditionSourceOf(value);
+  const selectId = `${idPrefix}-mode`;
+
+  function handleSourceChange(next: ConditionSource) {
+    if (next.kind === CONDITION_SOURCE_KINDS.NONE) onUpdate(path, null);
+    if (next.kind === CONDITION_SOURCE_KINDS.PRESET)
+      onUpdate(path, { use: next.name });
+    if (next.kind === CONDITION_SOURCE_KINDS.CUSTOM)
+      onUpdate(path, emptyCustom);
+  }
+
+  return (
+    <div className="border border-panel-border rounded-sm p-3 group">
+      <div
+        className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
+        title={title}
+      >
+        <ObjectSettingHeader
+          path={path}
+          label={label}
+          sources={sources}
+          activeScope={activeScope}
+          onReset={onReset}
+        />
+      </div>
+      <p className="text-xs text-description-fg mb-2">{description}</p>
+      <div className="space-y-3">
+        <ConditionSourceSelect
+          id={selectId}
+          schemaPath={path}
+          triggerAriaLabel={label}
+          site={site}
+          conditions={presets}
+          value={source}
+          onChange={handleSourceChange}
+        />
+        <AnimatedSection
+          visible={source.kind === CONDITION_SOURCE_KINDS.CUSTOM}
+        >
+          {value !== null && !isConditionPresetReference(value) && (
+            <ScriptConditionEditor
+              variant={site}
+              schemaPath={path}
+              value={value as ScriptConditionValue}
+              onChange={(updated) => onUpdate(path, updated)}
+              idPrefix={idPrefix}
+            />
+          )}
+        </AnimatedSection>
+        {isConditionPresetReference(value) && (
+          <PresetReferenceSummary
+            reference={value}
+            conditions={presets}
+            site={site}
+            onChange={(next) => onUpdate(path, next)}
+            onCustomize={(condition) => onUpdate(path, condition)}
+            idPrefix={idPrefix}
+            onEditPreset={() =>
+              useUiStore.getState().revealGlobalSetting(PRESETS_CARD_TARGET)
+            }
+            editPresetTitle="Edit this preset in Condition Presets below."
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function DefaultsValidationPage({
   settings,
   activeScope,
@@ -255,23 +382,6 @@ export function DefaultsValidationPage({
   const sources = settings.sources as Record<string, SettingSource>;
   const wf = settings.settings.defaults;
 
-  const [preConditionEnabled, setPreConditionEnabled] = useState(
-    wf.preCondition !== null && wf.preCondition !== undefined
-  );
-  const [endConditionEnabled, setEndConditionEnabled] = useState(
-    wf.endCondition !== null && wf.endCondition !== undefined
-  );
-
-  function handlePreConditionToggle(enabled: boolean) {
-    setPreConditionEnabled(enabled);
-    if (!enabled) {
-      onUpdate("defaults.preCondition", null);
-    } else {
-      const initial = wf.preCondition ?? { script: "", onFail: "skipPrompt" };
-      onUpdate("defaults.preCondition", initial);
-    }
-  }
-
   function handleUsageGuardToggle(enabled: boolean) {
     onUpdate(
       "defaults.usageGuard",
@@ -279,87 +389,31 @@ export function DefaultsValidationPage({
     );
   }
 
-  function handleEndConditionToggle(enabled: boolean) {
-    setEndConditionEnabled(enabled);
-    if (!enabled) {
-      onUpdate("defaults.endCondition", null);
-    } else {
-      const initial = wf.endCondition ?? { script: "" };
-      onUpdate("defaults.endCondition", initial);
-    }
-  }
-
   return (
     <div className="space-y-4">
-      {/* Default Pre-Condition */}
-      <div className="border border-panel-border rounded-sm p-3 group">
-        <div
-          className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
-          title="Default pre-condition gate applied to all new workflows."
-        >
-          <input
-            type="checkbox"
-            checked={preConditionEnabled}
-            onChange={(e) => handlePreConditionToggle(e.target.checked)}
-            className="w-4 h-4 accent-focus-border cursor-pointer"
-          />
-          <ObjectSettingHeader
-            path="defaults.preCondition"
-            label="Default Pre-Condition"
-            sources={sources}
-            activeScope={activeScope}
-            onReset={onReset}
-          />
-        </div>
-        <p className="text-xs text-description-fg mb-2">
-          Script gate that runs before each prompt. Prompts can override or
-          disable it.
-        </p>
-        <AnimatedSection visible={preConditionEnabled}>
-          <ScriptConditionEditor
-            variant="preCondition"
-            schemaPath="defaults.preCondition"
-            value={(wf.preCondition ?? null) as ScriptConditionValue | null}
-            onChange={(updated) => onUpdate("defaults.preCondition", updated)}
-            idPrefix="global-default-pre"
-          />
-        </AnimatedSection>
-      </div>
+      <DefaultConditionCard
+        site={CONDITION_USE_SITES.PRE_CONDITION}
+        label="Default Pre-Condition"
+        title="Default pre-condition gate applied to all new workflows."
+        description="Script gate that runs before each prompt. Prompts can override or disable it."
+        idPrefix="global-default-pre"
+        settings={settings}
+        activeScope={activeScope}
+        onUpdate={onUpdate}
+        onReset={onReset}
+      />
 
-      {/* Default End Condition */}
-      <div className="border border-panel-border rounded-sm p-3 group">
-        <div
-          className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
-          title="Default end condition applied to all new workflows."
-        >
-          <input
-            type="checkbox"
-            checked={endConditionEnabled}
-            onChange={(e) => handleEndConditionToggle(e.target.checked)}
-            className="w-4 h-4 accent-focus-border cursor-pointer"
-          />
-          <ObjectSettingHeader
-            path="defaults.endCondition"
-            label="Default End Condition"
-            sources={sources}
-            activeScope={activeScope}
-            onReset={onReset}
-          />
-        </div>
-        <p className="text-xs text-description-fg mb-2">
-          Use to validate each prompt&apos;s work and determine whether it
-          should be re-run.
-        </p>
-        <AnimatedSection visible={endConditionEnabled}>
-          <ScriptConditionEditor
-            variant="endCondition"
-            schemaPath="defaults.endCondition"
-            value={(wf.endCondition ?? null) as ScriptConditionValue | null}
-            onChange={(updated) => onUpdate("defaults.endCondition", updated)}
-            idPrefix="global-default-end"
-          />
-        </AnimatedSection>
-      </div>
+      <DefaultConditionCard
+        site={CONDITION_USE_SITES.END_CONDITION}
+        label="Default End Condition"
+        title="Default end condition applied to all new workflows."
+        description="Use to validate each prompt's work and determine whether it should be re-run."
+        idPrefix="global-default-end"
+        settings={settings}
+        activeScope={activeScope}
+        onUpdate={onUpdate}
+        onReset={onReset}
+      />
 
       <ConditionPresetsCard
         settings={settings}

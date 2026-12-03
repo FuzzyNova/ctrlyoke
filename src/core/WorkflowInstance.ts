@@ -4646,6 +4646,11 @@ export class WorkflowInstance
       if (defaults.toolPermissions !== undefined) {
         allInitialValues.toolPermissions = defaults.toolPermissions;
       }
+      // Likewise defaults.conditions, when set, already contains the explicit
+      // map plus any preset a default condition reference needs.
+      if (defaults.conditions !== undefined) {
+        allInitialValues.conditions = defaults.conditions;
+      }
       if (Object.keys(allInitialValues).length > 0) {
         await this.promptQueue.updateWorkingFileProperties(allInitialValues, {
           onlyIfUndefined: true,

@@ -1,5 +1,6 @@
 import type { ExecutionPropertyDefaults } from "../types/ExecutionPropertyResolver";
 import { PromptFileLoader } from "./orchestration/PromptFileLoader";
+import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 
 /**
  * The settings layer of an inline child's steps (layer 4 of the plan's
@@ -22,10 +23,10 @@ export function withInlineChildSettingsDefaults(
   return {
     ...defaults,
     hooks: seeded.hooks as ExecutionPropertyDefaults["hooks"],
-    endCondition:
-      seeded.endCondition as ExecutionPropertyDefaults["endCondition"],
-    preCondition:
-      seeded.preCondition as ExecutionPropertyDefaults["preCondition"],
+    // A reference default is seeded with its preset into the child's own map,
+    // so the child runs the resolved condition; previews use that directly.
+    endCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
+    preCondition: ConfigurationUtils.getDefaultPreCondition() ?? null,
     errorBehavior:
       seeded.errorBehavior as ExecutionPropertyDefaults["errorBehavior"],
     toolPermissions:

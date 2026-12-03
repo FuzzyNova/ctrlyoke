@@ -178,6 +178,13 @@ export interface GlobalSettings {
   defaultConditions: string[];
   defaultEndCondition: EndCondition | null;
   defaultPreCondition: PreCondition | null;
+  /**
+   * The stored defaults, which may name a built-in or library preset.
+   * `defaultEndCondition`/`defaultPreCondition` are the resolved conditions.
+   * Absent means the same as the resolved value.
+   */
+  defaultEndConditionSetting?: EndCondition | ConditionPresetReference | null;
+  defaultPreConditionSetting?: PreCondition | ConditionPresetReference | null;
   /** Mirrored `defaults.usageGuard`; null = off. */
   defaultUsageGuard: WorkflowUsageGuard | null;
   worktree?: WorktreeDefaultConfig;
@@ -529,6 +536,8 @@ const initialGlobalSettings: GlobalSettings = {
   conditionPresets: {},
   defaultConditions: [],
   defaultEndCondition: null,
+  defaultEndConditionSetting: null,
+  defaultPreConditionSetting: null,
   defaultPreCondition: null,
   defaultUsageGuard: null,
   worktree: false,

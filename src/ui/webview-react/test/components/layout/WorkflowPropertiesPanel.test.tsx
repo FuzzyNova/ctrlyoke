@@ -26,6 +26,7 @@ import {
   type WorkflowProperties,
 } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { defineWorkflowVariable } from "@utils/workflowVars";
@@ -1195,6 +1196,47 @@ describe("WorkflowPropertiesPanel inherited defaults", () => {
         .updateWorkflowProperty("preCondition", customPre);
     });
     expect(screen.getAllByText("Set as Default")).toHaveLength(2);
+  });
+
+  it("offers Set as Default for a built-in preset the workflow holds unchanged", () => {
+    const committed = { ...BUILT_IN_CONDITION_PRESETS.committed };
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { committed },
+      endCondition: { use: "committed" },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    fireEvent.click(screen.getByText("Set as Default"));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SET_AS_DEFAULT,
+        property: "endCondition",
+        value: { use: "committed" },
+      })
+    );
+
+    // Already the stored default: nothing to set.
+    act(() =>
+      useSettingsStore.getState().setGlobalSettings({
+        ...useSettingsStore.getState().globalSettings,
+        defaultEndConditionSetting: { use: "committed" },
+      })
+    );
+    expect(screen.queryByText("Set as Default")).not.toBeInTheDocument();
+
+    // An edited workflow copy means something else than the built-in.
+    act(() =>
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        committed: { ...committed, script: "git diff --quiet" },
+      })
+    );
+    act(() =>
+      useSettingsStore.getState().setGlobalSettings({
+        ...useSettingsStore.getState().globalSettings,
+        defaultEndConditionSetting: null,
+      })
+    );
+    expect(screen.queryByText("Set as Default")).not.toBeInTheDocument();
   });
 
   it("persists null to explicitly disable inherited conditions", () => {

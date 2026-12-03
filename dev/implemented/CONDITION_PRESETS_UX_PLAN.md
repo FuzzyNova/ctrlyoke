@@ -790,3 +790,20 @@ define them in the file.
 - **Panel edits keep the file's `conditions` key order** (round 6): rows are
   shown built-ins first, but `workflowConditionsFromRows` writes existing
   names in their original order, with a rename in its old slot.
+- **Settings defaults can name a preset** (follow-up, 2026-12-03; supersedes
+  the "settings defaults stay plain conditions" part of decision 2). Once
+  settings had a library, `defaults.endCondition`/`preCondition` accept
+  `{ use, params?, retryPrompt?, passRetryPrompt?, maxRetries? }` naming a
+  built-in or library preset: settings schema v3 (v2 shipped in 0.10.0), with
+  an identity `2 → 3` migration. `src/types/SettingsDefaultConditions.ts`
+  holds the rules. Fallbacks and previews read the resolved plain condition
+  (`ConfigurationUtils.getDefaultEndCondition`); only seeding and the settings
+  UI read the stored form (`get...Setting`). Seeding writes the reference and
+  copies the preset into the run's `conditions`, even into a file's own map
+  (a narrow exception to decision 9, so the reference resolves under
+  decision 4); a workflow that defines a different preset of that name gets
+  the resolved condition, as Extract does. An unresolvable default is seeded
+  as written and warned about, never dropped. The settings page uses the
+  panel's None / presets / Custom select, and the panel offers **Set as
+  default** for a preset only when settings know that name with identical
+  content.

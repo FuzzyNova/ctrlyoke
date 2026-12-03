@@ -66,7 +66,7 @@ add a `$schema` key in VS Code: a `$schema` URL replaces the extension's
 bundled schema, so VS Code downloads the published copy instead, which fails
 offline and needs `ctrlyoke.dev` in `json.schemaDownload.trustedDomains`. In
 other editors, set `$schema` to
-`https://ctrlyoke.dev/schema/v2/settings.json`. Every key is optional, and a
+`https://ctrlyoke.dev/schema/v3/settings.json`. Every key is optional, and a
 key you leave out keeps the default shown below.
 
 ```json
@@ -413,11 +413,11 @@ Names of built-in or library presets copied into new runs and drafts when the so
 
 ### `defaults.endCondition` {#defaults-endcondition}
 
-- **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null`
+- **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null` or [conditionPresetDefault](#type-conditionpresetdefault)
 - **Default:** `null`
 - **Workflow field:** [`endCondition`](/reference/workflow-schema#execution-properties-endcondition) — a workflow or step value overrides this default
 
-Default end condition for new workflows. `null` (the default) means new workflows have no end condition. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
+Default end condition for new workflows: a condition, `{ use: <preset> }` naming a built-in or library preset used as an end condition, or `null` (the default) for none. A new run gets the reference and a copy of the preset in its `conditions`; if the workflow defines a different preset of that name, it gets the resolved condition instead. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
 
 Fields:
 
@@ -440,11 +440,11 @@ Fields:
 
 ### `defaults.preCondition` {#defaults-precondition}
 
-- **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null`
+- **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null` or [conditionPresetDefault](#type-conditionpresetdefault)
 - **Default:** `null`
 - **Workflow field:** [`preCondition`](/reference/workflow-schema#execution-properties-precondition) — a workflow or step value overrides this default
 
-Default pre-condition for new workflows. `null` (the default) means new workflows have no pre-condition. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
+Default pre-condition for new workflows: a condition, `{ use: <preset> }` naming a built-in or library preset used as a pre-condition, or `null` (the default) for none. A new run gets the reference and a copy of the preset in its `conditions`; if the workflow defines a different preset of that name, it gets the resolved condition instead. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.
 
 Fields:
 
@@ -1944,6 +1944,19 @@ Fields:
 - `reasoningPerMTok` · `number`
 
 ## Shared types {#shared-types}
+
+### conditionPresetDefault {#type-conditionpresetdefault}
+
+- **Type:** `{ use, params?, retryPrompt?, … }`
+
+A default condition that names a built-in or library preset (`conditionPresets`). Retry overrides apply only to an end condition.
+
+#### `conditionPresetDefault.use` {#type-conditionpresetdefault-use}
+
+- **Type:** `string`
+- **Constraints:** pattern `^[A-Za-z][A-Za-z0-9_-]*$`
+
+Name of a built-in or library condition preset.
 
 ### languageServerDefinition {#type-languageserverdefinition}
 

@@ -1,8 +1,18 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DefaultsValidationPage } from "@components/settings/defaults/DefaultsValidationPage";
 import { SETTING_SCOPES } from "@/types/messages";
-import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
+import { useUiStore } from "@store/uiStore";
+import {
+  CTRLYOKE_SETTINGS_DEFAULTS,
+  type CtrlYokeGlobalSettings,
+} from "@root/types/CtrlYokeSettings";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import {
@@ -56,6 +66,8 @@ function renderPage(
     defaultNames?: string[];
     otherLibrary?: Record<string, ConditionPreset>;
     scope?: "user" | "workspace";
+    endCondition?: CtrlYokeGlobalSettings["defaults"]["endCondition"];
+    preCondition?: CtrlYokeGlobalSettings["defaults"]["preCondition"];
   } = {}
 ) {
   const onUpdate = vi.fn();
@@ -66,6 +78,8 @@ function renderPage(
       defaults: {
         ...CTRLYOKE_SETTINGS_DEFAULTS.defaults,
         conditions: options.defaultNames ?? [],
+        endCondition: options.endCondition ?? null,
+        preCondition: options.preCondition ?? null,
       },
     },
     conditionPresetsByScope: {
@@ -255,5 +269,92 @@ describe("DefaultsValidationPage condition presets card", () => {
       screen.getByTestId("global-condition-presets-wide-layout")
     ).toBeTruthy();
     expect(screen.getByTestId("global-condition-presets-editor")).toBeTruthy();
+  });
+});
+
+describe("DefaultsValidationPage default conditions", () => {
+  function options(label: string): string[] {
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(`^${label}, property`) })
+    );
+    const names = within(screen.getByRole("listbox"))
+      .getAllByRole("button")
+      .map((button) => button.textContent?.trim() ?? "");
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    return names;
+  }
+
+  function choose(label: string, option: string): void {
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(`^${label}, property`) })
+    );
+    const row = within(screen.getByRole("listbox"))
+      .getAllByRole("button")
+      .find((button) => button.textContent?.trim().startsWith(option));
+    if (!row) throw new Error(`Missing option ${option}`);
+    fireEvent.click(row);
+  }
+
+  it("lists None, the built-in and library presets that fit, and Custom", () => {
+    renderPage({ library: { typecheck } });
+    const end = options("Default End Condition");
+    expect(end[0]).toMatch(/^None/);
+    expect(end.some((o) => o.startsWith("committed"))).toBe(true);
+    expect(end.some((o) => o.startsWith("typecheck"))).toBe(true);
+    expect(end[end.length - 1]).toMatch(/^Custom/);
+    // committed is an end-condition preset, so it can't be a pre-condition.
+    const pre = options("Default Pre-Condition");
+    expect(pre.some((o) => o.startsWith("committed"))).toBe(false);
+    expect(pre.some((o) => o.startsWith("typecheck"))).toBe(true);
+  });
+
+  it("stores a preset as a reference, Custom as a blank condition and None as null", () => {
+    const onUpdate = renderPage({ library: { typecheck } });
+    choose("Default End Condition", "committed");
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_END_CONDITION,
+      { use: "committed" }
+    );
+    choose("Default Pre-Condition", "typecheck");
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_PRE_CONDITION,
+      { use: "typecheck" }
+    );
+    choose("Default Pre-Condition", "Custom");
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_PRE_CONDITION,
+      { script: "", onFail: CONDITION_ACTIONS.SKIP_PROMPT }
+    );
+    choose("Default End Condition", "Custom");
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_END_CONDITION,
+      { script: "" }
+    );
+  });
+
+  it("shows a reference's summary, and Edit preset goes to the presets card", () => {
+    const onUpdate = renderPage({
+      endCondition: { use: "committed" },
+      preCondition: { script: "true", onFail: CONDITION_ACTIONS.SKIP_PROMPT },
+    });
+    expect(
+      screen.getByTestId("global-default-end-preset-summary")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("stub-editor-global-default-pre")).toBeTruthy();
+    expect(screen.queryByTestId("stub-editor-global-default-end")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));
+    expect(useUiStore.getState().globalSettingsRevealRequest?.id).toBe(
+      "landmark:validation.conditionPresets"
+    );
+    choose("Default End Condition", "None");
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_END_CONDITION,
+      null
+    );
+  });
+
+  it("keeps a reference to a missing preset and warns", () => {
+    renderPage({ endCondition: { use: "gone" } });
+    expect(screen.getByText(/'gone'/)).toBeInTheDocument();
   });
 });

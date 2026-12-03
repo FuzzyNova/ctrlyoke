@@ -708,8 +708,8 @@ suite("Workflow template schema", () => {
     const validateSettings = settingsAjv.compile(settingsSchema);
     assert.strictEqual(
       validateSettings({
-        $schema: "https://ctrlyoke.dev/schema/v2/settings.json",
-        schemaVersion: 2,
+        $schema: "https://ctrlyoke.dev/schema/v3/settings.json",
+        schemaVersion: 3,
       }),
       true,
       JSON.stringify(validateSettings.errors)
@@ -738,6 +738,41 @@ suite("Workflow template schema", () => {
     assert.strictEqual(
       validateSettings({ defaults: { conditions: ["test", "test"] } }),
       false
+    );
+    // Settings v3: a default condition may name a preset, with the same
+    // override fields as an authored reference.
+    for (const key of ["endCondition", "preCondition"] as const) {
+      assert.strictEqual(
+        validateSettings({ defaults: { [key]: { use: "committed" } } }),
+        true,
+        JSON.stringify(validateSettings.errors)
+      );
+      assert.strictEqual(
+        validateSettings({ defaults: { [key]: { use: "1bad" } } }),
+        false,
+        `${key}: a reference names a valid preset`
+      );
+      assert.strictEqual(
+        validateSettings({
+          defaults: { [key]: { use: "committed", script: "x" } },
+        }),
+        false,
+        `${key}: a reference has no check fields`
+      );
+    }
+    assert.strictEqual(
+      validateSettings({
+        defaults: {
+          endCondition: {
+            use: "committed",
+            maxRetries: 1,
+            retryPrompt: "Fix it",
+            params: { A: "b" },
+          },
+        },
+      }),
+      true,
+      JSON.stringify(validateSettings.errors)
     );
     assert.deepStrictEqual(
       settingsSchema.properties.conditionPresets.propertyNames.not.enum,
@@ -1180,12 +1215,6 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(validateSettings.errors)
     );
-    for (const field of ["endCondition", "preCondition"]) {
-      assert.strictEqual(
-        validateSettings({ defaults: { [field]: { use: "committed" } } }),
-        false
-      );
-    }
     assert.strictEqual(validateSettings({ server: { port: 65536 } }), false);
     assert.strictEqual(validateSettings({ server: { port: 0 } }), false);
     assert.strictEqual(validateSettings({ queue: { maxSteps: 1.5 } }), false);

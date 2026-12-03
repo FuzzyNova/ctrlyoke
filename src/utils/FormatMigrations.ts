@@ -61,6 +61,16 @@ function isJsonObject(value: unknown): value is JsonObject {
  * policy now follows the permission mode alone. `danger-full-access` maps to
  * `workspace-write`: "no sandbox" is now `sandbox: false`, the shipped default.
  */
+/**
+ * Settings v3: `defaults.endCondition`/`preCondition` may be a
+ * `{ use: <preset> }` reference. No v2 value changes, so only the version
+ * stamp moves.
+ */
+function migrateSettingsV2ToV3(doc: unknown): unknown {
+  if (!isJsonObject(doc) || typeof doc.schemaVersion !== "number") return doc;
+  return { ...doc, schemaVersion: 3 };
+}
+
 function migrateSettingsV1ToV2(doc: unknown): unknown {
   if (!isJsonObject(doc)) return doc;
   const next: JsonObject = { ...doc };
@@ -152,6 +162,16 @@ export const MIGRATIONS: Record<PersistedStore, readonly FormatMigration[]> = {
       describe:
         "Move permissions.codexSandboxMode to defaults.sandboxMode and remove permissions.codexApprovalPolicy",
       migrate: migrateSettingsV1ToV2,
+    },
+    {
+      store: PERSISTED_STORES.SETTINGS,
+      from: 2,
+      // Additive for v2 files: every v2 value means the same in v3. The bump
+      // stops an older host, which can't resolve a reference, from rewriting
+      // a v3 file.
+      describe:
+        "Allow defaults.endCondition and defaults.preCondition to name a condition preset",
+      migrate: migrateSettingsV2ToV3,
     },
   ],
   [PERSISTED_STORES.RUN_FILE]: [
