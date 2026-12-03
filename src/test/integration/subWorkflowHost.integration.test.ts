@@ -1780,14 +1780,25 @@ suite("Sub-workflow host end to end", () => {
   });
 
   /**
-   * A harness that prepares a prompt the way the real one does for inline
+   * Harnesses that prepare a prompt the way the real one does for inline
    * prior-context references: the references go through the context the
    * executor hands every prompt (`resolvePriorContextItems`) and the resolved
    * XML is sent ahead of the prompt text. A resolver failure fails the step.
+   *
+   * Every instance gets its own `MockHarnessIntegration` from `create`, as it
+   * does in production. Handing one recorder to concurrent instances is a
+   * race: each instance disposes its integration when its run ends, and
+   * `dispose()` removes every listener, so a lane still preparing its prompt
+   * fired `onResponseComplete` into an emitter nobody listened to and waited
+   * forever (the "parallel lane hang" flake). Only the sent-prompt list and the
+   * prepare hook are shared, so the tests read one record of what was sent.
    */
-  function parentReadingHarness(): MockHarnessIntegration {
-    const recorder = new MockHarnessIntegration(undefined, false);
-    recorder.prepareSentPrompt = async (prompt, workflowContext) => {
+  class ParentReadingHarnesses {
+    readonly sentPrompts: string[] = [];
+    /** Replaceable; each created harness calls the current value. */
+    prepareSentPrompt: NonNullable<
+      MockHarnessIntegration["prepareSentPrompt"]
+    > = async (prompt, workflowContext) => {
       const selections = parseInlinePriorContextRefs(prompt.prompt).map(
         (match) => inlinePriorContextRefToSelection(match.ref)
       );
@@ -1799,11 +1810,36 @@ suite("Sub-workflow host end to end", () => {
       );
       return `${buildPriorContextXmlFromItems(items)}\n${prompt.prompt}`;
     };
-    return recorder;
+    /** Called once per harness disposal, with the harness's creation number. */
+    onDisposed?: (created: number) => void;
+    private createdCount = 0;
+
+    readonly create = (): MockHarnessIntegration => {
+      const created = ++this.createdCount;
+      const notify = (): void => this.onDisposed?.(created);
+      class PerInstanceHarness extends MockHarnessIntegration {
+        override dispose(): void {
+          super.dispose();
+          notify();
+        }
+      }
+      const harness = new PerInstanceHarness(undefined, false);
+      harness.sentPrompts = this.sentPrompts;
+      harness.prepareSentPrompt = (prompt, workflowContext) =>
+        this.prepareSentPrompt(prompt, workflowContext);
+      return harness;
+    };
+  }
+
+  function parentReadingHarness(): ParentReadingHarnesses {
+    return new ParentReadingHarnesses();
   }
 
   /** The prompts sent for steps that read the parent, matched by their text. */
-  function sentFor(recorder: MockHarnessIntegration, marker: string): string {
+  function sentFor(
+    recorder: { sentPrompts: string[] },
+    marker: string
+  ): string {
     const sent = recorder.sentPrompts.filter((prompt) =>
       prompt.includes(marker)
     );
@@ -1816,7 +1852,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     try {
       await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
@@ -1869,7 +1905,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     try {
       await writeJson(path.join(workspace, "all.ctrlyoke.json"), {
@@ -1920,12 +1956,100 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("a parallel lane still preparing its prompt completes after a sibling lane fails and disposes its integration", async () => {
+    // Deterministic form of the "parallel lane hang" flake. Lane SLOW is held
+    // in prompt preparation, already waiting for its response. Lane FAILING
+    // then fails in its own preparation (an unreadable parent step, so it
+    // fires no response of its own) and its instance disposes its integration.
+    // With one recorder shared by every instance, that disposal removed SLOW's
+    // response listener and SLOW then waited forever.
+    const workspace = makeTempDir("ctrlyoke-parent-read-dispose-");
+    const harnesses = parentReadingHarness();
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      harnesses.create
+    );
+    try {
+      let releaseSlow!: () => void;
+      const slowGate = new Promise<void>((resolve) => {
+        releaseSlow = resolve;
+      });
+      let slowEntered!: () => void;
+      const slowIsPreparing = new Promise<void>((resolve) => {
+        slowEntered = resolve;
+      });
+      let failingPrepared = false;
+      const resolving = harnesses.prepareSentPrompt;
+      harnesses.prepareSentPrompt = async (prompt, workflowContext) => {
+        if (prompt.prompt.startsWith("SLOW-LANE")) {
+          slowEntered();
+          await slowGate;
+        } else if (prompt.prompt.startsWith("FAILING-LANE")) {
+          // Fails only once SLOW is held, so SLOW is already listening.
+          await slowIsPreparing;
+          try {
+            return await resolving(prompt, workflowContext);
+          } finally {
+            failingPrepared = true;
+          }
+        }
+        return resolving(prompt, workflowContext);
+      };
+      harnesses.onDisposed = () => {
+        // The first disposal after FAILING-LANE failed is that lane's own
+        // teardown; the slow lane's harness cannot be disposed while it waits.
+        if (failingPrepared) releaseSlow();
+      };
+      await writeJson(path.join(workspace, "slow.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "SLOW-LANE $parent:previous" }],
+      });
+      await writeJson(path.join(workspace, "failing.ctrlyoke.json"), {
+        ...HEADLESS,
+        steps: [{ prompt: "FAILING-LANE $parent:step:9" }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          { prompt: "alpha-plan" },
+          {
+            parallel: [
+              { type: "workflow", workflow: "slow.ctrlyoke.json" },
+              { type: "workflow", workflow: "failing.ctrlyoke.json" },
+            ],
+            failFast: false,
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+
+      const slowChild = launchedChild(instances, parent, 1);
+      assert.strictEqual(
+        slowChild.promptQueue.getState().results[0]?.status,
+        "completed",
+        JSON.stringify(slowChild.promptQueue.getState().results)
+      );
+      const slow = sentFor(harnesses, "SLOW-LANE");
+      assert.ok(slow.includes("ok:alpha-plan"), slow);
+      assert.ok(
+        !harnesses.sentPrompts.some((sent) => sent.includes("FAILING-LANE")),
+        JSON.stringify(harnesses.sentPrompts)
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("parallel workflow lanes record one shared parent scope and read the step before their group", async () => {
     const workspace = makeTempDir("ctrlyoke-parent-scope-group-");
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     try {
       await writeJson(path.join(workspace, "lane-a.ctrlyoke.json"), {
@@ -1989,7 +2113,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     try {
       await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
@@ -2088,12 +2212,12 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     let parent: WorkflowInstance | undefined;
     let appendError: unknown;
     let appended = false;
-    const resolvingSend = recorder.prepareSentPrompt!;
+    const resolvingSend = recorder.prepareSentPrompt;
     // Pass 1's child queues one more step through MCP, which makes the final
     // step run again as pass 2.
     recorder.prepareSentPrompt = async (prompt, workflowContext) => {
@@ -2184,7 +2308,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     try {
       const rootPath = path.join(workspace, "root.ctrlyoke.json");
@@ -2215,7 +2339,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      recorder.create
     );
     try {
       await writeJson(path.join(workspace, "child.ctrlyoke.json"), {

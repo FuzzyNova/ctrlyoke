@@ -191,6 +191,15 @@ export class HeldResponseHarnessIntegration extends MockHarnessIntegration {
  * the workflow's unkeyed default integration, which is never retained
  * across a pause).
  */
+/**
+ * Passing one `MockHarnessIntegration` hands that same object to every
+ * instance that executes, which is only safe while one instance runs at a
+ * time. Each instance disposes its integration when its run ends, and
+ * `dispose()` removes every listener, so a concurrent instance still waiting
+ * for its response loses it and hangs; one instance's response event also
+ * completes another's wait. A test with parallel lanes or child runs passes a
+ * factory function that builds a harness per call instead.
+ */
 export class MockIntegrationFactory extends IntegrationFactory {
   constructor(
     platform: PlatformAdapter,

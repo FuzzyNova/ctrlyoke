@@ -3,7 +3,7 @@
 - **Found:** 2026-12-02 by the sub-workflow redesign round 3 review (`npm test`)
 - **Area:** prior-context resolution for a child run (`resolvePriorContextItems` →
   `AddressedPriorContextResolver` / `RunOutputResolver`), parallel sub-workflow lanes
-- **Severity:** low (one intermittent test timeout seen; not reproduced in isolation)
+- **Resolution:** fixed in this commit (a test-fixture race, not a production hang; see round 12e)
 
 ## Symptom
 
@@ -96,3 +96,55 @@ Instrumentation added (round 6e) so the next failure names the await regardless 
 Next failure: grep the log for `still pending after` in `[AddressedPriorContextResolver]` and
 `[SubWorkflowStepRunner]`. No pending line for the stalled lane would mean the stall is before the
 resolver is called (in `WorkflowExecutor` between `Executing prompt` and `prepareSentPrompt`).
+
+## Root cause found and fixed (2026-12-03, round 12e)
+
+**It was never a production hang and never in prior-context resolution.** The test gave one
+`MockHarnessIntegration` to every instance (`makeInstanceFactory(workspace, recorder)` →
+`MockIntegrationFactory.createForExecution` returns that same object each call). Each instance disposes
+its execution integration when its run ends, and `HarnessIntegration.dispose()` calls
+`removeAllListeners()` on every emitter. So when one lane's instance finished, it stripped the
+`onResponseComplete` listener of any lane still running on the same object. That lane later fired its
+own response into an emitter nobody listened to, and `WorkflowExecutor.waitForResponseComplete` waited
+forever (it has no timeout by design). Production gives each instance its own integration, so it cannot
+happen there.
+
+Evidence from `/tmp/lane-hang-r11-a.log` and `-b.log` (same shape in both):
+
+- The parent ran step 1, then launched `READS-ALL $parent:all`, `READS-SIBLING $parent:step:2` and the
+  plain `sibling-gamma` prompt.
+- `READS-SIBLING` failed inside the resolver (the expected "Parent step 2 is not visible" error, thrown
+  in `AddressedPriorContextResolver.resolveParent`), logged `Workflow failed`, and its instance disposed
+  the shared recorder, about 25 ms after `READS-ALL` logged `Executing prompt 1/1` (a: 20.487 vs
+  20.525; b: 38.291 vs 38.321).
+- `READS-ALL` logged nothing after `Executing prompt`. No `still pending after` line exists in either
+  log because **no traced await was ever pending**: the resolver finished, and the stall was in the
+  response wait that `tracedAwait` does not cover. That is why the round 4b and 6e instrumentation never
+  named anything.
+- The first occurrence fits too: a lane completed, its instance disposed the shared recorder, and the
+  other lane (`parentReadingHarness`'s `prepareSentPrompt` awaiting the resolver) fired into the stripped
+  emitter. The second one (round 6e) has the same shape. The "locking" hypothesis above was wrong; the
+  lock-free read path it describes was correct.
+
+The converse also exists: one instance's `responseCompleteEmitter.fire` completes the wait of any other
+instance on the same object, early. That only hides the bug in tests where the other lane fires first.
+
+Fix (test side only):
+
+- `parentReadingHarness()` now returns `ParentReadingHarnesses`: `create()` builds a fresh
+  `MockHarnessIntegration` per instance, sharing only the `sentPrompts` list and the (replaceable)
+  `prepareSentPrompt`. The seven `parentReadingHarness` tests pass `recorder.create`.
+- Regression test `a parallel lane still preparing its prompt completes after a sibling lane fails and
+disposes its integration`: lane SLOW is held in preparation (already listening), lane FAILING fails in
+  its own preparation and disposes, then SLOW is released. Built with deferred promises, so it is
+  deterministic. With the old shared recorder it times out at 30 s (0 passing); with the fix it passes
+  in about a second.
+- `MockIntegrationFactory` now documents that a single shared instance is only safe for one running
+  instance at a time.
+
+Verification: the file passed 5 of 5 consecutive runs beside `npm run test:ui` (135 tests each), where
+it used to fail about one run in five.
+
+Remaining: other tests that pass one recorder to concurrent child runs (for example the
+`recorder.onSend`/`prepareSentPrompt` tests further down the file) have the same latent hazard. They
+have not flaked, and each would need its own per-instance harness if it does.
