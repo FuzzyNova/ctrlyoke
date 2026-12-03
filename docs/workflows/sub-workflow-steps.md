@@ -733,17 +733,8 @@ live child state when that child is tracked. Once the child run is created, use
 **Open run →** to view its own output and history. The parent's output shows the
 child outcome and any worktree branch, merge result and conflicting files.
 
-In the workflow dropdown, a step's child workflow has no row of its own. It is
-listed under its parent's row, in an expandable **sub-workflows** group, live
-ones first; each entry names the parent step it came from, and selecting it
-opens that workflow like any other. A child that has children of its own shows
-a group of its own. The group header stays visible when collapsed and shows the
-most urgent state among all the parent's descendants: waiting on a terminal,
-failed, paused, then running. A child that needs attention can therefore be
-found from the parent's row without opening it. Searching the dropdown for a
-child's name or state keeps its parent listed and opens the group. A child whose
-parent is no longer in the project, for instance because it was deleted on its
-own, appears at the top level, so it can always be reached.
+A step's child workflow has no row of its own in the workflow dropdown. Reach it
+from the step: [Viewing a child run](#viewing-a-child-run) shows how.
 
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model
@@ -768,18 +759,30 @@ each lane's chip filters its outcome block like any member's output.
 
 ### Viewing a child run {#viewing-a-child-run}
 
-A child run opens with a breadcrumb bar under the header, from the top-level
-workflow down to the child on screen, for example
-`Release › Verify › Smoke tests`. Each level links to the exact run that
-started the level below it, and **Back** returns to the direct parent's run.
-When the parent run is gone, the bar says **Parent run unavailable** instead.
+Open the child from its step in the parent's run: **Open run →** on the step, or
+**Edit inline workflow →** on an inline step, which shows the child run once the
+step has run. The child opens in place of its parent, under one breadcrumb bar
+that runs from the top-level workflow down to the child on screen, for example
+`Release — Run 7 › Verify › Smoke tests`. **Back** returns one level, and each
+crumb jumps to its level. A step that ran more than once in this run (for
+example after a **Continue from step**) adds the attempt to its crumb, `Verify
+#2`, with a menu for the other attempts; a `finalStep` crumb shows its pass, such
+as `Final Step Pass 2`, with a menu for the other passes. The step on screen
+shows the attempt the parent step recorded. A step that has not run yet opens
+its editable definition at the same address. A file-backed step opens only once it
+has run.
+
+A child run is read-only here for now: the prompt box is disabled, and Re-run,
+Resume, Schedule and Save are hidden. Stop, steer and approvals appear only
+while the child is running in this ctrlyoke window.
 
 A child workflow only runs as a step of its parent, so the header never offers
 **Re-run** on it. To run an inline child on its own, open it inline from its
 parent and use [Test run](#test-run) there; that works even though the step has
 already started. A child that runs a workflow file has no Test run: open that
-file to run it on its own. **Resume** and **Stop** still act on the child
-run itself, and you can still [continue a stopped child run](#continuing-a-child-run-directly).
+file to run it on its own. **Stop** acts on the child run itself while it runs,
+and you can still [continue a stopped child run](#continuing-a-child-run-directly)
+from the command line.
 A re-run of a child workflow is refused from every surface, including
 `ctrlyoke rerun`; re-run its top-level workflow instead.
 

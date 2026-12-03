@@ -5,6 +5,7 @@ import { STEP_STATUS, type CliOutput } from "@/types/messages";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import { useSettingsStore } from "@store/settingsStore";
 import {
+  MESSAGE_TYPES,
   RUN_UNAVAILABLE_NOTICES,
   STEP_TYPES,
   SUB_WORKFLOW_DASHBOARD_LABELS,
@@ -14,7 +15,10 @@ import { useUiStore } from "@store/uiStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 
-vi.mock("@hooks/useVsCodeApi", () => ({ getVsCodeApi: () => ({}) }));
+const { postMessage } = vi.hoisted(() => ({ postMessage: vi.fn() }));
+vi.mock("@hooks/useVsCodeApi", () => ({
+  getVsCodeApi: () => ({ postMessage }),
+}));
 vi.mock("@utils/runNavigation", () => ({ navigateToWorkflowAddress: vi.fn() }));
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import type { UsagePercentDirection } from "@root/utils/StatuslineFormat";
@@ -168,6 +172,7 @@ describe("WorkflowStepItem workflow variant", () => {
         workflowRun={{
           workflowKey: "child-key" as never,
           runRef: "child-run" as never,
+          child: [{ segment: "step-uuid", attempt: 1 }],
           workflowName: "Verification",
         }}
       />
@@ -175,11 +180,15 @@ describe("WorkflowStepItem workflow variant", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("running");
     fireEvent.click(screen.getByRole("button", { name: "Open run →" }));
-    expect(navigateToWorkflowAddress).toHaveBeenCalledWith(
-      {},
-      { workflowKey: "child-key", kind: "run", runRef: "child-run" },
-      "Verification"
-    );
+    // The link asks the host to open the child run's inline address.
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      child: expect.objectContaining({
+        workflowKey: "child-key",
+        runRef: "child-run",
+        child: [{ segment: "step-uuid", attempt: 1 }],
+      }),
+    });
   });
 
   it("offers no link to a child run the host reported deleted", () => {

@@ -107,7 +107,11 @@ import {
   hasFileRedoInstruction,
   resolveSnapshotFileMatch,
 } from "@utils/promptUndo";
-import { workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  isRunShown,
+  topInlineFrameMode,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 import { formatClockDuration } from "@utils/time";
 import {
   OUTPUT_STEP_HEADING_LEVEL,
@@ -646,6 +650,7 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
     onBashExpansionChange,
   }) => {
     const appliedViewAddress = useUiStore((state) => state.appliedViewAddress);
+    const inlineFrameMode = useUiStore((state) => topInlineFrameMode(state));
     const requestSnapshotContent = useWorkspaceSnapshotContent();
     const [loadedSnapshotContent, setLoadedSnapshotContent] = useState<
       Record<string, string>
@@ -675,8 +680,11 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
     const [isDiffExpanded, setIsDiffExpanded] = useState(
       diff?.isCollapsed === false
     );
+    // A run-mode inline frame reads its child run's snapshots (the host
+    // resolves the run from the client's own view).
+    const runShown = isRunShown(appliedViewAddress, inlineFrameMode);
     const appliedRunAddressKey =
-      appliedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+      appliedViewAddress && runShown
         ? workflowViewAddressKey(appliedViewAddress)
         : null;
     const effectiveWorkspaceSnapshot = useMemo(() => {
@@ -734,7 +742,8 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
       if (
         !isDiffExpanded ||
         !matchedChange?.contentAvailableOnDemand ||
-        appliedViewAddress?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        !appliedViewAddress ||
+        !runShown
       ) {
         return;
       }
@@ -742,9 +751,15 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
         row.target.kind === FINAL_STEP_PHASES.FINAL_STEP
           ? { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: row.target.index }
           : { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: row.target.index };
+      const rootRun =
+        appliedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+          ? appliedViewAddress.base
+          : appliedViewAddress;
+      // A run is only shown from a run base; a draft has no snapshots to read.
+      if (rootRun.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return;
       const address = {
-        workflowKey: appliedViewAddress.workflowKey,
-        runRef: appliedViewAddress.runRef,
+        workflowKey: rootRun.workflowKey,
+        runRef: rootRun.runRef,
       };
       void hydrateSnapshot(
         requestSnapshotContent,
@@ -777,6 +792,7 @@ const StructuredEventContent = memo<StructuredEventContentProps>(
       matchedChange?.contentAvailableOnDemand,
       requestSnapshotContent,
       row.target,
+      runShown,
       workspaceSnapshot,
     ]);
 

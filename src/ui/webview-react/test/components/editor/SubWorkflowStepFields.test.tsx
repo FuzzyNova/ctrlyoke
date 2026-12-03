@@ -395,10 +395,9 @@ describe("SubWorkflowStepFields", () => {
 
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
-          address: {
+          type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+          child: {
             workflowKey: "wf",
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
             runRef: "run-root",
             child: [{ segment: "step-uuid", attempt: 1 }],
           },
@@ -456,10 +455,9 @@ describe("SubWorkflowStepFields", () => {
       );
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
-          address: {
+          type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+          child: {
             workflowKey: "wf",
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
             runRef: "run-root",
             child: [{ segment: "step-uuid", attempt: 1 }],
           },
@@ -525,10 +523,9 @@ describe("SubWorkflowStepFields", () => {
       );
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: MESSAGE_TYPES.LOAD_RUN_VIEW,
-          address: {
+          type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+          child: {
             workflowKey: "wf",
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
             runRef: "run-root",
             child: [{ segment, attempt: 1 }],
           },

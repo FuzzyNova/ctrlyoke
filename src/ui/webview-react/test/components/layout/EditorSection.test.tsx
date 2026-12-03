@@ -8,6 +8,8 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
+  INLINE_FRAME_MODES,
+  INLINE_PROJECTION_UI_TEXT,
   PROMPT_PROPERTIES,
   RUNNER_IDS,
   STEP_COLOR_MODES,
@@ -40,9 +42,13 @@ vi.mock("../../../components/editor/StepEditor", () => ({
   StepEditor: ({
     onPromptFileActionChange,
     onPromptFileContentChange,
+    isExternallyManaged,
+    externalReadOnlyLabel,
   }: {
     onPromptFileActionChange?: (action: typeof promptFileAction.value) => void;
     onPromptFileContentChange?: (content: string | null) => void;
+    isExternallyManaged?: boolean;
+    externalReadOnlyLabel?: string;
   }) => {
     React.useEffect(() => {
       onPromptFileActionChange?.(promptFileAction.value);
@@ -51,7 +57,13 @@ vi.mock("../../../components/editor/StepEditor", () => ({
     React.useEffect(() => {
       onPromptFileContentChange?.(promptFileContent.value);
     }, [onPromptFileContentChange]);
-    return <div data-testid="prompt-editor" />;
+    return (
+      <div
+        data-testid="prompt-editor"
+        data-locked={isExternallyManaged ? "true" : undefined}
+        data-lock-label={externalReadOnlyLabel}
+      />
+    );
   },
 }));
 
@@ -141,6 +153,54 @@ describe("EditorSection", () => {
     expect(action.querySelector(`.codicon-${icon}`)).not.toBeNull();
     fireEvent.click(action);
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("locks the composer with the follow-up reason while a run-mode frame shows a child run", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: INLINE_FRAME_MODES.RUN,
+        },
+      ],
+    });
+
+    render(<EditorSection />);
+
+    const editor = screen.getByTestId("prompt-editor");
+    expect(editor).toHaveAttribute("data-locked", "true");
+    expect(editor).toHaveAttribute(
+      "data-lock-label",
+      INLINE_PROJECTION_UI_TEXT.RUN_MODE_FOLLOW_UP_TOOLTIP
+    );
+    expect(screen.getByTestId("editor-mode")).toHaveTextContent(
+      INLINE_PROJECTION_UI_TEXT.RUN_MODE_FOLLOW_UP_TOOLTIP
+    );
+  });
+
+  it("leaves the composer editable in a definition-mode frame", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: INLINE_FRAME_MODES.DEFINITION,
+        },
+      ],
+    });
+
+    render(<EditorSection />);
+
+    expect(screen.getByTestId("prompt-editor")).not.toHaveAttribute(
+      "data-locked"
+    );
   });
 
   it("activates the collapse control from Space", async () => {

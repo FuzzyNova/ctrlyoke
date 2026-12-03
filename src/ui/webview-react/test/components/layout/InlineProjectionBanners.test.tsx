@@ -9,7 +9,6 @@ import {
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 
 const postMessage = vi.fn();
@@ -68,7 +67,11 @@ describe("InlineProjectionBanners", () => {
           INLINE_PROJECTION_READ_ONLY_MESSAGES[
             INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
           ],
-        childRun: { workflowKey: WORKFLOW_KEY, runRef: RUN_REF },
+        childRun: {
+          workflowKey: WORKFLOW_KEY,
+          runRef: RUN_REF,
+          child: [{ segment: "step-uuid", attempt: 1 }],
+        },
       },
     });
     render(<InlineProjectionBanners />);
@@ -86,14 +89,14 @@ describe("InlineProjectionBanners", () => {
       })
     );
 
-    // The link loads that run's view (which also leaves the projection).
+    // The link asks the host to open the child run's inline address.
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: MESSAGE_TYPES.LOAD_RUN_VIEW,
-        address: {
+        type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+        child: {
           workflowKey: WORKFLOW_KEY,
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
           runRef: RUN_REF,
+          child: [{ segment: "step-uuid", attempt: 1 }],
         },
       })
     );

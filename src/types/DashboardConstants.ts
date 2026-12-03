@@ -3529,6 +3529,14 @@ export const INLINE_PROJECTION_UI_TEXT = {
   HEADER_ACTION_UNAVAILABLE:
     "Not available inside an inline workflow. Go back to the workflow first.",
   BREADCRUMB_BAR_LABEL: "Inline workflow location",
+  /** The follow-up composer's reason while a run-mode frame shows a child run (design §2.4, phase 3 Q10). */
+  RUN_MODE_FOLLOW_UP_TOOLTIP:
+    "Follow-ups in a sub-workflow arrive in a later version. Use Edit in a new run.",
+  /** The breadcrumb's attempt/pass picker. */
+  BREADCRUMB_PICKER_LABEL: "Choose another run of this step",
+  BREADCRUMB_ATTEMPT_ITEM: "Attempt",
+  /** Label for the breadcrumb root while the host sent none. */
+  BREADCRUMB_NAV_LABEL: "Inline workflow breadcrumb",
 } as const;
 
 /**

@@ -8,8 +8,7 @@ import {
   useInlineProjectionReadOnly,
   useIsViewingInlineProjection,
 } from "@hooks/useIsViewingInlineProjection";
-import { childRunLinkAddress } from "@utils/childRunLink";
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { openChildRunAddress } from "@utils/inlineAddressNavigation";
 import { useUiStore } from "@store/uiStore";
 import {
   StatusBanner,
@@ -39,8 +38,8 @@ export const InlineProjectionBanners: React.FC = () => {
   if (!isProjection) return null;
 
   const childRun = readOnly?.childRun;
-  const openChildRun = childRun
-    ? () => navigateToWorkflowAddress(vscode, childRunLinkAddress(childRun))
+  const openChildRun = childRun?.child?.length
+    ? () => openChildRunAddress(vscode, childRun)
     : null;
 
   return (

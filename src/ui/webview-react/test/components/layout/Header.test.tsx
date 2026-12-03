@@ -25,6 +25,7 @@ import {
   type ExecutionState,
 } from "@/types/messages";
 import {
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   RERUN_CONFIRMATION_MODES,
@@ -1333,6 +1334,44 @@ describe("Header inline projection breadcrumb", () => {
       type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
       toDepth: 0,
     });
+  });
+
+  it("hides Save while a run-mode frame shows a child run", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: INLINE_FRAME_MODES.RUN,
+        },
+      ],
+    });
+    render(<Header />);
+    expect(
+      screen.queryByRole("button", { name: "Save workflow" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps Save for a definition-mode frame", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: INLINE_FRAME_MODES.DEFINITION,
+        },
+      ],
+    });
+    render(<Header />);
+    expect(
+      screen.getByRole("button", { name: "Save workflow" })
+    ).toBeInTheDocument();
   });
 
   it("shows no breadcrumb outside a projection", () => {

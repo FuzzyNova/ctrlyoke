@@ -22,6 +22,7 @@ import type {
   WorkflowListSection,
 } from "@root/types/DashboardConstants";
 import {
+  INLINE_FRAME_MODES,
   PICKER_SHORTCUT_BINDINGS,
   SETTING_SCOPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
@@ -59,6 +60,8 @@ import type { WorkspaceEntrySort } from "@root/types/HostedWorkspaceViewerTypes"
 import { DEFAULT_WORKSPACE_ENTRY_SORT } from "@root/types/HostedWorkspaceViewerTypes";
 import {
   areWorkflowAddressesEqual,
+  isRunShown,
+  topInlineFrameMode,
   workflowViewAddressKey,
 } from "@utils/viewAddress";
 import { isWorkflowRunning } from "@utils/status";
@@ -195,10 +198,13 @@ function reconcileObservedRunning(
  * `markInlineFramesCommitted` rekeys a frame whose pending address became real.
  */
 export function inlineFrameEpochKey(
-  frame: Pick<InlineProjectionViewFrame, "depth" | "address">
+  frame: Pick<InlineProjectionViewFrame, "depth" | "address" | "mode">
 ): string {
+  // A frame that moves from its definition to its run (the step launched) is a
+  // new epoch: the run's content replaces the projection's.
+  const mode = frame.mode === INLINE_FRAME_MODES.RUN ? ":run" : "";
   return frame.address
-    ? workflowViewAddressKey(frame.address)
+    ? `${workflowViewAddressKey(frame.address)}${mode}`
     : `inline-unaddressed:${frame.depth}`;
 }
 
@@ -803,6 +809,8 @@ interface UiState {
   inlineFrames: InlineProjectionViewFrame[];
   /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
   inlineProjectionBase: WorkflowLineageViewAddress | null;
+  /** The breadcrumb's root crumb text, as the host built it; null while it sent none. */
+  inlineBaseLabel: string | null;
   /** Why the innermost frame cannot be edited, while its level-1 step has started. */
   inlineProjectionReadOnly: InlineProjectionReadOnlyState | null;
   /** Why the host last closed frames on its own (re-resolution), until the next view. */
@@ -1345,6 +1353,7 @@ interface UiActions {
   setInlineProjectionView: (view: {
     frames: InlineProjectionViewFrame[];
     base: WorkflowLineageViewAddress | null;
+    baseLabel?: string | null;
     readOnly: InlineProjectionReadOnlyState | null;
     notice: string | null;
     epochKey: string;
@@ -1561,6 +1570,7 @@ const initialState: UiState = {
   definitionChangedOutside: null,
   inlineFrames: [],
   inlineProjectionBase: null,
+  inlineBaseLabel: null,
   inlineProjectionReadOnly: null,
   inlineProjectionNotice: null,
   inlineCommitFailure: null,
@@ -2581,7 +2591,7 @@ export const useUiStore = create<UiState & UiActions>()(
           ),
           pendingRewind: pendingRewind ?? null,
           runSummaries: summaries,
-          isViewingHistory: address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+          isViewingHistory: isRunShown(address, topInlineFrameMode(state)),
           viewedLineageIsSystemGenerated: isSystemGenerated ?? false,
         })),
 
@@ -2727,10 +2737,18 @@ export const useUiStore = create<UiState & UiActions>()(
       setDefinitionChangedOutside: (value) =>
         set({ definitionChangedOutside: value }),
 
-      setInlineProjectionView: ({ frames, base, readOnly, notice, epochKey }) =>
+      setInlineProjectionView: ({
+        frames,
+        base,
+        baseLabel,
+        readOnly,
+        notice,
+        epochKey,
+      }) =>
         set({
           inlineFrames: frames,
           inlineProjectionBase: base,
+          inlineBaseLabel: baseLabel ?? null,
           inlineProjectionReadOnly: readOnly,
           inlineProjectionNotice: notice,
           inlineEpochKey: epochKey,
@@ -2769,6 +2787,7 @@ export const useUiStore = create<UiState & UiActions>()(
         set({
           inlineFrames: [],
           inlineProjectionBase: null,
+          inlineBaseLabel: null,
           inlineProjectionReadOnly: null,
           inlineProjectionNotice: notice,
           inlineCommitFailure: null,
@@ -3110,6 +3129,7 @@ export const useUiStore = create<UiState & UiActions>()(
           harnessDetectionRetryResult: null,
           inlineFrames: [],
           inlineProjectionBase: null,
+          inlineBaseLabel: null,
           inlineProjectionReadOnly: null,
           inlineProjectionNotice: null,
           inlineCommitFailure: null,

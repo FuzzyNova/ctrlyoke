@@ -4,8 +4,17 @@ import type {
   WorkflowKey,
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
-import type { ChildRunPath, RunAddress } from "@root/types/SubWorkflowTypes";
+import {
+  INLINE_FRAME_MODES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
+import type {
+  ChildRunPath,
+  ChildRunPathEntry,
+  RunAddress,
+} from "@root/types/SubWorkflowTypes";
+import { childSegmentOfInlineSegment } from "@root/utils/ChildRunSelector";
 import {
   childRunAddressOf,
   latestChildPass,
@@ -23,20 +32,53 @@ export interface WorkflowRunLink {
   workflowName?: string;
 }
 
+/**
+ * The directory address of the run a run-mode inline stack shows, rebuilt from
+ * the frames' effective selections (the host resolved each level's pass and
+ * attempt). Undefined unless every level is in run mode on a run base.
+ */
+function shownChildRunAddress(
+  viewed: Extract<WorkflowViewAddress, { kind: "inline" }>,
+  frames: readonly InlineProjectionViewFrame[]
+): RunAddress | undefined {
+  if (viewed.base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
+  const top = frames[frames.length - 1];
+  if (top?.mode !== INLINE_FRAME_MODES.RUN) return undefined;
+  const path: ChildRunPathEntry[] = [];
+  for (const [index, segment] of viewed.inlinePath.entries()) {
+    const selection = frames[index]?.selection;
+    if (selection?.attempt === undefined) return undefined;
+    path.push({
+      segment: childSegmentOfInlineSegment(segment, selection.pass),
+      attempt: selection.attempt,
+    });
+  }
+  const [first, ...rest] = path;
+  return first
+    ? {
+        workflowKey: viewed.base.workflowKey,
+        runRef: viewed.base.runRef,
+        child: [first, ...rest],
+      }
+    : undefined;
+}
+
 /** The run a view is showing, as the parent of any child its steps launched. */
 function parentRunAddress(
-  viewed: WorkflowViewAddress | null | undefined
+  viewed: WorkflowViewAddress | null | undefined,
+  frames: readonly InlineProjectionViewFrame[]
 ): RunAddress | undefined {
-  const base =
-    viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ? undefined : viewed;
-  if (base?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
-  return base.child?.length
+  if (viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    return shownChildRunAddress(viewed, frames);
+  }
+  if (viewed?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
+  return viewed.child?.length
     ? {
-        workflowKey: base.workflowKey,
-        runRef: base.runRef,
-        child: [base.child[0], ...base.child.slice(1)],
+        workflowKey: viewed.workflowKey,
+        runRef: viewed.runRef,
+        child: [viewed.child[0], ...viewed.child.slice(1)],
       }
-    : { workflowKey: base.workflowKey, runRef: base.runRef };
+    : { workflowKey: viewed.workflowKey, runRef: viewed.runRef };
 }
 
 /**
@@ -46,9 +88,10 @@ function parentRunAddress(
  */
 export function childRunLinkOf(
   runtime: SubWorkflowRuntimeMetadata | undefined,
-  viewed: WorkflowViewAddress | null | undefined
+  viewed: WorkflowViewAddress | null | undefined,
+  frames: readonly InlineProjectionViewFrame[] = []
 ): WorkflowRunLink | undefined {
-  const parent = parentRunAddress(viewed);
+  const parent = parentRunAddress(viewed, frames);
   // No run on screen (a draft): there is no child to follow.
   if (!runtime || !parent) return undefined;
   const address = childRunAddressOf(

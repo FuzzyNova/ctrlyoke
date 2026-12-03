@@ -574,6 +574,7 @@ export class WorkflowOrchestrator
             return {
               definitionRevision,
               descriptorRevision: descriptor.revision,
+              baseLabel: await this.baseCrumbLabel(base, descriptor),
             };
           },
           resolveChildRuns: (address) =>
@@ -608,6 +609,28 @@ export class WorkflowOrchestrator
           },
         }
       ));
+  }
+
+  /**
+   * The root crumb's text for an inline stack (design §3): the workflow's name,
+   * and for a run base `— Run <runId>`. Best effort: an unreadable manifest
+   * leaves the bare name.
+   */
+  private async baseCrumbLabel(
+    base: WorkflowLineageViewAddress,
+    descriptor: { workflowName?: string }
+  ): Promise<string> {
+    const name = descriptor.workflowName || base.workflowKey;
+    if (base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return name;
+    try {
+      const { runId } = await this.getOutputHistoryManager().readRunManifest({
+        workflowKey: base.workflowKey,
+        runRef: base.runRef,
+      });
+      return `${name} — Run ${runId}`;
+    } catch {
+      return name;
+    }
   }
 
   /**

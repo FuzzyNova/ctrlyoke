@@ -110,7 +110,11 @@ import {
   KEYBOARD_KEYS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import { workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  isRunShown,
+  topInlineFrameMode,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 import { Icon } from "../shared/Icon";
 
 // Stable empty fallback — avoids infinite re-render from `?? []` returning a new
@@ -202,11 +206,14 @@ const OutputSectionInner: React.FC = () => {
   // row key, and the same key can have a very different height in another run,
   // so anything keyed on "which run am I looking at" must key on the address —
   // never on a list position, which shifts when runs are deleted.
-  const displayedRunRef = useUiStore((s) =>
-    s.displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-      ? s.displayedViewAddress.runRef
-      : null
-  );
+  // A run-mode inline frame shows a child run: its address key is its identity.
+  const displayedRunRef = useUiStore((s) => {
+    const address = s.displayedViewAddress;
+    if (address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) return address.runRef;
+    return isRunShown(address, topInlineFrameMode(s))
+      ? workflowViewAddressKey(address!)
+      : null;
+  });
   // Terminal sessions remain owned by the executing run when the client
   // navigates to a historical run (or the lineage draft). Resolve that run's
   // manifest-backed ID so the terminal context can state the split explicitly

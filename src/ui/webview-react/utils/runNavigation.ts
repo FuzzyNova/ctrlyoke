@@ -13,6 +13,7 @@ import { useUiStore } from "../store/uiStore";
 import { useWorkflowStore } from "../store/workflowStore";
 import { areWorkflowAddressesEqual } from "@utils/viewAddress";
 import { WebviewLog } from "@utils/logger";
+import { openInlineAddress } from "@utils/inlineAddressNavigation";
 import type {
   WorkflowRunNavigationSummary,
   WorkflowViewAddress,
@@ -136,6 +137,18 @@ export function navigateToWorkflowAddress(
   targetWorkflowName?: string
 ): void {
   const ui = useUiStore.getState();
+  // An INLINE address is opened by the host, which restores its whole chain
+  // (the base, each level's frame and its mode) and publishes the result.
+  if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    if (
+      areWorkflowAddressesEqual(address, ui.displayedViewAddress) &&
+      areWorkflowAddressesEqual(address, ui.appliedViewAddress)
+    ) {
+      return;
+    }
+    openInlineAddress(vscode, address);
+    return;
+  }
   // Only no-op when the address is both the navigation target AND the address
   // whose content workflowStore actually holds, with no request still in
   // flight. displayedViewAddress alone can match while the matching snapshot

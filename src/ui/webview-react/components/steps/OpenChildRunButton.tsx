@@ -5,7 +5,7 @@ import {
 } from "@root/types/DashboardConstants";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useUiStore } from "@store/uiStore";
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { openChildRunAddress } from "@utils/inlineAddressNavigation";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import { childRunLinkAddress, type WorkflowRunLink } from "@utils/childRunLink";
 
@@ -40,7 +40,7 @@ export const OpenChildRunButton: React.FC<{ run: WorkflowRunLink }> = ({
       className="mt-1 text-xxs text-link-fg hover:underline"
       onClick={(event) => {
         event.stopPropagation();
-        navigateToWorkflowAddress(getVsCodeApi(), address, run.workflowName);
+        openChildRunAddress(getVsCodeApi(), run);
       }}
     >
       {SUB_WORKFLOW_DASHBOARD_LABELS.openRun}

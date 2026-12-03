@@ -90,6 +90,12 @@ suite("InlineProjectionService run-mode frames", () => {
     );
   });
 
+  test("the view's root crumb names the workflow and its run", async () => {
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    const label = inlineViews(messages, CLIENT).at(-1)!.baseLabel;
+    assert.match(label ?? "", / — Run \d+$/);
+  });
+
   test("a started wrapper opens in run mode with its attempts, read-only", async () => {
     await markLaunched();
     await writeChild();

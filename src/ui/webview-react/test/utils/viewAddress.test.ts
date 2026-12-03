@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  INLINE_FRAME_MODES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
 import {
   areWorkflowAddressesEqual,
+  isRunShown,
+  topInlineFrameMode,
   workflowRunAddress,
   workflowViewAddressKey,
 } from "@utils/viewAddress";
@@ -102,5 +107,45 @@ describe("inline selection keys", () => {
     expect(
       workflowViewAddressKey({ ...address, levels: [{ attempt: 2 }] })
     ).not.toBe(workflowViewAddressKey(address));
+  });
+});
+
+describe("isRunShown", () => {
+  const base = {
+    workflowKey: "w" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef: "r" as never,
+  };
+  const inline = {
+    workflowKey: base.workflowKey,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+    base,
+    inlinePath: ["p1"],
+  };
+
+  it("is true for a run and for an inline address whose frame shows its run", () => {
+    expect(isRunShown(base, undefined)).toBe(true);
+    expect(isRunShown(inline, INLINE_FRAME_MODES.RUN)).toBe(true);
+  });
+
+  it("is false for a draft, for no address and for a frame showing its definition", () => {
+    expect(
+      isRunShown(
+        { workflowKey: "w" as never, kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+        undefined
+      )
+    ).toBe(false);
+    expect(isRunShown(null, INLINE_FRAME_MODES.RUN)).toBe(false);
+    expect(isRunShown(inline, INLINE_FRAME_MODES.DEFINITION)).toBe(false);
+    expect(isRunShown(inline, undefined)).toBe(false);
+  });
+
+  it("reads the innermost frame's mode, a frame without one being a definition", () => {
+    expect(topInlineFrameMode({ inlineFrames: [] })).toBeUndefined();
+    expect(
+      topInlineFrameMode({
+        inlineFrames: [{ mode: INLINE_FRAME_MODES.RUN }, {}],
+      })
+    ).toBe(INLINE_FRAME_MODES.DEFINITION);
   });
 });

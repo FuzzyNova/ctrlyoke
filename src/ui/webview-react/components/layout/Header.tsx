@@ -9,7 +9,10 @@ import { useIsMobile, useMediaQuery } from "@hooks/useMediaQuery";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
 import { useIsInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
-import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
+import {
+  useIsViewingInlineProjection,
+  useIsViewingRunModeFrame,
+} from "@hooks/useIsViewingInlineProjection";
 import { useIsViewingChildRun } from "@hooks/useDisplayedChildRun";
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { sendMessage } from "@messaging/sendMessage";
@@ -165,6 +168,9 @@ export const Header: React.FC<{
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
   const isChildRunView = useIsViewingChildRun();
+  // A run-mode frame shows a child run (read-only until phase 4): Save and
+  // Undo/Redo act on a definition it does not offer, so they are hidden there.
+  const isRunModeFrame = useIsViewingRunModeFrame();
   const testRunControls = useInlineTestRunControls();
   const titleControl = (className: string): React.ReactNode => (
     <WorkflowSwitcher className={className} />
@@ -474,20 +480,22 @@ export const Header: React.FC<{
       aria-label="Workflow action controls"
     >
       {/* Save button — inside an inline workflow it saves the workflow the
-          projection belongs to. */}
-      <button
-        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-          canSave
-            ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-            : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
-        }`}
-        onClick={handleSave}
-        disabled={!canSave}
-        title={saveTitle}
-        aria-label="Save workflow"
-      >
-        <Icon name="save" className={`${btnSize.icon}`} />
-      </button>
+          projection belongs to; a run-mode frame has nothing to save. */}
+      {!isRunModeFrame && (
+        <button
+          className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+            canSave
+              ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+              : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
+          }`}
+          onClick={handleSave}
+          disabled={!canSave}
+          title={saveTitle}
+          aria-label="Save workflow"
+        >
+          <Icon name="save" className={`${btnSize.icon}`} />
+        </button>
+      )}
 
       {/* Undo / Redo / History — hidden only when the header is too narrow to
           keep the app nav on screen (see HEADER_UNDO_REDO_FIT_CLASSES). */}
@@ -502,7 +510,7 @@ export const Header: React.FC<{
         <UndoRedoControl
           isRunning={isRunning}
           isPaused={isPaused}
-          disabled={isLineageReadOnly}
+          disabled={isLineageReadOnly || isRunModeFrame}
           embedded
           showHistoryChevronOnDesktopOnly="lg"
           onAction={handleUndoRedoAction}

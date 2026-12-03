@@ -1,6 +1,18 @@
 import React from "react";
 import { Icon } from "../shared/Icon";
 
+/** A crumb's chevron menu: other attempts (or passes) of the same step. */
+export interface BreadcrumbCrumbMenu {
+  /** Accessible name of the chevron button and the list. */
+  label: string;
+  items: Array<{
+    key: string | number;
+    label: string;
+    current?: boolean;
+    onSelect: () => void;
+  }>;
+}
+
 /** One level of a breadcrumb after the root. The last crumb is the page on screen. */
 export interface BreadcrumbCrumb {
   key: string | number;
@@ -8,7 +20,53 @@ export interface BreadcrumbCrumb {
   title?: string;
   /** Absent for a level that cannot be jumped to (an ellipsis) and for the current page. */
   onSelect?: () => void;
+  /** Present when the level has more than one choice (attempts, passes). */
+  menu?: BreadcrumbCrumbMenu;
 }
+
+/** The chevron beside a crumb and the list it opens. */
+const CrumbMenu: React.FC<{ menu: BreadcrumbCrumbMenu }> = ({ menu }) => {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <span className="relative flex shrink-0">
+      <button
+        type="button"
+        className="flex items-center border-0 bg-transparent p-0 text-description-fg hover:text-foreground cursor-pointer"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={menu.label}
+        title={menu.label}
+      >
+        <Icon name="chevron-down" />
+      </button>
+      {open && (
+        <ul
+          aria-label={menu.label}
+          className="absolute left-0 top-full z-50 mt-1 min-w-32 list-none rounded-sm border border-panel-border bg-editor-bg p-1 shadow-lg"
+        >
+          {menu.items.map((item) => (
+            <li key={item.key}>
+              <button
+                type="button"
+                aria-current={item.current ? "true" : undefined}
+                className="flex w-full items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-sm text-foreground hover:bg-list-hover-bg"
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect();
+                }}
+              >
+                <span className={item.current ? "font-semibold" : undefined}>
+                  {item.label}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+};
 
 interface BreadcrumbTrailProps {
   className?: string;
@@ -100,6 +158,7 @@ export const BreadcrumbTrail: React.FC<BreadcrumbTrailProps> = ({
                   {crumb.label}
                 </span>
               )}
+              {crumb.menu && <CrumbMenu menu={crumb.menu} />}
             </li>
           );
         })}

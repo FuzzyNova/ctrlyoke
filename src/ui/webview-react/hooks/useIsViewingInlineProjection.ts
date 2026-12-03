@@ -1,5 +1,7 @@
+import { INLINE_FRAME_MODES } from "@root/types/DashboardConstants";
 import type { InlineProjectionReadOnlyState } from "@root/types/WebviewMessageTypes";
 import { useUiStore } from "@store/uiStore";
+import { topInlineFrameMode } from "@utils/viewAddress";
 
 /**
  * True while this client has an inline-projection frame open (design §4). The
@@ -26,4 +28,14 @@ export function useInlineProjectionReadOnly(): InlineProjectionReadOnlyState | n
 /** Whether the open projection is read-only, as a flag for controls that only need to disable. */
 export function useIsInlineProjectionReadOnly(): boolean {
   return useInlineProjectionReadOnly() !== null;
+}
+
+/**
+ * True while the innermost inline frame shows a child run (run mode, design
+ * §2.1). Everything that edits, runs or continues stays behind the projection
+ * gate; run mode additionally hides the definition editing surface and
+ * disables the follow-up composer (§2.4).
+ */
+export function useIsViewingRunModeFrame(): boolean {
+  return useUiStore((s) => topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN);
 }

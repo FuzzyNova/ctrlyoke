@@ -90,6 +90,8 @@ import { terminalRegistry } from "../terminalRegistry";
 import { registerTerminalHandlers } from "./terminalMessageHandlers";
 import {
   deliversWhileInlineProjectionOpen,
+  isRunModeSnapshotReplay,
+  markRunModeSnapshotApplied,
   registerInlineProjectionHandlers,
   restoreInlineBaseReturn,
 } from "./inlineProjectionMessageHandlers";
@@ -2753,6 +2755,12 @@ export function createMessageHandlers(
         ? expandPagedAggregateEvents(rawHistory)
         : rawHistory;
     const incomingDefinitionRevision = workingFile.definitionRevision ?? 1;
+    // A run-mode inline frame's snapshot is the *child's* run file, addressed
+    // by the INLINE address: its definition revision is not the base's, so the
+    // monotonic-revision guards and the revision bookkeeping below leave the
+    // base's revisions (which the next mutation names) alone.
+    const isInlineRunSnapshot =
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
     // A late response from a previous selector click must not overwrite the
     // most recently requested address.
     const uiStore = useUiStore.getState();
@@ -2810,6 +2818,7 @@ export function createMessageHandlers(
     if (
       !message.requestId &&
       isCurrentAddress &&
+      !isInlineRunSnapshot &&
       isRegressiveDefinitionSnapshot(
         incomingDefinitionRevision,
         currentDefinitionRevision,
@@ -2856,11 +2865,12 @@ export function createMessageHandlers(
     // state so unchanged rows keep their identities and nothing in the output
     // pane redraws. Anything else is a genuine view change and clears runtime
     // state as before.
-    const isSameViewReplay =
-      isCurrentAddress &&
-      currentDefinitionRevision !== null &&
-      incomingDefinitionRevision === currentDefinitionRevision &&
-      !message.definitionRollback;
+    const isSameViewReplay = isInlineRunSnapshot
+      ? isRunModeSnapshotReplay(address) && !message.definitionRollback
+      : isCurrentAddress &&
+        currentDefinitionRevision !== null &&
+        incomingDefinitionRevision === currentDefinitionRevision &&
+        !message.definitionRollback;
     // The undo history is scoped to the *address*, not to a revision of it.
     // Every run-addressed write pushes a full invalidation snapshot back to
     // the client that made it, one revision ahead of the applied head, so
@@ -2868,7 +2878,8 @@ export function createMessageHandlers(
     // entry it had just recorded — and made the first undo wipe the rest of
     // the stack, redo included. A rollback (Discard) does restart the epoch:
     // its past states describe revisions that no longer exist.
-    const preserveUndoHistory = isCurrentAddress && !message.definitionRollback;
+    const preserveUndoHistory =
+      isCurrentAddress && !isInlineRunSnapshot && !message.definitionRollback;
     // The selected address was set optimistically before this asynchronous
     // snapshot arrived. Clearing it here briefly records an addressless route,
     // which makes Back/Forward require several clicks to cross one run switch.
@@ -2992,20 +3003,28 @@ export function createMessageHandlers(
     useWorkflowStore.getState().syncIncomingWorkflowProperties(normalized);
     // Back out of an inline projection: this is the base the client was sent
     // to, so the history it had before the first frame opened comes back.
-    restoreInlineBaseReturn(address);
+    if (!isInlineRunSnapshot) restoreInlineBaseReturn(address);
     const ui = useUiStore.getState();
+    // The base's own revisions stay the ones the next mutation names.
+    const baseDefinitionRevision = isInlineRunSnapshot
+      ? (uiStore.appliedDefinitionRevision ?? incomingDefinitionRevision)
+      : incomingDefinitionRevision;
+    const displayedRevisions = {
+      definitionRevision: isInlineRunSnapshot
+        ? (uiStore.displayedDefinitionRevision ?? incomingDefinitionRevision)
+        : (workingFile.definitionRevision ?? 1),
+      descriptorRevision: message.descriptorRevision,
+    };
     // workflowStore now genuinely holds this address's content — record it
     // separately from the optimistic displayedViewAddress below so a later
     // requestless snapshot's stale-check has an honest baseline.
-    ui.markViewAddressApplied(address, incomingDefinitionRevision);
+    ui.markViewAddressApplied(address, baseDefinitionRevision);
+    if (isInlineRunSnapshot) markRunModeSnapshotApplied(address);
     ui.setDisplayedRunView(
       address,
       runSummaries,
       executionRunRef,
-      {
-        definitionRevision: workingFile.definitionRevision ?? 1,
-        descriptorRevision: message.descriptorRevision,
-      },
+      displayedRevisions,
       pendingRewind ?? runtime?.pendingRewind,
       message.runDirectory,
       message.isSystemGenerated
@@ -3044,10 +3063,13 @@ export function createMessageHandlers(
       );
     }
     if (history) {
-      const isExecutionRun =
-        address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-        executionRunRef !== undefined &&
-        address.runRef === executionRunRef;
+      // A run-mode frame bound to the live child instance carries its state
+      // (`liveState`); a stored child run has none.
+      const isExecutionRun = isInlineRunSnapshot
+        ? liveState !== undefined
+        : address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+          executionRunRef !== undefined &&
+          address.runRef === executionRunRef;
       if (isExecutionRun) {
         // An executing run is a live view, but its persisted timeline is still
         // the authoritative baseline. Hydrate that complete history before the

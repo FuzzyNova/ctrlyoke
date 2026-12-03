@@ -164,9 +164,12 @@ export interface InlineProjectionServicePort {
   /** Deliver a message to one client's own sink. */
   sendToClient(clientId: string, message: unknown): void;
   /** The base's current definition and descriptor revisions, for a published view. */
-  readBaseRevisions(
-    base: WorkflowLineageViewAddress
-  ): Promise<{ definitionRevision: number; descriptorRevision: number }>;
+  readBaseRevisions(base: WorkflowLineageViewAddress): Promise<{
+    definitionRevision: number;
+    descriptorRevision: number;
+    /** The root crumb's text: `<workflow name> — Run <runId>` for a run base. */
+    baseLabel?: string;
+  }>;
   /** How each level of an INLINE address resolves against the child runs on disk. */
   resolveChildRuns(
     address: InlineViewAddress
@@ -1372,6 +1375,7 @@ export class InlineProjectionService {
         const revisions = await this.port.readBaseRevisions(base);
         view.definitionRevision = revisions.definitionRevision;
         view.descriptorRevision = revisions.descriptorRevision;
+        if (revisions.baseLabel) view.baseLabel = revisions.baseLabel;
       } catch (error) {
         Log.debug(
           `[InlineProjectionService] no revisions for ${describeViewAddress(base)}: ${getErrorMessage(error)}`

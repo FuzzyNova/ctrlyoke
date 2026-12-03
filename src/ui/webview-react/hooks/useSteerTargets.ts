@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 import { useTerminalStore } from "@store/terminalStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import { useIsViewingInlineProjection } from "./useIsViewingInlineProjection";
+import {
+  useIsViewingInlineProjection,
+  useIsViewingRunModeFrame,
+} from "./useIsViewingInlineProjection";
 import { buildSteerTargets, type SteerTarget } from "@utils/steerTargets";
 
 /**
@@ -13,7 +16,10 @@ import { buildSteerTargets, type SteerTarget } from "@utils/steerTargets";
  */
 export function useSteerTargets(workflowId: string | null): SteerTarget[] {
   const isInlineProjection = useIsViewingInlineProjection();
-  const targetWorkflowId = isInlineProjection ? null : workflowId;
+  // A run-mode frame is bound to the child's own instance: its sessions are
+  // steerable while that child is live (a stored child has none).
+  const isRunMode = useIsViewingRunModeFrame();
+  const targetWorkflowId = isInlineProjection && !isRunMode ? null : workflowId;
   const headlessControlTargets = useTerminalStore((state) =>
     targetWorkflowId
       ? state.headlessControlTargets[targetWorkflowId]

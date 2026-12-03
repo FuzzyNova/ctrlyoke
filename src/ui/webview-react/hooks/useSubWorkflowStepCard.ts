@@ -50,7 +50,12 @@ export function useSubWorkflowStepCard(
   const subStep = step && isSubWorkflowStep(step) ? step : undefined;
   const childKey = runtimeChildKey(subStep?._runtime);
   const displayedAddress = useUiStore((state) => state.displayedViewAddress);
-  const childLink = childRunLinkOf(subStep?._runtime, displayedAddress);
+  const inlineFrames = useUiStore((state) => state.inlineFrames);
+  const childLink = childRunLinkOf(
+    subStep?._runtime,
+    displayedAddress,
+    inlineFrames
+  );
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
     if (!childKey) return undefined;

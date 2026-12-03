@@ -13,7 +13,11 @@ import type {
   WorkflowSummary,
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  INLINE_FRAME_MODES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  type InlineFrameMode,
+} from "@root/types/DashboardConstants";
 import { childPathKey, sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
@@ -66,4 +70,31 @@ export function workflowViewAddressKey(address: WorkflowViewAddress): string {
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}:draft`;
   }
+}
+
+/** The mode of an inline stack's innermost frame; undefined with no frames (a frame without a mode is a definition). */
+export function topInlineFrameMode(state: {
+  inlineFrames: ReadonlyArray<{ mode?: InlineFrameMode }>;
+}): InlineFrameMode | undefined {
+  const top = state.inlineFrames[state.inlineFrames.length - 1];
+  return top ? (top.mode ?? INLINE_FRAME_MODES.DEFINITION) : undefined;
+}
+
+/**
+ * Whether the view on screen is a run's (a stored or live run's output and
+ * steps) rather than an editable definition: a RUN address, or an INLINE
+ * address whose innermost frame is in run mode. The single answer for display
+ * decisions (history paging, run summary, minimap); edit gates stay on
+ * `useIsViewingInlineProjection`, which is true in both modes.
+ */
+export function isRunShown(
+  address: WorkflowViewAddress | null | undefined,
+  frameMode: InlineFrameMode | undefined
+): boolean {
+  if (!address) return false;
+  if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) return true;
+  return (
+    address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+    frameMode === INLINE_FRAME_MODES.RUN
+  );
 }

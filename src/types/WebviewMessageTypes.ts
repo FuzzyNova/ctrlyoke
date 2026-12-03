@@ -3013,6 +3013,8 @@ export interface InlineProjectionViewMessage {
   /** The base's revisions: a projection has none of its own. */
   definitionRevision?: number;
   descriptorRevision?: number;
+  /** The breadcrumb's root crumb: `<workflow name> — Run <runId>` for a run base, the bare name for a draft. */
+  baseLabel?: string;
   readOnly?: InlineProjectionReadOnlyState;
   /** Set when re-resolution closed frames; says why. */
   notice?: string;
