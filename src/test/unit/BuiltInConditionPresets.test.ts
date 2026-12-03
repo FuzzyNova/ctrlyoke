@@ -7,9 +7,36 @@ import {
   BUILT_IN_CONDITION_PRESETS,
   COMMITTED_CONDITION_PRESET_NAME,
   getReservedConditionPresetNames,
+  resetConditions,
 } from "../../types/BuiltInConditionPresets";
 
 suite("Built-in condition presets", () => {
+  test("reset keeps referenced workflow copies over seeded names", () => {
+    const edited = { usedAs: "endCondition" as const, script: "edited" };
+    const unused = { usedAs: "endCondition" as const, script: "unused" };
+    const seeded = { shared: unused, fresh: unused };
+    const current = { shared: edited, kept: edited, removed: unused };
+    assert.deepStrictEqual(
+      resetConditions(current, seeded, {
+        shared: 1,
+        kept: 2,
+        removed: 0,
+        missing: 1,
+      }),
+      {
+        shared: edited,
+        fresh: unused,
+        kept: edited,
+      }
+    );
+    assert.deepStrictEqual(current, {
+      shared: edited,
+      kept: edited,
+      removed: unused,
+    });
+    assert.deepStrictEqual(seeded, { shared: unused, fresh: unused });
+  });
+
   test("validate against the workflow schema and are frozen", () => {
     const schema = JSON.parse(
       fs.readFileSync(

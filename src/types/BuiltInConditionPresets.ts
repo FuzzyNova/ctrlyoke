@@ -78,3 +78,16 @@ export function seedConditionPresets(
   }
   return { conditions, unknownNames };
 }
+
+/** Reset to seeded presets while preserving every referenced workflow copy. */
+export function resetConditions(
+  current: Readonly<Record<string, ConditionPreset>> | undefined,
+  seeded: Readonly<Record<string, ConditionPreset>>,
+  useCounts: Readonly<Record<string, number>>
+): Record<string, ConditionPreset> {
+  const result = { ...seeded };
+  for (const [name, preset] of Object.entries(current ?? {})) {
+    if ((useCounts[name] ?? 0) > 0) result[name] = preset;
+  }
+  return result;
+}

@@ -1,3 +1,7 @@
+import {
+  resetConditions,
+  seedConditionPresets,
+} from "@root/types/BuiltInConditionPresets";
 import { countPresetReferences } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import React, {
@@ -1324,17 +1328,32 @@ const WorkflowPropertiesPanelInner: React.FC<{
   );
 
   const handleResetAllToDefault = useCallback(() => {
+    const seeded = isInlineProjection
+      ? {}
+      : seedConditionPresets(
+          globalSettings.conditionPresets,
+          globalSettings.defaultConditions
+        ).conditions;
+    const resetPresets = resetConditions(
+      workflowProperties.conditions,
+      seeded,
+      presetUseCounts
+    );
+    const conditions =
+      Object.keys(resetPresets).length === 0 &&
+      workflowProperties.conditions === undefined
+        ? undefined
+        : resetPresets;
     if (isInlineProjection) {
-      // An inline workflow resets to inheriting everything: clear every key
-      // it sets. Writing the settings values would pin them over the parent's.
+      // Clear inline overrides so they inherit, retaining referenced presets
+      // in the inline workflow's own scope.
       setSessionIdInput("");
-      postWorkflowPropertiesUpdate(
-        Object.fromEntries(
-          WORKFLOW_PROPERTY_KEYS.filter(
-            (key) => key !== PROMPT_PROPERTIES.CONDITIONS
-          ).map((key) => [key, undefined])
-        ) as Partial<WorkflowProperties>
-      );
+      postWorkflowPropertiesUpdate({
+        ...Object.fromEntries(
+          WORKFLOW_PROPERTY_KEYS.map((key) => [key, undefined])
+        ),
+        conditions,
+      } as Partial<WorkflowProperties>);
       return;
     }
     const globalHarness = globalSettings.harness as string;
@@ -1371,15 +1390,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
       sandboxMode: undefined,
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
-      // Named for the complete inventory, but not posted: stage 5 of
-      // CONDITION_PRESETS_UX_PLAN decides how reset treats presets.
-      conditions: undefined,
+      conditions,
     } satisfies Record<keyof WorkflowProperties, unknown>;
-    const { conditions: unchangedConditions, ...updates } = resetValues;
-    void unchangedConditions;
     setSessionIdInput("");
-    postWorkflowPropertiesUpdate(updates);
-  }, [globalSettings, isInlineProjection, postWorkflowPropertiesUpdate]);
+    postWorkflowPropertiesUpdate(resetValues);
+  }, [
+    globalSettings,
+    isInlineProjection,
+    postWorkflowPropertiesUpdate,
+    presetUseCounts,
+    workflowProperties.conditions,
+  ]);
 
   // Permissions page derived values
   const toolPerms = workflowProperties.toolPermissions;

@@ -762,10 +762,31 @@ const HEADER_CASES: UndoCase[] = [
       useSettingsStore
         .getState()
         .updateWorkflowProperty("executionMode", EXECUTION_MODES.INTERACTIVE);
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("defaultConditions", ["committed", "library"]);
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("conditionPresets", {
+          library: { usedAs: "endCondition", script: "seeded" },
+        });
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        committed: { usedAs: "endCondition", script: "edited" },
+        unused: { usedAs: "endCondition", script: "unused" },
+      });
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("endCondition", { use: "committed" });
     },
     run: () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Reset all to defaults" })
+      );
+      expect(useSettingsStore.getState().workflowProperties.conditions).toEqual(
+        {
+          committed: { usedAs: "endCondition", script: "edited" },
+          library: { usedAs: "endCondition", script: "seeded" },
+        }
       );
     },
   },

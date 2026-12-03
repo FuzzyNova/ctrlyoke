@@ -1474,8 +1474,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       sandboxMode: undefined,
       worktree: global.worktree,
       trustedExternalRoots: undefined,
-      // Read-only: a reset never touches the preset map (stage 5 decides).
-      conditions: overrides.conditions,
+      conditions: {},
     };
     useSettingsStore.getState().setWorkflowProperties({ ...overrides });
     render(<WorkflowPropertiesPanel />);

@@ -229,18 +229,49 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     ).toBeUndefined();
   });
 
-  it("clears inline overrides while preserving condition presets", () => {
+  it("keeps referenced inline presets without seeding defaults", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("defaultConditions", ["committed"]);
+    useSettingsStore.getState().setWorkflowProperties({
+      endCondition: { use: "verify" },
+      conditions: {
+        verify: { usedAs: "endCondition", script: "edited" },
+        unused: { usedAs: "endCondition", script: "unused" },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+    expect(useSettingsStore.getState().workflowProperties.conditions).toEqual({
+      verify: { usedAs: "endCondition", script: "edited" },
+    });
+  });
+
+  it("does not create an empty conditions key on reset", () => {
+    openProjection([frame(1, "Step 2")]);
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+    expect(lastPropertiesUpdate()?.clearedProperties).toContain("conditions");
+    expect(
+      useSettingsStore.getState().workflowProperties.conditions
+    ).toBeUndefined();
+  });
+
+  it("clears inline overrides and unreferenced condition presets", () => {
     openProjection([frame(1, "Step 2")]);
     useSettingsStore.getState().setInheritedWorkflowProperties({
       harness: { value: "claude-cli", fromDepth: 0 },
     });
-    useSettingsStore
-      .getState()
-      .setWorkflowProperties({
-        harness: "codex-cli",
-        model: "opus",
-        conditions: { verify: { usedAs: "endCondition", script: "true" } },
-      });
+    useSettingsStore.getState().setWorkflowProperties({
+      harness: "codex-cli",
+      model: "opus",
+      conditions: { verify: { usedAs: "endCondition", script: "true" } },
+    });
 
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(
@@ -251,13 +282,14 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     expect(update?.clearedProperties).toEqual(
       WORKFLOW_PROPERTY_KEYS.filter((key) => key !== "conditions")
     );
-    expect(useSettingsStore.getState().workflowProperties.conditions).toEqual({
-      verify: { usedAs: "endCondition", script: "true" },
-    });
+    expect(useSettingsStore.getState().workflowProperties.conditions).toEqual(
+      {}
+    );
     expect(
-      Object.values(update?.properties as Record<string, unknown>).every(
-        (value) => value === undefined
-      )
+      Object.values({
+        ...(update?.properties as Record<string, unknown>),
+        conditions: undefined,
+      }).every((value) => value === undefined)
     ).toBe(true);
     expect(useSettingsStore.getState().workflowProperties.harness).toBe(
       undefined
