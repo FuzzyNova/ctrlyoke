@@ -246,6 +246,28 @@ describe("StepChildRunsMenu", () => {
     expect(useUiStore.getState().stepChildRuns).toEqual(request);
   });
 
+  it("shows another menu's list count only on that menu's button", () => {
+    const first = render(
+      <StepChildRunsMenu
+        menu={{ parent: RUN_PARENT, stepKey: "first", thisRunCount: 1 }}
+      />
+    );
+    const second = render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "second" }} />
+    );
+    fireEvent.click(second.container.querySelector("button")!);
+    const request = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === MESSAGE_TYPES.LIST_STEP_CHILD_RUNS);
+    answer(request);
+    expect(second.container.querySelector("button")).toHaveTextContent(
+      "Runs (2)"
+    );
+    expect(first.container.querySelector("button")).toHaveTextContent(
+      "Runs (1)"
+    );
+  });
+
   it("closes an open menu when its parent changes", () => {
     const view = render(
       <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "step" }} />

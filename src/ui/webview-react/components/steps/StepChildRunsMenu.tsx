@@ -54,12 +54,18 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
   const [pendingDelete, setPendingDelete] =
     React.useState<StepChildRunEntry | null>(null);
   const requestRef = React.useRef<string | null>(null);
+  // Mirrors requestRef for rendering: the store holds one list for whichever
+  // menu asked last, and only that menu may show its entries and count.
+  const [requestId, setRequestId] = React.useState<string | null>(null);
   const identity = JSON.stringify([menu.parent, menu.stepKey]);
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const popupRef = React.useRef<HTMLDivElement>(null);
   const popupPos = useDropdownPortalPosition(buttonRef, open, "50vh");
   const list = useUiStore((state) => state.stepChildRuns);
-  const entries = list?.entries ?? null;
+  const entries =
+    requestId !== null && list?.requestId === requestId
+      ? (list.entries ?? null)
+      : null;
 
   const close = React.useCallback(() => {
     setOpen(false);
@@ -67,6 +73,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
       useUiStore.getState().clearStepChildRuns();
     }
     requestRef.current = null;
+    setRequestId(null);
   }, []);
   // The confirmation is a modal over the page: the click that confirms it
   // lands outside the popup, which must not close the menu behind it.
@@ -100,6 +107,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
     }
     requestRef.current = requestStepChildRuns(menu);
     useUiStore.getState().beginStepChildRuns(requestRef.current);
+    setRequestId(requestRef.current);
     setOpen(true);
   };
 
