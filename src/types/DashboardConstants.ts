@@ -3973,6 +3973,9 @@ const CHILD_RUN_VIEW_RECORD_READ_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.EXPORT_OUTPUT,
   MESSAGE_TYPES.VIEW_WORKTREE_DIFF,
   MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
+  // Counts prior-context refs against the shown child run (`PromptEditorSupportService`
+  // reads `getShownChildRunAddress`), so the footer's token count works there.
+  MESSAGE_TYPES.REQUEST_ATTACHMENT_TOKEN_COUNTS,
 ]);
 
 /**
@@ -6496,6 +6499,10 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
  * The step editor's inline-workflow controls (design §6): the empty form's
  * New button and the defined form's summary card.
  */
+/** The one refusal wording for preparing a new run while its lineage executes (host and menu tooltip). */
+export const PREPARE_NEW_RUN_EXECUTING_ERROR =
+  "Cannot prepare a new run while this workflow is executing";
+
 export const INLINE_WORKFLOW_CARD_TEXT = {
   EXTRACT: "Extract to file…",
   EXTRACT_TITLE: "Extract inline workflow to a file",

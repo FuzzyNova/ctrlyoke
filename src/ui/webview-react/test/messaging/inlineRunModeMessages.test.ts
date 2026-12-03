@@ -23,7 +23,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
-import { MESSAGE_TYPES } from "@/types/messages";
+import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
 import {
   EXECUTION_STATES,
   INLINE_FRAME_MODES,
@@ -290,5 +290,39 @@ describe("a run-mode inline frame", () => {
     );
     expect(useUiStore.getState().inlineFrames).toEqual([]);
     expect(prompts()).toEqual(["base"]);
+  });
+});
+
+describe("SELECT_PROMPT_FOR_EDIT from the host", () => {
+  const selected = () => useEditorStore.getState().selectionTarget;
+
+  it("selects the step at that index once the new run's view has loaded", () => {
+    act(() =>
+      dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+        address: BASE,
+        workingFile: {
+          steps: [
+            { prompt: "first" },
+            { type: "workflow", workflow: "child.ctrlyoke.yaml" },
+          ],
+          definitionRevision: 5,
+        },
+        runSummaries: [],
+        workflowProperties: {},
+        descriptorRevision: 2,
+      })
+    );
+    act(() => dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, { index: 1 }));
+
+    expect(selected()).toMatchObject({
+      kind: FINAL_STEP_PHASES.QUEUE,
+      index: 1,
+    });
+  });
+
+  it("ignores an index the loaded steps do not have", () => {
+    const before = selected();
+    act(() => dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, { index: 7 }));
+    expect(selected()).toEqual(before);
   });
 });

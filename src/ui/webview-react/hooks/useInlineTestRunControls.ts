@@ -27,6 +27,7 @@ import {
   type WorkflowExecutionControlsState,
 } from "@utils/status";
 import {
+  topInlineFrame,
   topInlineFrameMode,
   workflowRunAddress,
   workflowViewAddressKey,
@@ -41,7 +42,7 @@ import {
  * parent run.
  */
 export function useTestRunDisabledReason(): string | null {
-  const top = useUiStore((s) => s.inlineFrames[s.inlineFrames.length - 1]);
+  const top = useUiStore((s) => topInlineFrame(s));
   const commitFailed = useUiStore((s) => s.inlineCommitFailure !== null);
   const switching = useUiStore((s) => s.pendingRunViewRequestId !== null);
   const revision = useUiStore((s) => s.displayedDefinitionRevision);
@@ -63,7 +64,7 @@ export function useTestRunDisabledReason(): string | null {
 /** Start a Test run of the open inline workflow, at the revision the parent has committed. */
 function launchTestRun(): void {
   const ui = useUiStore.getState();
-  const top = ui.inlineFrames[ui.inlineFrames.length - 1];
+  const top = topInlineFrame(ui);
   const address = top?.address;
   const revision = ui.displayedDefinitionRevision;
   if (!top || !address || address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
@@ -132,7 +133,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   // A run-mode frame bound to its live child: Stop acts on that child, not on
   // a Test run, and the frame's own execution state drives it.
   const childStopAddress = useUiStore((s) => {
-    const top = s.inlineFrames[s.inlineFrames.length - 1];
+    const top = topInlineFrame(s);
     return topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN &&
       s.shownRunBoundLive &&
       top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
@@ -141,7 +142,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   });
   // A file-backed step has no definition to run as a test until phase 5.
   const fileChildRun = useUiStore((s) => {
-    const top = s.inlineFrames[s.inlineFrames.length - 1];
+    const top = topInlineFrame(s);
     return (
       top?.fileChild === true &&
       topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN

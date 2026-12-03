@@ -41,6 +41,7 @@ import {
   WORKTREE_EDIT_KINDS,
   type RunDefinitionDecision,
   NODE_ERROR_CODES,
+  PREPARE_NEW_RUN_EXECUTING_ERROR,
 } from "../../types/DashboardConstants";
 import type { DefinitionRollbackInvalidation } from "./RunViewPublisher";
 import { notifyUserFeedback, type UserFeedbackSink } from "../UserFeedbackSink";
@@ -449,9 +450,7 @@ export class RunLifecycleService {
   ): Promise<{ runRef: RunRef; reused: boolean }> {
     const workspaceRoot = this.requireWorkspaceRoot();
     if (this.findActiveInstanceForLineage(address.workflowKey)) {
-      throw new Error(
-        "Cannot prepare a new run while this workflow is executing"
-      );
+      throw new Error(PREPARE_NEW_RUN_EXECUTING_ERROR);
     }
     const source = await this.readRunFile(workspaceRoot, address);
     if (isUnstartedRunFile(source)) {

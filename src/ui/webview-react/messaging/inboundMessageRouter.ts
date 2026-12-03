@@ -984,6 +984,23 @@ export function createMessageHandlers(
   };
 
   // --------------------------------------------------------------------------
+  // SELECT_PROMPT_FOR_EDIT - The host asks to select a step once its view is
+  // loaded (Edit in a new run on a file-backed step). It follows that view's
+  // RUN_VIEW_LOADED in order, so the step list it indexes is already applied.
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT] = (message) => {
+    const index = message.index;
+    const step =
+      typeof index === "number" && Number.isInteger(index)
+        ? useWorkflowStore.getState().steps[index]
+        : undefined;
+    if (!step) return;
+    useEditorStore
+      .getState()
+      .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index }, step);
+  };
+
+  // --------------------------------------------------------------------------
   // STEPS_EXTENDED - Queue was extended with new steps
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.STEPS_EXTENDED] = (message) => {

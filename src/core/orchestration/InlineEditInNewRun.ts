@@ -16,6 +16,7 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  PREPARE_NEW_RUN_EXECUTING_ERROR,
   STEP_KEY_FORMAT,
   STEP_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -36,7 +37,7 @@ const ON_SCREEN_KINDS = {
 /** Why a run cannot be prepared to edit an inline workflow in. */
 export const EDIT_IN_NEW_RUN_ERRORS = {
   /** Same wording `RunLifecycleService.prepareNewRun` gives. */
-  EXECUTING: "Cannot prepare a new run while this workflow is executing",
+  EXECUTING: PREPARE_NEW_RUN_EXECUTING_ERROR,
   NOT_RUN_BASE:
     "Only an inline workflow opened on a run needs a new run to be edited",
   PATH_GONE: "That step no longer exists in its parent run",

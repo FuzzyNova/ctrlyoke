@@ -7,6 +7,7 @@ import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
+  PREPARE_NEW_RUN_EXECUTING_ERROR,
   QUEUE_POSITION,
   SUB_WORKFLOW_QUEUE_LABELS,
   USER_FEEDBACK_SEVERITY,
@@ -239,7 +240,7 @@ export function useWorkflowContextMenu({
                     ? "This run has not started yet — open it to edit or run it"
                     : "Create the next run from these steps and settings without running it",
                   disabledTitle: target.isExecuting
-                    ? "Cannot prepare a new run while this workflow is executing"
+                    ? PREPARE_NEW_RUN_EXECUTING_ERROR
                     : undefined,
                   onClick: () => {
                     onCloseDropdown();

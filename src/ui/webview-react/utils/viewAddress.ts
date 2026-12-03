@@ -70,11 +70,18 @@ export function workflowViewAddressKey(address: WorkflowViewAddress): string {
   }
 }
 
+/** An inline stack's innermost frame; undefined with no frames. */
+export function topInlineFrame<Frame>(state: {
+  inlineFrames: ReadonlyArray<Frame>;
+}): Frame | undefined {
+  return state.inlineFrames[state.inlineFrames.length - 1];
+}
+
 /** The mode of an inline stack's innermost frame; undefined with no frames (a frame without a mode is a definition). */
 export function topInlineFrameMode(state: {
   inlineFrames: ReadonlyArray<{ mode?: InlineFrameMode }>;
 }): InlineFrameMode | undefined {
-  const top = state.inlineFrames[state.inlineFrames.length - 1];
+  const top = topInlineFrame(state);
   return top ? (top.mode ?? INLINE_FRAME_MODES.DEFINITION) : undefined;
 }
 
@@ -111,7 +118,7 @@ export function isTopRunModeFrameAddress(
   },
   address: WorkflowViewAddress
 ): boolean {
-  const top = state.inlineFrames[state.inlineFrames.length - 1];
+  const top = topInlineFrame(state);
   return (
     top?.mode === INLINE_FRAME_MODES.RUN &&
     !!top.address &&

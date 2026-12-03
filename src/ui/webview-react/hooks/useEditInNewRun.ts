@@ -7,7 +7,7 @@ import {
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import { sendMessage } from "@messaging/sendMessage";
-import { topInlineFrameMode } from "@utils/viewAddress";
+import { topInlineFrame, topInlineFrameMode } from "@utils/viewAddress";
 
 type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
@@ -27,7 +27,7 @@ export interface EditInNewRun {
  */
 export function useEditInNewRun(): EditInNewRun | null {
   const address = useUiStore((s) => {
-    const top = s.inlineFrames[s.inlineFrames.length - 1];
+    const top = topInlineFrame(s);
     const topAddress = top?.address;
     if (
       !top?.committed ||

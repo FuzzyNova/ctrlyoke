@@ -6,6 +6,7 @@ import {
 import {
   areWorkflowAddressesEqual,
   isRunShown,
+  topInlineFrame,
   isTopRunModeFrameAddress,
   topInlineFrameMode,
   workflowRunAddress,
@@ -195,5 +196,14 @@ describe("isTopRunModeFrameAddress", () => {
         inline()
       )
     ).toBe(false);
+  });
+});
+
+describe("topInlineFrame", () => {
+  it("is the last frame, or undefined with none", () => {
+    expect(topInlineFrame({ inlineFrames: [] })).toBeUndefined();
+    expect(topInlineFrame({ inlineFrames: [{ id: 1 }, { id: 2 }] })).toEqual({
+      id: 2,
+    });
   });
 });

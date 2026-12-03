@@ -9,6 +9,7 @@ import React, {
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore, type OutputScrollTarget } from "@store/uiStore";
 import { isFindShortcut } from "@utils/findShortcut";
+import { isWorkflowActive } from "@utils/status";
 import { useSettingsStore } from "@store/settingsStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import {
@@ -266,6 +267,7 @@ const OutputSectionInner: React.FC = () => {
     s.loadedWorkflows.find((w) => w.id === s.activeWorkflowId)
   );
   const executionRunRef = useUiStore((s) => s.executionRunRef);
+  const shownRunBoundLive = useUiStore((s) => s.shownRunBoundLive);
   const historyRunMetadata = useWorkflowStore(
     (s) => s.historyOutputs?.runMetadata
   );
@@ -282,11 +284,15 @@ const OutputSectionInner: React.FC = () => {
       displayedAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? displayedAddress
         : undefined;
-    // A child run is live only when this client is bound to its instance, which
-    // is then the active workflow whose live summary the banner follows.
+    // A child run is live only while this client is bound to its running
+    // instance (the snapshot carried live state and it has not settled). A
+    // finished child, or an older attempt, shows its own summary: the active
+    // workflow's live summary may still be the parent's.
     const isDisplayedExecutionRun = bannerAddress
       ? executionRunRef === bannerAddress.runRef
-      : liveWorkflowSummary !== undefined;
+      : shownRunBoundLive &&
+        liveWorkflowSummary !== undefined &&
+        isWorkflowActive(executionState);
     if (!isDisplayedExecutionRun) {
       const matchingHistoryMetadata =
         historyRunMetadata?.runId === displayedRunSummary.runId
@@ -338,6 +344,7 @@ const OutputSectionInner: React.FC = () => {
     pauseReason,
     historyRunMetadata,
     liveWorkflowSummary,
+    shownRunBoundLive,
     displayedAddress,
   ]);
   const diffsCollapsed = useUiStore((s) => s.diffsCollapsed);
