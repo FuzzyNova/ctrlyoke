@@ -659,6 +659,7 @@ interface McpLiveChildRun {
   /** Selector from the root run to the child; absent for a child lineage. */
   child?: string;
   executionState?: ExecutionState;
+  activeChildren?: McpLiveChildRun[];
   worktree?: Pick<WorkingFileWorktreeRuntime, "mode" | "branchName">;
 }
 
@@ -1574,8 +1575,36 @@ export class CtrlYokeMCPServer {
         )
       ) as WorkingFile;
       const worktree = child._runtime?.worktree;
+      const activeChildren = (
+        await Promise.all(
+          (child.steps ?? []).map(async (step) => {
+            if (
+              !isSubWorkflowStep(step) ||
+              step._runtime?.startedAt === undefined ||
+              step._runtime.completedAt !== undefined
+            )
+              return undefined;
+            const nested = childRunAddressOf(step._runtime, address);
+            return nested ? this.readLiveChildRun(nested) : undefined;
+          })
+        )
+      ).filter((entry): entry is McpLiveChildRun => entry !== undefined);
+      const finalStep = child.finalStep;
+      if (
+        finalStep &&
+        isSubWorkflowStep(finalStep) &&
+        child._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP
+      ) {
+        const nested = childRunAddressOf(
+          finalStep._runtime,
+          address,
+          child._runtime.finalStep.loopCount + 1
+        );
+        if (nested) activeChildren.push(await this.readLiveChildRun(nested));
+      }
       return {
         ...childRun,
+        ...(activeChildren.length ? { activeChildren } : {}),
         ...(child._runtime?.executionState
           ? { executionState: child._runtime.executionState }
           : {}),

@@ -4714,7 +4714,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       {
         startedAt: 5,
         definitionRevision: 1,
-        steps: [{ prompt: "work" }],
+        steps: [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            name: "Nested",
+            workflow: { prompt: "nested" },
+            _runtime: { stepId: "p1", startedAt: 5, childRun: { attempt: 1 } },
+          },
+        ],
         _runtime: {
           currentIndex: 0,
           executionState: EXECUTION_STATES.RUNNING,
@@ -4736,6 +4743,21 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
             updatedAt: 1,
           },
         },
+      }
+    );
+    await writeTrustedRunFile(
+      WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        run.workflowKey,
+        run.runRef,
+        [
+          { segment: "lane", attempt: 1 },
+          { segment: "p1", attempt: 1 },
+        ]
+      ),
+      {
+        steps: [{ prompt: "nested" }],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
       }
     );
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
@@ -4764,6 +4786,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       workflowKey: run.workflowKey,
       runRef: run.runRef,
       child: "lane#1",
+      activeChildren: [
+        {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          child: "lane#1/p1#1",
+          executionState: EXECUTION_STATES.RUNNING,
+        },
+      ],
       executionState: EXECUTION_STATES.RUNNING,
       worktree: { mode: "managed", branchName: "ctrlyoke/live-lane" },
     });

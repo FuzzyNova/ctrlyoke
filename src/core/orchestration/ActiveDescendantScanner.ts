@@ -13,6 +13,7 @@ export interface ActiveDescendant {
   readonly path: ChildRunPath;
   readonly dir: string;
   readonly executionState: ExecutionState;
+  readonly children?: ActiveDescendant[];
 }
 
 async function readState(
@@ -40,9 +41,11 @@ async function readState(
  * manifest-active while its run file is still idle. An unreadable record
  * proves nothing and is skipped.
  */
-export async function findActiveDescendant(
+export async function listActiveDescendants(
   runDir: string
-): Promise<ActiveDescendant | undefined> {
+): Promise<ActiveDescendant[]> {
+  const result: ActiveDescendant[] = [];
+  const nodes = new Map<string, ActiveDescendant>();
   for await (const child of listChildRunDirs(runDir)) {
     const runtime = (parsed: Record<string, unknown>) =>
       isRecord(parsed._runtime) ? parsed._runtime.executionState : undefined;
@@ -57,8 +60,28 @@ export async function findActiveDescendant(
       (state) => state !== undefined && ACTIVE_EXECUTION_STATES.has(state)
     );
     if (executionState) {
-      return { path: child.path, dir: child.dir, executionState };
+      const node: ActiveDescendant = {
+        path: child.path,
+        dir: child.dir,
+        executionState,
+      };
+      const key = JSON.stringify(child.path);
+      const parent = nodes.get(JSON.stringify(child.path.slice(0, -1)));
+      if (parent) {
+        const children = parent.children ?? [];
+        if (!parent.children) Object.assign(parent, { children });
+        children.push(node);
+      } else {
+        result.push(node);
+      }
+      nodes.set(key, node);
     }
   }
-  return undefined;
+  return result;
+}
+
+export async function findActiveDescendant(
+  runDir: string
+): Promise<ActiveDescendant | undefined> {
+  return (await listActiveDescendants(runDir))[0];
 }

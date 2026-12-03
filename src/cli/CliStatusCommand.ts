@@ -5,6 +5,7 @@ import {
   GlobalWorkflowStatusService,
   formatTestRunLabel,
   type GlobalWorkflowStatusRow,
+  type GlobalWorkflowChildStatusRow,
   type GlobalWorkflowStatusWording,
 } from "../core/orchestration/GlobalWorkflowStatusService";
 import { resolveCliWorkflowKey } from "./CliRunSelector";
@@ -227,7 +228,21 @@ function formatStatusTable(workflows: readonly CliStatusWorkflow[]): string {
       .map((cell, index) => cell.padEnd(widths[index]))
       .join("  ")
       .trimEnd();
-  return [render(columns), ...rows.map(render)].join("\n");
+  const renderChildren = (
+    children: readonly GlobalWorkflowChildStatusRow[],
+    depth: number
+  ): string[] =>
+    children.flatMap((child) => [
+      `${"  ".repeat(depth)}${child.stepName} (${child.child})  ${child.executionState}  ${child.currentStep ?? "—"}/${child.totalSteps}${child.pauseReason ? `  ${child.pauseReason.message}` : ""}`,
+      ...renderChildren(child.children ?? [], depth + 1),
+    ]);
+  return [
+    render(columns),
+    ...rows.flatMap((row, index) => [
+      render(row),
+      ...renderChildren(workflows[index].children ?? [], 1),
+    ]),
+  ].join("\n");
 }
 
 /**

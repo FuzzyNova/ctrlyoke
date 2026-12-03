@@ -165,6 +165,47 @@ suite("GlobalWorkflowStatusService", () => {
     );
 
     const service = new GlobalWorkflowStatusService(root);
+    const before = JSON.stringify(
+      await service.getStatus({ workflowKey, runRef: olderRun })
+    );
+    await fs.mkdir(
+      path.join(WorkflowPaths.runDir(root, workflowKey, olderRun), "children"),
+      { recursive: true }
+    );
+    assert.strictEqual(
+      JSON.stringify(
+        await service.getStatus({ workflowKey, runRef: olderRun })
+      ),
+      before
+    );
+    const childPath = [{ segment: "child", attempt: 1 }];
+    const childFile = WorkflowPaths.childRunFilePath(
+      root,
+      workflowKey,
+      olderRun,
+      childPath
+    );
+    await fs.mkdir(path.dirname(childFile), { recursive: true });
+    await fs.writeFile(
+      childFile,
+      JSON.stringify({
+        steps: [{ prompt: "work" }],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.PAUSED },
+      })
+    );
+    const withChild = await service.getStatus({
+      workflowKey,
+      runRef: olderRun,
+    });
+    assert.deepStrictEqual(withChild.workflows[0].children, [
+      {
+        child: "child#1",
+        stepName: "child",
+        executionState: EXECUTION_STATES.PAUSED,
+        currentStep: 1,
+        totalSteps: 1,
+      },
+    ]);
     for (const selector of [{}, { workflowKey }]) {
       const result = await service.getStatus(selector);
       assert.strictEqual(result.workflowCount, 1);

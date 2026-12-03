@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CLI and MCP status reports now show active child runs recursively.
+
 ### Changed
 
 - A workflow step's output in the parent now shows a summary row for each child run it started, in place of the one-line outcome message: the child's name, state, steps run, duration, tokens and cost for that attempt (including its descendants), the current step while it runs or its failure or last response line afterwards, its worktree branch, merge result and conflicting files, an `N nested` count, and **Open →** to view that attempt. A step that failed before a child existed keeps its failure message as a status line.

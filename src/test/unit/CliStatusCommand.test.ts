@@ -111,6 +111,59 @@ suite("CliStatusCommand", () => {
     assert.strictEqual(result.workflows[0].currentStep, 1);
   });
 
+  test("prints and serializes active child trees", async () => {
+    const child = [{ segment: "first", attempt: 1 }];
+    const grandchild = [...child, { segment: "p1", attempt: 1 }];
+    const workspace = await createWorkspace(true, {
+      lastHeartbeat: Date.now(),
+      executingChildren: [child, grandchild],
+    });
+    const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    for (const [address, state] of [
+      [child, EXECUTION_STATES.RUNNING],
+      [grandchild, EXECUTION_STATES.RUNNING],
+      [[{ segment: "paused", attempt: 1 }], EXECUTION_STATES.PAUSED],
+    ] as const) {
+      const file = WorkflowPaths.childRunFilePath(
+        root,
+        workflowKey,
+        runRef,
+        address
+      );
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          steps: [{ prompt: "work" }],
+          _runtime: { currentIndex: 0, executionState: state },
+        })
+      );
+    }
+    const output: string[] = [];
+    const deps = { bootstrapCliWorkspace: async () => workspace };
+    await statusCommand(
+      { json: true },
+      { writeOut: (value) => output.push(value) },
+      deps
+    );
+    const rows = JSON.parse(output[0]).workflows[0].children;
+    assert.strictEqual(
+      rows.find((row: { child: string }) => row.child === "first#1").children[0]
+        .child,
+      "first#1/p1#1"
+    );
+    assert.strictEqual(
+      rows.find((row: { child: string }) => row.child === "paused#1")
+        .executionState,
+      EXECUTION_STATES.PAUSED
+    );
+    await statusCommand({}, { writeOut: (value) => output.push(value) }, deps);
+    assert.match(output[1], /  first \(first#1\).*running/);
+    assert.match(output[1], /    p1 \(first#1\/p1#1\).*running/);
+    assert.match(output[1], /paused \(paused#1\).*paused/);
+  });
+
   test("shows a paused run's reason in JSON and human output", async () => {
     const pauseReason = {
       code: "usage-guard",
