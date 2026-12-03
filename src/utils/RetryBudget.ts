@@ -1,4 +1,3 @@
-import type { EndCondition } from "../types/CtrlYokeTypes";
 import {
   CONDITION_ACTIONS,
   DEFAULT_ERROR_BEHAVIOR_RETRIES,
@@ -30,14 +29,22 @@ export interface ResolvedRetryBudget {
   anyRetryBudget: number;
 }
 
+/**
+ * The end-condition fields that decide its retry budget. `EndCondition` and
+ * the dashboard's editor value both satisfy it, so the engine and the editor
+ * resolve retries with the same rules.
+ */
+export interface RetryBudgetCondition {
+  maxRetries?: number;
+  onFail?: string;
+  onPass?: string;
+  retryPrompt?: string;
+  passRetryPrompt?: string;
+}
+
 /** Resolve the authored maxRetries value before retry-prompt sources are expanded. */
 export function resolveRetryBudgetMaxRetries(
-  endCondition: {
-    maxRetries?: number;
-    onFail?: string;
-    onPass?: string;
-    retryPrompt?: string;
-  },
+  endCondition: RetryBudgetCondition,
   defaultMaxRetries: number
 ): number {
   if (endCondition.maxRetries !== undefined) return endCondition.maxRetries;
@@ -55,7 +62,7 @@ export function resolveRetryBudgetMaxRetries(
  * state.
  */
 export function resolveRetryBudget(
-  endCondition: EndCondition | null | undefined,
+  endCondition: RetryBudgetCondition | null | undefined,
   defaults: RetryBudgetDefaults
 ): ResolvedRetryBudget {
   if (!endCondition) {
@@ -110,4 +117,21 @@ export function resolveRetryBudget(
     permittedRetries: canRetry ? maxRetries : 0,
     anyRetryBudget: canRetry || canPassRetry ? maxRetries : 0,
   };
+}
+
+/**
+ * The action a failing end condition takes, as the engine applies it. An unset
+ * `onFail` is not plain `stopWorkflow`: when the resolved budget permits
+ * failure retries (a retry prompt, authored or the settings default, plus a
+ * non-zero `maxRetries`), the condition retries first and stops the workflow
+ * only once that budget is spent. An authored `onFail` is returned as is.
+ */
+export function resolveEffectiveEndConditionOnFail(
+  endCondition: RetryBudgetCondition,
+  defaults: RetryBudgetDefaults
+): string {
+  if (endCondition.onFail !== undefined) return endCondition.onFail;
+  return resolveRetryBudget(endCondition, defaults).permittedRetries !== 0
+    ? CONDITION_ACTIONS.RETRY
+    : CONDITION_ACTIONS.STOP_WORKFLOW;
 }

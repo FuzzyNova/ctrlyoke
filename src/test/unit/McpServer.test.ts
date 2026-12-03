@@ -96,7 +96,7 @@ import { VarSubstitutor } from "../../utils/VarSubstitutor";
 import {
   resolveRetryBudget,
   resolveRetryBudgetMaxRetries,
-} from "../../core/RetryBudget";
+} from "../../utils/RetryBudget";
 
 interface RunFixture {
   workflowKey: WorkflowKey;

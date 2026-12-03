@@ -4,7 +4,7 @@ import type {
   PreCondition,
   WorkingFile,
 } from "../types/CtrlYokeTypes";
-import { resolveRetryBudgetMaxRetries } from "../core/RetryBudget";
+import { resolveRetryBudgetMaxRetries } from "./RetryBudget";
 import {
   MCP_WORKFLOW_STATUS_TOOL_NAME,
   MCP_EDIT_STEP_TOOL_NAME,

@@ -57,6 +57,7 @@ import {
 } from "@root/types/SchemaUiMetadata";
 import { schemaAriaLabel, schemaTitle } from "@utils/schemaPropertyLabels";
 import { isUnlimited } from "@root/utils/LimitUtils";
+import { resolveEffectiveEndConditionOnFail } from "@root/utils/RetryBudget";
 import {
   resolveShellKind,
   getShellInvocationError,
@@ -209,12 +210,28 @@ export const ScriptConditionEditor: React.FC<ScriptConditionEditorProps> = ({
       schemaPath: `${schemaPath}.${property}`,
     }));
 
+  // An end condition with no onFail still retries when its retry budget allows
+  // it, so the On Fail select and the retry fields follow the engine's rule
+  // rather than assuming stopWorkflow.
+  const defaultEndCondition = useSettingsStore(
+    (s) => s.globalSettings.defaultEndCondition
+  );
+  const effectiveOnFail =
+    variant === PROMPT_PROPERTIES.END_CONDITION
+      ? resolveEffectiveEndConditionOnFail(v, {
+          maxRetries: defaultEndCondition?.maxRetries ?? 0,
+          retryPrompt: defaultEndCondition?.retryPrompt,
+        })
+      : (v.onFail ??
+        (variant === PROMPT_PROPERTIES.PRE_CONDITION
+          ? CONDITION_ACTIONS.SKIP_PROMPT
+          : CONDITION_ACTIONS.STOP_WORKFLOW));
   const hasPassRetry =
     variant === PROMPT_PROPERTIES.END_CONDITION &&
     v.onPass === CONDITION_ACTIONS.RETRY;
   const hasFailRetry =
     variant === PROMPT_PROPERTIES.END_CONDITION &&
-    v.onFail === CONDITION_ACTIONS.RETRY;
+    effectiveOnFail === CONDITION_ACTIONS.RETRY;
   const hasRetry = hasPassRetry || hasFailRetry;
 
   // Local string state for text fields — committed on blur/Enter to avoid
@@ -726,12 +743,7 @@ export const ScriptConditionEditor: React.FC<ScriptConditionEditorProps> = ({
           >
             <CustomSelect
               id={`${idPrefix}-on-fail`}
-              value={
-                v.onFail ??
-                (variant === PROMPT_PROPERTIES.PRE_CONDITION
-                  ? CONDITION_ACTIONS.SKIP_PROMPT
-                  : CONDITION_ACTIONS.STOP_WORKFLOW)
-              }
+              value={effectiveOnFail}
               onChange={(val) => update({ onFail: val })}
               options={actionOptionsFor("onFail")}
               disabled={disabled}

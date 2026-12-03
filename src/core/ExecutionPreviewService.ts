@@ -150,7 +150,11 @@ import {
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
 import { PromptFileResolver } from "./PromptFileResolver";
 import { resolvePromptTextWithVariables } from "./PromptTextResolver";
-import { resolveRetryBudget } from "./RetryBudget";
+import {
+  resolveEffectiveEndConditionOnFail,
+  resolveRetryBudget,
+  type RetryBudgetDefaults,
+} from "../utils/RetryBudget";
 import { resolveWorktreeSelection } from "../utils/WorktreeResolution";
 import { extractWorkflowName } from "../utils/WorkflowName";
 import {
@@ -1965,11 +1969,10 @@ export class ExecutionPreviewService {
     end: EndCondition | undefined,
     errorBehavior: ErrorBehavior | undefined
   ): ConditionPreview {
-    const retries = resolveRetryBudget(end, {
-      maxRetries: ConfigurationUtils.getDefaultMaxRetries(),
-      retryPrompt: ConfigurationUtils.getDefaultRetryPrompt(),
-      passRetryPrompt: ConfigurationUtils.getDefaultPassRetryPrompt(),
-    }).anyRetryBudget;
+    const retries = resolveRetryBudget(
+      end,
+      this.retryBudgetDefaults()
+    ).anyRetryBudget;
     const retry: RetryPreview = {
       maxAttempts: isUnlimited(retries) ? -1 : retries + 1,
       ...(end?.timeoutSec !== undefined ? { backoffSeconds: 0 } : {}),
@@ -1981,6 +1984,14 @@ export class ExecutionPreviewService {
       ...(errorBehavior
         ? { errorBehavior: this.describeErrorBehavior(errorBehavior) }
         : {}),
+    };
+  }
+
+  private retryBudgetDefaults(): RetryBudgetDefaults {
+    return {
+      maxRetries: ConfigurationUtils.getDefaultMaxRetries(),
+      retryPrompt: ConfigurationUtils.getDefaultRetryPrompt(),
+      passRetryPrompt: ConfigurationUtils.getDefaultPassRetryPrompt(),
     };
   }
 
@@ -2001,7 +2012,14 @@ export class ExecutionPreviewService {
           ? `timeout=${condition.timeoutSec}s`
           : undefined,
         `onPass=${condition.onPass ?? CONDITION_ACTIONS.CONTINUE}`,
-        `onFail=${condition.onFail ?? (kind === "pre" ? CONDITION_ACTIONS.SKIP_PROMPT : CONDITION_ACTIONS.STOP_WORKFLOW)}`,
+        `onFail=${
+          kind === "pre"
+            ? (condition.onFail ?? CONDITION_ACTIONS.SKIP_PROMPT)
+            : resolveEffectiveEndConditionOnFail(
+                condition,
+                this.retryBudgetDefaults()
+              )
+        }`,
       ]
         .filter((part): part is string => Boolean(part))
         .join(", "),

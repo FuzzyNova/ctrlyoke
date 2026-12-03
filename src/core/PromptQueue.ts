@@ -78,7 +78,10 @@ import {
 } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
-import { resolveRetryBudget, type RetryPromptSource } from "./RetryBudget";
+import {
+  resolveRetryBudget,
+  type RetryPromptSource,
+} from "../utils/RetryBudget";
 
 export interface SequentialStepSettlement {
   readonly promotedGroup?: ParallelGroupDefinition;

@@ -1311,6 +1311,37 @@ suite("ExecutionPreviewService", () => {
     assert.strictEqual(preview.steps[0].conditions.retry.maxAttempts, 2);
   });
 
+  test("describes an unset onFail as retry when the retry prompt has a budget", async () => {
+    const preview = await createService().build({
+      workflow: {
+        steps: [
+          {
+            prompt: "retry from a template",
+            endCondition: {
+              script: "git status --porcelain",
+              operator: "isEmpty",
+              maxRetries: 2,
+              retryPrompt: "Commit your work.",
+            },
+          },
+          {
+            prompt: "no retry budget",
+            endCondition: { script: "check-result" },
+          },
+        ],
+      },
+    });
+
+    assert.match(
+      preview.steps[0].conditions.end[0].description ?? "",
+      /onFail=retry/
+    );
+    assert.match(
+      preview.steps[1].conditions.end[0].description ?? "",
+      /onFail=stopWorkflow/
+    );
+  });
+
   test("matches runtime failure-retry eligibility and defaults", async () => {
     const originalMaxRetries = ConfigurationUtils.getDefaultMaxRetries;
     const originalRetryPrompt = ConfigurationUtils.getDefaultRetryPrompt;

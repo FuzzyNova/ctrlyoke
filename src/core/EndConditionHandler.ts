@@ -22,7 +22,7 @@ import {
 } from "./EndConditionEvaluator";
 import { createConditionEvaluationSummary } from "./orchestration/ScriptExecutionReporter";
 import { PromptQueue } from "./PromptQueue";
-import type { RetryPromptSource } from "./RetryBudget";
+import type { RetryPromptSource } from "../utils/RetryBudget";
 import { HarnessIntegration } from "./HarnessIntegration";
 import type { WorkflowStateMachine } from "./WorkflowStateMachine";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";

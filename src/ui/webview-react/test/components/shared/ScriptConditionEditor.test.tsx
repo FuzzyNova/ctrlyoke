@@ -409,6 +409,49 @@ describe("ScriptConditionEditor", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows an unset onFail as Retry when the retry prompt has a budget", () => {
+    render(
+      <ScriptConditionEditor
+        variant="endCondition"
+        value={{
+          script: "git status --porcelain 2>&1",
+          operator: "isEmpty",
+          maxRetries: 2,
+          retryPrompt: "You left uncommitted changes.",
+        }}
+        onChange={() => undefined}
+        idPrefix="test-condition"
+      />
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Retry, property endCondition.onFail",
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Retry Prompt")).toHaveValue(
+      "You left uncommitted changes."
+    );
+  });
+
+  it("shows an unset onFail as Stop Workflow when no retry is budgeted", () => {
+    render(
+      <ScriptConditionEditor
+        variant="endCondition"
+        value={{ script: "npm test", retryPrompt: "Fix it" }}
+        onChange={() => undefined}
+        idPrefix="test-condition"
+      />
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Stop Workflow, property endCondition.onFail",
+      })
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Retry Prompt")).not.toBeInTheDocument();
+  });
+
   it("edits retryPrompt through the end condition CodeMirror mode", () => {
     const onChange = vi.fn();
 
