@@ -2,12 +2,38 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   resolveEffectiveEndConditionOnFail,
+  resolveRetryBudget,
   type RetryBudgetCondition,
   type RetryBudgetDefaults,
 } from "../../utils/RetryBudget";
 import { CONDITION_ACTIONS } from "../../types/DashboardConstants";
 
 suite("RetryBudget", () => {
+  suite("resolveRetryBudget", () => {
+    test("an authored onFail other than retry permits no failure retries", () => {
+      for (const onFail of [
+        CONDITION_ACTIONS.STOP_WORKFLOW,
+        CONDITION_ACTIONS.CONTINUE,
+      ]) {
+        const budget = resolveRetryBudget(
+          { onFail, retryPrompt: "fix", maxRetries: 2 },
+          { maxRetries: 0 }
+        );
+        assert.strictEqual(budget.canRetry, false, onFail);
+        assert.strictEqual(budget.permittedRetries, 0, onFail);
+      }
+    });
+
+    test("a retry prompt with an unset onFail permits its budget", () => {
+      const budget = resolveRetryBudget(
+        { retryPrompt: "fix", maxRetries: 2 },
+        { maxRetries: 0 }
+      );
+      assert.strictEqual(budget.canRetry, true);
+      assert.strictEqual(budget.permittedRetries, 2);
+    });
+  });
+
   suite("resolveEffectiveEndConditionOnFail", () => {
     const noDefaults: RetryBudgetDefaults = { maxRetries: 0 };
 
@@ -21,6 +47,15 @@ suite("RetryBudget", () => {
         name: "returns an authored onFail unchanged",
         condition: { onFail: CONDITION_ACTIONS.CONTINUE, retryPrompt: "fix" },
         expected: CONDITION_ACTIONS.CONTINUE,
+      },
+      {
+        name: "keeps an authored stopWorkflow over a budgeted retry prompt",
+        condition: {
+          onFail: CONDITION_ACTIONS.STOP_WORKFLOW,
+          retryPrompt: "fix",
+          maxRetries: 2,
+        },
+        expected: CONDITION_ACTIONS.STOP_WORKFLOW,
       },
       {
         name: "retries when a retry prompt has a retry budget",

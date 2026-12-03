@@ -22,14 +22,15 @@ endCondition:
     $endCondition:stderr
 ```
 
-A failed validation is re-prompted while retry budget remains. A `retryPrompt`
-alone does not enable retries: set `maxRetries` above 0 on the condition or in
-`defaults.endCondition.maxRetries`, or use `onFail: retry`. With `onFail: retry`,
-no template is required: ctrlyoke sends a fallback prompt containing the expected
-and actual values and script output. The implicit retry limit is one when
-`onFail: retry` is set and `maxRetries` is omitted. When the budget runs out the
-step fails and the workflow stops. `onFail: continue` skips retries and advances
-immediately.
+A failed validation is re-prompted while retry budget remains. With `onFail`
+left unset, a `retryPrompt` turns on retries, but only with a budget: set
+`maxRetries` above 0 on the condition or in `defaults.endCondition.maxRetries`.
+With `onFail: retry`, no template is required: ctrlyoke sends a fallback prompt
+containing the expected and actual values and script output. The implicit retry
+limit is one when `onFail: retry` is set and `maxRetries` is omitted. When the
+budget runs out the step fails and the workflow stops. An explicit `onFail`
+always wins over a `retryPrompt`: `onFail: stopWorkflow` stops at the first
+failure, and `onFail: continue` skips retries and advances immediately.
 
 `onPass: retry` works in the other direction: it re-prompts when a passing
 validation means the step should keep working. Pass retries use
@@ -84,7 +85,7 @@ recipe: keep working while the condition passes, and advance once it fails.
 | `passRetryPrompt`      | Template sent after validation passes with `onPass: retry`                                                                                                                                                                                                               |
 | `resumeSessionOnRetry` | Whether retries stay in the same conversation (default `true`)                                                                                                                                                                                                           |
 | `onPass`               | `continue` (default), `retry`, or `stopWorkflow`                                                                                                                                                                                                                         |
-| `onFail`               | `continue`, `retry`, or `stopWorkflow` (default)                                                                                                                                                                                                                         |
+| `onFail`               | `continue`, `retry`, or `stopWorkflow`. Unset: retries when `retryPrompt` has a retry budget, otherwise `stopWorkflow`                                                                                                                                                   |
 
 Every `matches` comparison runs in an isolated worker. Its deadline is set by
 `execution.regexTimeoutSec` (default 10 seconds). A timeout or worker failure is

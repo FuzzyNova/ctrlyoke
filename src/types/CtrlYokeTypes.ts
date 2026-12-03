@@ -1954,7 +1954,7 @@ export interface EndCondition extends ScriptProperties {
   resumeSessionOnRetry?: boolean; // Resume the same session for retries (default: true). Set false to start a fresh session for each retry.
   /** What to do when the end condition passes. Default: "continue". */
   onPass?: EndConditionAction;
-  /** What to do when the end condition fails. Default: "stopWorkflow". When "retry" and maxRetries unset, defaults to 1 retry. */
+  /** What to do when the end condition fails. Unset: retries when a retryPrompt has a retry budget, otherwise "stopWorkflow". An authored value always wins over retryPrompt. When "retry" and maxRetries unset, defaults to 1 retry. */
   onFail?: EndConditionAction;
 }
 

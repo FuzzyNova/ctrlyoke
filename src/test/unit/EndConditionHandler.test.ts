@@ -572,6 +572,46 @@ suite("EndConditionHandler", () => {
     assert.doesNotMatch(result.failureReason ?? "", /after 0 retries/);
   });
 
+  test("an explicit onFail stopWorkflow stops without retrying a retry prompt", async () => {
+    const platform = new MockPlatform();
+    const runtime = new WorkflowStateMachine();
+    const queue = new PromptQueue(runtime);
+    const prompt = createPrompt(3, "continue", {
+      onFail: "stopWorkflow",
+      retryPrompt: "Please fix the issues",
+    });
+    const integration = new MockHarnessIntegration(undefined, false);
+    const handler = new EndConditionHandler(
+      new TestEndConditionEvaluator(platform, [validationFailure("red")]),
+      queue,
+      createReporter()
+    );
+    queue.loadPrompts({ steps: [prompt] });
+    let retriesSent = 0;
+
+    const result = await handler.handleEndConditionResult(
+      prompt,
+      validationFailure("red"),
+      {
+        integration,
+        totalSteps: 1,
+        workspaceFolderPath: process.cwd(),
+        currentPromptFilePath: "workflow.ctrlyoke.yaml",
+        runtime,
+        attemptTarget: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        attemptIndex: 0,
+      },
+      async (_retryPrompt, _currentIndex, attemptIndex) => {
+        retriesSent++;
+        return { responseText: "unexpected retry", attemptIndex };
+      }
+    );
+
+    assert.strictEqual(retriesSent, 0);
+    assert.strictEqual(result.shouldContinue, false);
+    assert.match(result.failureReason ?? "", /End condition validation failed/);
+  });
+
   test("failure message names the comparison that ran and the compared value, not stdout", async () => {
     const runtime = new WorkflowStateMachine();
     const queue = new PromptQueue(runtime);

@@ -103,8 +103,12 @@ export function resolveRetryBudget(
     : passRetryPrompt
       ? RETRY_PROMPT_SOURCES.SETTINGS_DEFAULT
       : RETRY_PROMPT_SOURCES.LITERAL;
+  // An authored onFail decides on its own: only `retry` retries a failure. A
+  // retry prompt implies retries only while onFail is left unset.
   const canRetry =
-    Boolean(retryPrompt) || endCondition.onFail === CONDITION_ACTIONS.RETRY;
+    endCondition.onFail === undefined
+      ? Boolean(retryPrompt)
+      : endCondition.onFail === CONDITION_ACTIONS.RETRY;
   const canPassRetry = endCondition.onPass === CONDITION_ACTIONS.RETRY;
 
   return {

@@ -1246,7 +1246,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "stopWorkflow"
         ],
         "default": "stopWorkflow",
-        "description": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution (default). A retryPrompt alone does not enable retries; set maxRetries above 0 on the condition or in defaults.endCondition.maxRetries, or use onFail: retry. A whole-value {{name}} placeholder is coerced and validated before dispatch."
+        "description": "What to do when end condition fails. 'retry': re-run the AI prompt (up to maxRetries times); if retryPrompt is omitted, a fallback prompt includes the expected and actual values and script output. When maxRetries is omitted, one retry is allowed. 'continue': advance to the next step even if validation fails. 'stopWorkflow': halt execution at the first failure, even when retryPrompt is set. When onFail is omitted, a retryPrompt with a non-zero maxRetries (on the condition or in defaults.endCondition.maxRetries) retries before stopping; without one the workflow stops. An explicit onFail always wins over retryPrompt. A whole-value {{name}} placeholder is coerced and validated before dispatch."
       }
     },
     "forbiddenKeys": [
