@@ -28,6 +28,7 @@ import {
   OUTPUT_MESSAGE_TYPES,
   PARALLEL_GROUP_HEADER_LABELS,
   OPERATION_STATUS,
+  STATUS_MESSAGE_SEVERITY,
   STEP_COLOR_MODES,
   STEP_STATUS,
   WORKFLOW_TOKEN_COVERAGE,
@@ -45,7 +46,16 @@ import type {
   WorkflowOutputHistory,
   WorkflowRunMetadata,
 } from "@root/types/OutputHistoryTypes";
-import type { HeadlessApprovalRequestMessage } from "@root/types/WebviewMessageTypes";
+import type {
+  ChildRunRowData,
+  HeadlessApprovalRequestMessage,
+} from "@root/types/WebviewMessageTypes";
+import {
+  formatChildRunSelector,
+  stepMatchesChildSegment,
+} from "@root/utils/ChildRunSelector";
+import { settlementChildKey } from "@root/utils/ChildRunIdentity";
+import { buildChildRunRowDisplay } from "./subWorkflowDisplay";
 import {
   normalizeTextForLayout,
   sanitizeTerminalOutput,
@@ -250,6 +260,23 @@ export interface ParallelGroupHeaderRow extends OutputRowBase<
   isAllVisible: boolean;
 }
 
+/**
+ * One child attempt of a workflow step, summarized where the step's output
+ * belongs. It replaces the step's settlement status row, and exists while the
+ * child runs too, which a settlement never could.
+ */
+export interface SubWorkflowChildRow extends OutputRowBase<
+  typeof OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD
+> {
+  target: OutputMessageTarget;
+  /** The host's projection of the attempt, path relative to the run on screen. */
+  child: ChildRunRowData;
+  /** The launching step's label (`Step 3`, `Final pass 2`). */
+  stepLabel: string;
+  /** More than one attempt of this step has a row, so each names its attempt. */
+  showAttempt: boolean;
+}
+
 export interface StepHiddenRow extends OutputRowBase<
   typeof OUTPUT_ROW_KINDS.STEP_HIDDEN
 > {
@@ -421,6 +448,7 @@ export type OutputRenderRow =
   | StepAnchorRow
   | HeadlessApprovalRow
   | ParallelGroupHeaderRow
+  | SubWorkflowChildRow
   | StepHiddenRow
   | FinalStepLabelRow
   | StatusRow
@@ -438,6 +466,8 @@ export type OutputRenderRow =
 
 export interface BuildOutputRowsInput {
   allMessages: readonly OutputMessage[];
+  /** Child attempt rows of the run on screen, from the host. */
+  childRunRows?: readonly ChildRunRowData[];
   steps: readonly WorkflowStep[];
   finalStep: WorkflowStep | null | undefined;
   parallelGroups?: readonly ParallelGroupDefinition[];
@@ -1913,6 +1943,108 @@ export function parallelGroupActionTooltip(
   return `${label} across ${stepCount} parallel steps`;
 }
 
+const CHILD_RUN_ROW_VERTICAL_CHROME = 18; // py-1.5 (12) + border (2) + mb-1 (4)
+const CHILD_RUN_ROW_LINE_HEIGHT = 16; // text-xs line-height
+const CHILD_RUN_ROW_LINE_GAP = 4; // mt-1
+
+/**
+ * Header line, plus one line each for the detail (current step, failure or
+ * summary) and the worktree summary when the row has them. The header wraps on
+ * a narrow pane and the virtualizer's measurement corrects that.
+ */
+function estimateChildRunRowHeight(row: SubWorkflowChildRow): number {
+  const display = buildChildRunRowDisplay(row.child);
+  const lines =
+    1 + (display.detail ? 1 : 0) + (display.worktree.length > 0 ? 1 : 0);
+  return (
+    CHILD_RUN_ROW_VERTICAL_CHROME +
+    lines * CHILD_RUN_ROW_LINE_HEIGHT +
+    (lines - 1) * CHILD_RUN_ROW_LINE_GAP
+  );
+}
+
+interface ChildRunRowGroup {
+  target: OutputMessageTarget;
+  rows: ChildRunRowData[];
+}
+
+/** The output target a child row belongs to: its launching step or finalStep pass. */
+function childRunRowTarget(
+  row: ChildRunRowData,
+  steps: readonly WorkflowStep[]
+): OutputMessageTarget | undefined {
+  if (row.pass !== undefined) {
+    return { kind: FINAL_STEP_PHASES.FINAL_STEP, index: row.pass - 1 };
+  }
+  const index = steps.findIndex(
+    (step) =>
+      step._runtime?.stepId !== undefined &&
+      step._runtime.stepId === row.stepId &&
+      stepMatchesChildSegment(step._runtime.stepId, row.child.segment)
+  );
+  return index < 0 ? undefined : { kind: FINAL_STEP_PHASES.QUEUE, index };
+}
+
+/** Child rows grouped by their step's target key, attempts in the host's order. */
+function groupChildRunRows(
+  childRunRows: readonly ChildRunRowData[] | undefined,
+  steps: readonly WorkflowStep[]
+): Map<string, ChildRunRowGroup> {
+  const groups = new Map<string, ChildRunRowGroup>();
+  for (const row of childRunRows ?? []) {
+    const target = childRunRowTarget(row, steps);
+    if (!target) continue;
+    const key = getTargetKey(target);
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { target, rows: [row] });
+  }
+  return groups;
+}
+
+/**
+ * Adds an inert message for each target that has child rows and no output of
+ * its own, at the child's start time, so the row builder opens that step's
+ * section (anchor, label, rows) in chronological place.
+ */
+function withChildRunPlaceholders(
+  messages: readonly OutputMessage[],
+  groups: ReadonlyMap<string, ChildRunRowGroup>
+): readonly OutputMessage[] {
+  const present = new Set(
+    messages.map((message) => getTargetKey(message.target))
+  );
+  const missing = [...groups.entries()].filter(([key]) => !present.has(key));
+  if (missing.length === 0) return messages;
+  const result = [...messages];
+  const startOf = (group: ChildRunRowGroup) =>
+    group.rows.find((row) => row.startedAt !== undefined)?.startedAt;
+  for (const [, group] of missing.sort(
+    ([, left], [, right]) =>
+      (startOf(left) ?? Infinity) - (startOf(right) ?? Infinity)
+  )) {
+    const at = startOf(group);
+    const position =
+      at === undefined
+        ? result.length
+        : result.findIndex((message) => message.timestamp > at);
+    const timestamp = at ?? result[result.length - 1]?.timestamp ?? 0;
+    result.splice(position < 0 ? result.length : position, 0, {
+      type: OUTPUT_MESSAGE_TYPES.STATUS,
+      target: group.target,
+      timestamp,
+      isChildRunPlaceholder: true,
+      data: {
+        message: "",
+        severity: STATUS_MESSAGE_SEVERITY.INFO,
+        timestamp: "",
+        timestampMs: timestamp,
+      },
+    });
+  }
+  return result;
+}
+
 function estimateParallelGroupHeaderHeight(
   row: ParallelGroupHeaderRow,
   outputContentWidth: number | undefined
@@ -2053,6 +2185,8 @@ function estimateOutputRowContentHeight(
       return HEADLESS_APPROVAL_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
       return estimateParallelGroupHeaderHeight(row, outputContentWidth);
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
+      return estimateChildRunRowHeight(row);
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       return STEP_HIDDEN_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
@@ -2475,8 +2609,41 @@ export function buildOutputRows(
   input: BuildOutputRowsInput
 ): BuildOutputRowsResult {
   const rows: OutputRenderRow[] = [];
+  const childRowGroups = groupChildRunRows(input.childRunRows, input.steps);
+  // A step with a child row but no message of its own (a child still running
+  // has not settled) still needs a place in the stream.
+  const allMessages = withChildRunPlaceholders(
+    input.allMessages,
+    childRowGroups
+  );
+  // A settlement is replaced only when its child's row arrived; one without a
+  // row (the host could not read it) keeps its status line rather than vanish.
+  const replacedSettlementKeys = new Set(
+    [...childRowGroups.values()].flatMap((group) =>
+      group.rows.map((row) => formatChildRunSelector([row.child]))
+    )
+  );
+  const appendChildRunRows = (
+    target: OutputMessageTarget,
+    targetKey: string
+  ) => {
+    const group = childRowGroups.get(targetKey);
+    if (!group) return;
+    const { stepLabel } = getStepTargetIdentity(input, target);
+    for (const child of group.rows) {
+      rows.push({
+        key: `${targetKey}:child:${formatChildRunSelector([child.child])}`,
+        rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+        target,
+        child,
+        stepLabel,
+        showAttempt: group.rows.length > 1,
+        estimateSize: 0,
+      });
+    }
+  };
   const spawnEvents = new Map<string, CliEvent>();
-  for (const message of input.allMessages) {
+  for (const message of allMessages) {
     const events = message.isActivity
       ? (message.activityEvents ?? [])
       : ((message.data as CliOutputType).structured?.events ?? []);
@@ -2564,7 +2731,7 @@ export function buildOutputRows(
   // scripts and its retries share its target, so a target-keyed set hid an
   // aggregate that no activity had replaced.
   const activityIdentities = new Set(
-    input.allMessages
+    allMessages
       .filter(
         (message) =>
           message.isActivity &&
@@ -2573,7 +2740,7 @@ export function buildOutputRows(
       .map((message) => outputMessageIdentityKey(message))
   );
   const activityStatusTargets = new Set(
-    input.allMessages
+    allMessages
       .filter(
         (message) =>
           message.isActivity &&
@@ -2584,7 +2751,7 @@ export function buildOutputRows(
   // A settled lane is coloured by the harness its child recorded, as in the
   // steps list and the chip rail.
   const recordedRanWith = indexSubWorkflowRanWith(
-    input.allMessages.flatMap((message) =>
+    allMessages.flatMap((message) =>
       message.subWorkflowOutput ? [message.subWorkflowOutput] : []
     )
   );
@@ -2683,7 +2850,7 @@ export function buildOutputRows(
   // and token footer around every interleaved fragment. Leading chrome goes on
   // the attempt's first slice, trailing chrome on its last.
   const lastActivityMessageIndexByAttempt = new Map<string, number>();
-  for (const [messageIndex, message] of input.allMessages.entries()) {
+  for (const [messageIndex, message] of allMessages.entries()) {
     if (!message.isActivity || message.type !== OUTPUT_MESSAGE_TYPES.CLI) {
       continue;
     }
@@ -2700,7 +2867,7 @@ export function buildOutputRows(
   }
   const attemptsWithLeadingChrome = new Set<string>();
 
-  for (const [messageIndex, message] of input.allMessages.entries()) {
+  for (const [messageIndex, message] of allMessages.entries()) {
     if (message.isActivity) continue;
     const groupKey = getAttemptGroupKey(message);
     if (!groupKey || message.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
@@ -2721,7 +2888,7 @@ export function buildOutputRows(
     attemptGroupByMessageIndex.set(messageIndex, groupKey);
   }
 
-  for (const [messageIndex, message] of input.allMessages.entries()) {
+  for (const [messageIndex, message] of allMessages.entries()) {
     const targetKey = getTargetKey(message.target);
     if (!uniqueTargets.has(targetKey)) {
       uniqueTargets.set(targetKey, message.target);
@@ -2768,7 +2935,7 @@ export function buildOutputRows(
     return computed;
   };
 
-  for (const [messageIndex, message] of input.allMessages.entries()) {
+  for (const [messageIndex, message] of allMessages.entries()) {
     const target = message.target;
     const targetKey = getTargetKey(target);
     const isFirstForTarget = !firstRowIndexByTarget.has(targetKey);
@@ -2816,11 +2983,21 @@ export function buildOutputRows(
         });
       }
       appendHeadlessApprovalRows(target, targetKey);
+      appendChildRunRows(target, targetKey);
     }
 
     if (input.hiddenTargetKeys?.has(targetKey)) continue;
+    if (message.isChildRunPlaceholder) continue;
 
     if (message.type === OUTPUT_MESSAGE_TYPES.STATUS) {
+      if (
+        message.isSubWorkflowSettlement &&
+        message.subWorkflowOutput &&
+        replacedSettlementKeys.has(
+          settlementChildKey(message.subWorkflowOutput) ?? ""
+        )
+      )
+        continue;
       if (
         !message.isActivity &&
         !message.isSubWorkflowSettlement &&
@@ -3429,7 +3606,7 @@ export function buildOutputRows(
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
     latestActivityRowKey: (() => {
-      const latestActivity = [...input.allMessages]
+      const latestActivity = [...allMessages]
         .reverse()
         .find((message) => message.isActivity && message.activityKey);
       if (!latestActivity?.activityKey) return undefined;

@@ -52,6 +52,7 @@ import type {
   InlineProjectionReadOnlyState,
   InlineProjectionViewFrame,
   TemplateCatalogItem,
+  ChildRunRowData,
 } from "@root/types/WebviewMessageTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
@@ -685,6 +686,12 @@ interface UiState {
   runSummaries: RunSummary[];
   /** The child run a run-mode inline frame shows, as the host summarized it; null otherwise. */
   shownRunSummary: RunSummary | null;
+  /**
+   * Child attempt rows of the run on screen, as the host summarized them. Replaced by
+   * every `RUN_VIEW_LOADED` (so a switch clears them) and refreshed by
+   * `CHILD_RUN_ROWS_UPDATED` while that same run stays shown.
+   */
+  childRunRows: ChildRunRowData[];
   /** The run-mode frame's child run is the live instance this client is bound to (its snapshot carried live state). */
   shownRunBoundLive: boolean;
   /**
@@ -1537,6 +1544,7 @@ const initialState: UiState = {
   isViewingHistory: false,
   runSummaries: [],
   shownRunSummary: null,
+  childRunRows: [],
   shownRunBoundLive: false,
   viewedLineageIsSystemGenerated: false,
   displayedViewAddress: null,
@@ -3093,6 +3101,7 @@ export const useUiStore = create<UiState & UiActions>()(
           suffixEditConfirmation: null,
           contentPreviewModal: null,
           harnessDetectionRetryResult: null,
+          childRunRows: [],
           inlineFrames: [],
           inlineProjectionBase: null,
           inlineBaseLabel: null,

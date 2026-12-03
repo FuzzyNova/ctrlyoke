@@ -1,0 +1,226 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildOutputRows,
+  type OutputRenderRow,
+  type SubWorkflowChildRow,
+} from "@utils/outputRows";
+import { mapOrderedHistoryEntriesToMessages } from "@utils/outputProjection";
+import type { WorkflowStep } from "@store/workflowStore";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
+import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
+import {
+  EXECUTION_STATES,
+  FINAL_STEP_PHASES,
+  OUTPUT_HISTORY_KINDS,
+  OUTPUT_ROW_KINDS,
+  STEP_STATUS,
+} from "@root/types/DashboardConstants";
+
+const STEPS = [
+  { name: "lint", status: STEP_STATUS.COMPLETED },
+  { name: "lane", status: STEP_STATUS.COMPLETED, _runtime: { stepId: "lane" } },
+] as unknown as WorkflowStep[];
+
+function childRow(overrides: Partial<ChildRunRowData> = {}): ChildRunRowData {
+  return {
+    attemptsTruncated: false,
+    child: { segment: "lane", attempt: 1 },
+    stepId: "lane",
+    name: "Lane workflow",
+    executionState: EXECUTION_STATES.COMPLETED,
+    stepsRun: 2,
+    stepCount: 2,
+    descendantCount: 0,
+    startedAt: 5000,
+    ...overrides,
+  };
+}
+
+function settlement(
+  attempt: number,
+  target:
+    | { kind: "queue"; stepIndex: number }
+    | { kind: "finalStep"; loopIndex: number },
+  child: { segment: string; attempt: number } | null = {
+    segment: "lane",
+    attempt,
+  }
+): OrderedHistoryEntry {
+  return {
+    kind: OUTPUT_HISTORY_KINDS.SUB_WORKFLOW,
+    target,
+    timestampMs: 6000 + attempt,
+    sequence: attempt,
+    subWorkflowOutput: {
+      ...(child ? { child } : {}),
+      outcome: child
+        ? { status: "completed" }
+        : { status: "failed", failureMessage: "no child started" },
+    },
+  } as OrderedHistoryEntry;
+}
+
+function build(
+  entries: OrderedHistoryEntry[],
+  childRunRows: ChildRunRowData[] | undefined,
+  overrides: Partial<Parameters<typeof buildOutputRows>[0]> = {}
+): OutputRenderRow[] {
+  return buildOutputRows({
+    allMessages: mapOrderedHistoryEntriesToMessages(entries),
+    childRunRows,
+    steps: STEPS,
+    finalStep: null,
+    streamingChunks: {},
+    finalStepStreamingChunks: {},
+    isExecutionActive: false,
+    showChangeActions: false,
+    isViewingHistory: false,
+    historyOutputs: null,
+    workspaceSnapshots: {},
+    finalStepWorkspaceSnapshots: {},
+    undoRecords: {},
+    diffCollapseState: new Map(),
+    diffExpansionState: new Map(),
+    toolCallExpansionState: new Map(),
+    defaultDiffCollapsed: false,
+    ...overrides,
+  }).rows;
+}
+
+const kinds = (rows: OutputRenderRow[]) => rows.map((row) => row.rowKind);
+const childRows = (rows: OutputRenderRow[]) =>
+  rows.filter(
+    (row): row is SubWorkflowChildRow =>
+      row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD
+  );
+const QUEUE_1 = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 } as const;
+
+describe("child summary rows in buildOutputRows", () => {
+  it("places the row after the step's anchor and drops the settlement status row", () => {
+    const rows = build([settlement(1, QUEUE_1)], [childRow()]);
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    ]);
+    expect(rows[1]?.target).toEqual({
+      kind: FINAL_STEP_PHASES.QUEUE,
+      index: 1,
+    });
+  });
+
+  it("opens the step's section for a child that is still running", () => {
+    const rows = build(
+      [],
+      [childRow({ executionState: EXECUTION_STATES.RUNNING })]
+    );
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    ]);
+  });
+
+  it("emits one row per attempt in attempt order", () => {
+    const rows = build(
+      [settlement(1, QUEUE_1), settlement(2, QUEUE_1)],
+      [
+        childRow({ child: { segment: "lane", attempt: 1 } }),
+        childRow({ child: { segment: "lane", attempt: 2 } }),
+      ]
+    );
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    ]);
+    expect(childRows(rows).map((row) => row.child.child.attempt)).toEqual([
+      1, 2,
+    ]);
+    expect(childRows(rows).every((row) => row.showAttempt)).toBe(true);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+  });
+
+  it("puts a finalStep pass's row under that pass's label", () => {
+    const rows = build(
+      [
+        settlement(
+          1,
+          { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+          { segment: "final-2", attempt: 1 }
+        ),
+      ],
+      [
+        childRow({
+          stepId: "finalStep",
+          pass: 2,
+          child: { segment: "final-2", attempt: 1 },
+        }),
+      ],
+      {
+        finalStep: {
+          name: "final",
+          status: STEP_STATUS.COMPLETED,
+        } as WorkflowStep,
+      }
+    );
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.FINAL_STEP_LABEL,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    ]);
+    expect(rows[2]?.target).toEqual({
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      index: 1,
+    });
+  });
+
+  it("places a parallel member's row after the group header and its own anchor", () => {
+    const rows = build([settlement(1, QUEUE_1)], [childRow()], {
+      parallelGroups: [
+        { id: "parallel-0-1", startIndex: 0, endIndex: 1, failFast: false },
+      ],
+    });
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER,
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    ]);
+  });
+
+  it("keeps the status row for a settlement with no child run", () => {
+    const rows = build([settlement(1, QUEUE_1, null)], []);
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.STATUS,
+    ]);
+    expect(
+      rows[1]?.rowKind === OUTPUT_ROW_KINDS.STATUS && rows[1].status.message
+    ).toContain("no child started");
+  });
+
+  it("keeps the status row for a settlement whose row the host did not send", () => {
+    const rows = build([settlement(1, QUEUE_1)], undefined);
+
+    expect(kinds(rows)).toEqual([
+      OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.STATUS,
+    ]);
+  });
+
+  it("ignores a row whose step is not in the run", () => {
+    const rows = build([], [childRow({ stepId: "gone" })]);
+
+    expect(rows).toEqual([]);
+  });
+
+  it("gives rows a positive published height estimate", () => {
+    const rows = build([settlement(1, QUEUE_1)], [childRow()]);
+
+    expect(childRows(rows)[0]?.estimateSize).toBeGreaterThan(0);
+  });
+});

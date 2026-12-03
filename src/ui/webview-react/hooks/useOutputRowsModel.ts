@@ -152,6 +152,7 @@ export function useOutputRowsModel({
     (state) => state.displayedViewAddress
   );
   const activeWorkflowId = useUiStore((state) => state.activeWorkflowId);
+  const childRunRows = useUiStore((state) => state.childRunRows);
   const pendingHeadlessApprovalsByStep = useWorkflowStore((state) =>
     activeWorkflowId
       ? (state.headlessApprovalsByWorkflow[activeWorkflowId] ??
@@ -289,6 +290,7 @@ export function useOutputRowsModel({
         () => {
           const builtRows = buildOutputRows({
             allMessages,
+            childRunRows,
             steps,
             finalStep,
             parallelGroups,
@@ -341,6 +343,7 @@ export function useOutputRowsModel({
       ),
     [
       allMessages,
+      childRunRows,
       steps,
       finalStep,
       parallelGroups,

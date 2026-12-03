@@ -26,6 +26,7 @@ import {
 import {
   AskUserQuestionOutput,
   BashOutput,
+  ChildRunRowView,
   HeadlessApprovalCard,
   FileDeleteOutput,
   FileEditOutput,
@@ -2058,6 +2059,9 @@ function OutputRowComponent({
       break;
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
       content = <ParallelGroupHeaderRowView row={row} onView={onPromptView} />;
+      break;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
+      content = <ChildRunRowView row={row} />;
       break;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       content = (

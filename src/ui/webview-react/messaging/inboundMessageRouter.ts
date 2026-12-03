@@ -147,6 +147,8 @@ import {
   saveTargetAddress,
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
+import { describeRunAddress } from "@root/utils/ChildRunIdentity";
+import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import { routeForAddress, serializeRoute } from "@/navigation/route";
 import { notifyUser, showWebviewToast } from "@utils/notifyUser";
@@ -1721,6 +1723,19 @@ export function createMessageHandlers(
     });
   };
 
+  // Refreshed child attempt rows. The host throttles them per client, so one can
+  // land after the client moved on; only the run still on screen takes them.
+  handlers[MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED] = (message) => {
+    const ui = useUiStore.getState();
+    const shown = shownRunAddressOfView(
+      ui.displayedViewAddress,
+      ui.inlineFrames
+    );
+    if (!shown || describeRunAddress(shown) !== describeRunAddress(message.run))
+      return;
+    useUiStore.setState({ childRunRows: message.rows });
+  };
+
   // --------------------------------------------------------------------------
   // CLI_STREAMING_CHUNK - Incremental streaming text chunk
   // --------------------------------------------------------------------------
@@ -3047,6 +3062,7 @@ export function createMessageHandlers(
     );
     useUiStore.setState({
       shownRunSummary: message.shownRunSummary ?? null,
+      childRunRows: message.childRunRows ?? [],
       shownRunBoundLive: isInlineRunSnapshot && liveState !== undefined,
     });
     ui.setDefinitionChangedOutside(

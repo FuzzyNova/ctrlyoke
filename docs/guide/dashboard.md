@@ -291,7 +291,10 @@ You reach it from the step that runs it. On an inline step, **Edit inline workfl
 opens its editable definition before the step has run, and **View run →** replaces
 it once the step has started. On a workflow step that has run, use **Open run →**.
 An opened child run shows its steps, output and history, read-only, like a
-finished run.
+finished run. In the parent's output, each child run a step started also has a
+summary row with its progress, duration, tokens, outcome and worktree result,
+and an **Open →** button; see
+[Child summary rows](/workflows/sub-workflow-steps#child-summary-rows).
 
 A breadcrumb bar under the header shows where you are, for example
 `Release — Run 7 › Verify › Smoke tests`. The first crumb is the top-level

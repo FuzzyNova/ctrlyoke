@@ -736,8 +736,8 @@ resuming a child directly does not pause or resume the parent.
 
 Workflow steps appear with a Workflow badge, the referenced workflow file, and a
 live child state when that child is tracked. Once the child run is created, use
-**Open run →** to view its own output and history. The parent's output shows the
-child outcome and any worktree branch, merge result and conflicting files.
+**Open run →** to view its own output and history. The parent's output shows a
+[summary row](#child-summary-rows) for each child run.
 
 A step's child workflow has no row of its own in the workflow dropdown. Reach it
 from the step: [Viewing a child run](#viewing-a-child-run) shows how.
@@ -762,6 +762,30 @@ that completes but whose
 **Merge conflict** or **Merge blocked** badge; hover it for the reason and any
 conflicting files. A clean merge adds no badge. In a parallel group's output,
 each lane's chip filters its outcome block like any member's output.
+
+### Child summary rows {#child-summary-rows}
+
+Where a workflow step's output belongs, the parent's output pane shows one
+summary row for each child run the step started: one for each attempt when the
+step ran more than once, and under its pass heading for a `finalStep`. A row
+appears as soon as the child starts and updates while it runs. It shows:
+
+- the child's name, a state icon, the step it belongs to (`Step 2`, or `Attempt 2`
+  as well when the step ran again) and how many of its steps have run
+  (`3 / 5 steps`);
+- how long it ran, its token total and, when cost estimates are on, its cost.
+  These cover that attempt, including any workflows it started in turn;
+- one line: the step it is running now while it runs, then the failure message if
+  it failed, otherwise the last line of its final response;
+- for a child with a worktree, its branch, the merge result and any conflicting
+  files, as a warning when the merge did not land;
+- `N nested` when the child started workflows of its own. Open the child to see
+  them;
+- **Open →**, which opens that attempt in place of its parent, as
+  [Viewing a child run](#viewing-a-child-run) describes.
+
+A step that failed before any child run existed has nothing to open, so its
+failure message stays in the output as a status line instead of a row.
 
 ### Viewing a child run {#viewing-a-child-run}
 

@@ -6432,7 +6432,31 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "Runs as a child run with this workflow's settings and variables. Its earlier-step references address the child run.",
   previewDisabledChildNote:
     "The child's step is disabled, so the child starts, skips it and runs nothing.",
+  /** Child summary row in the parent's output pane. */
+  openChild: "Open →",
+  openChildTitle: "Open this child run",
+  childRowSearchLabel: "Sub-workflow run",
+  earlierAttemptsOmitted:
+    "Earlier attempts are omitted. Open Runs to see them.",
 } as const;
+
+/** "3 / 5 steps" for a child row: steps run over the child's step count. */
+export function formatChildRunStepsLabel(
+  stepsRun: number,
+  stepCount: number
+): string {
+  return `${stepsRun} / ${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
+}
+
+/** "2 nested" for a child row whose attempt launched descendants. */
+export function formatChildRunNestedLabel(descendantCount: number): string {
+  return `${descendantCount} nested`;
+}
+
+/** "Attempt 2" for a child row of a step that ran more than once. */
+export function formatChildRunAttemptLabel(attempt: number): string {
+  return `Attempt ${attempt}`;
+}
 
 /** The execution preview's "Runs <file>" entry for a file-referenced child. */
 export function formatSubWorkflowRunsLabel(workflowPath: string): string {
@@ -6809,6 +6833,8 @@ export const PARALLEL_GROUP_HEADER_LABELS = {
 export const OUTPUT_ROW_KINDS = {
   ATTEMPT_GROUP_SUMMARY: "attempt-group-summary",
   PARALLEL_GROUP_HEADER: "parallel-group-header",
+  /** One child attempt of a workflow step, summarized in the parent's output. */
+  SUB_WORKFLOW_CHILD: "sub-workflow-child",
   STEP_ANCHOR: "step-anchor",
   STEP_HIDDEN: "step-hidden",
   FINAL_STEP_LABEL: "final-step-label",

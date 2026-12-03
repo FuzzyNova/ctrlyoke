@@ -31,7 +31,10 @@ import {
   type CliEntryIdentity,
 } from "@root/utils/OutputAttemptIdentity";
 import { formatTime } from "./outputUtils";
-import { getSubWorkflowMergeWarning } from "./subWorkflowDisplay";
+import {
+  getSubWorkflowMergeWarning,
+  getSubWorkflowWorktreeParts,
+} from "./subWorkflowDisplay";
 
 export interface OutputMessageTarget {
   kind: FinalStepPhase;
@@ -57,6 +60,11 @@ export interface OutputMessage {
    * same target ever stands in for it.
    */
   isSubWorkflowSettlement?: boolean;
+  /**
+   * Inert stand-in `buildOutputRows` adds for a step that has child rows but no
+   * message yet, so the step's section opens. Never produced by a projection.
+   */
+  isChildRunPlaceholder?: boolean;
   /** The settlement a sub-workflow settlement block renders. */
   subWorkflowOutput?: SubWorkflowOutput;
   activityKey?: string;
@@ -182,15 +190,7 @@ export function mapOrderedHistoryEntriesToMessages(
           hasNoChildRun(output) && output.outcome.failureMessage
             ? `${SUB_WORKFLOW_DASHBOARD_LABELS.failure}: ${output.outcome.failureMessage}`
             : undefined,
-          output.worktree?.branchName
-            ? `${SUB_WORKFLOW_DASHBOARD_LABELS.branch}: ${output.worktree.branchName}`
-            : undefined,
-          output.worktree?.mergeOutcome
-            ? `${SUB_WORKFLOW_DASHBOARD_LABELS.merge}: ${output.worktree.mergeOutcome}`
-            : undefined,
-          output.worktree?.conflictFiles?.length
-            ? `${SUB_WORKFLOW_DASHBOARD_LABELS.conflictFiles}: ${output.worktree.conflictFiles.join(", ")}`
-            : undefined,
+          ...getSubWorkflowWorktreeParts(output.worktree),
         ].filter((value): value is string => value !== undefined);
         aggregateMessages.push({
           type: OUTPUT_MESSAGE_TYPES.STATUS,

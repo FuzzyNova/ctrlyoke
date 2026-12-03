@@ -130,6 +130,24 @@ function shownRunAddress(
 }
 
 /**
+ * The run the client's view shows: a RUN address names its own run, and a
+ * run-mode INLINE stack the child at its top. Undefined for a draft, a
+ * definition-mode frame or an unresolved stack.
+ */
+export function shownRunAddressOfView(
+  viewed: WorkflowViewAddress | null | undefined,
+  frames: readonly InlineProjectionViewFrame[]
+): RunAddress | undefined {
+  if (!viewed) return undefined;
+  if (viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+    return { workflowKey: viewed.workflowKey, runRef: viewed.runRef };
+  }
+  return viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    ? shownRunAddress(viewed, frames)
+    : undefined;
+}
+
+/**
  * The child run a step launched, resolved by `childRunAddressOf` against the
  * run on screen: a recorded `childRun` (or a finalStep's latest
  * `childRunsByPass`) is a child address under it. Undefined for a draft or a
