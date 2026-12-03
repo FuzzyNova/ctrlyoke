@@ -6519,14 +6519,14 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
   inlineRequired: "Create the inline workflow first",
 } as const;
 
-/**
- * The step editor's inline-workflow controls (design §6): the empty form's
- * New button and the defined form's summary card.
- */
 /** The one refusal wording for preparing a new run while its lineage executes (host and menu tooltip). */
 export const PREPARE_NEW_RUN_EXECUTING_ERROR =
   "Cannot prepare a new run while this workflow is executing";
 
+/**
+ * The step editor's inline-workflow controls (design §6): the empty form's
+ * New button and the defined form's summary card.
+ */
 export const INLINE_WORKFLOW_CARD_TEXT = {
   EXTRACT: "Extract to file…",
   EXTRACT_TITLE: "Extract inline workflow to a file",
