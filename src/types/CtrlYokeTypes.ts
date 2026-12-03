@@ -2145,7 +2145,7 @@ export interface DescendantAttention {
   /** The needy descendant's own state. */
   state: ExecutionState;
   /** That descendant is waiting on an interactive terminal. */
-  waitingOnTerminal: boolean;
+  awaitingInput: boolean;
 }
 
 export interface WorkflowSummary {

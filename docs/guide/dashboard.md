@@ -423,3 +423,7 @@ shell.
 - [Error handling](/workflows/error-handling)
 - [Settings](/guide/settings)
 - [Commands](/reference/commands)
+
+### Sub-workflow attention
+
+A badge beside a running workflow’s state shows when a sub-workflow is waiting for input, paused, or failed. Hover over it to see what needs attention. Waiting for input includes pending approvals and awaiting-input hooks when those notifications are enabled.

@@ -8056,3 +8056,9 @@ export const INLINE_CHILD_RUN_NOTICE_MESSAGES: Record<
   [INLINE_CHILD_RUN_NOTICES.RUN_DELETED]:
     "This step's run no longer exists, so its definition is shown.",
 };
+
+export const DESCENDANT_ATTENTION_LABELS = {
+  awaitingInput: "A sub-workflow is waiting for input",
+  paused: "A sub-workflow is paused",
+  failed: "A sub-workflow failed",
+} as const;

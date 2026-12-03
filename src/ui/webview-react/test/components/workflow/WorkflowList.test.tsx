@@ -43,7 +43,8 @@ function makeTotals(
 function renderWorkflowList(
   tier: WorkflowRowTier,
   kind: (typeof WORKFLOW_ROW_KINDS)[keyof typeof WORKFLOW_ROW_KINDS],
-  totals?: WorkflowTokenTotals
+  totals?: WorkflowTokenTotals,
+  descendantAttention?: import("@root/types/CtrlYokeTypes").DescendantAttention
 ) {
   const row: UnifiedWorkflowRow =
     kind === WORKFLOW_ROW_KINDS.RECENT
@@ -75,6 +76,7 @@ function renderWorkflowList(
             totalSteps: 2,
             harness: HARNESS_IDS.CLAUDE_CLI,
             tokenTotals: totals,
+            descendantAttention,
           },
         };
 
@@ -637,5 +639,31 @@ describe("WorkflowList context targets", () => {
       }),
       expect.any(HTMLButtonElement)
     );
+  });
+});
+
+describe("sub-workflow attention", () => {
+  afterEach(cleanup);
+  it.each([
+    [
+      { state: EXECUTION_STATES.RUNNING, awaitingInput: true },
+      "A sub-workflow is waiting for input",
+    ],
+    [
+      { state: EXECUTION_STATES.PAUSED, awaitingInput: false },
+      "A sub-workflow is paused",
+    ],
+    [
+      { state: EXECUTION_STATES.ERROR, awaitingInput: false },
+      "A sub-workflow failed",
+    ],
+  ])("shows the need beside the state", (attention, label) => {
+    renderWorkflowList(
+      WORKFLOW_ROW_TIERS.STACKED,
+      WORKFLOW_ROW_KINDS.RUNNING,
+      undefined,
+      attention
+    );
+    expect(screen.getByLabelText(label)).toHaveAttribute("title", label);
   });
 });

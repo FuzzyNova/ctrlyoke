@@ -1,3 +1,4 @@
+import type { HookArtifact } from "./notifications/NotificationEventFactory";
 import {
   PromptStep,
   ScriptRuntimeOutput,
@@ -737,6 +738,8 @@ export abstract class HarnessIntegration {
   protected notificationEventEmitter =
     new TypedEmitter<CtrlYokeNotificationEvent>();
   public readonly onNotificationEvent = this.notificationEventEmitter.event;
+  protected hookArtifactEmitter = new TypedEmitter<HookArtifact>();
+  public readonly onHookArtifact = this.hookArtifactEmitter.event;
 
   /**
    * Event emitter for session activity observed *after* a prompt's per-prompt
@@ -826,6 +829,7 @@ export abstract class HarnessIntegration {
     this.contextWindowUpdateEmitter.dispose();
     this.promptReadyEmitter.dispose();
     this.notificationEventEmitter.dispose();
+    this.hookArtifactEmitter.dispose();
     this.sessionActivityResumedEmitter.dispose();
   }
 

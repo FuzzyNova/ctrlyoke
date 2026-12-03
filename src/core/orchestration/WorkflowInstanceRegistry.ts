@@ -1,3 +1,4 @@
+import { childPathKey } from "../../utils/ChildRunSelector";
 import { isSameRunAddress } from "../../utils/WorkflowPaths";
 import * as path from "path";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
@@ -185,6 +186,17 @@ export class WorkflowInstanceRegistry
   private readonly subWorkflowLauncher: SubWorkflowLauncher;
   private readonly instances = new Map<string, WorkflowInstance>();
   private readonly retiredInstances = new Map<string, WorkflowInstance>();
+  private readonly retiredChildAttention = new Map<
+    string,
+    Map<string, typeof EXECUTION_STATES.ERROR>
+  >();
+
+  private rootRunKey(address: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  }): string {
+    return JSON.stringify([address.workflowKey, address.runRef]);
+  }
   private readonly viewerRegistry = new Map<string, string | null>();
   private readonly viewAddressRegistry = new Map<
     string,
@@ -285,7 +297,6 @@ export class WorkflowInstanceRegistry
       runRef: childRun.runRef,
     });
     if (!root) return;
-    const ptyManager = getPtyProcessManager();
     const descendants = [...this.instances.values()]
       .filter((candidate) => {
         const address = candidate.getQueueState().childRun;
@@ -296,18 +307,21 @@ export class WorkflowInstanceRegistry
       })
       .map((candidate) => ({
         state: candidate.getQueueState().status,
-        waitingOnTerminal:
-          ptyManager
-            ?.getSessionsForWorkflow(candidate.id)
-            .some(
-              (session) => session.status === TERMINAL_SESSION_STATUS.RUNNING
-            ) ?? false,
+        awaitingInput: candidate.isAwaitingInput,
       }));
-    const attention = foldDescendantAttention(descendants);
+    for (const state of this.retiredChildAttention
+      .get(this.rootRunKey(childRun))
+      ?.values() ?? []) {
+      descendants.push({ state, awaitingInput: false });
+    }
+    const attention =
+      root.getQueueState().status === EXECUTION_STATES.ERROR
+        ? undefined
+        : foldDescendantAttention(descendants);
     const previous = root.getSummary().descendantAttention;
     if (
       previous?.state === attention?.state &&
-      previous?.waitingOnTerminal === attention?.waitingOnTerminal
+      previous?.awaitingInput === attention?.awaitingInput
     ) {
       return;
     }
@@ -481,6 +495,16 @@ export class WorkflowInstanceRegistry
         `[WorkflowOrchestrator] retireWorkflow: inst:${workflowId.slice(0, 8)} is owned by a sub-workflow launcher; retiring once it releases it`
       );
       return;
+    }
+    const childRun = instance.getQueueState().childRun;
+    if (
+      childRun &&
+      instance.getQueueState().status === EXECUTION_STATES.ERROR
+    ) {
+      const key = this.rootRunKey(childRun);
+      const retired = this.retiredChildAttention.get(key) ?? new Map();
+      retired.set(childPathKey(childRun.child), EXECUTION_STATES.ERROR);
+      this.retiredChildAttention.set(key, retired);
     }
     const isViewed = this.isWorkflowViewedByAnyClient(workflowId);
     const ptyManager = getPtyProcessManager();
@@ -781,6 +805,22 @@ export class WorkflowInstanceRegistry
     Log.debug(
       `[WorkflowOrchestrator] buildWorkflowInstance: created inst:${instance.id.slice(0, 8)}`
     );
+    instance.onAttentionChanged(() => {
+      const childRun = instance.getQueueState().childRun;
+      if (childRun) this.foldDescendantAttention(childRun);
+    });
+    instance.onDidStartExecutionCycle(() => {
+      const state = instance.getQueueState();
+      if (!state.childRun && state.workflowKey && state.runRef) {
+        this.retiredChildAttention.delete(
+          this.rootRunKey({
+            workflowKey: state.workflowKey,
+            runRef: state.runRef,
+          })
+        );
+        instance.setDescendantAttention(undefined);
+      }
+    });
     let lastLineageIdentity = "";
     instance.promptQueue.onDidChangeState((state) => {
       host.ensureCoordinationWatchSession(instance.getExecutionRoot());
@@ -796,6 +836,19 @@ export class WorkflowInstanceRegistry
           isSpentExecutionOwnerState(state.status)
         );
         return;
+      }
+      if (
+        state.workflowKey &&
+        state.runRef &&
+        isSpentExecutionOwnerState(state.status)
+      ) {
+        this.retiredChildAttention.delete(
+          this.rootRunKey({
+            workflowKey: state.workflowKey,
+            runRef: state.runRef,
+          })
+        );
+        instance.setDescendantAttention(undefined);
       }
       const summary = instance.getSummary();
       host.observeWorkflowActivity(summary);

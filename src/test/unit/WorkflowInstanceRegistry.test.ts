@@ -6,6 +6,9 @@ import { WorkflowActivityTracker } from "../../core/orchestration/WorkflowActivi
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
 import {
   EXECUTION_STATES,
+  HEADLESS_APPROVAL_POLICIES,
+  DERIVED_NOTIFICATION_EVENTS,
+  HOOK_EVENT_NAMES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
@@ -524,15 +527,118 @@ suite("WorkflowInstanceRegistry", () => {
         const rootUpdate = updated.filter((summary) => summary.id === root.id);
         assert.deepStrictEqual(rootUpdate.at(-1)?.descendantAttention, {
           state: EXECUTION_STATES.PAUSED,
-          waitingOnTerminal: false,
+          awaitingInput: false,
         });
         assert.deepStrictEqual(root.getSummary().descendantAttention, {
           state: EXECUTION_STATES.PAUSED,
-          waitingOnTerminal: false,
+          awaitingInput: false,
         });
 
         // The need clears when the child settles quietly.
         setChildStatus(EXECUTION_STATES.COMPLETED);
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("retains a failed child until the root reaches a terminal state", () => {
+      const { registry, root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.ERROR);
+        registry.releaseLauncherOwnedInstance(child);
+        assert.strictEqual(
+          root.getSummary().descendantAttention?.state,
+          EXECUTION_STATES.ERROR
+        );
+        const base = root.promptQueue.getState.bind(root.promptQueue);
+        root.promptQueue.getState = () => ({
+          ...base(),
+          status: EXECUTION_STATES.ERROR,
+        });
+        root.promptQueue.setWorkflowName("root");
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("approval requests refresh attention without a queue change", async () => {
+      const { root, child, setChildStatus } = build();
+      const controller = new AbortController();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        const internals = child as unknown as {
+          dashboardSink: unknown;
+          headlessApprovalPolicyService: import("../../core/HeadlessApprovalPolicyService").HeadlessApprovalPolicyService;
+        };
+        internals.dashboardSink = { updateHeadlessApprovalRequest: () => true };
+        const pending = internals.headlessApprovalPolicyService.requestApproval(
+          HEADLESS_APPROVAL_POLICIES.ASK,
+          {
+            policy: HEADLESS_APPROVAL_POLICIES.ASK,
+            workflowId: child.id,
+            controlSessionId: "control",
+            stepIndex: 0,
+            harnessId: "claude-cli",
+            requestId: "request",
+            toolName: "tool",
+            inputSummary: "",
+            timeoutMs: 10000,
+          },
+          controller.signal
+        );
+        assert.strictEqual(
+          root.getSummary().descendantAttention?.awaitingInput,
+          true
+        );
+        controller.abort();
+        await pending;
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        controller.abort();
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("hook input and busy artifacts refresh attention", () => {
+      const { root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        let listener:
+          | ((artifact: { workflowId: string; hookEvent: string }) => void)
+          | undefined;
+        const integration = new Proxy(
+          {},
+          {
+            get: (_target, key) =>
+              key === "onHookArtifact"
+                ? (callback: typeof listener) => {
+                    listener = callback;
+                  }
+                : () => undefined,
+          }
+        );
+        (
+          child as unknown as {
+            configureExecutionIntegration: (value: unknown) => void;
+          }
+        ).configureExecutionIntegration(integration);
+        listener?.({
+          workflowId: child.id,
+          hookEvent: DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT,
+        });
+        assert.strictEqual(
+          root.getSummary().descendantAttention?.awaitingInput,
+          true
+        );
+        listener?.({
+          workflowId: child.id,
+          hookEvent: HOOK_EVENT_NAMES.PRE_TOOL_USE,
+        });
         assert.strictEqual(root.getSummary().descendantAttention, undefined);
       } finally {
         child.dispose();

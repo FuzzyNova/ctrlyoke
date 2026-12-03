@@ -48,6 +48,8 @@ import type { WorkflowContextMenuTarget } from "@hooks/useWorkflowContextMenu";
 import { Icon } from "../shared/Icon";
 import {
   WORKFLOW_LIST_SECTIONS,
+  DESCENDANT_ATTENTION_LABELS,
+  EXECUTION_STATES,
   type WorkflowListSection,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "../../store/uiStore";
@@ -595,6 +597,27 @@ export const WorkflowList = React.forwardRef<
                   <>
                     <RunningWorkflowItem
                       workflow={row.workflow}
+                      attentionBadge={
+                        row.workflow.descendantAttention &&
+                        row.workflow.executionState !== EXECUTION_STATES.ERROR
+                          ? (() => {
+                              const attention =
+                                row.workflow.descendantAttention;
+                              const label = attention.awaitingInput
+                                ? DESCENDANT_ATTENTION_LABELS.awaitingInput
+                                : attention.state === EXECUTION_STATES.PAUSED
+                                  ? DESCENDANT_ATTENTION_LABELS.paused
+                                  : DESCENDANT_ATTENTION_LABELS.failed;
+                              return (
+                                <Icon
+                                  name="warning"
+                                  title={label}
+                                  aria-label={label}
+                                />
+                              );
+                            })()
+                          : undefined
+                      }
                       isCurrent={row.workflow.id === activeWorkflowId}
                       hasActiveTerminal={runningHasActiveTerminal(
                         row.workflow.id

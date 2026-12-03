@@ -7,6 +7,7 @@ import {
   FAILURE_SOURCES,
   CTRLYOKE_ENV_VARS,
   HARNESS_IDS,
+  HOOK_EVENT_NAMES,
   HEADLESS_SOURCE_MODES,
   HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
   HEADLESS_APPROVAL_MAX_TIMEOUT_MS,
@@ -105,6 +106,7 @@ export interface CliExecutionRunnerDeps {
     logResponse: (response: string, statistics?: string) => void;
     onContextWindowUpdate?: (used: number, size: number) => void;
     onNotificationEvent?: (event: CtrlYokeNotificationEvent) => void;
+    onHookArtifact?: (artifact: HookArtifact) => void;
     onHeadlessPermissionWarning?: (
       toolPermissions: ResolvedProperties["toolPermissions"] | undefined,
       channelAnswersApprovalRequests: boolean,
@@ -294,7 +296,10 @@ export class CliExecutionRunner {
         runId,
         notifyDir,
         onEvent: this.deps.hostCallbacks.onNotificationEvent,
-        onArtifact: (artifact) => this.onTurnStartArtifact(artifact),
+        onArtifact: (artifact) => {
+          this.onTurnStartArtifact(artifact);
+          this.deps.hostCallbacks.onHookArtifact?.(artifact);
+        },
       });
       hookMonitor.start();
     }
@@ -498,6 +503,7 @@ export class CliExecutionRunner {
             notifyDir,
             onEvent: (event) =>
               this.deps.hostCallbacks.onNotificationEvent!(event),
+            onArtifact: this.deps.hostCallbacks.onHookArtifact,
           })
         : null;
     hookMonitor?.start();
@@ -844,6 +850,13 @@ export class CliExecutionRunner {
       { hooksDisabled: ctx?.resolvedProperties?.hooks === null }
     );
     const emittedEvents = new Set(notificationPlan.emitRawEvents);
+    for (const event of [
+      HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT,
+      HOOK_EVENT_NAMES.PRE_TOOL_USE,
+    ]) {
+      if (notificationPlan.installEvents.includes(event))
+        emittedEvents.add(event);
+    }
     const turnStartEvent =
       this.deps.provider.notificationMonitor?.getTurnStartHookEvent?.();
     if (turnStartEvent && ctx?.resolvedProperties?.hooks !== null) {
@@ -944,7 +957,10 @@ export class CliExecutionRunner {
             runId,
             notifyDir,
             onEvent: this.deps.hostCallbacks.onNotificationEvent,
-            onArtifact: (artifact) => this.onTurnStartArtifact(artifact),
+            onArtifact: (artifact) => {
+              this.onTurnStartArtifact(artifact);
+              this.deps.hostCallbacks.onHookArtifact?.(artifact);
+            },
           })
         : null;
       const turnStartWatchdog = this.createTurnStartWatchdog(

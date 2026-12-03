@@ -1,3 +1,7 @@
+import {
+  DERIVED_NOTIFICATION_EVENTS,
+  HOOK_EVENT_NAMES,
+} from "../types/DashboardConstants";
 import * as fs from "fs";
 import * as path from "path";
 import {
@@ -636,6 +640,16 @@ export class WorkflowInstance
   /** Per-workflow dashboard sink (wrapped with WorkflowTaggedSink to inject workflowId) */
   private readonly dashboardSink: IDashboardSink | undefined;
   private readonly headlessApprovalPolicyService: HeadlessApprovalPolicyService;
+  private readonly attentionChangedEmitter = new TypedEmitter<void>();
+  public readonly onAttentionChanged = this.attentionChangedEmitter.event;
+  private hookAwaitingInput = false;
+
+  get isAwaitingInput(): boolean {
+    return (
+      this.hookAwaitingInput ||
+      this.headlessApprovalPolicyService.getPendingRequests().length > 0
+    );
+  }
   private readonly sessionActivityRecorder: SessionActivityRecorder;
   private readonly statusMessageReporter: StatusMessageReporter;
 
@@ -906,7 +920,8 @@ export class WorkflowInstance
       : undefined;
     this.headlessApprovalPolicyService = new HeadlessApprovalPolicyService(
       (message) =>
-        this.dashboardSink?.updateHeadlessApprovalRequest?.(message) ?? false
+        this.dashboardSink?.updateHeadlessApprovalRequest?.(message) ?? false,
+      () => this.attentionChangedEmitter.fire()
     );
 
     // Per-workflow dependencies
@@ -1588,6 +1603,7 @@ export class WorkflowInstance
     // Last: a launcher waiting on this child settles its parent step.
     this.disposeEmitter.fire();
     this.disposeEmitter.dispose();
+    this.attentionChangedEmitter.dispose();
   }
 
   /**
@@ -6205,6 +6221,18 @@ export class WorkflowInstance
     integration.onResponseComplete(() =>
       this._responseCompleteEmitter.fire(undefined)
     );
+    integration.onHookArtifact((artifact) => {
+      if (artifact.workflowId !== this.id) return;
+      const waiting =
+        artifact.hookEvent === DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT;
+      const busy =
+        artifact.hookEvent === HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT ||
+        artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE;
+      if ((waiting || busy) && this.hookAwaitingInput !== waiting) {
+        this.hookAwaitingInput = waiting;
+        this.attentionChangedEmitter.fire();
+      }
+    });
     integration.onNotificationEvent((event) =>
       this.dashboardSink?.notifyNotificationEvent?.(event)
     );

@@ -36,7 +36,8 @@ export class HeadlessApprovalPolicyService {
   constructor(
     private readonly publish: (
       message: HeadlessApprovalRequestMessage
-    ) => boolean
+    ) => boolean,
+    private readonly onChange: () => void = () => {}
   ) {}
 
   static clampTimeoutMs(
@@ -110,6 +111,7 @@ export class HeadlessApprovalPolicyService {
         if (timer) clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
         this.pending.delete(approvalId);
+        this.onChange();
         if (publishRemoval) {
           this.publishRemoval(message);
         }
@@ -117,6 +119,7 @@ export class HeadlessApprovalPolicyService {
       };
 
       this.pending.set(approvalId, { message, settle });
+      this.onChange();
       signal.addEventListener("abort", onAbort, { once: true });
       timer = setTimeout(
         () =>

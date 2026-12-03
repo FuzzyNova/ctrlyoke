@@ -13,7 +13,7 @@ const TERMINAL_RANK = 3;
 
 export interface DescendantAttentionInput {
   state: ExecutionState;
-  waitingOnTerminal: boolean;
+  awaitingInput: boolean;
 }
 
 /** The most urgent descendant, or undefined when none needs attention. */
@@ -22,7 +22,7 @@ export function foldDescendantAttention(
 ): DescendantAttention | undefined {
   let best: { rank: number; entry: DescendantAttentionInput } | undefined;
   for (const entry of descendants) {
-    const rank = entry.waitingOnTerminal
+    const rank = entry.awaitingInput
       ? TERMINAL_RANK
       : (ATTENTION_RANK[entry.state] ?? 0);
     if (rank > 0 && (!best || rank > best.rank)) best = { rank, entry };
@@ -30,7 +30,7 @@ export function foldDescendantAttention(
   return best
     ? {
         state: best.entry.state,
-        waitingOnTerminal: best.entry.waitingOnTerminal,
+        awaitingInput: best.entry.awaitingInput,
       }
     : undefined;
 }
