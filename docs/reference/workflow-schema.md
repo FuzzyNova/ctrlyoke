@@ -50,7 +50,8 @@ say what it does.
 | [Parallel group](#parallel-group) | An authored group of prompt, script or workflow steps. |
 | [Pre-condition](#pre-condition) | Script gate that runs before the prompt. |
 | [End condition](#end-condition) | Validation that runs after the prompt completes. |
-| [Condition presets](#condition-presets) | Author-defined named conditions available to MCP steps. |
+| [Condition presets](#condition-presets) | Author-defined named conditions available to workflow authors and MCP agents. |
+| [Condition reference](#condition-reference) | A reference to a preset declared in this workflow's conditions map. |
 | [Shared script fields](#script-fields) | Shared script execution properties used by endCondition, preCondition, and scriptStep. |
 | [Error behavior](#error-behavior) | Policy for internal errors in any step phase, including pre-conditions, prompts/harnesses, end-conditions, and script steps. |
 | [Usage guard](#usage-guard) | The value of a workflow's `usageGuard` and the `defaults.usageGuard` setting. |
@@ -295,14 +296,14 @@ Secret environment-variable names granted to this prompt or workflow. Prompt-lev
 
 ### `endCondition` {#execution-properties-endcondition}
 
-- **Type:** [End condition](#end-condition) or `null`
+- **Type:** [End condition](#end-condition) or [Condition reference](#condition-reference) or `null`
 - **Settings default:** [`defaults.endCondition`](/reference/settings#defaults-endcondition)
 
 End condition validation to run after this prompt completes. On a step, null (None in the step properties) disables the inherited workflow end condition, even if the workflow defines one. Omitting this field inherits the workflow-level end condition (if any).
 
 ### `preCondition` {#execution-properties-precondition}
 
-- **Type:** [Pre-condition](#pre-condition) or `null`
+- **Type:** [Pre-condition](#pre-condition) or [Condition reference](#condition-reference) or `null`
 - **Settings default:** [`defaults.preCondition`](/reference/settings#defaults-precondition)
 
 Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow. When set at workflow level, all prompts inherit it unless overridden. On a step, null (None in the step properties) disables an inherited pre-condition.
@@ -1113,6 +1114,47 @@ Action on failure: continue or stopWorkflow for any; retry is also allowed for e
 
 Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.
 
+## Condition reference {#condition-reference}
+
+A reference to a preset declared in this workflow's conditions map.
+
+### `use` {#condition-reference-use}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+Name of the workflow condition preset.
+
+### `params` {#condition-reference-params}
+
+- **Type:** map of `string`
+
+Values for the preset's declared environment parameters.
+
+### `retryPrompt` {#condition-reference-retryprompt}
+
+- **Type:** `string`
+
+Template for retry prompt. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:\* works in the step and retry prompts; $endCondition:\* is only available in the retry prompt.
+
+### `passRetryPrompt` {#condition-reference-passretryprompt}
+
+- **Type:** `string`
+
+Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.
+
+### `maxRetries` {#condition-reference-maxretries}
+
+- **Type:** `-1` or `integer` or `string`
+
+Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+
+Accepted forms:
+
+- `-1` or `integer` — Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
 ## Shared script fields {#script-fields}
 
 Shared script execution properties used by endCondition, preCondition, and scriptStep.
@@ -1353,7 +1395,7 @@ Optional setup command run in the named worktree at the start of every run, such
 
 ## Variables {#vars}
 
-Workflow-level variable defaults for <code v-pre>{{varName}}</code> substitution. CLI --var key=value flags override these at runtime. Substituted at run start: defaults.worktree.base, defaults.worktree.branch, defaults.worktree.directory, harness, maxSteps, steps[].enabled, steps[].harness, worktree.base, worktree.branch, worktree.directory. Substituted at dispatch: defaults.worktree.setup, endCondition.compareSource, endCondition.env.\*, endCondition.ignoreCase, endCondition.maxRetries, endCondition.onFail, endCondition.onPass, endCondition.operator, endCondition.passRetryPrompt, endCondition.retryPrompt, endCondition.script, endCondition.timeoutSec, errorBehavior.maxRetries, errorBehavior.onError, errorBehavior.retryDelaySec, executionMode, hooks[].command, hooks[].env.\*, preCondition.compareSource, preCondition.env.\*, preCondition.ignoreCase, preCondition.onFail, preCondition.onPass, preCondition.operator, preCondition.script, preCondition.timeoutSec, priorContextDetail, resumeSession, scriptStep.env.\*, scriptStep.script, steps[].additionalArgs, steps[].agent, steps[].compareSource, steps[].errorBehavior.maxRetries, steps[].errorBehavior.onError, steps[].errorBehavior.retryDelaySec, steps[].executionMode, steps[].expected, steps[].ignoreCase, steps[].model, steps[].name, steps[].onFail, steps[].onPass, steps[].operator, steps[].priorContext.run, steps[].priorContext.workflow, steps[].prompt, steps[].sessionId, steps[].shell, steps[].skills[], steps[].timeoutSec, worktree.setup. Fields without a steps[] prefix (executionMode, errorBehavior.\*, preCondition.\*, endCondition.\* and the rest) are substituted in the effective value, so they cover a placeholder authored on a step, the finalStep, the workflow root or a settings default. Values are validated against the field schema after substitution. Excluded fields include approval and permission settings, MCP server definitions, condition preset contracts, vars themselves, and structural or identity fields.
+Workflow-level variable defaults for <code v-pre>{{varName}}</code> substitution. CLI --var key=value flags override these at runtime. Substituted at run start: defaults.worktree.base, defaults.worktree.branch, defaults.worktree.directory, harness, maxSteps, steps[].enabled, steps[].harness, worktree.base, worktree.branch, worktree.directory. Substituted at dispatch: defaults.worktree.setup, endCondition.compareSource, endCondition.env.\*, endCondition.ignoreCase, endCondition.maxRetries, endCondition.onFail, endCondition.onPass, endCondition.operator, endCondition.passRetryPrompt, endCondition.retryPrompt, endCondition.script, endCondition.timeoutSec, errorBehavior.maxRetries, errorBehavior.onError, errorBehavior.retryDelaySec, executionMode, hooks[].command, hooks[].env.\*, preCondition.compareSource, preCondition.env.\*, preCondition.ignoreCase, preCondition.onFail, preCondition.onPass, preCondition.operator, preCondition.script, preCondition.timeoutSec, priorContextDetail, resumeSession, scriptStep.env.\*, scriptStep.script, steps[].additionalArgs, steps[].agent, steps[].compareSource, steps[].errorBehavior.maxRetries, steps[].errorBehavior.onError, steps[].errorBehavior.retryDelaySec, steps[].executionMode, steps[].expected, steps[].ignoreCase, steps[].model, steps[].name, steps[].onFail, steps[].onPass, steps[].operator, steps[].priorContext.run, steps[].priorContext.workflow, steps[].prompt, steps[].sessionId, steps[].shell, steps[].skills[], steps[].timeoutSec, worktree.setup. Fields without a steps[] prefix (executionMode, errorBehavior.\*, preCondition.\*, endCondition.\* and the rest) are substituted in the effective value, so they cover a placeholder authored on a step, the finalStep, the workflow root or a settings default. Condition references substitute preCondition.params.\* and endCondition.params.\* as environment values, and their retry overrides use the endCondition fields listed above. Values are validated against the field schema after substitution. Excluded fields include approval and permission settings, MCP server definitions, condition preset contracts, vars themselves, and structural or identity fields.
 
 - **Type:** map of `string`
 

@@ -4,6 +4,7 @@ import {
   assertNever,
   getStepType,
   type AuthoredInlineWorkflowDefinition,
+  type ConditionPresetReference,
   type EndCondition,
   type ErrorBehavior,
   type SubWorkflowStep,
@@ -95,8 +96,8 @@ export interface PropertyValues {
   mcpServers: (string | object)[] | null | undefined; // undefined = inherit, null = none, array = custom
   hooks: UserHookConfig[] | null | undefined; // undefined = inherit, null = none, array = custom
   errorBehavior?: ErrorBehavior | null;
-  endCondition?: EndConditionConfig | null;
-  preCondition?: PreCondition | null;
+  endCondition?: EndConditionConfig | ConditionPresetReference | null;
+  preCondition?: PreCondition | ConditionPresetReference | null;
   priorContext?: PriorContext; // undefined = inherit/default
   priorContextDetail?: PriorContextDetail;
   additionalArgs: Disableable<string>; // undefined = inherit, null = none, string = custom args
@@ -1808,6 +1809,7 @@ export const useEditorStore = create<
       const currentEndCondition = state.properties.endCondition ?? {
         ...END_CONDITION_DEFAULTS,
       };
+      if ("use" in currentEndCondition) return state;
       return {
         properties: {
           ...state.properties,
@@ -2175,7 +2177,11 @@ export const useEditorStore = create<
     }
 
     // Add end condition if configured
-    if (properties.endCondition && properties.endCondition.script.trim()) {
+    if (
+      properties.endCondition &&
+      ("use" in properties.endCondition ||
+        properties.endCondition.script.trim())
+    ) {
       result.endCondition = properties.endCondition;
     }
 
@@ -2224,7 +2230,8 @@ export const useEditorStore = create<
     const { properties } = get();
     return (
       properties.endCondition != null &&
-      properties.endCondition.script.trim().length > 0
+      ("use" in properties.endCondition ||
+        properties.endCondition.script.trim().length > 0)
     );
   },
 }));

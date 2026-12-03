@@ -1,3 +1,4 @@
+import type { ConditionPresetReference } from "@root/types/CtrlYokeTypes";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { DrawerRow } from "./DrawerRow";
 import { CustomSelect } from "./CustomSelect";
@@ -99,7 +100,7 @@ function scriptFileName(scriptPath: string): string {
 export interface ScriptConditionValue {
   script?: string;
   env?: Record<string, string>;
-  expected?: string;
+  expected?: string | number;
   operator?: string;
   ignoreCase?: boolean;
   compareSource?: string;
@@ -119,7 +120,7 @@ export interface ScriptConditionValue {
 
 interface ScriptConditionEditorProps {
   /** Current value (null = enabled but no script configured, undefined = not enabled) */
-  value: ScriptConditionValue | null | undefined;
+  value: ScriptConditionValue | ConditionPresetReference | null | undefined;
   /** Called whenever any field changes */
   onChange: (updated: ScriptConditionValue) => void;
   /**
@@ -166,7 +167,22 @@ interface ScriptConditionEditorProps {
  * Timeout + Shell row — interactive/headless/inherit for this step. Pre/end conditions never
  * get this control; they always run headless (see PER_STEP_EXECUTION_MODE_PLAN.md).
  */
-export const ScriptConditionEditor: React.FC<ScriptConditionEditorProps> = ({
+export const ScriptConditionEditor: React.FC<ScriptConditionEditorProps> = (
+  props
+) => {
+  if (props.value && "use" in props.value) {
+    return (
+      <p className="text-sm text-description-fg">Preset: {props.value.use}</p>
+    );
+  }
+  return <CustomScriptConditionEditor {...props} value={props.value} />;
+};
+
+const CustomScriptConditionEditor: React.FC<
+  Omit<ScriptConditionEditorProps, "value"> & {
+    value: ScriptConditionValue | null | undefined;
+  }
+> = ({
   value,
   onChange,
   variant,

@@ -163,6 +163,7 @@ import {
 } from "./EndConditionEvaluator";
 import {
   EndConditionHandler,
+  type ResolvedEndConditionStep,
   SendRetryPromptCallback,
   type RetryContext,
   type SendRetryPromptResult,
@@ -620,8 +621,9 @@ const VAR_SUBSTITUTION_PHASE_LABEL = "Variable substitution";
  * A dispatch substitution failure as an errored evaluation, so it takes the
  * same `errorBehavior` route as a condition script that could not run.
  */
-function varSubstitutionEvaluationResult(
-  error: VarSubstitutionValidationError
+function evaluationErrorResult(
+  message: string,
+  duration = 0
 ): EvaluationResult {
   return {
     passed: false,
@@ -630,8 +632,8 @@ function varSubstitutionEvaluationResult(
     stdout: "",
     stderr: "",
     result: "",
-    error: error.message,
-    duration: 0,
+    error: message,
+    duration,
   };
 }
 
@@ -2729,7 +2731,11 @@ export class WorkflowExecutor {
       SettingsPropertyResolver.resolve(
         fallback ? { ...prompt, ...fallback } : prompt,
         this.getRunStartWorkflow(context),
-        { hostCanProvidePty: context.hostCanProvidePty }
+        {
+          hostCanProvidePty: context.hostCanProvidePty,
+          substituteConditionReference:
+            VarSubstitutor.conditionReferenceSubstitution(vars),
+        }
       ),
       vars
     );
@@ -2910,59 +2916,69 @@ export class WorkflowExecutor {
 
       const runPreCondition = !skipPreCondition;
       skipPreCondition = false;
-      if (
-        runPreCondition &&
-        resolvedPreCondition !== null &&
-        resolvedPreCondition !== undefined &&
-        resolvedPreCondition.script?.trim()
-      ) {
-        const preReport = await this.scriptExecutionReporter.report({
-          context,
-          source: SCRIPT_OUTPUT_SOURCES.PRE_CONDITION,
-          properties: toReportedConditionProperties(resolvedPreCondition),
-          phase: EXECUTION_PHASES.PRE_CONDITION,
-          target: this.toOutputExecutionTarget(target),
-          signedStepIndex: this.getSignedStepIndex(target),
-          runIndex: this.getRunIndexForTarget(context, target),
-          attemptIndex,
-          startReason: getAttemptStartReason(attemptIndex),
-          timestampMs: Date.now(),
-          onPass: resolvedPreCondition.onPass ?? CONDITION_ACTIONS.CONTINUE,
-          onFail: resolvedPreCondition.onFail ?? CONDITION_ACTIONS.SKIP_PROMPT,
-          timeoutMs:
-            ConfigurationUtils.secondsToMs(resolvedPreCondition.timeoutSec) ??
-            ConfigurationUtils.getScriptTimeoutMs(),
-          vars: preVars,
-          secretNames: resolvedPreSecretNames,
-          actionForErrored: this.getErrorConditionAction(
-            preErrorBehavior,
-            preConditionErrorRetryCount
-          ),
-          actionDetail: this.errorRetryActionDetail(
-            preErrorBehavior,
-            preConditionErrorRetryCount
-          ),
-        });
-        const preResult = preReport.evaluationResult;
-        if (preResult.cancelled) {
+      const unresolvedPre =
+        preResolvedProperties.unresolvedConditions?.preCondition;
+      if (runPreCondition) {
+        const preReport = resolvedPreCondition?.script?.trim()
+          ? await this.scriptExecutionReporter.report({
+              context,
+              source: SCRIPT_OUTPUT_SOURCES.PRE_CONDITION,
+              properties: toReportedConditionProperties(resolvedPreCondition),
+              phase: EXECUTION_PHASES.PRE_CONDITION,
+              target: this.toOutputExecutionTarget(target),
+              signedStepIndex: this.getSignedStepIndex(target),
+              runIndex: this.getRunIndexForTarget(context, target),
+              attemptIndex,
+              startReason: getAttemptStartReason(attemptIndex),
+              timestampMs: Date.now(),
+              onPass: resolvedPreCondition.onPass ?? CONDITION_ACTIONS.CONTINUE,
+              onFail:
+                resolvedPreCondition.onFail ?? CONDITION_ACTIONS.SKIP_PROMPT,
+              timeoutMs:
+                ConfigurationUtils.secondsToMs(
+                  resolvedPreCondition.timeoutSec
+                ) ?? ConfigurationUtils.getScriptTimeoutMs(),
+              vars: preVars,
+              secretNames: resolvedPreSecretNames,
+              actionForErrored: this.getErrorConditionAction(
+                preErrorBehavior,
+                preConditionErrorRetryCount
+              ),
+              actionDetail: this.errorRetryActionDetail(
+                preErrorBehavior,
+                preConditionErrorRetryCount
+              ),
+            })
+          : undefined;
+        const preResult = unresolvedPre
+          ? evaluationErrorResult(unresolvedPre.message)
+          : preReport?.evaluationResult;
+        if (preResult?.cancelled) {
           await this.cancelConditionAttempt(context, target, attemptIndex);
           return false;
         }
-        this.recordPreConditionSummary(
-          target,
-          createConditionEvaluationSummary(
-            resolvedPreCondition.script,
-            preResult,
-            {
-              action: preReport.verdict.action,
-              expected: preReport.verdict.expected,
-              compareSource: preReport.verdict.compareSource,
-              operator: preReport.verdict.operator,
-            }
-          )
-        );
+        if (preResult) {
+          this.recordPreConditionSummary(
+            target,
+            createConditionEvaluationSummary(
+              resolvedPreCondition?.script ?? "",
+              preResult,
+              {
+                action:
+                  preReport?.verdict.action ??
+                  this.getErrorConditionAction(
+                    preErrorBehavior,
+                    preConditionErrorRetryCount
+                  ),
+                expected: preReport?.verdict.expected,
+                compareSource: preReport?.verdict.compareSource,
+                operator: preReport?.verdict.operator,
+              }
+            )
+          );
+        }
 
-        if (preResult.errored) {
+        if (preResult?.errored) {
           const preDisposition = await this.handleEvaluationError(
             context,
             target,
@@ -2971,7 +2987,9 @@ export class WorkflowExecutor {
             preResult,
             preErrorBehavior,
             attemptIndex,
-            preConditionErrorRetryCount
+            preConditionErrorRetryCount,
+            false,
+            preReport !== undefined
           );
           if (preDisposition.outcome === CONDITION_ACTIONS.RETRY) {
             if (await this.checkExecutionTimeLimitBeforeRetry()) {
@@ -2986,7 +3004,7 @@ export class WorkflowExecutor {
           if (preDisposition.outcome === WORKFLOW_EXECUTION_OUTCOMES.STOP) {
             return false;
           }
-        } else {
+        } else if (preResult && resolvedPreCondition) {
           const preAction: PreConditionAction = preResult.passed
             ? (resolvedPreCondition.onPass ?? CONDITION_ACTIONS.CONTINUE)
             : (resolvedPreCondition.onFail ?? CONDITION_ACTIONS.SKIP_PROMPT);
@@ -3299,12 +3317,11 @@ export class WorkflowExecutor {
       // Use the resolved end condition (handles workflow-level inheritance via SettingsPropertyResolver)
       // rather than reading prompt.endCondition directly, which misses workflow-level defaults.
       const resolvedEndCondition = resolvedProperties.endCondition;
-      const promptForEval =
-        resolvedEndCondition && resolvedEndCondition !== prompt.endCondition
-          ? { ...prompt, endCondition: resolvedEndCondition }
-          : prompt;
+      const unresolvedEnd =
+        resolvedProperties.unresolvedConditions?.endCondition;
+      const promptForEval = { ...prompt, endCondition: resolvedEndCondition };
 
-      if (resolvedEndCondition) {
+      if (resolvedEndCondition || unresolvedEnd) {
         const responseAttemptIndex = attemptIndex;
         const evaluateEnd = () =>
           this.evaluateEndCondition(
@@ -3323,7 +3340,8 @@ export class WorkflowExecutor {
             vars && Object.keys(vars).length > 0 ? vars : undefined,
             resolvedProperties.errorBehavior,
             resolvedProperties.secrets,
-            responseAttemptIndex
+            responseAttemptIndex,
+            unresolvedEnd?.message
           );
         let endDisposition = await evaluateEnd();
 
@@ -5249,7 +5267,7 @@ export class WorkflowExecutor {
       target,
       signedStepIndex,
       VAR_SUBSTITUTION_PHASE_LABEL,
-      varSubstitutionEvaluationResult(error),
+      evaluationErrorResult(error.message),
       this.resolveSubstitutionFailureErrorBehavior(authoredStep, context, vars),
       attemptIndex,
       errorRetryCount,
@@ -5480,7 +5498,7 @@ export class WorkflowExecutor {
   }
 
   private async evaluateEndCondition(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     integration: HarnessIntegration,
     context: WorkflowExecutionContext,
     target: ExecutionTarget,
@@ -5493,28 +5511,18 @@ export class WorkflowExecutor {
     vars?: Record<string, string>,
     errorBehavior?: ErrorBehavior,
     secretNames: readonly string[] = [],
-    responseAttemptIndex: number = attemptIndex
+    responseAttemptIndex: number = attemptIndex,
+    unresolvedMessage?: string
   ): Promise<PhaseDisposition> {
     Log.trace(
       `[WorkflowExecutor] Evaluating end condition for ${this.describeExecutionTarget(target)}...`
     );
 
     if (!prompt.endCondition?.script) {
-      Log.error(
-        `[WorkflowExecutor] End condition for ${this.describeExecutionTarget(target)} is missing required 'script' property`
+      const missingScriptResult = evaluationErrorResult(
+        unresolvedMessage ?? "End condition missing required 'script' property",
+        duration
       );
-      const missingScriptResult = {
-        passed: false,
-        matchRule: "none" as const,
-        actual: "",
-        actualSource: "exitCode" as const,
-        errored: true,
-        stdout: "",
-        stderr: "",
-        result: "",
-        error: "End condition missing required 'script' property",
-        duration,
-      };
       this.recordEndConditionSummary(
         target,
         createConditionEvaluationSummary(
@@ -5543,7 +5551,8 @@ export class WorkflowExecutor {
         errorRetryCount,
         true,
         // Nothing ran, so there is no script output row to carry the verdict.
-        false
+        false,
+        responseAttemptIndex
       );
     }
 

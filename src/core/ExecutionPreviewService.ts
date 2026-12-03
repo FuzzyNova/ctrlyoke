@@ -500,7 +500,7 @@ export class ExecutionPreviewService {
       try {
         const step = this.substituteDispatchStep(target, variables);
         VarSubstitutor.applyToResolvedProperties(
-          this.resolveTarget(step, preparedWorkflow).properties,
+          this.resolveTarget(step, preparedWorkflow, variables).properties,
           variables
         );
       } catch (error) {
@@ -516,7 +516,7 @@ export class ExecutionPreviewService {
       }
       const resolution =
         preflightMembers.get(target.stepIndex)?.resolvedTarget ??
-        this.resolveTarget(target.step, preparedWorkflow);
+        this.resolveTarget(target.step, preparedWorkflow, variables);
       const normalized = await McpServerNormalizer.applyWithDiagnostics(
         VarSubstitutor.applyToResolvedProperties(
           resolution.properties,
@@ -760,7 +760,8 @@ export class ExecutionPreviewService {
 
   private resolveTarget(
     step: WorkflowStep,
-    workflow: PromptFile
+    workflow: PromptFile,
+    variables?: Readonly<Record<string, string>>
   ): ResolvedExecutionTarget {
     return resolveExecutionProperties(
       isPromptStep(step) ? step : this.scriptAsPrompt(step),
@@ -768,6 +769,8 @@ export class ExecutionPreviewService {
       {
         defaults: this.options.defaults,
         hostCanProvidePty: this.options.hostCanProvidePty,
+        substituteConditionReference:
+          variables && VarSubstitutor.conditionReferenceSubstitution(variables),
       }
     );
   }
@@ -791,7 +794,7 @@ export class ExecutionPreviewService {
     const step = this.substituteDispatchStep(target, variables);
     const promptStep = isPromptStep(step) ? step : this.scriptAsPrompt(step);
     const targetResolution =
-      resolvedTarget ?? this.resolveTarget(step, workflow);
+      resolvedTarget ?? this.resolveTarget(step, workflow, variables);
     const substitutedProperties = VarSubstitutor.applyToResolvedProperties(
       targetResolution.properties,
       variables
@@ -871,6 +874,20 @@ export class ExecutionPreviewService {
       ...mcpNormalizationDiagnostics,
       ...parallelDiagnostics,
       ...secretDiagnostics,
+      ...Object.entries(properties.unresolvedConditions ?? {}).map(
+        ([field, unresolved]): CompatibilityDiagnostic => ({
+          code: COMPATIBILITY_DIAGNOSTIC_CODES.CONDITION_PRESET_UNRESOLVED,
+          severity: "warning",
+          harnessId: properties.harness,
+          capability: field,
+          state: {
+            fidelity: CAPABILITY_FIDELITIES.UNSUPPORTED,
+            mechanism: CAPABILITY_MECHANISMS.NONE,
+            verification: CAPABILITY_VERIFICATION_STATUSES.VERIFIED,
+          },
+          message: `${field}: ${unresolved.message}`,
+        })
+      ),
     ];
 
     if (isScriptStep(step)) {

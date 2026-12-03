@@ -5520,6 +5520,7 @@ export const SCRIPT_VALUELESS_OPERATORS: readonly string[] = [
 export const WORKFLOW_VALIDATION_WARNING_CODES = {
   /** An unrecognized optional key will be ignored by this ctrlyoke version. */
   UNKNOWN_PROPERTY: "unknown-property",
+  CONDITION_PRESET_UNRESOLVED: "condition-preset-unresolved",
   /**
    * A script comparison states a `compareSource`/`operator` but gives no
    * `expected` value, so the stated comparison never runs and the check falls

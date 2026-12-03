@@ -87,6 +87,7 @@ export function toCoreWorkflow(
     sandbox: properties.sandbox,
     sandboxMode: properties.sandboxMode,
     errorBehavior: properties.errorBehavior,
+    conditions: properties.conditions,
     steps: steps.map(toCoreStep),
     ...(finalStep ? { finalStep: toCoreStep(finalStep) } : {}),
   };

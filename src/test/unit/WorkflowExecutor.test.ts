@@ -6049,6 +6049,43 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     );
   });
 
+  test("routes dangling pre- and end-conditions through the phase error policy", async () => {
+    for (const field of ["preCondition", "endCondition"] as const) {
+      for (const keepGoing of [false, true]) {
+        const queue = new PromptQueue();
+        const integration = new MockHarnessIntegration(undefined, false);
+        queue.loadPrompts({
+          steps: [
+            {
+              prompt: "first",
+              [field]: { use: "missing" },
+              ...(keepGoing ? { errorBehavior: { onError: "continue" } } : {}),
+            },
+            { prompt: "after" },
+          ],
+        });
+
+        await makeExecutor(queue).execute(
+          integration,
+          makeContext(integration)
+        );
+
+        const dispatched =
+          field === "endCondition" || keepGoing ? ["first"] : [];
+        if (keepGoing) dispatched.push("after");
+        assert.deepStrictEqual(integration.sentPrompts, dispatched);
+        if (!keepGoing) {
+          const result = queue.getState().results[0];
+          assert.strictEqual(result.status, STEP_STATUS.FAILED);
+          assert.match(
+            result.error ?? "",
+            /unknown condition preset 'missing'/
+          );
+        }
+      }
+    }
+  });
+
   test("routes unknown prompt failures through continue and retry policies", async () => {
     for (const onError of ["continue", "retry"] as const) {
       const queue = new PromptQueue();

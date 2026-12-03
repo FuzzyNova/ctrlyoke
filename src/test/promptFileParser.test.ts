@@ -1,3 +1,4 @@
+import type { EndCondition } from "../types/CtrlYokeTypes";
 import * as assert from "assert";
 import { executionStepText } from "./helpers/stepAssertions";
 import * as fs from "fs/promises";
@@ -1301,7 +1302,7 @@ suite("PromptFileParser Tests", () => {
         const result = await parser.parsePromptFile(filePath);
         assertValidResult(result);
         assert.strictEqual(
-          (result.steps[0] as PromptStep).endCondition?.onPass,
+          ((result.steps[0] as PromptStep).endCondition as EndCondition).onPass,
           "retry"
         );
       } finally {
@@ -2272,6 +2273,42 @@ suite("PromptFileParser Tests", () => {
         await fs.rm(tempDir, { recursive: true, force: true });
       }
     });
+  });
+
+  test("loads condition references and warns only in the workflow where they fail to resolve", async () => {
+    const parsed = await parser.validateAndNormalize(
+      {
+        schemaVersion: 2,
+        conditions: { committed: { usedAs: "endCondition", script: "true" } },
+        endCondition: { use: "committed" },
+        steps: [
+          { prompt: "wrong site", preCondition: { use: "committed" } },
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                {
+                  prompt: "no parent fallback",
+                  endCondition: { use: "committed" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      "references.ctrlyoke.yaml"
+    );
+    assert.deepStrictEqual(parsed.endCondition, { use: "committed" });
+    const warnings = parsed.warnings.filter(
+      ({ code }) =>
+        code === WORKFLOW_VALIDATION_WARNING_CODES.CONDITION_PRESET_UNRESOLVED
+    );
+    assert.deepStrictEqual(
+      warnings.map(({ propertyPointer }) => propertyPointer),
+      ["/steps/0/preCondition", "/steps/1/workflow/steps/0/endCondition"]
+    );
+    assert.match(warnings[0].message, /used as an end condition/);
+    assert.match(warnings[1].message, /unknown condition preset 'committed'/);
   });
 
   suite("validateWorkflowSteps", () => {

@@ -1,4 +1,10 @@
 import {
+  CONDITION_PRESET_UNRESOLVED_REASONS,
+  resolveConditionPreset,
+  type ConditionPresetResolution,
+  type ResolvedConditionByUseSite,
+} from "./ConditionPresetResolver";
+import {
   EXECUTION_MODES,
   CTRLYOKE_MCP_MODES,
   MCP_SERVER_IDS,
@@ -7,6 +13,7 @@ import {
   HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
   HEADLESS_APPROVAL_POLICIES,
   PRIOR_CONTEXT_KEYWORDS,
+  CONDITION_USE_SITES,
   type ExecutionMode,
   type HarnessId,
   type CtrlYokeMcpMode,
@@ -17,6 +24,7 @@ import {
   type SandboxRequest,
 } from "./DashboardConstants";
 import type {
+  ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
   McpServerConfig,
@@ -61,6 +69,7 @@ export interface ExecutionPropertyDefaults {
   hooks?: UserHookConfig[] | null;
   sessionId?: string | number;
   endCondition?: EndCondition | null;
+  defaultMaxRetries?: number;
   preCondition?: PreCondition | null;
   priorContext?: PriorContext;
   priorContextDetail?: PriorContextDetail;
@@ -73,6 +82,70 @@ export interface ExecutionPropertyDefaults {
 export interface ExecutionResolutionContext {
   defaults: ExecutionPropertyDefaults;
   hostCanProvidePty: boolean;
+  substituteConditionReference?: (
+    reference: ConditionPresetReference,
+    site: ConditionField,
+    presets: PromptFile["conditions"]
+  ) => {
+    reference: ConditionPresetReference;
+    conditions: PromptFile["conditions"];
+  };
+}
+
+type ConditionField = "endCondition" | "preCondition";
+
+export function resolveAuthoredCondition<Site extends ConditionField>(
+  workflow: Pick<PromptFile, "conditions">,
+  reference: ConditionPresetReference,
+  site: Site,
+  context?: Pick<ExecutionResolutionContext, "substituteConditionReference"> & {
+    defaultMaxRetries?: number;
+  }
+): ConditionPresetResolution<ResolvedConditionByUseSite[Site]> {
+  try {
+    const effective = context?.substituteConditionReference?.(
+      reference,
+      site,
+      workflow.conditions
+    );
+    if (effective) {
+      return resolveConditionPreset(
+        effective.conditions,
+        effective.reference,
+        site,
+        context?.defaultMaxRetries
+      );
+    }
+    // A numeric placeholder is validated against the preset at dispatch,
+    // when its value is available. Other attachment rules still apply.
+    if (
+      site === CONDITION_USE_SITES.END_CONDITION &&
+      typeof reference.maxRetries === "string"
+    ) {
+      const { maxRetries, ...rest } = reference;
+      const result = resolveConditionPreset(
+        workflow.conditions,
+        rest,
+        site,
+        context?.defaultMaxRetries
+      );
+      return result.resolved
+        ? { resolved: true, value: { ...result.value, maxRetries } }
+        : result;
+    }
+    return resolveConditionPreset(
+      workflow.conditions,
+      reference,
+      site,
+      context?.defaultMaxRetries
+    );
+  } catch (error) {
+    return {
+      resolved: false,
+      reason: CONDITION_PRESET_UNRESOLVED_REASONS.SUBSTITUTION_FAILED,
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 export interface ResolvedExecutionTarget {
@@ -526,12 +599,45 @@ export function resolveExecutionProperties(
       : skills.value;
   const hooks = resolveHooks(prompt, workflow, defaults);
   const sessionId = resolveSessionId(prompt, workflow, defaults);
-  const endCondition = resolveNullable(
+  const unresolvedConditions: ResolvedProperties["unresolvedConditions"] = {};
+  const resolveCondition = <Site extends ConditionField>(
+    site: Site,
+    promptValue:
+      | ResolvedConditionByUseSite[Site]
+      | ConditionPresetReference
+      | null
+      | undefined,
+    workflowValue:
+      | ResolvedConditionByUseSite[Site]
+      | ConditionPresetReference
+      | null
+      | undefined,
+    defaultValue: ResolvedConditionByUseSite[Site] | null | undefined
+  ) => {
+    const { value, source } = resolveNullable(
+      promptValue,
+      workflowValue,
+      defaultValue
+    );
+    if (value && "use" in value) {
+      const result = resolveAuthoredCondition(workflow, value, site, {
+        ...context,
+        defaultMaxRetries:
+          defaults.defaultMaxRetries ?? defaults.endCondition?.maxRetries,
+      });
+      if (!result.resolved) unresolvedConditions[site] = result;
+      return { value: result.resolved ? result.value : undefined, source };
+    }
+    return { value, source };
+  };
+  const endCondition = resolveCondition(
+    CONDITION_USE_SITES.END_CONDITION,
     prompt.endCondition,
     workflow.endCondition,
     defaults.endCondition
   );
-  const preCondition = resolveNullable(
+  const preCondition = resolveCondition(
+    CONDITION_USE_SITES.PRE_CONDITION,
     prompt.preCondition,
     workflow.preCondition,
     defaults.preCondition
@@ -592,6 +698,9 @@ export function resolveExecutionProperties(
     sessionId: sessionId.value,
     endCondition: endCondition.value,
     preCondition: preCondition.value,
+    ...(Object.keys(unresolvedConditions).length
+      ? { unresolvedConditions }
+      : {}),
     priorContext: resolvedPriorContext,
     priorContextDetail: priorContextDetail.value,
     additionalArgs: additionalArgs.value,

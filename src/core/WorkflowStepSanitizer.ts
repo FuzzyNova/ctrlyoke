@@ -36,6 +36,7 @@ import {
   isMultiStepInlineDefinition,
   type InlineSubWorkflowDefinition,
   type ErrorBehavior,
+  type ConditionPresetReference,
   type EndCondition,
   type HarnessId,
   type McpServerConfig,
@@ -618,12 +619,33 @@ function cloneScriptShell(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function cloneEndCondition(value: unknown): EndCondition | null | undefined {
+function cloneConditionReference(
+  value: unknown
+): ConditionPresetReference | undefined {
+  if (!isRecord(value) || typeof value.use !== "string") return undefined;
+  const params = cloneStringRecord(value.params);
+  return {
+    use: value.use,
+    ...(params && { params }),
+    ...(typeof value.retryPrompt === "string" && {
+      retryPrompt: value.retryPrompt,
+    }),
+    ...(typeof value.passRetryPrompt === "string" && {
+      passRetryPrompt: value.passRetryPrompt,
+    }),
+    ...((typeof value.maxRetries === "number" ||
+      typeof value.maxRetries === "string") && {
+      maxRetries: value.maxRetries as number,
+    }),
+  };
+}
+
+function cloneEndCondition(value: unknown): PromptStep["endCondition"] {
   if (value === null) {
     return null;
   }
   if (!isRecord(value) || typeof value.script !== "string") {
-    return undefined;
+    return cloneConditionReference(value);
   }
 
   const env = cloneStringRecord(value.env);
@@ -667,12 +689,12 @@ function cloneEndCondition(value: unknown): EndCondition | null | undefined {
   };
 }
 
-function clonePreCondition(value: unknown): PreCondition | null | undefined {
+function clonePreCondition(value: unknown): PromptStep["preCondition"] {
   if (value === null) {
     return null;
   }
   if (!isRecord(value) || typeof value.script !== "string") {
-    return undefined;
+    return cloneConditionReference(value);
   }
 
   const env = cloneStringRecord(value.env);
@@ -1206,10 +1228,10 @@ export function buildPromptStepProperties(
       hooks: props.hooks as UserHookConfig[] | null,
     }),
     ...(props?.endCondition !== undefined && {
-      endCondition: coerce<EndCondition>(props.endCondition),
+      endCondition: coerce<PromptStep["endCondition"]>(props.endCondition),
     }),
     ...(props?.preCondition !== undefined && {
-      preCondition: props.preCondition as PreCondition | null,
+      preCondition: props.preCondition as PromptStep["preCondition"],
     }),
     ...(props?.errorBehavior !== undefined && {
       errorBehavior: props.errorBehavior as ErrorBehavior | null,

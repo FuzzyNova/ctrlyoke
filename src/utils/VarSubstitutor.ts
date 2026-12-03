@@ -1,3 +1,5 @@
+import type { ExecutionResolutionContext } from "../types/ExecutionPropertyResolver";
+import { getDeclaredPreset } from "./McpNamedPresets";
 import type { ResolvedProperties } from "./SettingsPropertyResolver";
 import type {
   PromptFile,
@@ -29,7 +31,10 @@ import {
   validateWorkflowSchemaValue,
 } from "./WorkflowSchemaValidation";
 import { isRecord } from "./JsonTypeGuards";
-import { BOOLEAN_STRING_VALUES } from "../types/DashboardConstants";
+import {
+  BOOLEAN_STRING_VALUES,
+  CONDITION_USE_SITES,
+} from "../types/DashboardConstants";
 
 /** `code` carried by every {@link VarSubstitutionValidationError}. */
 export const VAR_SUBSTITUTION_VALIDATION_FAILURE_CODE =
@@ -265,6 +270,40 @@ export class VarSubstitutor {
       found.add(text.slice(from, to));
     }
     return [...found];
+  }
+
+  /** Substitute numeric retries before validating an override against its preset. */
+  static conditionReferenceSubstitution(
+    vars: Readonly<Record<string, string>>
+  ): NonNullable<ExecutionResolutionContext["substituteConditionReference"]> {
+    return (reference, site, conditions) => {
+      if (
+        site !== CONDITION_USE_SITES.END_CONDITION ||
+        reference.maxRetries === undefined
+      ) {
+        return { reference, conditions };
+      }
+      const preset = getDeclaredPreset(conditions, reference.use);
+      if (!preset) return { reference, conditions };
+      // Check the override against the same budget the effective gate would use.
+      const entry = VAR_SUBSTITUTION_POLICY["endCondition.maxRetries"];
+      const substitute = (value: number | undefined) =>
+        this.resolveValueField(entry, value, vars, entry.path.join(".")) as
+          number | undefined;
+      return {
+        reference: {
+          ...reference,
+          maxRetries: substitute(reference.maxRetries),
+        },
+        conditions: {
+          ...conditions,
+          [reference.use]: {
+            ...preset,
+            maxRetries: substitute(preset.maxRetries),
+          },
+        },
+      };
+    };
   }
 
   /**

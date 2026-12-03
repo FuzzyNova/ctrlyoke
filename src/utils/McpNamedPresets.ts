@@ -10,7 +10,9 @@ export function getDeclaredPreset<Preset>(
   presets: Readonly<Record<string, Preset>> | undefined,
   name: string
 ): Preset | undefined {
-  return presets && Object.hasOwn(presets, name) ? presets[name] : undefined;
+  return presets && Object.prototype.hasOwnProperty.call(presets, name)
+    ? presets[name]
+    : undefined;
 }
 
 /**

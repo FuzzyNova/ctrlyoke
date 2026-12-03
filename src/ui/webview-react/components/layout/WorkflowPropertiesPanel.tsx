@@ -2201,20 +2201,23 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     />
                     Pre-Condition
                   </label>
-                  {preConditionEnabled && (
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.PRE_CONDITION}
-                      show={isDifferentFromGlobal(
-                        PROMPT_PROPERTIES.PRE_CONDITION
-                      )}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.PRE_CONDITION,
-                          workflowProperties.preCondition
-                        )
-                      }
-                    />
-                  )}
+                  {preConditionEnabled &&
+                    !(
+                      effectivePreCondition && "use" in effectivePreCondition
+                    ) && (
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.PRE_CONDITION}
+                        show={isDifferentFromGlobal(
+                          PROMPT_PROPERTIES.PRE_CONDITION
+                        )}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.PRE_CONDITION,
+                            workflowProperties.preCondition
+                          )
+                        }
+                      />
+                    )}
                 </div>
                 <p className="text-xs text-description-fg">
                   Runs a script before each prompt. Use to gate execution based
@@ -2227,10 +2230,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     <ScriptConditionEditor
                       variant={PROMPT_PROPERTIES.PRE_CONDITION}
                       schemaPath="preCondition"
-                      value={
-                        effectivePreCondition as
-                          ScriptConditionValue | null | undefined
-                      }
+                      value={effectivePreCondition}
                       onChange={handlePreConditionChange}
                       narrow={isNarrow}
                       disabled={!preConditionEnabled}
@@ -2259,20 +2259,23 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     />
                     End Condition
                   </label>
-                  {endConditionEnabled && (
-                    <SetAsDefaultButton
-                      property={PROMPT_PROPERTIES.END_CONDITION}
-                      show={isDifferentFromGlobal(
-                        PROMPT_PROPERTIES.END_CONDITION
-                      )}
-                      onSetDefault={() =>
-                        handleSetAsDefault(
-                          PROMPT_PROPERTIES.END_CONDITION,
-                          workflowProperties.endCondition
-                        )
-                      }
-                    />
-                  )}
+                  {endConditionEnabled &&
+                    !(
+                      effectiveEndCondition && "use" in effectiveEndCondition
+                    ) && (
+                      <SetAsDefaultButton
+                        property={PROMPT_PROPERTIES.END_CONDITION}
+                        show={isDifferentFromGlobal(
+                          PROMPT_PROPERTIES.END_CONDITION
+                        )}
+                        onSetDefault={() =>
+                          handleSetAsDefault(
+                            PROMPT_PROPERTIES.END_CONDITION,
+                            workflowProperties.endCondition
+                          )
+                        }
+                      />
+                    )}
                 </div>
                 <p className="text-xs text-description-fg">
                   Use to validate the prompt&apos;s work and determine whether
@@ -2285,10 +2288,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     <ScriptConditionEditor
                       variant={PROMPT_PROPERTIES.END_CONDITION}
                       schemaPath="endCondition"
-                      value={
-                        effectiveEndCondition as
-                          ScriptConditionValue | null | undefined
-                      }
+                      value={effectiveEndCondition}
                       onChange={handleEndConditionChange}
                       narrow={isNarrow}
                       disabled={!endConditionEnabled}

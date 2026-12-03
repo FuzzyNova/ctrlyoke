@@ -110,11 +110,9 @@ export function usePropertiesTabOverrides(
       ),
       hooks: getHooksTabOverride(resolvedHooks, hasHookCompatibilityWarning),
       mcp: getMcpTabOverride(resolvedMcp, hasMcpCompatibilityWarning),
-      validation: getValidationTabOverride(
-        resolvedEndCondition?.script
-          ? resolvedEndCondition
-          : resolvedPreCondition
-      ),
+      validation:
+        getValidationTabOverride(resolvedEndCondition) ??
+        getValidationTabOverride(resolvedPreCondition),
       context: getContextTabOverride(
         resolvedResumeSession,
         resolvedPriorContext

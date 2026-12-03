@@ -1054,6 +1054,12 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(validateSettings.errors)
     );
+    for (const field of ["endCondition", "preCondition"]) {
+      assert.strictEqual(
+        validateSettings({ defaults: { [field]: { use: "committed" } } }),
+        false
+      );
+    }
     assert.strictEqual(validateSettings({ server: { port: 65536 } }), false);
     assert.strictEqual(validateSettings({ server: { port: 0 } }), false);
     assert.strictEqual(validateSettings({ queue: { maxSteps: 1.5 } }), false);

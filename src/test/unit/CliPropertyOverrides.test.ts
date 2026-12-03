@@ -1,3 +1,4 @@
+import type { ScriptProperties } from "../../types/CtrlYokeTypes";
 import * as assert from "assert";
 import { asPromptStep, asScriptStep } from "../helpers/stepAssertions";
 import { suite, test } from "mocha";
@@ -129,8 +130,14 @@ suite("CLI property overrides", () => {
       allowedTools: ["new-allow"],
       deniedTools: ["new-deny"],
     });
-    assert.strictEqual(first.preCondition?.timeoutSec, 17);
-    assert.strictEqual(first.endCondition?.timeoutSec, 17);
+    assert.strictEqual(
+      (first.preCondition as ScriptProperties | undefined)?.timeoutSec,
+      17
+    );
+    assert.strictEqual(
+      (first.endCondition as ScriptProperties | undefined)?.timeoutSec,
+      17
+    );
     assert.strictEqual(
       asScriptStep(workflow.steps![1]).executionMode,
       "headless"
@@ -168,10 +175,19 @@ suite("CLI property overrides", () => {
 
     applyCliPropertyOverrides(workflow, overrides);
 
-    assert.strictEqual(workflow.preCondition?.timeoutSec, 5);
-    assert.strictEqual(workflow.endCondition?.timeoutSec, 5);
     assert.strictEqual(
-      (workflow.steps![1] as PromptStep).endCondition?.timeoutSec,
+      (workflow.preCondition as ScriptProperties | undefined)?.timeoutSec,
+      5
+    );
+    assert.strictEqual(
+      (workflow.endCondition as ScriptProperties | undefined)?.timeoutSec,
+      5
+    );
+    assert.strictEqual(
+      (
+        (workflow.steps![1] as PromptStep).endCondition as
+          ScriptProperties | undefined
+      )?.timeoutSec,
       5
     );
     assert.strictEqual((workflow.steps![2] as PromptStep).endCondition, null);
@@ -194,10 +210,21 @@ suite("CLI property overrides", () => {
         scriptTimeout: 5,
       })
     );
-    assert.strictEqual(unchangedWorkflow.preCondition?.timeoutSec, 500);
-    assert.strictEqual(unchangedWorkflow.endCondition?.timeoutSec, 600);
     assert.strictEqual(
-      (unchangedWorkflow.steps![0] as PromptStep).endCondition?.timeoutSec,
+      (unchangedWorkflow.preCondition as ScriptProperties | undefined)
+        ?.timeoutSec,
+      500
+    );
+    assert.strictEqual(
+      (unchangedWorkflow.endCondition as ScriptProperties | undefined)
+        ?.timeoutSec,
+      600
+    );
+    assert.strictEqual(
+      (
+        (unchangedWorkflow.steps![0] as PromptStep).endCondition as
+          ScriptProperties | undefined
+      )?.timeoutSec,
       700
     );
   });

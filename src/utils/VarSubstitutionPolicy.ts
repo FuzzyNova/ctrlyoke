@@ -59,6 +59,8 @@ interface VarSubstitutionEntryBase {
   readonly view: VarSubstitutionView;
   /** Property path inside `view`; `[]` and `*` match every item or map value. */
   readonly path: readonly string[];
+  /** Authored fields that map to this path when a preset is resolved. */
+  readonly conditionReferenceFields?: readonly string[];
   /**
    * For a `*` map: the sibling property of the map listing keys that stay
    * literal (agent-supplied preset param values).
@@ -351,10 +353,13 @@ export const VAR_SUBSTITUTION_POLICY = {
     ["preCondition", "ignoreCase"],
     SCRIPT_PROPERTY("ignoreCase")
   ),
-  "endCondition.maxRetries": resolvedValue(
-    ["endCondition", "maxRetries"],
-    "/$defs/endCondition/properties/maxRetries/oneOf/0"
-  ),
+  "endCondition.maxRetries": {
+    ...resolvedValue(
+      ["endCondition", "maxRetries"],
+      "/$defs/endCondition/properties/maxRetries/oneOf/0"
+    ),
+    conditionReferenceFields: ["maxRetries"],
+  },
   "endCondition.onPass": resolvedValue(
     ["endCondition", "onPass"],
     "/$defs/endCondition/properties/onPass/oneOf/0"
@@ -396,40 +401,52 @@ export const VAR_SUBSTITUTION_POLICY = {
     VIEW.RESOLVED_PROPERTIES,
     ["preCondition", "script"]
   ),
-  "preCondition.env.*": textField(
-    DISPATCH,
-    ADVISORY,
-    VIEW.RESOLVED_PROPERTIES,
-    ["preCondition", "env", EACH_KEY],
-    LITERAL_ENV_OPTIONS
-  ),
+  "preCondition.env.*": {
+    ...textField(
+      DISPATCH,
+      ADVISORY,
+      VIEW.RESOLVED_PROPERTIES,
+      ["preCondition", "env", EACH_KEY],
+      LITERAL_ENV_OPTIONS
+    ),
+    conditionReferenceFields: ["params", EACH_KEY],
+  },
   "endCondition.script": textField(
     DISPATCH,
     ADVISORY,
     VIEW.RESOLVED_PROPERTIES,
     ["endCondition", "script"]
   ),
-  "endCondition.env.*": textField(
-    DISPATCH,
-    ADVISORY,
-    VIEW.RESOLVED_PROPERTIES,
-    ["endCondition", "env", EACH_KEY],
-    LITERAL_ENV_OPTIONS
-  ),
-  "endCondition.retryPrompt": textField(
-    DISPATCH,
-    ADVISORY,
-    VIEW.RESOLVED_PROPERTIES,
-    ["endCondition", "retryPrompt"],
-    PROMPT_TEXT_OPTIONS
-  ),
-  "endCondition.passRetryPrompt": textField(
-    DISPATCH,
-    ADVISORY,
-    VIEW.RESOLVED_PROPERTIES,
-    ["endCondition", "passRetryPrompt"],
-    PROMPT_TEXT_OPTIONS
-  ),
+  "endCondition.env.*": {
+    ...textField(
+      DISPATCH,
+      ADVISORY,
+      VIEW.RESOLVED_PROPERTIES,
+      ["endCondition", "env", EACH_KEY],
+      LITERAL_ENV_OPTIONS
+    ),
+    conditionReferenceFields: ["params", EACH_KEY],
+  },
+  "endCondition.retryPrompt": {
+    ...textField(
+      DISPATCH,
+      ADVISORY,
+      VIEW.RESOLVED_PROPERTIES,
+      ["endCondition", "retryPrompt"],
+      PROMPT_TEXT_OPTIONS
+    ),
+    conditionReferenceFields: ["retryPrompt"],
+  },
+  "endCondition.passRetryPrompt": {
+    ...textField(
+      DISPATCH,
+      ADVISORY,
+      VIEW.RESOLVED_PROPERTIES,
+      ["endCondition", "passRetryPrompt"],
+      PROMPT_TEXT_OPTIONS
+    ),
+    conditionReferenceFields: ["passRetryPrompt"],
+  },
   "scriptStep.script": textField(DISPATCH, ADVISORY, VIEW.SCRIPT_STEP, [
     "script",
   ]),

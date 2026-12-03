@@ -190,9 +190,16 @@ const WORKFLOW_PAGES = [
       {
         id: "condition-presets",
         title: "Condition presets",
-        summary: "Author-defined named conditions available to MCP steps.",
+        summary:
+          "Author-defined named conditions available to workflow authors and MCP agents.",
         refs: ["#/$defs/conditionPreset"],
         properties: [{ pointer: "#/$defs/conditionPreset/properties" }],
+      },
+      {
+        id: "condition-reference",
+        title: "Condition reference",
+        refs: ["#/$defs/conditionReference"],
+        properties: [{ pointer: "#/$defs/conditionReference/properties" }],
       },
       {
         id: "script-fields",

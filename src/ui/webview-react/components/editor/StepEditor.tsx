@@ -1455,7 +1455,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       setScriptOnFail(updated.onFail ?? CONDITION_ACTIONS.STOP_WORKFLOW);
       setScriptCompareSource(updated.compareSource ?? DEFAULT_COMPARE_SOURCE);
       setScriptOperator(updated.operator ?? DEFAULT_SCRIPT_OPERATOR);
-      setScriptExpected(updated.expected ?? "");
+      setScriptExpected(String(updated.expected ?? ""));
       setScriptIgnoreCase(updated.ignoreCase ?? false);
       setScriptEnv(updated.env);
       setScriptExecutionMode(updated.executionMode);

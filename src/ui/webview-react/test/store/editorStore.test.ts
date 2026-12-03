@@ -1,3 +1,4 @@
+import type { EndCondition } from "@root/types/CtrlYokeTypes";
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   useEditorStore,
@@ -465,7 +466,9 @@ describe("clearPersistedNewStepDraft", () => {
 describe("setEndCondition", () => {
   it("sets end condition and marks dirty", () => {
     store().setEndCondition({ script: "npm test" });
-    expect(store().properties.endCondition?.script).toBe("npm test");
+    expect(
+      (store().properties.endCondition as EndCondition | undefined)?.script
+    ).toBe("npm test");
     expect(store().isDirty).toBe(true);
     expect(store().hasEndCondition()).toBe(true);
   });
@@ -481,7 +484,9 @@ describe("setEndCondition", () => {
 describe("updateEndConditionField", () => {
   it("updates a single field using defaults as base when none set", () => {
     store().updateEndConditionField("script", "pytest");
-    expect(store().properties.endCondition?.script).toBe("pytest");
+    expect(
+      (store().properties.endCondition as EndCondition | undefined)?.script
+    ).toBe("pytest");
     expect(store().properties.endCondition?.maxRetries).toBe(
       END_CONDITION_DEFAULTS.maxRetries
     );
@@ -490,7 +495,9 @@ describe("updateEndConditionField", () => {
   it("updates maxRetries without touching other fields", () => {
     store().setEndCondition({ script: "npm test" });
     store().updateEndConditionField("maxRetries", 3);
-    expect(store().properties.endCondition?.script).toBe("npm test");
+    expect(
+      (store().properties.endCondition as EndCondition | undefined)?.script
+    ).toBe("npm test");
     expect(store().properties.endCondition?.maxRetries).toBe(3);
   });
 });
@@ -899,10 +906,20 @@ describe("getPromptProperties", () => {
     expect(store().getPromptProperties().enabled).toBe(false);
   });
 
+  it("includes an authored condition reference without requiring a script", () => {
+    const reference = { use: "committed" };
+    store().setProperty("endCondition", reference);
+    expect(store().hasEndCondition()).toBe(true);
+    expect(store().getPromptProperties().endCondition).toEqual(reference);
+  });
+
   it("includes endCondition when script is non-empty", () => {
     store().setPromptText("Run tests");
     store().setEndCondition({ script: "npm test" });
-    expect(store().getPromptProperties().endCondition?.script).toBe("npm test");
+    expect(
+      (store().getPromptProperties().endCondition as EndCondition | undefined)
+        ?.script
+    ).toBe("npm test");
   });
 
   it("omits endCondition when script is empty/blank", () => {

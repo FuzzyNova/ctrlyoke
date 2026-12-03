@@ -121,6 +121,12 @@ function conditionChip(
   condition: PromptStep["endCondition"] | PromptStep["preCondition"]
 ): StepOverrideChip | undefined {
   if (condition === null) return { label: `${prefix}: disabled` };
+  if (condition && "use" in condition) {
+    return {
+      label: `${prefix}: ${shorten(condition.use, 30)}`,
+      title: `${field}: preset ${condition.use}`,
+    };
+  }
   if (!condition?.script) return undefined;
   return {
     label: `${prefix}: ${shorten(basename(condition.script), 30)}`,

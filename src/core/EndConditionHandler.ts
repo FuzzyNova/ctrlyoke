@@ -1,5 +1,6 @@
 import {
   PromptStep,
+  type EndCondition,
   type ScriptProperties,
   type WorkflowAttemptTarget,
   type EndConditionAction,
@@ -84,6 +85,10 @@ export type RetryPromptSendDisposition = {
 export type SendRetryPromptResult =
   { attemptIndex: number } | RetryPromptSendDisposition;
 
+export type ResolvedEndConditionStep = PromptStep & {
+  endCondition?: EndCondition | null;
+};
+
 export type SendRetryPromptCallback = (
   retryPromptStep: PromptStep,
   currentIndex: number,
@@ -133,7 +138,7 @@ export class EndConditionHandler {
    * @returns Result object with shouldContinue and optional failureReason
    */
   async handleEndConditionResult(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     evaluationResult: EvaluationResult,
     retryContext: RetryContext,
     sendRetryPrompt: SendRetryPromptCallback
@@ -168,7 +173,7 @@ export class EndConditionHandler {
    * re-evaluation behavior.
    */
   private async handleEndConditionIterative(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     initialEvaluationResult: EvaluationResult,
     retryContext: RetryContext,
     sendRetryPrompt: SendRetryPromptCallback
@@ -338,7 +343,7 @@ export class EndConditionHandler {
   }
 
   private async sendRetryPromptAndEvaluate(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     evaluationResult: EvaluationResult,
     retryContext: RetryContext,
     sendRetryPrompt: SendRetryPromptCallback,
@@ -494,7 +499,7 @@ export class EndConditionHandler {
    * Call it before the retry count for this evaluation is incremented.
    */
   resolveEndConditionAction(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     evaluationResult: EvaluationResult,
     target: WorkflowAttemptTarget
   ): EndConditionAction {
@@ -526,7 +531,7 @@ export class EndConditionHandler {
   }
 
   private recordPassingEvaluation(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     evaluationResult: EvaluationResult,
     target: WorkflowAttemptTarget
   ): void {
@@ -534,7 +539,7 @@ export class EndConditionHandler {
   }
 
   private recordEndConditionEvaluation(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     evaluationResult: EvaluationResult,
     target: WorkflowAttemptTarget
   ): void {
@@ -583,7 +588,7 @@ export class EndConditionHandler {
    * Build retry prompt from template with placeholder replacement
    */
   buildRetryPrompt(
-    prompt: PromptStep,
+    prompt: ResolvedEndConditionStep,
     evaluationResult: EvaluationResult
   ): string {
     // Get effective retry prompt (including defaults from settings)
@@ -612,7 +617,7 @@ export class EndConditionHandler {
    * Build the prompt sent after a passing end-condition evaluation.
    * A missing pass template deliberately falls back to the step's own prompt.
    */
-  buildPassRetryPrompt(prompt: PromptStep): string {
+  buildPassRetryPrompt(prompt: ResolvedEndConditionStep): string {
     const passRetryPromptTemplate =
       this.promptQueue.getEffectivePassRetryPrompt(prompt);
 

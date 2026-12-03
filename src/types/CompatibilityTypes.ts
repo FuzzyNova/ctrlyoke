@@ -68,6 +68,7 @@ export const COMPATIBILITY_DIAGNOSTIC_CODES = {
   HOOK_EVENT_UNSUPPORTED: "compatibility.hooks.event.unsupported",
   HOOK_EVENT_PARTIAL: "compatibility.hooks.event.partial",
   HOOK_EVENT_UNVERIFIED: "compatibility.hooks.event.unverified",
+  CONDITION_PRESET_UNRESOLVED: "conditionPreset.unresolved",
   SECRETS_UNRESOLVED: "secrets.unresolved",
   /** The workspace is the home directory, so workspace harness config is user config. */
   HOME_WORKSPACE_USER_CONFIG: "workspace.homeDirectory.userConfig",

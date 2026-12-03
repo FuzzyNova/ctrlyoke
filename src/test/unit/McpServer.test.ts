@@ -1,3 +1,4 @@
+import type { ScriptProperties } from "../../types/CtrlYokeTypes";
 import * as assert from "assert";
 import { asPromptStep, executionRuntime } from "../helpers/stepAssertions";
 import { spawnSync } from "child_process";
@@ -4016,18 +4017,27 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ).preCondition;
     assert.strictEqual(resumedCondition?.env?.BUG_FILE, "{{secretish}}");
     assert.strictEqual(
-      (persisted.steps![3] as PromptStep).endCondition?.script,
+      (
+        (persisted.steps![3] as PromptStep).endCondition as
+          ScriptProperties | undefined
+      )?.script,
       "git status --porcelain"
     );
     assert.deepStrictEqual(
-      (persisted.steps![4] as PromptStep).preCondition?.env,
+      (
+        (persisted.steps![4] as PromptStep).preCondition as
+          ScriptProperties | undefined
+      )?.env,
       {
         PREFIX: "src/",
         BUG_FILE: "b.md",
       }
     );
     assert.strictEqual(
-      (persisted.steps![2] as PromptStep).preCondition?.script,
+      (
+        (persisted.steps![2] as PromptStep).preCondition as
+          ScriptProperties | undefined
+      )?.script,
       'node "$BUG_FILE"'
     );
 
@@ -4053,7 +4063,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     assert.strictEqual(
-      (later.steps![2] as PromptStep).endCondition?.script,
+      (
+        (later.steps![2] as PromptStep).endCondition as
+          ScriptProperties | undefined
+      )?.script,
       "git status --porcelain"
     );
   });
@@ -4194,8 +4207,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     const appended = persisted.steps!.at(-1) as PromptStep;
-    assert.strictEqual(appended.endCondition?.script, "true");
-    assert.strictEqual(appended.preCondition?.script, "true");
+    assert.strictEqual(
+      (appended.endCondition as ScriptProperties | undefined)?.script,
+      "true"
+    );
+    assert.strictEqual(
+      (appended.preCondition as ScriptProperties | undefined)?.script,
+      "true"
+    );
     assert.ok(!("usedAs" in (appended.endCondition ?? {})));
   });
 

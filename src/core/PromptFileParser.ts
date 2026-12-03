@@ -1,3 +1,5 @@
+import { resolveAuthoredCondition } from "../types/ExecutionPropertyResolver";
+import type { ConditionPresetReference } from "../types/CtrlYokeTypes";
 import * as fs from "fs/promises";
 import * as path from "path";
 import {
@@ -30,7 +32,10 @@ import {
   type WorkflowValidationResult,
   type WorkflowValidationWarning,
 } from "../types/CtrlYokeTypes";
-import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
+import {
+  ConfigurationUtils,
+  PATH_CONSTANTS,
+} from "../utils/ConfigurationUtils";
 import { toError } from "../utils/ErrorUtils";
 import { isRecord as isObject } from "../utils/JsonTypeGuards";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
@@ -989,6 +994,17 @@ export class PromptFileParser {
       }
       issues.unshift(...shapeIssues);
     }
+    const conditionWarnings =
+      validation.errors.length === 0
+        ? this.conditionReferenceWarnings(parsed)
+        : [];
+    for (const warning of conditionWarnings) {
+      issues.push({
+        instancePath: warning.propertyPointer,
+        message: warning.message,
+        severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.WARNING,
+      });
+    }
     const uniqueIssues = new Map<string, WorkflowTextValidationIssue>();
     for (const issue of issues) {
       uniqueIssues.set(`${issue.instancePath}\0${issue.message}`, issue);
@@ -1005,8 +1021,49 @@ export class PromptFileParser {
     return {
       parsed,
       issues: [...uniqueIssues.values()],
-      warnings: [...validation.warnings, ...emptyInlineWarnings],
+      warnings: [
+        ...validation.warnings,
+        ...emptyInlineWarnings,
+        ...conditionWarnings,
+      ],
     };
+  }
+
+  private conditionReferenceWarnings(
+    parsed: unknown
+  ): WorkflowValidationWarning[] {
+    const warnings: WorkflowValidationWarning[] = [];
+    const scopes = new Map<string, Pick<PromptFile, "conditions">>();
+    visitInlineDefinitionBoundaries(parsed, "", ({ node, pointer, kind }) => {
+      if (kind === INLINE_BOUNDARY_KINDS.DEFINITION) {
+        scopes.set(pointer, node as Pick<PromptFile, "conditions">);
+      }
+      const inlineAt = pointer.lastIndexOf("/workflow");
+      const scope = scopes.get(
+        inlineAt < 0 ? "" : pointer.slice(0, inlineAt + "/workflow".length)
+      );
+      for (const field of ["preCondition", "endCondition"] as const) {
+        const reference = node[field];
+        if (!scope || !isObject(reference) || typeof reference.use !== "string")
+          continue;
+        const result = resolveAuthoredCondition(
+          scope,
+          reference as unknown as ConditionPresetReference,
+          field,
+          {
+            defaultMaxRetries: ConfigurationUtils.getDefaultMaxRetries(),
+          }
+        );
+        if (!result.resolved) {
+          warnings.push({
+            code: WORKFLOW_VALIDATION_WARNING_CODES.CONDITION_PRESET_UNRESOLVED,
+            message: result.message,
+            propertyPointer: `${pointer}/${field}`,
+          });
+        }
+      }
+    });
+    return warnings;
   }
 
   private assertSupportedWorkflowSchema(
@@ -1848,13 +1905,13 @@ export class PromptFileParser {
     if (!isPromptStep(step)) return [];
 
     const sites: { config: ScriptProperties; pointer: string }[] = [];
-    if (step.endCondition) {
+    if (step.endCondition && !("use" in step.endCondition)) {
       sites.push({
         config: step.endCondition,
         pointer: `${stepPointer}/endCondition`,
       });
     }
-    if (step.preCondition) {
+    if (step.preCondition && !("use" in step.preCondition)) {
       sites.push({
         config: step.preCondition,
         pointer: `${stepPointer}/preCondition`,
@@ -2178,7 +2235,7 @@ export class PromptFileParser {
         rejectStep(index, `Prompt ${index + 1}: Empty prompt text`);
       }
 
-      if (item.endCondition) {
+      if (item.endCondition && !("use" in item.endCondition)) {
         if (!item.endCondition.script) {
           rejectStep(
             index,

@@ -209,6 +209,62 @@ suite("VarSubstitutionPolicy documentation", () => {
     );
   });
 
+  test("substitutes effective preset parameters and retries, keeping the reference authored", () => {
+    const reference = {
+      use: "check",
+      params: { TARGET: "{{target}}" },
+      retryPrompt: "Retry {{target}}",
+      passRetryPrompt: "Pass {{target}}",
+      maxRetries: "{{retries}}" as unknown as number,
+    };
+    const vars = { target: "src", retries: "2" };
+    const workflow = {
+      conditions: {
+        check: {
+          usedAs: "endCondition" as const,
+          script: "check",
+          params: ["TARGET"],
+          maxRetries: 3,
+        },
+      },
+      endCondition: reference,
+    };
+    const options = {
+      substituteConditionReference:
+        VarSubstitutor.conditionReferenceSubstitution(vars),
+    };
+    const resolved = SettingsPropertyResolver.resolve(
+      { prompt: "Run" },
+      workflow,
+      options
+    );
+    const dispatched = VarSubstitutor.applyToResolvedProperties(resolved, vars);
+    assert.deepStrictEqual(dispatched.endCondition, {
+      script: "check",
+      env: { TARGET: "src" },
+      maxRetries: 2,
+      retryPrompt: "Retry src",
+      passRetryPrompt: "Pass src",
+    });
+    assert.strictEqual(workflow.endCondition.params.TARGET, "{{target}}");
+
+    const aboveBudget = SettingsPropertyResolver.resolve(
+      { prompt: "Run" },
+      workflow,
+      {
+        substituteConditionReference:
+          VarSubstitutor.conditionReferenceSubstitution({
+            ...vars,
+            retries: "4",
+          }),
+      }
+    );
+    assert.match(
+      aboveBudget.unresolvedConditions?.endCondition?.message ?? "",
+      /exceeds preset/
+    );
+  });
+
   test("inherited execution properties are substituted from any level", () => {
     const vars = { mode: "headless", n: "2", f: "continue", resume: "false" };
     const workflow = {
@@ -504,6 +560,25 @@ suite("VarSubstitutionPolicy documentation", () => {
         assert.ok(inline.has(place), `${field}: ${place} missing in inline`);
       }
     }
+  });
+
+  test("every substitutable reference property maps to its effective dispatch policy", () => {
+    const schema = JSON.parse(
+      fs.readFileSync(repoPath("schemas", "workflow-schema.json"), "utf8")
+    ) as SchemaNode;
+    const properties = Object.keys(
+      schema.$defs.conditionReference.properties
+    ).filter((field) => field !== "use");
+    const endFields = POLICY_ENTRIES.flatMap(([, entry]) =>
+      entry.path[0] === "endCondition" && entry.conditionReferenceFields
+        ? [entry.conditionReferenceFields[0]]
+        : []
+    );
+    assert.deepStrictEqual(endFields.sort(), properties.sort());
+    assert.deepStrictEqual(
+      VAR_SUBSTITUTION_POLICY["preCondition.env.*"].conditionReferenceFields,
+      ["params", "*"]
+    );
   });
 
   test("each view path is owned by one entry, and excluded fields have none", () => {

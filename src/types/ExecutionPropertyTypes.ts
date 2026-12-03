@@ -1,3 +1,4 @@
+import type { ConditionPresetUnresolvedReason } from "./ConditionPresetResolver";
 import type {
   EndCondition,
   ErrorBehavior,
@@ -47,6 +48,15 @@ export interface ResolvedProperties {
   sessionId?: string | number;
   endCondition?: EndCondition;
   preCondition?: PreCondition;
+  unresolvedConditions?: Partial<
+    Record<
+      "endCondition" | "preCondition",
+      {
+        reason: ConditionPresetUnresolvedReason;
+        message: string;
+      }
+    >
+  >;
   priorContext?: PriorContext;
   priorContextDetail?: PriorContextDetail;
   additionalArgs?: string;

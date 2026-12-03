@@ -72,6 +72,10 @@ steps:
 | Run start | `defaults.worktree.base`, `defaults.worktree.branch`, `defaults.worktree.directory`, `harness`, `maxSteps`, `steps[].enabled`, `steps[].harness`, `worktree.base`, `worktree.branch`, `worktree.directory`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Dispatch  | `defaults.worktree.setup`, `endCondition.compareSource`, `endCondition.env.*`, `endCondition.ignoreCase`, `endCondition.maxRetries`, `endCondition.onFail`, `endCondition.onPass`, `endCondition.operator`, `endCondition.passRetryPrompt`, `endCondition.retryPrompt`, `endCondition.script`, `endCondition.timeoutSec`, `errorBehavior.maxRetries`, `errorBehavior.onError`, `errorBehavior.retryDelaySec`, `executionMode`, `hooks[].command`, `hooks[].env.*`, `preCondition.compareSource`, `preCondition.env.*`, `preCondition.ignoreCase`, `preCondition.onFail`, `preCondition.onPass`, `preCondition.operator`, `preCondition.script`, `preCondition.timeoutSec`, `priorContextDetail`, `resumeSession`, `scriptStep.env.*`, `scriptStep.script`, `steps[].additionalArgs`, `steps[].agent`, `steps[].compareSource`, `steps[].errorBehavior.maxRetries`, `steps[].errorBehavior.onError`, `steps[].errorBehavior.retryDelaySec`, `steps[].executionMode`, `steps[].expected`, `steps[].ignoreCase`, `steps[].model`, `steps[].name`, `steps[].onFail`, `steps[].onPass`, `steps[].operator`, `steps[].priorContext.run`, `steps[].priorContext.workflow`, `steps[].prompt`, `steps[].sessionId`, `steps[].shell`, `steps[].skills[]`, `steps[].timeoutSec`, `worktree.setup` |
 
+Authored condition references also substitute `preCondition.params.*` and
+`endCondition.params.*` as environment values. End-condition reference
+overrides use the retry prompt and `maxRetries` rules in the table.
+
 A `value` field must contain one whole-value placeholder; ctrlyoke coerces its string to the field type and validates it against the workflow schema before the run-start side effects or step dispatch. Invalid dispatch values fail before the step starts an external process. Dispatch text fields resolve for each attempt. `expected` is substituted only
 when authored as text; numeric values stay numeric. `sessionId` is substituted
 only in its string form; numeric step references stay numeric. `priorContext.run`
@@ -124,8 +128,8 @@ approved or reviewed:
 - `toolPermissions`, `sandbox`, and `sandboxMode`: permission posture must
   match the reviewed value.
 - `mcpServers`: entries launch programs and carry authored secret grants.
-- `conditions` and condition `params`: preset definitions and parameter names
-  are author-only contracts; agent-supplied parameter values stay literal.
+- Condition preset parameter declarations and reference names stay literal.
+  Parameter values supplied through MCP also stay literal.
 - `vars`: variables are not recursively expanded.
 - Structural and identity fields, including `type`, `parallel`, `failFast`,
   worktree `mode`/`merge`/`keep`, workflow names, map keys, `color`,

@@ -460,7 +460,12 @@ export async function preflightParallelGroupMember(
         ? { ...from, ...dispatchOverride }
         : promptProjection(from),
       runStartView.applyToWorkflow(workflow),
-      { defaults: options.defaults, hostCanProvidePty }
+      {
+        defaults: options.defaults,
+        hostCanProvidePty,
+        substituteConditionReference:
+          VarSubstitutor.conditionReferenceSubstitution(variables),
+      }
     );
   let step: WorkflowStep;
   let resolvedTarget: ResolvedExecutionTarget;

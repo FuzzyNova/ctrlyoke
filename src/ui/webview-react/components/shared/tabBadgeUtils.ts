@@ -162,9 +162,9 @@ export function getMcpTabOverride(
 
 /** Focus-border (blue) icon if an end condition with a script is configured */
 export function getValidationTabOverride(
-  endCondition: { script?: string } | null | undefined
+  endCondition: { script?: string } | { use: string } | null | undefined
 ): TabIconOverride | undefined {
-  if (endCondition?.script) {
+  if (endCondition && ("use" in endCondition || endCondition.script)) {
     return FOCUS_TAB_OVERRIDE;
   }
   return undefined;

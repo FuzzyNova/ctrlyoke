@@ -172,10 +172,13 @@ export function applyCliPropertyOverrides(
     overrides.forced.has(ForceableFlag.SCRIPT_TIMEOUT) &&
     overrides.scriptTimeout !== undefined
   ) {
-    if (workflow.preCondition && typeof workflow.preCondition === "object") {
+    for (const preset of Object.values(workflow.conditions ?? {})) {
+      preset.timeoutSec = overrides.scriptTimeout;
+    }
+    if (workflow.preCondition && !("use" in workflow.preCondition)) {
       workflow.preCondition.timeoutSec = overrides.scriptTimeout;
     }
-    if (workflow.endCondition && typeof workflow.endCondition === "object") {
+    if (workflow.endCondition && !("use" in workflow.endCondition)) {
       workflow.endCondition.timeoutSec = overrides.scriptTimeout;
     }
   }
@@ -286,9 +289,9 @@ function applyForcedFlagToStep(
             break;
           case STEP_TYPES.PROMPT:
             if (isPromptStep(step)) {
-              if (step.preCondition)
+              if (step.preCondition && !("use" in step.preCondition))
                 step.preCondition.timeoutSec = overrides.scriptTimeout;
-              if (step.endCondition)
+              if (step.endCondition && !("use" in step.endCondition))
                 step.endCondition.timeoutSec = overrides.scriptTimeout;
             }
             break;

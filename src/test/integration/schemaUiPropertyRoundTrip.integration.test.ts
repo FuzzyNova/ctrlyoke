@@ -776,11 +776,16 @@ suite("Schema -> dashboard property round trip", () => {
     await harness.patchRunDefinition((head) => {
       head.conditions = conditions;
     });
+    const reference = { use: "committed", params: { BUG_FILE: "{{file}}" } };
+    await harness.routeUpdatePrompt({
+      index: 0,
+      text: PROMPT_TEXT,
+      properties: { endCondition: reference },
+    });
     await harness.routeWorkflowPropertyUpdate("model", "sonnet");
-    assert.deepStrictEqual(
-      (await harness.readRunDefinition()).conditions,
-      conditions
-    );
+    const saved = await harness.readRunDefinition();
+    assert.deepStrictEqual(saved.steps?.[0]?.endCondition, reference);
+    assert.deepStrictEqual(saved.conditions, conditions);
   });
 
   test("worktree presets validate and survive a dashboard save", async () => {

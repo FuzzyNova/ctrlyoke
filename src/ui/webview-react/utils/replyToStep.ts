@@ -97,8 +97,12 @@ export function buildReplyPropertyValues({
     mcpServers: mcpServers && mcpServers.length > 0 ? mcpServers : null,
     hooks: hooks && hooks.length > 0 ? hooks : null,
     errorBehavior: properties.errorBehavior ?? null,
-    endCondition: properties.endCondition ?? null,
-    preCondition: properties.preCondition ?? null,
+    endCondition: properties.unresolvedConditions?.endCondition
+      ? (step.endCondition ?? workflowProperties.endCondition)
+      : (properties.endCondition ?? null),
+    preCondition: properties.unresolvedConditions?.preCondition
+      ? (step.preCondition ?? workflowProperties.preCondition)
+      : (properties.preCondition ?? null),
     priorContext: PRIOR_CONTEXT_KEYWORDS.NONE,
     additionalArgs: additionalArgs || null,
     toolPermissions: toolPermissions

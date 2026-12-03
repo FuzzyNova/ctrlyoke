@@ -37,6 +37,7 @@ export const CONDITION_PRESET_UNRESOLVED_REASONS = {
   PARAM_EMPTY: "paramEmpty",
   PARAM_TOO_LONG: "paramTooLong",
   PARAM_CONTAINS_NUL: "paramContainsNul",
+  SUBSTITUTION_FAILED: "substitutionFailed",
   MAX_RETRIES_NOT_INTEGER: "maxRetriesNotInteger",
   MAX_RETRIES_EXCEEDS_PRESET: "maxRetriesExceedsPreset",
 } as const;

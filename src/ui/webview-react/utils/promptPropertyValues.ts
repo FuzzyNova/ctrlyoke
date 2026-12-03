@@ -92,10 +92,10 @@ export function buildPropertyUpdateValues(
   }
   if (has("endCondition")) {
     const value = values.endCondition;
-    // `script` is the only field the schema requires; an end condition
-    // without one cannot be saved, so it is sent as None (null).
+    // A custom condition with a blank script is sent as None (null).
     if (value !== undefined) {
-      result.endCondition = value?.script?.trim() ? value : null;
+      result.endCondition =
+        value && ("use" in value || value.script.trim()) ? value : null;
     } else inherit("endCondition");
   }
   if (enabled !== undefined) {

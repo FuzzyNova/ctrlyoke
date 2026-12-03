@@ -344,8 +344,10 @@ $defs:
       steps[].sessionId, steps[].shell, steps[].skills[], steps[].timeoutSec, worktree.setup. Fields
       without a steps[] prefix (executionMode, errorBehavior.*, preCondition.*, endCondition.* and
       the rest) are substituted in the effective value, so they cover a placeholder authored on a
-      step, the finalStep, the workflow root or a settings default. Values are validated against the
-      field schema after substitution. Excluded fields include approval and permission settings, MCP
+      step, the finalStep, the workflow root or a settings default. Condition references substitute
+      preCondition.params.* and endCondition.params.* as environment values, and their retry
+      overrides use the endCondition fields listed above. Values are validated against the field
+      schema after substitution. Excluded fields include approval and permission settings, MCP
       server definitions, condition preset contracts, vars themselves, and structural or identity
       fields.
     additionalProperties:
@@ -821,6 +823,7 @@ $defs:
       endCondition:
         oneOf:
           - $ref: '#/$defs/endCondition'
+          - $ref: '#/$defs/conditionReference'
           - type: 'null'
         description: >-
           End condition validation to run after this prompt completes. On a step, null (None in the
@@ -830,6 +833,7 @@ $defs:
       preCondition:
         oneOf:
           - $ref: '#/$defs/preCondition'
+          - $ref: '#/$defs/conditionReference'
           - type: 'null'
         description: >-
           Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or
@@ -1255,6 +1259,33 @@ $defs:
             description: Absolute path the workflow reference resolved to when the child launched.
             title: Resolved Workflow Path
     unevaluatedProperties: false
+  conditionReference:
+    type: object
+    description: A reference to a preset declared in this workflow's conditions map.
+    required:
+      - use
+    unevaluatedProperties: false
+    properties:
+      use:
+        type: string
+        minLength: 1
+        description: Name of the workflow condition preset.
+        title: Use
+      params:
+        type: object
+        additionalProperties:
+          type: string
+        description: Values for the preset's declared environment parameters.
+        title: Params
+      retryPrompt:
+        $ref: '#/$defs/endCondition/properties/retryPrompt'
+        title: Retry Prompt
+      passRetryPrompt:
+        $ref: '#/$defs/endCondition/properties/passRetryPrompt'
+        title: Pass Retry Prompt
+      maxRetries:
+        $ref: '#/$defs/endCondition/properties/maxRetries'
+        title: Max Retries
   endCondition:
     type: object
     description: >-

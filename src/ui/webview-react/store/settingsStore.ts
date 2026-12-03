@@ -53,6 +53,7 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import type {
   ConditionPreset,
+  ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
   UserHookConfig,
@@ -209,8 +210,8 @@ export interface WorkflowProperties {
   // and knew nothing about the comparison set (`compareSource`, `operator`,
   // `expected`, `ignoreCase`, `shell`), so every one of those was untypeable
   // at the call sites that write them.
-  endCondition?: EndCondition | null;
-  preCondition?: PreCondition | null;
+  endCondition?: EndCondition | ConditionPresetReference | null;
+  preCondition?: PreCondition | ConditionPresetReference | null;
   /**
    * The workflow's condition presets. Read-only in the dashboard for now: it is
    * carried so `{ use }` references can be resolved, and is not part of

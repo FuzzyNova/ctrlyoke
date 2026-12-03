@@ -28,6 +28,7 @@ export type { ResolvedProperties } from "../types/ExecutionPropertyTypes";
 
 export interface SettingsPropertyResolverOptions {
   hostCanProvidePty?: boolean;
+  substituteConditionReference?: ExecutionResolutionContext["substituteConditionReference"];
 }
 
 /** Settings adapter for the platform-neutral execution resolver. */
@@ -61,6 +62,7 @@ export class SettingsPropertyResolver {
       hooks: undefined,
       sessionId: undefined,
       endCondition: undefined,
+      defaultMaxRetries: ConfigurationUtils.getDefaultMaxRetries(),
       preCondition: undefined,
       toolPermissions: undefined,
       errorBehavior: undefined,
@@ -75,6 +77,7 @@ export class SettingsPropertyResolver {
     return {
       defaults: this.createDefaults(),
       hostCanProvidePty: options.hostCanProvidePty ?? true,
+      substituteConditionReference: options.substituteConditionReference,
     };
   }
 

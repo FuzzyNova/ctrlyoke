@@ -2131,6 +2131,56 @@ suite("ExecutionPreviewService", () => {
       return step.subWorkflow.nested;
     }
 
+    test("resolves authored references in every prompt location with inline-local presets", async () => {
+      const preview = await createService().build({
+        workflow: {
+          conditions: {
+            gate: { usedAs: "endCondition", script: "parent-check" },
+          },
+          endCondition: { use: "gate" },
+          steps: [
+            { prompt: "inherits parent" },
+            {
+              type: "workflow",
+              workflow: {
+                conditions: {
+                  gate: { usedAs: "endCondition", script: "child-check" },
+                  other: { usedAs: "endCondition", script: "other-check" },
+                },
+                endCondition: { use: "gate" },
+                steps: [
+                  { prompt: "direct", endCondition: { use: "other" } },
+                  {
+                    parallel: [
+                      { prompt: "inherits child" },
+                      { prompt: "parallel", endCondition: { use: "other" } },
+                    ],
+                  },
+                  { prompt: "dangling", endCondition: { use: "missing" } },
+                ],
+                finalStep: { prompt: "final", endCondition: { use: "other" } },
+              },
+            },
+          ],
+        },
+      });
+      assert.strictEqual(
+        preview.steps[0].conditions.end[0].scriptPath,
+        "parent-check"
+      );
+      const nested = nestedOf(preview.steps[1]);
+      assert.deepStrictEqual(
+        [...nested.steps, nested.finalStep!].map(
+          (step) => step.conditions.end[0].scriptPath
+        ),
+        ["other-check", "child-check", "other-check", undefined, "other-check"]
+      );
+      const warning = nested.steps[3].diagnostics.find(({ message }) =>
+        message.includes("unknown condition preset 'missing'")
+      );
+      assert.strictEqual(warning?.severity, "warning");
+    });
+
     test("expands a multi-step inline child into its own steps, parallel group and final step", async () => {
       const preview = await createService().build({
         workflow: {

@@ -1,6 +1,9 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
-import { EndConditionHandler } from "../../core/EndConditionHandler";
+import {
+  EndConditionHandler,
+  type ResolvedEndConditionStep,
+} from "../../core/EndConditionHandler";
 import { CliPromptPreparer } from "../../core/harness/shared/CliPromptPreparer";
 import {
   EndConditionEvaluator,
@@ -18,7 +21,6 @@ import type { PlatformAdapter } from "../../platform/PlatformAdapter";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import {
-  type PromptStep,
   type ScriptProperties,
   type EndConditionAction,
 } from "../../types/CtrlYokeTypes";
@@ -160,7 +162,7 @@ function createPrompt(
     passRetryPrompt?: string;
     resumeSessionOnRetry?: boolean;
   } = {}
-): PromptStep {
+): ResolvedEndConditionStep {
   const endCondition = {
     script: "check-results.js",
     expected: "ok",
@@ -616,7 +618,7 @@ suite("EndConditionHandler", () => {
     const runtime = new WorkflowStateMachine();
     const queue = new PromptQueue(runtime);
     // Zero-config default: no `expected`, so the comparison is "exit code == 0".
-    const prompt: PromptStep = {
+    const prompt: ResolvedEndConditionStep = {
       prompt: "run task",
       endCondition: { script: "check-results.js" },
     };

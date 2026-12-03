@@ -1270,6 +1270,7 @@ suite("WorkflowLibraryHandlers", () => {
         "prompt-step",
         "prompt"
       );
+      promptStep.endCondition = { use: "committed" };
       const scriptStep = buildSchemaBackedStep(
         schemaFields.step,
         "script-step",

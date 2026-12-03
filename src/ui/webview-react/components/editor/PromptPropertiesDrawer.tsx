@@ -75,7 +75,6 @@ import {
   ErrorBehaviorEditor,
   SecretGrantsEditor,
   ScriptConditionEditor,
-  type ScriptConditionValue,
   AnimatedSection,
   AutoResumeStatusRow,
   ExitButton,
@@ -618,8 +617,11 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
       : globalSettings.defaultErrorBehavior;
 
   const buildConditionInheritLabel = (
-    resolved: { script?: string } | null | undefined
+    resolved:
+      | typeof resolvedEndConditionForInherit
+      | typeof resolvedPreConditionForInherit
   ): string => {
+    if (resolved && "use" in resolved) return `Inherit (${resolved.use})`;
     return `Inherit (${resolved?.script ? "Custom" : "None"})`;
   };
 
@@ -1283,10 +1285,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                   <ScriptConditionEditor
                     variant={PROMPT_PROPERTIES.PRE_CONDITION}
                     schemaPath="preCondition"
-                    value={
-                      displayedProperties.preCondition as
-                        ScriptConditionValue | null | undefined
-                    }
+                    value={displayedProperties.preCondition}
                     onChange={(updated) =>
                       setProperty(
                         PROMPT_PROPERTIES.PRE_CONDITION,
@@ -1339,10 +1338,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                     variant={PROMPT_PROPERTIES.END_CONDITION}
                     schemaPath="endCondition"
                     hasPreCondition={hasPreCondition}
-                    value={
-                      displayedProperties.endCondition as
-                        ScriptConditionValue | null | undefined
-                    }
+                    value={displayedProperties.endCondition}
                     onChange={(updated) =>
                       setEndCondition(
                         updated as import("../../store/editorStore").EndConditionConfig

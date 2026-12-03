@@ -1,3 +1,4 @@
+import { resolveAuthoredCondition } from "../types/ExecutionPropertyResolver";
 import {
   isExecutionStep,
   isScriptStep,
@@ -332,10 +333,11 @@ export function collectSecretInterpolationNames(
 }
 
 export function getProcessMapSecretNames(
-  properties: Pick<
-    ExecutionProperties,
-    "mcpServers" | "hooks" | "preCondition" | "endCondition"
-  > & { env?: Record<string, string> }
+  properties: Pick<ExecutionProperties, "mcpServers" | "hooks"> & {
+    env?: Record<string, string>;
+    preCondition?: { env?: Record<string, string> };
+    endCondition?: { env?: Record<string, string> };
+  }
 ): string[] {
   const maps: Array<Record<string, string> | undefined> = [properties.env];
   const mcpServers = properties.mcpServers ?? [];
@@ -482,16 +484,20 @@ function getProcessMaps(
   );
   const hooks = getEffectiveHookConfigs(step.hooks, workflow.hooks);
   const hookMaps = hooks.map((hook: UserHookConfig) => hook.env);
-  const conditionMaps = [
-    (step.preCondition === null
-      ? undefined
-      : (step.preCondition ?? workflow.preCondition)
-    )?.env,
-    (step.endCondition === null
-      ? undefined
-      : (step.endCondition ?? workflow.endCondition)
-    )?.env,
-  ];
+  const conditionMaps = (["preCondition", "endCondition"] as const).map(
+    (field) => {
+      const { value } = selectExecutionProperty(
+        step[field],
+        workflow[field],
+        undefined
+      );
+      if (!value || !("use" in value)) return value?.env;
+      const result = resolveAuthoredCondition(workflow, value, field, {
+        defaultMaxRetries: ConfigurationUtils.getDefaultMaxRetries(),
+      });
+      return result.resolved ? result.value.env : undefined;
+    }
+  );
   return [...mcpMaps, ...hookMaps, ...conditionMaps];
 }
 

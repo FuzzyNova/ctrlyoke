@@ -96,6 +96,7 @@ import type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type { LanguageServerStatusChange } from "../server/lsp/ManagedLanguageServerBackend";
 export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
 import type {
+  ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
   EXECUTION_PROPERTY_KEYS,
@@ -471,8 +472,8 @@ export interface PromptStep extends StepDisplayProperties {
   sessionId?: string | number;
   mcpServers?: (string | McpServerConfig)[] | null;
   hooks?: UserHookConfig[] | null;
-  endCondition?: EndConditionConfig | null;
-  preCondition?: PreCondition | null;
+  endCondition?: EndConditionConfig | ConditionPresetReference | null;
+  preCondition?: PreCondition | ConditionPresetReference | null;
   priorContext?: PriorContext;
   priorContextDetail?: PriorContextDetail;
   additionalArgs?: string | null;

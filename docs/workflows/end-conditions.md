@@ -119,7 +119,37 @@ conditions:
       $endCondition:stdout
 ```
 
-An agent attaches the preset by name:
+A workflow author can attach the preset by name:
+
+```yaml
+conditions:
+  committed:
+    usedAs: endCondition
+    script: git status --porcelain
+    compareSource: stdout
+    operator: isEmpty
+steps:
+  - prompt: Implement the next planned change
+    endCondition: { use: committed }
+```
+
+Use the same form on a parallel member, on `finalStep`, or at the workflow
+root for steps to inherit. A `preCondition` accepts presets declared for
+`preCondition` or `any`. An `endCondition` accepts `endCondition` or `any`
+presets and can override `retryPrompt`, `passRetryPrompt`, and `maxRetries`
+within the preset's retry budget. Declared `params` become environment
+variables. Authored params and retry overrides support `{{var}}` substitution.
+
+Authored references are saved as written. They resolve against the current
+workflow's `conditions` map, including when a step inherits a root reference.
+An inline workflow uses its own map. Settings defaults accept full conditions.
+
+Loading and dry runs warn when a preset is missing or the reference cannot
+be applied. At execution time the affected phase reports an internal error
+and follows the step's [error behavior](/reference/workflow-schema#error-behavior).
+The default stops the workflow.
+
+An agent also attaches the preset by name:
 
 <!-- no-validate -->
 
@@ -136,7 +166,7 @@ replaces a workflow-level condition the step would otherwise inherit. The agent
 may supply declared `params` and override retry text or `maxRetries`, but the
 retry count cannot exceed the preset's effective retry budget. Parameter values
 become environment variables and are not inserted into the script; preset scripts
-must quote them, for example `"$BUG_FILE"`. A parameter name cannot collide
+must quote them, for example `"$BUG_FILE"`. MCP-supplied values stay literal. A parameter name cannot collide
 with a key set by the preset's own `env`.
 
 See [MCP tools](/reference/mcp-tools#append-step) for the `append_step` and

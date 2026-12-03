@@ -414,7 +414,7 @@ export interface ExecutionProperties {
    * - null: Explicitly disable workflow-level end condition for this prompt
    * - undefined: Inherit from workflow-level end condition (if configured)
    */
-  endCondition?: EndCondition | null;
+  endCondition?: EndCondition | ConditionPresetReference | null;
 
   /**
    * Pre-condition script gate that runs before the prompt.
@@ -422,7 +422,7 @@ export interface ExecutionProperties {
    * - null: Explicitly disable workflow-level pre-condition for this prompt
    * - undefined: Inherit from workflow-level pre-condition (if configured)
    */
-  preCondition?: PreCondition | null;
+  preCondition?: PreCondition | ConditionPresetReference | null;
 
   /** Controls injection of prior prompt outputs into this prompt's text.
    *  See PriorContext type for valid values. Omitting the field = no injection. */
@@ -1987,7 +1987,7 @@ export interface ConditionPreset extends ScriptProperties {
 
 /**
  * A reference to a condition preset declared in a workflow's `conditions`
- * map. Used by MCP callers today and by authored conditions later; only the
+ * map. Used by MCP callers and authored conditions; only the
  * fields a reference may set are listed, the check itself stays in the preset.
  */
 export interface ConditionPresetReference {
