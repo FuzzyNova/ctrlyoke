@@ -173,6 +173,28 @@ export function materializeInlineSubWorkflow(
   return { definition, displayName };
 }
 
+/**
+ * The part of a parent root {@link layerInlineRoot} reads: its inheritable
+ * execution keys, a run-form `priorContext`, `trustedExternalRoots`,
+ * `maxSteps` and `vars`. Layering a child over it gives exactly what
+ * layering over the whole parent gives, so a joined child's launch record
+ * (`ChildDefinitionInputs.inherited`) holds only this.
+ */
+export function inheritedParentRootOf(parent: PromptFile): PromptFile {
+  const inherited: Record<string, unknown> = {};
+  const parentRoot = parent as Record<string, unknown>;
+  for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
+    if (parentRoot[key] !== undefined) inherited[key] = parentRoot[key];
+  }
+  if (isPriorContextRunSource(parent.priorContext))
+    inherited.priorContext = parent.priorContext;
+  if (parent.trustedExternalRoots !== undefined)
+    inherited.trustedExternalRoots = parent.trustedExternalRoots;
+  if (parent.maxSteps !== undefined) inherited.maxSteps = parent.maxSteps;
+  if (parent.vars !== undefined) inherited.vars = parent.vars;
+  return structuredClone(inherited) as PromptFile;
+}
+
 /** Apply one inline inheritance boundary without changing either input. */
 export function layerInlineRoot(
   parent: PromptFile,

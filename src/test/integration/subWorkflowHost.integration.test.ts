@@ -26,7 +26,11 @@ import {
   MockPlatform,
   perInstanceHarnesses,
 } from "../helpers/mockHarness";
-import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import {
+  makeTempDir,
+  removeTempDir as removeTempDirNow,
+} from "../helpers/tempWorkspace";
+import { assertChildJoinMatchesLegacy } from "../helpers/childRunTree";
 import { captureLog } from "../helpers/logCapture";
 import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
 import {
@@ -65,7 +69,11 @@ import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import { formatChildRunSegment } from "../../utils/ChildRunAddress";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
-import { ChildRunDirectActionError } from "../../core/orchestration/ChildRunDirectAction";
+import {
+  ChildRunDirectActionError,
+  ownExecutionOf,
+} from "../../core/orchestration/ChildRunDirectAction";
+import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
 import { readRunLaunchContext } from "../../core/orchestration/RunLaunchContextReader";
 import {
   gitCommonDir,
@@ -88,7 +96,10 @@ import {
 import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
 import { CtrlYokeMCPServer } from "../../mcp-server";
-import { MCP_APPEND_STEP_TOOL_NAME } from "../../utils/McpToolDefinitions";
+import {
+  MCP_APPEND_STEP_TOOL_NAME,
+  MCP_EDIT_STEP_TOOL_NAME,
+} from "../../utils/McpToolDefinitions";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import type {
   UserFeedback,
@@ -265,6 +276,35 @@ function perInstance<T extends MockHarnessIntegration>(
 }
 
 suite("Sub-workflow host end to end", () => {
+  /**
+   * Directories a scenario removes, kept until its teardown so every joined
+   * child under them is checked against its self-contained copy first
+   * (`assertChildJoinMatchesLegacy`, design §11 15b).
+   */
+  const scenarioDirs: string[] = [];
+  function removeTempDir(dir: string): void {
+    scenarioDirs.push(dir);
+  }
+  /**
+   * Why the current scenario's joined children may differ from their copies.
+   * Only a scenario that mutates a child queue's definition through the queue
+   * itself sets it: that path writes the copy alone until 15d routes it to
+   * `ChildDefinitionTransaction`, and production refuses it at every entry.
+   */
+  let shadowCheckExemption: string | undefined;
+  teardown(async function () {
+    const dirs = scenarioDirs.splice(0);
+    const exempt = shadowCheckExemption;
+    shadowCheckExemption = undefined;
+    try {
+      if (this.currentTest?.state === "passed" && !exempt) {
+        for (const dir of dirs) await assertChildJoinMatchesLegacy(dir);
+      }
+    } finally {
+      for (const dir of dirs) removeTempDirNow(dir);
+    }
+  });
+
   /**
    * Per child: whether anything subscribed to its queue state while it was
    * PAUSED since its latest execution cycle started. The launcher does
@@ -4265,6 +4305,7 @@ suite("Sub-workflow host end to end", () => {
       await parent.executeLoadedPromptFile();
       const child = launchedChild(instances, parent);
 
+      shadowCheckExemption = "appends through the child queue itself (15d)";
       await child.promptQueue.appendSteps([{ prompt: "appended" }], "test");
 
       const ids = stepIdsOf(child);
@@ -4273,6 +4314,722 @@ suite("Sub-workflow host end to end", () => {
       assert.notStrictEqual(ids[2], "p3");
       assert.ok(!ids[2]!.startsWith("p"));
     } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  // ── A joined child's definition transaction (design §6, 15c) ──
+
+  function touchScript(file: string): string {
+    return `node -e "require('fs').writeFileSync('${file}','x')"`;
+  }
+
+  /** Nudge the live root and child on every commit, as the registry does. */
+  function nudgeOnCommit(instances: readonly WorkflowInstance[]): {
+    dispose(): void;
+  } {
+    return ChildDefinitionTransaction.onDidCommit(({ address, root }) =>
+      Promise.all(
+        instances
+          .filter((instance) => {
+            const own = instance.getRunAddress();
+            return (
+              own !== undefined &&
+              (WorkflowPaths.isSameRunAddress(own, root) ||
+                WorkflowPaths.isSameRunAddress(own, address))
+            );
+          })
+          .map((instance) => instance.adoptDiskDefinition())
+      )
+    );
+  }
+
+  async function readRunFileAt(
+    workspace: string,
+    address: RunAddress
+  ): Promise<WorkingFile> {
+    return WorkingFileManager.readWorkingFileFromDisk(
+      WorkflowPaths.runAddressFilePath(workspace, address)
+    );
+  }
+
+  /** The flat steps of an inline wrapper's body, as stored in the run file. */
+  function wrapperBodyItems(
+    step: WorkflowStep | undefined
+  ): Array<Record<string, any>> {
+    assert.ok(step && isSubWorkflowStep(step), "an inline workflow step");
+    assert.ok(typeof step.workflow !== "string", "an inline workflow step");
+    return ((step.workflow as { steps?: unknown[] }).steps ?? []) as Array<
+      Record<string, any>
+    >;
+  }
+
+  function scriptsOf(steps: readonly unknown[] | undefined): unknown[] {
+    return (steps ?? []).map((step) => (step as { script?: string }).script);
+  }
+
+  /** Start a parent whose step 0 is an inline child holding at `sentinel`. */
+  async function startHeldInlineChild(
+    workspace: string,
+    createInstance: () => WorkflowInstance,
+    instances: WorkflowInstance[],
+    parentDefinition: Record<string, unknown>,
+    stepIndex: number | "final" = 0
+  ): Promise<{
+    parent: WorkflowInstance;
+    execution: Promise<void>;
+    address: ChildRunAddress;
+    child: WorkflowInstance;
+  }> {
+    const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+    await writeJson(parentPath, parentDefinition);
+    const parent = createInstance();
+    instances.push(parent);
+    assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+    const execution = parent.executeLoadedPromptFile();
+    await waitForFile(path.join(workspace, "marker"));
+    const address = recordedChildAddress(parent, stepIndex);
+    const child = instances.find((instance) => {
+      const own = instance.getRunAddress();
+      return (
+        instance !== parent &&
+        own !== undefined &&
+        WorkflowPaths.isSameRunAddress(own, address)
+      );
+    });
+    assert.ok(child, "the held child instance");
+    return { parent, execution, address, child };
+  }
+
+  test("a joined child's own MCP append and edit commit to its root's wrapper and the live child runs them", async () => {
+    const environment = {
+      CTRLYOKE_WORKING_FILE: process.env.CTRLYOKE_WORKING_FILE,
+      CTRLYOKE_EXECUTION_ROOT: process.env.CTRLYOKE_EXECUTION_ROOT,
+    };
+    const workspace = makeTempDir("ctrlyoke-child-transaction-mcp-");
+    const integration = new MockHarnessIntegration(undefined, false);
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      perInstance(
+        integration,
+        () => new MockHarnessIntegration(undefined, false)
+      )
+    );
+    const nudges = nudgeOnCommit(instances);
+    let parent: WorkflowInstance | undefined;
+    let mcpError: unknown;
+    const sent: string[] = [];
+    integration.onSend = async (prompt) => {
+      sent.push(prompt.prompt);
+      if (prompt.prompt === "child-first") {
+        try {
+          // The child's own agent, attached to the child's run file.
+          const address = recordedChildAddress(parent!, 0);
+          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.runAddressFilePath(
+            workspace,
+            address
+          );
+          process.env.CTRLYOKE_EXECUTION_ROOT = workspace;
+          const server = new CtrlYokeMCPServer({ workspaceRoot: workspace });
+          await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ prompt: "child-appended" }],
+          });
+          await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+            index: 1,
+            updates: { prompt: "child-second-edited" },
+          });
+        } catch (error) {
+          mcpError = error;
+        }
+      }
+      return { responseText: "ok:" + prompt.prompt };
+    };
+    try {
+      await ensureMcpStorageInitialized(workspace);
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ prompt: "child-first" }, { prompt: "child-second" }],
+            },
+          },
+          { prompt: "root-after" },
+        ],
+      });
+      parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+
+      assert.ifError(mcpError);
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.deepStrictEqual(sent, [
+        "child-first",
+        "child-second-edited",
+        "child-appended",
+        "root-after",
+      ]);
+      // Committed in the root's wrapper, and kept through the root's own
+      // runtime flushes while it ran.
+      const root = await readRunFileAt(workspace, parentRootOf(parent));
+      const body = wrapperBodyItems(root.steps?.[0]);
+      assert.deepStrictEqual(
+        body.map((step) => step.prompt),
+        ["child-first", "child-second-edited", "child-appended"]
+      );
+      const ids = body.map((step) => step._runtime?.stepId);
+      assert.deepStrictEqual(ids.slice(0, 2), ["p1", "p2"]);
+      assert.ok(ids[2] && !ids.slice(0, 2).includes(ids[2]), String(ids[2]));
+      assert.strictEqual(
+        (root.steps?.[1] as { prompt?: string }).prompt,
+        "root-after"
+      );
+      const copy = await readRunFileAt(
+        workspace,
+        recordedChildAddress(parent, 0)
+      );
+      assert.deepStrictEqual(
+        copy.steps?.map((step) => step._runtime?.stepId),
+        ids
+      );
+    } finally {
+      nudges.dispose();
+      restoreEnvironmentValues(environment);
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a running joined child's append and edit land in the root's wrapper while both run, and a sibling step is untouched", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-running-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    try {
+      const { parent, execution, address, child } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { type: "script", script: touchScript("second.txt") },
+                ],
+              },
+            },
+            { type: "script", script: touchScript("sibling.txt") },
+          ],
+        }
+      );
+      const rootAddress = rootOf(address);
+      const siblingBefore = (await readRunFileAt(workspace, rootAddress))
+        .steps?.[1];
+      const before = await readRunFileAt(workspace, address);
+      const own = ownExecutionOf(address);
+
+      // A concurrent runtime flush of the live child, and a top-level append
+      // to the running root, contend for the same locks.
+      const [appended] = await Promise.all([
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          own,
+          [{ type: "script", script: touchScript("appended.txt") }],
+          before.definitionRevision ?? 1,
+          100,
+          undefined,
+          true
+        ),
+        child.promptQueue.updateWorkingFile(),
+        child.promptQueue.updateWorkingFile(),
+      ]);
+      const edited = await RunContinuationService.editStepAtRun(
+        workspace,
+        ownExecutionOf(address),
+        1,
+        { updates: { script: touchScript("edited.txt") } },
+        appended.definitionRevision,
+        undefined,
+        true
+      );
+      assert.strictEqual(
+        edited.definitionRevision,
+        appended.definitionRevision + 1
+      );
+
+      const root = await readRunFileAt(workspace, rootAddress);
+      assert.deepStrictEqual(scriptsOf(wrapperBodyItems(root.steps?.[0])), [
+        startFinishScript("sentinel"),
+        touchScript("edited.txt"),
+        touchScript("appended.txt"),
+      ]);
+      assert.deepStrictEqual(root.steps?.[1], siblingBefore);
+      // The live child adopted both, keeping its running step's runtime.
+      const live = child.promptQueue.getState();
+      assert.deepStrictEqual(scriptsOf(live.steps), [
+        startFinishScript("sentinel"),
+        touchScript("edited.txt"),
+        touchScript("appended.txt"),
+      ]);
+      assert.ok(live.steps[0]._runtime?.startedAt);
+      assert.strictEqual(live.steps[0]._runtime?.stepId, "p1");
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      for (const file of ["edited.txt", "appended.txt", "sibling.txt"])
+        await fs.access(path.join(workspace, file));
+      await assert.rejects(fs.access(path.join(workspace, "second.txt")));
+      assert.deepStrictEqual(
+        scriptsOf(
+          wrapperBodyItems(
+            (await readRunFileAt(workspace, rootAddress)).steps?.[0]
+          )
+        ),
+        [
+          startFinishScript("sentinel"),
+          touchScript("edited.txt"),
+          touchScript("appended.txt"),
+        ],
+        "the root's runtime flushes kept the committed body"
+      );
+    } finally {
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a top-level append to the running root and a child transaction contend without deadlock and both land", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-contend-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      const rootAddress = rootOf(address);
+      const childRevision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+      const rootRevision =
+        (await readRunFileAt(workspace, rootAddress)).definitionRevision ?? 1;
+      const [childAppend, rootAppend] = await Promise.allSettled([
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          ownExecutionOf(address),
+          [{ type: "script", script: touchScript("child-tail.txt") }],
+          childRevision,
+          100,
+          undefined,
+          true
+        ),
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          rootAddress,
+          [{ type: "script", script: touchScript("root-tail.txt") }],
+          rootRevision,
+          100,
+          undefined,
+          true
+        ),
+      ]);
+      // The child's revision is its copy's (15c), so it never conflicts with
+      // the root's; the root's own append may lose its race to the
+      // transaction's root commit and is then refused, never merged wrongly.
+      assert.strictEqual(childAppend.status, "fulfilled");
+      if (rootAppend.status === "rejected")
+        assert.match(String(rootAppend.reason), /revision/i);
+      const root = await readRunFileAt(workspace, rootAddress);
+      assert.deepStrictEqual(scriptsOf(wrapperBodyItems(root.steps?.[0])), [
+        startFinishScript("sentinel"),
+        touchScript("child-tail.txt"),
+      ]);
+      assert.strictEqual(
+        root.steps?.length,
+        rootAppend.status === "fulfilled" ? 2 : 1
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a running joined child refuses a change to its executed step, a stale revision and a newer run.json, writing nothing", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-refuse-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { type: "script", script: touchScript("second.txt") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      const rootAddress = rootOf(address);
+      const revision =
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
+      const rootBefore = await runFileAndManifestBytes(workspace, rootAddress);
+
+      await assert.rejects(
+        RunContinuationService.editStepAtRun(
+          workspace,
+          ownExecutionOf(address),
+          0,
+          { updates: { script: touchScript("rewritten.txt") } },
+          revision,
+          undefined,
+          true
+        ),
+        /already (started|run)/
+      );
+      await assert.rejects(
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          ownExecutionOf(address),
+          [{ type: "script", script: touchScript("stale.txt") }],
+          revision + 5,
+          100,
+          undefined,
+          true
+        ),
+        /revision/i
+      );
+      assert.deepStrictEqual(
+        await runFileAndManifestBytes(workspace, rootAddress),
+        rootBefore
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+
+      // A run.json written by a newer ctrlyoke is read-only.
+      const statePath = WorkflowPaths.childRunStatePath(workspace, address);
+      const stateBytes = await fs.readFile(statePath, "utf8");
+      await fs.writeFile(
+        statePath,
+        JSON.stringify({ ...JSON.parse(stateBytes), schemaVersion: 999 })
+      );
+      const settled = await runFileAndManifestBytes(workspace, rootAddress);
+      try {
+        await assert.rejects(
+          RunContinuationService.appendStepsToRun(
+            workspace,
+            ownExecutionOf(address),
+            [{ type: "script", script: touchScript("newer.txt") }],
+            (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+            100,
+            undefined,
+            true
+          ),
+          /newer/i
+        );
+        assert.deepStrictEqual(
+          await runFileAndManifestBytes(workspace, rootAddress),
+          settled
+        );
+      } finally {
+        await fs.writeFile(statePath, stateBytes);
+      }
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("parallelWithCurrent in a running joined child promotes its running step and keeps its id, runtime and results", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-promote-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    try {
+      const { parent, execution, address, child } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { type: "script", script: touchScript("after.txt") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      const before = await readRunFileAt(workspace, address);
+      const runningBefore = before.steps?.[0]?._runtime;
+      assert.ok(runningBefore?.startedAt, "step 1 of the child is running");
+
+      const joined =
+        await RunContinuationService.appendStepsToActiveParallelGroup(
+          workspace,
+          ownExecutionOf(address),
+          [{ type: "script", script: touchScript("lane.txt") }],
+          before.definitionRevision ?? 1,
+          100
+        );
+      assert.strictEqual(joined.joinedParallelGroup.promoted, true);
+      const groupId = joined.joinedParallelGroup.id;
+
+      const copy = await readRunFileAt(workspace, address);
+      assert.strictEqual(copy.steps?.[0]?._runtime?.stepId, "p1");
+      assert.strictEqual(
+        copy.steps?.[0]?._runtime?.startedAt,
+        runningBefore.startedAt
+      );
+      assert.strictEqual(copy._runtime?.activeParallelGroup?.groupId, groupId);
+      assert.deepStrictEqual(
+        copy.parallelGroups?.map((group) => [
+          group.id,
+          group.startIndex,
+          group.endIndex,
+        ]),
+        [[groupId, 0, 1]]
+      );
+      // The root's wrapper holds the group under the same id.
+      const root = await readRunFileAt(workspace, rootOf(address));
+      const [group, after] = wrapperBodyItems(root.steps?.[0]);
+      assert.strictEqual(group._runtime?.groupId, groupId);
+      assert.deepStrictEqual(scriptsOf(group.parallel), [
+        startFinishScript("sentinel"),
+        touchScript("lane.txt"),
+      ]);
+      assert.strictEqual(after.script, touchScript("after.txt"));
+      // run.json mirrors the promotion's runtime.
+      const state = JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.childRunStatePath(workspace, address),
+          "utf8"
+        )
+      );
+      assert.strictEqual(state.runtime?.activeParallelGroup?.groupId, groupId);
+      // The live child kept its running step and its results.
+      const live = child.promptQueue.getState();
+      assert.strictEqual(live.steps[0]._runtime?.stepId, "p1");
+      assert.strictEqual(
+        live.steps[0]._runtime?.startedAt,
+        runningBefore.startedAt
+      );
+      assert.ok(live.steps[0]._runtime?.startedAt);
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      for (const file of ["lane.txt", "after.txt"])
+        await fs.access(path.join(workspace, file));
+    } finally {
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a final-step child's own append lands in the root's finalStep wrapper and persists after the run", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-final-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [{ type: "script", script: touchScript("queue.txt") }],
+          finalStep: {
+            type: "workflow",
+            workflow: {
+              steps: [
+                { type: "script", script: startFinishScript("sentinel") },
+              ],
+            },
+          },
+        },
+        "final"
+      );
+      await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: touchScript("final-tail.txt") }],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        100,
+        undefined,
+        true
+      );
+      const expected = [
+        startFinishScript("sentinel"),
+        touchScript("final-tail.txt"),
+      ];
+      const committed = await readRunFileAt(workspace, rootOf(address));
+      assert.deepStrictEqual(
+        scriptsOf(wrapperBodyItems(committed.finalStep)),
+        expected
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      await fs.access(path.join(workspace, "final-tail.txt"));
+      // Q5: the root's final-step flushes adopted the committed body (§7.4),
+      // so a later pass would run the appended step too.
+      assert.deepStrictEqual(
+        scriptsOf(
+          wrapperBodyItems(
+            (await readRunFileAt(workspace, rootOf(address))).finalStep
+          )
+        ),
+        expected
+      );
+      assert.deepStrictEqual(
+        scriptsOf(
+          wrapperBodyItems(parent.promptQueue.getWorkflowFile().finalStep)
+        ),
+        expected
+      );
+    } finally {
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a stopped joined child's append commits with its parent idle and runs when the parent continues", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-idle-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      await withoutStopFallback(async () => {
+        await parent.stop();
+        await execution;
+      });
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.STOPPED
+      );
+      const rootAddress = rootOf(address);
+      const rootRevision =
+        (await readRunFileAt(workspace, rootAddress)).definitionRevision ?? 1;
+
+      await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: touchScript("idle-tail.txt") }],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        100
+      );
+      const root = await readRunFileAt(workspace, rootAddress);
+      assert.strictEqual(root.definitionRevision, rootRevision + 1);
+      assert.deepStrictEqual(scriptsOf(wrapperBodyItems(root.steps?.[0])), [
+        startFinishScript("sentinel"),
+        touchScript("idle-tail.txt"),
+      ]);
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      // The parent adopts the committed definition before it continues.
+      await parent.adoptDiskDefinition();
+      const state = parent.promptQueue.getState();
+      await parent.executeContinuationAtRun(
+        state.workflowKey!,
+        state.runRef!,
+        state.definitionRevision
+      );
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      // The same attempt was reattached and ran the committed step.
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), address);
+      await fs.access(path.join(workspace, "idle-tail.txt"));
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
       await disposeAll(instances, workspace);
     }
   });

@@ -312,7 +312,15 @@ export type LaunchContextAnchorVerdict =
  */
 export async function verifyLaunchContextAnchor(
   workingFilePath: string,
-  claimed: ChildRunLaunchContext | undefined
+  claimed: ChildRunLaunchContext | undefined,
+  options: {
+    /**
+     * A missing hash is untrusted. A joined child run has no definition of its
+     * own, so its launch record is all that chooses its settings; no released
+     * ctrlyoke writes a child anchor, and every launch records the hash.
+     */
+    readonly requireHash?: boolean;
+  } = {}
 ): Promise<LaunchContextAnchorVerdict> {
   const layout = WorkflowPaths.definitionAnchorLayout(workingFilePath);
   if (!layout) {
@@ -332,7 +340,9 @@ export async function verifyLaunchContextAnchor(
           reason: "it differs from the launch context ctrlyoke recorded",
         };
   }
-  return { trusted: true };
+  return options.requireHash
+    ? { trusted: false, reason: "the launch record is not anchored" }
+    : { trusted: true };
 }
 
 function changedFields(trusted: unknown, current: unknown): string[] {

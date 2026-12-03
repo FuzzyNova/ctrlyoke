@@ -33,6 +33,8 @@ interface LaunchContextReadOptions {
    * context is still checked against its anchor instead of reading as a root.
    */
   child?: boolean;
+  /** Reject a context whose anchor records no hash (a joined child, §3.4). */
+  requireHash?: boolean;
 }
 
 /** Runs already warned about, so a reader called per message warns once. */
@@ -100,7 +102,9 @@ export async function readVerifiedLaunchContext(
     path.dirname(manifestFilePath),
     WORKING_FILE_NAME
   );
-  const verdict = await verifyLaunchContextAnchor(runFilePath, claimed);
+  const verdict = await verifyLaunchContextAnchor(runFilePath, claimed, {
+    requireHash: options.requireHash,
+  });
   if (!verdict.trusted) {
     warnRejectedOnce(runFilePath, verdict.reason);
     return { rejected: true };

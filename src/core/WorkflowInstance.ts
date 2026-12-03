@@ -100,6 +100,10 @@ import {
   formatChildRunSelector,
 } from "../utils/ChildRunSelector";
 import { ChildRunDirectActionError } from "./orchestration/ChildRunDirectAction";
+import {
+  hostVarsOf,
+  recordChildDefinitionInputs,
+} from "./orchestration/ChildRunStore";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   isRestoredTestIsolation,
@@ -1983,6 +1987,18 @@ export class WorkflowInstance
   }
 
   /**
+   * Whether this run's definition lives in the root run file: a root run, or a
+   * joined child (its launch recorded `definitionInputs`). A child it launches
+   * from an inline wrapper is then joined too (design §3.2).
+   */
+  private joinsInlineChildren(): boolean {
+    if (!this.promptQueue.getState().childRun) return true;
+    return Boolean(
+      (this.loadedLaunchContext ?? this.restoredLaunchContext)?.definitionInputs
+    );
+  }
+
+  /**
    * A child launched inside a Test run's tree never gets a real checkout
    * (I11): see `isolateDescendantWorktree`. The test root itself has no
    * parent execution and is placed by its launcher, so it is left alone.
@@ -2382,9 +2398,33 @@ export class WorkflowInstance
       this.inheritParentExecutionRoot(promptFile);
       this.currentPromptFile = { filePath: displayName, promptFile };
       this.setupPromptFileWatcher(workingFilePath);
+      this.recordJoinedChildDefinitionInputs(promptFile, options);
     }
     this.propagateWorkflowNameToIntegrations();
     return workingFilePath;
+  }
+
+  /**
+   * A joined child's launch record (design §3.3): the parent's seed plus the
+   * host's variable overrides and the settings defaults this load applied.
+   * It joins the launch context the publish records and anchors.
+   */
+  private recordJoinedChildDefinitionInputs(
+    promptFile: PromptFile,
+    options: SubWorkflowLoadOptions | undefined
+  ): void {
+    const seed = options?.definitionSeed;
+    const launchContext = options?.launchContext;
+    if (!seed || !launchContext || !options?.parentRun) return;
+    this.loadedLaunchContext = {
+      ...launchContext,
+      definitionInputs: recordChildDefinitionInputs(
+        seed,
+        hostVarsOf(promptFile),
+        this.promptFileLoader.getLastSettingsDefaults(),
+        { testIsolation: launchContext.testIsolation === true }
+      ),
+    };
   }
 
   /**
@@ -2930,6 +2970,9 @@ export class WorkflowInstance
       },
       get testIsolation() {
         return instance.isTestIsolated();
+      },
+      get joinsInlineChildren() {
+        return instance.joinsInlineChildren();
       },
       get ancestorPaths() {
         if (instance.executionOptions.ancestorPaths) {
@@ -7440,32 +7483,21 @@ export class WorkflowInstance
     this.onWorkflowNameChange(name);
   }
 
+  /**
+   * Adopt the definition another writer committed to this run's file now,
+   * as the file watcher would on its next event: a joined child's
+   * transaction nudges the live child and its root through this (design
+   * §5.4). A run with no working file has nothing to adopt.
+   */
+  async adoptDiskDefinition(): Promise<void> {
+    const workingFilePath = this.promptQueue.getState().workingFilePath;
+    if (workingFilePath) await this.adoptWorkingFile(workingFilePath);
+  }
+
   private setupPromptFileWatcher(filePath: string): void {
     this.promptFileWatcher.setupFileWatcher(
       filePath,
-      async (changedFilePath: string) => {
-        await this.promptFileLoader.reloadFromWorkingFile(
-          changedFilePath,
-          undefined,
-          false,
-          this.getStateRoot()
-        );
-
-        const workingFile =
-          await this.promptQueue.readWorkingFile(changedFilePath);
-        if (workingFile?.steps) {
-          const fp =
-            (await this.readRunSourceDefinition(changedFilePath, workingFile))
-              .sourceDefinitionPath ?? changedFilePath;
-          this.currentPromptFile = {
-            filePath: fp,
-            promptFile: {
-              steps: workingFile.steps,
-              parallelGroups: workingFile.parallelGroups,
-            },
-          };
-        }
-      },
+      (changedFilePath: string) => this.adoptWorkingFile(changedFilePath),
       (deletedFilePath: string) => {
         // A promoted draft is moved, not lost. `WorkingFileManager.finalizeRun`
         // removes `draft/workflow.ctrlyoke.json` once its content lives on in
@@ -7488,6 +7520,29 @@ export class WorkflowInstance
         this.currentPromptFile = undefined;
       }
     );
+  }
+
+  private async adoptWorkingFile(changedFilePath: string): Promise<void> {
+    await this.promptFileLoader.reloadFromWorkingFile(
+      changedFilePath,
+      undefined,
+      false,
+      this.getStateRoot()
+    );
+
+    const workingFile = await this.promptQueue.readWorkingFile(changedFilePath);
+    if (workingFile?.steps) {
+      const fp =
+        (await this.readRunSourceDefinition(changedFilePath, workingFile))
+          .sourceDefinitionPath ?? changedFilePath;
+      this.currentPromptFile = {
+        filePath: fp,
+        promptFile: {
+          steps: workingFile.steps,
+          parallelGroups: workingFile.parallelGroups,
+        },
+      };
+    }
   }
 
   /**

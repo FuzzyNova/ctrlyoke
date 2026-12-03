@@ -1,16 +1,28 @@
+import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { joinChildRun } from "../../core/ChildDefinitionBuilder";
+import { rebuildChildChain } from "../../core/orchestration/ChildRunStore";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunPath,
+  ChildRunState,
 } from "../../types/SubWorkflowTypes";
-import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import {
+  TIMELINE_EVENT_TYPES,
+  type WorkflowRunManifest,
+} from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "./trustedRunFile";
 
@@ -108,4 +120,199 @@ export async function writeStagingChildDir(
   await fs.mkdir(stagingDir, { recursive: true });
   await fs.writeFile(path.join(stagingDir, "leftover.txt"), "partial");
   return stagingDir;
+}
+
+type Obj = Record<string, unknown>;
+
+async function readJson<T>(filePath: string): Promise<T | undefined> {
+  try {
+    return JSON.parse(await fs.readFile(filePath, "utf8")) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every `.runs` directory under `dir` (workspace or user-mode state). */
+async function findRunsRoots(dir: string, depth = 6): Promise<string[]> {
+  if (depth < 0) return [];
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const child = path.join(dir, entry.name);
+    if (entry.name === ".runs") found.push(child);
+    else if (entry.name !== "node_modules" && entry.name !== ".git")
+      found.push(...(await findRunsRoots(child, depth - 1)));
+  }
+  return found;
+}
+
+/** A step's `_runtime` reduced to its id, as the anchored definition holds it. */
+function definitionStep(step: unknown): unknown {
+  if (!step || typeof step !== "object") return step;
+  const { _runtime: runtime, ...authored } = step as Obj;
+  const stepId = (runtime as Obj | undefined)?.stepId;
+  return typeof stepId === "string"
+    ? { ...authored, _runtime: { stepId } }
+    : authored;
+}
+
+function runtimeById(file: WorkingFile): Map<string, unknown> {
+  const byId = new Map<string, unknown>();
+  for (const step of file.steps ?? []) {
+    const id = step._runtime?.stepId;
+    if (id) byId.set(id, step._runtime);
+  }
+  return byId;
+}
+
+/**
+ * The comparable parts of a child file (design §11, 15b): the definition with
+ * each step's `_runtime` reduced to `stepId`, each step's `_runtime` by id, and
+ * the root `_runtime`. `definitionRevision` (the join carries the root's),
+ * `schemaVersion`, `_runtime.schemaVersion`, the launch record's own
+ * `settingsDefaultedKeys`/`cliVarNames` (only where the record holds them)
+ * and `name` are excluded. A run file never holds `name` (the lineage owns
+ * it; core instructions), while the built definition carries the display
+ * name the launch loaded it under.
+ */
+function comparable(
+  file: WorkingFile,
+  launch: ChildRunLaunchContext
+): { definition: unknown; stepRuntime: unknown; runtime: unknown } {
+  const {
+    _runtime: runtime,
+    schemaVersion: _schemaVersion,
+    definitionRevision: _revision,
+    name: _name,
+    steps,
+    finalStep,
+    ...root
+  } = file as WorkingFile & { schemaVersion?: unknown };
+  void _schemaVersion;
+  void _revision;
+  void _name;
+  const inputs = launch.definitionInputs!;
+  const {
+    schemaVersion: _runtimeSchema,
+    settingsDefaultedKeys,
+    cliVarNames,
+    ...restRuntime
+  } = (runtime ?? {}) as Obj;
+  void _runtimeSchema;
+  const recordedSettings = Object.keys(inputs.settingsDefaults).length > 0;
+  const recordedVars = Object.keys(inputs.hostVars).length > 0;
+  const { _runtime: _finalRuntime, ...finalDefinition } = (finalStep ??
+    {}) as Obj;
+  void _finalRuntime;
+  return {
+    definition: {
+      ...root,
+      ...(steps ? { steps: steps.map(definitionStep) } : {}),
+      ...(finalStep ? { finalStep: finalDefinition } : {}),
+    },
+    stepRuntime: [...runtimeById(file).entries()].sort(([a], [b]) =>
+      a.localeCompare(b)
+    ),
+    runtime: {
+      ...restRuntime,
+      ...(recordedSettings ? {} : { settingsDefaultedKeys }),
+      ...(recordedVars ? {} : { cliVarNames }),
+      finalStepRuntime: (finalStep as Obj | undefined)?._runtime,
+    },
+  };
+}
+
+/**
+ * Shadow equality (design §11, 15b): every joined child under `dir` (a child
+ * whose launch context has `definitionInputs`) rebuilds, from its root run
+ * file's wrapper, its launch record and its `run.json`, to exactly the
+ * self-contained copy the engine wrote. Run it after a scenario, before its
+ * workspace is removed.
+ */
+export async function assertChildJoinMatchesLegacy(dir: string): Promise<{
+  checked: number;
+}> {
+  let checked = 0;
+  // User-mode run storage for `dir` lives under the state home, not in it.
+  const runsRoots = new Set(await findRunsRoots(dir));
+  try {
+    runsRoots.add(WorkflowPaths.runsRoot(dir));
+  } catch {
+    // Not a workspace run storage can be resolved for.
+  }
+  for (const runsRoot of runsRoots) {
+    for (const lineage of await fs.readdir(runsRoot).catch(() => [])) {
+      const lineageDir = path.join(runsRoot, lineage);
+      for (const runRef of await fs.readdir(lineageDir).catch(() => [])) {
+        if (!runRef.startsWith("run-")) continue;
+        const runDir = path.join(lineageDir, runRef);
+        const rootFile = await readJson<WorkingFile>(
+          path.join(runDir, WorkflowPaths.WORKING_FILE_NAME)
+        );
+        if (!rootFile) continue;
+        const launchesByDir = new Map<string, ChildRunLaunchContext>();
+        for await (const child of WorkflowPaths.listChildRunDirs(runDir)) {
+          const manifest = await readJson<WorkflowRunManifest>(
+            path.join(child.dir, "manifest.json")
+          );
+          if (manifest?.launchContext)
+            launchesByDir.set(child.dir, manifest.launchContext);
+          if (!manifest?.launchContext?.definitionInputs) continue;
+          const copy = await readJson<WorkingFile>(
+            path.join(child.dir, WorkflowPaths.WORKING_FILE_NAME)
+          );
+          const state = await readJson<ChildRunState>(
+            path.join(child.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+          );
+          const label = `${lineage}/${runRef}/${child.path
+            .map((entry) => `${entry.segment}/${entry.attempt}`)
+            .join("/")}`;
+          assert.ok(copy, `${label}: the joined child has its copy`);
+          assert.ok(state, `${label}: the joined child has its run.json`);
+          // Each level's launch record, outermost first.
+          const launches: ChildRunLaunchContext[] = [];
+          let levelDir = runDir;
+          for (const entry of child.path) {
+            levelDir = path.join(
+              levelDir,
+              "children",
+              entry.segment,
+              String(entry.attempt)
+            );
+            const launch = launchesByDir.get(levelDir);
+            if (launch) launches.push(launch);
+          }
+          const address = {
+            workflowKey: lineage,
+            runRef,
+            child: child.path,
+          } as unknown as ChildRunAddress;
+          const levels = rebuildChildChain(rootFile, address, launches);
+          // Orphaned (design §4.2): its wrapper is gone or no longer inline.
+          // A stopped parent may replace a started, non-terminal wrapper, so
+          // ctrlyoke's own guards can produce one; it is read-only.
+          if (!levels) continue;
+          const joined = joinChildRun(
+            levels[levels.length - 1].definition,
+            state,
+            rootFile.definitionRevision ?? 1
+          );
+          const launch = manifest.launchContext;
+          assert.deepStrictEqual(
+            comparable(joined, launch),
+            comparable(copy, launch),
+            `${label}: the join differs from the self-contained copy`
+          );
+          checked++;
+        }
+      }
+    }
+  }
+  return { checked };
 }

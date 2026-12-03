@@ -2085,11 +2085,33 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         ...this.workflowFile,
         steps: [...identifiedSteps],
         parallelGroups: diskTopology.parallelGroups,
+        ...this.adoptDiskFinalStepDefinition(options.diskFinalStep),
       };
     }
     this.state.results = newResults;
     this.adoptDiskParallelGroupPromotion(options.diskActiveParallelGroup);
     return newStepsFromDisk;
+  }
+
+  /**
+   * The disk `finalStep` definition with memory's `_runtime` (the queue owns
+   * a final step's execution metadata, as it owns each step's). The definition
+   * is disk-authoritative like every step's: a child's follow-up committed into
+   * a final-step wrapper's body must reach the next pass's launch, which reads
+   * the in-memory final step. A disk file without a final step changes nothing.
+   */
+  private adoptDiskFinalStepDefinition(
+    diskFinalStep: WorkflowStep | undefined
+  ): Pick<PromptFile, "finalStep"> {
+    if (!diskFinalStep) return {};
+    const { _runtime: _diskRuntime, ...definition } = diskFinalStep;
+    void _diskRuntime;
+    const memoryRuntime = this.workflowFile?.finalStep?._runtime;
+    return {
+      finalStep: (memoryRuntime
+        ? { ...definition, _runtime: memoryRuntime }
+        : definition) as WorkflowStep,
+    };
   }
 
   /**
@@ -3043,7 +3065,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     const newStepsFromDisk = this.mergeDiskSteps(
       workingFile.steps ?? [],
       workingFile.parallelGroups,
-      { diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup }
+      {
+        diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup,
+        diskFinalStep: workingFile.finalStep,
+      }
     );
     this.state.definitionRevision = Math.max(
       this.state.definitionRevision ?? 1,

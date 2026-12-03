@@ -2,6 +2,7 @@ import type {
   PromptFile,
   PromptRuntimeMetadata,
   SubWorkflowRuntimeMetadata,
+  SubWorkflowStep,
   WorkingFileRuntime,
   ParsedPromptFile,
   QueueState,
@@ -73,6 +74,11 @@ export interface SubWorkflowLaunchRequest {
         definition: PromptFile;
         displayName: string;
         parentDefinition: InlineParentDefinition;
+        /**
+         * Present when the child is joined (its parent is a root run or a
+         * joined child): what its launch records in `definitionInputs`.
+         */
+        definitionSeed?: ChildDefinitionSeed;
       };
   parent: SubWorkflowParentLink;
   /** The parent's tree lock; the child executes under it instead of taking its own. */
@@ -195,6 +201,20 @@ export interface ParentLaunchScope {
   readonly definitionRevision: number;
 }
 
+/**
+ * The parent's half of a joined child's launch record. The child's load
+ * completes it into {@link ChildDefinitionInputs} once it knows the host
+ * variables and the settings defaults it applied.
+ */
+export interface ChildDefinitionSeed {
+  /** The wrapper step, its inline body carrying stable ids at every depth. */
+  readonly wrapper: SubWorkflowStep;
+  /** The parent root as `layerInlineRoot` saw it (`inheritedParentRootOf`). */
+  readonly inherited: PromptFile;
+  /** The dispatch-substituted display name. */
+  readonly displayName: string;
+}
+
 /** Inputs captured when an inline child definition is built. */
 export interface ChildDefinitionInputs {
   readonly version: 1;
@@ -290,6 +310,8 @@ export interface SubWorkflowLoadOptions {
   delegationChain?: readonly string[];
   /** Only for an inline child; see {@link InlineParentDefinition}. */
   parentDefinition?: InlineParentDefinition;
+  /** Only for a joined inline child; see {@link ChildDefinitionSeed}. */
+  definitionSeed?: ChildDefinitionSeed;
   /**
    * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
    * `inlinePathKey`. A test run is nobody's child; this is its only link.

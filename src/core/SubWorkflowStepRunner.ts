@@ -33,6 +33,7 @@ import {
   type SubWorkflowCancellationSource,
 } from "../types/DashboardConstants";
 import type {
+  ChildDefinitionSeed,
   ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunPathEntry,
@@ -60,10 +61,12 @@ import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
+  inheritedParentRootOf,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
 import { Log } from "../utils/Log";
+import { withInlineDefinitionIdentities } from "./InlineIdentity";
 import { tracedAwait } from "../utils/TracedAwait";
 import { pathsEqual } from "../utils/PathCasing";
 import { RunStartView } from "../utils/RunStartView";
@@ -789,11 +792,29 @@ export class SubWorkflowStepRunner {
           ? isolateDescendantWorktree(materialized.definition)
           : materialized.definition;
         const { plan: worktreePlan } = classifyInlineChildWorktree(definition);
+        // A joined child's definition is rebuilt from the root run file's
+        // wrapper plus the inputs its launch records (design §3.3, §4).
+        const definitionSeed: ChildDefinitionSeed | undefined =
+          context.joinsInlineChildren
+            ? {
+                wrapper: {
+                  ...authoredStep,
+                  workflow: withInlineDefinitionIdentities(
+                    authoredStep.workflow
+                  ),
+                },
+                inherited: inheritedParentRootOf(
+                  this.deps.promptQueue.getWorkflowFile()
+                ),
+                displayName: materialized.displayName,
+              }
+            : undefined;
         return {
           ok: true,
           source: {
             kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
             ...materialized,
+            ...(definitionSeed ? { definitionSeed } : {}),
             definition,
             // The inline step was authored in, and validated against, the
             // parent's file: the child resolves references and trust from it.

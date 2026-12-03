@@ -7,6 +7,7 @@ import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
 import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { assertChildJoinMatchesLegacy } from "../helpers/childRunTree";
 
 const temporaryRoots: string[] = [];
 
@@ -15,8 +16,20 @@ const temporaryRoots: string[] = [];
 const CLI_RUN_TIMEOUT_MS = 90_000;
 
 suite("CLI sub-workflow runs", () => {
-  teardown(async () => {
-    for (const root of temporaryRoots.splice(0)) {
+  teardown(async function () {
+    const roots = temporaryRoots.splice(0);
+    // Every joined child must rebuild to its self-contained copy (design
+    // §11, 15b); checked before the roots go, and only after a pass.
+    if (this.currentTest?.state === "passed") {
+      try {
+        for (const root of roots) await assertChildJoinMatchesLegacy(root);
+      } catch (error) {
+        for (const root of roots)
+          await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+        throw error;
+      }
+    }
+    for (const root of roots) {
       await fs.rm(root, {
         recursive: true,
         force: true,

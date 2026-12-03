@@ -57,6 +57,8 @@ import { hasErrnoCode } from "./ErrorUtils";
 export const WORKING_FILE_NAME = "workflow.ctrlyoke.json";
 const DESCRIPTOR_FILE_NAME = "workflow.json";
 export const RUNNER_LOCK_FILE_NAME = "runner.json";
+/** A joined child run's execution state (`ChildRunState`), beside its manifest. */
+export const CHILD_RUN_STATE_FILE_NAME = "run.json";
 const STOP_REQUEST_FILE_PREFIX = "stop-request-";
 const DRAFT_DIR_NAME = "draft";
 const CREATING_PREFIX = ".creating-";
@@ -894,6 +896,22 @@ export function runAddressFilePath(root: string, address: RunAddress): string {
   return address.child
     ? childRunFilePath(root, address.workflowKey, address.runRef, address.child)
     : runFilePath(root, address.workflowKey, address.runRef);
+}
+/** A child run's `run.json` (its execution state when it is joined). */
+export function childRunStatePath(
+  root: string,
+  address: ChildRunAddress
+): string {
+  return path.join(runAddressDir(root, address), CHILD_RUN_STATE_FILE_NAME);
+}
+/** The `run.json` beside a child run's working file, or `undefined` for a root or draft file. */
+export function childRunStatePathForWorkingFile(
+  workingFilePath: string
+): string | undefined {
+  const parsed = parseTreeWorkingFileAddressFromPath(workingFilePath);
+  return parsed?.runRef && parsed.childPath?.length
+    ? path.join(path.dirname(workingFilePath), CHILD_RUN_STATE_FILE_NAME)
+    : undefined;
 }
 export function runAddressManifestPath(
   root: string,

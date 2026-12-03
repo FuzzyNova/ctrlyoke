@@ -1,0 +1,560 @@
+import * as fs from "fs/promises";
+import * as crypto from "crypto";
+import type {
+  PromptFile,
+  SubWorkflowStep,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
+import { isSubWorkflowStep } from "../../types/CtrlYokeTypes";
+import {
+  NODE_ERROR_CODES,
+  STEP_KEY_FORMAT,
+} from "../../types/DashboardConstants";
+import type {
+  ChildDefinitionInputs,
+  ChildDefinitionSeed,
+  ChildRunAddress,
+  ChildRunLaunchContext,
+  ChildRunState,
+  RunAddress,
+} from "../../types/SubWorkflowTypes";
+import {
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../../utils/ChildRunSelector";
+import { childAddressOf } from "../../utils/ChildRunIdentity";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
+import {
+  isNewerSchemaVersion,
+  PERSISTED_STORES,
+  readSchemaVersion,
+} from "../../utils/PersistedSchemaGuard";
+import {
+  isUntrustedRunDefinition,
+  runDefinitionHashOf,
+  verifyRunDefinitionFile,
+} from "../../utils/RunDefinitionAnchor";
+import { stableStringify } from "../../utils/StableJson";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  buildChildDefinition,
+  CHILD_DEFINITION_BUILDER_VERSION,
+  joinChildRun,
+} from "../ChildDefinitionBuilder";
+import {
+  stripInlineIdentities,
+  withInlineDefinitionIdentities,
+} from "../InlineIdentity";
+import { WorkingFileManager } from "../WorkingFileManager";
+import { readJsonIfPresent, writeChildRunStateFile } from "./ChildRunStateFile";
+import { readVerifiedLaunchContext } from "./RunLaunchContextReader";
+import { TimelineRecorder } from "./TimelineRecorder";
+
+/**
+ * A child run as its readers see it (design §5.1). For a joined child the
+ * definition is rebuilt from the root run file's wrapper and the launch
+ * record, and the runtime comes from `run.json`; everything else is its own
+ * self-contained `workflow.ctrlyoke.json`.
+ */
+export interface JoinedChildRun {
+  workingFile: WorkingFile;
+  /** The root run file's `definitionRevision`. */
+  rootRevision: number;
+  launch?: ChildRunLaunchContext;
+  /**
+   * Every level's launch context verified with its hash and carrying
+   * `definitionInputs`, and the root file trusted (§3.4). Only a trusted
+   * child may be continued or mutated.
+   */
+  trusted: boolean;
+  /** Why the child is untrusted. */
+  reason?: string;
+  /** A self-contained child (a file child, or below one); not rebuilt. */
+  selfContained?: true;
+  /** An inline child written before phase 4 (§3.6): read-only. */
+  legacy?: true;
+  /** A joined child whose wrapper is gone from its parent (§4.2): read-only. */
+  orphaned?: true;
+}
+
+/** One level of a joined child's chain, outermost first. */
+export interface ChildChainLevel {
+  readonly address: ChildRunAddress;
+  readonly launch: ChildRunLaunchContext;
+  readonly inputs: ChildDefinitionInputs;
+  /** The wrapper as its container holds it, ids filled at every depth. */
+  readonly wrapper: SubWorkflowStep;
+  /** The wrapper's segment in an inline path: its step id, or `finalStep`. */
+  readonly pathSegment: string;
+  /** The definition `buildChildDefinition` rebuilds for this level. */
+  readonly definition: PromptFile;
+}
+
+/** A child's launch contexts by level, read and verified (strict when joined). */
+export interface ChildLaunchChain {
+  readonly levels: readonly {
+    readonly address: ChildRunAddress;
+    readonly launch?: ChildRunLaunchContext;
+    /** The manifest claims `definitionInputs`. */
+    readonly claimsJoined: boolean;
+    /** Why the claim is not believed, when it is not. */
+    readonly rejection?: string;
+  }[];
+}
+
+const CACHE_LIMIT = 128;
+const manifestCache = new Map<
+  string,
+  { stamp: string; level: ChildLaunchChain["levels"][number] }
+>();
+const rootCache = new Map<
+  string,
+  { stamp: string; workingFile: WorkingFile; untrusted?: string }
+>();
+const chainCache = new Map<string, ChildChainLevel[] | undefined>();
+
+function remember<K, V>(cache: Map<K, V>, key: K, value: V): void {
+  if (cache.size >= CACHE_LIMIT) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  cache.set(key, value);
+}
+
+async function statStamp(filePath: string): Promise<string> {
+  try {
+    const stat = await fs.stat(filePath);
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch (error) {
+    if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return "missing";
+    throw error;
+  }
+}
+
+/** The host's variable overrides a load applied (the CLI's `--var`). */
+export function hostVarsOf(promptFile: PromptFile): Record<string, string> {
+  const names =
+    (promptFile as PromptFile & { _runtime?: { cliVarNames?: string[] } })
+      ._runtime?.cliVarNames ?? [];
+  const vars = promptFile.vars ?? {};
+  const hostVars: Record<string, string> = {};
+  for (const name of names) {
+    if (vars[name] !== undefined) hostVars[name] = vars[name];
+  }
+  return hostVars;
+}
+
+/** sha256 of a wrapper's inline body with its stable ids removed (§4.4). */
+export function wrapperBodyHashOf(wrapper: SubWorkflowStep): string {
+  return crypto
+    .createHash("sha256")
+    .update(stableStringify(stripInlineIdentities(wrapper.workflow)))
+    .digest("hex");
+}
+
+/** `runDefinitionHashOf` a built child definition. */
+export function builtDefinitionHashOf(definition: PromptFile): string {
+  return runDefinitionHashOf(definition as WorkingFile);
+}
+
+/**
+ * Complete a joined child's launch record from the parent's seed and what the
+ * child's load applied (design §3.3). It rebuilds the definition once to
+ * record `builtDefinitionHash`.
+ */
+export function recordChildDefinitionInputs(
+  seed: ChildDefinitionSeed,
+  hostVars: Readonly<Record<string, string>>,
+  settingsDefaults: Readonly<Record<string, unknown>>,
+  options: { testIsolation?: boolean } = {}
+): ChildDefinitionInputs {
+  const inputs: ChildDefinitionInputs = {
+    version: 1,
+    builderVersion: CHILD_DEFINITION_BUILDER_VERSION,
+    inherited: seed.inherited,
+    hostVars: { ...hostVars },
+    settingsDefaults: structuredClone(settingsDefaults),
+    displayName: seed.displayName,
+    wrapperBodyHash: wrapperBodyHashOf(seed.wrapper),
+    builtDefinitionHash: "",
+  };
+  return {
+    ...inputs,
+    builtDefinitionHash: builtDefinitionHashOf(
+      buildChildDefinition(seed.wrapper, inputs, options)
+    ),
+  };
+}
+
+function rootAddressOf(address: RunAddress): RunAddress {
+  return { workflowKey: address.workflowKey, runRef: address.runRef };
+}
+
+/**
+ * Rebuild each level of a joined child's definition from the root run file
+ * (design §4.2). Level 1's wrapper is the root step the first segment names
+ * (or the root's `finalStep` for `final-<n>`); level _k_'s is found in level
+ * _k − 1_'s built definition by stable id. `undefined` when a wrapper is
+ * missing or not inline: the child is orphaned.
+ */
+export function rebuildChildChain(
+  rootFile: WorkingFile,
+  address: ChildRunAddress,
+  launches: readonly ChildRunLaunchContext[]
+): ChildChainLevel[] | undefined {
+  const levels: ChildChainLevel[] = [];
+  let container: PromptFile = rootFile;
+  for (let index = 0; index < address.child.length; index++) {
+    const launch = launches[index];
+    const inputs = launch?.definitionInputs;
+    if (!inputs) return undefined;
+    const entry = address.child[index];
+    const parsed = parseChildRunSegment(entry.segment);
+    if (!parsed) return undefined;
+    let found;
+    try {
+      found =
+        parsed.pass !== undefined
+          ? container.finalStep
+          : resolveChildSegmentStep(container.steps ?? [], entry.segment);
+    } catch {
+      return undefined;
+    }
+    if (
+      !found ||
+      !isSubWorkflowStep(found) ||
+      typeof found.workflow === "string"
+    )
+      return undefined;
+    const wrapper: SubWorkflowStep = {
+      ...found,
+      workflow: withInlineDefinitionIdentities(found.workflow),
+    };
+    const pathSegment =
+      parsed.pass !== undefined
+        ? STEP_KEY_FORMAT.FINAL_STEP
+        : found._runtime?.stepId;
+    if (!pathSegment) return undefined;
+    const definition = buildChildDefinition(wrapper, inputs, {
+      testIsolation: launch.testIsolation === true,
+    });
+    levels.push({
+      address: childAddressOf(
+        rootAddressOf(address),
+        address.child.slice(0, index + 1)
+      ) as ChildRunAddress,
+      launch,
+      inputs,
+      wrapper,
+      pathSegment,
+      definition,
+    });
+    container = definition;
+  }
+  return levels;
+}
+
+/** Read access to child runs, joined or self-contained (design §5.1). */
+export class ChildRunStore {
+  /**
+   * Each level's launch context from its manifest, verified against its
+   * anchor. A level whose manifest claims `definitionInputs` is verified in
+   * strict mode (a missing hash is a rejection, §3.4).
+   */
+  static async readLaunchChain(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<ChildLaunchChain> {
+    const recorder = new TimelineRecorder();
+    const levels: ChildLaunchChain["levels"][number][] = [];
+    for (let index = 0; index < address.child.length; index++) {
+      const levelAddress = childAddressOf(
+        rootAddressOf(address),
+        address.child.slice(0, index + 1)
+      ) as ChildRunAddress;
+      const manifestPath = WorkflowPaths.runAddressManifestPath(
+        stateRoot,
+        levelAddress
+      );
+      const stamp = await statStamp(manifestPath);
+      const cached = manifestCache.get(manifestPath);
+      if (cached && cached.stamp === stamp) {
+        levels.push(cached.level);
+        continue;
+      }
+      let level: ChildLaunchChain["levels"][number];
+      try {
+        const manifest = await recorder.readManifest(manifestPath);
+        const claimsJoined = Boolean(manifest.launchContext?.definitionInputs);
+        const verified = await readVerifiedLaunchContext(
+          manifestPath,
+          manifest,
+          { child: true, requireHash: claimsJoined }
+        );
+        level = {
+          address: levelAddress,
+          ...(verified.context ? { launch: verified.context } : {}),
+          claimsJoined,
+          ...(verified.rejected
+            ? {
+                rejection:
+                  "its launch record does not match what ctrlyoke recorded",
+              }
+            : claimsJoined && !verified.context
+              ? { rejection: "its launch record is unavailable" }
+              : {}),
+        };
+      } catch (error) {
+        level = {
+          address: levelAddress,
+          claimsJoined: false,
+          rejection: `its manifest is unreadable (${getErrorMessage(error)})`,
+        };
+      }
+      remember(manifestCache, manifestPath, { stamp, level });
+      levels.push(level);
+    }
+    return { levels };
+  }
+
+  /** Whether every level of a child claims to be joined. */
+  static async isJoined(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<boolean> {
+    const chain = await this.readLaunchChain(stateRoot, address);
+    return chain.levels.every((level) => level.claimsJoined);
+  }
+
+  /** The root run file, verified against its anchor; cached by its stamp. */
+  static async readRoot(
+    stateRoot: string,
+    address: RunAddress
+  ): Promise<{ workingFile: WorkingFile; untrusted?: string }> {
+    const rootPath = WorkflowPaths.runAddressFilePath(
+      stateRoot,
+      rootAddressOf(address)
+    );
+    const stamp = await statStamp(rootPath);
+    const cached = rootCache.get(rootPath);
+    if (cached && cached.stamp === stamp) return cached;
+    const verified = await verifyRunDefinitionFile(rootPath);
+    if (!verified) throw new Error(`Root run file is missing: ${rootPath}`);
+    const entry = {
+      stamp,
+      workingFile: verified.workingFile,
+      ...(isUntrustedRunDefinition(verified.verdict)
+        ? { untrusted: "the root run's definition changed outside ctrlyoke" }
+        : {}),
+    };
+    remember(rootCache, rootPath, entry);
+    return entry;
+  }
+
+  /** The child's `run.json`; throws when it is missing or unreadable. */
+  static async readState(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<ChildRunState> {
+    const statePath = WorkflowPaths.childRunStatePath(stateRoot, address);
+    const state = await readJsonIfPresent(statePath);
+    if (state === undefined)
+      throw new Error(`Child run state is missing: ${statePath}`);
+    return state as ChildRunState;
+  }
+
+  /** Whether a child's `run.json` was written by a newer ctrlyoke. */
+  static async hasNewerState(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<boolean> {
+    const state = await readJsonIfPresent(
+      WorkflowPaths.childRunStatePath(stateRoot, address)
+    );
+    return isNewerSchemaVersion(
+      PERSISTED_STORES.CHILD_RUN_STATE,
+      readSchemaVersion(state)
+    );
+  }
+
+  static async writeState(
+    stateRoot: string,
+    address: ChildRunAddress,
+    state: ChildRunState,
+    options: { skipLock?: boolean } = {}
+  ): Promise<void> {
+    await writeChildRunStateFile(
+      WorkflowPaths.childRunStatePath(stateRoot, address),
+      state,
+      options
+    );
+  }
+
+  /** Root file + `run.json` + manifest, as `mtime:size` stamps (taken before reading). */
+  static async stamp(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<string> {
+    const stamps = await Promise.all([
+      statStamp(
+        WorkflowPaths.runAddressFilePath(stateRoot, rootAddressOf(address))
+      ),
+      statStamp(WorkflowPaths.childRunStatePath(stateRoot, address)),
+      statStamp(WorkflowPaths.runAddressManifestPath(stateRoot, address)),
+    ]);
+    return stamps.join("|");
+  }
+
+  /**
+   * A child's definition levels rebuilt from the root file. Cached by the
+   * root file's stamp and the levels' launch records; nothing cached takes
+   * part in a revision check (the transaction rebuilds under its locks).
+   */
+  static async readChain(
+    stateRoot: string,
+    address: ChildRunAddress,
+    launches: readonly ChildRunLaunchContext[]
+  ): Promise<{
+    root: { workingFile: WorkingFile; untrusted?: string };
+    levels?: ChildChainLevel[];
+  }> {
+    const root = await this.readRoot(stateRoot, address);
+    const key = `${WorkflowPaths.runAddressFilePath(stateRoot, rootAddressOf(address))}|${root.workingFile.definitionRevision ?? 1}|${stableStringify(address.child)}|${stableStringify(launches.map((launch) => launch.definitionInputs?.builtDefinitionHash))}|${
+      rootCache.get(
+        WorkflowPaths.runAddressFilePath(stateRoot, rootAddressOf(address))
+      )?.stamp ?? ""
+    }`;
+    if (!chainCache.has(key))
+      remember(
+        chainCache,
+        key,
+        rebuildChildChain(root.workingFile, address, launches)
+      );
+    return { root, levels: chainCache.get(key) };
+  }
+
+  /** The joined view of a child run (design §5.1). Never throws for an untrusted child. */
+  static async readJoined(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<JoinedChildRun> {
+    const copyPath = WorkflowPaths.runAddressFilePath(stateRoot, address);
+    const readCopy = () =>
+      WorkingFileManager.readWorkingFileFromDisk(copyPath).catch(
+        () => undefined
+      );
+    const chain = await this.readLaunchChain(stateRoot, address);
+    const own = chain.levels[chain.levels.length - 1];
+    const firstSelfContained = chain.levels.findIndex(
+      (level) => !level.claimsJoined
+    );
+    if (firstSelfContained !== -1) {
+      const copy = await readCopy();
+      if (!copy) throw new Error(`Child run file is missing: ${copyPath}`);
+      const root = await this.readRoot(stateRoot, address).catch(
+        () => undefined
+      );
+      const legacy =
+        firstSelfContained === chain.levels.length - 1 &&
+        (await this.isInlineWrapperOf(stateRoot, address, chain));
+      return {
+        workingFile: copy,
+        rootRevision: root?.workingFile.definitionRevision ?? 1,
+        ...(own.launch ? { launch: own.launch } : {}),
+        trusted: !own.rejection,
+        ...(own.rejection ? { reason: own.rejection } : {}),
+        selfContained: true,
+        ...(legacy ? { legacy: true as const } : {}),
+      };
+    }
+    const untrusted = (reason: string, extra: Partial<JoinedChildRun> = {}) =>
+      readCopy().then((copy) => {
+        if (!copy) throw new Error(`Child run file is missing: ${copyPath}`);
+        return {
+          workingFile: copy,
+          rootRevision: copy.definitionRevision ?? 1,
+          ...(own.launch ? { launch: own.launch } : {}),
+          trusted: false,
+          reason,
+          ...extra,
+        } satisfies JoinedChildRun;
+      });
+    const rejected = chain.levels.find((level) => level.rejection);
+    if (rejected) return untrusted(rejected.rejection!);
+    const launches = chain.levels.map((level) => level.launch!);
+    const { root, levels } = await this.readChain(stateRoot, address, launches);
+    if (!levels)
+      return untrusted("its wrapper is missing from the parent run", {
+        orphaned: true,
+      });
+    if (root.untrusted) return untrusted(root.untrusted);
+    let state: ChildRunState;
+    try {
+      state = await this.readState(stateRoot, address);
+    } catch (error) {
+      return untrusted(getErrorMessage(error));
+    }
+    const rootRevision = root.workingFile.definitionRevision ?? 1;
+    return {
+      workingFile: joinChildRun(
+        levels[levels.length - 1].definition,
+        state,
+        rootRevision
+      ),
+      rootRevision,
+      launch: own.launch,
+      trusted: true,
+    };
+  }
+
+  /**
+   * A run file of any kind: the plain read for a root or a self-contained
+   * child, the join for a joined one.
+   */
+  static async readRunFile(
+    stateRoot: string,
+    address: RunAddress
+  ): Promise<WorkingFile> {
+    if (!address.child)
+      return WorkingFileManager.readWorkingFileFromDisk(
+        WorkflowPaths.runAddressFilePath(stateRoot, address)
+      );
+    return (await this.readJoined(stateRoot, address as ChildRunAddress))
+      .workingFile;
+  }
+
+  /** Whether the first self-contained level's wrapper is inline (a phase 2–3 child). */
+  private static async isInlineWrapperOf(
+    stateRoot: string,
+    address: ChildRunAddress,
+    chain: ChildLaunchChain
+  ): Promise<boolean> {
+    try {
+      const parentLevels = chain.levels.slice(0, -1);
+      let container: PromptFile;
+      if (parentLevels.length === 0) {
+        container = (await this.readRoot(stateRoot, address)).workingFile;
+      } else {
+        const { levels } = await this.readChain(
+          stateRoot,
+          parentLevels[parentLevels.length - 1].address,
+          parentLevels.map((level) => level.launch!)
+        );
+        container = levels?.[levels.length - 1]?.definition ?? {};
+      }
+      const last = address.child[address.child.length - 1];
+      const parsed = parseChildRunSegment(last.segment);
+      const wrapper =
+        parsed?.pass !== undefined
+          ? container.finalStep
+          : resolveChildSegmentStep(container.steps ?? [], last.segment);
+      return Boolean(
+        wrapper &&
+        isSubWorkflowStep(wrapper) &&
+        typeof wrapper.workflow !== "string"
+      );
+    } catch {
+      return false;
+    }
+  }
+}

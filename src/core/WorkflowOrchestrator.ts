@@ -8183,6 +8183,7 @@ export class WorkflowOrchestrator
     }
     this.retiredInstances.clear();
     this.workflowInstanceRegistry.clearRetiredChildAttention();
+    this.workflowInstanceRegistry.dispose();
     this.setViewedWorkflowId(this.PANEL_CLIENT_ID, null);
 
     if (disposeInstances) {

@@ -4,6 +4,10 @@ import * as path from "path";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { foldDescendantAttention } from "../../utils/DescendantAttention";
 import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
+import {
+  ChildDefinitionTransaction,
+  type ChildDefinitionCommitted,
+} from "./ChildDefinitionTransaction";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
 import { HarnessIntegration } from "../HarnessIntegration";
 import { IntegrationFactory } from "../IntegrationFactory";
@@ -241,6 +245,42 @@ export class WorkflowInstanceRegistry
       (options) => this.createLauncherOwnedInstance(options),
       (instance) => this.releaseLauncherOwnedInstance(instance)
     );
+    this.childDefinitionCommits = ChildDefinitionTransaction.onDidCommit(
+      (committed) => this.adoptChildDefinitionCommit(committed)
+    );
+  }
+
+  private readonly childDefinitionCommits: { dispose(): void };
+
+  /**
+   * A joined child's definition was committed into its root's run file: the
+   * live root and the live child adopt it now rather than on their watchers'
+   * next event (design §5.4). Other runs are untouched.
+   */
+  private async adoptChildDefinitionCommit({
+    address,
+    root,
+  }: ChildDefinitionCommitted): Promise<void> {
+    const live = [
+      ...this.instances.values(),
+      ...this.retiredInstances.values(),
+    ];
+    await Promise.all(
+      live
+        .filter((instance) => {
+          const own = instance.getRunAddress();
+          return (
+            own !== undefined &&
+            (isSameRunAddress(own, root) || isSameRunAddress(own, address))
+          );
+        })
+        .map((instance) => instance.adoptDiskDefinition())
+    );
+  }
+
+  /** Stop listening for joined-child commits (host shutdown). */
+  dispose(): void {
+    this.childDefinitionCommits.dispose();
   }
 
   /**

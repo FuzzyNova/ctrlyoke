@@ -59,6 +59,12 @@ export class PromptFileLoader {
   private readonly lineageRepository = new WorkflowLineageRepository();
   private lastMissingAssetDirectories: string[] = [];
   private lastSchemaWarnings: WorkflowValidationWarning[] = [];
+  /**
+   * What the last load's `populateSettingsDefaults` applied, exactly as it was
+   * assigned to the definition. A joined child's launch records it
+   * (`ChildDefinitionInputs.settingsDefaults`).
+   */
+  private lastSettingsDefaults: Record<string, unknown> = {};
 
   constructor(
     private promptFileParser: PromptFileParser,
@@ -83,6 +89,11 @@ export class PromptFileLoader {
 
   getLastSchemaWarnings(): WorkflowValidationWarning[] {
     return [...this.lastSchemaWarnings];
+  }
+
+  /** The settings defaults the last load applied (see `lastSettingsDefaults`). */
+  getLastSettingsDefaults(): Record<string, unknown> {
+    return structuredClone(this.lastSettingsDefaults);
   }
 
   /**
@@ -227,6 +238,7 @@ export class PromptFileLoader {
     runFile = false
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
+    this.lastSettingsDefaults = {};
     if (!promptFile.steps) {
       if (throwOnFailure) throw new Error("Failed to parse prompt file");
       notifyUserFeedback(
@@ -317,6 +329,7 @@ export class PromptFileLoader {
               settingsDefaultedKeys: Object.keys(defaults),
             });
             Object.assign(promptFile, defaults);
+            this.lastSettingsDefaults = structuredClone(defaults);
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`
             );

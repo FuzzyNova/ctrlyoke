@@ -189,6 +189,30 @@ suite("RunDefinitionAnchor", () => {
     );
   });
 
+  test("strict mode rejects an anchor with no recorded hash and still trusts a matching one", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath);
+    const claimed = { sourceDefinitionPath: "flow.yaml" };
+    // A joined child's launch record must be anchored (design §3.4).
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed, {
+        requireHash: true,
+      }),
+      { trusted: false, reason: "the launch record is not anchored" }
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: launchContextHashOf(claimed),
+    });
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed, {
+        requireHash: true,
+      }),
+      { trusted: true }
+    );
+  });
+
   test("an anchor with a hash still rejects a context that does not match it", async () => {
     await writeOutside(
       runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])

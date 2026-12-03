@@ -102,6 +102,11 @@ import {
 } from "./orchestration/RevisionPrecondition";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
+import {
+  childRunStateOf,
+  mirrorChildRunState,
+  writeChildRunStateFile,
+} from "./orchestration/ChildRunStateFile";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
   getTerminalFailureRetry,
@@ -617,6 +622,12 @@ async function writeWorkingFileAtomicTo(
           ),
         options.anchor
       );
+      // A joined child's copy is derived state until 17b; its `run.json`
+      // mirrors every write under the same lock (design §11, 15b).
+      await mirrorChildRunState(
+        workingFilePath,
+        stripTimelineDuplicatedWorkingFileOutput(stamped)
+      );
     } catch (error) {
       if (isRunDefinitionChangedError(error) || isNewerSchemaError(error)) {
         throw error;
@@ -709,6 +720,12 @@ export interface DiskStepMergeOptions {
    * the queue must adopt it or its next write erases the admission.
    */
   diskActiveParallelGroup?: ActiveParallelGroupRuntime;
+  /**
+   * The disk file's `finalStep`. Its definition is adopted (memory keeps the
+   * final step's `_runtime`), so a definition committed by another writer,
+   * such as a child's follow-up in a final-step wrapper, reaches the next pass.
+   */
+  diskFinalStep?: WorkflowStep;
 }
 
 /**
@@ -950,9 +967,11 @@ export class WorkingFileManager {
   /** Write a run-storage working file atomically without requiring a live queue adapter. */
   public static async writeWorkingFileAtomic(
     workingFilePath: string,
-    workingFile: WorkingFile
+    workingFile: WorkingFile,
+    /** `skipLock`: the caller already holds the working file's lock. */
+    options: Pick<WorkingFileWriteOptions, "skipLock"> = {}
   ): Promise<void> {
-    return writeWorkingFileAtomicTo(workingFilePath, workingFile);
+    return writeWorkingFileAtomicTo(workingFilePath, workingFile, options);
   }
 
   /**
@@ -1410,6 +1429,15 @@ export class WorkingFileManager {
     }
     const workingFile = this.buildPromotedRunFile(head, startedAt);
     await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
+    if (launchContext?.definitionInputs) {
+      // A joined child: its execution state lives in `run.json`, and the
+      // copy's writes mirror into it from here on (design §3.1).
+      await writeChildRunStateFile(
+        path.join(stagingDir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+        childRunStateOf(withInlineIdentities(workingFile)),
+        { skipLock: true }
+      );
+    }
     await new TimelineRecorder().initializeRunAt(
       stagingDir,
       root.workflowKey,
@@ -3346,6 +3374,7 @@ export class WorkingFileManager {
       {
         authoritativeRuntime,
         diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup,
+        diskFinalStep: workingFile.finalStep,
       }
     );
     this.queueAccess.setDefinitionRevision(workingFile.definitionRevision ?? 1);
@@ -3429,6 +3458,7 @@ export class WorkingFileManager {
           workingFile.parallelGroups,
           {
             diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup,
+            diskFinalStep: workingFile.finalStep,
           }
         );
 

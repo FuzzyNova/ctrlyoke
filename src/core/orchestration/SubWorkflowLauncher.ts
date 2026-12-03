@@ -300,6 +300,9 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
             ...(request.launchContext
               ? { launchContext: request.launchContext }
               : {}),
+            ...(request.source.definitionSeed && request.launchContext
+              ? { definitionSeed: request.source.definitionSeed }
+              : {}),
           }
         );
         loaded =
