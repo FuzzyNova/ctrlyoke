@@ -86,8 +86,26 @@ suite("FormatMigrations", () => {
             bad: { script: "x", onPass: "retry", onFail: "skipPrompt" },
           },
         }),
-      /bad.*retry.*skipPrompt/
+      /bad.*skipPrompt.*retry/
     );
+    assert.throws(
+      () =>
+        migrateToCurrent(PERSISTED_STORES.WORKFLOW_DEFINITION, {
+          conditions: {
+            mixed: { script: "x", maxRetries: 2, onFail: "skipPrompt" },
+          },
+        }),
+      /mixed.*skipPrompt.*end-condition-only/
+    );
+  });
+
+  test("keeps a preset's existing usedAs in a file without schemaVersion", () => {
+    const result = migrateToCurrent(PERSISTED_STORES.WORKFLOW_DEFINITION, {
+      conditions: {
+        pre: { usedAs: "preCondition", script: "x", onFail: "stopWorkflow" },
+      },
+    }).doc as { conditions: { pre: { usedAs: string } } };
+    assert.strictEqual(result.conditions.pre.usedAs, "preCondition");
   });
 
   test("migrates workflow and working-file fixtures", async () => {

@@ -96,16 +96,18 @@ function migrateWorkflowV1ToV2(doc: unknown): unknown {
           const actions = [preset.onPass, preset.onFail];
           const retry = actions.includes("retry");
           const skip = actions.includes("skipPrompt");
-          if (retry && skip)
-            throw new Error(
-              `Condition preset '${name}' uses both retry and skipPrompt`
-            );
           const endOnly = [
             "maxRetries",
             "retryPrompt",
             "passRetryPrompt",
             "resumeSessionOnRetry",
           ].some((field) => field in preset);
+          // skipPrompt makes it a pre-condition, retry or an end-only field an
+          // end condition; a preset with both was never valid as either.
+          if (skip && (retry || endOnly))
+            throw new Error(
+              `Condition preset '${name}' uses skipPrompt together with retry or an end-condition-only field`
+            );
           const usedAs =
             retry || endOnly
               ? "endCondition"
@@ -114,7 +116,9 @@ function migrateWorkflowV1ToV2(doc: unknown): unknown {
                 : preset.onFail !== undefined
                   ? "any"
                   : "endCondition";
-          return [name, { ...preset, usedAs }];
+          // A file without `schemaVersion` counts as format 1 even when it was
+          // written for format 2, so never overwrite a `usedAs` already there.
+          return [name, { ...preset, usedAs: preset.usedAs ?? usedAs }];
         })
       );
     }

@@ -5261,13 +5261,6 @@ export class WorkflowExecutor {
   }
 
   /**
-   * Route a dispatch-phase substitution failure for the attempt the caller
-   * has begun, through the same `errorBehavior` policy as a condition script
-   * that could not run. Nothing of the attempt has run yet. `continue` fails
-   * the step and moves on; any other error than
-   * {@link VarSubstitutionValidationError} is rethrown.
-   */
-  /**
    * The script step to run: the step itself, or a `use` reference resolved
    * against the workflow's own `conditions`.
    * @throws ScriptStepReferenceError when the reference cannot be resolved
@@ -5294,6 +5287,13 @@ export class WorkflowExecutor {
       : VAR_SUBSTITUTION_PHASE_LABEL;
   }
 
+  /**
+   * Route a dispatch-phase substitution failure for the attempt the caller
+   * has begun, through the same `errorBehavior` policy as a condition script
+   * that could not run. Nothing of the attempt has run yet. `continue` fails
+   * the step and moves on; any other error than
+   * {@link VarSubstitutionValidationError} is rethrown.
+   */
   private async routeVarSubstitutionFailure(
     error: unknown,
     context: WorkflowExecutionContext,
