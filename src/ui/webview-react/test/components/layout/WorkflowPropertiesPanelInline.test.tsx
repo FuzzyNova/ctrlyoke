@@ -250,6 +250,34 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     });
   });
 
+  it("toggles library presets in an inline projection's own conditions", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().updateGlobalSetting("conditionPresets", {
+      lib: { usedAs: "endCondition", script: "lib" },
+    });
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { own: { usedAs: "endCondition", script: "own" } },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Condition presets \(1\)/i })
+    );
+    expect(screen.getByText("Workflow only")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Include lib in this workflow"));
+    expect(
+      Object.keys(
+        useSettingsStore.getState().workflowProperties.conditions ?? {}
+      )
+    ).toEqual(["own", "lib"]);
+    fireEvent.click(screen.getByLabelText("Include own in this workflow"));
+    expect(
+      Object.keys(
+        useSettingsStore.getState().workflowProperties.conditions ?? {}
+      )
+    ).toEqual(["lib"]);
+  });
+
   it("does not create an empty conditions key on reset", () => {
     openProjection([frame(1, "Step 2")]);
     render(<WorkflowPropertiesPanel />);

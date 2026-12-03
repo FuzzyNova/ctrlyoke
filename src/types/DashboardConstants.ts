@@ -5432,6 +5432,16 @@ export const CONDITION_USE_SITES = {
 export type ConditionUseSite =
   (typeof CONDITION_USE_SITES)[keyof typeof CONDITION_USE_SITES];
 
+/** Where a row of the properties panel's presets section comes from. */
+export const CONDITION_PRESET_ROW_SOURCES = {
+  BUILT_IN: "builtIn",
+  LIBRARY: "library",
+  WORKFLOW_ONLY: "workflowOnly",
+} as const;
+
+export type ConditionPresetRowSource =
+  (typeof CONDITION_PRESET_ROW_SOURCES)[keyof typeof CONDITION_PRESET_ROW_SOURCES];
+
 /** Retry paths used by end-condition handling. */
 export const RETRY_KINDS = {
   PASS: "pass",

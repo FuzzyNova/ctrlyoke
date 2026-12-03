@@ -22,6 +22,7 @@ import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
 import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
 import {
+  CONDITION_PRESET_ROW_SOURCES,
   CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   TRUST_DECISIONS,
@@ -105,7 +106,10 @@ import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import {
   CONDITION_SOURCE_KINDS,
+  buildPresetRows,
   conditionSourceOf,
+  togglePresetRow,
+  workflowConditionsFromRows,
   isConditionReference,
   type ConditionSource,
 } from "@utils/conditionPresetUi";
@@ -497,6 +501,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
     );
     useUiStore.getState().clearConditionPresetRevealRequest();
   }, [presetReveal, setActivePage]);
+  const presetRows = buildPresetRows(
+    workflowProperties.conditions,
+    globalSettings.conditionPresets
+  );
   const presetUseCounts = countPresetReferences({
     steps,
     finalStep: finalStep ?? undefined,
@@ -2296,11 +2304,51 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     </p>
                     <ConditionPresetsEditor
                       key={presetRevealNonce}
-                      value={workflowProperties.conditions ?? {}}
-                      onChange={(conditions) =>
-                        postWorkflowPropertiesUpdate({ conditions })
+                      value={Object.fromEntries(
+                        presetRows.map((row) => [row.name, row.preset])
+                      )}
+                      onChange={(edited) =>
+                        postWorkflowPropertiesUpdate({
+                          conditions: workflowConditionsFromRows(
+                            workflowProperties.conditions,
+                            presetRows,
+                            edited
+                          ),
+                        })
                       }
                       useCounts={presetUseCounts}
+                      readOnly={presetRows
+                        .filter((row) => !row.included)
+                        .map((row) => row.name)}
+                      renderLeading={(name) => {
+                        const row = presetRows.find((r) => r.name === name);
+                        if (!row) return null;
+                        return (
+                          <>
+                            <input
+                              type="checkbox"
+                              aria-label={`Include ${name} in this workflow`}
+                              checked={row.included}
+                              onChange={(e) =>
+                                postWorkflowPropertiesUpdate({
+                                  conditions: togglePresetRow(
+                                    workflowProperties.conditions,
+                                    row,
+                                    e.target.checked
+                                  ),
+                                })
+                              }
+                              className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
+                            />
+                            {row.source ===
+                              CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY && (
+                              <span className="text-xs text-description-fg">
+                                Workflow only
+                              </span>
+                            )}
+                          </>
+                        );
+                      }}
                       expandedName={expandedPresetName}
                       narrow={isNarrow}
                     />

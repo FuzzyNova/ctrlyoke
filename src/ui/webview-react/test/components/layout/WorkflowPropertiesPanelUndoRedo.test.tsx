@@ -442,6 +442,18 @@ const VALIDATION_CASES: UndoCase[] = [
     },
   },
   {
+    name: "condition preset library toggle",
+    tab: "Validation",
+    run: () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /Condition presets \(0\)/i })
+      );
+      fireEvent.click(
+        screen.getByLabelText("Include committed in this workflow")
+      );
+    },
+  },
+  {
     name: "pre-condition enable checkbox",
     tab: "Validation",
     setup: () => {
@@ -765,11 +777,9 @@ const HEADER_CASES: UndoCase[] = [
       useSettingsStore
         .getState()
         .updateGlobalSetting("defaultConditions", ["committed", "library"]);
-      useSettingsStore
-        .getState()
-        .updateGlobalSetting("conditionPresets", {
-          library: { usedAs: "endCondition", script: "seeded" },
-        });
+      useSettingsStore.getState().updateGlobalSetting("conditionPresets", {
+        library: { usedAs: "endCondition", script: "seeded" },
+      });
       useSettingsStore.getState().updateWorkflowProperty("conditions", {
         committed: { usedAs: "endCondition", script: "edited" },
         unused: { usedAs: "endCondition", script: "unused" },

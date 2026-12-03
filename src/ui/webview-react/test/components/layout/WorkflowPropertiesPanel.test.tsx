@@ -120,6 +120,106 @@ describe("WorkflowPropertiesPanel permissions", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
+  describe("presets library rows", () => {
+    function openPresets(): void {
+      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /Condition presets \(\d+\)/i })
+      );
+    }
+    const conditions = () =>
+      useSettingsStore.getState().workflowProperties.conditions;
+
+    it("lists built-in, library, then workflow-only presets, counting only the workflow's own", () => {
+      useSettingsStore.getState().updateGlobalSetting("conditionPresets", {
+        zlib: { usedAs: "endCondition", script: "lib" },
+      });
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        mine: { usedAs: "endCondition", script: "mine" },
+      });
+      render(<WorkflowPropertiesPanel />);
+      openPresets();
+      expect(
+        screen.getByRole("button", { name: "Condition presets (1)" })
+      ).toBeInTheDocument();
+      const order = screen
+        .getAllByRole("button", { name: /^\S+ preset$/ })
+        .map((b) => b.getAttribute("aria-label"))
+        .filter(Boolean);
+      expect(order).toEqual(["committed preset", "zlib preset", "mine preset"]);
+      expect(screen.getAllByText("Workflow only")).toHaveLength(1);
+      expect(
+        screen.getByLabelText("Include committed in this workflow")
+      ).not.toBeChecked();
+      expect(
+        screen.getByLabelText("Include mine in this workflow")
+      ).toBeChecked();
+    });
+
+    it("copies a built-in or library entry in when checked", () => {
+      useSettingsStore.getState().updateGlobalSetting("conditionPresets", {
+        lib: { usedAs: "endCondition", script: "lib" },
+      });
+      render(<WorkflowPropertiesPanel />);
+      openPresets();
+      fireEvent.click(screen.getByLabelText("Include lib in this workflow"));
+      fireEvent.click(
+        screen.getByLabelText("Include committed in this workflow")
+      );
+      expect(conditions()?.lib).toEqual({
+        usedAs: "endCondition",
+        script: "lib",
+      });
+      expect(conditions()?.committed?.script).toBe(
+        "git status --porcelain 2>&1"
+      );
+    });
+
+    it("removes a referenced preset on uncheck and the reference warns", () => {
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        committed: { usedAs: "endCondition", script: "edited" },
+      });
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("endCondition", { use: "committed" });
+      render(<WorkflowPropertiesPanel />);
+      openPresets();
+      expect(screen.getByText("1 use")).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByLabelText("Include committed in this workflow")
+      );
+      expect(conditions()).toEqual({});
+      expect(
+        screen.getByText(/Preset 'committed' isn't defined in this workflow/i)
+      ).toBeInTheDocument();
+    });
+
+    it("shows the workflow's copy for an included name and a preview otherwise", () => {
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        committed: { usedAs: "endCondition", script: "edited" },
+      });
+      render(<WorkflowPropertiesPanel />);
+      openPresets();
+      expect(
+        screen.getByTestId("condition-presets-committed-script")
+      ).toHaveTextContent("edited");
+      expect(
+        screen.queryByRole("button", { name: "Duplicate preset committed" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("offers Duplicate, not Delete, on a preview row", () => {
+      render(<WorkflowPropertiesPanel />);
+      openPresets();
+      expect(
+        screen.getByRole("button", { name: "Duplicate preset committed" })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Delete preset committed" })
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it("exposes the open panel as a named region", () => {
     render(<WorkflowPropertiesPanel />);
 
