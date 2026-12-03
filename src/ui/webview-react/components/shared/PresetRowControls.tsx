@@ -1,0 +1,135 @@
+import { useState } from "react";
+import {
+  CONDITION_PRESET_ROW_SOURCES,
+  MESSAGE_TYPES,
+  SETTING_PATHS,
+  SETTING_SCOPES,
+  SETTING_WRITE_SCOPE_LABELS,
+  type SettingWriteScope,
+} from "@root/types/DashboardConstants";
+import { useVsCodeApi } from "@hooks/useVsCodeApi";
+import { useSettingsStore } from "@store/settingsStore";
+import type { PresetRow } from "@utils/conditionPresetUi";
+import { CustomSelect } from "./CustomSelect";
+
+interface PresetRowControlsProps {
+  row: PresetRow;
+  /** Include the preset in (or remove it from) the workflow's `conditions`. */
+  onToggleInclude: (include: boolean) => void;
+  /** Replace the workflow's copy with the built-in or library entry. */
+  onReset: () => void;
+}
+
+/**
+ * The leading controls of a row in the workflow properties panel's presets
+ * section: the include checkbox, the "Differs from built-in/library" badge with
+ * Reset, and the "Workflow only" label with Save to library.
+ *
+ * Save to library owns its own state. It requests a fresh global settings
+ * payload and enables Save only once a new one arrives, so the write never
+ * spreads a stale per-scope map.
+ */
+export function PresetRowControls({
+  row,
+  onToggleInclude,
+  onReset,
+}: PresetRowControlsProps) {
+  const vscode = useVsCodeApi();
+  const fullGlobalSettings = useSettingsStore((s) => s.fullGlobalSettings);
+  const globalSettingsReadOnly = useSettingsStore(
+    (s) => s.globalSettingsReadOnly
+  );
+  const [saving, setSaving] = useState(false);
+  const [settingsBeforeLoad, setSettingsBeforeLoad] =
+    useState<typeof fullGlobalSettings>();
+  const [scope, setScope] = useState<SettingWriteScope>(SETTING_SCOPES.USER);
+
+  const { name } = row;
+  const canSave =
+    !globalSettingsReadOnly &&
+    !!fullGlobalSettings?.conditionPresetsByScope &&
+    fullGlobalSettings !== settingsBeforeLoad;
+
+  const save = () => {
+    if (
+      !canSave ||
+      row.source !== CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY ||
+      !row.included
+    ) {
+      return;
+    }
+    vscode.postMessage({
+      type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+      path: SETTING_PATHS.CONDITION_PRESETS,
+      value: {
+        ...(fullGlobalSettings?.conditionPresetsByScope?.[scope] ?? {}),
+        [name]: row.preset,
+      },
+      scope,
+    });
+    setSaving(false);
+  };
+
+  const startSaving = () => {
+    setScope(SETTING_SCOPES.USER);
+    setSettingsBeforeLoad(fullGlobalSettings);
+    vscode.postMessage({ type: MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST });
+    setSaving(true);
+  };
+
+  return (
+    <>
+      <input
+        type="checkbox"
+        aria-label={`Include ${name} in this workflow`}
+        checked={row.included}
+        onChange={(e) => onToggleInclude(e.target.checked)}
+        className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
+      />
+      {row.differs && row.sourcePreset && (
+        <span className="rounded-sm bg-warning/15 px-1 text-xs text-warning">
+          Differs from{" "}
+          {row.source === CONDITION_PRESET_ROW_SOURCES.BUILT_IN
+            ? "built-in"
+            : "library"}{" "}
+          <button type="button" className="underline" onClick={onReset}>
+            Reset
+          </button>
+        </span>
+      )}
+      {row.source === CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY && (
+        <div className="text-xs text-description-fg">
+          Workflow only{" "}
+          {saving ? (
+            <>
+              <CustomSelect
+                value={scope}
+                onChange={(next) => setScope(next as SettingWriteScope)}
+                options={[
+                  SETTING_SCOPES.USER,
+                  ...(fullGlobalSettings?.workspaceLayerSharedWithUser
+                    ? []
+                    : [SETTING_SCOPES.WORKSPACE]),
+                ].map((value) => ({
+                  value,
+                  label: SETTING_WRITE_SCOPE_LABELS[value],
+                }))}
+                triggerAriaLabel={`Library scope for ${name}`}
+              />
+              <button type="button" disabled={!canSave} onClick={save}>
+                Save
+              </button>
+              <button type="button" onClick={() => setSaving(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button type="button" className="underline" onClick={startSaving}>
+              Save to library
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

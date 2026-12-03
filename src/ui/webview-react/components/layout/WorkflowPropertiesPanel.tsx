@@ -4,6 +4,7 @@ import {
 } from "@root/types/BuiltInConditionPresets";
 import { countPresetReferences } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
+import { PresetRowControls } from "../shared/PresetRowControls";
 import React, {
   useState,
   useCallback,
@@ -22,14 +23,10 @@ import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
 import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
 import {
-  CONDITION_PRESET_ROW_SOURCES,
   CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   TRUST_DECISIONS,
   WORKFLOW_PROPERTY_KEYS,
-  SETTING_PATHS,
-  SETTING_WRITE_SCOPE_LABELS,
-  type SettingWriteScope,
 } from "@root/types/DashboardConstants";
 import {
   useSettingsStore,
@@ -490,16 +487,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const steps = useWorkflowStore((s) => s.steps);
   const finalStep = useWorkflowStore((s) => s.finalStep);
   const [presetsExpanded, setPresetsExpanded] = useState(false);
-  const fullGlobalSettings = useSettingsStore((s) => s.fullGlobalSettings);
-  const globalSettingsReadOnly = useSettingsStore(
-    (s) => s.globalSettingsReadOnly
-  );
-  const [savingPreset, setSavingPreset] = useState<string>();
-  const [settingsBeforePresetLoad, setSettingsBeforePresetLoad] =
-    useState<typeof fullGlobalSettings>();
-  const [presetSaveScope, setPresetSaveScope] = useState<SettingWriteScope>(
-    SETTING_SCOPES.USER
-  );
   const [expandedPresetName, setExpandedPresetName] = useState<string>();
   const [presetRevealNonce, setPresetRevealNonce] = useState(0);
   const presetReveal = useUiStore((s) => s.conditionPresetRevealRequest);
@@ -2337,136 +2324,28 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         const row = presetRows.find((r) => r.name === name);
                         if (!row) return null;
                         return (
-                          <>
-                            <input
-                              type="checkbox"
-                              aria-label={`Include ${name} in this workflow`}
-                              checked={row.included}
-                              onChange={(e) =>
-                                postWorkflowPropertiesUpdate({
-                                  conditions: togglePresetRow(
-                                    workflowProperties.conditions,
-                                    row,
-                                    e.target.checked
-                                  ),
-                                })
-                              }
-                              className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
-                            />
-                            {row.differs && (
-                              <span className="rounded-sm bg-warning/15 px-1 text-xs text-warning">
-                                Differs from{" "}
-                                {row.source ===
-                                CONDITION_PRESET_ROW_SOURCES.BUILT_IN
-                                  ? "built-in"
-                                  : "library"}{" "}
-                                <button
-                                  type="button"
-                                  className="underline"
-                                  onClick={() =>
-                                    postWorkflowPropertiesUpdate({
-                                      conditions: {
-                                        ...workflowProperties.conditions,
-                                        [name]: structuredClone(
-                                          row.sourcePreset!
-                                        ),
-                                      },
-                                    })
-                                  }
-                                >
-                                  Reset
-                                </button>
-                              </span>
-                            )}
-                            {row.source ===
-                              CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY && (
-                              <div className="text-xs text-description-fg">
-                                Workflow only{" "}
-                                {savingPreset === name ? (
-                                  <>
-                                    <CustomSelect
-                                      value={presetSaveScope}
-                                      onChange={(scope) =>
-                                        setPresetSaveScope(
-                                          scope as SettingWriteScope
-                                        )
-                                      }
-                                      options={[
-                                        SETTING_SCOPES.USER,
-                                        ...(fullGlobalSettings?.workspaceLayerSharedWithUser
-                                          ? []
-                                          : [SETTING_SCOPES.WORKSPACE]),
-                                      ].map((scope) => ({
-                                        value: scope,
-                                        label:
-                                          SETTING_WRITE_SCOPE_LABELS[scope],
-                                      }))}
-                                      triggerAriaLabel={`Library scope for ${name}`}
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        globalSettingsReadOnly ||
-                                        !fullGlobalSettings?.conditionPresetsByScope ||
-                                        fullGlobalSettings ===
-                                          settingsBeforePresetLoad
-                                      }
-                                      onClick={() => {
-                                        if (
-                                          globalSettingsReadOnly ||
-                                          fullGlobalSettings ===
-                                            settingsBeforePresetLoad ||
-                                          !fullGlobalSettings?.conditionPresetsByScope ||
-                                          row.source !==
-                                            CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY ||
-                                          !row.included
-                                        )
-                                          return;
-                                        vscode.postMessage({
-                                          type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-                                          path: SETTING_PATHS.CONDITION_PRESETS,
-                                          value: {
-                                            ...(fullGlobalSettings
-                                              ?.conditionPresetsByScope?.[
-                                              presetSaveScope
-                                            ] ?? {}),
-                                            [name]: row.preset,
-                                          },
-                                          scope: presetSaveScope,
-                                        });
-                                        setSavingPreset(undefined);
-                                      }}
-                                    >
-                                      Save
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setSavingPreset(undefined)}
-                                    >
-                                      Cancel
-                                    </button>
-                                  </>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="underline"
-                                    onClick={() => {
-                                      setPresetSaveScope(SETTING_SCOPES.USER);
-                                      setSettingsBeforePresetLoad(
-                                        fullGlobalSettings
-                                      );
-                                      vscode.postMessage({
-                                        type: MESSAGE_TYPES.GLOBAL_SETTINGS_LOAD_REQUEST,
-                                      });
-                                      setSavingPreset(name);
-                                    }}
-                                  >
-                                    Save to library
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </>
+                          <PresetRowControls
+                            row={row}
+                            onToggleInclude={(include) =>
+                              postWorkflowPropertiesUpdate({
+                                conditions: togglePresetRow(
+                                  workflowProperties.conditions,
+                                  row,
+                                  include
+                                ),
+                              })
+                            }
+                            onReset={() => {
+                              const source = row.sourcePreset;
+                              if (!source) return;
+                              postWorkflowPropertiesUpdate({
+                                conditions: {
+                                  ...workflowProperties.conditions,
+                                  [name]: structuredClone(source),
+                                },
+                              });
+                            }}
+                          />
                         );
                       }}
                       expandedName={expandedPresetName}

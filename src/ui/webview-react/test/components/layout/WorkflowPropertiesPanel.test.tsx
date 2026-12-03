@@ -1148,6 +1148,40 @@ describe("WorkflowPropertiesPanel inherited defaults", () => {
     );
   });
 
+  it("hides Set as Default for a preset source on both conditions and shows it again for a differing custom one", () => {
+    const customEnd = { script: "npm run other-end", expected: "true" };
+    const customPre = { script: "npm run other-pre", expected: "true" };
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: {
+        verify: { usedAs: "endCondition", script: "npm run verify" },
+        gate: { usedAs: "preCondition", script: "npm run gate" },
+      },
+      endCondition: customEnd,
+      preCondition: customPre,
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    expect(screen.getAllByText("Set as Default")).toHaveLength(2);
+
+    chooseCondition("End Condition", "verify");
+    expect(screen.getAllByText("Set as Default")).toHaveLength(1);
+    chooseCondition("Pre-Condition", "gate");
+    expect(screen.queryByText("Set as Default")).not.toBeInTheDocument();
+
+    chooseCondition("End Condition", "Custom");
+    chooseCondition("Pre-Condition", "Custom");
+    // Custom seeds from the settings default, so edit both to differ again.
+    act(() => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("endCondition", customEnd);
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("preCondition", customPre);
+    });
+    expect(screen.getAllByText("Set as Default")).toHaveLength(2);
+  });
+
   it("persists null to explicitly disable inherited conditions", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
@@ -1750,6 +1784,67 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     });
 
     expect(collapseButton).not.toContainElement(resetButton);
+  });
+});
+
+describe("WorkflowPropertiesPanel root reset keeps referenced presets", () => {
+  beforeEach(() => {
+    resetStores();
+    postMessage.mockClear();
+    (
+      window.vscodeApi as unknown as { postMessage: typeof postMessage }
+    ).postMessage = postMessage;
+    useSettingsStore.getState().updateGlobalSetting("conditionPresets", {
+      seeded: { usedAs: "endCondition", script: "seeded" },
+    });
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("defaultConditions", ["seeded"]);
+  });
+
+  afterEach(cleanup);
+
+  const conditions = () =>
+    useSettingsStore.getState().workflowProperties.conditions;
+  const resetAll = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+
+  it("keeps an edited preset a step references, reseeds defaults and drops an unreferenced one", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.yaml",
+      workflowName: "Workflow",
+      steps: [{ prompt: "build", endCondition: { use: "verify" } }],
+    });
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: {
+        verify: { usedAs: "endCondition", script: "edited verify" },
+        unused: { usedAs: "endCondition", script: "unused" },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    resetAll();
+    expect(conditions()).toEqual({
+      seeded: { usedAs: "endCondition", script: "seeded" },
+      verify: { usedAs: "endCondition", script: "edited verify" },
+    });
+  });
+
+  it("keeps an edited preset only the root end condition references", () => {
+    useSettingsStore.getState().setWorkflowProperties({
+      endCondition: { use: "verify" },
+      conditions: {
+        verify: { usedAs: "endCondition", script: "edited verify" },
+        unused: { usedAs: "endCondition", script: "unused" },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    resetAll();
+    expect(conditions()).toEqual({
+      seeded: { usedAs: "endCondition", script: "seeded" },
+      verify: { usedAs: "endCondition", script: "edited verify" },
+    });
   });
 });
 

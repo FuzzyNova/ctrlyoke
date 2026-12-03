@@ -438,13 +438,10 @@ export function workflowConditionsFromRows(
   edited: ConditionPresets
 ): Record<string, ConditionPreset> {
   const own = workflow ?? {};
-  const known = new Set(rows.map((row) => row.name));
   const previews = new Set(
     rows.filter((row) => !row.included).map((row) => row.name)
   );
-  const kept = Object.entries(edited).filter(
-    ([name]) => !previews.has(name) || !known.has(name)
-  );
+  const kept = Object.entries(edited).filter(([name]) => !previews.has(name));
   const keptNames = new Set(kept.map(([name]) => name));
   const removed = Object.keys(own).filter((name) => !keptNames.has(name));
   const added = kept.filter(
