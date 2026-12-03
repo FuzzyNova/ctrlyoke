@@ -1251,6 +1251,8 @@ export const BULK_EDITABLE_PROMPT_STEP_KEYS = [
   "mcpServers",
   "hooks",
   "errorBehavior",
+  "endCondition",
+  "preCondition",
   "skills",
   "secrets",
   "priorContext",

@@ -157,6 +157,24 @@ be applied. At execution time the affected phase reports an internal error
 and follows the step's [error behavior](/reference/workflow-schema#error-behavior).
 The default stops the workflow.
 
+### Picking a preset in the step drawer {#picking-a-preset}
+
+On the Validation page of the step properties drawer, the Pre-Condition and End
+Condition selects list the workflow's presets next to Inherit, None and Custom.
+Only presets whose `usedAs` fits the field are listed, and Inherit names an
+inherited preset, for example "Inherit (committed)". Choosing a preset writes a
+`{ use: name }` reference to the step, not a copy, so editing the preset in the
+workflow file changes the step too. The drawer then shows the preset's script
+and comparison read-only, one input for each declared `param`, and, for an end
+condition, the `retryPrompt`, `passRetryPrompt` and `maxRetries` overrides
+(`maxRetries` can only lower the preset's budget). **Customize** copies the
+preset into the Custom form for that step, which then stops following the
+preset. **Edit preset** opens the workflow file. A reference to a preset the
+workflow doesn't define, or one that doesn't fit the field, keeps its value and
+shows a warning. With several steps selected you can choose a preset (every
+step gets the same reference), but Custom, params and overrides are available
+for one step at a time.
+
 An agent also attaches the preset by name:
 
 <!-- no-validate -->

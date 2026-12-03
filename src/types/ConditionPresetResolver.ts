@@ -113,7 +113,7 @@ const USE_SITES_BY_USED_AS: Record<
 };
 
 /** The field name a caller attaches a preset to, for "attach it as ..." hints. */
-const USE_SITE_LABELS: Record<ConditionUseSite, string> = {
+export const USE_SITE_LABELS: Record<ConditionUseSite, string> = {
   [CONDITION_USE_SITES.END_CONDITION]: "an end condition",
   [CONDITION_USE_SITES.PRE_CONDITION]: "a pre-condition",
   [CONDITION_USE_SITES.SCRIPT_STEP]: "a script step",

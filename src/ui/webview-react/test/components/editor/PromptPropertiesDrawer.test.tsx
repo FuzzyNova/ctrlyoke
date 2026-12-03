@@ -18,7 +18,10 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
+import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigation";
+import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
+  CONDITION_PRESET_USED_AS,
   CONDITION_ACTIONS,
   ERROR_BEHAVIOR_ACTIONS,
   EXECUTION_MODES,
@@ -665,5 +668,225 @@ describe("PromptPropertiesDrawer resume session", () => {
 
     expect(useEditorStore.getState().properties.resumeSession).toBe(false);
     expect(useEditorStore.getState().properties.sessionId).toBe("");
+  });
+});
+
+describe("PromptPropertiesDrawer condition presets", () => {
+  const conditions: Record<string, ConditionPreset> = {
+    committed: {
+      usedAs: CONDITION_PRESET_USED_AS.END_CONDITION,
+      script: "git status --porcelain",
+      operator: "isEmpty",
+      maxRetries: 2,
+      retryPrompt: "Commit.",
+    },
+    cleanTree: {
+      usedAs: CONDITION_PRESET_USED_AS.PRE_CONDITION,
+      script: "git diff --quiet",
+    },
+    typecheck: {
+      usedAs: CONDITION_PRESET_USED_AS.ANY,
+      script: "npm run typecheck",
+      onFail: CONDITION_ACTIONS.STOP_WORKFLOW,
+    },
+  };
+
+  beforeEach(() => {
+    resetStores();
+    useSettingsStore.setState((state) => ({
+      workflowProperties: { ...state.workflowProperties, conditions },
+    }));
+  });
+  afterEach(cleanup);
+
+  function optionRows(): HTMLElement[] {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `[${LISTBOX_OPTION_VALUE_ATTRIBUTE}]`
+      )
+    );
+  }
+
+  function optionLabels(): string[] {
+    return optionRows().map(
+      (row) => row.querySelector(".truncate")?.textContent ?? ""
+    );
+  }
+
+  function openSelect(name: "End Condition" | "Pre-Condition"): void {
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(`^${name}`) })
+    );
+  }
+
+  function choose(value: string): void {
+    fireEvent.click(
+      optionRows()
+        .find(
+          (row) => row.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE) === value
+        )!
+        .querySelector("button")!
+    );
+  }
+
+  it("offers only the presets that fit each condition", () => {
+    renderValidationDrawer();
+    openSelect("End Condition");
+    expect(optionLabels()).toEqual([
+      "Inherit (None)",
+      "None",
+      "committed",
+      "typecheck",
+      "Custom",
+    ]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    cleanup();
+
+    renderValidationDrawer();
+    openSelect("Pre-Condition");
+    expect(optionLabels()).toEqual([
+      "Inherit (None)",
+      "None",
+      "cleanTree",
+      "typecheck",
+      "Custom",
+    ]);
+  });
+
+  it("names an inherited preset in the Inherit entry", () => {
+    useSettingsStore.setState((state) => ({
+      workflowProperties: {
+        ...state.workflowProperties,
+        endCondition: { use: "committed" },
+      },
+    }));
+    renderValidationDrawer();
+    openSelect("End Condition");
+    expect(optionLabels()[0]).toBe("Inherit (committed)");
+  });
+
+  it("writes a reference, not a copy, and shows the summary instead of the form", () => {
+    renderValidationDrawer();
+    openSelect("End Condition");
+    choose("preset:committed");
+
+    expect(useEditorStore.getState().properties.endCondition).toEqual({
+      use: "committed",
+    });
+    expect(screen.getByTestId("prop-end-preset-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("prop-end-preset-script")).toHaveTextContent(
+      "git status --porcelain"
+    );
+    expect(screen.queryByLabelText("Script")).toBeNull();
+  });
+
+  it("keeps overrides on the reference", () => {
+    renderValidationDrawer();
+    openSelect("End Condition");
+    choose("preset:committed");
+    const maxRetries = screen.getByLabelText("Max Retries");
+    fireEvent.change(maxRetries, { target: { value: "1" } });
+    fireEvent.blur(maxRetries);
+    expect(useEditorStore.getState().properties.endCondition).toEqual({
+      use: "committed",
+      maxRetries: 1,
+    });
+  });
+
+  it("Customize swaps the reference for a plain condition and the Custom form", () => {
+    renderValidationDrawer();
+    openSelect("Pre-Condition");
+    choose("preset:typecheck");
+    fireEvent.click(screen.getByRole("button", { name: /Customize/ }));
+
+    const stored = useEditorStore.getState().properties.preCondition;
+    expect(stored).toEqual({
+      script: "npm run typecheck",
+      onFail: CONDITION_ACTIONS.STOP_WORKFLOW,
+      env: {},
+    });
+    expect(screen.queryByTestId("prop-pre-preset-summary")).toBeNull();
+  });
+
+  it("selects Inherit and None without a preset", () => {
+    useEditorStore.getState().setProperty("endCondition", { use: "committed" });
+    renderValidationDrawer();
+    openSelect("End Condition");
+    choose("none");
+    expect(useEditorStore.getState().properties.endCondition).toBeNull();
+    expect(screen.queryByTestId("prop-end-preset-summary")).toBeNull();
+    openSelect("End Condition");
+    choose("inherit");
+    expect(useEditorStore.getState().properties.endCondition).toBeUndefined();
+  });
+
+  it("keeps a reference to a missing preset and warns", () => {
+    useEditorStore.getState().setProperty("endCondition", { use: "ghost" });
+    renderValidationDrawer();
+    expect(
+      screen.getByText("Preset 'ghost' isn't defined in this workflow")
+    ).toBeInTheDocument();
+    expect(useEditorStore.getState().properties.endCondition).toEqual({
+      use: "ghost",
+    });
+    expect(screen.queryByTestId("prop-end-preset-summary")).toBeNull();
+  });
+
+  it("warns when a preset no longer fits the field", () => {
+    useEditorStore.getState().setProperty("preCondition", { use: "committed" });
+    renderValidationDrawer();
+    expect(
+      screen.getByText("Preset 'committed' can't be used as a pre-condition")
+    ).toBeInTheDocument();
+  });
+
+  it("shows the no-presets hint when the workflow has none", () => {
+    useSettingsStore.setState((state) => ({
+      workflowProperties: { ...state.workflowProperties, conditions: {} },
+    }));
+    renderValidationDrawer();
+    expect(screen.getAllByText("No presets for this field")).toHaveLength(2);
+  });
+
+  describe("multi-step selection", () => {
+    beforeEach(() => {
+      useWorkflowStore
+        .getState()
+        .setPrompts([
+          { prompt: "one", endCondition: { use: "committed" } },
+          { prompt: "two" },
+        ]);
+      useEditorStore.setState({
+        multiSelection: { indices: [0, 1], anchorIndex: 0 },
+        bulkPatch: {},
+        isDirty: false,
+      });
+    });
+
+    it("allows choosing a preset, writing one reference for every step", () => {
+      renderValidationDrawer();
+      openSelect("End Condition");
+      choose("preset:typecheck");
+      expect(useEditorStore.getState().bulkPatch.endCondition).toEqual({
+        use: "typecheck",
+      });
+      // Params and overrides stay single-step.
+      expect(screen.queryByTestId("prop-end-preset-summary")).toBeNull();
+    });
+
+    it("leaves Custom out and marks differing steps as mixed", () => {
+      renderValidationDrawer();
+      expect(
+        screen.getByRole("button", { name: /^End Condition/ })
+      ).toBeEnabled();
+      openSelect("End Condition");
+      expect(optionLabels()).toEqual([
+        "(mixed)",
+        "Inherit (None)",
+        "None",
+        "committed",
+        "typecheck",
+      ]);
+    });
   });
 });

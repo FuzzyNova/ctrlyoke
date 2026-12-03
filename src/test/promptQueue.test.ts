@@ -796,6 +796,25 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(queue.getState().definitionRevision, revision + 1);
     });
 
+    test("bulk updates carry a condition preset reference to every prompt step", async () => {
+      queue.loadPrompts(createPromptFile(samplePrompts));
+      await queue.updateSteps([0, 2], {
+        endCondition: { use: "committed" },
+        preCondition: { use: "cleanTree" },
+      });
+      const steps = queue.getState().steps as PromptStep[];
+      assert.deepStrictEqual(steps[0].endCondition, { use: "committed" });
+      assert.deepStrictEqual(steps[2].endCondition, { use: "committed" });
+      assert.deepStrictEqual(steps[2].preCondition, { use: "cleanTree" });
+      assert.strictEqual(steps[1].endCondition, undefined);
+
+      await queue.updateSteps([0, 2], {}, ["endCondition"]);
+      assert.strictEqual(
+        (queue.getState().steps as PromptStep[])[0].endCondition,
+        undefined
+      );
+    });
+
     test("bulk updates reject prompt-only properties on script steps atomically", async () => {
       queue.loadPrompts(
         createPromptFile([

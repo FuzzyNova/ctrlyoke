@@ -83,7 +83,6 @@ import {
 import {
   ADDITIONAL_ARGS_SELECTION_OPTIONS_META,
   AGENT_SELECTION_OPTIONS_META,
-  CONDITION_SELECTION_OPTIONS_META,
   ERROR_BEHAVIOR_SELECTION_OPTIONS_META,
   ERROR_BEHAVIOR_ACTION_OPTIONS_META,
   EXECUTION_MODE_OPTIONS_META,
@@ -128,7 +127,18 @@ import {
   MIXED_VALUE,
   BULK_MIXED_OPTION,
 } from "../../store/editorStore";
-import { BULK_EDITABLE_PROMPT_STEP_KEYS } from "@root/types/DashboardConstants";
+import {
+  BULK_EDITABLE_PROMPT_STEP_KEYS,
+  CONDITION_USE_SITES,
+} from "@root/types/DashboardConstants";
+import {
+  CONDITION_SOURCE_KINDS,
+  conditionSourceOf,
+  isConditionReference,
+  type ConditionSource,
+} from "@utils/conditionPresetUi";
+import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
+import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { useBulkSelectionGates } from "../../hooks/useBulkSelectionGates";
 import { useModelDropdownHiding } from "../../hooks/useModelDropdownHiding";
 import { modelSummaryLabel } from "../../utils/modelLabels";
@@ -139,6 +149,8 @@ const MIXED_AWARE_DRAWER_KEYS: ReadonlySet<string> = new Set([
   PROMPT_PROPERTIES.MODEL,
   PROMPT_PROPERTIES.AGENT,
   PROMPT_PROPERTIES.ADDITIONAL_ARGS,
+  PROMPT_PROPERTIES.END_CONDITION,
+  PROMPT_PROPERTIES.PRE_CONDITION,
 ]);
 import { buildHarnessChangeCascade } from "../../utils/harnessChangeCascade";
 import { harnessScopedFallbackLabel } from "../../utils/harnessScopedFallback";
@@ -582,19 +594,55 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   };
 
   // ── Condition mode derivations ──────────────────────────────────────────────
-  const endConditionMode =
-    displayedProperties.endCondition === undefined
-      ? PROPERTY_EDITOR_MODES.INHERIT
-      : displayedProperties.endCondition === null
-        ? NONE_OPTION
-        : PROPERTY_EDITOR_MODES.CUSTOM;
-
-  const preConditionMode =
-    displayedProperties.preCondition === undefined
-      ? PROPERTY_EDITOR_MODES.INHERIT
-      : displayedProperties.preCondition === null
-        ? NONE_OPTION
-        : PROPERTY_EDITOR_MODES.CUSTOM;
+  const conditionSourceFor = (value: unknown): ConditionSource =>
+    (value as unknown) === MIXED_VALUE
+      ? { kind: CONDITION_SOURCE_KINDS.MIXED }
+      : conditionSourceOf(value);
+  const endConditionSource = conditionSourceFor(
+    displayedProperties.endCondition
+  );
+  const preConditionSource = conditionSourceFor(
+    displayedProperties.preCondition
+  );
+  const conditionPresets = workflowProperties.conditions;
+  const endConditionValue = displayedProperties.endCondition;
+  const preConditionValue = displayedProperties.preCondition;
+  // A preset is written as a reference, never a copy (so a later change to the
+  // preset reaches the step). Custom is single-step: a bulk selection has no
+  // condition form to merge, so only the other sources apply to it.
+  const changeConditionSource =
+    (
+      key:
+        | typeof PROMPT_PROPERTIES.END_CONDITION
+        | typeof PROMPT_PROPERTIES.PRE_CONDITION,
+      newCustom: () => PropertyValues["endCondition" | "preCondition"]
+    ) =>
+    (source: ConditionSource) => {
+      switch (source.kind) {
+        case CONDITION_SOURCE_KINDS.INHERIT:
+          setProperty(key, undefined);
+          break;
+        case CONDITION_SOURCE_KINDS.NONE:
+          setProperty(key, null);
+          break;
+        case CONDITION_SOURCE_KINDS.PRESET:
+          setProperty(key, { use: source.name });
+          break;
+        case CONDITION_SOURCE_KINDS.CUSTOM:
+          setProperty(key, newCustom());
+          break;
+        case CONDITION_SOURCE_KINDS.MIXED:
+          break;
+      }
+    };
+  const changePreConditionSource = changeConditionSource(
+    PROMPT_PROPERTIES.PRE_CONDITION,
+    () => ({ script: "", onFail: CONDITION_ACTIONS.SKIP_PROMPT })
+  );
+  const changeEndConditionSource = changeConditionSource(
+    PROMPT_PROPERTIES.END_CONDITION,
+    () => ({ ...END_CONDITION_DEFAULTS })
+  );
 
   const errorBehaviorMode =
     displayedProperties.errorBehavior === undefined
@@ -646,19 +694,6 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const errorBehaviorInheritLabel = buildErrorBehaviorInheritLabel(
     resolvedErrorBehaviorForInherit
   );
-
-  const buildConditionOptions = (inheritLabel: string, schemaPath: string) =>
-    toSelectOptions(CONDITION_SELECTION_OPTIONS_META, schemaPath).map(
-      (option) =>
-        option.value === PROPERTY_EDITOR_MODES.INHERIT
-          ? { ...option, label: inheritLabel }
-          : option.value === NONE_OPTION
-            ? { ...option, pseudo: { writes: `${schemaPath}: null` } }
-            : {
-                ...option,
-                pseudo: { writes: `${schemaPath}: { script: "<value>" }` },
-              }
-    );
 
   const errorBehaviorOptions = toSelectOptions(
     ERROR_BEHAVIOR_SELECTION_OPTIONS_META,
@@ -1254,38 +1289,30 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               >
                 Pre-Condition
               </label>
-              <CustomSelect
+              <ConditionSourceSelect
                 id="prop-pre-condition-mode"
                 schemaPath="preCondition"
                 triggerAriaLabel="Pre-Condition"
-                value={preConditionMode}
-                onChange={(v) => {
-                  if (v === PROPERTY_EDITOR_MODES.INHERIT) {
-                    setProperty(PROMPT_PROPERTIES.PRE_CONDITION, undefined);
-                  } else if (v === NONE_OPTION) {
-                    setProperty(PROMPT_PROPERTIES.PRE_CONDITION, null);
-                  } else {
-                    setProperty(PROMPT_PROPERTIES.PRE_CONDITION, {
-                      script: "",
-                      onFail: CONDITION_ACTIONS.SKIP_PROMPT,
-                    } as import("../../../../types/CtrlYokeTypes").PreCondition);
-                  }
-                }}
-                options={buildConditionOptions(
-                  preConditionInheritLabel,
-                  "preCondition"
-                )}
-                disabled={Boolean(multiSelection)}
+                site={CONDITION_USE_SITES.PRE_CONDITION}
+                conditions={conditionPresets}
+                value={preConditionSource}
+                onChange={changePreConditionSource}
+                inheritLabel={preConditionInheritLabel}
+                allowCustom={!multiSelection}
+                disabled={fieldDisabled(PROMPT_PROPERTIES.PRE_CONDITION)}
                 triggerTitle={bulkEditDisabledReason}
               />
               <AnimatedSection
-                visible={preConditionMode === PROPERTY_EDITOR_MODES.CUSTOM}
+                visible={
+                  !multiSelection &&
+                  preConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
+                }
               >
                 <div className="space-y-3">
                   <ScriptConditionEditor
                     variant={PROMPT_PROPERTIES.PRE_CONDITION}
                     schemaPath="preCondition"
-                    value={displayedProperties.preCondition}
+                    value={preConditionValue}
                     onChange={(updated) =>
                       setProperty(
                         PROMPT_PROPERTIES.PRE_CONDITION,
@@ -1293,11 +1320,29 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                       )
                     }
                     narrow={isNarrow}
-                    disabled={Boolean(multiSelection)}
                     idPrefix="prop-pre"
                   />
                 </div>
               </AnimatedSection>
+              {!multiSelection &&
+                preConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
+                isConditionReference(preConditionValue) && (
+                  <PresetReferenceSummary
+                    reference={preConditionValue}
+                    conditions={conditionPresets}
+                    site={CONDITION_USE_SITES.PRE_CONDITION}
+                    onChange={(next) =>
+                      setProperty(PROMPT_PROPERTIES.PRE_CONDITION, next)
+                    }
+                    onCustomize={(condition) =>
+                      setProperty(
+                        PROMPT_PROPERTIES.PRE_CONDITION,
+                        condition as unknown as PropertyValues["preCondition"]
+                      )
+                    }
+                    idPrefix="prop-pre"
+                  />
+                )}
             </PropertyGroup>
 
             {/* End Condition Section */}
@@ -1309,47 +1354,60 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
               >
                 End Condition
               </label>
-              <CustomSelect
+              <ConditionSourceSelect
                 id="prop-end-condition-mode"
                 schemaPath="endCondition"
                 triggerAriaLabel="End Condition"
-                value={endConditionMode}
-                onChange={(v) => {
-                  if (v === PROPERTY_EDITOR_MODES.INHERIT) {
-                    clearEndCondition();
-                  } else if (v === NONE_OPTION) {
-                    setEndCondition(null);
-                  } else {
-                    setEndCondition({ ...END_CONDITION_DEFAULTS });
-                  }
-                }}
-                options={buildConditionOptions(
-                  endConditionInheritLabel,
-                  "endCondition"
-                )}
-                disabled={Boolean(multiSelection)}
+                site={CONDITION_USE_SITES.END_CONDITION}
+                conditions={conditionPresets}
+                value={endConditionSource}
+                onChange={changeEndConditionSource}
+                inheritLabel={endConditionInheritLabel}
+                allowCustom={!multiSelection}
+                disabled={fieldDisabled(PROMPT_PROPERTIES.END_CONDITION)}
                 triggerTitle={bulkEditDisabledReason}
               />
               <AnimatedSection
-                visible={endConditionMode === PROPERTY_EDITOR_MODES.CUSTOM}
+                visible={
+                  !multiSelection &&
+                  endConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
+                }
               >
                 <div className="space-y-3">
                   <ScriptConditionEditor
                     variant={PROMPT_PROPERTIES.END_CONDITION}
                     schemaPath="endCondition"
                     hasPreCondition={hasPreCondition}
-                    value={displayedProperties.endCondition}
+                    value={endConditionValue}
                     onChange={(updated) =>
                       setEndCondition(
                         updated as import("../../store/editorStore").EndConditionConfig
                       )
                     }
                     narrow={isNarrow}
-                    disabled={Boolean(multiSelection)}
                     idPrefix="prop-end"
                   />
                 </div>
               </AnimatedSection>
+              {!multiSelection &&
+                endConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
+                isConditionReference(endConditionValue) && (
+                  <PresetReferenceSummary
+                    reference={endConditionValue}
+                    conditions={conditionPresets}
+                    site={CONDITION_USE_SITES.END_CONDITION}
+                    onChange={(next) =>
+                      setProperty(PROMPT_PROPERTIES.END_CONDITION, next)
+                    }
+                    onCustomize={(condition) =>
+                      setProperty(
+                        PROMPT_PROPERTIES.END_CONDITION,
+                        condition as unknown as PropertyValues["endCondition"]
+                      )
+                    }
+                    idPrefix="prop-end"
+                  />
+                )}
             </PropertyGroup>
 
             {/* Error Behavior Section */}
