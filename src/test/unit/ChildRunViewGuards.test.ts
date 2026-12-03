@@ -11,6 +11,8 @@ import {
   parseClientLineageViewAddress,
   sameViewAddress,
 } from "../../utils/WorkflowViewAddress";
+import { changesMessageRunAddress } from "../../utils/ChangesMessageRunAddress";
+import { isRunAddressWithin } from "../../utils/WorkflowPaths";
 import {
   runtimeChildKey,
   settlementChildKey,
@@ -134,5 +136,100 @@ suite("child run view guards", () => {
       assert.strictEqual(isInlineRunViewAllowedRequest({ type }), false, type);
     }
     assert.strictEqual(isInlineRunViewAllowedRequest(undefined), false);
+  });
+
+  test("a run-mode frame serves changes-dialog messages only for the run it shows or beneath it", () => {
+    const scoped = [
+      MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+      MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+      MESSAGE_TYPES.REDO_PROMPT_CHANGES,
+      MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
+      MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+    ];
+    for (const type of scoped) {
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), false, type);
+      assert.strictEqual(
+        isInlineRunViewAllowedRequest({ type }, { boundToLiveChild: true }),
+        false,
+        type
+      );
+      assert.strictEqual(
+        isInlineRunViewAllowedRequest({ type }, { namesShownRun: true }),
+        true,
+        type
+      );
+      // A definition-mode frame never serves them.
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        false,
+        type
+      );
+    }
+  });
+
+  test("run addresses within a shown run include it and its descendants only", () => {
+    const shown = {
+      workflowKey: "root" as WorkflowKey,
+      runRef: "run-1" as RunRef,
+      child: [{ segment: "abcdef012345", attempt: 1 }] as const,
+    };
+    const within = (address: object) =>
+      isRunAddressWithin(address as never, shown as never);
+    assert.strictEqual(within(shown), true);
+    assert.strictEqual(
+      within({
+        ...shown,
+        child: [...shown.child, { segment: "p1", attempt: 3 }],
+      }),
+      true
+    );
+    assert.strictEqual(
+      within({ workflowKey: shown.workflowKey, runRef: shown.runRef }),
+      false
+    );
+    assert.strictEqual(
+      within({ ...shown, child: [{ segment: "abcdef012345", attempt: 2 }] }),
+      false
+    );
+    assert.strictEqual(within({ ...shown, runRef: "run-2" }), false);
+  });
+
+  test("a changes message's run address is validated, never read as the root on a bad path", () => {
+    const ref = "run-2026-01-01T00-00-00-000Z";
+    const valid = [{ segment: "abcdef012345", attempt: 2 }];
+    assert.deepStrictEqual(
+      changesMessageRunAddress({ data: { workflowKey: "wf-a", runRef: ref } }),
+      { workflowKey: "wf-a", runRef: ref }
+    );
+    assert.deepStrictEqual(
+      changesMessageRunAddress({
+        run: { workflowKey: "wf-a", runRef: ref, child: valid },
+      }),
+      { workflowKey: "wf-a", runRef: ref, child: valid }
+    );
+    for (const bad of [
+      { workflowKey: "wf-a", runRef: ref, child: [] },
+      {
+        workflowKey: "wf-a",
+        runRef: ref,
+        child: [{ segment: "../x", attempt: 1 }],
+      },
+      {
+        workflowKey: "wf-a",
+        runRef: ref,
+        child: [{ segment: "abcdef012345", attempt: 0 }],
+      },
+      { workflowKey: "wf-a", runRef: ref, child: "abc" },
+      { workflowKey: "../escape", runRef: ref },
+      { workflowKey: "wf-a", runRef: "not-a-run" },
+      { workflowKey: 3, runRef: ref },
+    ]) {
+      assert.strictEqual(
+        changesMessageRunAddress({ data: bad }),
+        undefined,
+        JSON.stringify(bad)
+      );
+    }
+    assert.strictEqual(changesMessageRunAddress(undefined), undefined);
   });
 });

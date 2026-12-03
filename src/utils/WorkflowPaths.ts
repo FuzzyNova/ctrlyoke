@@ -1185,6 +1185,28 @@ export function isSameRunAddress(left: RunAddress, right: RunAddress): boolean {
   );
 }
 
+/**
+ * Whether `address` is `ancestor` itself or a run beneath it in the same tree
+ * (`ancestor`'s child path is a prefix of `address`'s).
+ */
+export function isRunAddressWithin(
+  address: RunAddress,
+  ancestor: RunAddress
+): boolean {
+  const ancestorChild = ancestor.child ?? [];
+  const child = address.child ?? [];
+  return (
+    address.workflowKey === ancestor.workflowKey &&
+    address.runRef === ancestor.runRef &&
+    child.length >= ancestorChild.length &&
+    ancestorChild.every(
+      (entry, index) =>
+        entry.segment === child[index].segment &&
+        entry.attempt === child[index].attempt
+    )
+  );
+}
+
 /** A child address under `root` for a non-empty child path. */
 export function childAddressOf(
   root: Pick<WorkflowRunAddress, "workflowKey" | "runRef">,

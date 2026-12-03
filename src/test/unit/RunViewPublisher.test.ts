@@ -2017,6 +2017,30 @@ suite("RunViewPublisher child row lifecycle", () => {
     );
   });
 
+  test("reads a child attempt's own history for its changes dialog, not the root's", async () => {
+    const { publisher, parent, child } = await setUpRun(false);
+    await writeChildRunFixture({
+      stateRoot: fixtureRoot!,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: child.child,
+      commands: ["child-only-command"],
+    });
+
+    const history = await publisher.readChildRunChanges(child);
+
+    assert.ok(history);
+    const commands = history.orderedEntries.flatMap((entry) =>
+      "cliOutput" in entry ? [entry.cliOutput.cliCommand] : []
+    );
+    assert.deepStrictEqual(commands, ["child-only-command"]);
+    const missing = await publisher.readChildRunChanges({
+      ...child,
+      child: [{ segment: "abcdef012345", attempt: 9 }],
+    });
+    assert.strictEqual(missing, undefined, "a missing attempt has no history");
+  });
+
   test("one client leaving a run keeps the reader caches another client shows", async () => {
     const { publisher, parent, root } = await setUpRun(true);
     const calls = spyOnReader(publisher);

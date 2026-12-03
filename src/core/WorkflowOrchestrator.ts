@@ -194,6 +194,7 @@ import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
@@ -4196,6 +4197,20 @@ export class WorkflowOrchestrator
     );
   }
 
+  /**
+   * A child attempt's recorded changes moved (an undo or redo was recorded in
+   * its timeline): refresh its row in the parent's output, whose change count
+   * and "View N changes" button read that timeline.
+   */
+  notifyChildRunChangesRecorded(child: ChildRunAddress): void {
+    this.runViewPublisher.scheduleChildRows(child);
+  }
+
+  /** One child attempt's redacted history for its changes dialog. */
+  async readChildRunChanges(run: ChildRunAddress) {
+    return this.runViewPublisher.readChildRunChanges(run);
+  }
+
   async findInRunViewForClient(
     request: Parameters<RunViewPublisher["findInRunViewForClient"]>[0],
     send: (message: unknown) => void,
@@ -5887,6 +5902,21 @@ export class WorkflowOrchestrator
    */
   getShownChildRunAddress(clientId: string): ChildRunAddress | undefined {
     return this.inlineProjectionService.shownRunAddress(clientId);
+  }
+
+  /**
+   * Whether a changes-dialog message (`workflowKey`, `runRef` and optional
+   * `child`, directly or under `run`) names the run the client's run-mode
+   * frame shows, or a run beneath it. A message naming the root, a sibling or
+   * a malformed path is not served there.
+   */
+  namesShownChildRun(clientId: string, message: unknown): boolean {
+    const shown = this.getShownChildRunAddress(clientId);
+    if (!shown) return false;
+    const named = changesMessageRunAddress(message);
+    return (
+      named !== undefined && WorkflowPaths.isRunAddressWithin(named, shown)
+    );
   }
 
   /**

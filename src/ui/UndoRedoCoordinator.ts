@@ -13,6 +13,9 @@ import {
 } from "../types/DashboardConstants";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
+import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
+import { isChildRunAddress } from "../types/SubWorkflowTypes";
+import { childRunRelativeDir } from "../utils/ChildRunAddress";
 import type {
   RunRef,
   WorkflowKey,
@@ -57,6 +60,11 @@ function targetKey(target: OutputExecutionTarget): string {
     : `${target.kind}:${target.loopIndex}`;
 }
 
+/** The top-level run a (possibly child) address belongs to. */
+function rootRunAddressOf(address: RunAddress): RunAddress {
+  return { workflowKey: address.workflowKey, runRef: address.runRef };
+}
+
 interface UndoExecutionWorkspace {
   executionRoot: string;
   namedWorkspaceRoots: ResolverWorkspaceFolder[];
@@ -85,17 +93,20 @@ export class UndoRedoCoordinator {
     postMessage: PostMessageFn,
     _clientId: string = PANEL_CLIENT_ID
   ): Promise<void> {
-    const { requestId, target, files, workflowKey, runRef } = message.data;
+    const { requestId, target, files } = message.data;
+    const address = this.addressOfMessage(message.data);
+    if (!address) {
+      this.emitInvalidAddress(postMessage, requestId, target, files);
+      return;
+    }
     const authoritativeFiles = await this.loadSnapshotRestoreContents(
       target,
       files,
-      workflowKey,
-      runRef
+      address
     );
     const result = await this.applyUndoEntries(
       [{ target, files: authoritativeFiles }],
-      workflowKey,
-      runRef,
+      address,
       postMessage
     );
     this.emitUndoPromptResult(postMessage, requestId, target, result);
@@ -106,11 +117,15 @@ export class UndoRedoCoordinator {
     postMessage: PostMessageFn,
     _clientId: string = PANEL_CLIENT_ID
   ): Promise<void> {
-    const { requestId, target, files, workflowKey, runRef } = message.data;
+    const { requestId, target, files } = message.data;
+    const address = this.addressOfMessage(message.data);
+    if (!address) {
+      this.emitInvalidAddress(postMessage, requestId, target, files);
+      return;
+    }
     const result = await this.applyRedoEntries(
       [{ target, files }],
-      workflowKey,
-      runRef,
+      address,
       postMessage
     );
     this.emitUndoPromptResult(postMessage, requestId, target, result);
@@ -121,37 +136,79 @@ export class UndoRedoCoordinator {
     postMessage: PostMessageFn,
     _clientId: string = PANEL_CLIENT_ID
   ): Promise<void> {
-    const { requestId, workflowKey, runRef, entries } = message.data;
+    const { requestId, entries } = message.data;
+    const firstTarget = entries[0]?.target ?? {
+      kind: FINAL_STEP_PHASES.QUEUE,
+      stepIndex: 0,
+    };
+    const address = this.addressOfMessage(message.data);
+    if (!address) {
+      this.emitInvalidAddress(
+        postMessage,
+        requestId,
+        firstTarget,
+        entries.flatMap((entry) => entry.files)
+      );
+      return;
+    }
     const authoritativeEntries = await Promise.all(
       entries.map(async (entry) => ({
         ...entry,
         files: await this.loadSnapshotRestoreContents(
           entry.target,
           entry.files,
-          workflowKey,
-          runRef
+          address
         ),
       }))
     );
-    const firstTarget = entries[0]?.target ?? {
-      kind: FINAL_STEP_PHASES.QUEUE,
-      stepIndex: 0,
-    };
     const result = await this.applyUndoEntries(
       authoritativeEntries,
-      workflowKey,
-      runRef,
+      address,
       postMessage
     );
     this.emitUndoPromptResult(postMessage, requestId, firstTarget, result);
+  }
+
+  /**
+   * The one run a changes message addresses: the root run, or the child
+   * attempt its `child` path names. Undefined for a malformed path, which the
+   * handlers refuse rather than resolve against the root.
+   */
+  private addressOfMessage(data: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+    child?: ChildRunPath;
+  }): RunAddress | undefined {
+    const { workflowKey, runRef, child } = data;
+    if (child === undefined) return { workflowKey, runRef };
+    try {
+      childRunRelativeDir(child);
+      return WorkflowPaths.childAddressOf({ workflowKey, runRef }, child);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private emitInvalidAddress(
+    postMessage: PostMessageFn,
+    requestId: string,
+    target: OutputExecutionTarget,
+    files: UndoFileInstruction[]
+  ): void {
+    this.emitUndoPromptResult(postMessage, requestId, target, {
+      restoredFiles: [],
+      failedFiles: this.createFailedUndoFiles(
+        files,
+        "Undo refused: the sub-workflow run is not valid"
+      ),
+    });
   }
 
   /** Restore-content undo bodies always come from the addressed run history. */
   private async loadSnapshotRestoreContents(
     target: OutputExecutionTarget,
     files: UndoFileInstruction[],
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<UndoFileInstruction[]> {
     const orchestrator = this.getOrchestrator();
     return Promise.all(
@@ -166,7 +223,7 @@ export class UndoRedoCoordinator {
           | undefined;
         try {
           content = await orchestrator?.getWorkspaceSnapshotFileContent(
-            { workflowKey, runRef },
+            address,
             target,
             file.path
           );
@@ -188,37 +245,39 @@ export class UndoRedoCoordinator {
     postMessage: PostMessageFn,
     _clientId: string = PANEL_CLIENT_ID
   ): Promise<void> {
-    const { requestId, workflowKey, runRef, entries } = message.data;
+    const { requestId, entries } = message.data;
     const firstTarget = entries[0]?.target ?? {
       kind: FINAL_STEP_PHASES.QUEUE,
       stepIndex: 0,
     };
-    const result = await this.applyRedoEntries(
-      entries,
-      workflowKey,
-      runRef,
-      postMessage
-    );
+    const address = this.addressOfMessage(message.data);
+    if (!address) {
+      this.emitInvalidAddress(
+        postMessage,
+        requestId,
+        firstTarget,
+        entries.flatMap((entry) => entry.files)
+      );
+      return;
+    }
+    const result = await this.applyRedoEntries(entries, address, postMessage);
     this.emitUndoPromptResult(postMessage, requestId, firstTarget, result);
   }
 
   private async applyUndoEntries(
     entries: SnapshotEntry[],
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     postMessage: PostMessageFn
   ): Promise<UndoResult> {
     return this.applySnapshotEntries(
       entries,
-      workflowKey,
-      runRef,
+      address,
       async (entry, result) => {
         await this.recordUndoApplied(
           entry.target,
           result,
           postMessage,
-          workflowKey,
-          runRef
+          address
         );
       }
     );
@@ -226,21 +285,18 @@ export class UndoRedoCoordinator {
 
   private async applyRedoEntries(
     entries: SnapshotEntry[],
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     postMessage: PostMessageFn
   ): Promise<UndoResult> {
     return this.applySnapshotEntries(
       entries,
-      workflowKey,
-      runRef,
+      address,
       async (entry, result) => {
         await this.recordRedoApplied(
           entry.target,
           result.restoredFiles,
           postMessage,
-          workflowKey,
-          runRef
+          address
         );
       }
     );
@@ -248,8 +304,7 @@ export class UndoRedoCoordinator {
 
   private async applySnapshotEntries(
     entries: SnapshotEntry[],
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     afterRestore: (entry: SnapshotEntry, result: UndoResult) => Promise<void>
   ): Promise<UndoResult> {
     const snapshotService = new WorkspaceSnapshotService();
@@ -257,11 +312,7 @@ export class UndoRedoCoordinator {
     const failedFiles: Array<{ path: string; error: string }> = [];
     const redoInstructions: UndoFileInstruction[] = [];
 
-    const preImportTargets = await this.findPreImportTargets(
-      entries,
-      workflowKey,
-      runRef
-    );
+    const preImportTargets = await this.findPreImportTargets(entries, address);
     const writableEntries = entries.filter(
       (entry) => !preImportTargets.has(targetKey(entry.target))
     );
@@ -278,7 +329,11 @@ export class UndoRedoCoordinator {
 
     // The dashboard already disables the action mid-run; this keeps a stale
     // dialog or another client from restoring files under a live step.
-    if (await this.getOrchestrator()?.isRunInFlight({ workflowKey, runRef })) {
+    // The tree executing is what matters: a child attempt runs under its root
+    // run's lock, and its files may be written by any step of the tree.
+    if (
+      await this.getOrchestrator()?.isRunInFlight(rootRunAddressOf(address))
+    ) {
       failedFiles.push(
         ...this.createFailedUndoFiles(
           writableEntries.flatMap((entry) => entry.files),
@@ -290,7 +345,7 @@ export class UndoRedoCoordinator {
 
     let workspace: UndoExecutionWorkspace;
     try {
-      workspace = await this.resolveUndoExecutionWorkspace(workflowKey, runRef);
+      workspace = await this.resolveUndoExecutionWorkspace(address);
     } catch (error) {
       failedFiles.push(
         ...this.createFailedUndoFiles(
@@ -340,18 +395,25 @@ export class UndoRedoCoordinator {
     return { restoredFiles, failedFiles, redoInstructions };
   }
 
+  /**
+   * Targets whose output predates an import and so may not be restored. The
+   * boundary belongs to the root run's timeline (a bundle imports the whole
+   * tree), so for a child attempt the root decides: an imported root makes
+   * every child entry read-only, since the child's own sequence numbers are
+   * not comparable with the root's boundary.
+   */
   private async findPreImportTargets(
     entries: SnapshotEntry[],
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<Set<string>> {
+    const root = rootRunAddressOf(address);
     const denyImportedTargets = async (): Promise<Set<string>> => {
       try {
         const current = this.getCurrentWorkspaceRoots();
         const runFilePath = WorkflowPaths.runFilePath(
           current.executionRoot,
-          workflowKey,
-          runRef
+          root.workflowKey,
+          root.runRef
         );
         const workingFile = JSON.parse(
           await fs.readFile(runFilePath, "utf8")
@@ -366,14 +428,14 @@ export class UndoRedoCoordinator {
     try {
       const historyManager = this.getOrchestrator()?.getOutputHistoryManager();
       if (!historyManager) return denyImportedTargets();
-      const historyPath = historyManager.getHistoryFilePath(
-        workflowKey,
-        runRef
-      );
+      const historyPath = historyManager.getHistoryFilePath(root);
       if (!historyPath) return denyImportedTargets();
       const history = await historyManager.loadHistory(historyPath);
       const boundary = history.importedSequenceBoundary;
       if (boundary === undefined) return denyImportedTargets();
+      if (address.child) {
+        return new Set(entries.map((entry) => targetKey(entry.target)));
+      }
 
       const latestSequenceByTarget = new Map<string, number>();
       for (const historyEntry of history.orderedEntries) {
@@ -404,26 +466,31 @@ export class UndoRedoCoordinator {
     }
   }
 
-  /** Resolve the only workspace an addressed run may write to. */
+  /**
+   * Resolve the only workspace an addressed run may write to: the run's own
+   * recorded worktree, else the nearest ancestor's (a child that inherits its
+   * parent's checkout records none of its own), else the current workspace.
+   */
   private async resolveUndoExecutionWorkspace(
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<UndoExecutionWorkspace> {
     const current = this.getCurrentWorkspaceRoots();
-    const runFilePath = WorkflowPaths.runFilePath(
-      current.executionRoot,
-      workflowKey,
-      runRef
-    );
-    const workingFile = JSON.parse(
-      await fs.readFile(runFilePath, "utf8")
-    ) as WorkingFile;
-    const recordedWorktree = workingFile._runtime?.worktree;
-    if (!recordedWorktree) {
-      return current;
+    let candidate: RunAddress = address;
+    for (;;) {
+      const runFilePath = WorkflowPaths.runAddressFilePath(
+        current.executionRoot,
+        candidate
+      );
+      const workingFile = JSON.parse(
+        await fs.readFile(runFilePath, "utf8")
+      ) as WorkingFile;
+      const recordedWorktree = workingFile._runtime?.worktree;
+      if (recordedWorktree) {
+        return this.validateRecordedWorktree(recordedWorktree);
+      }
+      if (!isChildRunAddress(candidate)) return current;
+      candidate = WorkflowPaths.parentAddressOf(candidate);
     }
-
-    return this.validateRecordedWorktree(recordedWorktree);
   }
 
   private async validateRecordedWorktree(
@@ -570,18 +637,14 @@ export class UndoRedoCoordinator {
     target: OutputExecutionTarget,
     result: UndoResult,
     postMessage: PostMessageFn,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<void> {
     const undoRecord: UndoRecord = {
       appliedAt: Date.now(),
       restoredFiles: result.restoredFiles,
       redoInstructions: result.redoInstructions,
     };
-    const historyFilePath = await this.resolveHistoryFilePath(
-      workflowKey,
-      runRef
-    );
+    const historyFilePath = await this.resolveHistoryFilePath(address);
     const outputHistoryManager =
       this.getOrchestrator()?.getOutputHistoryManager();
     if (historyFilePath && outputHistoryManager) {
@@ -595,8 +658,7 @@ export class UndoRedoCoordinator {
           postMessage,
           target,
           mergedUndoRecord,
-          workflowKey,
-          runRef
+          address
         );
       }
       return;
@@ -611,13 +673,9 @@ export class UndoRedoCoordinator {
     target: OutputExecutionTarget,
     redoneFiles: readonly string[],
     postMessage: PostMessageFn,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<void> {
-    const historyFilePath = await this.resolveHistoryFilePath(
-      workflowKey,
-      runRef
-    );
+    const historyFilePath = await this.resolveHistoryFilePath(address);
     const outputHistoryManager =
       this.getOrchestrator()?.getOutputHistoryManager();
     if (!historyFilePath || !outputHistoryManager) {
@@ -636,8 +694,7 @@ export class UndoRedoCoordinator {
         postMessage,
         target,
         updatedUndoRecord,
-        workflowKey,
-        runRef
+        address
       );
     }
   }
@@ -646,32 +703,30 @@ export class UndoRedoCoordinator {
     postMessage: PostMessageFn,
     target: OutputExecutionTarget,
     undoRecord: UndoRecord,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): void {
+    if (isChildRunAddress(address)) {
+      this.getOrchestrator()?.notifyChildRunChangesRecorded(address);
+    }
     postMessage({
       type: MESSAGE_TYPES.UNDO_RECORD_UPDATED,
       target,
       undoRecord,
-      workflowKey,
-      runRef,
+      workflowKey: address.workflowKey,
+      runRef: address.runRef,
+      ...(address.child ? { child: address.child } : {}),
     });
   }
 
   /**
-   * Resolve the current history file path for the active workflow.
+   * Resolve the history file path of the addressed run.
    * Returns empty string if unavailable.
    */
-  private async resolveHistoryFilePath(
-    workflowKey: WorkflowKey,
-    runRef: RunRef
-  ): Promise<string> {
+  private async resolveHistoryFilePath(address: RunAddress): Promise<string> {
     try {
       const orchestrator = this.getOrchestrator();
       if (!orchestrator) return "";
-      return orchestrator
-        .getOutputHistoryManager()
-        .getHistoryFilePath(workflowKey, runRef);
+      return orchestrator.getOutputHistoryManager().getHistoryFilePath(address);
     } catch {
       return "";
     }

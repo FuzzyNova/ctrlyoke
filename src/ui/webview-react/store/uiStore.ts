@@ -26,7 +26,11 @@ import {
   SETTING_SCOPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
 } from "@root/types/DashboardConstants";
-import type { OutputExecutionTarget } from "@root/types/OutputHistoryTypes";
+import type {
+  OutputExecutionTarget,
+  WorkflowOutputHistory,
+} from "@root/types/OutputHistoryTypes";
+import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
 import type {
   HistorySearchCountState,
   HistorySearchIndexState,
@@ -812,6 +816,19 @@ interface UiState {
    * uncommitted chain cannot survive a reload.
    */
   inlineFrames: InlineProjectionViewFrame[];
+  /**
+   * Child attempts' redacted histories, loaded for their "View N changes"
+   * dialog and keyed by `childRunChangesKey`. Not persisted; the newest few
+   * are kept (`CHILD_CHANGE_HISTORY_LIMIT`).
+   */
+  childChangeHistories: Record<string, WorkflowOutputHistory>;
+  /** The child attempt whose changes dialog is open or loading; null when none. */
+  childChangesDialog: {
+    run: ChildRunAddress;
+    requestId: string;
+    /** The attempt's workflow name, for the dialog subtitle. */
+    name: string;
+  } | null;
   /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
   inlineProjectionBase: WorkflowLineageViewAddress | null;
   /** The breadcrumb's root crumb text, as the host built it; null while it sent none. */
@@ -1354,6 +1371,13 @@ interface UiActions {
   setDefinitionChangedOutside: (
     value: UiState["definitionChangedOutside"]
   ) => void;
+  setChildChangeHistory: (key: string, history: WorkflowOutputHistory) => void;
+  openChildChangesDialog: (
+    run: ChildRunAddress,
+    requestId: string,
+    name: string
+  ) => void;
+  closeChildChangesDialog: () => void;
   /** Adopt a published inline-projection stack with at least one frame. */
   setInlineProjectionView: (view: {
     frames: InlineProjectionViewFrame[];
@@ -1571,6 +1595,8 @@ const initialState: UiState = {
   pendingRewind: null,
   definitionChangedOutside: null,
   inlineFrames: [],
+  childChangeHistories: {},
+  childChangesDialog: null,
   inlineProjectionBase: null,
   inlineBaseLabel: null,
   inlineProjectionReadOnly: null,
@@ -1652,6 +1678,9 @@ const persistedFields = [
   "fileBrowserLastDirectory",
   "workspaceEntrySort",
 ] as const;
+
+/** How many child attempts' histories the store keeps for their changes dialogs. */
+const CHILD_CHANGE_HISTORY_LIMIT = 8;
 
 export const useUiStore = create<UiState & UiActions>()(
   persist(
@@ -2738,6 +2767,23 @@ export const useUiStore = create<UiState & UiActions>()(
 
       setDefinitionChangedOutside: (value) =>
         set({ definitionChangedOutside: value }),
+
+      setChildChangeHistory: (key, history) =>
+        set((state) => {
+          const { [key]: _replaced, ...rest } = state.childChangeHistories;
+          const keys = Object.keys(rest).slice(
+            -(CHILD_CHANGE_HISTORY_LIMIT - 1)
+          );
+          return {
+            childChangeHistories: {
+              ...Object.fromEntries(keys.map((k) => [k, rest[k]])),
+              [key]: history,
+            },
+          };
+        }),
+      openChildChangesDialog: (run, requestId, name) =>
+        set({ childChangesDialog: { run, requestId, name } }),
+      closeChildChangesDialog: () => set({ childChangesDialog: null }),
 
       setInlineProjectionView: ({
         frames,

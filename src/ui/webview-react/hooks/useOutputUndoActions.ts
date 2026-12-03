@@ -13,12 +13,11 @@ import {
 } from "@utils/outputProjection";
 import type { CliOutput as CliOutputType } from "@/types/cliEvents";
 import {
-  buildUndoCandidatesForOutputs,
   buildUndoDialogInputForPrompt,
   buildUndoDialogInputForSpecificEvent,
-  aggregateWorkflowUndoFiles,
+  buildStepChangeEntry,
   createPromptChangeSummary,
-  excludeUndoneCandidates,
+  summarizeWorkflowChangeEntries,
   hasFileRedoInstruction,
   sameFilePath,
   resolveSnapshotFileMatch,
@@ -42,13 +41,13 @@ import type {
 } from "@root/types/OutputHistoryTypes";
 import { isPreImportOutput } from "@root/utils/ImportedRunUndo";
 import { FINAL_STEP_PHASES } from "@/types/messages";
-import type { WorkflowRunAddress } from "@root/types/CtrlYokeTypes";
+import type { ChangesRunAddress } from "@utils/childRunChanges";
+import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
 import { useUiStore } from "@store/uiStore";
 import {
   UNDO_DIALOG_INTENTS,
   UNDO_REDO_DIRECTIONS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import { useWorkflowDisplayName } from "@hooks/useWorkflowDisplayName";
 import {
@@ -78,6 +77,7 @@ import {
 import { RunViewPageLoadError } from "@utils/runViewPageFetcher";
 import type { RunViewPages } from "@root/utils/RunViewPagedHistory";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
+import { hydrateWorkflowStepEntries } from "@utils/hydrateWorkflowEntries";
 
 type OutputHistoryView = {
   orderedEntries: OrderedHistoryEntry[];
@@ -178,16 +178,19 @@ export function useOutputUndoActions({
   const displayedViewAddress = useUiStore(
     (state) => state.displayedViewAddress
   );
-  const runAddress = useMemo<WorkflowRunAddress | null>(
-    () =>
-      displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-        ? {
-            workflowKey: displayedViewAddress.workflowKey,
-            runRef: displayedViewAddress.runRef,
-          }
-        : null,
-    [displayedViewAddress]
-  );
+  const inlineFrames = useUiStore((state) => state.inlineFrames);
+  // The run whose changes are on screen: the displayed run, or the child run a
+  // run-mode frame shows. Its `child` rides every undo/redo, so a child's
+  // changes are restored (and recorded) against that attempt, never the root.
+  const runAddress = useMemo<ChangesRunAddress | null>(() => {
+    const shown = shownRunAddressOfView(displayedViewAddress, inlineFrames);
+    if (!shown) return null;
+    return {
+      workflowKey: shown.workflowKey,
+      runRef: shown.runRef,
+      ...(shown.child ? { child: shown.child } : {}),
+    };
+  }, [displayedViewAddress, inlineFrames]);
   const workflowDisplayName = useWorkflowDisplayName();
   const workflowSteps = useWorkflowStore((state) => state.steps);
   const requestSnapshotContent = useWorkspaceSnapshotContent();
@@ -277,58 +280,17 @@ export function useOutputUndoActions({
               ? formatParallelStepsLabel(concurrentGroup)
               : getQueueStepLabel(stepIndex, workflowSteps[stepIndex]?.name);
 
-          const redoInstructions =
-            effectiveUndoRecord != null && effectiveUndoRecord.isRedone !== true
-              ? (effectiveUndoRecord.redoInstructions ?? [])
-              : [];
-
-          const workspaceRoot = stepOutputs.find(
-            (output) => output.workingDirectory
-          )?.workingDirectory;
-          const allCandidates = buildUndoCandidatesForOutputs(
+          const entry = buildStepChangeEntry({
+            target: undoTarget,
+            label,
             stepOutputs,
-            effectiveSnapshot,
-            workspaceRoot
-          );
-          const candidates = excludeUndoneCandidates(
-            allCandidates,
-            redoInstructions,
-            workspaceRoot
-          );
-          if (candidates.length > 0 || redoInstructions.length > 0) {
-            entries.push({
-              target: undoTarget,
-              label,
-              undoCandidates: candidates,
-              redoInstructions,
-            });
-          }
+            snapshot: effectiveSnapshot,
+            undoRecord: effectiveUndoRecord,
+          });
+          if (entry) entries.push(entry);
         }
 
-        const files = aggregateWorkflowUndoFiles(entries);
-        const blocked = files.filter(
-          (file) => file.steps[0]?.instruction === null
-        ).length;
-        const undoable = files.filter(
-          (file) =>
-            file.direction === UNDO_REDO_DIRECTIONS.UNDO &&
-            file.steps[0]?.instruction !== null
-        ).length;
-        const undone = files.filter(
-          (file) =>
-            file.direction === UNDO_REDO_DIRECTIONS.REDO &&
-            file.steps[0]?.instruction !== null
-        ).length;
-
-        return {
-          entries,
-          summary: createPromptChangeSummary(
-            files.length,
-            undoable,
-            undone,
-            blocked
-          ),
-        };
+        return { entries, summary: summarizeWorkflowChangeEntries(entries) };
       } catch (error) {
         WebviewLog.error(
           "[undo] Failed to build workflow change data; disabling workflow undo",
@@ -651,59 +613,16 @@ export function useOutputUndoActions({
       return computeWorkflowChangeData(bodyFillFor(pages)).entries;
     };
     const hydrateEntries = (baseEntries: WorkflowStepEntry[]) =>
-      Promise.all(
-        baseEntries.map(async (entry) => {
-          const outputTarget = entry.target;
-          const indexedSnapshot = getSnapshot(entry);
-          const stepOutputs = stepOutputsMap.get(
-            getTargetKey(toOutputMessageTarget(outputTarget))
-          );
-          const workspaceRoot = stepOutputs?.find(
-            (output) => output.workingDirectory
-          )?.workingDirectory;
-          const hydratedSnapshot = await hydrateSnapshot(
-            requestSnapshotContent,
-            runAddress,
-            outputTarget,
-            indexedSnapshot
-          );
-          if (!hydratedSnapshot) return entry;
-          const candidates = await Promise.all(
-            (entry.undoCandidates ?? []).map(async (candidate) => {
-              const sourceChange = indexedSnapshot
-                ? resolveSnapshotFileMatch(
-                    indexedSnapshot.changedFiles,
-                    candidate.path,
-                    workspaceRoot
-                  )
-                : undefined;
-              if (!sourceChange?.contentAvailableOnDemand) return candidate;
-              const change = resolveSnapshotFileMatch(
-                hydratedSnapshot.changedFiles,
-                sourceChange.path,
-                workspaceRoot
-              );
-              if (!change) return candidate;
-              return {
-                ...candidate,
-                ...(change.contentToRestore !== undefined
-                  ? {
-                      instruction: {
-                        path: change.path,
-                        action: "restore-content" as const,
-                        contentToRestore: change.contentToRestore,
-                      },
-                    }
-                  : {}),
-                ...(change.beforeContent !== undefined
-                  ? { oldContent: change.beforeContent }
-                  : {}),
-              };
-            })
-          );
-          return { ...entry, undoCandidates: candidates };
-        })
-      );
+      hydrateWorkflowStepEntries({
+        entries: baseEntries,
+        address: runAddress,
+        requestContent: requestSnapshotContent,
+        getSnapshot,
+        getWorkspaceRoot: (target) =>
+          stepOutputsMap
+            .get(getTargetKey(toOutputMessageTarget(target)))
+            ?.find((output) => output.workingDirectory)?.workingDirectory,
+      });
     // Without stubbed bodies the snapshot requests go out synchronously, as
     // they always did.
     void (

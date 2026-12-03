@@ -117,6 +117,7 @@ import {
   isHarnessId,
   NOTIFICATION_KINDS,
   USER_FEEDBACK_SEVERITY,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
   UX_SNAPSHOT_STATUSES,
   type UserFeedbackSeverity,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -126,6 +127,7 @@ import type {
   UserFeedbackMessage,
   BatchedDashboardMessage,
   RunViewPagesLoadedMessage,
+  ChildRunChangesMessage,
   FindInRunViewResultMessage,
 } from "@root/types/WebviewMessageTypes";
 import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
@@ -148,7 +150,13 @@ import {
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
 import { describeRunAddress } from "@root/utils/ChildRunIdentity";
+import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
 import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
+import {
+  childRunChangesKey,
+  isSameChildRunAddress,
+} from "@utils/childRunChanges";
+import { requestChildRunChanges } from "@utils/childRunChangesRequest";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import { routeForAddress, serializeRoute } from "@/navigation/route";
 import { notifyUser, showWebviewToast } from "@utils/notifyUser";
@@ -3693,6 +3701,31 @@ export function createMessageHandlers(
     const m = message as UndoRecordUpdatedMessage;
     if (!m.target || !m.undoRecord) return;
     const uiStore = useUiStore.getState();
+    if (m.child) {
+      const run = {
+        workflowKey: m.workflowKey,
+        runRef: m.runRef,
+        child: m.child,
+      } as ChildRunAddress;
+      // A client that is showing that child holds its steps and records in the
+      // workflow store, like any shown run.
+      const shown = shownRunAddressOfView(
+        uiStore.appliedViewAddress,
+        uiStore.inlineFrames
+      );
+      if (shown && isSameChildRunAddress(shown, run)) {
+        useWorkflowStore.getState().setUndoRecord(m.target, m.undoRecord);
+        useWorkflowStore
+          .getState()
+          .updateHistoryStepUndoRecord(m.target, m.undoRecord);
+      }
+      // A loaded history (behind a row's changes dialog) is now stale: re-read
+      // it so the dialog and its counts follow the undo.
+      if (uiStore.childChangeHistories[childRunChangesKey(run)]) {
+        requestChildRunChanges(run);
+      }
+      return;
+    }
     const messageAddress: WorkflowViewAddress = {
       workflowKey: m.workflowKey,
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
@@ -3707,6 +3740,27 @@ export function createMessageHandlers(
     useWorkflowStore
       .getState()
       .updateHistoryStepUndoRecord(m.target, m.undoRecord);
+  };
+
+  // --------------------------------------------------------------------------
+  // CHILD_RUN_CHANGES - a child attempt's history for its changes dialog
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.CHILD_RUN_CHANGES] = (message) => {
+    const m = message as ChildRunChangesMessage;
+    if (!m.run) return;
+    const uiStore = useUiStore.getState();
+    if (m.history) {
+      uiStore.setChildChangeHistory(childRunChangesKey(m.run), m.history);
+      return;
+    }
+    // The attempt could not be read: do not leave its dialog loading forever.
+    if (uiStore.childChangesDialog?.requestId === m.requestId) {
+      uiStore.closeChildChangesDialog();
+      notifyUser(
+        SUB_WORKFLOW_DASHBOARD_LABELS.childChangesUnavailable,
+        USER_FEEDBACK_SEVERITY.ERROR
+      );
+    }
   };
 
   // --------------------------------------------------------------------------

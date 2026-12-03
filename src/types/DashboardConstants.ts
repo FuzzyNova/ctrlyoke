@@ -904,6 +904,8 @@ export const MESSAGE_TYPES = {
   FIND_IN_RUN_VIEW_RESULT: "findInRunViewResult",
   LOAD_RUN_VIEW_PAGES: "loadRunViewPages", // Webview -> Extension: Fetch bodies of a paged run view by page id
   RUN_VIEW_PAGES_LOADED: "runViewPagesLoaded", // Extension -> Webview: Page bodies for a LOAD_RUN_VIEW_PAGES request
+  LOAD_CHILD_RUN_CHANGES: "loadChildRunChanges", // Webview -> Extension: Fetch one child attempt's redacted history for its changes dialog
+  CHILD_RUN_CHANGES: "childRunChanges", // Extension -> Webview: A child attempt's redacted history, request-correlated
   LOAD_RUN_SUMMARIES: "loadRunSummaries", // Webview -> Extension: Fetch another lineage's run list (summary-only, no view switch)
   RUN_SUMMARIES_LOADED: "runSummariesLoaded", // Extension -> Webview: Manifest-only run listing for one lineage, request-correlated
   SEARCH_HISTORY: "searchHistory", // Webview -> Extension: Search global run history
@@ -3859,6 +3861,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE]: IP.REFUSED,
   [MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT]: IP.REFUSED,
   [MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT]: IP.REFUSED,
+  // Reads one child attempt's history; served in a run-mode frame for that frame's own child or a descendant.
+  [MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_CREATED]: IP.REFUSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_FAILED]: IP.REFUSED,
   [MESSAGE_TYPES.CREATE_CUSTOM_TEMPLATE]: IP.REFUSED,
@@ -3979,6 +3983,21 @@ const CHILD_RUN_VIEW_RECORD_READ_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Changes dialog traffic that names a run explicitly: the child attempt's own
+ * history read and its undo/redo. A run-mode frame serves them only for the
+ * run it shows or one of that run's descendants (`namesShownRun`); a message
+ * naming the root or a sibling would restore files for a run the client is
+ * not looking at.
+ */
+const CHILD_RUN_VIEW_SCOPED_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+  MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+  MESSAGE_TYPES.REDO_PROMPT_CHANGES,
+  MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
+  MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+]);
+
+/**
  * Controls on a live headless turn. They act on the client's bound instance,
  * so they are safe in a child view only while that instance is the live child
  * itself; against anything else they would steer the root run.
@@ -4005,16 +4024,21 @@ const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
  * a child run). Anything that edits, runs or continues would act on the parent
  * through the client's bound executor, which a run-mode frame does not own, so
  * only workspace-global, switching, addressed and read-only types pass, plus
- * the recorded-state reads and projection navigation, and the live controls
- * while the client is bound to the live child (`boundToLiveChild`).
+ * the recorded-state reads and projection navigation, the changes dialog's
+ * run-naming messages when they name the shown run or a descendant
+ * (`namesShownRun`), and the live controls while the client is bound to the
+ * live child (`boundToLiveChild`).
  * Definition mutations stay refused.
  */
 export function isInlineRunViewAllowedRequest(
   message: unknown,
-  options: { boundToLiveChild?: boolean } = {}
+  options: { boundToLiveChild?: boolean; namesShownRun?: boolean } = {}
 ): boolean {
   const { type } = (message ?? {}) as { type?: unknown };
   if (!isClientMessageType(type)) return false;
+  if (CHILD_RUN_VIEW_SCOPED_TYPES.has(type)) {
+    return options.namesShownRun === true;
+  }
   if (INLINE_RUN_VIEW_NAVIGATION_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
@@ -6402,6 +6426,9 @@ export const OUTPUT_HISTORY_KINDS = {
 
 export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   workflow: "Workflow",
+  /** Shown when a child attempt's history cannot be read for its changes dialog. */
+  childChangesUnavailable:
+    "Couldn't load this sub-workflow's changes. Its run may have been deleted.",
   openRun: "Open run →",
   warning: "Completed with a warning",
   outcome: "Outcome",

@@ -81,7 +81,13 @@ import {
   parseClientViewAddress,
 } from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
-import type { WorkspaceSnapshotContentMessage } from "../types/WebviewMessageTypes";
+import type {
+  ChildRunChangesMessage,
+  WorkspaceSnapshotContentMessage,
+} from "../types/WebviewMessageTypes";
+import { isChildRunAddress } from "../types/SubWorkflowTypes";
+import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
+import { isRunAddressWithin } from "../utils/WorkflowPaths";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import type { WorkflowLibraryHandlers } from "./WorkflowLibraryHandlers";
@@ -914,6 +920,10 @@ export class DashboardMessageRouter {
       INLINE_FRAME_MODES.RUN
       ? isInlineRunViewAllowedRequest(message, {
           boundToLiveChild: orchestrator.isBoundToLiveChildRun?.(ctx.clientId),
+          namesShownRun: orchestrator.namesShownChildRun?.(
+            ctx.clientId,
+            message
+          ),
         })
       : isInlineProjectionAllowedRequest(message);
   }
@@ -2973,6 +2983,26 @@ export class DashboardMessageRouter {
       }
     });
 
+    table.set(MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES, async (message, ctx) => {
+      const run = changesMessageRunAddress(message);
+      if (
+        typeof message.requestId !== "string" ||
+        !run ||
+        !isChildRunAddress(run)
+      ) {
+        Log.warn("[ChildRunChanges] ignored malformed LOAD_CHILD_RUN_CHANGES");
+        return;
+      }
+      const history = await this.getOrchestrator()?.readChildRunChanges(run);
+      const reply: ChildRunChangesMessage = {
+        type: MESSAGE_TYPES.CHILD_RUN_CHANGES,
+        requestId: message.requestId,
+        run,
+        ...(history ? { history } : {}),
+      };
+      ctx.emit(reply);
+    });
+
     table.set(MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES, async (message, ctx) => {
       const orchestrator = this.getOrchestrator();
       if (
@@ -3015,7 +3045,20 @@ export class DashboardMessageRouter {
         const shownRun = this.getOrchestrator()?.getShownChildRunAddress?.(
           ctx.clientId
         );
+        // A request may name a child attempt itself (the changes dialog of a
+        // summary row reads that attempt's snapshots from any view). A frame
+        // showing a child serves only that child or one beneath it.
+        const named =
+          message.address?.child !== undefined
+            ? changesMessageRunAddress({ data: message.address })
+            : undefined;
+        const namesOutsideShown =
+          (message.address?.child !== undefined && !named) ||
+          (shownRun !== undefined &&
+            named !== undefined &&
+            !isRunAddressWithin(named, shownRun));
         if (
+          namesOutsideShown ||
           typeof message.requestId !== "string" ||
           typeof message.address?.workflowKey !== "string" ||
           (!shownRun && typeof message.address?.runRef !== "string") ||
@@ -3034,14 +3077,20 @@ export class DashboardMessageRouter {
           return;
         }
 
+        const readAddress = named ??
+          shownRun ?? {
+            workflowKey: message.address.workflowKey,
+            runRef: message.address.runRef,
+          };
         const request = {
           requestId: message.requestId as string,
-          address: shownRun
-            ? message.address
-            : {
-                workflowKey: message.address.workflowKey,
-                runRef: message.address.runRef,
-              },
+          address:
+            shownRun || named
+              ? message.address
+              : {
+                  workflowKey: message.address.workflowKey,
+                  runRef: message.address.runRef,
+                },
           target: message.target,
           path: message.path as string,
         };
@@ -3055,10 +3104,7 @@ export class DashboardMessageRouter {
         try {
           content =
             await this.getOrchestrator()?.getWorkspaceSnapshotFileContent(
-              shownRun ?? {
-                workflowKey: message.address.workflowKey,
-                runRef: message.address.runRef,
-              },
+              readAddress,
               request.target,
               request.path
             );

@@ -3400,6 +3400,148 @@ suite("DashboardMessageRouter — workspace snapshot content", () => {
   });
 });
 
+suite("DashboardMessageRouter — child attempt changes", () => {
+  const root = {
+    workflowKey: "workflow-a",
+    runRef: "run-2026-01-01T00-00-00-000Z",
+  };
+  const child = [{ segment: "abcdef012345", attempt: 2 }];
+  const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 };
+
+  test("a snapshot content request naming a child attempt reads that attempt", async () => {
+    const emitted: any[] = [];
+    let call: unknown;
+    const router = buildRouter(
+      {
+        getWorkspaceSnapshotFileContent: async (...args: unknown[]) => {
+          call = args;
+          return { contentToRestore: "before" };
+        },
+      },
+      (message) => emitted.push(message)
+    );
+
+    await router.route({
+      type: MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
+      requestId: "snapshot-child",
+      address: { ...root, child },
+      target,
+      path: "src/example.ts",
+    });
+
+    assert.deepStrictEqual(call, [
+      { ...root, child },
+      target,
+      "src/example.ts",
+    ]);
+    assert.deepStrictEqual(emitted[0].address, { ...root, child });
+    assert.strictEqual(emitted[0].contentToRestore, "before");
+  });
+
+  test("a malformed child path is answered empty without reading anything", async () => {
+    const emitted: any[] = [];
+    let called = false;
+    const router = buildRouter(
+      {
+        getWorkspaceSnapshotFileContent: async () => {
+          called = true;
+          return { contentToRestore: "secret" };
+        },
+      },
+      (message) => emitted.push(message)
+    );
+
+    await router.route({
+      type: MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
+      requestId: "snapshot-bad-child",
+      address: { ...root, child: [{ segment: "../escape", attempt: 1 }] },
+      target,
+      path: "src/example.ts",
+    });
+
+    assert.strictEqual(called, false);
+    assert.strictEqual(emitted.length, 1);
+    assert.strictEqual(emitted[0].contentToRestore, undefined);
+  });
+
+  test("LOAD_CHILD_RUN_CHANGES replies with the child's history for that address", async () => {
+    const emitted: any[] = [];
+    const reads: unknown[] = [];
+    const history = { runId: 9, orderedEntries: [] };
+    const router = buildRouter(
+      {
+        readChildRunChanges: async (run: unknown) => {
+          reads.push(run);
+          return history;
+        },
+      },
+      (message) => emitted.push(message)
+    );
+
+    await router.route({
+      type: MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+      requestId: "changes-1",
+      run: { ...root, child },
+    });
+
+    assert.deepStrictEqual(reads, [{ ...root, child }]);
+    assert.deepStrictEqual(emitted, [
+      {
+        type: MESSAGE_TYPES.CHILD_RUN_CHANGES,
+        requestId: "changes-1",
+        run: { ...root, child },
+        history,
+      },
+    ]);
+  });
+
+  test("LOAD_CHILD_RUN_CHANGES answers without a history when the attempt is unreadable", async () => {
+    const emitted: any[] = [];
+    const router = buildRouter(
+      { readChildRunChanges: async () => undefined },
+      (message) => emitted.push(message)
+    );
+
+    await router.route({
+      type: MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+      requestId: "changes-2",
+      run: { ...root, child },
+    });
+
+    assert.strictEqual(emitted.length, 1);
+    assert.strictEqual(emitted[0].requestId, "changes-2");
+    assert.ok(!("history" in emitted[0]));
+  });
+
+  test("LOAD_CHILD_RUN_CHANGES ignores a top-level or malformed address", async () => {
+    const emitted: any[] = [];
+    let called = false;
+    const router = buildRouter(
+      {
+        readChildRunChanges: async () => {
+          called = true;
+          return undefined;
+        },
+      },
+      (message) => emitted.push(message)
+    );
+
+    await router.route({
+      type: MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+      requestId: "changes-root",
+      run: root,
+    });
+    await router.route({
+      type: MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+      requestId: "changes-bad",
+      run: { ...root, child: [{ segment: "x/y", attempt: 0 }] },
+    });
+
+    assert.strictEqual(called, false);
+    assert.deepStrictEqual(emitted, []);
+  });
+});
+
 suite("DashboardMessageRouter — license actions", () => {
   test("delegates license actions and refreshes machines after deactivation", async () => {
     const messages: any[] = [];

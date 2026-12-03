@@ -1241,6 +1241,34 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   }
 
   /**
+   * One child attempt's redacted history, for its "View N changes" dialog. It
+   * is the child's own timeline (not the root's), read through the same cache
+   * and redaction as a run view; undefined when the attempt cannot be read.
+   */
+  async readChildRunChanges(
+    run: ChildRunAddress
+  ): Promise<WorkflowOutputHistory | undefined> {
+    try {
+      const workspaceRoot = this.requireWorkspaceRoot();
+      const descriptor = await this.host.lineageRepository.readDescriptor(
+        workspaceRoot,
+        run.workflowKey
+      );
+      const history = await this.readCachedRunHistory(
+        new OutputHistoryManager(workspaceRoot),
+        run,
+        descriptor.importedFrom
+      );
+      return history ?? undefined;
+    } catch (error) {
+      Log.debug(
+        `[ChildRunChanges] history unreadable: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
+  }
+
+  /**
    * The run's history as clients receive it: snapshot contents stripped,
    * `importedFrom` applied and secrets redacted, built once per
    * (manifest state, redaction generation, importedFrom) and then shared.

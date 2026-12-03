@@ -781,11 +781,30 @@ appears as soon as the child starts and updates while it runs. It shows:
   files, as a warning when the merge did not land;
 - `N nested` when the child started workflows of its own. Open the child to see
   them;
+- **View N changes**, when the child changed files: see
+  [Viewing and undoing a child's changes](#child-changes);
 - **Open →**, which opens that attempt in place of its parent, as
   [Viewing a child run](#viewing-a-child-run) describes.
 
 A step that failed before any child run existed has nothing to open, so its
 failure message stays in the output as a status line instead of a row.
+
+### Viewing and undoing a child's changes {#child-changes}
+
+**View N changes** on a summary row opens the same workflow-level changes dialog
+a top-level run has, listing the files that attempt changed, step by step. Its
+steps are numbered by position (`Step 1`, `Step 2`, `Pass 1`). Undo and redo from
+it restore the child's files only. A workflow the child started in turn has its
+own row, with its own button, one level down; open the child to reach it. The
+steps of a child you have opened offer the same change buttons.
+
+The files are restored in the checkout the child ran in: its own worktree, or
+when it has none the nearest parent's worktree, or the main checkout. Undo is
+refused while the workflow tree is running, when a later step (of the parent or
+another child) changed the same file so the change no longer applies cleanly, and
+when that worktree has been removed. A run imported from another run is
+read-only here: its children's changes cannot be undone. After an undo or redo,
+the row's count and the dialog update.
 
 ### Viewing a child run {#viewing-a-child-run}
 

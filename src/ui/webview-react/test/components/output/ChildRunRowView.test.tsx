@@ -154,7 +154,7 @@ describe("ChildRunRowView", () => {
     expect(screen.getByText("2 nested")).toBeInTheDocument();
   });
 
-  it("opens the attempt by its directory address, and offers no changes button yet", () => {
+  it("opens the attempt by its directory address, and offers no changes button without changes", () => {
     render(<ChildRunRowView row={buildRow()} />);
 
     expect(screen.queryByText(/changes/i)).not.toBeInTheDocument();
@@ -172,5 +172,39 @@ describe("ChildRunRowView", () => {
         child: [{ segment: "lane", attempt: 1 }],
       },
     });
+  });
+
+  it("offers no changes button when the child recorded none", () => {
+    render(
+      <ChildRunRowView
+        row={buildRow({ changeCount: { total: 0, undone: 0 } })}
+      />
+    );
+    expect(screen.queryByText(/changes/i)).not.toBeInTheDocument();
+  });
+
+  it("requests the child's history and opens the changes dialog from the row button", () => {
+    render(
+      <ChildRunRowView
+        row={buildRow({ changeCount: { total: 3, undone: 1 } })}
+      />
+    );
+
+    fireEvent.click(screen.getByText(/changes/i));
+
+    const run = {
+      workflowKey: "wf",
+      runRef: "run-root",
+      child: [{ segment: "lane", attempt: 1 }],
+    };
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+        run,
+      })
+    );
+    const dialog = useUiStore.getState().childChangesDialog;
+    expect(dialog?.run).toEqual(run);
+    expect(dialog?.name).toBe("Lane workflow");
   });
 });

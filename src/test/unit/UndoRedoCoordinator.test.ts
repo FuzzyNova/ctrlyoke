@@ -22,6 +22,8 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE } from "../../utils/InFlightRunUndo";
+import { IMPORTED_OUTPUT_READ_ONLY_MESSAGE } from "../../utils/ImportedRunUndo";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 
 suite("UndoRedoCoordinator", function () {
   function git(cwd: string, ...args: string[]): string {
@@ -930,5 +932,639 @@ suite("UndoRedoCoordinator", function () {
     } finally {
       await fs.rm(sourceRoot, { recursive: true, force: true });
     }
+  });
+
+  suite("child attempts", function () {
+    const CHILD: ChildRunPath = [{ segment: "abcdef012345", attempt: 1 }];
+    const workflowKey = "child-undo" as WorkflowKey;
+    const runRef = "run-2026-12-03T00-00-00-000Z" as RunRef;
+
+    async function writeChildRunFile(
+      stateRoot: string,
+      child: ChildRunPath,
+      runtime: Record<string, unknown> = {}
+    ): Promise<void> {
+      const filePath = WorkflowPaths.childRunFilePath(
+        stateRoot,
+        workflowKey,
+        runRef,
+        child
+      );
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(filePath, JSON.stringify({ _runtime: runtime }));
+    }
+
+    async function writeRootRunFile(stateRoot: string): Promise<void> {
+      const filePath = WorkflowPaths.runFilePath(
+        stateRoot,
+        workflowKey,
+        runRef
+      );
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(filePath, "{}");
+    }
+
+    async function addWorktree(
+      sourceRoot: string,
+      suffix: string,
+      branch: string,
+      overrides: Partial<WorkingFileWorktreeRuntime> = {}
+    ): Promise<{ root: string; runtime: WorkingFileWorktreeRuntime }> {
+      const root = path.join(
+        path.dirname(sourceRoot),
+        `${path.basename(sourceRoot)}-${suffix}`
+      );
+      git(sourceRoot, "worktree", "add", "-q", "-b", branch, root);
+      const runtime: WorkingFileWorktreeRuntime = {
+        schemaVersion: 1,
+        mode: "named",
+        origin: "created",
+        branchName: branch,
+        worktreePath: root,
+        executionRoot: root,
+        executionCheckoutRoot: root,
+        sourceCheckoutRoot: sourceRoot,
+        namedWorkspaceRoots: [{ name: "repo", fsPath: root }],
+        baseCommit: git(sourceRoot, "rev-parse", "HEAD"),
+        lifecycleOwner: "user",
+        lifecycleState: "ready",
+        directoryState: "present",
+        branchState: "present",
+        updatedAt: Date.now(),
+        ...overrides,
+      };
+      return { root, runtime };
+    }
+
+    interface Harness {
+      coordinator: UndoRedoCoordinator;
+      messages: Array<Record<string, any>>;
+      postMessage: PostMessageFn;
+      inFlight: unknown[];
+      snapshotAddresses: unknown[];
+      historyAddresses: unknown[];
+      notified: unknown[];
+    }
+
+    function createHarness(
+      stateRoot: string,
+      options: {
+        running?: boolean;
+        importedSequenceBoundary?: number;
+      } = {}
+    ): Harness {
+      const inFlight: unknown[] = [];
+      const snapshotAddresses: unknown[] = [];
+      const historyAddresses: unknown[] = [];
+      const notified: unknown[] = [];
+      const historyManager = {
+        getHistoryFilePath: (address: unknown) => {
+          historyAddresses.push(address);
+          return "history/events.jsonl";
+        },
+        loadHistory: async () => ({
+          orderedEntries: [],
+          importedSequenceBoundary: options.importedSequenceBoundary,
+        }),
+        saveUndoRecord: async (_file: string, _target: unknown, record: any) =>
+          record,
+        markUndoRecordRedone: async () => ({
+          appliedAt: 1,
+          restoredFiles: [],
+          redoInstructions: [],
+          isRedone: true,
+        }),
+      };
+      const orchestrator = {
+        getOutputHistoryManager: () => historyManager,
+        getWorkspaceSnapshotFileContent: async (address: unknown) => {
+          snapshotAddresses.push(address);
+          return { contentToRestore: "restored\n" };
+        },
+        isRunInFlight: async (address: unknown) => {
+          inFlight.push(address);
+          return options.running === true;
+        },
+        notifyChildRunChangesRecorded: (address: unknown) =>
+          notified.push(address),
+      } as unknown as WorkflowOrchestrator;
+      const messages: Array<Record<string, any>> = [];
+      const postMessage = ((message: Record<string, any>) => {
+        messages.push(message);
+      }) as PostMessageFn;
+      return {
+        coordinator: new UndoRedoCoordinator(
+          () => orchestrator,
+          () => ({ executionRoot: stateRoot, namedWorkspaceRoots: [] })
+        ),
+        messages,
+        postMessage,
+        inFlight,
+        snapshotAddresses,
+        historyAddresses,
+        notified,
+      };
+    }
+
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const restoreShared = [
+      {
+        path: "shared.txt",
+        action: UNDO_FILE_ACTIONS.RESTORE_CONTENT,
+        contentToRestore: "untrusted\n",
+      },
+    ];
+
+    function resultOf(harness: Harness) {
+      return harness.messages.find(
+        (message) => message.type === MESSAGE_TYPES.UNDO_PROMPT_RESULT
+      )!.data as {
+        restoredFiles: string[];
+        failedFiles: Array<{ path: string; error: string }>;
+      };
+    }
+
+    test("undoes into the parent's worktree when the child records none, reading the child's own history", async () => {
+      const sourceRoot = await createGitWorkspace();
+      let linked: string | undefined;
+      try {
+        const worktree = await addWorktree(sourceRoot, "inherit", "feature/in");
+        linked = worktree.root;
+        await fs.writeFile(path.join(linked, "shared.txt"), "agent\n", "utf8");
+        await writeRunFile(sourceRoot, worktree.runtime, workflowKey, runRef);
+        await writeChildRunFile(sourceRoot, CHILD);
+        const harness = createHarness(sourceRoot);
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-undo",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.strictEqual(
+          await fs.readFile(path.join(linked, "shared.txt"), "utf8"),
+          "restored\n"
+        );
+        assert.strictEqual(
+          await fs.readFile(path.join(sourceRoot, "shared.txt"), "utf8"),
+          "base\n"
+        );
+        const childAddress = { workflowKey, runRef, child: CHILD };
+        assert.deepStrictEqual(harness.snapshotAddresses, [childAddress]);
+        assert.deepStrictEqual(harness.historyAddresses[0], {
+          workflowKey,
+          runRef,
+        });
+        assert.deepStrictEqual(harness.historyAddresses.at(-1), childAddress);
+        assert.deepStrictEqual(harness.inFlight, [{ workflowKey, runRef }]);
+        const update = harness.messages.find(
+          (message) => message.type === MESSAGE_TYPES.UNDO_RECORD_UPDATED
+        );
+        assert.deepStrictEqual(update?.child, CHILD);
+        assert.deepStrictEqual(harness.notified, [childAddress]);
+        assert.deepStrictEqual(resultOf(harness).restoredFiles, ["shared.txt"]);
+      } finally {
+        await fs.rm(sourceRoot, { recursive: true, force: true });
+        if (linked) await fs.rm(linked, { recursive: true, force: true });
+      }
+    });
+
+    test("prefers the child's own recorded worktree over its ancestor's", async () => {
+      const sourceRoot = await createGitWorkspace();
+      const created: string[] = [];
+      try {
+        const parent = await addWorktree(sourceRoot, "parent", "feature/p");
+        const own = await addWorktree(sourceRoot, "own", "feature/own");
+        created.push(parent.root, own.root);
+        await fs.writeFile(path.join(parent.root, "shared.txt"), "p\n", "utf8");
+        await fs.writeFile(path.join(own.root, "shared.txt"), "c\n", "utf8");
+        await writeRunFile(sourceRoot, parent.runtime, workflowKey, runRef);
+        await writeChildRunFile(sourceRoot, CHILD, { worktree: own.runtime });
+        const harness = createHarness(sourceRoot);
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-own",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.strictEqual(
+          await fs.readFile(path.join(own.root, "shared.txt"), "utf8"),
+          "restored\n"
+        );
+        assert.strictEqual(
+          await fs.readFile(path.join(parent.root, "shared.txt"), "utf8"),
+          "p\n"
+        );
+      } finally {
+        await fs.rm(sourceRoot, { recursive: true, force: true });
+        for (const dir of created) {
+          await fs.rm(dir, { recursive: true, force: true });
+        }
+      }
+    });
+
+    test("walks past an intermediate child that records no worktree", async () => {
+      const sourceRoot = await createGitWorkspace();
+      let linked: string | undefined;
+      try {
+        const worktree = await addWorktree(sourceRoot, "deep", "feature/deep");
+        linked = worktree.root;
+        await fs.writeFile(path.join(linked, "shared.txt"), "agent\n", "utf8");
+        const grandchild: ChildRunPath = [
+          ...CHILD,
+          { segment: "p1", attempt: 2 },
+        ];
+        await writeRunFile(sourceRoot, worktree.runtime, workflowKey, runRef);
+        await writeChildRunFile(sourceRoot, CHILD);
+        await writeChildRunFile(sourceRoot, grandchild);
+        const harness = createHarness(sourceRoot);
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "grandchild",
+              target,
+              workflowKey,
+              runRef,
+              child: grandchild,
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.strictEqual(
+          await fs.readFile(path.join(linked, "shared.txt"), "utf8"),
+          "restored\n"
+        );
+        assert.deepStrictEqual(harness.inFlight, [{ workflowKey, runRef }]);
+      } finally {
+        await fs.rm(sourceRoot, { recursive: true, force: true });
+        if (linked) await fs.rm(linked, { recursive: true, force: true });
+      }
+    });
+
+    test("refuses undo and redo while the root tree executes, asking about the root", async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-child-live-")
+      );
+      try {
+        await fs.writeFile(path.join(root, "shared.txt"), "live\n", "utf8");
+        await writeChildRunFile(root, CHILD);
+        const harness = createHarness(root, { running: true });
+        const files = [
+          { path: "shared.txt", action: UNDO_FILE_ACTIONS.DELETE },
+        ];
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "undo-live",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files,
+            },
+          },
+          harness.postMessage
+        );
+        await harness.coordinator.handleRedoWorkflowChanges(
+          {
+            type: MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+            data: {
+              requestId: "redo-live",
+              workflowKey,
+              runRef,
+              child: CHILD,
+              entries: [{ target, files }],
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.strictEqual(
+          await fs.readFile(path.join(root, "shared.txt"), "utf8"),
+          "live\n"
+        );
+        assert.deepStrictEqual(harness.inFlight, [
+          { workflowKey, runRef },
+          { workflowKey, runRef },
+        ]);
+        for (const message of harness.messages) {
+          assert.strictEqual(message.type, MESSAGE_TYPES.UNDO_PROMPT_RESULT);
+          assert.deepStrictEqual(message.data.failedFiles, [
+            { path: "shared.txt", error: IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE },
+          ]);
+        }
+        assert.deepStrictEqual(harness.notified, []);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("reports a conflict when a later parent step changed the same lines", async () => {
+      const sourceRoot = await createGitWorkspace();
+      let linked: string | undefined;
+      try {
+        const worktree = await addWorktree(sourceRoot, "conflict", "feature/c");
+        linked = worktree.root;
+        // The child changed `base` to `child`; a later parent step then made it `parent`.
+        await fs.writeFile(path.join(linked, "shared.txt"), "parent\n", "utf8");
+        await writeRunFile(sourceRoot, worktree.runtime, workflowKey, runRef);
+        await writeChildRunFile(sourceRoot, CHILD);
+        const harness = createHarness(sourceRoot);
+        const structuredPatch = Diff.structuredPatch(
+          "shared.txt",
+          "shared.txt",
+          "base\n",
+          "child\n"
+        ).hunks as UnifiedDiffHunk[];
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-conflict",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files: [
+                {
+                  path: "shared.txt",
+                  action: UNDO_FILE_ACTIONS.REVERSE_PATCH,
+                  structuredPatch,
+                },
+              ],
+            },
+          },
+          harness.postMessage
+        );
+
+        const result = resultOf(harness);
+        assert.deepStrictEqual(result.restoredFiles, []);
+        assert.match(result.failedFiles[0].error, /did not apply cleanly/);
+        assert.strictEqual(
+          await fs.readFile(path.join(linked, "shared.txt"), "utf8"),
+          "parent\n"
+        );
+        assert.ok(
+          !harness.messages.some(
+            (message) => message.type === MESSAGE_TYPES.UNDO_RECORD_UPDATED
+          )
+        );
+      } finally {
+        await fs.rm(sourceRoot, { recursive: true, force: true });
+        if (linked) await fs.rm(linked, { recursive: true, force: true });
+      }
+    });
+
+    test("refuses a child whose inherited managed worktree directory was removed", async () => {
+      const sourceRoot = await createGitWorkspace();
+      try {
+        const gone = path.join(sourceRoot, "removed-managed-worktree");
+        await writeRunFile(
+          sourceRoot,
+          {
+            schemaVersion: 1,
+            mode: "managed",
+            origin: "created",
+            branchName: "ctrlyoke/landed-child",
+            worktreePath: gone,
+            executionRoot: gone,
+            executionCheckoutRoot: gone,
+            sourceCheckoutRoot: sourceRoot,
+            namedWorkspaceRoots: [],
+            baseCommit: git(sourceRoot, "rev-parse", "HEAD"),
+            lifecycleOwner: "ctrlyoke",
+            lifecycleState: "settled",
+            landingOutcome: "landed",
+            directoryState: "removed",
+            branchState: "present",
+            updatedAt: Date.now(),
+          },
+          workflowKey,
+          runRef
+        );
+        await writeChildRunFile(sourceRoot, CHILD);
+        const harness = createHarness(sourceRoot);
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-landed",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.match(
+          resultOf(harness).failedFiles[0].error,
+          /landed as a branch/
+        );
+        assert.strictEqual(
+          await fs.readFile(path.join(sourceRoot, "shared.txt"), "utf8"),
+          "base\n"
+        );
+      } finally {
+        await fs.rm(sourceRoot, { recursive: true, force: true });
+      }
+    });
+
+    test("redoes a child's changes and records the redo against the child", async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-child-redo-")
+      );
+      try {
+        await fs.writeFile(path.join(root, "shared.txt"), "undone\n", "utf8");
+        await writeRootRunFile(root);
+        await writeChildRunFile(root, CHILD);
+        const harness = createHarness(root);
+
+        await harness.coordinator.handleRedoPromptChanges(
+          {
+            type: MESSAGE_TYPES.REDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-redo",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files: [
+                {
+                  path: "shared.txt",
+                  action: UNDO_FILE_ACTIONS.RESTORE_CONTENT,
+                  contentToRestore: "redone\n",
+                },
+              ],
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.strictEqual(
+          await fs.readFile(path.join(root, "shared.txt"), "utf8"),
+          "redone\n"
+        );
+        const update = harness.messages.find(
+          (message) => message.type === MESSAGE_TYPES.UNDO_RECORD_UPDATED
+        );
+        assert.deepStrictEqual(update?.child, CHILD);
+        assert.strictEqual(update?.runRef, runRef);
+        assert.deepStrictEqual(harness.historyAddresses.at(-1), {
+          workflowKey,
+          runRef,
+          child: CHILD,
+        });
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("a top-level undo names no child and notifies no row", async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-top-undo-")
+      );
+      try {
+        await fs.writeFile(path.join(root, "shared.txt"), "x\n", "utf8");
+        await fs.mkdir(
+          path.dirname(WorkflowPaths.runFilePath(root, workflowKey, runRef)),
+          {
+            recursive: true,
+          }
+        );
+        await fs.writeFile(
+          WorkflowPaths.runFilePath(root, workflowKey, runRef),
+          "{}"
+        );
+        const harness = createHarness(root);
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "top",
+              target,
+              workflowKey,
+              runRef,
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        const update = harness.messages.find(
+          (message) => message.type === MESSAGE_TYPES.UNDO_RECORD_UPDATED
+        );
+        assert.ok(update && !("child" in update));
+        assert.deepStrictEqual(harness.notified, []);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("an imported root makes every child entry read-only", async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-child-imp-")
+      );
+      try {
+        await fs.writeFile(path.join(root, "shared.txt"), "x\n", "utf8");
+        await writeChildRunFile(root, CHILD);
+        const harness = createHarness(root, { importedSequenceBoundary: 5 });
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-imported",
+              target,
+              workflowKey,
+              runRef,
+              child: CHILD,
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.strictEqual(
+          resultOf(harness).failedFiles[0].error,
+          IMPORTED_OUTPUT_READ_ONLY_MESSAGE
+        );
+        assert.strictEqual(
+          await fs.readFile(path.join(root, "shared.txt"), "utf8"),
+          "x\n"
+        );
+        // The boundary is read from the root's timeline, not the child's.
+        assert.deepStrictEqual(harness.historyAddresses[0], {
+          workflowKey,
+          runRef,
+        });
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("refuses a malformed child path instead of reading it as the root", async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-child-bad-")
+      );
+      try {
+        await fs.writeFile(path.join(root, "shared.txt"), "keep\n", "utf8");
+        const harness = createHarness(root);
+
+        await harness.coordinator.handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "child-bad",
+              target,
+              workflowKey,
+              runRef,
+              child: [{ segment: "../escape", attempt: 1 }],
+              files: restoreShared,
+            },
+          },
+          harness.postMessage
+        );
+
+        assert.match(resultOf(harness).failedFiles[0].error, /not valid/);
+        assert.strictEqual(
+          await fs.readFile(path.join(root, "shared.txt"), "utf8"),
+          "keep\n"
+        );
+        assert.deepStrictEqual(harness.inFlight, []);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
   });
 });

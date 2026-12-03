@@ -15,7 +15,7 @@
  * - React webview: src/ui/webview-react/components/**
  */
 
-import type { ChildRunAddress } from "./SubWorkflowTypes";
+import type { ChildRunAddress, ChildRunPath } from "./SubWorkflowTypes";
 import {
   ExecutionState,
   FinalStepPhase,
@@ -2474,7 +2474,10 @@ export interface RunViewLoadedMessage {
 export interface RequestWorkspaceSnapshotContentMessage {
   type: typeof MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT;
   requestId: string;
-  address: WorkflowRunAddress;
+  /** `child` names a sub-workflow attempt under the run; absent for the run itself. */
+  address: Pick<WorkflowRunAddress, "workflowKey" | "runRef"> & {
+    child?: ChildRunPath;
+  };
   target: OutputExecutionTarget;
   path: string;
 }
@@ -2483,7 +2486,9 @@ export interface RequestWorkspaceSnapshotContentMessage {
 export interface WorkspaceSnapshotContentMessage {
   type: typeof MESSAGE_TYPES.WORKSPACE_SNAPSHOT_CONTENT;
   requestId: string;
-  address: WorkflowRunAddress;
+  address: Pick<WorkflowRunAddress, "workflowKey" | "runRef"> & {
+    child?: ChildRunPath;
+  };
   target: OutputExecutionTarget;
   path: string;
   beforeContent?: string;
@@ -3756,6 +3761,8 @@ export interface UndoPromptChangesMessage {
     target: UndoExecutionTarget;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     files: UndoFileInstruction[];
   };
 }
@@ -3796,6 +3803,27 @@ export interface UndoRecordUpdatedMessage {
   undoRecord: UndoRecord;
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /** Set when the record belongs to a sub-workflow child attempt under `runRef`. */
+  child?: ChildRunPath;
+}
+
+/** Webview → Extension: read one child attempt's history for its changes dialog. */
+export interface LoadChildRunChangesMessage {
+  type: typeof MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES;
+  requestId: string;
+  run: ChildRunAddress;
+}
+
+/**
+ * Extension → Webview: a child attempt's redacted history (snapshot contents
+ * stripped, like a run view's). `history` is absent when the attempt's
+ * timeline cannot be read.
+ */
+export interface ChildRunChangesMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_CHANGES;
+  requestId: string;
+  run: ChildRunAddress;
+  history?: WorkflowOutputHistory;
 }
 
 /** Webview → Extension: request to redo previously undone changes */
@@ -3806,6 +3834,8 @@ export interface RedoPromptChangesMessage {
     target: OutputExecutionTarget;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     files: UndoFileInstruction[];
   };
 }
@@ -3817,6 +3847,8 @@ export interface UndoWorkflowChangesMessage {
     requestId: string;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     entries: Array<{
       target: UndoExecutionTarget;
       files: UndoFileInstruction[];
@@ -3831,6 +3863,8 @@ export interface RedoWorkflowChangesMessage {
     requestId: string;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     entries: Array<{
       target: OutputExecutionTarget;
       files: UndoFileInstruction[];

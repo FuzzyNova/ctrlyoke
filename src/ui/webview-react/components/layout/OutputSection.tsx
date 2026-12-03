@@ -72,6 +72,7 @@ import { ExportOutputModal } from "./output-section/ExportOutputModal";
 import { OutputSectionHeader } from "./output-section/OutputSectionHeader";
 import { OutputPane } from "./output-section/OutputPane";
 import { OutputUndoDialogs } from "./output-section/OutputUndoDialogs";
+import { ChildRunChangesDialog } from "@components/output/ChildRunChangesDialog";
 
 import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
@@ -1906,6 +1907,8 @@ const OutputSectionInner: React.FC = () => {
         onCloseMinimapDialog={closeMinimapDialog}
         onCloseWorkflowDialog={closeWorkflowDialog}
       />
+
+      <ChildRunChangesDialog undoBlockedReason={undoBlockedReason} />
 
       {/* Output tab right-click context menu */}
       {outputContextMenuPortal}

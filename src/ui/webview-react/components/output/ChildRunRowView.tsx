@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import {
   SUB_WORKFLOW_DASHBOARD_LABELS,
   formatChildRunAttemptLabel,
@@ -13,7 +13,11 @@ import {
 } from "@utils/inlineAddressNavigation";
 import type { SubWorkflowChildRow } from "@utils/outputRows";
 import { buildChildRunRowDisplay } from "@utils/subWorkflowDisplay";
+import { childAttemptAddress } from "@utils/childRunChanges";
+import { requestChildRunChanges } from "@utils/childRunChangesRequest";
+import { createPromptChangeSummary } from "@utils/promptUndo";
 import { Icon } from "../shared/Icon";
+import { PromptChangesButton } from "../shared/PromptChangesButton";
 
 const DETAIL_TONE_CLASS = {
   current: "text-foreground",
@@ -55,6 +59,33 @@ export const ChildRunRowView: React.FC<ChildRunRowViewProps> = ({ row }) => {
     });
   }, [child.child, displayedViewAddress, inlineFrames]);
 
+  const openChildChangesDialog = useUiStore((s) => s.openChildChangesDialog);
+  const changeCount = child.changeCount;
+  const changeSummary = useMemo(
+    () =>
+      changeCount && changeCount.total > 0
+        ? createPromptChangeSummary(
+            changeCount.total,
+            changeCount.total - changeCount.undone,
+            changeCount.undone,
+            0
+          )
+        : undefined,
+    [changeCount]
+  );
+  const handleViewChanges = useCallback(() => {
+    const shown = shownRunAddressOfView(displayedViewAddress, inlineFrames);
+    if (!shown) return;
+    const run = childAttemptAddress(shown, child.child);
+    openChildChangesDialog(run, requestChildRunChanges(run), child.name);
+  }, [
+    child.child,
+    child.name,
+    displayedViewAddress,
+    inlineFrames,
+    openChildChangesDialog,
+  ]);
+
   const attempt = child.child.attempt;
   const label = [
     row.stepLabel,
@@ -84,6 +115,15 @@ export const ChildRunRowView: React.FC<ChildRunRowViewProps> = ({ row }) => {
           <span className="text-description-fg">{display.cost}</span>
         )}
         <div className="ml-auto flex items-center gap-x-2">
+          {changeSummary && (
+            <PromptChangesButton
+              summary={changeSummary}
+              className="max-w-full gap-1 transition-colors text-link-fg hover:text-link-active-fg"
+              title={changeSummary.title}
+              ariaLabel={changeSummary.label}
+              onClick={handleViewChanges}
+            />
+          )}
           {child.descendantCount > 0 && (
             <span className="text-description-fg">
               {formatChildRunNestedLabel(child.descendantCount)}

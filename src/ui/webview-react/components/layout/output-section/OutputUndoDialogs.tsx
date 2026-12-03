@@ -4,7 +4,7 @@ import type { WorkflowStepEntry } from "@components/output/UndoChangesDialog";
 import type { UndoExecutionTarget } from "@root/types/OutputHistoryTypes";
 import type { UndoFileInstruction } from "@/types/messages";
 import type { UndoDialogInput } from "@utils/promptUndo";
-import type { WorkflowRunAddress } from "@root/types/CtrlYokeTypes";
+import type { ChangesRunAddress } from "@utils/childRunChanges";
 import type {
   UndoDialogIntent,
   UndoRedoDirection,
@@ -14,7 +14,7 @@ export interface MinimapDialogState {
   mode: UndoRedoDirection;
   intent: UndoDialogIntent;
   target: UndoExecutionTarget;
-  address: WorkflowRunAddress;
+  address: ChangesRunAddress;
   input?: UndoDialogInput;
   redoInstructions?: UndoFileInstruction[];
   stepLabel?: string;
@@ -25,7 +25,7 @@ export interface MinimapDialogState {
 export interface WorkflowDialogState {
   mode: UndoRedoDirection;
   intent: UndoDialogIntent;
-  address: WorkflowRunAddress;
+  address: ChangesRunAddress;
   entries: WorkflowStepEntry[];
   workflowName: string;
   requestId: string;
@@ -55,6 +55,7 @@ export const OutputUndoDialogs: React.FC<OutputUndoDialogsProps> = ({
         target={minimapDialogState.target}
         workflowKey={minimapDialogState.address.workflowKey}
         runRef={minimapDialogState.address.runRef}
+        child={minimapDialogState.address.child}
         input={minimapDialogState.input}
         redoInstructions={minimapDialogState.redoInstructions}
         stepLabel={minimapDialogState.stepLabel}
@@ -72,6 +73,7 @@ export const OutputUndoDialogs: React.FC<OutputUndoDialogsProps> = ({
         target={workflowDialogState.entries[0].target}
         workflowKey={workflowDialogState.address.workflowKey}
         runRef={workflowDialogState.address.runRef}
+        child={workflowDialogState.address.child}
         requestId={workflowDialogState.requestId}
         workflowEntries={workflowDialogState.entries}
         workflowName={workflowDialogState.workflowName}
