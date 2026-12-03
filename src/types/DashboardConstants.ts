@@ -7917,3 +7917,11 @@ export const INLINE_EXTRACT_TRUST_SCOPES = {
 } as const;
 export type InlineExtractTrustScope =
   (typeof INLINE_EXTRACT_TRUST_SCOPES)[keyof typeof INLINE_EXTRACT_TRUST_SCOPES];
+
+/** Reasons an inline child-run address could not be shown as requested. */
+export const INLINE_CHILD_RUN_NOTICES = {
+  ATTEMPT_MISSING: "attemptMissing",
+  RUN_DELETED: "runDeleted",
+} as const;
+export type InlineChildRunNotice =
+  (typeof INLINE_CHILD_RUN_NOTICES)[keyof typeof INLINE_CHILD_RUN_NOTICES];

@@ -346,3 +346,24 @@ describe("inline projection routes", () => {
     expect(normalizeRoute({ inline: "a" } as Route)).toEqual({});
   });
 });
+
+describe("inline child selections", () => {
+  it("round trips levels and drops unreadable selections", () => {
+    const address = {
+      workflowKey: RUN.workflowKey,
+      kind: "inline" as const,
+      base: RUN,
+      inlinePath: ["p1", "finalStep"],
+      levels: [{ attempt: 2 }, { pass: 3, attempt: 1 }],
+    };
+    const route = routeForAddress(address);
+    expect(routeViewAddress(parseRoute(serializeRoute(route)))).toEqual(
+      address
+    );
+    expect(
+      parseRoute(
+        `?workflowKey=demo&runRef=${RUN.runRef}&inline=p1%2FfinalStep&levels=2%2Fbad`
+      ).levels
+    ).toBeUndefined();
+  });
+});

@@ -1,3 +1,4 @@
+import { childRunLevelsKey } from "@root/utils/ChildRunSelector";
 import { inlinePathKey } from "@root/utils/InlinePath";
 /**
  * Stable client view-address comparison.
@@ -61,7 +62,7 @@ export function workflowViewAddressKey(address: WorkflowViewAddress): string {
         ? `${address.workflowKey}:run:${address.runRef}:child:${childPathKey(address.child)}`
         : `${address.workflowKey}:run:${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}`;
+      return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}${childRunLevelsKey(address.levels) ? `:levels:${childRunLevelsKey(address.levels)}` : ""}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}:draft`;
   }

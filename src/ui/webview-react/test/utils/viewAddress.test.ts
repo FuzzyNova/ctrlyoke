@@ -82,3 +82,25 @@ describe("inline view addresses", () => {
     );
   });
 });
+
+describe("inline selection keys", () => {
+  it("treats defaults equally and distinguishes selected attempts", () => {
+    const base = {
+      workflowKey: "w" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "r" as never,
+    };
+    const address = {
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base,
+      inlinePath: ["p1"],
+    };
+    expect(workflowViewAddressKey({ ...address, levels: [{}] })).toBe(
+      workflowViewAddressKey(address)
+    );
+    expect(
+      workflowViewAddressKey({ ...address, levels: [{ attempt: 2 }] })
+    ).not.toBe(workflowViewAddressKey(address));
+  });
+});

@@ -1,5 +1,10 @@
 import { inlinePathKey } from "./InlinePath";
-import { childPathKey, parseChildRunSegment } from "./ChildRunSelector";
+import {
+  childPathKey,
+  parseChildRunSegment,
+  childRunLevelsKey,
+  parseChildRunLevels,
+} from "./ChildRunSelector";
 export { childPathKey } from "./ChildRunSelector";
 import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import type {
@@ -28,7 +33,8 @@ export function sameViewAddress(
       b.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
       sameViewAddress(a.base, b.base) &&
       a.inlinePath.length === b.inlinePath.length &&
-      a.inlinePath.every((segment, index) => segment === b.inlinePath[index])
+      a.inlinePath.every((segment, index) => segment === b.inlinePath[index]) &&
+      childRunLevelsKey(a.levels) === childRunLevelsKey(b.levels)
     );
   }
   return (
@@ -98,7 +104,7 @@ export function describeViewAddress(
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}/draft`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${describeViewAddress(address.base)}#${inlinePathKey(address.inlinePath)}`;
+      return `${describeViewAddress(address.base)}#${inlinePathKey(address.inlinePath)}${childRunLevelsKey(address.levels) ? `?levels=${childRunLevelsKey(address.levels)}` : ""}`;
   }
 }
 
@@ -188,6 +194,7 @@ export function parseClientViewAddress(
     kind?: unknown;
     base?: unknown;
     inlinePath?: unknown;
+    levels?: unknown;
   };
   if (candidate.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) return undefined;
   const base = parseClientLineageViewAddress(candidate.base);
@@ -202,11 +209,47 @@ export function parseClientViewAddress(
   ) {
     return undefined;
   }
+  let levels: import("./ChildRunSelector").ChildRunLevelSelection[] | undefined;
+  if (candidate.levels !== undefined) {
+    if (
+      base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
+      !Array.isArray(candidate.levels) ||
+      candidate.levels.length !== candidate.inlinePath.length ||
+      !candidate.levels.every(
+        (level: unknown) =>
+          typeof level === "object" &&
+          level !== null &&
+          !Array.isArray(level) &&
+          Object.keys(level).every((key) => key === "pass" || key === "attempt")
+      )
+    )
+      return undefined;
+    const raw = candidate.levels as { pass?: unknown; attempt?: unknown }[];
+    if (
+      !raw.every(
+        ({ pass, attempt }) =>
+          (pass === undefined || typeof pass === "number") &&
+          (attempt === undefined || typeof attempt === "number")
+      )
+    )
+      return undefined;
+    levels = parseChildRunLevels(
+      raw
+        .map(
+          ({ pass, attempt }) =>
+            `${pass ?? ""}${attempt === undefined ? "" : `#${attempt}`}`
+        )
+        .join("/"),
+      candidate.inlinePath as string[]
+    );
+    if (!levels) return undefined;
+  }
   return {
     workflowKey: base.workflowKey,
     kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
     base,
     inlinePath: [...(candidate.inlinePath as string[])],
+    ...(levels ? { levels } : {}),
   };
 }
 

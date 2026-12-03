@@ -1,3 +1,4 @@
+import type { ChildRunLevelSelection } from "../utils/ChildRunSelector";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -738,6 +739,7 @@ export type WorkflowViewAddress =
       kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
       base: WorkflowLineageViewAddress;
       inlinePath: InlinePath;
+      levels?: readonly ChildRunLevelSelection[];
     };
 
 /** Addresses exactly one promoted run within a lineage. */

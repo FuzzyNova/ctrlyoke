@@ -1,6 +1,6 @@
 // Node-free child-run segment and selector helpers; shared with the dashboard.
 import { CHILD_RUN_LAYOUT, STEP_KEY_FORMAT } from "../types/DashboardConstants";
-import type { InlinePath } from "../types/CtrlYokeTypes";
+import type { InlinePathSegment } from "../types/CtrlYokeTypes";
 import type { ChildRunSelector } from "../types/SubWorkflowTypes";
 import { isSafeSegment } from "./SafePathSegment";
 
@@ -159,18 +159,71 @@ export interface ChildRunLevelSelection {
   readonly attempt?: number;
 }
 
-export function inlinePathToChildRunSelector(
-  inlinePath: InlinePath,
-  levels: readonly ChildRunLevelSelection[]
-): ChildRunSelector {
-  if (!inlinePath.length || inlinePath.length !== levels.length)
-    throw new Error("Invalid inline path selections");
-  const selector = inlinePath.map((step, index) => ({
-    segment: formatChildRunSegment(step, levels[index].pass),
-    ...(levels[index].attempt === undefined
-      ? {}
-      : { attempt: levels[index].attempt }),
-  }));
-  formatChildRunSelector(selector);
-  return selector;
+export function childSegmentOfInlineSegment(
+  segment: InlinePathSegment,
+  pass?: number
+): string {
+  return formatChildRunSegment(segment, pass);
+}
+
+export function inlineSegmentOfChildSegment(
+  segment: string,
+  steps: readonly { _runtime?: { stepId?: string } }[]
+): { segment: InlinePathSegment; pass?: number } | undefined {
+  const parsed = parseChildRunSegment(segment);
+  if (!parsed) return undefined;
+  if (parsed.pass !== undefined)
+    return { segment: STEP_KEY_FORMAT.FINAL_STEP, pass: parsed.pass };
+  try {
+    const stepId = resolveChildSegmentStep(steps, segment)?._runtime?.stepId;
+    return stepId ? { segment: stepId } : undefined;
+  } catch (error) {
+    if (error instanceof ChildRunSegmentCollisionError) return undefined;
+    throw error;
+  }
+}
+
+/** Canonical route/key spelling, omitting an all-default selection. */
+export function childRunLevelsKey(
+  levels: readonly ChildRunLevelSelection[] | undefined
+): string {
+  if (
+    !levels?.some(
+      ({ pass, attempt }) => pass !== undefined || attempt !== undefined
+    )
+  )
+    return "";
+  return levels
+    .map(
+      ({ pass, attempt }) =>
+        `${pass ?? ""}${attempt === undefined ? "" : `#${attempt}`}`
+    )
+    .join("/");
+}
+
+export function parseChildRunLevels(
+  value: string,
+  path: readonly string[]
+): ChildRunLevelSelection[] | undefined {
+  const parts = value.split("/");
+  if (parts.length !== path.length) return undefined;
+  const levels: ChildRunLevelSelection[] = [];
+  for (const [index, part] of parts.entries()) {
+    const match = /^(?:([1-9]\d*))?(?:#([1-9]\d*))?$/.exec(part);
+    if (!match) return undefined;
+    const pass = match[1] === undefined ? undefined : Number(match[1]);
+    const attempt = match[2] === undefined ? undefined : Number(match[2]);
+    if (
+      (pass !== undefined &&
+        (!positiveInteger(pass) ||
+          path[index] !== STEP_KEY_FORMAT.FINAL_STEP)) ||
+      (attempt !== undefined && !positiveInteger(attempt))
+    )
+      return undefined;
+    levels.push({
+      ...(pass === undefined ? {} : { pass }),
+      ...(attempt === undefined ? {} : { attempt }),
+    });
+  }
+  return levels;
 }

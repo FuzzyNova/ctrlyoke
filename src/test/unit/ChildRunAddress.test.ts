@@ -47,13 +47,6 @@ suite("ChildRunAddress", () => {
       address.formatChildRunSelector(selector),
       "final-2#1/p3.2#2/p4"
     );
-    assert.deepStrictEqual(
-      address.inlinePathToChildRunSelector(
-        ["finalStep", "p3.2", "p4"],
-        [{ pass: 2, attempt: 1 }, { attempt: 2 }, {}]
-      ),
-      selector
-    );
     assert.strictEqual(
       address.childRunRelativeDir([
         { segment: "p3", attempt: 2 },
@@ -83,9 +76,7 @@ suite("ChildRunAddress", () => {
         value
       );
     assert.throws(() => address.formatChildRunSelector([{ segment: "p1/p2" }]));
-    assert.throws(() =>
-      address.inlinePathToChildRunSelector(["finalStep"], [{}])
-    );
+    assert.throws(() => address.childSegmentOfInlineSegment("finalStep"));
     assert.throws(() =>
       address.childRunRelativeDir([{ segment: "../bad", attempt: 1 }])
     );
