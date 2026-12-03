@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import {
   findActiveDescendant,
+  isLiveDescendant,
   listActiveDescendants,
 } from "../../core/orchestration/ActiveDescendantScanner";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
@@ -31,6 +32,33 @@ suite("ActiveDescendantScanner", () => {
 
   const find = () =>
     findActiveDescendant(WorkflowPaths.runDir(workspace, workflowKey, runRef));
+
+  test("requires lock coverage for running children but permits paused roots or locks", () => {
+    for (const rootPaused of [false, true]) {
+      for (const lockLive of [false, true]) {
+        for (const covered of [false, true]) {
+          assert.strictEqual(
+            isLiveDescendant(
+              EXECUTION_STATES.PAUSED,
+              rootPaused,
+              lockLive,
+              covered
+            ),
+            rootPaused || lockLive
+          );
+          assert.strictEqual(
+            isLiveDescendant(
+              EXECUTION_STATES.RUNNING,
+              rootPaused,
+              lockLive,
+              covered
+            ),
+            covered
+          );
+        }
+      }
+    }
+  });
 
   async function writeChild(
     child: { segment: string; attempt: number }[],
@@ -118,6 +146,35 @@ suite("ActiveDescendantScanner", () => {
       withLock.find((entry) => entry.path[0].segment === "missing")
         ?.executionState,
       EXECUTION_STATES.RUNNING
+    );
+  });
+
+  test("lock entries never revive terminal children, including nested attempts", async () => {
+    const terminal = [
+      EXECUTION_STATES.COMPLETED,
+      EXECUTION_STATES.ERROR,
+      EXECUTION_STATES.STOPPED,
+    ].map((state, index) => ({
+      state,
+      child: [{ segment: `terminal${index}`, attempt: 1 }],
+    }));
+    for (const { child, state } of terminal) await writeChild(child, state);
+    const idle = [{ segment: "idle", attempt: 1 }];
+    const missing = [{ segment: "missing", attempt: 1 }];
+    const nested = [...terminal[0].child, { segment: "nested", attempt: 1 }];
+    await writeChild(idle, EXECUTION_STATES.IDLE);
+    await writeChild(nested, EXECUTION_STATES.RUNNING);
+    const result = await listActiveDescendants(
+      WorkflowPaths.runDir(workspace, workflowKey, runRef),
+      [...terminal.map(({ child }) => child), idle, missing, nested]
+    );
+    assert.deepStrictEqual(
+      result
+        .map((entry) => entry.path)
+        .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+      [idle, missing, nested].sort((a, b) =>
+        JSON.stringify(a).localeCompare(JSON.stringify(b))
+      )
     );
   });
 

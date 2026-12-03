@@ -288,28 +288,27 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       if (!watch.timer)
         watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
     };
-    const watchPath = (target: string): void => {
-      const watcher = this.host.fileWatcherFactory.createForFile(target);
+    const register = (watcher: FileWatcher): void => {
       watcher.onDidChange(schedule);
       watcher.onDidCreate(schedule);
       watch.watchers.push(watcher);
     };
-    if (directories.length === 1) {
-      // No child exists yet. The run file is written when a wrapper step
-      // starts, before its child, so also watch for `children/` appearing; the
-      // refresh that follows re-calls this with the child directories listed.
-      watchPath(path.join(runDirectory, WorkflowPaths.WORKING_FILE_NAME));
-      watchPath(WorkflowPaths.childRunsDir(runDirectory));
-    } else {
-      for (const directory of directories) {
-        for (const fileName of [
-          TIMELINE_STORAGE_FILES.MANIFEST,
-          TIMELINE_STORAGE_FILES.EVENTS,
-          WorkflowPaths.WORKING_FILE_NAME,
-        ]) {
-          watchPath(path.join(directory, fileName));
-        }
+    for (const directory of directories) {
+      for (const fileName of [
+        TIMELINE_STORAGE_FILES.MANIFEST,
+        TIMELINE_STORAGE_FILES.EVENTS,
+        WorkflowPaths.WORKING_FILE_NAME,
+      ]) {
+        register(
+          this.host.fileWatcherFactory.createForFile(
+            path.join(directory, fileName)
+          )
+        );
       }
+      const children = path.basename(WorkflowPaths.childRunsDir(directory));
+      register(
+        this.host.fileWatcherFactory.create(directory, `${children}/*/*`)
+      );
     }
     this.childRowWatches.set(clientId, watch);
   }

@@ -331,6 +331,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   private readonly loadTokens = new Map<string, symbol>();
   /** The run whose child rows each client was last sent, for cache eviction. */
   private readonly rowRuns = new Map<string, RunAddress>();
+  /** Evictions deferred while a related run is still shown. */
+  private readonly deferredRowEvictions = new Set<string>();
   /** The child run each run-mode client was last shown, so paging need not re-resolve its address. */
   private readonly shownRuns = new Map<
     string,
@@ -382,6 +384,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     for (const timer of this.childRowTimers.values()) clearTimeout(timer);
     this.childRowTimers.clear();
     this.rowRuns.clear();
+    this.deferredRowEvictions.clear();
     this.loadTokens.clear();
     for (const [clientId] of this.host.registry.getViewMessageSinks()) {
       this.runHistoryCache.unpin(clientId);
@@ -417,29 +420,45 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   }
 
   dropClientPin(clientId: string): void {
+    this.releaseClientPin(clientId);
+    const run = this.rowRuns.get(clientId);
+    this.rowRuns.delete(clientId);
+    if (run) this.evictRowCaches(run);
+  }
+
+  private releaseClientPin(clientId: string): void {
     this.runHistoryCache.unpin(clientId);
     this.host.externalRunWatch.unwatchChildRows?.(clientId);
     const timer = this.childRowTimers.get(clientId);
     if (timer) clearTimeout(timer);
     this.childRowTimers.delete(clientId);
-    this.evictRowCaches(clientId);
   }
 
   /**
    * Drop the reader caches of the run a client's rows described, unless
-   * another client still shows that run (or one inside it).
+   * a client still shows that run, one inside it, or one containing it.
    */
-  private evictRowCaches(clientId: string): void {
-    const run = this.rowRuns.get(clientId);
-    this.rowRuns.delete(clientId);
+  private evictRowCaches(run: RunAddress): void {
     const root = this.host.workspaceRoot;
-    if (!run || !root) return;
+    if (!root) return;
     const dir = WorkflowPaths.runAddressDir(root, run);
-    for (const other of this.rowRuns.values()) {
-      const otherDir = WorkflowPaths.runAddressDir(root, other);
-      if (otherDir === dir || otherDir.startsWith(dir + path.sep)) return;
+    this.deferredRowEvictions.add(dir);
+    const shownDirs = [...this.rowRuns.values()].map((other) =>
+      WorkflowPaths.runAddressDir(root, other)
+    );
+    for (const pending of this.deferredRowEvictions) {
+      if (
+        shownDirs.some(
+          (other) =>
+            other === pending ||
+            other.startsWith(pending + path.sep) ||
+            pending.startsWith(other + path.sep)
+        )
+      )
+        continue;
+      this.deferredRowEvictions.delete(pending);
+      this.childRunRowReader.clearRun(pending);
     }
-    this.childRunRowReader.clearRun(dir);
   }
 
   /** The cached JSON of a history this publisher delivered, for transports that splice it. */
@@ -828,7 +847,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   private releaseShownRun(clientId: string): void {
     this.voidClientLoad(clientId);
     this.shownRuns.delete(clientId);
-    this.dropClientPin(clientId);
+    this.releaseClientPin(clientId);
   }
 
   /** Refuses (see {@link assertRunAvailable}) before a caller tears down state that the navigation would replace. */
@@ -1449,6 +1468,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? runAddressOfView(address)
         : undefined);
+    const previousRowRun = this.rowRuns.get(clientId);
     if (rowRun) {
       this.rowRuns.set(clientId, rowRun);
       this.watchChildRows(clientId, rowRun);
@@ -1456,6 +1476,11 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       this.rowRuns.delete(clientId);
       this.host.externalRunWatch.unwatchChildRows?.(clientId);
     }
+    if (
+      previousRowRun &&
+      (!rowRun || !WorkflowPaths.isSameRunAddress(previousRowRun, rowRun))
+    )
+      this.evictRowCaches(previousRowRun);
     noteMemoryActivity(
       `runView ${describeViewAddress(address)} client=${clientId.slice(0, 12)} historyEntries=${view.history?.orderedEntries?.length ?? 0}`
     );

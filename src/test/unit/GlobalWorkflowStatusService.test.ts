@@ -168,6 +168,33 @@ suite("GlobalWorkflowStatusService", () => {
     const before = JSON.stringify(
       await service.getStatus({ workflowKey, runRef: olderRun })
     );
+    assert.strictEqual(
+      before,
+      JSON.stringify({
+        workspaceRoot: root,
+        workflowCount: 1,
+        workflows: [
+          {
+            workflowKey,
+            runRef: olderRun,
+            workflowName: "Status fixture",
+            executionState: EXECUTION_STATES.RUNNING,
+            harness: "codex-cli",
+            model: null,
+            currentStep: 1,
+            finalStepPass: null,
+            totalSteps: 1,
+            completedSteps: 0,
+            startedAt: 1000,
+            lastModifiedAt: 1000,
+            workingFile: WorkflowPaths.runFilePath(root, workflowKey, olderRun),
+            runDirectory: WorkflowPaths.runDir(root, workflowKey, olderRun),
+          },
+        ],
+        truncated: false,
+        omittedCount: 0,
+      })
+    );
     await fs.mkdir(
       path.join(WorkflowPaths.runDir(root, workflowKey, olderRun), "children"),
       { recursive: true }
@@ -244,10 +271,12 @@ suite("GlobalWorkflowStatusService", () => {
     const running = [{ segment: "running", attempt: 1 }];
     const paused = [{ segment: "paused", attempt: 1 }];
     const idle = [{ segment: "idle", attempt: 1 }];
+    const settled = [{ segment: "settled", attempt: 1 }];
     for (const [child, state] of [
       [running, EXECUTION_STATES.RUNNING],
       [paused, EXECUTION_STATES.PAUSED],
       [idle, EXECUTION_STATES.IDLE],
+      [settled, EXECUTION_STATES.COMPLETED],
     ] as const) {
       const file = WorkflowPaths.childRunFilePath(
         root,
@@ -277,7 +306,13 @@ suite("GlobalWorkflowStatusService", () => {
           ownerToken: "status",
           startedAt: 1,
           lastHeartbeat: heartbeat,
-          executingChildren: [running, idle, [{ segment: "bad" }], [null]],
+          executingChildren: [
+            running,
+            idle,
+            settled,
+            [{ segment: "bad" }],
+            [null],
+          ],
         })
       );
     const service = new GlobalWorkflowStatusService(root, repository);

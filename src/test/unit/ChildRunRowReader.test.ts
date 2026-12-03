@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, setup, teardown, test } from "mocha";
 import { ChildRunRowReader } from "../../core/orchestration/ChildRunRowReader";
+import { scanTimelineLines } from "../../utils/TimelineLineScanner";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import type { WorkingFile, WorkflowStep } from "../../types/CtrlYokeTypes";
 import {
@@ -43,6 +44,57 @@ suite("ChildRunRowReader", () => {
       await new ChildRunRowReader().read(root, parent.runAddress, working),
       []
     );
+  });
+
+  test("drops overlong incremental lines and resumes after a split CRLF", async () => {
+    const file = path.join(root, "large.jsonl");
+    const handle = await fs.open(file, "w+");
+    const limit = 64 * 1024 * 1024;
+    const lines: string[] = [];
+    try {
+      await handle.truncate(limit);
+      await handle.write(Buffer.from("needle"), 0, 6, 0);
+      let tail = await scanTimelineLines(
+        handle,
+        0,
+        limit,
+        undefined,
+        [Buffer.from("needle")],
+        (line) => lines.push(line)
+      );
+      assert.strictEqual(tail.length, limit);
+      await handle.write(Buffer.from("x\r"), 0, 2, limit);
+      tail = await scanTimelineLines(
+        handle,
+        limit,
+        limit + 1,
+        tail,
+        [Buffer.from("needle")],
+        (line) => lines.push(line)
+      );
+      assert.strictEqual(tail.length, 0);
+      assert.strictEqual(tail.parts.length, 0);
+      tail = await scanTimelineLines(
+        handle,
+        limit + 1,
+        limit + 2,
+        tail,
+        [Buffer.from("needle")],
+        (line) => lines.push(line)
+      );
+      await handle.write(Buffer.from("\nneedle after\n"), 0, 14, limit + 2);
+      await scanTimelineLines(
+        handle,
+        limit + 2,
+        limit + 16,
+        tail,
+        [Buffer.from("needle")],
+        (line) => lines.push(line)
+      );
+      assert.deepStrictEqual(lines, ["needle after"]);
+    } finally {
+      await handle.close();
+    }
   });
 
   test("projects attempts, descendants, final passes and reuses unchanged rows", async () => {

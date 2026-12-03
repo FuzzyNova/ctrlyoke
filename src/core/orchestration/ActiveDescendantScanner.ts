@@ -28,6 +28,16 @@ export interface ActiveDescendant {
   readonly children?: ActiveDescendant[];
 }
 
+/** Whether a descendant's state is live under its reported root. */
+export function isLiveDescendant(
+  state: ExecutionState | undefined,
+  rootPaused: boolean,
+  lockLive: boolean,
+  covered: boolean
+): boolean {
+  return state === EXECUTION_STATES.PAUSED ? rootPaused || lockLive : covered;
+}
+
 async function readRecord(
   filePath: string
 ): Promise<Record<string, unknown> | undefined> {
@@ -97,7 +107,12 @@ export async function listActiveDescendants(
   for await (const child of scanDescendants(runDir, false)) {
     const key = childPathKey(child.path);
     if (child.file) files.set(key, child.file);
-    if (child.executionState || locked.has(key)) {
+    if (
+      child.executionState ||
+      (locked.has(key) &&
+        (!child.file ||
+          child.file._runtime?.executionState === EXECUTION_STATES.IDLE))
+    ) {
       candidates.set(key, {
         ...child,
         executionState: child.executionState ?? EXECUTION_STATES.RUNNING,
@@ -105,7 +120,7 @@ export async function listActiveDescendants(
     }
   }
   for (const [key, child] of locked) {
-    if (!candidates.has(key)) {
+    if (!candidates.has(key) && !files.has(key)) {
       candidates.set(key, {
         path: child,
         dir: path.join(runDir, childRunRelativeDir(child)),

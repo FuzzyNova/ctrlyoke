@@ -78,7 +78,7 @@ import { computeParentLaunchScope } from "./SubWorkflowLaunchContext";
 import { announceSubWorkflowChildLaunch } from "./SubWorkflowChildLaunchNotice";
 import { toOutputExecutionTarget as toWorkflowOutputExecutionTarget } from "./orchestration/StatusMessageReporter";
 import { SubWorkflowControlRelay } from "./orchestration/SubWorkflowControlRelay";
-import { scanTimelineLines } from "./orchestration/ChildRunRowReader";
+import { scanTimelineLines } from "../utils/TimelineLineScanner";
 import {
   type ParallelGroupPreflightMember,
   type ParallelGroupPreflightResult,

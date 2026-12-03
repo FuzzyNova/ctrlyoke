@@ -23,105 +23,31 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { formatStepTargetLabel } from "../../utils/FinalStepLabels";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
+import {
+  emptyTimelineLineTail,
+  scanTimelineLines,
+  type TimelineLineTail,
+} from "../../utils/TimelineLineScanner";
 import { sumWorkflowTokenTotals } from "./WorkflowTokenTotalsReducer";
 
 const MAX_ATTEMPTS_PER_SEGMENT = 50;
 
 type Settlement = { eventType: string; payload: SubWorkflowOutput };
 
-interface LineTail {
-  parts: Buffer[];
-  length: number;
-  skipLf: boolean;
-}
-
 interface TimelineCursor {
   offset: number;
   dev: number;
   ino: number;
   mtimeMs: number;
-  tail: LineTail;
+  tail: TimelineLineTail;
 }
 
-const EMPTY_TAIL = (): LineTail => ({ parts: [], length: 0, skipLf: false });
 const SETTLEMENT_BYTES = Buffer.from(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED);
 const CHANGE_BYTES = [
   TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED,
   TIMELINE_EVENT_TYPES.UNDO_APPLIED,
   TIMELINE_EVENT_TYPES.REDO_APPLIED,
 ].map((type) => Buffer.from(type));
-
-/**
- * Scan a byte range, retaining an unfinished line without decoding it. CRLF,
- * lone CR and lone LF match TextLines' line boundaries.
- */
-export async function scanTimelineLines(
-  handle: FileHandle,
-  start: number,
-  end: number,
-  tail: LineTail | undefined,
-  needles: readonly Buffer[],
-  onLine: (line: string) => void,
-  flushTail = false
-): Promise<LineTail> {
-  const pending: LineTail = {
-    parts: [...(tail?.parts ?? [])],
-    length: tail?.length ?? 0,
-    skipLf: tail?.skipLf ?? false,
-  };
-  const emit = () => {
-    const line =
-      pending.parts.length === 1
-        ? pending.parts[0]
-        : Buffer.concat(pending.parts, pending.length);
-    pending.parts = [];
-    pending.length = 0;
-    if (needles.some((needle) => line.includes(needle)))
-      onLine(line.toString("utf8"));
-  };
-  if (end > start) {
-    let bytesRead = 0;
-    const stream = handle.createReadStream({
-      start,
-      end: end - 1,
-      autoClose: false,
-    });
-    for await (const chunk of stream) {
-      const buffer = chunk as Buffer;
-      bytesRead += buffer.length;
-      let from = 0;
-      if (pending.skipLf) {
-        if (buffer[0] === 10) from = 1;
-        pending.skipLf = false;
-      }
-      let lf = buffer.indexOf(10, from);
-      let cr = buffer.indexOf(13, from);
-      while (lf >= 0 || cr >= 0) {
-        const next = lf < 0 ? cr : cr < 0 ? lf : Math.min(lf, cr);
-        if (next > from) {
-          pending.parts.push(buffer.subarray(from, next));
-          pending.length += next - from;
-        }
-        emit();
-        from = next + 1;
-        if (buffer[next] === 13) {
-          if (from === buffer.length) pending.skipLf = true;
-          else if (buffer[from] === 10) from++;
-        }
-        if (lf >= 0 && lf < from) lf = buffer.indexOf(10, from);
-        if (cr >= 0 && cr < from) cr = buffer.indexOf(13, from);
-      }
-      if (from < buffer.length) {
-        pending.parts.push(buffer.subarray(from));
-        pending.length += buffer.length - from;
-      }
-    }
-    if (bytesRead !== end - start)
-      throw new Error("Timeline changed while reading");
-  }
-  if (flushTail && pending.length) emit();
-  return pending;
-}
 
 /** Reads child rows without replaying child output. File stamps include descendants. */
 export class ChildRunRowReader {
@@ -192,7 +118,7 @@ export class ChildRunRowReader {
             dev: stat.dev,
             ino: stat.ino,
             mtimeMs: stat.mtimeMs,
-            tail: EMPTY_TAIL(),
+            tail: emptyTimelineLineTail(),
           }
         : { ...previous };
       cursor.mtimeMs = stat.mtimeMs;

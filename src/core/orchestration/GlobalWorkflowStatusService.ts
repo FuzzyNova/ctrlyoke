@@ -31,6 +31,7 @@ import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 
 import {
+  isLiveDescendant,
   listActiveDescendants,
   type ActiveDescendant,
 } from "./ActiveDescendantScanner";
@@ -338,7 +339,7 @@ export class GlobalWorkflowStatusService {
                 const state = node.executionState;
                 const nested = project(node.children ?? []);
                 const covered =
-                  lock &&
+                  !!lock &&
                   lockCovers(
                     lock,
                     WorkflowPaths.childAddressOf(
@@ -347,10 +348,12 @@ export class GlobalWorkflowStatusService {
                     )
                   );
                 if (
-                  state === EXECUTION_STATES.PAUSED
-                    ? !lock &&
-                      runtime.executionState !== EXECUTION_STATES.PAUSED
-                    : !covered
+                  !isLiveDescendant(
+                    state,
+                    runtime.executionState === EXECUTION_STATES.PAUSED,
+                    !!lock,
+                    covered
+                  )
                 ) {
                   rows.push(...nested);
                   continue;

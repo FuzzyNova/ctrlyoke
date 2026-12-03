@@ -100,6 +100,42 @@ suite("CliStatusCommand", () => {
       }
     );
     const result = JSON.parse(output[0]);
+    const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    assert.strictEqual(
+      output[0],
+      JSON.stringify({
+        workspaceRoot: root,
+        workflowCount: 1,
+        workflows: [
+          {
+            workflowKey,
+            runRef,
+            workflowName: "Status fixture",
+            executionState: EXECUTION_STATES.RUNNING,
+            harness: "codex-cli",
+            model: "gpt-6-luna",
+            currentStep: 1,
+            finalStepPass: null,
+            totalSteps: 1,
+            completedSteps: 0,
+            startedAt: 1000,
+            lastModifiedAt: 1000,
+            workingFile: WorkflowPaths.runFilePath(root, workflowKey, runRef),
+            runDirectory: WorkflowPaths.runDir(root, workflowKey, runRef),
+            liveness: {
+              state: "alive",
+              reason: "active",
+              heartbeatAgeMs: 500,
+              pid: process.pid,
+              lastHeartbeat: 9500,
+            },
+          },
+        ],
+        truncated: false,
+        omittedCount: 0,
+      })
+    );
     assert.strictEqual(result.workflowCount, 1);
     assert.deepStrictEqual(result.workflows[0].liveness, {
       state: "alive",

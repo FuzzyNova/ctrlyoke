@@ -142,6 +142,7 @@ import {
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
 import { ownExecutionOf } from "./core/orchestration/ChildRunDirectAction";
+import { isLiveDescendant } from "./core/orchestration/ActiveDescendantScanner";
 import {
   isActiveLock,
   lockCovers,
@@ -1594,8 +1595,7 @@ export class CtrlYokeMCPServer {
     }
     const state = child._runtime?.executionState;
     const covered = !!lock && lockCovers(lock, address);
-    const live =
-      state === EXECUTION_STATES.PAUSED ? rootPaused || !!lock : covered;
+    const live = isLiveDescendant(state, rootPaused, !!lock, covered);
     if (requireLive && !live) return undefined;
     const worktree = child._runtime?.worktree;
     let activeChildren: McpLiveChildRun[] = [];

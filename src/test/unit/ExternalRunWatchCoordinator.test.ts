@@ -354,6 +354,78 @@ suite("child row watch", () => {
     }
   });
 
+  test("notices an attempt appearing beneath an existing empty children directory", async () => {
+    const runDir = await tempRunDir();
+    const segmentDir = path.join(runDir, "children", "000000000001");
+    await fs.mkdir(path.dirname(segmentDir), { recursive: true });
+    const { coordinator, host } = createCoordinator(runDir);
+    (host as { fileWatcherFactory: FileWatcherFactory }).fileWatcherFactory =
+      new NodeFileWatcherFactory();
+    let changed: () => void = () => undefined;
+    let published = false;
+    const fired = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await coordinator.watchChildRows("client", runDir, () => {
+        if (published) changed();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      await fs.mkdir(segmentDir);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      published = true;
+      await fs.mkdir(path.join(segmentDir, "1"));
+      await Promise.race([
+        fired,
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("no refresh after attempt appeared")),
+            5000
+          );
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      coordinator.dispose();
+    }
+  });
+
+  test("notices another attempt after a child is already present", async () => {
+    const runDir = await tempRunDir();
+    const segmentDir = path.join(runDir, "children", "000000000001");
+    await fs.mkdir(path.join(segmentDir, "1"), { recursive: true });
+    const { coordinator, host } = createCoordinator(runDir);
+    (host as { fileWatcherFactory: FileWatcherFactory }).fileWatcherFactory =
+      new NodeFileWatcherFactory();
+    let changed: () => void = () => undefined;
+    let published = false;
+    const fired = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await coordinator.watchChildRows("client", runDir, () => {
+        if (published) changed();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      published = true;
+      await fs.mkdir(path.join(segmentDir, "2"));
+      await Promise.race([
+        fired,
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("no refresh after second attempt appeared")),
+            5000
+          );
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      coordinator.dispose();
+    }
+  });
+
   test("a watch superseded while listing children installs nothing", async () => {
     const first = await tempRunDir();
     const second = await tempRunDir();

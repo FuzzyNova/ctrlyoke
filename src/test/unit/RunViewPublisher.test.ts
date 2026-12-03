@@ -2060,6 +2060,89 @@ suite("RunViewPublisher child row lifecycle", () => {
     assert.strictEqual(calls.clear, 0);
   });
 
+  test("reloading the same run keeps its child row cache", async () => {
+    const { publisher, parent } = await setUpRun(true);
+    const calls = spyOnReader(publisher);
+    const snapshots: any[] = [];
+    const send = (message: any) => {
+      if (message.type === MESSAGE_TYPES.RUN_VIEW_LOADED)
+        snapshots.push(message);
+    };
+    await publisher.loadRunViewForClient(parent.runAddress, send, "client");
+    await publisher.loadRunViewForClient(parent.runAddress, send, "client");
+    assert.deepStrictEqual(calls.clearRun, []);
+    assert.strictEqual(
+      snapshots[0].childRunRows[0],
+      snapshots[1].childRunRows[0]
+    );
+    publisher.forgetClient("client");
+    assert.strictEqual(calls.clearRun.length, 1);
+  });
+
+  test("a parent viewer retains caches when a child viewer leaves", async () => {
+    const { publisher, parent, child, inline, root } = await setUpRun(true);
+    const calls = spyOnReader(publisher);
+    const snapshots: any[] = [];
+    const send = (message: any) => {
+      if (message.type === MESSAGE_TYPES.RUN_VIEW_LOADED)
+        snapshots.push(message);
+    };
+    await publisher.loadRunViewForClient(parent.runAddress, send, "parent");
+    await publisher.loadShownRunViewForClient(inline, child, () => {}, "child");
+    publisher.forgetClient("child");
+    assert.strictEqual(calls.clearRun.length, 0);
+    await publisher.loadRunViewForClient(parent.runAddress, send, "parent");
+    assert.strictEqual(
+      snapshots[0].childRunRows[0],
+      snapshots[1].childRunRows[0]
+    );
+    publisher.forgetClient("parent");
+    assert.ok(
+      calls.clearRun.includes(
+        WorkflowPaths.runAddressDir(root, parent.runAddress)
+      )
+    );
+    assert.ok(
+      calls.clearRun.includes(WorkflowPaths.runAddressDir(root, child))
+    );
+  });
+
+  test("a parent eviction deferred by a child is retried when the child leaves", async () => {
+    const { publisher, parent, child, inline, root } = await setUpRun(true);
+    const calls = spyOnReader(publisher);
+    await publisher.loadRunViewForClient(parent.runAddress, () => {}, "parent");
+    await publisher.loadShownRunViewForClient(inline, child, () => {}, "child");
+    publisher.forgetClient("parent");
+    assert.strictEqual(calls.clearRun.length, 0);
+    publisher.forgetClient("child");
+    assert.ok(
+      calls.clearRun.includes(
+        WorkflowPaths.runAddressDir(root, parent.runAddress)
+      )
+    );
+  });
+
+  test("evicts an unrelated previous run only after the new view is read", async () => {
+    const { publisher, parent, root } = await setUpRun(true);
+    const next = await createRunParent(
+      root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const calls = spyOnReader(publisher);
+    await publisher.loadRunViewForClient(parent.runAddress, () => {}, "client");
+    const read = (publisher as any).readAddressedRunView.bind(publisher);
+    (publisher as any).readAddressedRunView = async (...args: unknown[]) => {
+      assert.deepStrictEqual(calls.clearRun, []);
+      return read(...args);
+    };
+    await publisher.loadRunViewForClient(next.runAddress, () => {}, "client");
+    assert.deepStrictEqual(calls.clearRun, [
+      WorkflowPaths.runAddressDir(root, parent.runAddress),
+    ]);
+    publisher.forgetClient("client");
+  });
+
   test("dispose clears the reader once and releases timers and watches", async () => {
     const { publisher, parent, child, externalRunWatch } = await setUpRun(true);
     const calls = spyOnReader(publisher);
