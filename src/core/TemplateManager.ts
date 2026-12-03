@@ -31,6 +31,7 @@ import {
 import { PromptFileParser } from "./PromptFileParser";
 import type { PromptFile } from "../types/CtrlYokeTypes";
 import { loadYamlDocument, WORKFLOW_YAML_SCHEMA } from "./WorkflowYamlSchema";
+import { BUILT_IN_CONDITION_PRESETS } from "../types/BuiltInConditionPresets";
 import { quoteReferencePath } from "../utils/ContextReferenceBuilder";
 
 /** Scope for a custom (non-built-in) template: where it's stored and read from. */
@@ -297,7 +298,7 @@ export class TemplateManager {
    * Meta enriches type, fileFilter, and autoFillFilename.
    *
    * Corner case: if multiple variables declare autoFillFilename: true,
-   * only the first (in extraction order) gets it — subsequent ones are warned and ignored.
+   * only the first (in dialog order) gets it — subsequent ones are warned and ignored.
    */
   private mergeVariablesWithMeta(
     extracted: TemplateVariable[],
@@ -314,7 +315,17 @@ export class TemplateManager {
         .map((variable) => variable.name)
     );
 
-    return extracted.map((variable) => {
+    const byName = new Map(
+      extracted.map((variable) => [variable.name, variable])
+    );
+    const ordered = [
+      ...Object.keys(meta).flatMap((name) => {
+        const variable = byName.get(name);
+        return variable ? [variable] : [];
+      }),
+      ...extracted.filter((variable) => !Object.hasOwn(meta, variable.name)),
+    ];
+    return ordered.map((variable) => {
       const varMeta = meta[variable.name];
       if (!varMeta) return variable;
 
@@ -695,6 +706,31 @@ export class TemplateManager {
       loadYamlDocument(templateContent, { schema: WORKFLOW_YAML_SCHEMA }),
       withDefaults
     ) as Record<string, unknown>;
+    const meta = parsed["_templateMeta"] as Record<string, unknown> | undefined;
+    if (Array.isArray(meta?.conditions)) {
+      const builtIns: Record<string, unknown> = {};
+      for (const name of meta.conditions) {
+        if (
+          typeof name !== "string" ||
+          !Object.hasOwn(BUILT_IN_CONDITION_PRESETS, name)
+        ) {
+          throw new Error(`Unknown built-in condition preset: ${String(name)}`);
+        }
+        builtIns[name] = { ...BUILT_IN_CONDITION_PRESETS[name] };
+      }
+      const authored = parsed.conditions;
+      if (
+        authored === undefined ||
+        (authored !== null &&
+          typeof authored === "object" &&
+          !Array.isArray(authored))
+      ) {
+        parsed.conditions = {
+          ...builtIns,
+          ...(authored as Record<string, unknown> | undefined),
+        };
+      }
+    }
     delete parsed["_templateMeta"];
 
     // Validate/normalize with the same schema and step-building logic a

@@ -346,7 +346,10 @@ suite("ConditionPresetResolver webview safety", () => {
   test("the import graph reaches no Node-only or host module", () => {
     const entry = path.join(srcRoot, "types/ConditionPresetResolver.ts");
     const seen = new Set<string>();
-    const queue = [entry];
+    const queue = [
+      entry,
+      path.join(srcRoot, "types/BuiltInConditionPresets.ts"),
+    ];
     while (queue.length > 0) {
       const file = queue.pop()!;
       if (seen.has(file)) continue;

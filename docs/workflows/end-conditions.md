@@ -102,6 +102,8 @@ workflow author's control while letting an agent choose a gate per step.
 
 ## Condition presets {#condition-presets}
 
+The built-in `committed` preset checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Templates can copy it into a new workflow with `_templateMeta.conditions: [committed]`; the workflow holds an editable copy.
+
 Declare presets in the workflow's root `conditions` map. The scripts and their
 execution settings come from the workflow author; an MCP agent names a preset
 when appending or editing a step and cannot supply or change its script. Each preset requires `usedAs`: `endCondition`, `preCondition`, or `any`. The chosen kind limits actions and retry fields; `any` requires an explicit `onFail` because the defaults differ. Existing workflows migrate automatically.

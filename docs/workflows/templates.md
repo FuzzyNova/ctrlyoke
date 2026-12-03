@@ -201,10 +201,11 @@ _templateMeta:
       description: Where generated artifacts should be written.
 ```
 
+List built-in condition preset names in `_templateMeta.conditions`, for example `conditions: [committed]`, to copy them into the created workflow. A preset in the template’s own `conditions` map takes precedence; an unknown built-in name fails instantiation. The copied preset can be edited in the workflow.
+
 A key under `_templateMeta.variables` only takes effect if a matching `{token}` exists in the body — the meta block enriches extracted variables, it does not create them.
 
-Fields appear in the dialog in the order their tokens first appear in the body, not
-the order of `_templateMeta.variables`. This custom template uses a required
+Fields declared in `_templateMeta.variables` appear first in declaration order; undeclared fields follow in the order their tokens first appear in the body. This custom template uses a required
 multi-line text variable, a directory, a select, and a harness with its model:
 
 ```yaml

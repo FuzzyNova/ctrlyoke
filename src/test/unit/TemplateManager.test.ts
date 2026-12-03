@@ -428,7 +428,7 @@ suite("TemplateManager variable metadata", () => {
         type: "model",
         harness: "fixerHarness",
       });
-      assert.deepStrictEqual(merged[3], { name: "strayModel", type: "model" });
+      assert.deepStrictEqual(merged[2], { name: "strayModel", type: "model" });
     });
 
     test("leaves variables without matching meta untouched", () => {
@@ -2038,5 +2038,54 @@ suite("TemplateManager variable metadata", () => {
       assert.ok(!("_runtime" in workflow.steps![1]));
       assert.ok(!("_runtime" in workflow.finalStep!));
     });
+  });
+});
+
+suite("Template built-in conditions and variable order", () => {
+  test("copies built-ins, preserves authored overrides, and rejects unknown names", async () => {
+    const tm = makeManager();
+    const template: any = {
+      schemaVersion: 2,
+      _templateMeta: { conditions: ["committed"] },
+      steps: [{ prompt: "hello" }],
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    const first = await tm.createWorkflow("test", {});
+    assert.strictEqual(
+      first.conditions.committed.script,
+      "git status --porcelain 2>&1"
+    );
+    first.conditions.committed.script = "changed";
+    const second = await tm.createWorkflow("test", {});
+    assert.strictEqual(
+      second.conditions.committed.script,
+      "git status --porcelain 2>&1"
+    );
+    template.conditions = {
+      committed: { usedAs: "endCondition", script: "echo authored" },
+    };
+    assert.strictEqual(
+      (await tm.createWorkflow("test", {})).conditions.committed.script,
+      "echo authored"
+    );
+    template._templateMeta.conditions = ["missing"];
+    await assert.rejects(
+      tm.createWorkflow("test", {}),
+      /Unknown built-in condition preset: missing/
+    );
+  });
+
+  test("puts declared variables first in declaration order", () => {
+    const tm = makeManager();
+    const extracted = tm.extractVariables("{third} {first} {fourth} {second}");
+    const merged = tm.mergeVariablesWithMeta(
+      extracted,
+      { second: {}, first: {}, unused: {} },
+      "test"
+    );
+    assert.deepStrictEqual(
+      merged.map((v: { name: string }) => v.name),
+      ["second", "first", "third", "fourth"]
+    );
   });
 });

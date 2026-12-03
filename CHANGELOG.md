@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Templates can copy the built-in `committed` condition preset into new workflows with `_templateMeta.conditions`.
+
 - A script step can take its script and check from a condition preset: `{ type: script, use: name, params? }` on a queued step, a parallel member or the final step, with a `usedAs: any` preset from the workflow's own `conditions` map. The preset supplies the check fields, so they cannot sit beside `use`; `name`, `enabled`, `color`, `executionMode`, `errorBehavior` and `secrets` stay on the step. Authored `params` take `{{var}}` substitution. Loading and dry runs warn about a missing or unusable preset, and the step fails with an internal error under its error behavior when it runs. The dashboard keeps such a step intact when you edit its name, colour or enabled state, and shows its preset and params read-only.
 - Workflow authors can attach a named condition preset with `{ use: name }` on prompts, parallel members, the final step, or the workflow root. Loading and dry runs warn about unresolved references. The affected phase follows the step's error behavior during execution.
 
@@ -57,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Large Spec Loop** built-in template for specs too large for Spec-Driven Loop. It has only a final step, and every pass is a fresh headless session that reviews the last round of queued steps, records progress in a `## Progress` section of the spec, and queues only as much next work as one pass can review, so no single review faces the whole spec. Because the plan lives in the spec, a stopped run can be started again and picks up where it left off.
 
 ### Changed
+
+- Template dialogs show declared variables in `_templateMeta.variables` order, followed by undeclared variables in their first appearance order.
 
 - Workflow schema v2 requires condition presets to declare `usedAs`; existing workflows migrate automatically.
 - MCP `append_step` and `edit_step` now reject a condition preset attached where its `usedAs` doesn't allow it, such as an `endCondition` preset used as a `preCondition`, and reject retry overrides on a `preCondition`.

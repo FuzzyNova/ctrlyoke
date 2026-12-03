@@ -1,0 +1,41 @@
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import Ajv from "ajv/dist/2020";
+import addFormats from "ajv-formats";
+import {
+  BUILT_IN_CONDITION_PRESETS,
+  COMMITTED_CONDITION_PRESET_NAME,
+  getReservedConditionPresetNames,
+} from "../../types/BuiltInConditionPresets";
+
+suite("Built-in condition presets", () => {
+  test("validate against the workflow schema and are frozen", () => {
+    const schema = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, "../../../schemas/workflow-schema.json"),
+        "utf8"
+      )
+    );
+    const ajv = new Ajv({ allErrors: true, allowUnionTypes: true });
+    addFormats(ajv);
+    const validate = ajv.compile(schema);
+    assert.deepStrictEqual(getReservedConditionPresetNames(), [
+      COMMITTED_CONDITION_PRESET_NAME,
+    ]);
+    assert.ok(
+      validate({
+        schemaVersion: 2,
+        conditions: BUILT_IN_CONDITION_PRESETS,
+        steps: [{ prompt: "hello" }],
+      }),
+      JSON.stringify(validate.errors)
+    );
+    assert.ok(Object.isFrozen(BUILT_IN_CONDITION_PRESETS));
+    assert.ok(
+      Object.isFrozen(
+        BUILT_IN_CONDITION_PRESETS[COMMITTED_CONDITION_PRESET_NAME]
+      )
+    );
+  });
+});

@@ -1515,6 +1515,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
         "valueKind": "string",
         "description": "Internal filename recorded when ctrlyoke installs this template from the community library."
       },
+      "conditions": {
+        "valueKind": "array",
+        "description": "Names of built-in condition presets copied into the workflow. An authored preset of the same name takes precedence. Unknown names fail instantiation."
+      },
       "variables": {
         "valueKind": "object",
         "description": "Metadata for placeholders used by this template, keyed by variable name."

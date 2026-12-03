@@ -1576,6 +1576,12 @@ Short keywords for filtering the community template gallery, such as `review` or
 
 Internal filename recorded when ctrlyoke installs this template from the community library.
 
+### `conditions` {#template-metadata-conditions}
+
+- **Type:** `string[]`
+
+Names of built-in condition presets copied into the workflow. An authored preset of the same name takes precedence. Unknown names fail instantiation.
+
 ### `variables` {#template-metadata-variables}
 
 - **Type:** map of [Template variable](#template-variable)
