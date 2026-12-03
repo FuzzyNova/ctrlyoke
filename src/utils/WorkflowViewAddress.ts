@@ -6,7 +6,7 @@ import {
   parseChildRunLevels,
 } from "./ChildRunSelector";
 export { childPathKey } from "./ChildRunSelector";
-import type { ChildRunPath } from "../types/SubWorkflowTypes";
+import type { ChildRunAddress, ChildRunPath } from "../types/SubWorkflowTypes";
 import type {
   WorkflowLineageViewAddress,
   WorkflowRunAddress,
@@ -174,6 +174,18 @@ export function parseClientRunAddress(
         workflowKey: candidate.workflowKey as WorkflowRunAddress["workflowKey"],
         runRef: candidate.runRef as WorkflowRunAddress["runRef"],
       }
+    : undefined;
+}
+
+/** Validate a child run's directory address (`{ workflowKey, runRef, child }`) received from a client. */
+export function parseClientChildRunAddress(
+  value: unknown
+): ChildRunAddress | undefined {
+  const root = parseClientRunAddress(value);
+  const child = parseClientChildPath((value as { child?: unknown }).child);
+  // `parseClientChildPath` refuses an empty path, so the tuple's head exists.
+  return root && child
+    ? { ...root, child: child as ChildRunAddress["child"] }
     : undefined;
 }
 

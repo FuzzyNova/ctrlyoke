@@ -11,6 +11,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   isChildRunViewAllowedRequest,
+  isInlineRunViewAllowedRequest,
   mayNameChildRunAddress,
   MESSAGE_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -160,5 +161,23 @@ suite("child run view guards", () => {
       "build#2"
     );
     assert.strictEqual(settlementChildKey({}), undefined);
+  });
+
+  test("a run-mode inline frame admits navigation and child-run reads, and live controls only when bound", () => {
+    for (const type of [
+      MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+      MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+      MESSAGE_TYPES.LOAD_RUN_VIEW,
+    ]) {
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), true, type);
+    }
+    for (const type of [
+      MESSAGE_TYPES.DELETE_PROMPT,
+      MESSAGE_TYPES.EXECUTE_PROMPT,
+      "bogus",
+    ]) {
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), false, type);
+    }
+    assert.strictEqual(isInlineRunViewAllowedRequest(undefined), false);
   });
 });

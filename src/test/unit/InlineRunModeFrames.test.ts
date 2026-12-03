@@ -1,0 +1,196 @@
+import { suite, test, setup, teardown } from "mocha";
+import * as assert from "assert";
+import type {
+  WorkflowKey,
+  WorkflowStep,
+  WorkflowViewAddress,
+} from "../../types/CtrlYokeTypes";
+import {
+  EXECUTION_STATES,
+  INLINE_FILE_CHILD_NOT_RUN_MESSAGE,
+  INLINE_FRAME_MODES,
+  MESSAGE_TYPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "../../types/DashboardConstants";
+import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  createInlineTestOrchestrator,
+  createRunParent,
+  inlineViews,
+  readWorkingFile,
+  viewClientsAs,
+} from "../helpers/inlineProjectionHarness";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+
+const CLIENT = "browser:run-mode";
+
+const STEPS: WorkflowStep[] = [
+  { prompt: "first" } as WorkflowStep,
+  {
+    type: "workflow",
+    name: "Wrapper",
+    workflow: { name: "Inline", steps: [{ prompt: "inner" }] },
+  } as WorkflowStep,
+  { type: "workflow", workflow: "child.ctrlyoke.yaml" } as WorkflowStep,
+];
+
+suite("InlineProjectionService run-mode frames", () => {
+  let workspace: string;
+  let orchestrator: WorkflowOrchestrator;
+  let workflowKey: WorkflowKey;
+  let wrapperId: string;
+  let runAddress: Extract<WorkflowViewAddress, { kind: "run" }>;
+  let runPath: string;
+  let runRef: Extract<WorkflowViewAddress, { kind: "run" }>["runRef"];
+  let messages: Map<string, any[]>;
+
+  setup(async () => {
+    workspace = await makeTempDir("ctrlyoke-inline-run-mode-");
+    ({ workflowKey, wrapperId, runAddress, runPath, runRef } =
+      await createRunParent(workspace, STEPS, 1));
+    orchestrator = createInlineTestOrchestrator(workspace, "run-mode-host");
+    messages = viewClientsAs(orchestrator, [[CLIENT, runAddress]]);
+  });
+
+  teardown(async () => {
+    await removeTempDir(workspace);
+  });
+
+  /** Records `childRun` on the wrapper, as a launch does. */
+  async function markLaunched(attempt = 1): Promise<void> {
+    const run = await readWorkingFile(runPath);
+    const step = run.steps![1] as any;
+    step._runtime = { ...step._runtime, childRun: { attempt } };
+    await writeTrustedRunFile(runPath, run);
+  }
+
+  async function writeChild(attempt = 1): Promise<void> {
+    await writeChildRunFixture({
+      stateRoot: workspace,
+      workflowKey,
+      runRef,
+      child: [{ segment: childSegmentOfInlineSegment(wrapperId), attempt }],
+      commands: ["child-only command"],
+    });
+  }
+
+  test("a wrapper that never ran opens in definition mode", async () => {
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    const views = inlineViews(messages, CLIENT);
+    assert.strictEqual(
+      views.at(-1)!.frames[0].mode,
+      INLINE_FRAME_MODES.DEFINITION
+    );
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.DEFINITION
+    );
+  });
+
+  test("a started wrapper opens in run mode with its attempts, read-only", async () => {
+    await markLaunched();
+    await writeChild();
+    const address = await orchestrator.openInlineProjection(
+      CLIENT,
+      runAddress,
+      wrapperId
+    );
+    const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
+    assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
+    assert.deepStrictEqual(frame.attempts, [1]);
+    assert.strictEqual(frame.selection?.attempt, 1);
+    assert.strictEqual(address.levels?.[0]?.attempt ?? 1, 1);
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.RUN
+    );
+    const shown = orchestrator.getShownChildRunAddress(CLIENT);
+    assert.strictEqual(shown?.runRef, runRef);
+    assert.strictEqual(shown?.child.length, 1);
+    // The child's own run view reached the client under the INLINE address.
+    const loaded = messages
+      .get(CLIENT)!
+      .filter((message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED);
+    assert.strictEqual(
+      loaded.at(-1).address.kind,
+      WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    );
+    assert.ok(
+      JSON.stringify(loaded.at(-1).history).includes("child-only command")
+    );
+    assert.ok(inlineViews(messages, CLIENT).at(-1)!.readOnly);
+  });
+
+  test("a definition frame becomes a run-mode frame once its wrapper launches", async () => {
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.DEFINITION
+    );
+    await markLaunched();
+    await writeChild();
+    (orchestrator as any).refreshInlineProjections({ workflowKey, runRef });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.RUN
+    );
+  });
+
+  test("a file-backed workflow step that has not run is refused with the not-run message", async () => {
+    await assert.rejects(
+      orchestrator.openInlineProjection(
+        CLIENT,
+        runAddress,
+        (await readWorkingFile(runPath)).steps![2]._runtime!.stepId!
+      ),
+      (error: unknown) => {
+        assert.ok(
+          String((error as Error).message).includes(
+            INLINE_FILE_CHILD_NOT_RUN_MESSAGE
+          )
+        );
+        return true;
+      }
+    );
+  });
+
+  test("OPEN_INLINE_ADDRESS with a child run opens the chain in run mode", async () => {
+    await markLaunched();
+    await writeChild();
+    await orchestrator.openInlineAddress(CLIENT, {
+      child: {
+        workflowKey,
+        runRef,
+        child: [
+          { segment: childSegmentOfInlineSegment(wrapperId), attempt: 1 },
+        ],
+      },
+    });
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.RUN
+    );
+  });
+
+  test("OPEN_INLINE_ADDRESS needs exactly one of address or child", async () => {
+    await assert.rejects(orchestrator.openInlineAddress(CLIENT, {}));
+  });
+
+  test("closing a run-mode frame leaves the child run", async () => {
+    await markLaunched();
+    await writeChild();
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    await orchestrator.closeInlineProjection(CLIENT, 0);
+    assert.strictEqual(orchestrator.getShownChildRunAddress(CLIENT), undefined);
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      undefined
+    );
+  });
+});
+
+void EXECUTION_STATES;

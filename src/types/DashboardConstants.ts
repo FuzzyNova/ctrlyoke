@@ -919,6 +919,7 @@ export const MESSAGE_TYPES = {
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content
   WORKFLOW_VIEW_IDENTITY: "workflowViewIdentity", // Extension -> Webview: Authoritative address + revisions after a definition write
   WORKFLOW_ACTION_FAILED: "workflowActionFailed", // Extension -> Webview: { action, error, requestId? } an addressed view/mutation/run action was rejected
+  OPEN_INLINE_ADDRESS: "openInlineAddress", // Webview -> Extension: { address?: InlineViewAddress; child?: ChildRunAddress } close this client's stack and restore the chain an INLINE address (or a child run) names
   OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
   CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
   INLINE_PROJECTION_ACTION_REFUSED: "inlineProjectionActionRefused", // Extension -> Webview: action blocked while a projection is open
@@ -3616,6 +3617,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
 
   // ── Navigation and the projection itself ─────────────────────────────────
   [MESSAGE_TYPES.OPEN_INLINE_PROJECTION]: IP.SERVED,
+  [MESSAGE_TYPES.OPEN_INLINE_ADDRESS]: IP.SWITCHES, // closes this client's stack and restores the chain the address names
   [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
   [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
@@ -4004,6 +4006,34 @@ export function isChildRunViewAllowedRequest(
     default:
       return false;
   }
+}
+
+/**
+ * Projection navigation a client viewing a run-mode frame still needs: Back
+ * (`CLOSE_INLINE_PROJECTION`) and opening a deeper level. Neither edits or
+ * runs anything; the host decides each frame's mode.
+ */
+const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+  MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+]);
+
+/**
+ * The gate for a client whose innermost inline frame is in run mode (it shows
+ * a child run). The child-run allowlist plus projection navigation: anything
+ * that edits, runs or continues would act on the parent through the client's
+ * bound executor, which a run-mode frame does not own (live controls pass only
+ * while `boundToLiveChild`).
+ */
+export function isInlineRunViewAllowedRequest(
+  message: unknown,
+  options: { boundToLiveChild?: boolean } = {}
+): boolean {
+  const { type } = (message ?? {}) as { type?: unknown };
+  if (typeof type === "string" && INLINE_RUN_VIEW_NAVIGATION_TYPES.has(type)) {
+    return true;
+  }
+  return isChildRunViewAllowedRequest(message, options);
 }
 
 /** The queue position an `EXECUTE_PROMPT` action appends at. */
@@ -7918,6 +7948,21 @@ export const INLINE_EXTRACT_TRUST_SCOPES = {
 export type InlineExtractTrustScope =
   (typeof INLINE_EXTRACT_TRUST_SCOPES)[keyof typeof INLINE_EXTRACT_TRUST_SCOPES];
 
+/**
+ * What an INLINE frame shows (design note §2.1): the projected definition, or
+ * the child run its level resolved to on disk.
+ */
+export const INLINE_FRAME_MODES = {
+  DEFINITION: "definition",
+  RUN: "run",
+} as const;
+export type InlineFrameMode =
+  (typeof INLINE_FRAME_MODES)[keyof typeof INLINE_FRAME_MODES];
+
+/** Refusal for opening a file-backed workflow step that has not run: it has no projection until it does. */
+export const INLINE_FILE_CHILD_NOT_RUN_MESSAGE =
+  "This step has not run; open its file to edit it";
+
 /** Reasons an inline child-run address could not be shown as requested. */
 export const INLINE_CHILD_RUN_NOTICES = {
   ATTEMPT_MISSING: "attemptMissing",
@@ -7925,3 +7970,14 @@ export const INLINE_CHILD_RUN_NOTICES = {
 } as const;
 export type InlineChildRunNotice =
   (typeof INLINE_CHILD_RUN_NOTICES)[keyof typeof INLINE_CHILD_RUN_NOTICES];
+
+/** The `INLINE_PROJECTION_VIEW.notice` text for each {@link INLINE_CHILD_RUN_NOTICES} value. */
+export const INLINE_CHILD_RUN_NOTICE_MESSAGES: Record<
+  InlineChildRunNotice,
+  string
+> = {
+  [INLINE_CHILD_RUN_NOTICES.ATTEMPT_MISSING]:
+    "The attempt you asked for no longer exists; showing the step's current run.",
+  [INLINE_CHILD_RUN_NOTICES.RUN_DELETED]:
+    "This step's run no longer exists, so its definition is shown.",
+};

@@ -5,8 +5,18 @@ import type {
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "../../types/DashboardConstants";
+import {
+  INLINE_FRAME_MODES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  type InlineFrameMode,
+} from "../../types/DashboardConstants";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import {
+  childRunLevelsKey,
+  type ChildRunLevelSelection,
+} from "../../utils/ChildRunSelector";
 import { sameViewAddress } from "../../utils/WorkflowViewAddress";
+import type { ResolvedLevel } from "./InlineChildRunResolver";
 import type { PromptQueue } from "../PromptQueue";
 import type { InlineProjectionReadOnlyState } from "../../types/WebviewMessageTypes";
 import type { LevelTopology } from "./InlineProjectionResolution";
@@ -43,6 +53,18 @@ export interface InlineProjectionFrame {
   base: WorkflowLineageViewAddress | null;
   /** An uncommitted frame's last segment is a placeholder until its wrapper is written. */
   inlinePath: InlinePath;
+  /**
+   * The per-level pass/attempt selection this frame's address carries (one
+   * entry per `inlinePath` segment, only on a RUN base), exactly as requested;
+   * absent means all-default.
+   */
+  selection?: readonly ChildRunLevelSelection[];
+  /** What the frame shows, recomputed on open and every re-resolution (design note §2.1). */
+  mode?: InlineFrameMode;
+  /** How each level of `inlinePath` resolved against the run on disk. */
+  levels?: ResolvedLevel[];
+  /** The child run a run-mode frame shows. */
+  runAddress?: ChildRunAddress;
   /** Whether the wrapper exists in the parent. */
   committed: boolean;
   /** The step-editor wrapper an uncommitted frame will be written as. */
@@ -72,7 +94,7 @@ type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
  * from an unaddressed workflow (the client's address stays null then).
  */
 export function inlineFrameAddress(
-  frame: Pick<InlineProjectionFrame, "base" | "inlinePath">
+  frame: Pick<InlineProjectionFrame, "base" | "inlinePath" | "selection">
 ): InlineViewAddress | null {
   if (!frame.base) return null;
   return {
@@ -80,7 +102,17 @@ export function inlineFrameAddress(
     kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
     base: frame.base,
     inlinePath: frame.inlinePath,
+    ...(frame.selection && childRunLevelsKey(frame.selection)
+      ? { levels: [...frame.selection] }
+      : {}),
   };
+}
+
+/** The frame's mode; a frame that was never resolved against a run shows its definition. */
+export function frameMode(
+  frame: Pick<InlineProjectionFrame, "mode">
+): InlineFrameMode {
+  return frame.mode ?? INLINE_FRAME_MODES.DEFINITION;
 }
 
 export interface InlineProjectionRegistryPort {
@@ -130,6 +162,12 @@ export class InlineProjectionRegistry {
 
   hasFrames(clientId: string): boolean {
     return this.liveStack(clientId) !== undefined;
+  }
+
+  /** The mode of the client's innermost frame; undefined with no frames. */
+  topMode(clientId: string): InlineFrameMode | undefined {
+    const top = this.top(clientId);
+    return top ? frameMode(top) : undefined;
   }
 
   private liveStack(clientId: string): InlineProjectionFrame[] | undefined {

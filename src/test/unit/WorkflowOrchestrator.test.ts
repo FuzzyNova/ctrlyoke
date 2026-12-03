@@ -1090,6 +1090,8 @@ function createEmptyExternalRunWatchCoordinator() {
     }),
     shouldDeclineUntrackedOwnership: () => false,
     getActivationWorktreeOwnership: () => undefined,
+    watchShownChildRun: () => undefined,
+    unwatchShownChildRun: () => undefined,
   };
 }
 

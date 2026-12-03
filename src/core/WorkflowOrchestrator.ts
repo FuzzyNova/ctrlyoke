@@ -46,6 +46,10 @@ import {
 } from "./orchestration/InlineProjectionService";
 import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
 import {
+  inlineAddressOf as inlineAddressOfChildRun,
+  resolve as resolveInlineChildRuns,
+} from "./orchestration/InlineChildRunResolver";
+import {
   InlineTestRunLauncher,
   InlineTestRunNeedsConfirmationError,
   InlineTestRunRefusedError,
@@ -132,6 +136,7 @@ import {
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   INLINE_TEST_RUN_RESULT_STATUSES,
+  type InlineFrameMode,
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
@@ -262,6 +267,7 @@ import {
   sameViewAddress,
 } from "../utils/WorkflowViewAddress";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
   RunAddress,
 } from "../types/SubWorkflowTypes";
@@ -569,6 +575,36 @@ export class WorkflowOrchestrator
               definitionRevision,
               descriptorRevision: descriptor.revision,
             };
+          },
+          resolveChildRuns: (address) =>
+            resolveInlineChildRuns(this.requireWorkspaceRoot(), address),
+          readRunFile: async (address) =>
+            JSON.parse(
+              await fs.promises.readFile(
+                WorkflowPaths.runAddressFilePath(
+                  this.requireWorkspaceRoot(),
+                  address
+                ),
+                "utf8"
+              )
+            ) as PromptFile,
+          publishRunModeView: async (clientId, address, runAddress, reply) => {
+            await this.runViewPublisher.loadShownRunViewForClient(
+              address,
+              runAddress,
+              reply ?? this.requireViewSink(clientId),
+              clientId
+            );
+            this.watchShownChildRun(clientId, runAddress);
+          },
+          leaveRunMode: async (clientId, base, options, reply) => {
+            this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
+            await this.runViewPublisher.leaveShownRunView(
+              base,
+              reply ?? this.requireViewSink(clientId),
+              clientId,
+              options
+            );
           },
         }
       ));
@@ -4101,6 +4137,7 @@ export class WorkflowOrchestrator
     // projection this client had open is left (design §1). Its edits are
     // already committed, so nothing is lost.
     this.inlineProjectionService.clear(clientId);
+    this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,
       send,
@@ -4185,7 +4222,7 @@ export class WorkflowOrchestrator
   }
 
   async getWorkspaceSnapshotFileContent(
-    address: WorkflowRunAddress,
+    address: RunAddress,
     target: OutputExecutionTarget,
     filePath: string
   ): Promise<
@@ -4199,6 +4236,7 @@ export class WorkflowOrchestrator
     const key = JSON.stringify([
       address.workflowKey,
       address.runRef,
+      address.child ?? null,
       target,
       filePath,
     ]);
@@ -4226,7 +4264,7 @@ export class WorkflowOrchestrator
   }
 
   private async readWorkspaceSnapshotFileContent(
-    address: WorkflowRunAddress,
+    address: RunAddress,
     target: OutputExecutionTarget,
     filePath: string
   ): Promise<
@@ -4238,15 +4276,22 @@ export class WorkflowOrchestrator
     | undefined
   > {
     const workspaceRoot = this.requireWorkspaceRoot();
-    const liveInstance = this.workflowInstanceRegistry.findInstanceForLineage(
-      address.workflowKey
-    );
-    const historyManager =
-      liveInstance?.getQueueState().runRef === address.runRef
-        ? liveInstance.getOutputHistoryManager()
-        : new OutputHistoryManager(workspaceRoot);
+    // A child run is read through its own address; the live instance serves it
+    // only when that instance is exactly this run's (a lineage's resident owns
+    // the root run, never a child's history).
+    const liveInstance = address.child
+      ? this.workflowInstanceRegistry.findInstanceForRunAddress(address)
+      : this.workflowInstanceRegistry.findInstanceForLineage(
+          address.workflowKey
+        );
+    const isLiveRun = address.child
+      ? liveInstance !== undefined
+      : liveInstance?.getQueueState().runRef === address.runRef;
+    const historyManager = isLiveRun
+      ? liveInstance!.getOutputHistoryManager()
+      : new OutputHistoryManager(workspaceRoot);
     return historyManager.getSnapshotFileContent(
-      historyManager.getHistoryFilePath(address.workflowKey, address.runRef),
+      historyManager.getHistoryFilePath(address),
       target,
       filePath
     );
@@ -5602,6 +5647,127 @@ export class WorkflowOrchestrator
     await this.inlineProjectionServiceInstance?.whenIdle();
   }
 
+  /**
+   * Keep a run-mode client's view of a child run current when another process
+   * executes it (a child has no `runner.json`, so nothing else would tell this
+   * one). A child this process runs is bound live and needs no watch. The watch
+   * ends itself once the client no longer shows that run.
+   */
+  private watchShownChildRun(
+    clientId: string,
+    runAddress: ChildRunAddress
+  ): void {
+    const coordinator = this.externalRunWatchCoordinator;
+    if (this.workflowInstanceRegistry.findInstanceForRunAddress(runAddress)) {
+      coordinator.unwatchShownChildRun(clientId);
+      return;
+    }
+    coordinator.watchShownChildRun(
+      clientId,
+      WorkflowPaths.runAddressDir(this.requireWorkspaceRoot(), runAddress),
+      () => {
+        const shown = this.inlineProjectionService.shownRunAddress(clientId);
+        const address = this.getViewAddress(clientId);
+        if (
+          !shown ||
+          !WorkflowPaths.isSameRunAddress(shown, runAddress) ||
+          address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ) {
+          coordinator.unwatchShownChildRun(clientId);
+          return;
+        }
+        void this.runViewPublisher
+          .loadShownRunViewForClient(
+            address,
+            runAddress,
+            this.requireViewSink(clientId),
+            clientId
+          )
+          .catch((error: unknown) => {
+            Log.warn(
+              `[WorkflowOrchestrator] refreshing the shown child run for client=${clientId.slice(0, 12)} failed: ${getErrorMessage(error)}`
+            );
+          });
+      }
+    );
+  }
+
+  /** The client's send channel, or a clear error when it has none. */
+  private requireViewSink(clientId: string): (message: unknown) => void {
+    const sink = this.viewMessageSinks.get(clientId);
+    if (!sink) throw new Error(`Client ${clientId} has no message channel`);
+    return sink;
+  }
+
+  /**
+   * Navigate to an INLINE address, or to a child run's directory address
+   * (converted here: only the host can resolve a level-1 segment against the
+   * root run's definition). Closes the client's stack, shows the address's base
+   * when the client is not already on it, and restores the chain; the frames'
+   * modes are computed from disk as they open.
+   */
+  async openInlineAddress(
+    clientId: string,
+    request: {
+      address?: Extract<WorkflowViewAddress, { kind: "inline" }>;
+      child?: ChildRunAddress;
+    },
+    reply?: (message: unknown) => void
+  ): Promise<void> {
+    if ((request.address === undefined) === (request.child === undefined)) {
+      throw new Error(
+        "Opening an inline address needs exactly one of an address or a child run"
+      );
+    }
+    const address =
+      request.address ??
+      (await inlineAddressOfChildRun(
+        this.requireWorkspaceRoot(),
+        request.child!
+      ));
+    if (!address) {
+      throw new Error("That child run no longer exists in its parent run");
+    }
+    const send = reply ?? this.requireViewSink(clientId);
+    if (this.inlineProjectionService.hasFrames(clientId)) {
+      await this.inlineProjectionService.close(clientId, 0, send);
+    }
+    if (!sameViewAddress(this.getViewAddress(clientId), address.base)) {
+      await this.loadRunViewForClient(address.base, send, clientId);
+    }
+    if (
+      !(await this.inlineProjectionService.restoreChain(
+        clientId,
+        address,
+        send
+      ))
+    ) {
+      throw new Error(
+        "That inline workflow can no longer be opened: its step is gone or has not run"
+      );
+    }
+  }
+
+  /** The mode of the client's innermost inline frame; undefined while it has none. */
+  inlineProjectionTopFrameMode(clientId: string): InlineFrameMode | undefined {
+    return this.inlineProjectionService.topFrameMode(clientId);
+  }
+
+  /**
+   * The run the client is shown when it is not its lineage's own run: its
+   * run-mode frame's child run, or the interim child view's. Undefined for a
+   * client showing a draft, a top-level run or a definition.
+   */
+  getShownChildRunAddress(clientId: string): ChildRunAddress | undefined {
+    const frameRun = this.inlineProjectionService.shownRunAddress(clientId);
+    if (frameRun) return frameRun;
+    const viewed = this.getViewAddress(clientId);
+    if (viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && viewed.child) {
+      return runAddressOfView(viewed) as ChildRunAddress;
+    }
+    return undefined;
+  }
+
   /** Whether the client is on the interim, read-only view of a child run. */
   isViewingChildRun(clientId: string): boolean {
     const viewed = this.getViewAddress(clientId);
@@ -5617,13 +5783,9 @@ export class WorkflowOrchestrator
    * reaches the child rather than the root run.
    */
   isBoundToLiveChildRun(clientId: string): boolean {
-    const viewed = this.getViewAddress(clientId);
-    if (viewed?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN || !viewed.child) {
-      return false;
-    }
-    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(
-      runAddressOfView(viewed)
-    );
+    const shown = this.getShownChildRunAddress(clientId);
+    if (!shown) return false;
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(shown);
     return live !== undefined && live === this.getBoundInstance(clientId);
   }
 
@@ -7982,6 +8144,7 @@ export class WorkflowOrchestrator
     this.testRunBadgeSequence.delete(clientId);
     this.forcedTestRunBadgeClients.delete(clientId);
     this.runViewPublisherInstance?.dropClientPin(clientId);
+    this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
 

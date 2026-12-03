@@ -15,7 +15,7 @@
  * - React webview: src/ui/webview-react/components/**
  */
 
-import type { ChildRunPath } from "./SubWorkflowTypes";
+import type { ChildRunAddress, ChildRunPath } from "./SubWorkflowTypes";
 import {
   ExecutionState,
   FinalStepPhase,
@@ -74,6 +74,7 @@ import {
   type HeadlessSteerDelivery,
   type InlineProjectionCommitFailureReason,
   type InlineProjectionReadOnlyReason,
+  type InlineFrameMode,
   type InlineTestRunConfirmationKind,
   type InlineTestRunRefusalReason,
   type InlineTestRunResultStatus,
@@ -2567,6 +2568,19 @@ export interface OpenInlineProjectionMessage {
   requestId?: string;
 }
 
+/**
+ * Navigate to an INLINE address, or to a child run named by its directory
+ * address: closes this client's stack and restores the chain. Exactly one of
+ * `address` and `child`; a `child` is converted by the host (only it can resolve
+ * a level-1 segment against the root run's definition).
+ */
+export interface OpenInlineAddressMessage {
+  type: typeof MESSAGE_TYPES.OPEN_INLINE_ADDRESS;
+  address?: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  child?: ChildRunAddress;
+  requestId?: string;
+}
+
 /** Pop this client's inline-projection frames down to `toDepth` (0 returns to the base). */
 export interface CloseInlineProjectionMessage {
   type: typeof MESSAGE_TYPES.CLOSE_INLINE_PROJECTION;
@@ -2917,6 +2931,18 @@ export interface InlineProjectionViewFrame {
   label: string;
   /** "Inline workflow: 2 steps", for a tooltip or summary card. */
   summary: string;
+  /**
+   * What the frame shows: its projected definition, or the child run its level
+   * resolved to. The host always sends it; a missing value means definition
+   * (additive within the current message version).
+   */
+  mode?: InlineFrameMode;
+  /** The pass/attempt the frame effectively shows (absent while it shows a definition). */
+  selection?: { pass?: number; attempt?: number };
+  /** Every attempt of this level's step on disk, ascending; present when the level resolved against a run. */
+  attempts?: number[];
+  /** Every recorded pass of a finalStep level, ascending. */
+  passes?: number[];
 }
 
 /** Why the stack cannot be edited, and the exact run to open instead when one exists. */

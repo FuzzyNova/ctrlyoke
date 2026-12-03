@@ -36,6 +36,7 @@ import {
   NODE_ERROR_CODES,
 } from "../../types/DashboardConstants";
 import type { CliOutput } from "../../types/WebviewMessageTypes";
+import { TIMELINE_STORAGE_FILES } from "../../types/WorkflowTimelineTypes";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { FileWatcherFactory } from "../HostPorts";
 import {
@@ -66,6 +67,17 @@ import { WorkingFileManager } from "../WorkingFileManager";
 import { stripLegacyWorkingFileLineageMetadata } from "../../utils/WorkingFileMetadata";
 import type { RunViewPublisherExternalRunWatchPort } from "./RunViewPublisher";
 import { getErrnoCode } from "../../utils/ErrorUtils";
+
+/** Quiet time after a shown child run's files change before its view is re-published. */
+const SHOWN_CHILD_RUN_DEBOUNCE_MS = 250;
+
+/** A client's watch on the files of the child run it is shown. */
+interface ShownChildRunWatch {
+  /** The run directory watched; a watch on another directory is replaced. */
+  runDirectory: string;
+  watchers: import("../HostPorts").FileWatcher[];
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 const RUNNER_JSON_DISCOVERY_POLL_INTERVAL_MS = 10_000;
 const RUNNER_JSON_DISCOVERY_STAT_CONCURRENCY = 4;
@@ -200,8 +212,56 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   private readonly polledRunnerJsonMtimes = new Map<string, number>();
   private lastLoggedExternalExecutionDecision?: Map<string, string>;
   private activationWorktreeOwnership?: WorkspaceWorktreeOwnership;
+  private readonly shownChildRunWatches = new Map<string, ShownChildRunWatch>();
 
   constructor(private readonly host: ExternalRunWatchHost) {}
+
+  /**
+   * Watch the files of the child run a client is shown (its `manifest.json` and
+   * `events.jsonl`) and call `onChange`, debounced, when another process writes
+   * them. A child has no `runner.json` of its own, so this is the only way a
+   * view of a child run that this process does not execute learns of progress.
+   * One watch per client: watching the same directory again keeps the existing
+   * one, a different directory replaces it.
+   */
+  watchShownChildRun(
+    clientId: string,
+    runDirectory: string,
+    onChange: () => void
+  ): void {
+    const existing = this.shownChildRunWatches.get(clientId);
+    if (existing?.runDirectory === runDirectory) return;
+    this.unwatchShownChildRun(clientId);
+    const watch: ShownChildRunWatch = { runDirectory, watchers: [] };
+    const schedule = (): void => {
+      if (watch.timer) clearTimeout(watch.timer);
+      watch.timer = setTimeout(() => {
+        watch.timer = undefined;
+        onChange();
+      }, SHOWN_CHILD_RUN_DEBOUNCE_MS);
+    };
+    for (const fileName of [
+      TIMELINE_STORAGE_FILES.MANIFEST,
+      TIMELINE_STORAGE_FILES.EVENTS,
+    ]) {
+      const watcher = this.host.fileWatcherFactory.createForFile(
+        path.join(runDirectory, fileName)
+      );
+      watcher.onDidChange(schedule);
+      watcher.onDidCreate(schedule);
+      watch.watchers.push(watcher);
+    }
+    this.shownChildRunWatches.set(clientId, watch);
+  }
+
+  /** Drop a client's child-run watch (it left the frame, or disconnected). */
+  unwatchShownChildRun(clientId: string): void {
+    const watch = this.shownChildRunWatches.get(clientId);
+    if (!watch) return;
+    if (watch.timer) clearTimeout(watch.timer);
+    for (const watcher of watch.watchers) watcher.dispose();
+    this.shownChildRunWatches.delete(clientId);
+  }
 
   hasSession(workflowId: string): boolean {
     return this.externalRunSessions.has(workflowId);
@@ -1255,6 +1315,9 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   }
 
   dispose(): void {
+    for (const clientId of [...this.shownChildRunWatches.keys()]) {
+      this.unwatchShownChildRun(clientId);
+    }
     for (const entry of this.externalRunSessions.values()) {
       entry.session.dispose();
     }

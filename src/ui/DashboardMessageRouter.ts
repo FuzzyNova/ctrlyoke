@@ -12,8 +12,10 @@ import {
 } from "../platform/WorkspaceRootResolver";
 import {
   MESSAGE_TYPES,
+  INLINE_FRAME_MODES,
   isChildRunViewAllowedRequest,
   isInlineProjectionAllowedRequest,
+  isInlineRunViewAllowedRequest,
   mayNameChildRunAddress,
   type ClientMessageType,
   FINAL_STEP_PHASES,
@@ -78,6 +80,7 @@ import {
   inlineProjectionRefusal,
   messageNamesChildRunAddress,
   messageNamesInlineAddress,
+  parseClientChildRunAddress,
   parseClientViewAddress,
 } from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
@@ -149,6 +152,7 @@ import type {
   ValidateWorkflowDocumentMessage,
   RequestAttachmentTokenCountsMessage,
   ExitIdleTerminalsMessage,
+  OpenInlineAddressMessage,
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
@@ -897,6 +901,25 @@ export class DashboardMessageRouter {
     }
   }
 
+  /**
+   * Whether the inline gate admits `message` from a client that has frames: a
+   * definition-mode frame serves the projection allowlist, a run-mode frame
+   * (which shows a child run) the child-run one, whose live controls pass only
+   * while the client is bound to that live child.
+   */
+  private isAllowedWhileInline(
+    message: unknown,
+    ctx: DashboardClientContext
+  ): boolean {
+    const orchestrator = this.getOrchestrator();
+    return orchestrator?.inlineProjectionTopFrameMode?.(ctx.clientId) ===
+      INLINE_FRAME_MODES.RUN
+      ? isInlineRunViewAllowedRequest(message, {
+          boundToLiveChild: orchestrator.isBoundToLiveChildRun?.(ctx.clientId),
+        })
+      : isInlineProjectionAllowedRequest(message);
+  }
+
   private async routeSingleMessage(
     message: any,
     ctx: DashboardClientContext
@@ -905,7 +928,7 @@ export class DashboardMessageRouter {
     // even messages without an address before they can reach that executor.
     if (
       this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
-      !isInlineProjectionAllowedRequest(message)
+      !this.isAllowedWhileInline(message, ctx)
     ) {
       Log.warn(
         `[DashboardMessageRouter] Refused ${String(message?.type)}${
@@ -933,7 +956,9 @@ export class DashboardMessageRouter {
     if (
       message?.type !== MESSAGE_TYPES.READY &&
       (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
-        !isInlineProjectionAllowedRequest(message)) &&
+        !(this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId)
+          ? this.isAllowedWhileInline(message, ctx)
+          : isInlineProjectionAllowedRequest(message))) &&
       messageNamesInlineAddress(message)
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
@@ -2583,6 +2608,53 @@ export class DashboardMessageRouter {
     );
 
     table.set(
+      MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      async (message: OpenInlineAddressMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address =
+            message.address === undefined
+              ? undefined
+              : parseClientViewAddress(message.address);
+          const child =
+            message.child === undefined
+              ? undefined
+              : parseClientChildRunAddress(message.child);
+          if (
+            (message.address !== undefined &&
+              address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) ||
+            (message.child !== undefined && !child)
+          ) {
+            throw new Error("That inline address is not valid");
+          }
+          await orchestrator.openInlineAddress(
+            ctx.clientId,
+            {
+              ...(address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+                ? { address }
+                : {}),
+              ...(child ? { child } : {}),
+            },
+            (reply) => ctx.emit(reply)
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "open inline address",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
       MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
       async (message: CloseInlineProjectionMessage, ctx) => {
         try {
@@ -2934,10 +3006,16 @@ export class DashboardMessageRouter {
     table.set(
       MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
       async (message, ctx) => {
+        // A client showing a child run reads that run's snapshots, whatever
+        // address the request names (an INLINE address has no `runRef` of its
+        // own): the host resolves the run from the client's own view.
+        const shownRun = this.getOrchestrator()?.getShownChildRunAddress?.(
+          ctx.clientId
+        );
         if (
           typeof message.requestId !== "string" ||
           typeof message.address?.workflowKey !== "string" ||
-          typeof message.address?.runRef !== "string" ||
+          (!shownRun && typeof message.address?.runRef !== "string") ||
           typeof message.path !== "string" ||
           !isValidOutputExecutionTarget(message.target)
         ) {
@@ -2955,10 +3033,12 @@ export class DashboardMessageRouter {
 
         const request = {
           requestId: message.requestId as string,
-          address: {
-            workflowKey: message.address.workflowKey,
-            runRef: message.address.runRef,
-          },
+          address: shownRun
+            ? message.address
+            : {
+                workflowKey: message.address.workflowKey,
+                runRef: message.address.runRef,
+              },
           target: message.target,
           path: message.path as string,
         };
@@ -2972,7 +3052,10 @@ export class DashboardMessageRouter {
         try {
           content =
             await this.getOrchestrator()?.getWorkspaceSnapshotFileContent(
-              request.address,
+              shownRun ?? {
+                workflowKey: message.address.workflowKey,
+                runRef: message.address.runRef,
+              },
               request.target,
               request.path
             );
