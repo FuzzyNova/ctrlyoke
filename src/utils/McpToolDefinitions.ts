@@ -5,7 +5,12 @@ import {
   type QueuePosition,
 } from "../types/DashboardConstants";
 import type { ParallelGroupInsertPlacement } from "../core/ParallelGroupTopology";
-import type { PromptStep, RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
+import type {
+  ConditionPresetReference,
+  PromptStep,
+  RunRef,
+  WorkflowKey,
+} from "../types/CtrlYokeTypes";
 
 /**
  * JSON-schema shape used by ctrlyoke's MCP tools.
@@ -32,8 +37,8 @@ export type McpAppendStepInput = Pick<
 > & {
   sessionId?: number;
   executionMode?: ExecutionMode;
-  endCondition?: McpConditionPresetUse;
-  preCondition?: McpConditionPresetUse;
+  endCondition?: ConditionPresetReference;
+  preCondition?: ConditionPresetReference;
   /** Queue the step as a lane in its own worktree, from an author-defined preset. */
   worktree?: McpWorktreePresetUse;
 };
@@ -51,15 +56,6 @@ export interface McpWorktreePresetSummary {
   merge: boolean;
   /** First line of the preset's setup command, or "" when it has none. */
   setup: string;
-}
-
-/** Agent-selectable preset reference; script execution settings stay author-owned. */
-export interface McpConditionPresetUse {
-  use: string;
-  params?: Record<string, string>;
-  retryPrompt?: string;
-  passRetryPrompt?: string;
-  maxRetries?: number;
 }
 
 /** One author-declared condition preset, as `workflow_status` reports it. */
@@ -158,8 +154,8 @@ export type McpStepUpdateArguments = Omit<
   "additionalArgs"
 > & {
   additionalArgs?: string[];
-  endCondition?: McpConditionPresetUse;
-  preCondition?: McpConditionPresetUse;
+  endCondition?: ConditionPresetReference;
+  preCondition?: ConditionPresetReference;
   /** Wrap the step into a lane, or switch a lane's preset (D14). */
   worktree?: McpWorktreePresetUse;
 };

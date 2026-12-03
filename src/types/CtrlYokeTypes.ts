@@ -52,6 +52,7 @@ import {
   type InlineCopySourceKind,
   type InlineCopyRequestSourceKind,
   type UnresolvableReferenceReason,
+  type ConditionPresetUsedAs,
   type InlineExtractTrustScope,
   type WorkflowFileFormat,
 } from "./DashboardConstants";
@@ -1973,7 +1974,7 @@ export interface PreCondition extends ScriptProperties {
 
 /** Author-defined condition preset, including its MCP-only parameter declarations. */
 export interface ConditionPreset extends ScriptProperties {
-  usedAs: "endCondition" | "preCondition" | "any";
+  usedAs: ConditionPresetUsedAs;
   maxRetries?: number;
   retryPrompt?: string;
   passRetryPrompt?: string;
@@ -1982,6 +1983,19 @@ export interface ConditionPreset extends ScriptProperties {
   onFail?: EndConditionAction | PreConditionAction;
   /** Environment-variable names an MCP agent may provide when selecting this preset. */
   params?: string[];
+}
+
+/**
+ * A reference to a condition preset declared in a workflow's `conditions`
+ * map. Used by MCP callers today and by authored conditions later; only the
+ * fields a reference may set are listed, the check itself stays in the preset.
+ */
+export interface ConditionPresetReference {
+  use: string;
+  params?: Record<string, string>;
+  retryPrompt?: string;
+  passRetryPrompt?: string;
+  maxRetries?: number;
 }
 
 /**

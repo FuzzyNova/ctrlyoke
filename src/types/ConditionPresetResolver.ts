@@ -1,0 +1,293 @@
+/**
+ * Resolves a reference to a workflow's condition preset into the condition (or
+ * script fields) it stands for.
+ *
+ * Webview-safe on purpose: the dashboard and the engine resolve references
+ * with this one module, so it imports only other shared, Node-free modules
+ * (`DashboardConstants`, `CtrlYokeTypes`, `RetryBudget`, `McpNamedPresets`).
+ * It never throws; callers decide what an unresolved result means.
+ */
+import {
+  CONDITION_PRESET_USED_AS,
+  CONDITION_USE_SITES,
+  type ConditionPresetUsedAs,
+  type ConditionUseSite,
+} from "./DashboardConstants";
+import type {
+  ConditionPreset,
+  ConditionPresetReference,
+  EndCondition,
+  PreCondition,
+  ScriptProperties,
+  ScriptStepAction,
+} from "./CtrlYokeTypes";
+import { resolveRetryBudgetMaxRetries } from "../utils/RetryBudget";
+import { getDeclaredPreset } from "../utils/McpNamedPresets";
+
+/** Maximum size of one caller-provided environment value for a preset. */
+export const CONDITION_PARAM_MAX_LENGTH = 4096;
+
+export const CONDITION_PRESET_UNRESOLVED_REASONS = {
+  UNKNOWN_PRESET: "unknownPreset",
+  USED_AS_MISMATCH: "usedAsMismatch",
+  RETRY_OVERRIDE_NOT_ALLOWED: "retryOverrideNotAllowed",
+  PARAM_COLLIDES_WITH_ENV: "paramCollidesWithEnv",
+  PARAM_MISSING: "paramMissing",
+  PARAM_UNDECLARED: "paramUndeclared",
+  PARAM_EMPTY: "paramEmpty",
+  PARAM_TOO_LONG: "paramTooLong",
+  PARAM_CONTAINS_NUL: "paramContainsNul",
+  MAX_RETRIES_NOT_INTEGER: "maxRetriesNotInteger",
+  MAX_RETRIES_EXCEEDS_PRESET: "maxRetriesExceedsPreset",
+} as const;
+
+export type ConditionPresetUnresolvedReason =
+  (typeof CONDITION_PRESET_UNRESOLVED_REASONS)[keyof typeof CONDITION_PRESET_UNRESOLVED_REASONS];
+
+/** The check fields a script step takes from a preset. Step fields stay on the step. */
+export type ResolvedScriptStepCheck = ScriptProperties & {
+  onPass?: ScriptStepAction;
+  onFail?: ScriptStepAction;
+};
+
+/** What each use site resolves to. */
+export interface ResolvedConditionByUseSite {
+  [CONDITION_USE_SITES.END_CONDITION]: EndCondition;
+  [CONDITION_USE_SITES.PRE_CONDITION]: PreCondition;
+  [CONDITION_USE_SITES.SCRIPT_STEP]: ResolvedScriptStepCheck;
+}
+
+export type ConditionPresetResolution<Resolved> =
+  | { resolved: true; value: Resolved }
+  | {
+      resolved: false;
+      reason: ConditionPresetUnresolvedReason;
+      /** Reason text without any caller prefix, e.g. "param 'X' must not be empty." */
+      message: string;
+    };
+
+/** The use sites a preset's `usedAs` allows. */
+const USE_SITES_BY_USED_AS: Record<
+  ConditionPresetUsedAs,
+  readonly ConditionUseSite[]
+> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: [CONDITION_USE_SITES.END_CONDITION],
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: [CONDITION_USE_SITES.PRE_CONDITION],
+  [CONDITION_PRESET_USED_AS.ANY]: [
+    CONDITION_USE_SITES.END_CONDITION,
+    CONDITION_USE_SITES.PRE_CONDITION,
+    CONDITION_USE_SITES.SCRIPT_STEP,
+  ],
+};
+
+/** The field name a caller attaches a preset to, for "attach it as ..." hints. */
+const USE_SITE_LABELS: Record<ConditionUseSite, string> = {
+  [CONDITION_USE_SITES.END_CONDITION]: "an end condition",
+  [CONDITION_USE_SITES.PRE_CONDITION]: "a pre-condition",
+  [CONDITION_USE_SITES.SCRIPT_STEP]: "a script step",
+};
+
+const USED_AS_LABELS: Record<ConditionPresetUsedAs, string> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: "an end condition",
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: "a pre-condition",
+  [CONDITION_PRESET_USED_AS.ANY]: "any use",
+};
+
+/** Whether a preset declared as `usedAs` may be used at `site`. */
+export function presetAllowsUseSite(
+  usedAs: ConditionPresetUsedAs,
+  site: ConditionUseSite
+): boolean {
+  return USE_SITES_BY_USED_AS[usedAs]?.includes(site) ?? false;
+}
+
+function unresolved<Resolved>(
+  reason: ConditionPresetUnresolvedReason,
+  message: string
+): ConditionPresetResolution<Resolved> {
+  return { resolved: false, reason, message };
+}
+
+function usedAsMismatchMessage(
+  name: string,
+  usedAs: ConditionPresetUsedAs
+): string {
+  // Only a non-`any` preset can mismatch, and its `usedAs` is the field name.
+  return `preset '${name}' is used as ${USED_AS_LABELS[usedAs] ?? String(usedAs)}; attach it as ${usedAs}.`;
+}
+
+function checkParams(
+  preset: ConditionPreset,
+  reference: ConditionPresetReference
+): ConditionPresetResolution<never> | undefined {
+  const declaredParams = preset.params ?? [];
+  const suppliedParams = reference.params ?? {};
+  const env = preset.env ?? {};
+  const has = (obj: object, key: string) =>
+    Object.prototype.hasOwnProperty.call(obj, key);
+
+  for (const name of declaredParams) {
+    if (has(env, name)) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.PARAM_COLLIDES_WITH_ENV,
+        `preset '${reference.use}' declares param '${name}' that collides with its own env; the preset cannot be attached.`
+      );
+    }
+    if (!has(suppliedParams, name)) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.PARAM_MISSING,
+        `preset '${reference.use}' requires param '${name}'.`
+      );
+    }
+  }
+  for (const name of Object.keys(suppliedParams)) {
+    if (!declaredParams.includes(name)) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.PARAM_UNDECLARED,
+        `param '${name}' is not declared by preset '${reference.use}'. Declared params: ${declaredParams.length > 0 ? declaredParams.join(", ") : "none"}.`
+      );
+    }
+    const value = suppliedParams[name];
+    if (value.length === 0) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.PARAM_EMPTY,
+        `param '${name}' must not be empty.`
+      );
+    }
+    if (value.length > CONDITION_PARAM_MAX_LENGTH) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.PARAM_TOO_LONG,
+        `param '${name}' must be at most ${CONDITION_PARAM_MAX_LENGTH} characters.`
+      );
+    }
+    if (value.includes("\0")) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.PARAM_CONTAINS_NUL,
+        `param '${name}' must not contain NUL.`
+      );
+    }
+  }
+  return undefined;
+}
+
+/** The retry-only overrides a reference carries, by name. */
+function suppliedRetryOverrides(reference: ConditionPresetReference): string[] {
+  return (["retryPrompt", "passRetryPrompt", "maxRetries"] as const).filter(
+    (key) => reference[key] !== undefined
+  );
+}
+
+/**
+ * Resolve `reference` against `conditions` for use at `site`.
+ *
+ * `defaultMaxRetries` is the user's retry default; it applies to an end
+ * condition that gains a retry prompt. Supplied params become `env` entries;
+ * whether they are exempt from `{{var}}` substitution is the caller's choice
+ * (MCP marks them literal, authored references do not).
+ */
+export function resolveConditionPreset<Site extends ConditionUseSite>(
+  conditions: Readonly<Record<string, ConditionPreset>> | undefined,
+  reference: ConditionPresetReference,
+  site: Site,
+  defaultMaxRetries = 0
+): ConditionPresetResolution<ResolvedConditionByUseSite[Site]> {
+  type Resolved = ResolvedConditionByUseSite[Site];
+  const preset = getDeclaredPreset(conditions, reference.use);
+  if (!preset) {
+    return unresolved(
+      CONDITION_PRESET_UNRESOLVED_REASONS.UNKNOWN_PRESET,
+      `unknown condition preset '${reference.use}'.`
+    );
+  }
+  if (!presetAllowsUseSite(preset.usedAs, site)) {
+    return unresolved(
+      CONDITION_PRESET_UNRESOLVED_REASONS.USED_AS_MISMATCH,
+      usedAsMismatchMessage(reference.use, preset.usedAs)
+    );
+  }
+  if (site !== CONDITION_USE_SITES.END_CONDITION) {
+    const overrides = suppliedRetryOverrides(reference);
+    if (overrides.length > 0) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.RETRY_OVERRIDE_NOT_ALLOWED,
+        `${overrides.join(", ")} can only be set on an end condition, not on ${USE_SITE_LABELS[site]}.`
+      );
+    }
+  }
+  const paramError = checkParams(preset, reference);
+  if (paramError) return paramError;
+
+  const suppliedParams = reference.params ?? {};
+  const env = { ...(preset.env ?? {}), ...suppliedParams };
+  const { params: _params, usedAs: _usedAs, ...condition } = preset;
+
+  if (site === CONDITION_USE_SITES.PRE_CONDITION) {
+    return { resolved: true, value: { ...condition, env } as Resolved };
+  }
+  if (site === CONDITION_USE_SITES.SCRIPT_STEP) {
+    const check: ResolvedScriptStepCheck = {
+      script: preset.script,
+      env,
+      ...(preset.compareSource === undefined
+        ? {}
+        : { compareSource: preset.compareSource }),
+      ...(preset.operator === undefined ? {} : { operator: preset.operator }),
+      ...(preset.expected === undefined ? {} : { expected: preset.expected }),
+      ...(preset.ignoreCase === undefined
+        ? {}
+        : { ignoreCase: preset.ignoreCase }),
+      ...(preset.timeoutSec === undefined
+        ? {}
+        : { timeoutSec: preset.timeoutSec }),
+      ...(preset.shell === undefined ? {} : { shell: preset.shell }),
+      ...(preset.onPass === undefined
+        ? {}
+        : { onPass: preset.onPass as ScriptStepAction }),
+      ...(preset.onFail === undefined
+        ? {}
+        : { onFail: preset.onFail as ScriptStepAction }),
+    };
+    return { resolved: true, value: check as Resolved };
+  }
+
+  const presetLimit = resolveRetryBudgetMaxRetries(preset, defaultMaxRetries);
+  let maxRetries = preset.maxRetries;
+  if (reference.maxRetries !== undefined) {
+    if (!Number.isInteger(reference.maxRetries)) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.MAX_RETRIES_NOT_INTEGER,
+        "maxRetries must be an integer."
+      );
+    }
+    if (
+      presetLimit !== -1 &&
+      (reference.maxRetries === -1 || reference.maxRetries > presetLimit)
+    ) {
+      return unresolved(
+        CONDITION_PRESET_UNRESOLVED_REASONS.MAX_RETRIES_EXCEEDS_PRESET,
+        `maxRetries ${reference.maxRetries} exceeds preset '${reference.use}' limit ${presetLimit}.`
+      );
+    }
+    maxRetries = reference.maxRetries;
+  }
+
+  const endCondition = {
+    ...condition,
+    env,
+    ...(reference.retryPrompt === undefined
+      ? {}
+      : { retryPrompt: reference.retryPrompt }),
+    ...(reference.passRetryPrompt === undefined
+      ? {}
+      : { passRetryPrompt: reference.passRetryPrompt }),
+    // A preset's own retryPrompt intentionally keeps using the user's retry default.
+    ...(reference.maxRetries === undefined &&
+    (reference.retryPrompt !== undefined ||
+      reference.passRetryPrompt !== undefined) &&
+    preset.retryPrompt === undefined
+      ? { maxRetries: presetLimit }
+      : {}),
+    ...(maxRetries === undefined ? {} : { maxRetries }),
+  };
+  return { resolved: true, value: endCondition as Resolved };
+}

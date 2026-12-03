@@ -5408,6 +5408,26 @@ export const CONDITION_ACTIONS = {
   SKIP_PROMPT: "skipPrompt",
 } as const;
 
+/** Values of a condition preset's `usedAs` field. */
+export const CONDITION_PRESET_USED_AS = {
+  END_CONDITION: "endCondition",
+  PRE_CONDITION: "preCondition",
+  ANY: "any",
+} as const;
+
+export type ConditionPresetUsedAs =
+  (typeof CONDITION_PRESET_USED_AS)[keyof typeof CONDITION_PRESET_USED_AS];
+
+/** Where a condition preset reference is being used. */
+export const CONDITION_USE_SITES = {
+  END_CONDITION: "endCondition",
+  PRE_CONDITION: "preCondition",
+  SCRIPT_STEP: "scriptStep",
+} as const;
+
+export type ConditionUseSite =
+  (typeof CONDITION_USE_SITES)[keyof typeof CONDITION_USE_SITES];
+
 /** Retry paths used by end-condition handling. */
 export const RETRY_KINDS = {
   PASS: "pass",

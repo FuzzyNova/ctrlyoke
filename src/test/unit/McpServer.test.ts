@@ -3845,7 +3845,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile.resumeSession = true;
     workingFile.conditions = {
       committed: { usedAs: "endCondition", script: "git status --porcelain" },
-      ready: { usedAs: "endCondition", script: "npm run typecheck" },
+      ready: { usedAs: "preCondition", script: "npm run typecheck" },
     };
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
@@ -3953,11 +3953,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         env: { AUTHOR_VALUE: "fixed" },
       },
       inspect: {
-        usedAs: "endCondition",
+        usedAs: "preCondition",
         script: 'node "$BUG_FILE"',
         env: { PREFIX: "src/" },
         params: ["BUG_FILE"],
-        maxRetries: 1,
       },
     };
     await writeTrustedRunFile(run.runFilePath, workingFile);
@@ -4005,7 +4004,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(appended.preCondition, {
       script: 'node "$BUG_FILE"',
       env: { PREFIX: "src/", BUG_FILE: "{{secretish}}" },
-      maxRetries: 1,
       mcpLiteralEnvKeys: ["BUG_FILE"],
     });
     const resumedCondition = VarSubstitutor.applyToResolvedProperties(
@@ -4112,6 +4110,93 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       }),
       /clearProperties\[0\] must be one of/
     );
+  });
+
+  test("rejects a preset used where its usedAs does not allow, from append_step and edit_step", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "condition-preset-used-as",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.RUNNING }
+    );
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.conditions = {
+      committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      ready: { usedAs: "preCondition", script: "npm run typecheck" },
+      shared: { usedAs: "any", script: "true", onFail: "stopWorkflow" },
+    };
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const before = await fs.readFile(run.runFilePath, "utf8");
+
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "x", preCondition: { use: "committed" } }],
+      }),
+      /preCondition: preset 'committed' is used as an end condition; attach it as endCondition/
+    );
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          {
+            parallel: [
+              { prompt: "x", endCondition: { use: "ready" } },
+              { prompt: "y" },
+            ],
+          },
+        ],
+      }),
+      /endCondition: preset 'ready' is used as a pre-condition; attach it as preCondition/
+    );
+    await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 0,
+        updates: { preCondition: { use: "committed" } },
+      }),
+      /preCondition: preset 'committed' is used as an end condition/
+    );
+    await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 0,
+        updates: { endCondition: { use: "ready" } },
+      }),
+      /endCondition: preset 'ready' is used as a pre-condition/
+    );
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          {
+            prompt: "x",
+            preCondition: { use: "shared", retryPrompt: "retry" },
+          },
+        ],
+      }),
+      /preCondition: retryPrompt can only be set on an end condition/
+    );
+    assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [
+        {
+          prompt: "any works at both",
+          endCondition: { use: "shared" },
+          preCondition: { use: "shared" },
+        },
+      ],
+    });
+    const persisted = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    const appended = persisted.steps!.at(-1) as PromptStep;
+    assert.strictEqual(appended.endCondition?.script, "true");
+    assert.strictEqual(appended.preCondition?.script, "true");
+    assert.ok(!("usedAs" in (appended.endCondition ?? {})));
   });
 
   test("rejects inherited condition preset names without changing the run file", async () => {
@@ -5009,7 +5094,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         maxRetries: 1,
       },
       inspect: {
-        usedAs: "endCondition",
+        usedAs: "preCondition",
         script: 'node "$FILE"',
         params: ["FILE"],
       },
@@ -5112,7 +5197,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           gate: { usedAs: "endCondition", script: "x", maxRetries: 2 },
         },
       } as WorkingFile,
-      "preCondition",
+      "endCondition",
       { use: "gate", passRetryPrompt: "try again" },
       3
     );
@@ -5128,7 +5213,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
             definitionRevision: 0,
             conditions: { gate: { usedAs: "endCondition", script: "x" } },
           } as WorkingFile,
-          "preCondition",
+          "endCondition",
           { use: "gate", maxRetries: 1 }
         ),
       /maxRetries 1 exceeds preset 'gate' limit 0/

@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Workflow schema v2 requires condition presets to declare `usedAs`; existing workflows migrate automatically.
+- MCP `append_step` and `edit_step` now reject a condition preset attached where its `usedAs` doesn't allow it, such as an `endCondition` preset used as a `preCondition`, and reject retry overrides on a `preCondition`.
 
 - An end condition's explicit `onFail` now always wins over its `retryPrompt`. `onFail: stopWorkflow` stops at the first failure instead of retrying first, so choosing Stop Workflow in the editor now actually stops. A `retryPrompt` still turns on retries (with a non-zero `maxRetries`) when `onFail` is left unset.
 - Very large run views now load tool calls, tool results, commands and file edits as you scroll, showing a “Loading…” placeholder until they arrive. Find shows an approximate count (≈) until matches in unloaded output are confirmed.
