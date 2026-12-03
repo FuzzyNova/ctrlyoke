@@ -684,24 +684,78 @@ records, settlement events)` under the segment lock); stale targeted stop ignore
     inline `import(...)` cast; `find-dead-methods` lists 33 zero-reference methods, none in
     round 7 code (phase 6 pass).
 
+- **Round 8 (reviewed 2026-12-03): the merged view.** Four of six steps landed; 8a and 8f
+  (both codex) made no commit and bailed without changing anything. `npm test` green
+  (extension 10066, ui 5515).
+  - `f585dd110` (8b): INLINE `levels` (compare/print/parse normalised through
+    `childRunLevelsKey`, DRAFT base refused, route `levels=`), `childSegmentOfInlineSegment`/
+    `inlineSegmentOfChildSegment`, `InlineChildRunResolver` (`resolve`, `inlineAddressOf`),
+    `INLINE_CHILD_RUN_NOTICES`; `inlinePathToChildRunSelector` deleted.
+  - `fde174064` (8c): frame `mode`/`levels`/`runAddress`, `OPEN_INLINE_ADDRESS`,
+    `RUN_VIEW_LOADED` under a run-mode INLINE address, `bindClientToShownRun`, router
+    `topFrameMode` + `isInlineRunViewAllowedRequest` (live controls only when bound to the live
+    child), file-step segments in run mode only, cross-process watch of the shown child.
+    `SHOW_OUTPUT`/`EXPORT_OUTPUT`/`VIEW_WORKTREE_DIFF` are payload-only (verified), so they
+    needed no change; the snapshot-content read was the child-reads-root bug and is fixed.
+  - `f702dcd4d` (8d): webview merged view, `isRunShown`, one `InlineProjectionBreadcrumb`
+    (host `baseLabel`, pass labels, ` #attempt`, picker, Back), disabled composer, links via
+    `OPEN_INLINE_ADDRESS`; docs.
+  - `9a7001c18` (8e): interim RUN `child` view deleted (`childCrumbs`, `ChildRunBreadcrumb`,
+    `useDisplayedChildRun`, `childRunLink`, `requireTopLevelRunView`, `unavailableRunKeys`,
+    the "Open the child run" links); search hits open via `OPEN_INLINE_ADDRESS { child }`.
+    `OpenChildRunButton` kept for round 9 on plain `StepChildRun` data.
+  - Carried into round 9 (verified by reading the code):
+    - **Run-mode step list is dead to clicks.** `WorkflowStepsPanel.tsx` (~:1819) puts
+      `pointer-events-none opacity-60` on the list whenever `isLineageReadOnly`, which
+      `applyReadOnly` always sets in run mode: **Open run →** on a grandchild, selecting a step
+      for the read-only editor and wheel scrolling are all blocked.
+    - **Stale `RUN_VIEW_LOADED`.** `inboundMessageRouter.ts` (~:2735) applies an INLINE
+      snapshot without checking it matches the top frame; a republish built before Back can
+      paint a child over the base.
+    - **No Stop for a live child** in the dashboard (header Stop acts on the Test-run lineage
+      only), though §2.4 and `sub-workflow-steps.md` promise one.
+    - **Display sites missing run mode:** run summary banner (`OutputSection` ~:249/:276),
+      history search scope (`HistorySearchDrawer` ~:704), `useAttachmentTokenCount` parent
+      prior context (~:238).
+    - **Prior-context preview in run mode** returns the "no executed run output" note
+      (`PromptEditorSupportService.buildPriorContextContent` short-circuits on
+      `viewsInlineProjection`).
+    - **Host lifecycle:** the shown-child watch debounce is trailing-only (a streaming
+      cross-process child never refreshes); `RunViewPublisher.childViewClients`/`shownRuns`
+      are not released on `unregisterClient` or `leaveForSwitch`, and the switch leaves the
+      watcher; the watch callback evaluates `requireViewSink` synchronously in a timer (an
+      uncaught throw if the sink is gone).
+    - **Resolver:** an explicit `final-N` pass whose record a rewind cleared resolves to no run,
+      while an explicit attempt on a queue step resolves; make explicit selections resolve
+      from disk in both cases (Q1's default-from-record still applies when nothing is
+      selected).
+    - **DRY/nits:** `"kind" in target` dispatch in `bindClientToShownRun`; hand-rolled
+      `pass#attempt` join in `parseClientViewAddress`; inline `import(...)` types; the
+      `InlineViewAddress` alias declared three times and a literal `{ kind: "inline" }`.
+    - **Docs stale or ahead of code:** `dashboard.md` (Test run and read-only editor in run
+      mode), `sub-workflow-steps.md` (~:21-25 "Run deleted"/run panel, ~:510, ~:692, ~:760,
+      ~:781 Test run on a started step, ~:783 Stop, ~:813 dropdown row).
+    - `InlineWorkflowSummaryCard` shows nothing for a started step; add a "View run" link
+      (`OPEN_INLINE_ADDRESS { child }`) so the card is a way in too.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 8 (queued 2026-12-03): 7a leftovers and the merged view** (phase 3 design note §8
-   round 8).
-   - 8a. 7a leftovers: stop on resume, settlement-after-delete and collision tests.
-   - 8b. INLINE `levels`, segment helpers, `InlineChildRunResolver` (§8 step 1).
-   - 8c. Run-mode frames on the host, router gate, record reads on the shown run (step 2).
-   - 8d. Webview merged view and one breadcrumb (step 3).
-   - 8e. Delete the interim RUN `child` view (step 4).
-   - 8f. Edit in a new run; Test run on started wrappers (step 5).
-2. **Round 9: summary rows, child undo, runs-of-this-step, attention badge, CLI/MCP** (§8
-   round 9).
-3. **Rounds 10–11: one definition (phase 4)**, opening with the remaining spike scope, plus
+1. **Round 9 (queued 2026-12-03): finish round 8 and start the parent's rows.**
+   - 9a. Stop on resume plus the two 7a tests (8a redo).
+   - 9b. Host fixes from the round 8 review (watch, client lifecycle, resolver, prior-context
+     preview in run mode, DRY).
+   - 9c. Webview fixes from the round 8 review (clickable run-mode list, stale snapshot,
+     display sites, child Stop, summary card link, docs).
+   - 9d. Edit in a new run; Test run on started wrappers (8f redo; note §8 round 8 step 5).
+   - 9e. Summary-row data on the host (note §8 round 9 step 1).
+2. **Round 10: summary-row UI, child undo, runs-of-this-step and deletion, attention badge,
+   CLI/MCP** (note §8 round 9 steps 2–6).
+3. **Rounds 11–12: one definition (phase 4)**, opening with the remaining spike scope, plus
    "+N follow-ups" and child follow-ups in the merged view.
-4. **Round 12: file snapshots (phase 5).**
-5. **Round 13: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+4. **Round 13: file snapshots (phase 5).**
+5. **Round 14: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -807,3 +861,14 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   4; Q10 the follow-up composer is shown disabled in run mode; Q11 "awaiting input" uses the
   awaiting-input hook when installed plus pending approvals, without changing hook
   installation. The spec body above was amended to match.
+- **Round 8 lessons (orchestration, 2026-12-03):** codex steps on `gpt-6.1-terra` bailed with
+  no changes on two well-bounded tasks (8a, 8f), after "time constraints" reasoning. Codex
+  prompts now say outright that there is no time limit and that a partial or empty result is
+  a failure, and codex gets new-module or file-bounded host work only.
+- **A live child is stopped from its run-mode frame (round 9).** The header Stop in a run-mode
+  frame bound to the live child stops that child (through the root instance's `stopChild`
+  with the frame's child path), not the parent; the Test-run Stop keeps acting on the Test
+  run. This is what §2.4 and the docs already promise.
+- **A run-mode step list stays interactive.** Read-only in run mode means no edit affordances,
+  not a dimmed, click-dead list: selecting a step (read-only editor), **Open run →** and
+  scrolling work. The dim-and-block treatment stays for deleted and system lineages.
