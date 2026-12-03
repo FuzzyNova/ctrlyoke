@@ -7,7 +7,7 @@ import {
   hydrateSnapshot,
   type useWorkspaceSnapshotContent,
 } from "@hooks/useWorkspaceSnapshotContent";
-import type { ChangesRunAddress } from "./childRunChanges";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 import { resolveSnapshotFileMatch } from "./promptUndo";
 
 /**
@@ -20,7 +20,7 @@ import { resolveSnapshotFileMatch } from "./promptUndo";
  */
 export function hydrateWorkflowStepEntries(input: {
   entries: WorkflowStepEntry[];
-  address: ChangesRunAddress;
+  address: RunAddress;
   requestContent: ReturnType<typeof useWorkspaceSnapshotContent>;
   getSnapshot: (entry: WorkflowStepEntry) => WorkspaceSnapshot | undefined;
   getWorkspaceRoot: (target: UndoExecutionTarget) => string | undefined;

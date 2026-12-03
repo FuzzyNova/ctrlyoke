@@ -2386,6 +2386,18 @@ export interface ChildRunRowsUpdatedMessage {
   rows: ChildRunRowData[];
 }
 
+/**
+ * The shown child run's summary after it settled. The load-time summary of a
+ * bound child reads running, and a settled child is no longer in the live
+ * workflow list, so the host sends the final one. Applied only while `run` is
+ * still the run on screen.
+ */
+export interface ShownRunSummaryUpdatedMessage {
+  type: typeof MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED;
+  run: import("./SubWorkflowTypes").RunAddress;
+  summary: RunSummary;
+}
+
 /** One coherent, client-local view of either a lineage draft or a promoted run. */
 export interface RunViewLoadedMessage {
   type: typeof MESSAGE_TYPES.RUN_VIEW_LOADED;

@@ -87,7 +87,7 @@ import type {
 } from "../types/WebviewMessageTypes";
 import { isChildRunAddress } from "../types/SubWorkflowTypes";
 import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
-import { isRunAddressWithin } from "../utils/WorkflowPaths";
+import { isRunAddressWithin } from "../utils/ChildRunIdentity";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import type { WorkflowLibraryHandlers } from "./WorkflowLibraryHandlers";

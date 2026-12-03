@@ -68,6 +68,10 @@ import {
   topInlineFrameMode,
   workflowViewAddressKey,
 } from "@utils/viewAddress";
+import {
+  isChildRunChangesKeyUnder,
+  rootRunOfViewAddress,
+} from "@utils/childRunChangesKey";
 import { isWorkflowRunning } from "@utils/status";
 import {
   DEFAULT_DESKTOP_SIZES,
@@ -218,6 +222,29 @@ export function inlineFrameEpochKey(
   return frame.address
     ? `${workflowViewAddressKey(frame.address)}${mode}`
     : `inline-unaddressed:${frame.depth}`;
+}
+
+/**
+ * What leaving a view does to the child changes state. The dialog and the
+ * loaded histories belong to the run tree on screen: another address closes
+ * the dialog, and histories of other trees are dropped.
+ */
+function childChangesPatchForAddress(
+  state: Pick<UiState, "displayedViewAddress" | "childChangeHistories">,
+  next: WorkflowViewAddress | null
+): Pick<UiState, "childChangesDialog" | "childChangeHistories"> | undefined {
+  if (areWorkflowAddressesEqual(state.displayedViewAddress, next)) {
+    return undefined;
+  }
+  const root = rootRunOfViewAddress(next);
+  return {
+    childChangesDialog: null,
+    childChangeHistories: Object.fromEntries(
+      Object.entries(state.childChangeHistories).filter(
+        ([key]) => root !== undefined && isChildRunChangesKeyUnder(key, root)
+      )
+    ),
+  };
 }
 
 function mergeDescriptorRevision(
@@ -2611,6 +2638,7 @@ export const useUiStore = create<UiState & UiActions>()(
         isSystemGenerated
       ) =>
         set((state) => ({
+          ...childChangesPatchForAddress(state, address),
           displayedViewAddress: address,
           displayedRunDirectory: runDirectory ?? null,
           executionRunRef: executionRunRef ?? null,
@@ -2645,6 +2673,7 @@ export const useUiStore = create<UiState & UiActions>()(
             address
           );
           return {
+            ...childChangesPatchForAddress(state, address),
             displayedViewAddress: address,
             displayedRunDirectory: runDirectory ?? null,
             displayedDefinitionRevision: definitionRevision,
@@ -2936,6 +2965,10 @@ export const useUiStore = create<UiState & UiActions>()(
           };
           if (!rollback) return retired;
           return {
+            ...childChangesPatchForAddress(
+              state,
+              rollback.displayedViewAddress
+            ),
             ...rollback,
             ...retired,
             // Restored verbatim, including the descriptor revision: while a

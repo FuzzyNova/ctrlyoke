@@ -20,6 +20,7 @@ import {
 } from "../types/DashboardConstants";
 import { isSafeSegment } from "./SafePathSegment";
 import { resolveChildSegmentStep } from "./ChildRunSelector";
+import { childAddressOf } from "./ChildRunIdentity";
 import * as fs from "fs";
 import * as crypto from "crypto";
 import * as path from "path";
@@ -1169,54 +1170,11 @@ export function queueRunAddress(state: {
     : undefined;
 }
 
-/** Whether two run addresses name the same run (same root and same child path). */
-export function isSameRunAddress(left: RunAddress, right: RunAddress): boolean {
-  const leftChild = left.child ?? [];
-  const rightChild = right.child ?? [];
-  return (
-    left.workflowKey === right.workflowKey &&
-    left.runRef === right.runRef &&
-    leftChild.length === rightChild.length &&
-    leftChild.every(
-      (entry, index) =>
-        entry.segment === rightChild[index].segment &&
-        entry.attempt === rightChild[index].attempt
-    )
-  );
-}
-
-/**
- * Whether `address` is `ancestor` itself or a run beneath it in the same tree
- * (`ancestor`'s child path is a prefix of `address`'s).
- */
-export function isRunAddressWithin(
-  address: RunAddress,
-  ancestor: RunAddress
-): boolean {
-  const ancestorChild = ancestor.child ?? [];
-  const child = address.child ?? [];
-  return (
-    address.workflowKey === ancestor.workflowKey &&
-    address.runRef === ancestor.runRef &&
-    child.length >= ancestorChild.length &&
-    ancestorChild.every(
-      (entry, index) =>
-        entry.segment === child[index].segment &&
-        entry.attempt === child[index].attempt
-    )
-  );
-}
-
-/** A child address under `root` for a non-empty child path. */
-export function childAddressOf(
-  root: Pick<WorkflowRunAddress, "workflowKey" | "runRef">,
-  entries: readonly ChildRunPathEntry[]
-): ChildRunAddress {
-  const [first, ...rest] = entries;
-  if (!first) throw new Error("Child run path must not be empty");
-  return {
-    workflowKey: root.workflowKey,
-    runRef: root.runRef,
-    child: [first, ...rest],
-  };
-}
+// Pure address comparison and construction live in the Node-free
+// ChildRunIdentity module so the dashboard shares them; this is the host's
+// established path for them.
+export {
+  childAddressOf,
+  isRunAddressWithin,
+  isSameRunAddress,
+} from "./ChildRunIdentity";

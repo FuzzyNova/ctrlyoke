@@ -147,8 +147,12 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
   readonly syncExecutingRunViews: (instance: WorkflowInstance) => void;
   /** Every instance state change, before a terminal state retires it. */
   readonly observeWorkflowActivity: (summary: WorkflowSummary) => void;
-  /** A child run's progress changed, so its parent's summary rows refresh. */
-  readonly childProgress?: (child: ChildRunAddress) => void;
+  /**
+   * A child run's progress changed, so its parent's summary rows refresh.
+   * `settled` is set once the child's execution is over: a client showing that
+   * child needs its final summary too.
+   */
+  readonly childProgress?: (child: ChildRunAddress, settled: boolean) => void;
   /**
    * A resident instance's queue changed: inline projections open on its draft
    * (`runRef: null`) or run re-resolve against it (design §3).
@@ -787,7 +791,10 @@ export class WorkflowInstanceRegistry
         // A sub-workflow child has no row of its own (§2.2): nothing is
         // announced for it, and what needs the user folds onto its root run.
         this.foldDescendantAttention(state.childRun);
-        host.childProgress?.(state.childRun);
+        host.childProgress?.(
+          state.childRun,
+          isSpentExecutionOwnerState(state.status)
+        );
         return;
       }
       const summary = instance.getSummary();

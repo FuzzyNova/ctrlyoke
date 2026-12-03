@@ -4,13 +4,8 @@
  * (`LOAD_CHILD_RUN_CHANGES`); this turns it into the same step entries the
  * displayed run's workflow dialog lists, so both look and undo the same way.
  */
-import type { WorkflowKey, RunRef } from "@root/types/CtrlYokeTypes";
-import type {
-  ChildRunAddress,
-  ChildRunPath,
-  ChildRunPathEntry,
-  RunAddress,
-} from "@root/types/SubWorkflowTypes";
+import type { RunSummary } from "@root/types/WorkflowTimelineTypes";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 import type {
   UndoExecutionTarget,
   WorkflowOutputHistory,
@@ -33,53 +28,20 @@ import {
 } from "./promptUndo";
 import { getQueueStepLabel } from "./stepLabels";
 
-/** A run a changes dialog acts on: a top-level run, or a child attempt under it. */
-export interface ChangesRunAddress {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
-  child?: ChildRunPath;
-}
+export { childRunChangesKey } from "./childRunChangesKey";
 
-/** The attempt a row names (path relative to `shown`), as a directory address. */
-export function childAttemptAddress(
-  shown: RunAddress,
-  entry: ChildRunPathEntry
-): ChildRunAddress {
-  return {
-    workflowKey: shown.workflowKey,
-    runRef: shown.runRef,
-    child: [
-      ...(shown.child ?? []),
-      entry,
-    ] as unknown as ChildRunAddress["child"],
-  };
-}
-
-/** Stable key of a child attempt, for `uiStore.childChangeHistories`. */
-export function childRunChangesKey(run: ChildRunAddress): string {
-  return JSON.stringify([
-    run.workflowKey,
-    run.runRef,
-    run.child.map((entry) => [entry.segment, entry.attempt]),
-  ]);
-}
-
-/** Whether two run addresses name the same run (same root, same child path). */
-export function isSameChildRunAddress(
-  left: { workflowKey: string; runRef: string; child?: ChildRunPath },
-  right: { workflowKey: string; runRef: string; child?: ChildRunPath }
+/**
+ * Whether the top-level run a changes dialog belongs to was imported. An
+ * imported run's children are read-only for undo (the host refuses them), so
+ * the dialog and the step buttons are not offered. The lineage's run summaries
+ * carry the import provenance; the host's refusal stays the backstop.
+ */
+export function isImportedRootRun(
+  summaries: readonly RunSummary[],
+  root: Pick<RunAddress, "runRef">
 ): boolean {
-  const leftChild = left.child ?? [];
-  const rightChild = right.child ?? [];
-  return (
-    left.workflowKey === right.workflowKey &&
-    left.runRef === right.runRef &&
-    leftChild.length === rightChild.length &&
-    leftChild.every(
-      (entry, index) =>
-        entry.segment === rightChild[index].segment &&
-        entry.attempt === rightChild[index].attempt
-    )
+  return summaries.some(
+    (summary) => summary.runRef === root.runRef && summary.importedFrom
   );
 }
 

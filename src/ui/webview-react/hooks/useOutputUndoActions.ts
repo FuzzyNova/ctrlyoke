@@ -41,8 +41,9 @@ import type {
 } from "@root/types/OutputHistoryTypes";
 import { isPreImportOutput } from "@root/utils/ImportedRunUndo";
 import { FINAL_STEP_PHASES } from "@/types/messages";
-import type { ChangesRunAddress } from "@utils/childRunChanges";
 import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
+import { isImportedRootRun } from "@utils/childRunChanges";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -182,15 +183,26 @@ export function useOutputUndoActions({
   // The run whose changes are on screen: the displayed run, or the child run a
   // run-mode frame shows. Its `child` rides every undo/redo, so a child's
   // changes are restored (and recorded) against that attempt, never the root.
-  const runAddress = useMemo<ChangesRunAddress | null>(() => {
-    const shown = shownRunAddressOfView(displayedViewAddress, inlineFrames);
-    if (!shown) return null;
-    return {
-      workflowKey: shown.workflowKey,
-      runRef: shown.runRef,
-      ...(shown.child ? { child: shown.child } : {}),
-    };
-  }, [displayedViewAddress, inlineFrames]);
+  const runAddress = useMemo<RunAddress | null>(
+    () => shownRunAddressOfView(displayedViewAddress, inlineFrames) ?? null,
+    [displayedViewAddress, inlineFrames]
+  );
+  // A child attempt of an imported root is read-only whole: the host cannot
+  // compare the child's own sequence numbers with the root's import boundary,
+  // and refuses its undo and redo, so the controls are not offered.
+  const rootImported = useUiStore(
+    (state) =>
+      runAddress?.child !== undefined &&
+      isImportedRootRun(state.runSummaries, runAddress)
+  );
+  const effectiveImportedBoundary =
+    importedSequenceBoundary ??
+    historyOutputs?.runMetadata.importedSequenceBoundary;
+  const isReadOnlyImportedOutput = useCallback(
+    (sequence: number | undefined) =>
+      rootImported || isPreImportOutput(sequence, effectiveImportedBoundary),
+    [effectiveImportedBoundary, rootImported]
+  );
   const workflowDisplayName = useWorkflowDisplayName();
   const workflowSteps = useWorkflowStore((state) => state.steps);
   const requestSnapshotContent = useWorkspaceSnapshotContent();
@@ -220,10 +232,7 @@ export function useOutputUndoActions({
           // A streaming step counts too, so the header total grows during the
           // run; its list holds only what file-edit events have reported so far.
           if (!lastOutput) continue;
-          const importedBoundary =
-            importedSequenceBoundary ??
-            historyOutputs?.runMetadata.importedSequenceBoundary;
-          if (isPreImportOutput(lastMsg.sequence, importedBoundary)) {
+          if (isReadOnlyImportedOutput(lastMsg.sequence)) {
             continue;
           }
 
@@ -305,6 +314,7 @@ export function useOutputUndoActions({
       finalStepWorkspaceSnapshots,
       historyOutputs,
       importedSequenceBoundary,
+      isReadOnlyImportedOutput,
       isViewingHistory,
       lastCliIndexPerStep,
       parallelGroups,
@@ -431,10 +441,7 @@ export function useOutputUndoActions({
   // carries the same group-wide `promptUndo` meta — reuses this handler.
   const handlePromptView = useCallback(
     (row: CliHeaderRow | ParallelGroupHeaderRow) => {
-      const importedBoundary =
-        importedSequenceBoundary ??
-        historyOutputs?.runMetadata.importedSequenceBoundary;
-      if (isPreImportOutput(row.sequence, importedBoundary)) {
+      if (isReadOnlyImportedOutput(row.sequence)) {
         return;
       }
       handlePromptViewMeta(
@@ -448,16 +455,14 @@ export function useOutputUndoActions({
       handlePromptViewMeta,
       historyOutputs,
       importedSequenceBoundary,
+      isReadOnlyImportedOutput,
       isViewingHistory,
     ]
   );
 
   const handleFileUndo = useCallback(
     async (row: StructuredEventRow, request: OutputRowFileUndoRequest) => {
-      const importedBoundary =
-        importedSequenceBoundary ??
-        historyOutputs?.runMetadata.importedSequenceBoundary;
-      if (isPreImportOutput(row.sequence, importedBoundary)) {
+      if (isReadOnlyImportedOutput(row.sequence)) {
         return;
       }
       const target = toUndoExecutionTarget(row.target);
@@ -552,6 +557,7 @@ export function useOutputUndoActions({
     [
       historyOutputs,
       importedSequenceBoundary,
+      isReadOnlyImportedOutput,
       isViewingHistory,
       openMinimapDialog,
       requestSnapshotContent,
@@ -635,6 +641,7 @@ export function useOutputUndoActions({
   }, [
     historyOutputs,
     importedSequenceBoundary,
+    isReadOnlyImportedOutput,
     isViewingHistory,
     finalStepWorkspaceSnapshots,
     requestSnapshotContent,

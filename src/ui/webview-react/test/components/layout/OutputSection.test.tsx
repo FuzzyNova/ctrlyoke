@@ -838,33 +838,44 @@ describe("OutputSection", () => {
       expect(banner).toHaveAttribute("data-execution-state", "completed");
     });
 
-    it("takes the final tokens and state from the live summary when a bound child settles", () => {
-      const live = {
-        ...parentLive,
-        tokenTotals: { total: 4242 },
-        executionTimeMs: 9000,
-        executionTimeUpdatedAt: 1,
-      };
-      showChild(true, "running", "running");
-      useUiStore.setState({ loadedWorkflows: [live as never] });
-      render(<OutputSection />);
-      expect(screen.getByTestId("run-banner")).toHaveAttribute(
-        "data-execution-state",
-        "running"
-      );
-
-      act(() => {
-        useWorkflowStore.setState({ executionState: "completed" as never });
-        useUiStore.setState({
-          loadedWorkflows: [
-            { ...live, executionState: "completed" as never } as never,
-          ],
-        });
+    it("shows the pushed final summary of a bound child that settled, not its load-time one", () => {
+      // The state the app really reaches: a settled child has no entry in
+      // loadedWorkflows (terminal summaries are removed), the view's history
+      // metadata is as old as the load (running), and the host has pushed the
+      // final summary into shownRunSummary.
+      showChild(true, "completed", "completed");
+      useUiStore.setState({
+        loadedWorkflows: [],
+        shownRunSummary: {
+          ...(childSummary("completed") as object),
+          tokenTotals: { total: 4242 },
+          activeExecutionMs: 9000,
+        } as never,
       });
+      useWorkflowStore.setState({
+        historyOutputs: {
+          runMetadata: { runId: 3, executionState: "running" },
+        } as never,
+      });
+      render(<OutputSection />);
 
       const banner = screen.getByTestId("run-banner");
       expect(banner).toHaveAttribute("data-execution-state", "completed");
       expect(banner).toHaveTextContent("4242");
+    });
+
+    it("does not borrow the still-running parent's tokens or start for a settled child", () => {
+      showChild(true, "completed", "completed");
+      useUiStore.setState({
+        loadedWorkflows: [
+          { ...parentLive, tokenTotals: { total: 777 } } as never,
+        ],
+      });
+      render(<OutputSection />);
+
+      const banner = screen.getByTestId("run-banner");
+      expect(banner).toHaveAttribute("data-execution-state", "completed");
+      expect(banner).not.toHaveTextContent("777");
     });
 
     it("shows the child's own summary for a stored attempt this window does not run", () => {

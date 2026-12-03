@@ -13,7 +13,7 @@ import {
 } from "@utils/inlineAddressNavigation";
 import type { SubWorkflowChildRow } from "@utils/outputRows";
 import { buildChildRunRowDisplay } from "@utils/subWorkflowDisplay";
-import { childAttemptAddress } from "@utils/childRunChanges";
+import { childAddressBelow } from "@root/utils/ChildRunIdentity";
 import { requestChildRunChanges } from "@utils/childRunChangesRequest";
 import { createPromptChangeSummary } from "@utils/promptUndo";
 import { Icon } from "../shared/Icon";
@@ -49,15 +49,17 @@ export const ChildRunRowView: React.FC<ChildRunRowViewProps> = ({ row }) => {
   const inlineFrames = useUiStore((s) => s.inlineFrames);
   const display = buildChildRunRowDisplay(child, { showCostEstimates });
 
-  const handleOpen = useCallback(() => {
+  // The attempt's directory address: the run on screen plus the row's own
+  // relative path. Opening and its changes dialog name it the same way.
+  const attemptAddress = useCallback(() => {
     const shown = shownRunAddressOfView(displayedViewAddress, inlineFrames);
-    if (!shown) return;
-    openChildRunAddress(getVsCodeApi(), {
-      workflowKey: shown.workflowKey,
-      runRef: shown.runRef,
-      child: [...(shown.child ?? []), child.child],
-    });
+    return shown ? childAddressBelow(shown, child.child) : undefined;
   }, [child.child, displayedViewAddress, inlineFrames]);
+
+  const handleOpen = useCallback(() => {
+    const run = attemptAddress();
+    if (run) openChildRunAddress(getVsCodeApi(), run);
+  }, [attemptAddress]);
 
   const openChildChangesDialog = useUiStore((s) => s.openChildChangesDialog);
   const changeCount = child.changeCount;
@@ -74,17 +76,11 @@ export const ChildRunRowView: React.FC<ChildRunRowViewProps> = ({ row }) => {
     [changeCount]
   );
   const handleViewChanges = useCallback(() => {
-    const shown = shownRunAddressOfView(displayedViewAddress, inlineFrames);
-    if (!shown) return;
-    const run = childAttemptAddress(shown, child.child);
-    openChildChangesDialog(run, requestChildRunChanges(run), child.name);
-  }, [
-    child.child,
-    child.name,
-    displayedViewAddress,
-    inlineFrames,
-    openChildChangesDialog,
-  ]);
+    const run = attemptAddress();
+    if (run) {
+      openChildChangesDialog(run, requestChildRunChanges(run), child.name);
+    }
+  }, [attemptAddress, child.name, openChildChangesDialog]);
 
   const attempt = child.child.attempt;
   const label = [

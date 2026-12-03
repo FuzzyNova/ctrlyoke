@@ -23,6 +23,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
+import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
 import {
   EXECUTION_STATES,
@@ -275,6 +276,58 @@ describe("a run-mode inline frame", () => {
 
     childRunViewLoaded([{ prompt: "ran" }], { shownRunSummary: summary });
     expect(useUiStore.getState().shownRunBoundLive).toBe(false);
+  });
+
+  describe("SHOWN_RUN_SUMMARY_UPDATED", () => {
+    const settled = { runRef: "run-1", runId: 1, executionState: "completed" };
+
+    function shownRun() {
+      const ui = useUiStore.getState();
+      return shownRunAddressOfView(ui.displayedViewAddress, ui.inlineFrames);
+    }
+
+    function showRunningChild() {
+      openRunMode();
+      childRunViewLoaded([{ prompt: "ran" }], {
+        shownRunSummary: {
+          runRef: "run-1",
+          runId: 1,
+          executionState: "running",
+        },
+        liveState: {
+          executionState: EXECUTION_STATES.RUNNING,
+          currentIndex: 0,
+          steps: [{ prompt: "ran" }],
+        },
+      });
+    }
+
+    it("replaces the load-time summary of the child on screen", () => {
+      showRunningChild();
+      const run = shownRun();
+      expect(run).toBeDefined();
+      act(() =>
+        dispatch(MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED, {
+          run,
+          summary: settled,
+        })
+      );
+      expect(useUiStore.getState().shownRunSummary).toEqual(settled);
+    });
+
+    it("drops a push for a run the client no longer shows", () => {
+      showRunningChild();
+      const run = shownRun();
+      act(() =>
+        dispatch(MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED, {
+          run: { ...run, runRef: "run-other" },
+          summary: settled,
+        })
+      );
+      expect(useUiStore.getState().shownRunSummary).toMatchObject({
+        executionState: "running",
+      });
+    });
   });
 
   it("a RUN address snapshot still leaves the projection", () => {

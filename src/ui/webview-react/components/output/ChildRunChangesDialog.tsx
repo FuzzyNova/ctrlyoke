@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   IN_FLIGHT_EXECUTION_STATES,
   OUTPUT_HISTORY_KINDS,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
   UNDO_DIALOG_INTENTS,
   UNDO_REDO_DIRECTIONS,
+  USER_FEEDBACK_SEVERITY,
 } from "@root/types/DashboardConstants";
 import { FINAL_STEP_PHASES } from "@/types/messages";
 import { IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE } from "@root/utils/InFlightRunUndo";
+import { IMPORTED_OUTPUT_READ_ONLY_MESSAGE } from "@root/utils/ImportedRunUndo";
+import { notifyUser } from "@utils/notifyUser";
 import { useUiStore } from "@store/uiStore";
 import {
   reportWorkspaceSnapshotContentFailure,
@@ -15,6 +19,7 @@ import {
 import {
   buildChildRunChangeData,
   childRunChangesKey,
+  isImportedRootRun,
 } from "@utils/childRunChanges";
 import { hydrateWorkflowStepEntries } from "@utils/hydrateWorkflowEntries";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
@@ -44,6 +49,13 @@ export const ChildRunChangesDialog: React.FC<ChildRunChangesDialogProps> = ({
       : undefined
   );
   const close = useUiStore((s) => s.closeChildChangesDialog);
+  // An imported root makes every child's changes read-only; the host refuses
+  // the undo and redo too, this just does not offer them.
+  const rootImported = useUiStore((s) =>
+    s.childChangesDialog
+      ? isImportedRootRun(s.runSummaries, s.childChangesDialog.run)
+      : false
+  );
   const requestContent = useWorkspaceSnapshotContent();
   const [entries, setEntries] = useState<WorkflowStepEntry[] | null>(null);
   const runKey = dialog ? childRunChangesKey(dialog.run) : null;
@@ -55,6 +67,15 @@ export const ChildRunChangesDialog: React.FC<ChildRunChangesDialogProps> = ({
     if (!dialog || !history) return;
     let cancelled = false;
     const data = buildChildRunChangeData(history);
+    // Nothing to list: say so rather than leave a click that does nothing.
+    if (data.entries.length === 0) {
+      close();
+      notifyUser(
+        SUB_WORKFLOW_DASHBOARD_LABELS.childChangesEmpty,
+        USER_FEEDBACK_SEVERITY.INFO
+      );
+      return;
+    }
     const snapshotOf = (entry: WorkflowStepEntry) =>
       entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP
         ? history.finalStepOutputs?.[entry.target.loopIndex]?.workspaceSnapshot
@@ -94,10 +115,12 @@ export const ChildRunChangesDialog: React.FC<ChildRunChangesDialogProps> = ({
   const blockedReason = useMemo(
     () =>
       undoBlockedReason ??
-      (history && IN_FLIGHT_EXECUTION_STATES.has(history.executionState)
-        ? IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE
-        : undefined),
-    [history, undoBlockedReason]
+      (rootImported
+        ? IMPORTED_OUTPUT_READ_ONLY_MESSAGE
+        : history && IN_FLIGHT_EXECUTION_STATES.has(history.executionState)
+          ? IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE
+          : undefined),
+    [history, rootImported, undoBlockedReason]
   );
 
   if (!dialog || !entries || entries.length === 0) return null;

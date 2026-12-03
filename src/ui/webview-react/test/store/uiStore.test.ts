@@ -26,6 +26,7 @@ import {
 import { nextWorkspaceEntrySort } from "@utils/workspaceEntrySort";
 import { getDatePresetRange } from "@utils/dateRangeFilter";
 import { workflowViewAddressKey } from "@utils/viewAddress";
+import { childRunChangesKey } from "@utils/childRunChangesKey";
 import { TOAST_QUEUE_LIMIT } from "@/constants";
 
 // Zustand store is a module singleton — reset between tests.
@@ -1731,5 +1732,94 @@ describe("requestRunViewLoad and the shown run's child data", () => {
     expect(store().childRunRows).toBe(rows);
     expect(store().shownRunSummary).toBe(shownSummary);
     expect(store().shownRunBoundLive).toBe(true);
+  });
+});
+
+describe("child changes state follows the displayed address", () => {
+  const runAddress = (runRef: string) =>
+    ({
+      workflowKey: "wf-1",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef,
+    }) as never;
+  const child = (runRef: string, attempt = 1) =>
+    ({
+      workflowKey: "wf-1",
+      runRef,
+      child: [{ segment: "abcdef012345", attempt }],
+    }) as never;
+  const history = { orderedEntries: [] } as never;
+
+  function openDialogOn(runRef: string) {
+    store().setDisplayedRunView(runAddress(runRef), [], undefined);
+    store().setChildChangeHistory(childRunChangesKey(child(runRef)), history);
+    store().openChildChangesDialog(child(runRef), "req", "Lane");
+  }
+
+  it("closes the dialog when another address is shown", () => {
+    openDialogOn("run-a");
+    store().setDisplayedRunView(runAddress("run-b"), [], undefined);
+    expect(store().childChangesDialog).toBeNull();
+  });
+
+  it("closes the dialog on an optimistic load of another run", () => {
+    openDialogOn("run-a");
+    store().requestRunViewLoad(runAddress("run-b"), [], undefined);
+    expect(store().childChangesDialog).toBeNull();
+  });
+
+  it("closes the dialog on a new identity for another address", () => {
+    openDialogOn("run-a");
+    store().setDisplayedViewIdentity(runAddress("run-b"), 1, 1);
+    expect(store().childChangesDialog).toBeNull();
+  });
+
+  it("keeps the dialog while the same address is replayed", () => {
+    openDialogOn("run-a");
+    store().setDisplayedRunView(runAddress("run-a"), [], undefined);
+    store().setDisplayedViewIdentity(runAddress("run-a"), 2, 2);
+    expect(store().childChangesDialog).not.toBeNull();
+  });
+
+  it("drops histories of other run trees and keeps the shown tree's", () => {
+    openDialogOn("run-a");
+    store().setChildChangeHistory(
+      childRunChangesKey(child("run-a", 2)),
+      history
+    );
+    store().setChildChangeHistory(childRunChangesKey(child("run-b")), history);
+
+    store().setDisplayedRunView(runAddress("run-b"), [], undefined);
+
+    expect(Object.keys(store().childChangeHistories)).toEqual([
+      childRunChangesKey(child("run-b")),
+    ]);
+  });
+
+  it("keeps a tree's histories while an inline address of that run is shown", () => {
+    openDialogOn("run-a");
+    store().setDisplayedRunView(
+      {
+        workflowKey: "wf-1",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: runAddress("run-a"),
+        inlinePath: ["step-1"],
+      } as never,
+      [],
+      undefined
+    );
+    expect(Object.keys(store().childChangeHistories)).toHaveLength(1);
+    // The dialog itself belongs to the view it was opened on.
+    expect(store().childChangesDialog).toBeNull();
+  });
+
+  it("drops every history when a draft is shown", () => {
+    openDialogOn("run-a");
+    store().setDisplayedRunView(
+      { workflowKey: "wf-1", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT } as never,
+      [],
+      undefined
+    );
+    expect(store().childChangeHistories).toEqual({});
   });
 });

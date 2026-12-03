@@ -277,6 +277,53 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     }
   }
 
+  /**
+   * A child run settled: send its final summary to every client showing it.
+   * Coalesced like the rows, which also lets the run file's final write land
+   * before it is read.
+   */
+  scheduleShownChildSummary(child: ChildRunAddress): void {
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      const timerKey = `${clientId}:summary`;
+      if (
+        !shown ||
+        !WorkflowPaths.isSameRunAddress(shown, child) ||
+        this.childRowTimers.has(timerKey)
+      )
+        continue;
+      this.childRowTimers.set(
+        timerKey,
+        setTimeout(() => {
+          this.childRowTimers.delete(timerKey);
+          void this.publishShownChildSummary(clientId, child);
+        }, CHILD_ROWS_THROTTLE_MS)
+      );
+    }
+  }
+
+  private async publishShownChildSummary(
+    clientId: string,
+    child: ChildRunAddress
+  ): Promise<void> {
+    const root = this.host.workspaceRoot;
+    if (!root) return;
+    const stillShown = (): boolean => {
+      const shown = this.shownRunOfClient(clientId);
+      return !!shown && WorkflowPaths.isSameRunAddress(shown, child);
+    };
+    if (!stillShown()) return;
+    const summary = await new OutputHistoryManager(root).getRunSummaryAtAddress(
+      child
+    );
+    if (!summary || !stillShown()) return;
+    this.host.registry.getViewMessageSinks().get(clientId)?.({
+      type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
+      run: child,
+      summary,
+    });
+  }
+
   private scheduleRowsForClient(clientId: string, run: RunAddress): void {
     if (this.childRowTimers.has(clientId)) return;
     const timer = setTimeout(() => {
@@ -429,9 +476,11 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   private releaseClientPin(clientId: string): void {
     this.runHistoryCache.unpin(clientId);
     this.host.externalRunWatch.unwatchChildRows?.(clientId);
-    const timer = this.childRowTimers.get(clientId);
-    if (timer) clearTimeout(timer);
-    this.childRowTimers.delete(clientId);
+    for (const key of [clientId, `${clientId}:summary`]) {
+      const timer = this.childRowTimers.get(key);
+      if (timer) clearTimeout(timer);
+      this.childRowTimers.delete(key);
+    }
   }
 
   /**

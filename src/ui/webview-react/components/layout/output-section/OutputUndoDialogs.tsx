@@ -4,7 +4,7 @@ import type { WorkflowStepEntry } from "@components/output/UndoChangesDialog";
 import type { UndoExecutionTarget } from "@root/types/OutputHistoryTypes";
 import type { UndoFileInstruction } from "@/types/messages";
 import type { UndoDialogInput } from "@utils/promptUndo";
-import type { ChangesRunAddress } from "@utils/childRunChanges";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 import type {
   UndoDialogIntent,
   UndoRedoDirection,
@@ -14,7 +14,7 @@ export interface MinimapDialogState {
   mode: UndoRedoDirection;
   intent: UndoDialogIntent;
   target: UndoExecutionTarget;
-  address: ChangesRunAddress;
+  address: RunAddress;
   input?: UndoDialogInput;
   redoInstructions?: UndoFileInstruction[];
   stepLabel?: string;
@@ -25,7 +25,7 @@ export interface MinimapDialogState {
 export interface WorkflowDialogState {
   mode: UndoRedoDirection;
   intent: UndoDialogIntent;
-  address: ChangesRunAddress;
+  address: RunAddress;
   entries: WorkflowStepEntry[];
   workflowName: string;
   requestId: string;

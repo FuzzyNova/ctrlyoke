@@ -1,16 +1,15 @@
 import type { RunAddress } from "../types/SubWorkflowTypes";
-import { parseChildRunSegment, positiveInteger } from "./ChildRunSelector";
-import {
-  assertValidRunRef,
-  assertValidWorkflowKey,
-  childAddressOf,
-} from "./WorkflowPaths";
+import { childAddressOf } from "./ChildRunIdentity";
+import { parseClientChildPath } from "./WorkflowViewAddress";
+import { assertValidRunRef, assertValidWorkflowKey } from "./WorkflowPaths";
 
 /**
  * The run a changes-dialog message names: `LOAD_CHILD_RUN_CHANGES` carries it
  * as `run`, an undo/redo message as `data` (`workflowKey`, `runRef` and an
  * optional `child`). Messages come from a client, so every part is validated;
  * an unreadable or malformed address is undefined and never read as the root.
+ * The child path goes through `parseClientChildPath`, the one validator of
+ * client-supplied child paths.
  */
 export function changesMessageRunAddress(
   message: unknown
@@ -36,22 +35,6 @@ export function changesMessageRunAddress(
   }
   const root = { workflowKey: source.workflowKey, runRef: source.runRef };
   if (source.child === undefined) return root;
-  if (!Array.isArray(source.child) || source.child.length === 0) {
-    return undefined;
-  }
-  const entries: Array<{ segment: string; attempt: number }> = [];
-  for (const entry of source.child as unknown[]) {
-    const candidate = entry as { segment?: unknown; attempt?: unknown } | null;
-    if (
-      !candidate ||
-      typeof candidate.segment !== "string" ||
-      !parseChildRunSegment(candidate.segment) ||
-      typeof candidate.attempt !== "number" ||
-      !positiveInteger(candidate.attempt)
-    ) {
-      return undefined;
-    }
-    entries.push({ segment: candidate.segment, attempt: candidate.attempt });
-  }
-  return childAddressOf(root, entries);
+  const child = parseClientChildPath(source.child);
+  return child ? childAddressOf(root, child) : undefined;
 }

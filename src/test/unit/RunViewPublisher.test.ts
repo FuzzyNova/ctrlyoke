@@ -2107,6 +2107,55 @@ suite("RunViewPublisher child row lifecycle", () => {
     );
   });
 
+  test("a settled child pushes its final summary to the client showing it, and to no other", async () => {
+    const { publisher, parent, child, inline, registry } = await setUpRun(true);
+    const sent: any[] = [];
+    const other: any[] = [];
+    const toChild = (message: unknown) => sent.push(message);
+    const toParent = (message: unknown) => other.push(message);
+    registry.addViewer("child", inline, toChild);
+    registry.addViewer("parent", parent.runAddress, toParent);
+    await publisher.loadShownRunViewForClient(inline, child, toChild, "child");
+    await publisher.loadRunViewForClient(parent.runAddress, toParent, "parent");
+
+    publisher.scheduleShownChildSummary(child);
+    publisher.scheduleShownChildSummary(child);
+    const isUpdate = (m: { type: string }) =>
+      m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED;
+    // Wait for the throttled push, then past it, so a second would show.
+    for (let waited = 0; !sent.some(isUpdate) && waited < 5000; waited += 50) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
+
+    const updates = sent.filter(
+      (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+    );
+    assert.strictEqual(updates.length, 1, "coalesced to one push");
+    assert.deepStrictEqual(updates[0].run, child);
+    assert.strictEqual(updates[0].summary.runRef, child.runRef);
+    assert.deepStrictEqual(
+      other.filter((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED),
+      []
+    );
+    publisher.dispose();
+  });
+
+  test("a client that left the child gets no summary push", async () => {
+    const { publisher, child, inline, registry } = await setUpRun(true);
+    const sent: any[] = [];
+    registry.addViewer("child", inline, (message) => sent.push(message));
+    await publisher.loadShownRunViewForClient(inline, child, () => {}, "child");
+    publisher.scheduleShownChildSummary(child);
+    publisher.forgetClient("child");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    assert.deepStrictEqual(
+      sent.filter((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED),
+      []
+    );
+    publisher.dispose();
+  });
+
   test("a parent eviction deferred by a child is retried when the child leaves", async () => {
     const { publisher, parent, child, inline, root } = await setUpRun(true);
     const calls = spyOnReader(publisher);

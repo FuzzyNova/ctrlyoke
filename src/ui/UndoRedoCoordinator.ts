@@ -15,7 +15,7 @@ import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../types/SubWorkflowTypes";
-import { childRunRelativeDir } from "../utils/ChildRunAddress";
+import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
 import type {
   RunRef,
   WorkflowKey,
@@ -171,22 +171,15 @@ export class UndoRedoCoordinator {
 
   /**
    * The one run a changes message addresses: the root run, or the child
-   * attempt its `child` path names. Undefined for a malformed path, which the
-   * handlers refuse rather than resolve against the root.
+   * attempt its `child` path names. Undefined for a malformed address, which
+   * the handlers refuse rather than resolve against the root.
    */
   private addressOfMessage(data: {
     workflowKey: WorkflowKey;
     runRef: RunRef;
     child?: ChildRunPath;
   }): RunAddress | undefined {
-    const { workflowKey, runRef, child } = data;
-    if (child === undefined) return { workflowKey, runRef };
-    try {
-      childRunRelativeDir(child);
-      return WorkflowPaths.childAddressOf({ workflowKey, runRef }, child);
-    } catch {
-      return undefined;
-    }
+    return changesMessageRunAddress({ data });
   }
 
   private emitInvalidAddress(

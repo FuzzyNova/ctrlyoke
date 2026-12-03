@@ -3,7 +3,11 @@ import type {
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
 } from "../types/CtrlYokeTypes";
-import type { RunAddress } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPathEntry,
+  RunAddress,
+} from "../types/SubWorkflowTypes";
 import {
   formatChildRunSegment,
   formatChildRunSelector,
@@ -101,4 +105,56 @@ export function hasNoChildRun(output: SubWorkflowOutput): boolean {
 /** Format a run address for diagnostic messages. */
 export function describeRunAddress(address: RunAddress): string {
   return `${address.workflowKey}/${address.runRef}${address.child ? `/${formatChildRunSelector(address.child)}` : ""}`;
+}
+
+/** A child address under `root` for a non-empty child path. */
+export function childAddressOf(
+  root: Pick<RunAddress, "workflowKey" | "runRef">,
+  entries: readonly ChildRunPathEntry[]
+): ChildRunAddress {
+  const [first, ...rest] = entries;
+  if (!first) throw new Error("Child run path must not be empty");
+  return {
+    workflowKey: root.workflowKey,
+    runRef: root.runRef,
+    child: [first, ...rest],
+  };
+}
+
+/** The attempt `entry` of a step in `parent` (a root run or a child run). */
+export function childAddressBelow(
+  parent: RunAddress,
+  entry: ChildRunPathEntry
+): ChildRunAddress {
+  return childAddressOf(parent, [...(parent.child ?? []), entry]);
+}
+
+/**
+ * Whether `address` is `ancestor` itself or a run beneath it in the same tree
+ * (`ancestor`'s child path is a prefix of `address`'s).
+ */
+export function isRunAddressWithin(
+  address: RunAddress,
+  ancestor: RunAddress
+): boolean {
+  const ancestorChild = ancestor.child ?? [];
+  const child = address.child ?? [];
+  return (
+    address.workflowKey === ancestor.workflowKey &&
+    address.runRef === ancestor.runRef &&
+    child.length >= ancestorChild.length &&
+    ancestorChild.every(
+      (entry, index) =>
+        entry.segment === child[index].segment &&
+        entry.attempt === child[index].attempt
+    )
+  );
+}
+
+/** Whether two run addresses name the same run (same root and same child path). */
+export function isSameRunAddress(left: RunAddress, right: RunAddress): boolean {
+  return (
+    isRunAddressWithin(left, right) &&
+    (left.child ?? []).length === (right.child ?? []).length
+  );
 }

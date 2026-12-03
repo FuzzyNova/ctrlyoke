@@ -149,13 +149,13 @@ import {
   saveTargetAddress,
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
-import { describeRunAddress } from "@root/utils/ChildRunIdentity";
+import {
+  describeRunAddress,
+  isSameRunAddress,
+} from "@root/utils/ChildRunIdentity";
 import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
 import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
-import {
-  childRunChangesKey,
-  isSameChildRunAddress,
-} from "@utils/childRunChanges";
+import { childRunChangesKey } from "@utils/childRunChanges";
 import { requestChildRunChanges } from "@utils/childRunChangesRequest";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import { routeForAddress, serializeRoute } from "@/navigation/route";
@@ -1753,6 +1753,24 @@ export function createMessageHandlers(
     if (!shown || describeRunAddress(shown) !== describeRunAddress(message.run))
       return;
     useUiStore.setState({ childRunRows: message.rows });
+  };
+
+  // The shown child settled: its final summary replaces the load-time one the
+  // banner reads. A push that arrives after the client moved on is dropped.
+  handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED] = (message) => {
+    const ui = useUiStore.getState();
+    const shown = shownRunAddressOfView(
+      ui.displayedViewAddress,
+      ui.inlineFrames
+    );
+    if (
+      !shown ||
+      !message.run ||
+      !message.summary ||
+      describeRunAddress(shown) !== describeRunAddress(message.run)
+    )
+      return;
+    useUiStore.setState({ shownRunSummary: message.summary });
   };
 
   // --------------------------------------------------------------------------
@@ -3713,7 +3731,7 @@ export function createMessageHandlers(
         uiStore.appliedViewAddress,
         uiStore.inlineFrames
       );
-      if (shown && isSameChildRunAddress(shown, run)) {
+      if (shown && isSameRunAddress(shown, run)) {
         useWorkflowStore.getState().setUndoRecord(m.target, m.undoRecord);
         useWorkflowStore
           .getState()
