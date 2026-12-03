@@ -328,6 +328,27 @@ describe("a run-mode inline frame", () => {
         executionState: "running",
       });
     });
+
+    it("matches the applied run while navigation to another run is in flight", () => {
+      showRunningChild();
+      const run = shownRun();
+      act(() => {
+        useUiStore.setState({
+          displayedViewAddress: {
+            workflowKey: "parent",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: "run-next",
+          } as never,
+        });
+      });
+      act(() =>
+        dispatch(MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED, {
+          run,
+          summary: settled,
+        })
+      );
+      expect(useUiStore.getState().shownRunSummary).toEqual(settled);
+    });
   });
 
   it("a RUN address snapshot still leaves the projection", () => {

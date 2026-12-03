@@ -318,7 +318,11 @@ describe("View N changes for a child attempt", () => {
   it("does not offer undo when the root run was imported", async () => {
     useUiStore.setState({
       runSummaries: [
-        { runRef: "run-root", importedFrom: { workflowName: "Original" } },
+        {
+          workflowKey: "wf",
+          runRef: "run-root",
+          importedFrom: { workflowName: "Original" },
+        },
       ] as never,
     });
     const request = openFromRow();

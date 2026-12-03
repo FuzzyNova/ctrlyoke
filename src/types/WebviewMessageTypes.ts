@@ -15,7 +15,11 @@
  * - React webview: src/ui/webview-react/components/**
  */
 
-import type { ChildRunAddress, ChildRunPath } from "./SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+  RunAddress,
+} from "./SubWorkflowTypes";
 import {
   ExecutionState,
   FinalStepPhase,
@@ -2383,7 +2387,7 @@ export interface ChildRunRowData {
 
 export interface ChildRunRowsUpdatedMessage {
   type: typeof MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED;
-  run: import("./SubWorkflowTypes").RunAddress;
+  run: RunAddress;
   rows: ChildRunRowData[];
 }
 

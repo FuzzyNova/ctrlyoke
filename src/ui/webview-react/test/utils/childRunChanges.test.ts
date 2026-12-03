@@ -197,12 +197,37 @@ describe("child change keys", () => {
 
 describe("isImportedRootRun", () => {
   const summaries = [
-    { runRef: "r1", importedFrom: { workflowName: "Original" } },
-    { runRef: "r2" },
+    {
+      workflowKey: "wf" as never,
+      runRef: "r1",
+      importedFrom: { workflowName: "Original" },
+    },
+    { workflowKey: "wf" as never, runRef: "r2" },
   ] as never;
   it("reads the root run's import provenance from the lineage summaries", () => {
-    expect(isImportedRootRun(summaries, { runRef: "r1" as never })).toBe(true);
-    expect(isImportedRootRun(summaries, { runRef: "r2" as never })).toBe(false);
-    expect(isImportedRootRun(summaries, { runRef: "r3" as never })).toBe(false);
+    expect(
+      isImportedRootRun(summaries, {
+        workflowKey: "wf" as never,
+        runRef: "r1" as never,
+      })
+    ).toBe(true);
+    expect(
+      isImportedRootRun(summaries, {
+        workflowKey: "wf" as never,
+        runRef: "r2" as never,
+      })
+    ).toBe(false);
+    expect(
+      isImportedRootRun(summaries, {
+        workflowKey: "other" as never,
+        runRef: "r1" as never,
+      })
+    ).toBe(false);
+    expect(
+      isImportedRootRun(summaries, {
+        workflowKey: "wf" as never,
+        runRef: "r3" as never,
+      })
+    ).toBe(false);
   });
 });

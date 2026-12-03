@@ -1761,15 +1761,14 @@ export function createMessageHandlers(
   // banner reads. A push that arrives after the client moved on is dropped.
   handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED] = (message) => {
     const ui = useUiStore.getState();
-    const shown = shownRunAddressOfView(
-      ui.displayedViewAddress,
-      ui.inlineFrames
-    );
+    // Use the applied address: during a load the displayed address is already
+    // optimistic, while the workflow stores still belong to the applied run.
+    const shown = shownRunAddressOfView(ui.appliedViewAddress, ui.inlineFrames);
     if (
       !shown ||
       !message.run ||
       !message.summary ||
-      describeRunAddress(shown) !== describeRunAddress(message.run)
+      !isSameRunAddress(shown, message.run)
     )
       return;
     useUiStore.setState({ shownRunSummary: message.summary });
@@ -3729,6 +3728,8 @@ export function createMessageHandlers(
       } as ChildRunAddress;
       // A client that is showing that child holds its steps and records in the
       // workflow store, like any shown run.
+      // Match the applied address for the same in-flight-load reason as the
+      // summary push above.
       const shown = shownRunAddressOfView(
         uiStore.appliedViewAddress,
         uiStore.inlineFrames

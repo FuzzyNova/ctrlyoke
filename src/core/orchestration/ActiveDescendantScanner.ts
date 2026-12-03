@@ -111,7 +111,8 @@ export async function listActiveDescendants(
       child.executionState ||
       (locked.has(key) &&
         (!child.file ||
-          child.file._runtime?.executionState === EXECUTION_STATES.IDLE))
+          !child.file._runtime?.executionState ||
+          child.file._runtime.executionState === EXECUTION_STATES.IDLE))
     ) {
       candidates.set(key, {
         ...child,

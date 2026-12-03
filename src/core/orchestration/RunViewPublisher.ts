@@ -41,7 +41,10 @@ import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { OutputHistoryManager } from "./OutputHistoryManager";
+import {
+  isTerminalExecutionState,
+  OutputHistoryManager,
+} from "./OutputHistoryManager";
 import { ChildRunRowReader } from "./ChildRunRowReader";
 import { RunUnavailableError } from "./RunUnavailableError";
 import {
@@ -320,9 +323,19 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       return !!shown && WorkflowPaths.isSameRunAddress(shown, child);
     };
     if (!stillShown()) return;
-    const summary = await new OutputHistoryManager(root).getRunSummaryAtAddress(
-      child
-    );
+    const history = new OutputHistoryManager(root);
+    let summary = await history.getRunSummaryAtAddress(child);
+    if (
+      summary &&
+      !isTerminalExecutionState(summary.executionState) &&
+      stillShown()
+    ) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, CHILD_ROWS_THROTTLE_MS)
+      );
+      if (!stillShown()) return;
+      summary = await history.getRunSummaryAtAddress(child);
+    }
     if (!summary || !stillShown()) return;
     this.host.registry.getViewMessageSinks().get(clientId)?.({
       type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,

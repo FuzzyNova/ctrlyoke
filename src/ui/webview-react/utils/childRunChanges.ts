@@ -38,10 +38,13 @@ export { childRunChangesKey } from "./childRunChangesKey";
  */
 export function isImportedRootRun(
   summaries: readonly RunSummary[],
-  root: Pick<RunAddress, "runRef">
+  root: Pick<RunAddress, "workflowKey" | "runRef">
 ): boolean {
   return summaries.some(
-    (summary) => summary.runRef === root.runRef && summary.importedFrom
+    (summary) =>
+      summary.workflowKey === root.workflowKey &&
+      summary.runRef === root.runRef &&
+      summary.importedFrom
   );
 }
 

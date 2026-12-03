@@ -2134,6 +2134,14 @@ suite("RunViewPublisher child row lifecycle", () => {
     assert.strictEqual(updates.length, 1, "coalesced to one push");
     assert.deepStrictEqual(updates[0].run, child);
     assert.strictEqual(updates[0].summary.runRef, child.runRef);
+    assert.ok(
+      [
+        EXECUTION_STATES.COMPLETED,
+        EXECUTION_STATES.ERROR,
+        EXECUTION_STATES.STOPPED,
+      ].includes(updates[0].summary.executionState),
+      "pushed summary is terminal"
+    );
     assert.deepStrictEqual(
       other.filter((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED),
       []
@@ -2141,11 +2149,69 @@ suite("RunViewPublisher child row lifecycle", () => {
     publisher.dispose();
   });
 
+  test("retries once when the first settled-child summary is still running", async () => {
+    const { publisher, child, inline, registry } = await setUpRun(true);
+    const sent: any[] = [];
+    registry.addViewer("child", inline, (message) => sent.push(message));
+    await publisher.loadShownRunViewForClient(
+      inline,
+      child,
+      (message) => sent.push(message),
+      "child"
+    );
+    const original = OutputHistoryManager.prototype.getRunSummaryAtAddress;
+    let reads = 0;
+    OutputHistoryManager.prototype.getRunSummaryAtAddress = async function (
+      this: OutputHistoryManager,
+      ...args: Parameters<OutputHistoryManager["getRunSummaryAtAddress"]>
+    ) {
+      reads += 1;
+      const summary = await original.apply(this, args);
+      return summary
+        ? {
+            ...summary,
+            executionState:
+              reads === 1
+                ? EXECUTION_STATES.RUNNING
+                : EXECUTION_STATES.COMPLETED,
+          }
+        : undefined;
+    };
+    try {
+      publisher.scheduleShownChildSummary(child);
+      for (
+        let waited = 0;
+        !sent.some((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED) &&
+        waited < 5000;
+        waited += 50
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const updates = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+      );
+      assert.strictEqual(reads, 2);
+      assert.strictEqual(updates.length, 1);
+      assert.strictEqual(
+        updates[0].summary.executionState,
+        EXECUTION_STATES.COMPLETED
+      );
+    } finally {
+      OutputHistoryManager.prototype.getRunSummaryAtAddress = original;
+      publisher.dispose();
+    }
+  });
+
   test("a client that left the child gets no summary push", async () => {
     const { publisher, child, inline, registry } = await setUpRun(true);
     const sent: any[] = [];
     registry.addViewer("child", inline, (message) => sent.push(message));
-    await publisher.loadShownRunViewForClient(inline, child, () => {}, "child");
+    await publisher.loadShownRunViewForClient(
+      inline,
+      child,
+      (message) => sent.push(message),
+      "child"
+    );
     publisher.scheduleShownChildSummary(child);
     publisher.forgetClient("child");
     await new Promise((resolve) => setTimeout(resolve, 900));

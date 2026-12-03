@@ -161,18 +161,38 @@ suite("ActiveDescendantScanner", () => {
     for (const { child, state } of terminal) await writeChild(child, state);
     const idle = [{ segment: "idle", attempt: 1 }];
     const missing = [{ segment: "missing", attempt: 1 }];
+    const notInitialized = [{ segment: "not-initialized", attempt: 1 }];
     const nested = [...terminal[0].child, { segment: "nested", attempt: 1 }];
     await writeChild(idle, EXECUTION_STATES.IDLE);
+    await fs.mkdir(
+      WorkflowPaths.childRunDir(workspace, workflowKey, runRef, notInitialized),
+      { recursive: true }
+    );
+    await fs.writeFile(
+      WorkflowPaths.childRunFilePath(
+        workspace,
+        workflowKey,
+        runRef,
+        notInitialized
+      ),
+      JSON.stringify({ steps: [] })
+    );
     await writeChild(nested, EXECUTION_STATES.RUNNING);
     const result = await listActiveDescendants(
       WorkflowPaths.runDir(workspace, workflowKey, runRef),
-      [...terminal.map(({ child }) => child), idle, missing, nested]
+      [
+        ...terminal.map(({ child }) => child),
+        idle,
+        missing,
+        notInitialized,
+        nested,
+      ]
     );
     assert.deepStrictEqual(
       result
         .map((entry) => entry.path)
         .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-      [idle, missing, nested].sort((a, b) =>
+      [idle, missing, notInitialized, nested].sort((a, b) =>
         JSON.stringify(a).localeCompare(JSON.stringify(b))
       )
     );
