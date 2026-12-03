@@ -612,26 +612,44 @@ define them in the file.
     materialized at append time; `workflow_status` reports `usedAs`
     (`c8df90d4c`). Review fix: `usedAs` comparison uses
     `CONDITION_PRESET_USED_AS`.
-  - **Not done:** Stage 1 item 6 (inline inheritance and extraction). The
-    queued step gave up without changes; it is the first step of round 3.
+- **Round 3** (reviewed 2026-12-03, `npm test` green: extension 10115, UI
+  5579, packaging):
+  - Stage 1 item 6: an inherited root reference resolves against the
+    parent's `conditions` in `layerInlineRoot` (`resolveInheritedCondition`);
+    one the parent can't resolve becomes an "unresolved in parent" marker that
+    no child preset satisfies. Copy keeps `conditions`; Extract copies the
+    parent's preset in, or bakes the resolved condition on a name clash
+    (`bfd8cf603`).
+  - Consistency: raw templates resolve `_templateMeta.conditions` built-ins at
+    load (`effectiveTemplateConditions`, shared with `TemplateManager`); MCP
+    script item run end to end; docs/CHANGELOG sweep (`8a20c4002`).
+  - Stage 3: shared `ConditionSourceSelect`, `PresetReferenceSummary` and
+    `utils/conditionPresetUi.ts`; drawer with multi-step preset selection
+    (`be103bf79`); properties panel None / presets / Custom (`c4615f978`);
+    `StepEditor` Source select (`02b48a7dc`).
+  - **Review findings, queued as round 4 step 1:** Customize resolves without
+    the settings retry default and its fallback drops the reference's
+    overrides; Customize is live on a non-fitting preset and copies end-only
+    fields into a pre-condition/script step; Customize on a script step drops
+    `mcpLiteralEnvKeys` for the param values it moves into `env`; script step
+    source/param edits don't set `isDirty`; a multi-step selection whose steps
+    share an identical custom condition shows an empty select; Extract writes
+    the "unresolved in parent" marker into the new file.
 
 ### Next
 
-- **Round 3 (queued):**
-  1. Stage 1 item 6: inline inheritance resolves in the writing scope, copy and
-     extract carry `conditions`.
-  2. Consistency check (items 9/10): a raw template file's `{ use }` of a name
-     in its `_templateMeta.conditions` is not reported as dangling by the
-     loader/diagnostics (today `WorkflowSchema.test.ts` just ignores the
-     warning for templates); an MCP-appended script step run end to end
-     (literal params, inherited execution fields); docs and CHANGELOG sweep.
-  3. Stage 3a: shared `ConditionSourceSelect` and `PresetReferenceSummary`,
-     wired into `PromptPropertiesDrawer` (including multi-step selection).
-  4. Stage 3b: `WorkflowPropertiesPanel` None / presets / Custom select.
-  5. Stage 3c: `StepEditor` Source select for script steps.
-- **Round 4:** stage 4 (`ConditionPresetsEditor` in the properties panel).
-- **Round 5:** stages 5 and 6 (settings library, defaults, library in the
-  panel).
+- **Round 4 (queued):**
+  1. Round 3 review fixes (above).
+  2. Stage 4a: `ConditionPresetsEditor` (shared, single column) and a pure
+     reference-count util.
+  3. Stage 4b: the "Condition presets (N)" section in
+     `WorkflowPropertiesPanel`, `conditions` writable through the properties
+     payload, Edit preset and the no-presets hint pointing at it.
+- **Round 5:** stage 5 (settings library and `defaults.conditions`, seeding,
+  reset keeping referenced presets) and the settings-page variant of the
+  editor (list beside editor when wide).
+- **Round 6:** stage 6 (library in the panel, differs badge, Save to library),
+  then the whole-spec check.
 
 ### Decisions
 
@@ -661,6 +679,24 @@ define them in the file.
   the entries for prompt items keep their real step indices (round 2).
 - **The workspace loops in `.ctrlyoke/templates/` aren't in the CHANGELOG**:
   they are this repo's own templates, not shipped ones.
+- **An inherited reference the parent can't resolve** is carried into the
+  child as `{ use: "(unresolved in parent) <name>" }` (round 3). The prefix
+  can't be a preset name, so no child preset satisfies it. Extract must not
+  write the marker into a file: it writes the original reference when the new
+  file lacks that name (an honest dangling reference), and keeps the marker
+  only on a name clash.
+- **A resolved inherited reference loses its `{{var}}` `maxRetries` cap
+  check** in the child (round 3): the parent resolves it before the child's
+  substitution. Accepted; a numeric over-cap value is still rejected.
+- **`endCondition`/`preCondition` are bulk-editable keys** in the drawer
+  (round 3), which multi-step preset selection needs.
+- **Edit preset opens the workflow file without a position** until stage 4b
+  points it at the panel's presets section; the no-presets hint is plain text
+  until then.
+- **Renaming a preset in the editor** (stage 4): the name is editable only
+  while no step, member, final step or root references it; otherwise it is
+  read-only with a tooltip giving the use count. References are never
+  rewritten, so a rename can't silently change other steps.
 - **Deferred, low value:** "Did you mean" suggestions for a mistyped
   reference key (`PromptFileParser.getValidKeysAtPointer` only knows
   `$defs/endCondition` keys).
