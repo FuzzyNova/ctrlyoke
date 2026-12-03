@@ -68,7 +68,7 @@ Each queued prompt runs in a fresh session with none of your reasoning. Write it
 - If a step must wait for a long command, set `executionMode: interactive` and choose a non-Codex harness.
 - `workflow_status` lists the workflow's condition presets under
   `metadata.conditionPresets`. Check it before you queue anything; an empty
-  list means the workflow declares none. When it includes a `committed` preset, attach
+  list means the workflow declares none. Queue a deterministic script with `{ type: "script", use: "name", params: { KEY: "value" } }` when a preset has `usedAs: any`; it can also be a parallel member. When it includes a `committed` preset, attach
   `endCondition: { use: "committed" }` to every implementation step that runs on
   its own and to every lane. Never attach it to a shared-tree parallel member
   (one queued without a worktree preset): the members share one working tree, so

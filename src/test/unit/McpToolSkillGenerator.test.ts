@@ -28,7 +28,7 @@ suite("McpToolSkillGenerator", () => {
     assert.ok(reference.includes("### append_step"));
     assert.ok(
       reference.includes(
-        "Add one or more prompt steps or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Script steps cannot be appended through MCP."
+        "Add one or more prompt steps, preset script steps, or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted."
       )
     );
     assert.ok(
@@ -37,7 +37,9 @@ suite("McpToolSkillGenerator", () => {
       )
     );
     assert.ok(
-      reference.includes("- `steps` (required, array of object or object)")
+      reference.includes(
+        "- `steps` (required, array of object or object or object)"
+      )
     );
     assert.ok(reference.includes("- `source` (optional, string)"));
     assert.ok(

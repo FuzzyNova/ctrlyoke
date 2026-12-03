@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MCP agents can queue script steps from workflow condition presets marked `usedAs: any`, including alongside prompts and in parallel groups.
+
 - Templates can copy the built-in `committed` condition preset into new workflows with `_templateMeta.conditions`.
 
 - A script step can take its script and check from a condition preset: `{ type: script, use: name, params? }` on a queued step, a parallel member or the final step, with a `usedAs: any` preset from the workflow's own `conditions` map. The preset supplies the check fields, so they cannot sit beside `use`; `name`, `enabled`, `color`, `executionMode`, `errorBehavior` and `secrets` stay on the step. Authored `params` take `{{var}}` substitution. Loading and dry runs warn about a missing or unusable preset, and the step fails with an internal error under its error behavior when it runs. The dashboard keeps such a step intact when you edit its name, colour or enabled state, and shows its preset and params read-only.

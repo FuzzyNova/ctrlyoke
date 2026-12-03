@@ -1953,12 +1953,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(status.metadata.conditionPresets, [
       {
         name: "committed",
+        usedAs: "endCondition",
         script: "git status --porcelain 2>&1",
         params: [],
         maxRetries: 2,
       },
       {
         name: "inspect",
+        usedAs: "endCondition",
         script: 'node "$BUG_FILE"',
         params: ["BUG_FILE"],
         maxRetries: resolveRetryBudgetMaxRetries({ onFail: "retry" }, 0),
@@ -6287,6 +6289,100 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       "session-append"
     );
     assert.ok(persisted.steps?.[1]._runtime?.stepId);
+  });
+
+  test("appends preset scripts atomically in flat and parallel queues", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "append-preset-scripts",
+      "2026-01-01T00-00-00-000Z",
+      { executionState: EXECUTION_STATES.RUNNING }
+    );
+    const working = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    working.conditions = {
+      check: {
+        usedAs: "any",
+        script: "echo $VALUE",
+        params: ["VALUE"],
+        onFail: "stopWorkflow",
+      },
+      end: { usedAs: "endCondition", script: "echo end" },
+    };
+    await writeTrustedRunFile(run.runFilePath, working);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const script = {
+      type: "script",
+      use: "check",
+      params: { VALUE: "{{var}}" },
+      name: "Check",
+    };
+    for (const bad of [
+      { type: "script", use: "missing" },
+      { type: "script", use: "end" },
+      { type: "script", use: "check" },
+      ...[
+        "script",
+        "env",
+        "secrets",
+        "errorBehavior",
+        "executionMode",
+        "worktree",
+      ].map((key) => ({ ...script, [key]: "bad" })),
+    ]) {
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      await assert.rejects(
+        server.invokeTool("append_step", {
+          position: "end",
+          steps: [{ prompt: "first" }, bad],
+        })
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    }
+    for (const name of ["missing", "end"]) {
+      await assert.rejects(
+        server.invokeTool("append_step", {
+          position: "end",
+          steps: [{ type: "script", use: name }],
+        }),
+        /Available script presets: check \(params: VALUE\).*workflow_status/
+      );
+    }
+    await server.invokeTool("append_step", {
+      position: "end",
+      steps: [script],
+    });
+    await server.invokeTool("append_step", {
+      position: "end",
+      steps: [
+        { prompt: "before" },
+        script,
+        { prompt: "after" },
+        { parallel: [script, { prompt: "parallel" }] },
+      ],
+    });
+    const saved = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    const scripts = saved.steps!.filter(
+      (step) => "type" in step && step.type === STEP_TYPES.SCRIPT
+    );
+    assert.strictEqual(scripts.length, 3);
+    for (const step of scripts) {
+      assert.ok("script" in step);
+      assert.strictEqual(step.script, "echo $VALUE");
+      assert.deepStrictEqual(step.env, { VALUE: "{{var}}" });
+      assert.deepStrictEqual(step.mcpLiteralEnvKeys, ["VALUE"]);
+      assert.ok(!("use" in step));
+      assert.ok(!("executionMode" in step));
+    }
+    await assert.rejects(
+      server.invokeTool("edit_step", {
+        index: 0,
+        updates: { script: "echo bad" },
+      })
+    );
   });
 
   test("rejects script-marker prompts in append_step", async () => {

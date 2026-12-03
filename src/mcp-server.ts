@@ -42,7 +42,6 @@ import { isRecord } from "./utils/ctrlyokeToolViews/shared";
 import * as path from "path";
 import type {
   PromptStep,
-  SubWorkflowStep,
   WorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
@@ -278,6 +277,7 @@ import {
   MCP_WORKFLOW_STATUS_TOOL_NAME,
   type McpAppendStepArguments,
   type McpAppendStepInput,
+  type McpAppendFlatStepInput,
   type McpAppendStepResult,
   type McpClaimPathsArguments,
   type McpEditStepArguments,
@@ -296,6 +296,7 @@ import { validateMcpToolCall } from "./utils/McpSchemaValidator";
 import {
   formatUngatedAppendedStepsWarning,
   materializeMcpConditionPreset,
+  materializeMcpScriptPreset,
   summarizeMcpConditionPresets,
 } from "./utils/McpConditionPresetResolver";
 import {
@@ -590,7 +591,9 @@ function materializeConditionUpdates(
  * fail on their edits. A lane has its own worktree wherever it runs.
  */
 function gateableAppendOffsets(
-  items: readonly (McpAppendStepInput | { parallel: McpAppendStepInput[] })[],
+  items: readonly (
+    McpAppendFlatStepInput | { parallel: McpAppendFlatStepInput[] }
+  )[],
   joinsRunningGroup: boolean
 ): { steps: number[]; lanes: number[] } {
   const steps: number[] = [];
@@ -600,6 +603,10 @@ function gateableAppendOffsets(
     const members = "parallel" in item ? item.parallel : [item];
     const inGroup = "parallel" in item || joinsRunningGroup;
     for (const member of members) {
+      if ("type" in member) {
+        offset += 1;
+        continue;
+      }
       if (member.worktree) lanes.push(offset);
       else if (!inGroup) steps.push(offset);
       offset += 1;
@@ -688,8 +695,16 @@ function laneEditChange(
  */
 function materializeAppendStep(
   workingFile: WorkingFile,
-  step: McpAppendStepInput
-): PromptStep | SubWorkflowStep {
+  step: McpAppendFlatStepInput
+): WorkflowStep {
+  if ("type" in step) {
+    const { type, name, ...reference } = step;
+    return {
+      type,
+      ...(name === undefined ? {} : { name }),
+      ...materializeMcpScriptPreset(workingFile, reference),
+    };
+  }
   const { worktree, ...promptInput } = step;
   const promptStep = materializeAppendPromptStep(workingFile, promptInput);
   if (!worktree) return promptStep;
@@ -1952,8 +1967,10 @@ export class CtrlYokeMCPServer {
       "parallel" in item ? item.parallel : [item]
     );
     if (
-      promptSteps.some((step) =>
-        step.prompt.startsWith(MCP_SCRIPT_STEP_PROMPT_MARKER)
+      promptSteps.some(
+        (step) =>
+          "prompt" in step &&
+          step.prompt.startsWith(MCP_SCRIPT_STEP_PROMPT_MARKER)
       )
     ) {
       throw new Error(
@@ -1961,7 +1978,8 @@ export class CtrlYokeMCPServer {
       );
     }
     for (const step of promptSteps) {
-      assertNoAddedParentReads(MCP_APPEND_STEP_TOOL_NAME, step);
+      if ("prompt" in step)
+        assertNoAddedParentReads(MCP_APPEND_STEP_TOOL_NAME, step);
     }
     if (
       position !== QUEUE_POSITION.NEXT &&
@@ -2124,7 +2142,8 @@ export class CtrlYokeMCPServer {
       response.warnings = executionWarnings;
     }
 
-    response.effectiveSettings = requestedSteps.map((requested, offset) => {
+    response.effectiveSettings = requestedSteps.flatMap((requested, offset) => {
+      if ("type" in requested) return [];
       const index = response!.insertIndex + offset;
       const addedStep = updatedWorkingFile!.steps?.[index];
       const promptStep = addedStep ? laneOrPromptStep(addedStep) : undefined;
@@ -2133,19 +2152,21 @@ export class CtrlYokeMCPServer {
           `Failed to resolve effective settings for appended step at index ${index}`
         );
       }
-      return {
-        index,
-        ...resolveEffectiveStepSettings(promptStep, updatedWorkingFile!),
-        ...(requested.endCondition
-          ? { endConditionPreset: requested.endCondition.use }
-          : {}),
-        ...(requested.preCondition
-          ? { preConditionPreset: requested.preCondition.use }
-          : {}),
-        ...(requested.worktree
-          ? { worktreePreset: requested.worktree.use }
-          : {}),
-      };
+      return [
+        {
+          index,
+          ...resolveEffectiveStepSettings(promptStep, updatedWorkingFile!),
+          ...(requested.endCondition
+            ? { endConditionPreset: requested.endCondition.use }
+            : {}),
+          ...(requested.preCondition
+            ? { preConditionPreset: requested.preCondition.use }
+            : {}),
+          ...(requested.worktree
+            ? { worktreePreset: requested.worktree.use }
+            : {}),
+        },
+      ];
     });
 
     // A caller that never saw the workflow's presets cannot know it skipped a

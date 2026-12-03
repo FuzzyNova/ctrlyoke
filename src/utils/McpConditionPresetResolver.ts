@@ -36,6 +36,7 @@ export function summarizeMcpConditionPresets(
 ): McpConditionPresetSummary[] {
   return Object.entries(workingFile.conditions ?? {}).map(([name, preset]) => ({
     name,
+    usedAs: preset.usedAs,
     script: promptFirstLinePreview(
       preset.script,
       STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS
@@ -125,5 +126,36 @@ export function materializeMcpConditionPreset(
   return {
     ...result.value,
     ...(literalEnvKeys.length > 0 ? { mcpLiteralEnvKeys: literalEnvKeys } : {}),
+  };
+}
+
+/** Materialize a script step from an agent-selected preset. */
+export function materializeMcpScriptPreset(
+  workingFile: WorkingFile,
+  reference: ConditionPresetReference
+) {
+  const result = resolveConditionPreset(
+    workingFile.conditions,
+    reference,
+    CONDITION_USE_SITES.SCRIPT_STEP
+  );
+  if (!result.resolved) {
+    const usable = Object.fromEntries(
+      Object.entries(workingFile.conditions ?? {}).filter(
+        ([, preset]) => preset.usedAs === "any"
+      )
+    );
+    const list = formatDeclaredPresetList(usable, (name, preset) =>
+      preset.params?.length
+        ? `${name} (params: ${preset.params.join(", ")})`
+        : name
+    );
+    const hint = `Available script presets: ${list}. ${MCP_WORKFLOW_STATUS_TOOL_NAME} lists each preset under metadata.conditionPresets.`;
+    throw new Error(`scriptStep: ${result.message} ${hint}`);
+  }
+  const keys = Object.keys(reference.params ?? {});
+  return {
+    ...result.value,
+    ...(keys.length ? { mcpLiteralEnvKeys: keys } : {}),
   };
 }

@@ -2,6 +2,7 @@ import {
   EXECUTION_MODES,
   QUEUE_POSITION,
   type ExecutionMode,
+  type ConditionPresetUsedAs,
   type QueuePosition,
 } from "../types/DashboardConstants";
 import type { ParallelGroupInsertPlacement } from "../core/ParallelGroupTopology";
@@ -62,6 +63,7 @@ export interface McpWorktreePresetSummary {
 export interface McpConditionPresetSummary {
   /** The name to pass as `use`. */
   name: string;
+  usedAs: ConditionPresetUsedAs;
   /** First line of the preset's script, so a caller can tell what it checks. */
   script: string;
   /** Declared params; every one must be supplied when attaching the preset. */
@@ -70,13 +72,23 @@ export interface McpConditionPresetSummary {
   maxRetries: number;
 }
 
+export interface McpAppendScriptStepInput {
+  type: "script";
+  use: string;
+  params?: Record<string, string>;
+  name?: string;
+}
+
+export type McpAppendFlatStepInput =
+  McpAppendStepInput | McpAppendScriptStepInput;
+
 export interface McpAppendParallelGroupInput {
-  parallel: McpAppendStepInput[];
+  parallel: McpAppendFlatStepInput[];
   failFast?: boolean;
 }
 
 export type McpAppendQueueItem =
-  McpAppendStepInput | McpAppendParallelGroupInput;
+  McpAppendFlatStepInput | McpAppendParallelGroupInput;
 
 export interface McpAppendStepArguments {
   steps: McpAppendQueueItem[];
@@ -378,8 +390,23 @@ const MCP_APPEND_STEP_INPUT_SCHEMA: McpToolInputSchema = {
 };
 
 const MCP_APPEND_QUEUE_ITEM_FLAT_SCHEMA: McpToolInputSchema = {
-  ...MCP_APPEND_STEP_INPUT_SCHEMA,
-  additionalProperties: false,
+  oneOf: [
+    { ...MCP_APPEND_STEP_INPUT_SCHEMA, additionalProperties: false },
+    {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        type: { type: "string", enum: ["script"] },
+        use: {
+          type: "string",
+          description: "Name of a usedAs: any condition preset.",
+        },
+        params: { type: "object", additionalProperties: { type: "string" } },
+        name: { type: "string" },
+      },
+      required: ["type", "use"],
+    },
+  ],
 };
 
 /** Published queue-item union for the Phase 3B append_step contract. */
@@ -505,7 +532,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_WORKFLOW_STATUS_TOOL_NAME,
     description:
-      "See each workflow step's type, status, sessionId, and whether it resumes an earlier session (resumeSession, including a value inherited from the workflow). Each prompt step also shows its harness and executionMode (interactive or headless): what it ran with once started, otherwise what it will run with. Finished prompt steps include gitOutcome when the git snapshot succeeded: HEAD at start and end for each repository, plus whether the tree was dirty at the end. This is advisory data, not an execution gate; it is omitted when unavailable. Prompt steps include a prompt preview; script steps include a script preview. A workflow step, including a lane queued with worktree { use }, includes childRun with its workflowKey and runRef (omitted when the step failed before a child run existed, leaving only its outcome): while the child runs, also its executionState and, for a lane, its worktree branch; once settled, its outcome, including a lane's branch and merge result. metadata shows the workflow's harness, model, resumeSession, and executionMode, which appended prompt steps inherit; append_step can override these. metadata.conditionPresets lists the condition presets you can attach to a step as endCondition or preCondition { use: name }, with each one's script preview, required params, and retry limit; an empty list means the workflow declares none. metadata.worktreePresets lists the worktree presets you can queue a step in its own worktree with (append_step worktree { use: name }), with whether each merges back and its setup preview; an empty list means lanes are unavailable. A headless step cannot wait on background work: its process exits when the agent ends its turn. Codex cannot wait on background work in either mode. Finished prompt steps also report tokens, cost and contextWindow. self shows your own step's contextWindow (usedTokens, size, percentUsed) and tokens while you run: check self.contextWindow before cutting a task short for context, and finish the work if you're below ~80%. self is omitted when the call can't be tied to a step of the attached run. Call read_output with a step's index to read its full prompt or script. Pass run to inspect the attached workflow or one of its descendant runs; descendants at any depth are accepted.",
+      "See each workflow step's type, status, sessionId, and whether it resumes an earlier session (resumeSession, including a value inherited from the workflow). Each prompt step also shows its harness and executionMode (interactive or headless): what it ran with once started, otherwise what it will run with. Finished prompt steps include gitOutcome when the git snapshot succeeded: HEAD at start and end for each repository, plus whether the tree was dirty at the end. This is advisory data, not an execution gate; it is omitted when unavailable. Prompt steps include a prompt preview; script steps include a script preview. A workflow step, including a lane queued with worktree { use }, includes childRun with its workflowKey and runRef (omitted when the step failed before a child run existed, leaving only its outcome): while the child runs, also its executionState and, for a lane, its worktree branch; once settled, its outcome, including a lane's branch and merge result. metadata shows the workflow's harness, model, resumeSession, and executionMode, which appended prompt steps inherit; append_step can override these. metadata.conditionPresets lists the condition presets you can attach to a step as endCondition or preCondition { use: name }, with each one's usedAs, script preview, required params, and retry limit; usedAs any also permits a script step; an empty list means the workflow declares none. metadata.worktreePresets lists the worktree presets you can queue a step in its own worktree with (append_step worktree { use: name }), with whether each merges back and its setup preview; an empty list means lanes are unavailable. A headless step cannot wait on background work: its process exits when the agent ends its turn. Codex cannot wait on background work in either mode. Finished prompt steps also report tokens, cost and contextWindow. self shows your own step's contextWindow (usedTokens, size, percentUsed) and tokens while you run: check self.contextWindow before cutting a task short for context, and finish the work if you're below ~80%. self is omitted when the call can't be tied to a step of the attached run. Call read_output with a step's index to read its full prompt or script. Pass run to inspect the attached workflow or one of its descendant runs; descendants at any depth are accepted.",
     inputSchema: {
       type: "object",
       properties: { run: MCP_DESCENDANT_RUN_SCHEMA },
@@ -514,7 +541,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_APPEND_STEP_TOOL_NAME,
     description:
-      "Add one or more prompt steps or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Script steps cannot be appended through MCP. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps.",
+      "Add one or more prompt steps, preset script steps, or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Queue a script with { type: script, use: <preset>, params?: {...}, name?: <label> }; only usedAs any presets qualify and their params are literal. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps.",
     inputSchema: {
       type: "object",
       properties: {
