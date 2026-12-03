@@ -395,6 +395,45 @@ suite("InlineProjectionService run-mode frames", () => {
     );
   });
 
+  test("a run-mode load finishing during a run-view navigation is voided", async () => {
+    await showPlaceholderChild();
+    const publisher = (orchestrator as any).runViewPublisher;
+    const shownAddress = (orchestrator as any).getViewAddress(CLIENT);
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const read = publisher.readAddressedRunView.bind(publisher);
+    publisher.readAddressedRunView = async (...args: unknown[]) => {
+      const view = await read(...args);
+      await gate;
+      return view;
+    };
+    const shown = publisher.shownRuns.get(CLIENT).runAddress;
+    const inFlight = publisher.loadShownRunViewForClient(
+      shownAddress,
+      shown,
+      () => {},
+      CLIENT
+    );
+    // The navigation's own availability check is the window between the
+    // orchestrator's unwatch and the publisher's release.
+    const assertAvailable = publisher.assertRunAvailable.bind(publisher);
+    let checks = 0;
+    publisher.assertRunAvailable = async (...args: unknown[]) => {
+      // The first check is the orchestrator's refusal gate; the second is the
+      // publisher's own, after the orchestrator voided and unwatched.
+      if (++checks === 2) {
+        openGate();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return assertAvailable(...args);
+    };
+    await orchestrator.loadRunViewForClient(runAddress, () => {}, CLIENT);
+    assert.strictEqual(await inFlight, false);
+    assert.ok(!publisher.shownRuns.has(CLIENT));
+  });
+
   test("switching workflows forgets the child view without rebinding the base", async () => {
     await showPlaceholderChild();
     const publisher = (orchestrator as any).runViewPublisher;

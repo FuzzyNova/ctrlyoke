@@ -4167,6 +4167,10 @@ export class WorkflowOrchestrator
     // frames and the publisher's record of what it shows untouched.
     await this.runViewPublisher.assertAddressAvailable(address);
     this.inlineProjectionService.clear(clientId);
+    // Void an in-flight run-mode load first: one that finished between the
+    // unwatch and the publisher's own release would install a watcher that
+    // nothing removes.
+    this.runViewPublisher.voidClientLoad(clientId);
     this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,

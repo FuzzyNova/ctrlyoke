@@ -327,8 +327,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   private readonly runHistoryCache: RunHistoryCache;
   /** Clients whose current view is an interim child-run view. */
   private readonly childViewClients = new Set<string>();
-  /** The in-flight run-mode load per client; forgetting the client voids it. */
-  private readonly shownLoadTokens = new Map<string, symbol>();
+  /** The in-flight view load per client; a newer load or forgetting the client voids it. */
+  private readonly loadTokens = new Map<string, symbol>();
+  /** The run whose child rows each client was last sent, for cache eviction. */
+  private readonly rowRuns = new Map<string, RunAddress>();
   /** The child run each run-mode client was last shown, so paging need not re-resolve its address. */
   private readonly shownRuns = new Map<
     string,
@@ -348,6 +350,25 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     );
   }
 
+  private beginLoad(clientId: string): symbol {
+    const token = Symbol(clientId);
+    this.loadTokens.set(clientId, token);
+    return token;
+  }
+
+  private isCurrentLoad(clientId: string, token: symbol): boolean {
+    return this.loadTokens.get(clientId) === token;
+  }
+
+  private endLoad(clientId: string, token: symbol): void {
+    if (this.isCurrentLoad(clientId, token)) this.loadTokens.delete(clientId);
+  }
+
+  /** Void the client's in-flight load, so it delivers nothing and installs nothing. */
+  voidClientLoad(clientId: string): void {
+    this.loadTokens.delete(clientId);
+  }
+
   private shownRunOfClient(clientId: string): RunAddress | undefined {
     const address = this.getViewAddress(clientId);
     return address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
@@ -358,10 +379,14 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   }
 
   dispose(): void {
-    for (const clientId of this.childRowTimers.keys())
-      this.dropClientPin(clientId);
-    for (const [clientId] of this.host.registry.getViewMessageSinks())
-      this.dropClientPin(clientId);
+    for (const timer of this.childRowTimers.values()) clearTimeout(timer);
+    this.childRowTimers.clear();
+    this.rowRuns.clear();
+    this.loadTokens.clear();
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      this.runHistoryCache.unpin(clientId);
+      this.host.externalRunWatch.unwatchChildRows?.(clientId);
+    }
     this.childRunRowReader.clear();
   }
 
@@ -397,7 +422,24 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const timer = this.childRowTimers.get(clientId);
     if (timer) clearTimeout(timer);
     this.childRowTimers.delete(clientId);
-    this.childRunRowReader.clear();
+    this.evictRowCaches(clientId);
+  }
+
+  /**
+   * Drop the reader caches of the run a client's rows described, unless
+   * another client still shows that run (or one inside it).
+   */
+  private evictRowCaches(clientId: string): void {
+    const run = this.rowRuns.get(clientId);
+    this.rowRuns.delete(clientId);
+    const root = this.host.workspaceRoot;
+    if (!run || !root) return;
+    const dir = WorkflowPaths.runAddressDir(root, run);
+    for (const other of this.rowRuns.values()) {
+      const otherDir = WorkflowPaths.runAddressDir(root, other);
+      if (otherDir === dir || otherDir.startsWith(dir + path.sep)) return;
+    }
+    this.childRunRowReader.clearRun(dir);
   }
 
   /** The cached JSON of a history this publisher delivered, for transports that splice it. */
@@ -601,20 +643,21 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     requestId?: string
   ): Promise<boolean> {
     const workspaceRoot = this.requireWorkspaceRoot();
-    const token = Symbol(clientId);
-    this.shownLoadTokens.set(clientId, token);
+    const token = this.beginLoad(clientId);
     try {
-      const boundWorkflowId = await this.bindClientToShownRun(
-        runAddress,
-        clientId
-      );
       const view = await this.readAddressedRunView(
         workspaceRoot,
         address,
         `request=${requestId ?? "none"}`,
         runAddress
       );
-      if (this.shownLoadTokens.get(clientId) !== token) return false;
+      // A voided load must not bind: the bind is synchronous, so checking
+      // first and binding straight after leaves nothing behind.
+      if (!this.isCurrentLoad(clientId, token)) return false;
+      const boundWorkflowId = await this.bindClientToShownRun(
+        runAddress,
+        clientId
+      );
       this.shownRuns.set(clientId, { address, runAddress });
       this.deliverRunView(
         address,
@@ -630,9 +673,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       );
       return true;
     } finally {
-      if (this.shownLoadTokens.get(clientId) === token) {
-        this.shownLoadTokens.delete(clientId);
-      }
+      this.endLoad(clientId, token);
     }
   }
 
@@ -665,7 +706,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   /** Release state retained for a disconnected or navigating client. */
   forgetClient(clientId: string): void {
-    this.shownLoadTokens.delete(clientId);
+    this.voidClientLoad(clientId);
     this.childViewClients.delete(clientId);
     this.shownRuns.delete(clientId);
     this.dropClientPin(clientId);
@@ -751,34 +792,41 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     // pin go. `childViewClients` stays for the bind below to consume: it is
     // what makes a placeholder-bound child re-announce its binding and replay.
     this.releaseShownRun(clientId);
-    // This must remain first: binding is lineage-scoped and controls terminals,
-    // live-message filtering, prompt execution, and every edit.
-    const boundWorkflowId = await this.bindClientToAddressedLineage(
-      address,
-      send,
-      clientId
-    );
-    const view = await this.readAddressedRunView(
-      workspaceRoot,
-      address,
-      `request=${requestId ?? "none"}`
-    );
-    this.deliverRunView(
-      address,
-      view,
-      send,
-      clientId,
-      boundWorkflowId,
-      requestId,
-      definitionRollback,
-      announceReplayBoundary,
-      skipTerminalReplay
-    );
+    const token = this.beginLoad(clientId);
+    try {
+      // This must remain first: binding is lineage-scoped and controls terminals,
+      // live-message filtering, prompt execution, and every edit.
+      const boundWorkflowId = await this.bindClientToAddressedLineage(
+        address,
+        send,
+        clientId
+      );
+      const view = await this.readAddressedRunView(
+        workspaceRoot,
+        address,
+        `request=${requestId ?? "none"}`
+      );
+      // The client disconnected or moved on while the view was read.
+      if (!this.isCurrentLoad(clientId, token)) return;
+      this.deliverRunView(
+        address,
+        view,
+        send,
+        clientId,
+        boundWorkflowId,
+        requestId,
+        definitionRollback,
+        announceReplayBoundary,
+        skipTerminalReplay
+      );
+    } finally {
+      this.endLoad(clientId, token);
+    }
   }
 
   /** The client's shown child run and history pin, released; its binding is left to the next bind. */
   private releaseShownRun(clientId: string): void {
-    this.shownLoadTokens.delete(clientId);
+    this.voidClientLoad(clientId);
     this.shownRuns.delete(clientId);
     this.dropClientPin(clientId);
   }
@@ -1373,8 +1421,13 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
         ? runAddressOfView(address)
         : undefined);
-    if (rowRun) this.watchChildRows(clientId, rowRun);
-    else this.host.externalRunWatch.unwatchChildRows?.(clientId);
+    if (rowRun) {
+      this.rowRuns.set(clientId, rowRun);
+      this.watchChildRows(clientId, rowRun);
+    } else {
+      this.rowRuns.delete(clientId);
+      this.host.externalRunWatch.unwatchChildRows?.(clientId);
+    }
     noteMemoryActivity(
       `runView ${describeViewAddress(address)} client=${clientId.slice(0, 12)} historyEntries=${view.history?.orderedEntries?.length ?? 0}`
     );

@@ -34,6 +34,13 @@ import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import { createRunParent } from "../helpers/inlineProjectionHarness";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import type {
+  InlineViewAddress,
+  WorkflowStep,
+} from "../../types/CtrlYokeTypes";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { MessageBatchMessage } from "../../types/WebviewMessageTypes";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
@@ -208,6 +215,17 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
 }
 
 class FakeExternalRunWatch implements RunViewPublisherExternalRunWatchPort {
+  readonly watchedRows: string[] = [];
+  readonly unwatchedRows: string[] = [];
+
+  async watchChildRows(clientId: string): Promise<void> {
+    this.watchedRows.push(clientId);
+  }
+
+  unwatchChildRows(clientId: string): void {
+    this.unwatchedRows.push(clientId);
+  }
+
   hasSession(): boolean {
     return false;
   }
@@ -229,17 +247,19 @@ async function createPublisher(
   registry: FakeRegistry;
   events: string[];
   lineageRepository: FakeLineageRepository;
+  externalRunWatch: FakeExternalRunWatch;
 }> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-run-view-"));
   const events: string[] = [];
   const registry = new FakeRegistry(events);
   const lineageRepository = new FakeLineageRepository(events);
+  const externalRunWatch = new FakeExternalRunWatch();
   const publisher = new RunViewPublisher(
     {
       workspaceRoot: root,
       lineageRepository,
       registry,
-      externalRunWatch: new FakeExternalRunWatch(),
+      externalRunWatch,
       loadFreshInstanceAndReplay: async () => {},
       findExecutionRunRef: () => options.executionRunRef,
       getActiveTerminalWorkflowRefs: () => [],
@@ -250,7 +270,14 @@ async function createPublisher(
       pagingThresholdBytes: options.pagingThresholdBytes,
     }
   );
-  return { root, publisher, registry, events, lineageRepository };
+  return {
+    root,
+    publisher,
+    registry,
+    events,
+    lineageRepository,
+    externalRunWatch,
+  };
 }
 
 async function writeAddressedFile(
@@ -1910,5 +1937,184 @@ suite("RunViewPublisher run-history cache", () => {
         undefined
       );
     });
+  });
+});
+
+suite("RunViewPublisher child row lifecycle", () => {
+  let fixtureRoot: string | undefined;
+
+  teardown(async () => {
+    if (fixtureRoot) await fs.rm(fixtureRoot, { recursive: true, force: true });
+    fixtureRoot = undefined;
+  });
+
+  async function setUpRun(withChild: boolean) {
+    const harness = await createPublisher();
+    fixtureRoot = harness.root;
+    const parent = await createRunParent(
+      harness.root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const child = WorkflowPaths.childAddressOf(parent.runAddress, [
+      { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
+    ]);
+    if (withChild) {
+      await writeChildRunFixture({
+        stateRoot: harness.root,
+        workflowKey: parent.workflowKey,
+        runRef: parent.runRef,
+        child: child.child,
+      });
+    }
+    const inline: InlineViewAddress = {
+      workflowKey: parent.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: parent.runAddress,
+      inlinePath: [parent.wrapperId],
+    };
+    return { ...harness, parent, child, inline };
+  }
+
+  function spyOnReader(publisher: RunViewPublisher) {
+    const reader = (publisher as any).childRunRowReader;
+    const calls = { clear: 0, clearRun: [] as string[] };
+    const clear = reader.clear.bind(reader);
+    const clearRun = reader.clearRun.bind(reader);
+    reader.clear = () => {
+      calls.clear++;
+      clear();
+    };
+    reader.clearRun = (dir: string) => {
+      calls.clearRun.push(dir);
+      clearRun(dir);
+    };
+    return calls;
+  }
+
+  test("sends child rows for a run with children and none otherwise", async () => {
+    const withChild = await setUpRun(true);
+    const sent: any[] = [];
+    await withChild.publisher.loadRunViewForClient(
+      withChild.parent.runAddress,
+      (message) => sent.push(message),
+      "client"
+    );
+    const loaded = sent.find((m) => m.type === MESSAGE_TYPES.RUN_VIEW_LOADED);
+    assert.strictEqual(loaded.childRunRows.length, 1);
+    await fs.rm(fixtureRoot!, { recursive: true, force: true });
+
+    const without = await setUpRun(false);
+    const bare: any[] = [];
+    await without.publisher.loadRunViewForClient(
+      without.parent.runAddress,
+      (message) => bare.push(message),
+      "client"
+    );
+    assert.deepStrictEqual(
+      bare.find((m) => m.type === MESSAGE_TYPES.RUN_VIEW_LOADED).childRunRows,
+      []
+    );
+  });
+
+  test("one client leaving a run keeps the reader caches another client shows", async () => {
+    const { publisher, parent, root } = await setUpRun(true);
+    const calls = spyOnReader(publisher);
+    for (const clientId of ["a", "b"])
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        () => {},
+        clientId
+      );
+    publisher.forgetClient("a");
+    assert.deepStrictEqual(calls.clearRun, []);
+    assert.strictEqual(calls.clear, 0);
+    publisher.forgetClient("b");
+    assert.deepStrictEqual(calls.clearRun, [
+      WorkflowPaths.runAddressDir(root, parent.runAddress),
+    ]);
+    assert.strictEqual(calls.clear, 0);
+  });
+
+  test("dispose clears the reader once and releases timers and watches", async () => {
+    const { publisher, parent, child, externalRunWatch } = await setUpRun(true);
+    const calls = spyOnReader(publisher);
+    for (const clientId of ["a", "b"]) {
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        () => {},
+        clientId
+      );
+    }
+    publisher.scheduleChildRows(child);
+    const timers = (publisher as any).childRowTimers as Map<string, unknown>;
+    assert.strictEqual(timers.size, 2);
+    publisher.dispose();
+    assert.strictEqual(timers.size, 0);
+    assert.strictEqual(calls.clear, 1);
+    assert.deepStrictEqual([...externalRunWatch.unwatchedRows].sort(), [
+      "a",
+      "a",
+      "b",
+      "b",
+    ]);
+  });
+
+  test("forgetting a client releases its row timer and watch", async () => {
+    const { publisher, parent, child, externalRunWatch } = await setUpRun(true);
+    await publisher.loadRunViewForClient(parent.runAddress, () => {}, "client");
+    assert.deepStrictEqual(externalRunWatch.watchedRows, ["client"]);
+    publisher.scheduleChildRows(child);
+    const timers = (publisher as any).childRowTimers as Map<string, unknown>;
+    assert.strictEqual(timers.size, 1);
+    publisher.forgetClient("client");
+    assert.strictEqual(timers.size, 0);
+    assert.ok(externalRunWatch.unwatchedRows.includes("client"));
+  });
+
+  test("a view load racing a disconnect delivers, pins and watches nothing", async () => {
+    const { publisher, parent, externalRunWatch } = await setUpRun(true);
+    const sent: any[] = [];
+    const read = (publisher as any).readAddressedRunView.bind(publisher);
+    (publisher as any).readAddressedRunView = async (...args: unknown[]) => {
+      const view = await read(...args);
+      publisher.forgetClient("client");
+      return view;
+    };
+    await publisher.loadRunViewForClient(
+      parent.runAddress,
+      (message) => sent.push(message),
+      "client"
+    );
+    assert.deepStrictEqual(
+      sent.filter((m) => m.type === MESSAGE_TYPES.RUN_VIEW_LOADED),
+      []
+    );
+    assert.deepStrictEqual(externalRunWatch.watchedRows, []);
+    assert.strictEqual((publisher as any).rowRuns.size, 0);
+  });
+
+  test("a voided run-mode load leaves no bind behind", async () => {
+    const { publisher, registry, parent, child, inline } = await setUpRun(true);
+    registry.addRunInstance(
+      child,
+      new FakeInstance("live-child", parent.runPath)
+    );
+    const read = (publisher as any).readAddressedRunView.bind(publisher);
+    (publisher as any).readAddressedRunView = async (...args: unknown[]) => {
+      const view = await read(...args);
+      publisher.forgetClient("client");
+      return view;
+    };
+    const shown = await publisher.loadShownRunViewForClient(
+      inline,
+      child,
+      () => {},
+      "client"
+    );
+    assert.strictEqual(shown, false);
+    assert.strictEqual(registry.getViewedWorkflowId("client"), null);
+    assert.ok(!(publisher as any).childViewClients.has("client"));
+    assert.ok(!(publisher as any).shownRuns.has("client"));
   });
 });

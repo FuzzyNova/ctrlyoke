@@ -14,6 +14,7 @@ import {
   type ExternalRunWatchLineageRepository,
 } from "../../core/orchestration/ExternalRunWatchCoordinator";
 import type { FileWatcher, FileWatcherFactory } from "../../core/HostPorts";
+import { NodeFileWatcherFactory } from "../../platform/NodeFileWatcher";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import type {
   QueueState,
@@ -299,6 +300,86 @@ suite("shown child run watch", () => {
       );
     } finally {
       clearInterval(interval);
+      coordinator.dispose();
+    }
+  });
+});
+
+suite("child row watch", () => {
+  const dirs: string[] = [];
+
+  teardown(async () => {
+    for (const dir of dirs.splice(0))
+      await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  async function tempRunDir(): Promise<string> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-rows-"));
+    dirs.push(dir);
+    await fs.writeFile(
+      path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
+      "{}",
+      "utf8"
+    );
+    return dir;
+  }
+
+  test("notices the first child appearing under a run with no children", async () => {
+    const runDir = await tempRunDir();
+    const { coordinator, host } = createCoordinator(runDir);
+    (host as { fileWatcherFactory: FileWatcherFactory }).fileWatcherFactory =
+      new NodeFileWatcherFactory();
+    let changed: () => void = () => undefined;
+    const fired = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    try {
+      await coordinator.watchChildRows("client", runDir, () => changed());
+      // Let the OS watchers become ready before the child is published.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await fs.mkdir(path.join(runDir, "children", "000000000001", "1"), {
+        recursive: true,
+      });
+      await Promise.race([
+        fired,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("no refresh after children/ appeared")),
+            5000
+          )
+        ),
+      ]);
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
+  test("a watch superseded while listing children installs nothing", async () => {
+    const first = await tempRunDir();
+    const second = await tempRunDir();
+    const { coordinator, host } = createCoordinator(first);
+    try {
+      const superseded = coordinator.watchChildRows("client", first, () => {});
+      const current = coordinator.watchChildRows("client", second, () => {});
+      await Promise.all([superseded, current]);
+      // Only the current watch's watchers exist: the same count as a watch
+      // that was never superseded.
+      const baseline = createCoordinator(second);
+      try {
+        await baseline.coordinator.watchChildRows("client", second, () => {});
+        assert.ok(baseline.host.fileWatcherFactory.watchers.length > 0);
+        assert.strictEqual(
+          host.fileWatcherFactory.watchers.length,
+          baseline.host.fileWatcherFactory.watchers.length
+        );
+      } finally {
+        baseline.coordinator.dispose();
+      }
+      coordinator.unwatchChildRows("client");
+      assert.ok(
+        host.fileWatcherFactory.watchers.every((watcher) => watcher.disposed)
+      );
+    } finally {
       coordinator.dispose();
     }
   });
