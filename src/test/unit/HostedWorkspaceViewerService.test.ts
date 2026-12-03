@@ -97,10 +97,18 @@ suite("HostedWorkspaceViewerService", function () {
   }
 
   function runGit(cwd: string, ...args: string[]): string {
-    return execFileSync("git", ["-C", cwd, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
+    try {
+      return execFileSync("git", ["-C", cwd, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    } catch (error) {
+      const failure = error as Error & { stderr?: string; stdout?: string };
+      throw new Error(
+        `${failure.message}\nstdout: ${failure.stdout ?? ""}\nstderr: ${failure.stderr ?? ""}`,
+        { cause: error }
+      );
+    }
   }
 
   function configureGitIdentity(cwd: string): void {

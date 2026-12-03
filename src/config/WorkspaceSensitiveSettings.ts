@@ -273,6 +273,18 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
     summarize: summarizeProgramValue,
   },
   {
+    path: SETTING_PATHS.CONDITION_PRESETS,
+    shape: SENSITIVE_SETTING_SHAPES.MAP,
+    isSensitive: isPresent,
+    summarize: (value) =>
+      summarizeValue(isPlainObject(value) ? value.script : value),
+  },
+  {
+    path: SETTING_PATHS.DEFAULTS_CONDITIONS,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) => Array.isArray(value) && value.length > 0,
+  },
+  {
     path: SETTING_PATHS.DEFAULTS_END_CONDITION,
     shape: SENSITIVE_SETTING_SHAPES.VALUE,
     isSensitive: isPresent,
@@ -496,7 +508,7 @@ function forEachSensitiveValue(
         if (!descriptor.isSensitive(value)) continue;
         const leafPath = `${descriptor.path}.${key}`;
         visit(
-          createRequest(leafPath, value),
+          createDescriptorRequest(descriptor, leafPath, value),
           valuesEqual(
             value,
             isPlainObject(userValue) ? userValue[key] : undefined

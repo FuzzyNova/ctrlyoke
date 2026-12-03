@@ -56,6 +56,8 @@ const globalSettings: GlobalSettings = {
   priorContext: PRIOR_CONTEXT_KEYWORDS.ALL,
   workspaceRoot: "",
   defaultErrorBehavior: null,
+  conditionPresets: {},
+  defaultConditions: [],
   defaultEndCondition: null,
   defaultPreCondition: null,
   defaultUsageGuard: null,

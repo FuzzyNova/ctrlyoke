@@ -17,6 +17,15 @@
       "default": 1,
       "description": "Settings format version. Absent means format 1. ctrlyoke stamps this field when it writes settings; an older host reads newer settings best-effort but refuses to write them."
     },
+    "conditionPresets": {
+      "type": "object",
+      "description": "Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+        "not": { "enum": ["committed"] }
+      },
+      "additionalProperties": { "$ref": "../v2/workflow.json#/$defs/conditionPreset" }
+    },
     "general": {
       "type": "object",
       "description": "General format, template, and behavior settings.",
@@ -236,6 +245,13 @@
             "headlessApprovals": "deny",
             "headlessApprovalTimeoutSec": 60
           }
+        },
+        "conditions": {
+          "type": "array",
+          "description": "Names of built-in or library presets copied into new runs and drafts when the source omits conditions. Unknown names are skipped with a warning. An explicit conditions map, even empty, takes precedence. A non-empty workspace value requires approval.",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "default": []
         },
         "endCondition": {
           "$ref": "workflow.json#/$defs/endConditionDefault",

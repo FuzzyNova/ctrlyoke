@@ -1,3 +1,4 @@
+import { getReservedConditionPresetNames } from "../../types/BuiltInConditionPresets";
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
@@ -712,6 +713,35 @@ suite("Workflow template schema", () => {
       }),
       true,
       JSON.stringify(validateSettings.errors)
+    );
+    const preset = {
+      usedAs: "any",
+      script: "npm test",
+      onFail: "stopWorkflow",
+    };
+    assert.strictEqual(
+      validateSettings({
+        conditionPresets: { test: preset },
+        defaults: { conditions: ["test", "committed"] },
+      }),
+      true,
+      JSON.stringify(validateSettings.errors)
+    );
+    assert.strictEqual(
+      validateSettings({ conditionPresets: { committed: preset } }),
+      false
+    );
+    assert.strictEqual(
+      validateSettings({ conditionPresets: { test: { script: "npm test" } } }),
+      false
+    );
+    assert.strictEqual(
+      validateSettings({ defaults: { conditions: ["test", "test"] } }),
+      false
+    );
+    assert.deepStrictEqual(
+      settingsSchema.properties.conditionPresets.propertyNames.not.enum,
+      getReservedConditionPresetNames()
     );
     assert.strictEqual(
       validateSettings({ defaults: { harness: "not-a-harness" } }),

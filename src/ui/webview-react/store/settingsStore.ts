@@ -174,6 +174,8 @@ export interface GlobalSettings {
   priorContext: string;
   workspaceRoot: string;
   defaultErrorBehavior: ErrorBehavior | null;
+  conditionPresets: Record<string, ConditionPreset>;
+  defaultConditions: string[];
   defaultEndCondition: EndCondition | null;
   defaultPreCondition: PreCondition | null;
   /** Mirrored `defaults.usageGuard`; null = off. */
@@ -524,6 +526,8 @@ const initialGlobalSettings: GlobalSettings = {
   priorContext: "none",
   workspaceRoot: "",
   defaultErrorBehavior: null,
+  conditionPresets: {},
+  defaultConditions: [],
   defaultEndCondition: null,
   defaultPreCondition: null,
   defaultUsageGuard: null,

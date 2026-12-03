@@ -161,6 +161,8 @@ export const CONFIG_KEYS = {
   DEFAULTS_SECRETS: "defaults.secrets",
   DEFAULTS_RESUME_SESSION: "defaults.resumeSession",
   DEFAULTS_PRIOR_CONTEXT: "defaults.priorContext",
+  CONDITION_PRESETS: SETTING_PATHS.CONDITION_PRESETS,
+  DEFAULTS_CONDITIONS: SETTING_PATHS.DEFAULTS_CONDITIONS,
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",
   DEFAULTS_USAGE_GUARD: "defaults.usageGuard",
@@ -541,9 +543,16 @@ export const ConfigurationUtils = {
       : CTRLYOKE_SETTINGS_DEFAULTS.execution.regexTimeoutSec;
   },
 
-  /**
-   * Get the default end condition for new workflows (null/undefined = disabled)
-   */
+  /** Get the named condition preset library. */
+  getConditionPresets() {
+    return configService.get(CONFIG_KEYS.CONDITION_PRESETS);
+  },
+
+  getDefaultConditions(): string[] {
+    return configService.get(CONFIG_KEYS.DEFAULTS).conditions;
+  },
+
+  /** Get the default end condition for new workflows (null/undefined = disabled). */
   getDefaultEndCondition(): EndCondition | null | undefined {
     return configService.get(CONFIG_KEYS.DEFAULTS).endCondition;
   },

@@ -104,6 +104,8 @@ workflow author's control while letting an agent choose a gate per step.
 
 ## Condition presets {#condition-presets}
 
+Settings can hold a `conditionPresets` library and a `defaults.conditions` list of built-in or library names. When a source workflow omits `conditions`, checked presets are copied into each new run or draft; an explicit map, including an empty one, takes precedence. Unknown names are skipped with a warning. The source file is not rewritten, so save the presets into the workflow for portability.
+
 The built-in `committed` preset checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Templates can copy it into a new workflow with `_templateMeta.conditions: [committed]`; the workflow holds an editable copy.
 
 In Workflow Properties, open Validation and expand **Condition presets** to add, edit, or remove presets. **Edit preset** in a reference opens its row there. Changes apply to every step that uses the preset; removing it leaves existing references with a warning.

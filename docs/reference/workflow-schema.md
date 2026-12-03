@@ -121,6 +121,7 @@ Default values for <code v-pre>{{varName}}</code> substitutions. Not substituted
 ### `conditions` {#workflow-file-conditions}
 
 - **Type:** map of [Condition presets](#condition-presets)
+- **Settings default:** [`defaults.conditions`](/reference/settings#defaults-conditions)
 
 Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `"$BUG_FILE"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.
 

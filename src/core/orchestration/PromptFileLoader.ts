@@ -1,3 +1,4 @@
+import { seedConditionPresets } from "../../types/BuiltInConditionPresets";
 import * as path from "path";
 import { PromptFileParser } from "../PromptFileParser";
 import { PromptQueue } from "../PromptQueue";
@@ -685,6 +686,18 @@ export class PromptFileLoader {
     }
     if (explicitValues.hooks === undefined) {
       defaults.hooks = ConfigurationUtils.getDefaultHooks();
+    }
+    if (explicitValues.conditions === undefined) {
+      const seeded = seedConditionPresets(
+        ConfigurationUtils.getConditionPresets(),
+        ConfigurationUtils.getDefaultConditions()
+      );
+      if (seeded.unknownNames.length)
+        Log.warn(
+          `[PromptFileLoader] Unknown default condition presets: ${seeded.unknownNames.join(", ")}`
+        );
+      if (Object.keys(seeded.conditions).length)
+        defaults.conditions = seeded.conditions;
     }
     if (explicitValues.endCondition === undefined) {
       defaults.endCondition =

@@ -2109,6 +2109,8 @@ export interface GlobalSettingsUpdatedMessage {
     harnessColors?: HarnessColorSettings;
     accessibility?: UiAccessibilitySettings;
     spelling?: SpellingSettings;
+    conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
+    defaultConditions?: string[];
     worktree?: CtrlYokeGlobalSettings["defaults"]["worktree"];
     worktrees?: CtrlYokeGlobalSettings["worktrees"];
     externalFileRootsByScope?: ExternalFileRootsByScope;

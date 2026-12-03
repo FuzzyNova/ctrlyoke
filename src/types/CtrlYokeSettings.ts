@@ -45,6 +45,7 @@ import {
   ICON_FG_COLOR_DEFAULT,
 } from "./IconColorDefaults";
 import type {
+  ConditionPreset,
   ErrorBehavior,
   EndCondition,
   McpServerConfig,
@@ -168,6 +169,8 @@ export interface CtrlYokeGlobalSettings {
   $schema?: string;
   /** Settings format version; omitted on hand-authored legacy files (format 1). */
   schemaVersion?: number;
+  /** Named condition presets available for seeding. */
+  conditionPresets: Record<string, ConditionPreset>;
   // General (format/template/behavior toggles)
   general: {
     defaultFormat: "yaml" | "json";
@@ -211,6 +214,8 @@ export interface CtrlYokeGlobalSettings {
       headlessApprovals: HeadlessApprovalPolicy;
       headlessApprovalTimeoutSec: number;
     } | null;
+    /** Preset names copied into workflows that omit conditions. */
+    conditions: string[];
     /** Default end condition applied to all new workflows. null/undefined = disabled. */
     endCondition?: EndCondition | null;
     /** Default pre-condition applied to all new workflows. null/undefined = disabled. */
@@ -502,6 +507,7 @@ export type PartialCtrlYokeSettings = DeepPartial<CtrlYokeGlobalSettings>;
 /** Default values for all settings */
 export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
   schemaVersion: 1,
+  conditionPresets: {},
   general: {
     defaultFormat: "yaml",
     defaultTemplate: "blank",
@@ -564,6 +570,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
         "shell(kubectl delete:*)",
       ],
     },
+    conditions: [],
     endCondition: null,
     preCondition: null,
     worktree: false,

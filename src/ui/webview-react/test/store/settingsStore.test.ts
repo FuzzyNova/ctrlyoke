@@ -221,6 +221,8 @@ describe("setGlobalSettings", () => {
       priorContext: "none",
       workspaceRoot: "",
       defaultErrorBehavior: null,
+      conditionPresets: {},
+      defaultConditions: [],
       defaultEndCondition: null,
       defaultPreCondition: null,
       defaultUsageGuard: null,

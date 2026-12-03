@@ -56,3 +56,22 @@ export function effectiveTemplateConditions(
   }
   return { ...builtIns, ...(authored as Record<string, unknown> | undefined) };
 }
+
+/** Copy checked presets into a new workflow, reporting stale names. */
+export function seedConditionPresets(
+  library: Readonly<Record<string, ConditionPreset>>,
+  names: readonly string[]
+): { conditions: Record<string, ConditionPreset>; unknownNames: string[] } {
+  const conditions: Record<string, ConditionPreset> = {};
+  const unknownNames: string[] = [];
+  for (const name of names) {
+    const preset = Object.hasOwn(BUILT_IN_CONDITION_PRESETS, name)
+      ? BUILT_IN_CONDITION_PRESETS[name]
+      : Object.hasOwn(library, name)
+        ? library[name]
+        : undefined;
+    if (preset) conditions[name] = structuredClone(preset);
+    else unknownNames.push(name);
+  }
+  return { conditions, unknownNames };
+}

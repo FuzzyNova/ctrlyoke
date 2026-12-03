@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Settings can store a condition preset library and select presets to seed new runs and drafts.
+
 - Workflow Properties has a **Condition presets** section (on the Validation page) to add, edit, rename and remove the workflow's presets; **Edit preset** on a reference opens its row there.
 
 - The script step editor's Source select and the workflow and step properties editors' Pre-Condition and End Condition selects list the workflow's condition presets that fit the field. Choosing one writes a `{ use: name }` reference and shows the preset read-only with its params and, for an end condition, retry overrides; **Customize** turns it into a custom condition, and a missing or non-fitting preset shows a warning. A multi-step selection can be given a preset too.

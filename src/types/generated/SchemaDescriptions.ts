@@ -184,6 +184,25 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "commit.model": "Model override for commit message generation. Empty = use the commit harness default.",
   "commit.systemPrompt": "System prompt sent before the git diff. The diff is appended automatically.",
   "compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "conditionPresets": "Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.",
+  "conditionPresets.*": "Author-defined condition preset available to MCP steps.",
+  "conditionPresets.*.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "conditionPresets.*.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
+  "conditionPresets.*.expected": "Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "conditionPresets.*.ignoreCase": "Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "conditionPresets.*.maxRetries": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch. Only allowed when usedAs is endCondition.",
+  "conditionPresets.*.onFail": "Action on failure: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Required for any because defaults differ by use; otherwise the condition kind supplies its default.",
+  "conditionPresets.*.onPass": "Action on pass: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Default: continue.",
+  "conditionPresets.*.operator": "How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "conditionPresets.*.params": "Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.",
+  "conditionPresets.*.passRetryPrompt": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent. Only allowed when usedAs is endCondition.",
+  "conditionPresets.*.resumeSessionOnRetry": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry. Only allowed when usedAs is endCondition.",
+  "conditionPresets.*.retryPrompt": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt. Only allowed when usedAs is endCondition.",
+  "conditionPresets.*.returns": "Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.",
+  "conditionPresets.*.script": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.",
+  "conditionPresets.*.shell": "Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. \"pwsh\", \"bash\", \"cmd\". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "conditionPresets.*.timeoutSec": "Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
+  "conditionPresets.*.usedAs": "Where this preset may be used: endCondition, preCondition, or any (end condition, pre-condition, or script step).",
   "conditions": "Named condition presets that MCP agents may attach to steps by name. Authors define every script; MCP agents can choose a preset but can never supply or override its scripts. Preset scripts that use declared params must quote each value (for example, `\"$BUG_FILE\"`) because values are passed through environment variables. A param name may not collide with a key in that preset's own `env`. Not substituted: Preset definitions and parameter names are author-only contracts.",
   "conditions.*": "Author-defined condition preset available to MCP steps.",
   "conditions.*.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
@@ -214,6 +233,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "defaults": "Default execution properties applied to all new workflows (mirrors ExecutionProperties).",
   "defaults.additionalArgs": "The default additional CLI arguments for each harness for new workflows. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
   "defaults.agent": "Default portable ctrlyoke workflow agent attachment for new workflows. Native harness agent discovery is managed separately by the Agents & Skills settings page.",
+  "defaults.conditions": "Names of built-in or library presets copied into new runs and drafts when the source omits conditions. Unknown names are skipped with a warning. An explicit conditions map, even empty, takes precedence. A non-empty workspace value requires approval.",
   "defaults.endCondition": "Default end condition for new workflows. `null` (the default) means new workflows have no end condition. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
   "defaults.endCondition.compareSource": "Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value {{name}} placeholder is coerced and validated before dispatch.",
   "defaults.endCondition.env": "Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.",
@@ -3115,6 +3135,44 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
     "stdout",
     "stderr",
     "exitCode"
+  ],
+  "conditionPresets.*.compareSource": [
+    "stdout",
+    "stderr",
+    "exitCode"
+  ],
+  "conditionPresets.*.maxRetries": [
+    -1
+  ],
+  "conditionPresets.*.onFail": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "conditionPresets.*.onPass": [
+    "continue",
+    "retry",
+    "skipPrompt",
+    "stopWorkflow"
+  ],
+  "conditionPresets.*.operator": [
+    "eq",
+    "ne",
+    "contains",
+    "notContains",
+    "gte",
+    "gt",
+    "lte",
+    "lt",
+    "matches",
+    "isEmpty",
+    "isNotEmpty"
+  ],
+  "conditionPresets.*.usedAs": [
+    "endCondition",
+    "preCondition",
+    "any"
   ],
   "conditions.*.compareSource": [
     "stdout",
@@ -7082,6 +7140,9 @@ export const SCHEMA_VARIANT_DESCRIPTIONS: Readonly<Record<string, Readonly<Recor
   },
   "agent": {
     "": "Empty string means no agent — the form the dashboard's \"None\" selection serializes to. Distinct from null, which explicitly disables an inherited agent."
+  },
+  "conditionPresets.*.maxRetries": {
+    "-1": "Unlimited."
   },
   "conditions.*.maxRetries": {
     "-1": "Unlimited."

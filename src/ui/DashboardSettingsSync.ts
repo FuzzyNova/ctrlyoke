@@ -1028,6 +1028,8 @@ export class DashboardSettingsSync {
       spelling: ConfigurationUtils.getSpellingSettings(),
       isMultiRoot: this.host.getNamedRoots().length > 1,
       priorContext: ConfigurationUtils.getPriorContext(),
+      conditionPresets: ConfigurationUtils.getConditionPresets(),
+      defaultConditions: ConfigurationUtils.getDefaultConditions(),
       defaultEndCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
       defaultPreCondition: ConfigurationUtils.getDefaultPreCondition() ?? null,
       defaultUsageGuard: ConfigurationUtils.getDefaultUsageGuard() ?? null,

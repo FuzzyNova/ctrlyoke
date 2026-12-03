@@ -988,6 +988,61 @@ suite("DashboardSettingsSync", () => {
       );
     });
 
+    test("syncs preset settings and writes them to the selected scope", async () => {
+      const messages: any[] = [];
+      const preset = {
+        usedAs: "any" as const,
+        script: "npm test",
+        onFail: "stopWorkflow" as const,
+      };
+      const originalLibrary = ConfigurationUtils.getConditionPresets;
+      const originalNames = ConfigurationUtils.getDefaultConditions;
+      const originalSet = configService.set;
+      const writes: unknown[] = [];
+      try {
+        ConfigurationUtils.getConditionPresets = () => ({ test: preset });
+        ConfigurationUtils.getDefaultConditions = () => ["test"];
+        configService.set = (async (key, value, scope) => {
+          writes.push({ key, value, scope });
+        }) as typeof configService.set;
+        const sync = new DashboardSettingsSync(
+          (message) => messages.push(message),
+          () => makeViewOrchestrator({})
+        );
+        sync.sendGlobalSettingsUpdate((message) => messages.push(message));
+        const update = messages.find(
+          (message) => message.type === MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED
+        );
+        assert.deepStrictEqual(update.globalSettings.conditionPresets, {
+          test: preset,
+        });
+        assert.deepStrictEqual(update.globalSettings.defaultConditions, [
+          "test",
+        ]);
+        sync.handleGlobalSettingsLoadRequest = async () => {};
+        await sync.handleUpdateGlobalSetting(
+          CONFIG_KEYS.CONDITION_PRESETS,
+          { test: preset },
+          "user",
+          () => {}
+        );
+        await sync.handleUpdateGlobalSetting(
+          CONFIG_KEYS.DEFAULTS_CONDITIONS,
+          ["test"],
+          "workspace",
+          () => {}
+        );
+        assert.deepStrictEqual(writes, [
+          { key: "conditionPresets", value: { test: preset }, scope: "user" },
+          { key: "defaults.conditions", value: ["test"], scope: "workspace" },
+        ]);
+      } finally {
+        ConfigurationUtils.getConditionPresets = originalLibrary;
+        ConfigurationUtils.getDefaultConditions = originalNames;
+        configService.set = originalSet;
+      }
+    });
+
     test("sends an empty terminal font family when the host has no terminal font", async () => {
       const messages: any[] = [];
       const postMessage = (msg: any) => messages.push(msg);
@@ -2438,11 +2493,15 @@ suite("DashboardSettingsSync", () => {
         schema.properties?.defaults?.properties ?? {}
       );
       const normalizedSchemaCoverage = new Set(
-        defaultsProperties.map((property) => {
-          if (property === "models") return "models.*";
-          if (property === "additionalArgs") return "additionalArgs.*";
-          return property;
-        })
+        // A list of preset names is configured in settings, not derived from
+        // the workflow conditions map by Set as Default.
+        defaultsProperties
+          .filter((property) => property !== "conditions")
+          .map((property) => {
+            if (property === "models") return "models.*";
+            if (property === "additionalArgs") return "additionalArgs.*";
+            return property;
+          })
       );
 
       assert.deepStrictEqual(
