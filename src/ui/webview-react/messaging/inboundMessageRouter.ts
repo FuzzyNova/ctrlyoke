@@ -1702,8 +1702,6 @@ export function createMessageHandlers(
     // The card offers the child run instead of Edit once it knows the child.
     const { output } = message;
     mergeSubWorkflowRuntime(message.target, {
-      childWorkflowKey: output.childWorkflowKey,
-      childRunRef: output.childRunRef,
       child: output.child,
       startedAt: message.timestampMs,
       completedAt: message.timestampMs,

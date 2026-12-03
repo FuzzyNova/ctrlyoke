@@ -949,12 +949,14 @@ suite("SubWorkflowLauncher", () => {
 
     const stateRoot = makeTempDir("ctrlyoke-launcher-inline-resume-");
     try {
-      const childRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27));
+      const lineageChildRun = WorkflowPaths.formatRunRef(
+        Date.UTC(2026, 10, 27)
+      );
       const launchRequest = { ...request(), stateRoot, source: inlineSource };
       const childRunDir = WorkflowPaths.runDir(
         stateRoot,
         "child-key" as WorkflowKey,
-        childRunRef
+        lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
       await initializeLegacyChildRunAt(
@@ -975,7 +977,7 @@ suite("SubWorkflowLauncher", () => {
           ...launchRequest,
           resumeChildRun: {
             workflowKey: "child-key" as WorkflowKey,
-            runRef: childRunRef,
+            runRef: lineageChildRun,
           },
         })
       ).done;
@@ -1087,12 +1089,14 @@ suite("SubWorkflowLauncher", () => {
   test("settles a continuation whose execution rejects as FAILED with the error", async () => {
     const stateRoot = makeTempDir("ctrlyoke-launcher-resume-");
     try {
-      const childRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 26));
+      const lineageChildRun = WorkflowPaths.formatRunRef(
+        Date.UTC(2026, 10, 26)
+      );
       const launchRequest = { ...request(), stateRoot };
       const childRunDir = WorkflowPaths.runDir(
         stateRoot,
         "child-key" as WorkflowKey,
-        childRunRef
+        lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
       await initializeLegacyChildRunAt(
@@ -1112,7 +1116,7 @@ suite("SubWorkflowLauncher", () => {
         ...launchRequest,
         resumeChildRun: {
           workflowKey: "child-key" as WorkflowKey,
-          runRef: childRunRef,
+          runRef: lineageChildRun,
         },
       });
       const result = await handle.done;

@@ -48,17 +48,9 @@ export function useSubWorkflowStepCard(
   name: string | undefined
 ): SubWorkflowStepCardProps {
   const subStep = step && isSubWorkflowStep(step) ? step : undefined;
-  const childWorkflowKey = subStep?._runtime?.childWorkflowKey;
   const childKey = runtimeChildKey(subStep?._runtime);
   const displayedAddress = useUiStore((state) => state.displayedViewAddress);
   const childLink = childRunLinkOf(subStep?._runtime, displayedAddress);
-  const childWorkflow = useUiStore((state) =>
-    childWorkflowKey
-      ? state.loadedWorkflows.find(
-          (workflow) => workflow.workflowKey === childWorkflowKey
-        )
-      : undefined
-  );
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
     if (!childKey) return undefined;
@@ -74,13 +66,10 @@ export function useSubWorkflowStepCard(
     workflowRun: childLink
       ? {
           ...childLink,
-          workflowName:
-            childWorkflow?.workflowName ?? getSubWorkflowDisplayName(subStep),
+          workflowName: getSubWorkflowDisplayName(subStep),
         }
       : undefined,
-    childExecutionState:
-      childWorkflow?.executionState ??
-      settledChildExecutionState(childSettlement),
+    childExecutionState: settledChildExecutionState(childSettlement),
     showFailureWarning:
       status === STEP_STATUS.COMPLETED && !!subStep._runtime?.failureMessage,
     workflowIsInline: isInline,
@@ -92,7 +81,6 @@ export function useSubWorkflowStepCard(
     worktreeBadge: hasInlineWorktree(subStep)
       ? {
           branchName:
-            childWorkflow?.worktree?.branchName ??
             childSettlement?.worktree?.branchName ??
             getInlineWorktreeDefinedBranch(subStep),
         }

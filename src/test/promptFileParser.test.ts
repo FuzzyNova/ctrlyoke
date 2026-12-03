@@ -919,7 +919,7 @@ suite("PromptFileParser Tests", () => {
         );
       });
 
-      test("still loads a run working file whose sub-workflow step carries _runtime", async () => {
+      test("still loads a run working file whose sub-workflow step carries _runtime, ignoring the removed child lineage link", async () => {
         const tempDir = await fs.mkdtemp(
           path.join(os.tmpdir(), "ctrlyoke-inline-working-file-")
         );
@@ -952,7 +952,7 @@ suite("PromptFileParser Tests", () => {
           assert.ok(parsed, parser.lastParseError?.message ?? "Parse failed");
           const step = parsed.steps?.[0];
           assert.ok(step && isSubWorkflowStep(step));
-          assert.strictEqual(step._runtime?.childRunRef, "run-1");
+          assert.strictEqual(step._runtime?.stepId, "step-1");
           assert.deepStrictEqual(step.workflow, inline);
         } finally {
           await fs.rm(tempDir, { recursive: true, force: true });
@@ -972,7 +972,7 @@ suite("PromptFileParser Tests", () => {
                 }),
                 vars: { _runtime: "kept" },
               }),
-              _runtime: { childRunRef: "run-1" },
+              _runtime: { childRun: { attempt: 1 } },
             },
           ],
           finalStep: workflowStep({ prompt: "c", _runtime: {} }),

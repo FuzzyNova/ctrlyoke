@@ -570,14 +570,6 @@ export class WorkflowOrchestrator
               descriptorRevision: descriptor.revision,
             };
           },
-          readRunDefinition: async (workflowKey, runRef) =>
-            (
-              await this.readLineageDefinition({
-                workflowKey,
-                kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-                runRef,
-              })
-            ).definition,
         }
       ));
   }

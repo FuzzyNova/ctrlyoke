@@ -112,7 +112,7 @@ export function indexSubWorkflowRanWith(
  * existed.
  *
  * Only a step in a terminal status counts as settled. A child continued in
- * place (D6) keeps its `childRunRef`, so its earlier settlement stays in the
+ * place (D6) keeps its recorded `childRun`, so its earlier settlement stays in the
  * index while the continuation runs; that run may use other settings, so its
  * values are expected again until it settles once more. `status` is the
  * displayed status where the caller derives one (the steps list and the chip

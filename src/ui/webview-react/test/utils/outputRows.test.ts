@@ -4371,8 +4371,7 @@ describe("outputRows", () => {
         timestampMs: 2000 + order,
         sequence: 10 + order,
         subWorkflowOutput: {
-          childWorkflowKey: `lane-${stepIndex}` as never,
-          childRunRef: `run-${stepIndex}` as never,
+          child: { segment: `lane-${stepIndex}`, attempt: 1 },
           outcome: { status: "completed" as const },
           worktree: {
             mode: "managed" as const,

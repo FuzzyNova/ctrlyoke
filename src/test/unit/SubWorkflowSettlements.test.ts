@@ -4,7 +4,7 @@ import {
   childRunAddressOf,
   runtimeChildKey,
   selectLatestSubWorkflowSettlements,
-  subWorkflowChildKey,
+  settlementChildKey,
   type SubWorkflowSettlement,
 } from "../../core/orchestration/SubWorkflowSettlements";
 import { FINAL_STEP_PHASES, STEP_TYPES } from "../../types/DashboardConstants";
@@ -15,22 +15,18 @@ import type {
   WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 
-const childKey = "child-workflow" as WorkflowKey;
-
 function settlement(
   stepIndex: number,
-  childRunRef: string,
+  attempt: number,
   options: {
     stepId?: string;
     timestampMs?: number;
-    childWorkflowKey?: WorkflowKey;
   } = {}
 ): SubWorkflowSettlement {
   return {
     target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
     output: {
-      childWorkflowKey: options.childWorkflowKey ?? childKey,
-      childRunRef: childRunRef as RunRef,
+      child: { segment: "step-a", attempt },
       outcome: { status: "completed" },
     },
     ...(options.stepId !== undefined ? { stepId: options.stepId } : {}),
@@ -50,7 +46,7 @@ function workflowStep(
 }
 
 suite("SubWorkflowSettlements", () => {
-  test("resolves recorded children and legacy links", () => {
+  test("resolves recorded children", () => {
     const parent = {
       workflowKey: "root" as WorkflowKey,
       runRef: "run-1" as RunRef,
@@ -72,18 +68,17 @@ suite("SubWorkflowSettlements", () => {
       childRunAddressOf({ childRunsByPass: { 3: { attempt: 1 } } }, parent, 3),
       { ...parent, child: [{ segment: "final-3", attempt: 1 }] }
     );
-    assert.deepStrictEqual(
-      childRunAddressOf(
-        { childWorkflowKey: childKey, childRunRef: "run-2" as RunRef },
-        parent
-      ),
-      { workflowKey: childKey, runRef: "run-2" }
+    // A step that records no child has no address, and no key.
+    assert.strictEqual(
+      childRunAddressOf({ stepId: "step-a" }, parent),
+      undefined
     );
     assert.strictEqual(childRunAddressOf(undefined, parent), undefined);
     assert.strictEqual(
-      subWorkflowChildKey({ child: { segment: "step-a", attempt: 2 } }),
+      settlementChildKey({ child: { segment: "step-a", attempt: 2 } }),
       "step-a#2"
     );
+    assert.strictEqual(settlementChildKey({}), undefined);
   });
 
   test("drops an event recorded before stepId whose index no longer holds a workflow step", () => {
@@ -93,10 +88,9 @@ suite("SubWorkflowSettlements", () => {
       { prompt: "p", _runtime: { stepId: "p" } },
       workflowStep("step-a"),
     ];
-    const latest = selectLatestSubWorkflowSettlements(
-      [settlement(0, "child-gone")],
-      { steps }
-    );
+    const latest = selectLatestSubWorkflowSettlements([settlement(0, 1)], {
+      steps,
+    });
     assert.deepStrictEqual([...latest.queue.keys()], []);
   });
 
@@ -105,20 +99,18 @@ suite("SubWorkflowSettlements", () => {
       type: STEP_TYPES.WORKFLOW,
       workflow: "legacy.ctrlyoke.yaml",
     };
-    const latest = selectLatestSubWorkflowSettlements(
-      [settlement(0, "child-1")],
-      { steps: [step] }
-    );
+    const latest = selectLatestSubWorkflowSettlements([settlement(0, 1)], {
+      steps: [step],
+    });
     assert.deepStrictEqual([...latest.queue.keys()], [0]);
   });
 
   test("reports no settlement for a continued child that is running again", () => {
     const step = workflowStep("step-a", {
-      childWorkflowKey: childKey,
-      childRunRef: "child-1" as RunRef,
+      childRun: { attempt: 1 },
       startedAt: 100,
     });
-    const earlier = settlement(0, "child-1", {
+    const earlier = settlement(0, 1, {
       stepId: "step-a",
       timestampMs: 50,
     });
@@ -127,18 +119,17 @@ suite("SubWorkflowSettlements", () => {
         .size,
       0
     );
-    // A child of another workflow that shares the runRef is not the one
-    // running now, so its settlement stands.
-    const otherChild = settlement(0, "child-1", {
+    // Another attempt of the step is not the child running now, so its
+    // settlement stands.
+    const otherAttempt = settlement(0, 2, {
       stepId: "step-a",
       timestampMs: 50,
-      childWorkflowKey: "other" as WorkflowKey,
     });
     assert.strictEqual(
-      selectLatestSubWorkflowSettlements([otherChild], {
+      selectLatestSubWorkflowSettlements([otherAttempt], {
         steps: [step],
-      }).queue.get(0)?.childWorkflowKey,
-      "other"
+      }).queue.get(0)?.child?.attempt,
+      2
     );
   });
 
@@ -189,19 +180,6 @@ suite("SubWorkflowSettlements", () => {
         steps: [workflowStep("step-a", { startedAt: 100 })],
       }).queue.size,
       0
-    );
-  });
-
-  test("keys a child by workflowKey and runRef", () => {
-    assert.notStrictEqual(
-      subWorkflowChildKey({
-        childWorkflowKey: "a" as WorkflowKey,
-        childRunRef: "r" as RunRef,
-      }),
-      subWorkflowChildKey({
-        childWorkflowKey: "b" as WorkflowKey,
-        childRunRef: "r" as RunRef,
-      })
     );
   });
 });

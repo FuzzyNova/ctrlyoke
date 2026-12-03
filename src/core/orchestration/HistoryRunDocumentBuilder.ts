@@ -123,7 +123,7 @@ export class HistoryRunDocumentBuilder {
         return [
           ...(event.payload.child
             ? [formatChildRunSelector([event.payload.child])]
-            : [event.payload.childWorkflowKey, event.payload.childRunRef]),
+            : []),
           event.payload.outcome.status,
           event.payload.outcome.failureMessage,
         ].flatMap((text) =>

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinalStepFooter } from "@components/steps/FinalStepFooter";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
+import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
@@ -14,7 +15,7 @@ import {
 
 const postMessage = vi.fn();
 
-const CHILD = { childWorkflowKey: "child-key", childRunRef: "run-1" };
+const CHILD = { childRunsByPass: { 1: { attempt: 1 } } };
 
 /** The reproduction: a final step that runs an inline script as a child. */
 function finalChild(runtime?: Record<string, unknown>): WorkflowStep {
@@ -46,6 +47,14 @@ function renderFooter(finalStep: WorkflowStep) {
 
 beforeEach(() => {
   useWorkflowStore.getState().resetWorkflow();
+  // A child run lives under a run, so the step is shown on that run's view.
+  useUiStore.setState({
+    displayedViewAddress: {
+      workflowKey: "wf",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-root",
+    } as never,
+  });
   (
     window.vscodeApi as unknown as { postMessage: typeof postMessage }
   ).postMessage = postMessage;
@@ -73,9 +82,10 @@ describe("FinalStepFooter with a workflow final step", () => {
       expect.objectContaining({
         type: MESSAGE_TYPES.LOAD_RUN_VIEW,
         address: {
-          workflowKey: "child-key",
+          workflowKey: "wf",
           kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          runRef: "run-1",
+          runRef: "run-root",
+          child: [{ segment: "final-1", attempt: 1 }],
         },
       })
     );

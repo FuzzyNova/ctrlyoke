@@ -8,7 +8,6 @@ import {
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 import {
-  formatChildRunSelector,
   parseChildRunSegment,
   stepMatchesChildSegment,
 } from "../../utils/ChildRunSelector";
@@ -53,40 +52,21 @@ export function toSubWorkflowSettlement(
   };
 }
 
-/**
- * A child run's identity. A `RunRef` is unique only within its own lineage,
- * so two children of different workflows can share one; the pair cannot.
- */
-export function subWorkflowChildKey(
-  child: Pick<SubWorkflowOutput, "child" | "childWorkflowKey" | "childRunRef">
-): string {
-  return child.child
-    ? formatChildRunSelector([child.child])
-    : JSON.stringify([child.childWorkflowKey, child.childRunRef]);
-}
-
 function linksChild(
   runtime: SubWorkflowRuntimeMetadata | undefined,
   output: SubWorkflowOutput
 ): boolean {
-  if (output.child) {
-    const pass = parseChildRunSegment(output.child.segment)?.pass;
-    const record =
-      pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
-    return (
-      record?.attempt === output.child.attempt &&
-      (pass !== undefined ||
-        (runtime?.stepId !== undefined &&
-          stepMatchesChildSegment(runtime.stepId, output.child.segment)))
-    );
-  }
   // A settlement with no child identity (the step failed before a child run
   // existed) links nothing: two absent identities are not the same child.
+  if (!output.child) return false;
+  const pass = parseChildRunSegment(output.child.segment)?.pass;
+  const record =
+    pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
   return (
-    output.childWorkflowKey !== undefined &&
-    output.childRunRef !== undefined &&
-    runtime?.childWorkflowKey === output.childWorkflowKey &&
-    runtime.childRunRef === output.childRunRef
+    record?.attempt === output.child.attempt &&
+    (pass !== undefined ||
+      (runtime?.stepId !== undefined &&
+        stepMatchesChildSegment(runtime.stepId, output.child.segment)))
   );
 }
 

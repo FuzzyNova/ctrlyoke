@@ -463,13 +463,12 @@ function renderPriorContextStep(item: PriorContextItem): string {
     case STEP_TYPES.WORKFLOW: {
       if (!item.subWorkflow) return `<step ${attributes}/>`;
       const output = item.subWorkflow.output;
-      // A relocated child is named by the root run plus its selector; a
-      // legacy child lineage by its own key and run.
+      // A child is named by the root run plus its selector.
       const childRun = item.subWorkflow.childRun;
       const attrs = [
         ["workflow", item.workflowPath],
-        ["workflowKey", childRun?.workflowKey ?? output.childWorkflowKey],
-        ["runRef", childRun?.runRef ?? output.childRunRef],
+        ["workflowKey", childRun?.workflowKey],
+        ["runRef", childRun?.runRef],
         [
           "child",
           childRun?.child

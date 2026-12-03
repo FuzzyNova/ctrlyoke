@@ -324,62 +324,6 @@ suite("Child run prior context and history on a relocated tree", () => {
     );
   });
 
-  test("a legacy child lineage prints exactly the key and run it printed before", async () => {
-    const output: SubWorkflowOutput = {
-      childWorkflowKey: "legacy-child" as WorkflowKey,
-      childRunRef: "run-2026-02-02T00-00-00-000Z" as RunRef,
-      outcome: { status: "completed" },
-    };
-    const item: PriorContextItem = {
-      index: 0,
-      stepKind: STEP_TYPES.WORKFLOW,
-      detail: PRIOR_CONTEXT_DETAILS.FULL,
-      subWorkflow: { output },
-    };
-    const xml = buildPriorContextXmlFromItems([item]);
-    assert.ok(xml.includes('workflowKey="legacy-child"'), xml);
-    assert.ok(xml.includes('runRef="run-2026-02-02T00-00-00-000Z"'), xml);
-    assert.ok(!xml.includes("child="), xml);
-  });
-
-  test("a legacy settlement resolves to its top-level lineage address", async () => {
-    parentManifest = await writeRun([], [WORKFLOW_STEP]);
-    const legacyRun = "run-2026-03-03T00-00-00-000Z" as RunRef;
-    const legacyKey = "legacy-lineage-2026-03-03T00-00-00" as WorkflowKey;
-    const legacyManifest = await recorder.initializeRunAt(
-      WorkflowPaths.runDir(workspaceRoot, legacyKey, legacyRun),
-      legacyKey,
-      1,
-      1,
-      EXECUTION_STATES.COMPLETED,
-      1,
-      { workflowName: "legacy", steps: [{ prompt: "legacy prompt" }] }
-    );
-    await recorder.appendEvents(legacyManifest, [
-      aiOutput(0, "legacy response", 2),
-    ]);
-
-    const item = await resolver().resolveWorkflowPriorContextItem(
-      parentManifest,
-      0,
-      WORKFLOW_STEP,
-      {
-        childWorkflowKey: legacyKey,
-        childRunRef: legacyRun,
-        outcome: { status: "completed" },
-      },
-      { workspaceRoot }
-    );
-
-    assert.deepStrictEqual(item.subWorkflow?.childRun, {
-      workflowKey: legacyKey,
-      runRef: legacyRun,
-    });
-    assert.ok(
-      buildPriorContextXmlFromItems([item]).includes("legacy response")
-    );
-  });
-
   test("a settlement carrying child never reads another run when its child is missing", async () => {
     parentManifest = await writeRun([], [WORKFLOW_STEP]);
     const item = await resolver().resolveWorkflowPriorContextItem(

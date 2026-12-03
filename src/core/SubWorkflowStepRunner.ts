@@ -481,9 +481,6 @@ export class SubWorkflowStepRunner {
         // Runtime metadata merges, so an inline launch clears the file an
         // earlier file launch of this step recorded (D6 matches on it).
         resolvedWorkflowPath: filePath,
-        // A record supersedes a legacy child lineage link on this step.
-        childWorkflowKey: undefined,
-        childRunRef: undefined,
       });
       announceSubWorkflowChildLaunch(
         context.dashboardProvider,
@@ -509,7 +506,7 @@ export class SubWorkflowStepRunner {
             ...(filePath !== undefined
               ? { resolvedWorkflowPath: filePath }
               : {}),
-            ...settlementChildIdentity(launched.address, childEntry),
+            ...childEntryField(childEntry),
             outcome: {
               status: result.status,
               ...(result.failedToStart !== undefined
@@ -564,8 +561,7 @@ export class SubWorkflowStepRunner {
             ...(filePath !== undefined
               ? { resolvedWorkflowPath: filePath }
               : {}),
-            ...settlementChildIdentity(
-              handle.address,
+            ...childEntryField(
               relativeChildEntry(handle.address, parentAddress)
             ),
             outcome: {
@@ -1239,13 +1235,9 @@ function relativeChildEntry(
   return child.child[child.child.length - 1];
 }
 
-/** A settlement's child identity: the relative entry, else a lineage link. */
-function settlementChildIdentity(
-  address: RunAddress,
+/** A settlement's child identity: the relative entry, when there is one. */
+function childEntryField(
   entry: ChildRunPathEntry | undefined
-): Pick<SubWorkflowOutput, "child" | "childWorkflowKey" | "childRunRef"> {
-  if (entry) return { child: entry };
-  return address.child
-    ? {}
-    : { childWorkflowKey: address.workflowKey, childRunRef: address.runRef };
+): Pick<SubWorkflowOutput, "child"> {
+  return entry ? { child: entry } : {};
 }

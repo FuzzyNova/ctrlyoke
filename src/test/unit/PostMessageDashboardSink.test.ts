@@ -56,8 +56,7 @@ suite("PostMessageDashboardSink", () => {
       messages.push(message)
     );
     const output = {
-      childWorkflowKey: "child-key" as never,
-      childRunRef: "child-run" as never,
+      child: { segment: "child-seg", attempt: 1 },
       outcome: { status: "completed" as const },
       worktree: {
         mode: "managed" as const,

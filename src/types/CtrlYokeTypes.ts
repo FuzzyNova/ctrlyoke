@@ -1536,8 +1536,6 @@ export interface ChildRunRecord {
 export interface SubWorkflowRuntimeMetadata extends StepLifecycleRuntime {
   childRun?: ChildRunRecord;
   childRunsByPass?: Record<string, ChildRunRecord>;
-  childWorkflowKey?: WorkflowKey;
-  childRunRef?: RunRef;
   resolvedWorkflowPath?: string;
 }
 
@@ -1791,15 +1789,13 @@ export interface ScriptRuntimeOutput {
 /** Durable metadata for a settled child workflow run. */
 export type SubWorkflowOutput = {
   resolvedWorkflowPath?: string;
-  /** The child's path relative to the run that records the event. */
-  child?: ChildRunPathEntry;
   /**
-   * Absent when the step failed before a child run existed (an unresolvable
-   * path, a cycle, a bad inline definition, a refused launch): the event then
-   * records only the outcome and its `failureMessage`. Read tolerantly.
+   * The child's path relative to the run that records the event. Absent when
+   * the step failed before a child run existed (an unresolvable path, a
+   * cycle, a bad inline definition, a refused launch): the event then records
+   * only the outcome and its `failureMessage`. Read tolerantly.
    */
-  childWorkflowKey?: WorkflowKey;
-  childRunRef?: RunRef;
+  child?: ChildRunPathEntry;
   outcome: Omit<SubWorkflowResult, "worktree" | "ranWith">;
   worktree?: SubWorkflowResult["worktree"];
   /** Optional and read tolerantly: older events omit it (no format bump). */

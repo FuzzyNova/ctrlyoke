@@ -1122,14 +1122,6 @@
               "propertyNames": { "pattern": "^[1-9]\\d*$" },
               "additionalProperties": { "$ref": "#/$defs/childRunRecord" }
             },
-            "childWorkflowKey": {
-              "type": "string",
-              "description": "Lineage key of the child run."
-            },
-            "childRunRef": {
-              "type": "string",
-              "description": "Run reference of the child run, used to locate its output and history."
-            },
             "resolvedWorkflowPath": {
               "type": "string",
               "description": "Absolute path the workflow reference resolved to when the child launched."

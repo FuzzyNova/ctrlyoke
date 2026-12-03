@@ -58,7 +58,10 @@ import type {
   WorkingFileWorktreeRuntime,
   EndCondition,
 } from "../../types/CtrlYokeTypes";
-import type { SubWorkflowParentLink } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunPathEntry,
+  SubWorkflowParentLink,
+} from "../../types/SubWorkflowTypes";
 import {
   DEFAULT_MAX_STEPS,
   CLI_EVENT_TYPES,
@@ -1520,6 +1523,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       parent.runRef
     );
     const recorder = new TimelineRecorder();
+    const relocatedChild = { segment: "000000000001", attempt: 1 };
     await recorder.updateManifest(parentManifest, (manifest) => ({
       ...manifest,
       workflowId: parent.workflowKey,
@@ -1550,9 +1554,44 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         attemptIndex: 1,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: child.workflowKey,
-          childRunRef: child.runRef,
+          child: relocatedChild,
           outcome: { status: "completed" },
+        },
+      },
+    ]);
+    // The settled step's own child lives under the parent run.
+    const relocatedManifest = await recorder.initializeRunAt(
+      WorkflowPaths.childRunDir(
+        workspaceRoot,
+        parent.workflowKey,
+        parent.runRef,
+        [relocatedChild]
+      ),
+      parent.workflowKey,
+      1,
+      1,
+      EXECUTION_STATES.COMPLETED,
+      1,
+      { workflowName: "relocated child", steps: [{ prompt: "work" }] }
+    );
+    await recorder.appendEvents(relocatedManifest, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 3,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+        responseKind: "ai",
+        payload: {
+          cliOutput: {
+            structured: {
+              events: [{ type: "text", data: { text: "child response text" } }],
+              metadata: {},
+            },
+            elapsed: 1,
+            isStreaming: false,
+          },
         },
       },
     ]);
@@ -1579,8 +1618,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(
       status.steps[0].childRun,
       {
-        workflowKey: child.workflowKey,
-        runRef: child.runRef,
+        workflowKey: parent.workflowKey,
+        runRef: parent.runRef,
+        child: "000000000001#1",
         outcome: { status: "completed" },
       },
       JSON.stringify(status.steps[0])
@@ -1593,7 +1633,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
     assert.ok(
       parentStepOutput.outputs[0].responseText.includes(
-        `workflowKey="${child.workflowKey}"`
+        'child="000000000001#1"'
       )
     );
     // read_output on a workflow step returns exactly what a later step's
@@ -2421,18 +2461,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const run = await createRun("final-child", "2026-01-01T00-00-00-000Z", {
       finalStep: { phase: FINAL_STEP_PHASES.FINAL_STEP, loopCount: 2 },
     });
-    const child = await createRun(
-      "final-child-run",
-      "2026-01-02T00-00-00-000Z",
-      {
-        parentRun: {
-          workflowKey: run.workflowKey,
-          runRef: run.runRef,
-          phase: FINAL_STEP_PHASES.FINAL_STEP,
-          loopIndex: 1,
-        },
-      }
-    );
     const recorder = new TimelineRecorder();
     await recorder.appendEvents(
       WorkflowPaths.manifestPath(workspaceRoot, run.workflowKey, run.runRef),
@@ -2445,8 +2473,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           attemptIndex: 1,
           definitionRevision: 1,
           payload: {
-            childWorkflowKey: child.workflowKey,
-            childRunRef: child.runRef,
+            child: { segment: "final-2", attempt: 1 },
             outcome: { status: "completed" },
           },
         },
@@ -2459,8 +2486,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(status.finalStep, {
       pass: 2,
       childRun: {
-        workflowKey: child.workflowKey,
-        runRef: child.runRef,
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: "final-2#1",
         outcome: { status: "completed" },
       },
     });
@@ -2479,7 +2507,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       workflow: "child.ctrlyoke.yaml",
     };
     await writeTrustedRunFile(run.runFilePath, parentFile);
-    const childKey = "final-child-2026-01-01T00-00-00" as WorkflowKey;
     const manifestPath = WorkflowPaths.manifestPath(
       workspaceRoot,
       run.workflowKey,
@@ -2488,7 +2515,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const settle = (
       loopIndex: number,
       runIndex: number,
-      childRunRef: string,
+      child: ChildRunPathEntry,
       status: "completed" | "cancelled" | "failed"
     ) => ({
       eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
@@ -2498,8 +2525,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       attemptIndex: 0,
       definitionRevision: 1,
       payload: {
-        childWorkflowKey: childKey,
-        childRunRef: childRunRef as RunRef,
+        child,
         outcome: { status },
       },
     });
@@ -2509,14 +2535,15 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       responseJson(await server.invokeTool("workflow_status", {})).finalStep;
 
     await recorder.appendEvents(manifestPath, [
-      settle(0, 0, "run-pass-1", "completed"),
-      settle(1, 0, "run-pass-2", "failed"),
+      settle(0, 0, { segment: "final-1", attempt: 1 }, "completed"),
+      settle(1, 0, { segment: "final-2", attempt: 1 }, "failed"),
     ]);
     assert.deepStrictEqual(await finalStepStatus(), {
       pass: 2,
       childRun: {
-        workflowKey: childKey,
-        runRef: "run-pass-2",
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: "final-2#1",
         outcome: { status: "failed" },
       },
     });
@@ -2524,14 +2551,15 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     // Pass 2's child was stopped and continued, so the same child run
     // settles twice in one pass; the later settlement is the current one.
     await recorder.appendEvents(manifestPath, [
-      settle(1, 1, "run-pass-2-b", "cancelled"),
-      settle(1, 2, "run-pass-2-b", "completed"),
+      settle(1, 1, { segment: "final-2", attempt: 2 }, "cancelled"),
+      settle(1, 2, { segment: "final-2", attempt: 2 }, "completed"),
     ]);
     assert.deepStrictEqual(await finalStepStatus(), {
       pass: 2,
       childRun: {
-        workflowKey: childKey,
-        runRef: "run-pass-2-b",
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: "final-2#2",
         outcome: { status: "completed" },
       },
     });
@@ -2542,24 +2570,21 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const run = await createRun("reordered", "2026-01-01T00-00-00-000Z", {
       stepCount: 2,
     });
-    const childKey = "reordered-child-2026-01-01T00-00-00" as WorkflowKey;
     const parentFile = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
-    const settled = (stepId: string, childRunRef?: string): WorkflowStep => ({
+    const settled = (stepId: string, attempt?: number): WorkflowStep => ({
       type: STEP_TYPES.WORKFLOW,
       workflow: `${stepId}.ctrlyoke.yaml`,
       _runtime: {
         stepId,
         startedAt: 1,
         completedAt: 3,
-        ...(childRunRef
-          ? { childWorkflowKey: childKey, childRunRef: childRunRef as RunRef }
-          : {}),
+        ...(attempt ? { childRun: { attempt } } : {}),
       },
     });
     // step-a settled its child at index 0; the queue was reordered since.
-    parentFile.steps = [settled("step-b"), settled("step-a", "run-child-a")];
+    parentFile.steps = [settled("step-b"), settled("step-a", 1)];
     await writeTrustedRunFile(run.runFilePath, parentFile);
     await new TimelineRecorder().appendEvents(
       WorkflowPaths.manifestPath(workspaceRoot, run.workflowKey, run.runRef),
@@ -2573,8 +2598,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           definitionRevision: 1,
           stepId: "step-a",
           payload: {
-            childWorkflowKey: childKey,
-            childRunRef: "run-child-a" as RunRef,
+            child: { segment: "step-a", attempt: 1 },
             outcome: { status: "completed" },
           },
         },
@@ -2587,8 +2611,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as { steps: Array<{ childRun?: unknown }> };
     assert.strictEqual(status.steps[0]?.childRun, undefined);
     assert.deepStrictEqual(status.steps[1]?.childRun, {
-      workflowKey: childKey,
-      runRef: "run-child-a",
+      workflowKey: run.workflowKey,
+      runRef: run.runRef,
+      child: "step-a#1",
       outcome: { status: "completed" },
     });
   });
@@ -4921,27 +4946,38 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
   test("workflow_status reports a running lane's child with its live state and branch", async () => {
     const server = await setup();
     const run = await createLaneRun("live-lane");
-    const child = await createRun(
-      "live-lane-child",
-      "2026-01-02T00-00-00-000Z",
+    // The lane's child runs under the parent run; only its run file is read.
+    await writeTrustedRunFile(
+      WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        run.workflowKey,
+        run.runRef,
+        [{ segment: "lane", attempt: 1 }]
+      ),
       {
-        executionState: EXECUTION_STATES.RUNNING,
-        worktree: {
-          schemaVersion: 1,
-          mode: "managed",
-          origin: "created",
-          branchName: "ctrlyoke/live-lane",
-          worktreePath: "/tmp/live-lane",
-          executionRoot: "/tmp/live-lane",
-          executionCheckoutRoot: "/tmp/live-lane",
-          sourceCheckoutRoot: "/tmp/parent",
-          namedWorkspaceRoots: [],
-          baseCommit: "abc1234",
-          lifecycleOwner: "ctrlyoke",
-          lifecycleState: "ready",
-          directoryState: "present",
-          branchState: "present",
-          updatedAt: 1,
+        startedAt: 5,
+        definitionRevision: 1,
+        steps: [{ prompt: "work" }],
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.RUNNING,
+          worktree: {
+            schemaVersion: 1,
+            mode: "managed",
+            origin: "created",
+            branchName: "ctrlyoke/live-lane",
+            worktreePath: "/tmp/live-lane",
+            executionRoot: "/tmp/live-lane",
+            executionCheckoutRoot: "/tmp/live-lane",
+            sourceCheckoutRoot: "/tmp/parent",
+            namedWorkspaceRoots: [],
+            baseCommit: "abc1234",
+            lifecycleOwner: "ctrlyoke",
+            lifecycleState: "ready",
+            directoryState: "present",
+            branchState: "present",
+            updatedAt: 1,
+          },
         },
       }
     );
@@ -4958,8 +4994,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         _runtime: {
           stepId: "lane",
           startedAt: 5,
-          childWorkflowKey: child.workflowKey,
-          childRunRef: child.runRef,
+          childRun: { attempt: 1 },
         },
       } as WorkflowStep,
     ];
@@ -4969,8 +5004,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const status = responseJson(await server.invokeTool("workflow_status", {}));
     assert.strictEqual(status.steps[1].type, STEP_TYPES.WORKFLOW);
     assert.deepStrictEqual(status.steps[1].childRun, {
-      workflowKey: child.workflowKey,
-      runRef: child.runRef,
+      workflowKey: run.workflowKey,
+      runRef: run.runRef,
+      child: "lane#1",
       executionState: EXECUTION_STATES.RUNNING,
       worktree: { mode: "managed", branchName: "ctrlyoke/live-lane" },
     });

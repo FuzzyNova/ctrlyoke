@@ -587,18 +587,6 @@ Context window size in tokens, captured from the last completed output
 
 Child run records keyed by final step pass (1-based).
 
-### `childWorkflowKey` {#step-runtime-childworkflowkey}
-
-- **Type:** `string`
-
-Lineage key of the child run.
-
-### `childRunRef` {#step-runtime-childrunref}
-
-- **Type:** `string`
-
-Run reference of the child run, used to locate its output and history.
-
 ### `resolvedWorkflowPath` {#step-runtime-resolvedworkflowpath}
 
 - **Type:** `string`

@@ -265,7 +265,7 @@ suite("Workflow template schema", () => {
       {
         type: "workflow",
         workflow: "child.ctrlyoke.yaml",
-        _runtime: { ...lifecycle, childRunRef: "run-1" },
+        _runtime: { ...lifecycle, childRun: { attempt: 1 } },
       },
     ]) {
       assert.strictEqual(

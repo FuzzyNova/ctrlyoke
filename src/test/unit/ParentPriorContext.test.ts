@@ -155,7 +155,7 @@ suite("{ parent } prior context", () => {
     const parentKey = "parent-2026-07-22T00-00-00" as WorkflowKey;
     const childKey = "child-2026-07-22T00-05-00" as WorkflowKey;
     const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
-    const childRunRef = "run-2026-07-22T00-05-00-000Z" as RunRef;
+    const lineageChildRun = "run-2026-07-22T00-05-00-000Z" as RunRef;
 
     setup(async () => {
       workspaceRoot = await fs.mkdtemp(
@@ -291,7 +291,7 @@ suite("{ parent } prior context", () => {
       const childRunDir = WorkflowPaths.runDir(
         workspaceRoot,
         childKey,
-        childRunRef
+        lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
       const childLaunchContext = {
@@ -324,7 +324,7 @@ suite("{ parent } prior context", () => {
         childLaunchContext
       );
       await writeTrustedRunFile(
-        WorkflowPaths.runFilePath(workspaceRoot, childKey, childRunRef),
+        WorkflowPaths.runFilePath(workspaceRoot, childKey, lineageChildRun),
         { steps: [] },
         { launchContext: childLaunchContext }
       );

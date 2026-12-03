@@ -1299,14 +1299,6 @@ $defs:
             additionalProperties:
               $ref: '#/$defs/childRunRecord'
             title: Child Runs By Pass
-          childWorkflowKey:
-            type: string
-            description: Lineage key of the child run.
-            title: Child Workflow Key
-          childRunRef:
-            type: string
-            description: Run reference of the child run, used to locate its output and history.
-            title: Child Run Ref
           resolvedWorkflowPath:
             type: string
             description: Absolute path the workflow reference resolved to when the child launched.

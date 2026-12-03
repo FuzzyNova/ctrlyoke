@@ -930,23 +930,13 @@ any new one; the workflow author writes them in the file.
 ## Inspecting a child run from an agent
 
 When a step needs more detail than prior context includes, call MCP
-`read_output` with the child's `workflowKey` and `runRef` from the workflow
-step's `childRun` metadata, plus its `child` selector when the metadata has one.
+`read_output` with the `workflowKey`, `runRef` and `child` selector from the
+workflow step's `childRun` metadata. The `workflowKey` and `runRef` name the run
+that contains the child; the `child` selector names the child within it.
 `workflow_status` accepts the same `run` object (`{ workflowKey, runRef, child }`)
 to list the child's steps first. Both tools accept this attached run itself and runs started by
 this workflow's sub-workflow steps, including descendants at any depth; `indices`, `cursor`,
 `limit`, and `tail` work as usual.
-
-```json
-{
-  "run": { "workflowKey": "<childWorkflowKey>", "runRef": "<childRunRef>" },
-  "indices": [1],
-  "tail": 4000
-}
-```
-
-When the metadata carries `child="<selector>"`, copy it into the `run` object. The
-`workflowKey` and `runRef` then name the run that contains the child:
 
 ```json
 {
@@ -955,18 +945,20 @@ When the metadata carries `child="<selector>"`, copy it into the `run` object. T
     "runRef": "<runRef>",
     "child": "<selector>"
   },
-  "indices": [1]
+  "indices": [1],
+  "tail": 4000
 }
 ```
+
+A step that failed before a child run existed has no `child` selector and no
+child steps to read; its failure message is its output.
 
 From a shell, use the main checkout as the CLI directory, especially when the
 step runs in a managed worktree:
 
 ```sh
-ctrlyoke history show --workflow <childWorkflowKey> --run <childRunRef> -d <main checkout>
+ctrlyoke history show --workflow <workflowKey> --run <runRef> --child <selector> -d <main checkout>
 ```
-
-Add `--child <selector>` when the metadata carries a `child` selector.
 
 ## Extracting an inline workflow to a file
 

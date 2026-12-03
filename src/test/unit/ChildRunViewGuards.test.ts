@@ -147,24 +147,18 @@ suite("child run view guards", () => {
     );
   });
 
-  test("child keys fall back to the legacy ref", () => {
+  test("a step with no recorded child has no key", () => {
     assert.strictEqual(
       runtimeChildKey({ stepId: "build", childRun: { attempt: 2 } }),
       "build#2"
     );
-    assert.strictEqual(
-      runtimeChildKey({ childRunRef: "run-x" as RunRef }),
-      "run-x"
-    );
+    assert.strictEqual(runtimeChildKey({ stepId: "build" }), undefined);
     assert.strictEqual(
       settlementChildKey({
         child: { segment: "build", attempt: 2 },
       } as never),
       "build#2"
     );
-    assert.strictEqual(
-      settlementChildKey({ childRunRef: "run-x" } as never),
-      "run-x"
-    );
+    assert.strictEqual(settlementChildKey({}), undefined);
   });
 });

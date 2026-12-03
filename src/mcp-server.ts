@@ -633,8 +633,8 @@ function childSelectorField(address: RunAddress): { child?: string } {
 
 /**
  * The `childRun` a settled workflow step reports. A relocated child is named
- * by its selector under the root run; a child lineage by its own key and run,
- * and absent altogether when the step failed before a child existed.
+ * by its selector under the root run, and absent altogether when the step
+ * failed before a child existed.
  */
 function settledChildRun(
   parent: RunAddress,
@@ -651,13 +651,7 @@ function settledChildRun(
       outcome: output.outcome,
     };
   }
-  return {
-    ...(output.childWorkflowKey !== undefined
-      ? { workflowKey: output.childWorkflowKey }
-      : {}),
-    ...(output.childRunRef !== undefined ? { runRef: output.childRunRef } : {}),
-    outcome: output.outcome,
-  };
+  return { outcome: output.outcome };
 }
 
 interface McpLiveChildRun {

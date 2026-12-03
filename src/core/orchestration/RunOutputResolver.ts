@@ -78,7 +78,6 @@ import {
 } from "../../utils/OutputContextWindow";
 import { Log } from "../../utils/Log";
 import { formatChildRunSelector } from "../../utils/ChildRunSelector";
-import { hasNoChildRun } from "../../utils/ChildRunIdentity";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { TimelineRecorder } from "./TimelineRecorder";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -432,26 +431,18 @@ function subWorkflowVisitKeyFromManifest(
 
 /**
  * The run a settled workflow step launched. A relocated child is the
- * settlement's `child` entry under the run that recorded it; a child lineage
- * is its legacy key and run (a valid top-level address). Undefined when the
- * step failed before a child run existed.
+ * settlement's `child` entry under the run that recorded it. Undefined when
+ * the step failed before a child run existed.
  */
 function childRunOfSettlement(
   parent: RunAddress | undefined,
   output: SubWorkflowOutput
 ): RunAddress | undefined {
-  if (output.child)
-    return parent
-      ? WorkflowPaths.childAddressOf(parent, [
-          ...(parent.child ?? []),
-          output.child,
-        ])
-      : undefined;
-  if (hasNoChildRun(output)) return undefined;
-  return {
-    workflowKey: output.childWorkflowKey!,
-    runRef: output.childRunRef!,
-  };
+  if (!output.child || !parent) return undefined;
+  return WorkflowPaths.childAddressOf(parent, [
+    ...(parent.child ?? []),
+    output.child,
+  ]);
 }
 
 export class RunOutputResolver {

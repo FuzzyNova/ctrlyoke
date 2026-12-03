@@ -6515,13 +6515,11 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const payload = (recorded[0] as unknown[])[4] as {
         resolvedWorkflowPath: string;
         child?: ChildRunPathEntry;
-        childWorkflowKey?: string;
         outcome: SubWorkflowResult;
         worktree?: SubWorkflowResult["worktree"];
       };
       assert.strictEqual(payload.resolvedWorkflowPath, run.childPath);
       assert.deepStrictEqual(payload.child, CHILD_ENTRY);
-      assert.strictEqual(payload.childWorkflowKey, undefined);
       const { worktree: _worktree, ...expectedOutcome } = result;
       assert.deepStrictEqual(payload.outcome, expectedOutcome);
       assert.deepStrictEqual(payload.worktree, result.worktree);
@@ -6594,8 +6592,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     await run.executor.execute(run.integration, run.context);
     assert.strictEqual(recorded.length, 1);
     const payload = recorded[0][4] as SubWorkflowOutput;
-    assert.strictEqual(payload.childWorkflowKey, undefined);
-    assert.strictEqual(payload.childRunRef, undefined);
+    assert.strictEqual(payload.child, undefined);
     assert.strictEqual(payload.outcome.status, PROMPT_TERMINAL_STATUS.FAILED);
     assert.match(payload.outcome.failureMessage ?? "", /not supported/);
   });
@@ -6629,7 +6626,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     );
     assert.strictEqual(recorded.length, 1);
     const payload = recorded[0][4] as SubWorkflowOutput;
-    assert.strictEqual(payload.childWorkflowKey, undefined);
+    assert.strictEqual(payload.child, undefined);
     assert.match(payload.outcome.failureMessage ?? "", /cycle detected/i);
 
     // A child that launched and failed records its own event only.
@@ -6690,7 +6687,6 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     assert.strictEqual(recorded.length, 1);
     const payload = recorded[0][4] as SubWorkflowOutput;
     assert.deepStrictEqual(payload.child, CHILD_ENTRY);
-    assert.strictEqual(payload.childWorkflowKey, undefined);
     assert.deepStrictEqual(payload.outcome, {
       status: PROMPT_TERMINAL_STATUS.FAILED,
       failureMessage: "child host crashed",
@@ -6994,7 +6990,6 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       1: { attempt: 1, resolvedWorkflowPath: run.childPath },
     });
     assert.strictEqual(finalRuntime()?.childRun, undefined);
-    assert.strictEqual(finalRuntime()?.childRunRef, undefined);
     resolvePending({ status: PROMPT_TERMINAL_STATUS.COMPLETED });
     await execution;
 
@@ -7685,7 +7680,6 @@ suite("WorkflowExecutor sub-workflow steps", () => {
           `alreadyRecorded=${alreadyRecorded}`
         );
         assert.deepStrictEqual(settled[0]?.payload.child, entry);
-        assert.strictEqual(settled[0]?.payload.childRunRef, undefined);
         assert.deepStrictEqual(recordedChildRun(run.queue)?.attempt, 1);
         await resetRuns();
       }

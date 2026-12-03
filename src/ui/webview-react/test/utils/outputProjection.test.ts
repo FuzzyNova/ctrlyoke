@@ -22,8 +22,7 @@ describe("outputProjection", () => {
         timestampMs: 1200,
         sequence: 4,
         subWorkflowOutput: {
-          childWorkflowKey: "child" as never,
-          childRunRef: "run-child" as never,
+          child: { segment: "child", attempt: 1 },
           outcome: { status: "completed" },
           worktree: {
             mode: "managed",
@@ -74,8 +73,7 @@ describe("outputProjection", () => {
         timestampMs: 1200,
         sequence: 4,
         subWorkflowOutput: {
-          childWorkflowKey: "lane" as never,
-          childRunRef: "run-lane" as never,
+          child: { segment: "lane", attempt: 1 },
           outcome: { status: "completed" },
           worktree: {
             mode: WORKTREE_MODES.MANAGED,
@@ -108,8 +106,7 @@ describe("outputProjection", () => {
         timestampMs: 1200,
         sequence: 4,
         subWorkflowOutput: {
-          childWorkflowKey: "lane" as never,
-          childRunRef: "run-lane" as never,
+          child: { segment: "lane", attempt: 1 },
           outcome: { status: "completed" },
           worktree: {
             mode: WORKTREE_MODES.MANAGED,
@@ -137,8 +134,7 @@ describe("outputProjection", () => {
           timestampMs: 1200,
           sequence: 4,
           subWorkflowOutput: {
-            childWorkflowKey: "lane" as never,
-            childRunRef: "run-lane" as never,
+            child: { segment: "lane", attempt: 1 },
             outcome: { status: "completed" },
           },
         },

@@ -406,14 +406,12 @@ export class OutputHistoryManager {
   /** Whether `historyFilePath` already records the settlement of this child run. */
   async hasSubWorkflowSettlement(
     historyFilePath: string,
-    childWorkflowKey: WorkflowKey | ChildRunPathEntry,
-    childRunRef?: RunRef
+    child: ChildRunPathEntry
   ): Promise<boolean> {
     if (!historyFilePath) return false;
     return this.runMetadataScanner.hasSubWorkflowSettlement(
       historyFilePath,
-      childWorkflowKey,
-      childRunRef
+      child
     );
   }
 

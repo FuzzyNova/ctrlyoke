@@ -3,10 +3,9 @@ import {
   type InlinePathSegment,
   type InlinePendingWrapper,
   type PromptFile,
-  type RunRef,
-  type WorkflowKey,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import { hasRecordedChildRun } from "../../utils/ChildRunIdentity";
 import {
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
@@ -140,26 +139,6 @@ export function pendingWrapperLabel(pending: InlinePendingWrapper): string {
   return summarizeInlineWorkflowDefinition({ steps: [] });
 }
 
-/** The run a sub-workflow step launched, as its `_runtime` records it. */
-export interface LaunchedChildRun {
-  workflowKey?: WorkflowKey;
-  runRef: RunRef;
-}
-
-export function launchedChildRun(
-  step: WorkflowStep | undefined
-): LaunchedChildRun | undefined {
-  const runtime = step?._runtime as
-    { childWorkflowKey?: WorkflowKey; childRunRef?: RunRef } | undefined;
-  if (!runtime?.childRunRef) return undefined;
-  return {
-    runRef: runtime.childRunRef,
-    ...(runtime.childWorkflowKey
-      ? { workflowKey: runtime.childWorkflowKey }
-      : {}),
-  };
-}
-
 /**
  * Whether a level-1 wrapper has started, and so freezes every frame of the
  * stack. Undefined while the wrapper is still editable.
@@ -181,7 +160,8 @@ export function wrapperReadOnlyState(
   // has no run to link to. One that is still starting gets its link on the
   // next re-resolution, once the launch records it.
   const reason =
-    wrapper?._runtime?.completedAt !== undefined && !launchedChildRun(wrapper)
+    wrapper?._runtime?.completedAt !== undefined &&
+    !hasRecordedChildRun(wrapper?._runtime)
       ? INLINE_PROJECTION_READ_ONLY_REASONS.ENDED_BEFORE_CHILD_RUN
       : INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED;
   return { reason, message: INLINE_PROJECTION_READ_ONLY_MESSAGES[reason] };

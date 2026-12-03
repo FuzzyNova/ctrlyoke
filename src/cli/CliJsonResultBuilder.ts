@@ -37,7 +37,7 @@ import type {
   WorkflowValidationWarning,
 } from "../types/CtrlYokeTypes";
 import type { ChildRunPath, ChildRunSegment } from "../types/SubWorkflowTypes";
-import { runtimeChildKey } from "../utils/ChildRunIdentity";
+import { runtimeChildKey, settlementChildKey } from "../utils/ChildRunIdentity";
 import { parseChildRunSelector } from "../utils/ChildRunSelector";
 import {
   childPathKey,
@@ -69,7 +69,6 @@ import { secretRedactionService } from "../utils/SecretRedactionService";
 import { selectTerminalFailure } from "./CliExitCode";
 import {
   attributeSubWorkflowSettlements,
-  subWorkflowChildKey,
   type SubWorkflowSettlement,
 } from "../core/orchestration/SubWorkflowSettlements";
 
@@ -276,22 +275,12 @@ export interface CliJsonSubWorkflowWorktree {
  * segment and attempt there (`children/<child>/<attempt>/`). `child` is the
  * selector relative to the top-level run: a direct child is its bare segment,
  * a deeper one carries its ancestors' attempts (`abc123def456#1/p1`), so it
- * pastes into `--child` beside `attempt`. A child recorded before children
- * moved under their parent run names its own lineage and run.
+ * pastes into `--child` beside `attempt`.
  */
-export type CliJsonSubWorkflowRunIdentity =
-  | {
-      child: ChildRunSegment;
-      attempt: number;
-      workflowKey?: never;
-      runRef?: never;
-    }
-  | {
-      workflowKey: WorkflowKey;
-      runRef: RunRef;
-      child?: never;
-      attempt?: never;
-    };
+export interface CliJsonSubWorkflowRunIdentity {
+  child: ChildRunSegment;
+  attempt: number;
+}
 
 /**
  * Direct child runs launched by this workflow. Final-step links use pass.
@@ -456,7 +445,6 @@ function buildSubWorkflowRuns(
     identity: CliJsonSubWorkflowRunIdentity;
     nested: { subWorkflowRuns?: CliJsonSubWorkflowRun[] };
   } => {
-    if (identity.child === undefined) return { identity, nested: {} };
     const entry = { segment: identity.child, attempt: identity.attempt };
     const childPath = [...ancestors, entry];
     const childLevel = levels.get(childPathKey(childPath));
@@ -487,7 +475,7 @@ function buildSubWorkflowRuns(
     const settled = settledChildIdentity(output);
     if (!settled) continue;
     const { identity, nested } = nest(settled);
-    const child = subWorkflowChildKey(output);
+    const child = settlementChildKey(output)!;
     const address = {
       ...identity,
       status: output.outcome.status,
@@ -557,17 +545,15 @@ function buildSubWorkflowRuns(
 function settledChildIdentity(
   output: SubWorkflowOutput
 ): CliJsonSubWorkflowRunIdentity | undefined {
-  if (output.child)
-    return { child: output.child.segment, attempt: output.child.attempt };
-  if (output.childWorkflowKey !== undefined && output.childRunRef !== undefined)
-    return { workflowKey: output.childWorkflowKey, runRef: output.childRunRef };
-  return undefined;
+  return output.child
+    ? { child: output.child.segment, attempt: output.child.attempt }
+    : undefined;
 }
 
 /**
  * The child a step's runtime records: a queue step's `childRun`, the given
- * final-step pass's `childRunsByPass` entry, or a legacy lineage link. `key`
- * matches `subWorkflowChildKey` of the settlement that child would record.
+ * final-step pass's `childRunsByPass` entry. `key` matches
+ * `settlementChildKey` of the settlement that child would record.
  */
 function recordedChildIdentity(
   runtime: SubWorkflowRuntimeMetadata,
@@ -585,15 +571,6 @@ function recordedChildIdentity(
       identity: { child: entry.segment, attempt: entry.attempt },
     };
   }
-  // Only the latest pass's legacy link was ever kept, so it is that pass's.
-  if (runtime.childWorkflowKey && runtime.childRunRef)
-    return {
-      key: subWorkflowChildKey(runtime),
-      identity: {
-        workflowKey: runtime.childWorkflowKey,
-        runRef: runtime.childRunRef,
-      },
-    };
   return undefined;
 }
 

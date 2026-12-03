@@ -156,7 +156,7 @@ suite("AddressedPriorContextResolver", () => {
 
   suite("parent scope", () => {
     const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
-    const childRunRef = "run-2026-07-22T00-05-00-000Z" as RunRef;
+    const lineageChildRun = "run-2026-07-22T00-05-00-000Z" as RunRef;
     const parentScope = {
       queueBoundary: 2,
       finalStepPassesVisible: 1,
@@ -176,7 +176,7 @@ suite("AddressedPriorContextResolver", () => {
       ({
         getManifest: async (manifestPath: string) => {
           const runRef = path.basename(path.dirname(manifestPath));
-          if (runRef === childRunRef) return ownManifest;
+          if (runRef === lineageChildRun) return ownManifest;
           if (runRef === parentRunRef && parentManifest) return parentManifest;
           throw new Error("missing");
         },
@@ -204,7 +204,7 @@ suite("AddressedPriorContextResolver", () => {
     /** Records the child's anchor for the context its manifest holds now. */
     const anchorChild = (launchContext?: ChildRunLaunchContext) =>
       writeTrustedRunFile(
-        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, childRunRef),
+        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, lineageChildRun),
         { steps: [] },
         launchContext ? { launchContext } : {}
       );
@@ -215,7 +215,7 @@ suite("AddressedPriorContextResolver", () => {
         ownManifestPath: WorkflowPaths.manifestPath(
           workspaceRoot,
           workflowKey,
-          childRunRef
+          lineageChildRun
         ),
       }
     ) => {
@@ -233,7 +233,7 @@ suite("AddressedPriorContextResolver", () => {
 
     setup(async () => {
       calls = [];
-      for (const runRef of [parentRunRef, childRunRef]) {
+      for (const runRef of [parentRunRef, lineageChildRun]) {
         await fs.mkdir(
           WorkflowPaths.runDir(workspaceRoot, workflowKey, runRef),
           { recursive: true }
@@ -381,7 +381,11 @@ suite("AddressedPriorContextResolver", () => {
           resolver(),
           { workspaceRoot },
           undefined,
-          WorkflowPaths.manifestPath(workspaceRoot, workflowKey, childRunRef)
+          WorkflowPaths.manifestPath(
+            workspaceRoot,
+            workflowKey,
+            lineageChildRun
+          )
         ).resolve([{ parent: [50] }], async () => []),
         new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
       );

@@ -15,7 +15,7 @@ import { useWorkflowStore } from "@store/workflowStore";
  */
 export interface SubWorkflowRuntimePatch extends Pick<
   SubWorkflowRuntimeMetadata,
-  "childWorkflowKey" | "childRunRef" | "childRun" | "childRunsByPass"
+  "childRun" | "childRunsByPass"
 > {
   /**
    * The child a settlement recorded, relative to this run: it becomes the
@@ -71,12 +71,6 @@ export function mergeSubWorkflowRuntime(
             },
           },
         }
-      : {}),
-    ...(patch.childWorkflowKey !== undefined
-      ? { childWorkflowKey: patch.childWorkflowKey }
-      : {}),
-    ...(patch.childRunRef !== undefined
-      ? { childRunRef: patch.childRunRef }
       : {}),
     ...(patch.startedAt !== undefined
       ? { startedAt: runtime?.startedAt ?? patch.startedAt }

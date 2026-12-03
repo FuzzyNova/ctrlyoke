@@ -48,10 +48,18 @@ function lane(
   } as WorkflowStep;
 }
 
-/** A lane whose step has settled: the parent recorded a terminal status. */
-function settledLane(prompt: string, childRunRef: string): WorkflowStep {
+/** The runtime a lane records once its child (`run-<attempt>`) has launched. */
+function childRuntime(index: number, run: string) {
   return {
-    ...lane(prompt, {}, { childWorkflowKey: "child", childRunRef }),
+    stepId: `lane-${index}`,
+    childRun: { attempt: Number(run.replace("run-", "")) },
+  };
+}
+
+/** A lane whose step has settled: the parent recorded a terminal status. */
+function settledLane(prompt: string, run: string): WorkflowStep {
+  return {
+    ...lane(prompt, {}, childRuntime(0, run)),
     status: STEP_STATUS.COMPLETED,
   } as WorkflowStep;
 }
@@ -124,7 +132,7 @@ function asStyleColor(color: string): string {
 /** A settled child's `subWorkflowSettled` entry, as the live store holds it. */
 function settlement(
   index: number,
-  childRunRef: string,
+  run: string,
   ranWith?: SubWorkflowRanWith
 ): OrderedSubWorkflowHistoryEntry {
   return {
@@ -133,8 +141,10 @@ function settlement(
     timestampMs: 2000 + index,
     sequence: 10 + index,
     subWorkflowOutput: {
-      childWorkflowKey: "child" as never,
-      childRunRef: childRunRef as never,
+      child: {
+        segment: `lane-${index}`,
+        attempt: Number(run.replace("run-", "")),
+      },
       outcome: { status: PROMPT_TERMINAL_STATUS.COMPLETED },
       ...(ranWith ? { ranWith } : {}),
     },
@@ -259,10 +269,7 @@ describe("WorkflowStepsPanel lane rows", () => {
   });
 
   it("marks a started lane's harness and model as expected", () => {
-    loadSteps([
-      lane("Started", {}, { childWorkflowKey: "child", childRunRef: "run-1" }),
-      lane("Pending"),
-    ]);
+    loadSteps([lane("Started", {}, childRuntime(0, "run-1")), lane("Pending")]);
     setSettings(WORKFLOW_HARNESS, "workflow-model");
 
     render(<WorkflowStepsPanel />);
@@ -286,7 +293,7 @@ describe("WorkflowStepsPanel lane rows", () => {
   it("shows what a settled lane's child recorded it ran with, unmarked", () => {
     loadSteps([
       settledLane("Settled", "run-1"),
-      lane("Running", {}, { childWorkflowKey: "child", childRunRef: "run-2" }),
+      lane("Running", {}, childRuntime(1, "run-2")),
     ]);
     setSettings(WORKFLOW_HARNESS, "workflow-model");
     useWorkflowStore
@@ -347,7 +354,7 @@ describe("WorkflowStepsPanel lane rows", () => {
   });
 
   it("marks a lane continued in place as expected again while it runs", () => {
-    // D6: continuing the child keeps its childRunRef, so the earlier
+    // D6: continuing the child keeps its recorded child, so the earlier
     // settlement is still in the output while the continuation runs.
     loadSteps([
       {
@@ -530,8 +537,8 @@ describe("useSubWorkflowRanWithIndex", () => {
     expect(renders).toBe(2);
     expect(seen[1]).not.toBe(seen[0]);
     expect([...seen[1]]).toEqual([
-      ["run-1", { harness: LANE_HARNESS }],
-      ["run-2", { harness: WORKFLOW_HARNESS, model: "m" }],
+      ["lane-0#1", { harness: LANE_HARNESS }],
+      ["lane-1#2", { harness: WORKFLOW_HARNESS, model: "m" }],
     ]);
   });
 });

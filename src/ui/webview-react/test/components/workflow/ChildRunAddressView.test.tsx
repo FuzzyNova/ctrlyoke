@@ -148,21 +148,6 @@ describe("child run address view", () => {
       ]);
     });
 
-    it("opens a legacy pair as {childKey, RUN, childRef}", () => {
-      const link = childRunLinkOf(
-        {
-          childWorkflowKey: "child" as WorkflowKey,
-          childRunRef: "run-child" as RunRef,
-        },
-        rootRun
-      );
-      expect(link && childRunLinkAddress(link)).toEqual({
-        workflowKey: "child",
-        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        runRef: "run-child",
-      });
-    });
-
     it("builds a child address with the child path", () => {
       expect(
         childRunLinkAddress({

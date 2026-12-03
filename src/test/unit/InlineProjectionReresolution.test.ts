@@ -6,11 +6,9 @@ import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import type {
-  RunRef,
   WorkflowKey,
   WorkflowStep,
   WorkflowViewAddress,
-  WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
@@ -21,7 +19,7 @@ import {
   STEP_STATUS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
-import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { formatChildRunSegment } from "../../utils/ChildRunSelector";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -40,11 +38,6 @@ const CLIENT_A = "browser:reresolve-a";
 const CLIENT_B = "browser:reresolve-b";
 const CLIENT_C = "browser:reresolve-c";
 const CLIENT_D = "browser:reresolve-d";
-
-const CHILD_KEY = "outer-child-2026-11-30T10-00-00-000" as WorkflowKey;
-const CHILD_RUN = "run-2026-11-30T10-00-00-000Z" as RunRef;
-const GRANDCHILD_KEY = "deep-child-2026-11-30T10-00-01-000" as WorkflowKey;
-const GRANDCHILD_RUN = "run-2026-11-30T10-00-01-000Z" as RunRef;
 
 /** A plain step, then "Outer" holding a prompt and a nested wrapper, plus a final-step wrapper. */
 const PARENT_STEPS: WorkflowStep[] = [
@@ -103,6 +96,13 @@ suite("Inline projection re-resolution", () => {
       .frames(clientId).length;
   }
 
+  /** The child run the wrapper's first launch records, as the view links it. */
+  const wrapperChildRun = () => ({
+    workflowKey,
+    runRef: runAddress.runRef,
+    child: [{ segment: formatChildRunSegment(wrapperId), attempt: 1 }],
+  });
+
   /** Rewrite the parent run's runtime for its wrapper step, as the executor does. */
   async function setWrapperRuntime(
     runtime: Record<string, unknown>
@@ -113,29 +113,6 @@ suite("Inline projection re-resolution", () => {
       ...runtime,
     };
     await writeTrustedRunFile(runPath, run);
-  }
-
-  /** A child run's working file: the outer definition as launched, positional IDs and all. */
-  async function writeChildRun(
-    nestedRuntime: Record<string, unknown>
-  ): Promise<void> {
-    const filePath = WorkflowPaths.runFilePath(workspace, CHILD_KEY, CHILD_RUN);
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const child = {
-      steps: [
-        {
-          prompt: "inner one",
-          _runtime: { stepId: "p1", startedAt: 1, completedAt: 2 },
-        },
-        {
-          type: "workflow",
-          workflow: { steps: [{ prompt: "deep one" }] },
-          _runtime: { stepId: "p2", ...nestedRuntime },
-        },
-      ],
-      definitionRevision: 1,
-    } as unknown as WorkingFile;
-    await writeTrustedRunFile(filePath, child);
   }
 
   /** The executor's revision push after it writes the run (the run-view trigger). */
@@ -170,14 +147,9 @@ suite("Inline projection re-resolution", () => {
     assert.strictEqual(lastView(messages, CLIENT_A).readOnly, undefined);
     const before = await revision();
 
-    // The parent dispatches "Outer" and launches its child; the nested
-    // wrapper has not launched a grandchild yet.
-    await writeChildRun({});
-    await setWrapperRuntime({
-      startedAt: 10,
-      childWorkflowKey: CHILD_KEY,
-      childRunRef: CHILD_RUN,
-    });
+    // The parent dispatches "Outer" and launches its child, published under
+    // the parent run.
+    await setWrapperRuntime({ startedAt: 10, childRun: { attempt: 1 } });
     await publishRunWrite();
 
     const aView = lastView(messages, CLIENT_A);
@@ -185,29 +157,12 @@ suite("Inline projection re-resolution", () => {
       aView.readOnly?.reason,
       INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
     );
-    assert.deepStrictEqual(aView.readOnly?.childRun, {
-      workflowKey: CHILD_KEY,
-      runRef: CHILD_RUN,
-    });
-    // Depth 2 stops at the first level with no launched run: the child run.
-    assert.deepStrictEqual(lastView(messages, CLIENT_B).readOnly?.childRun, {
-      workflowKey: CHILD_KEY,
-      runRef: CHILD_RUN,
-    });
-
-    // The nested wrapper launches its own run: depth 2 now links to it.
-    await writeChildRun({
-      startedAt: 20,
-      childWorkflowKey: GRANDCHILD_KEY,
-      childRunRef: GRANDCHILD_RUN,
-    });
-    await publishRunWrite();
+    assert.deepStrictEqual(aView.readOnly?.childRun, wrapperChildRun());
+    // Depth 2 links the same child run: a relocated child's own definition
+    // is not followed yet.
     const bView = lastView(messages, CLIENT_B);
+    assert.deepStrictEqual(bView.readOnly?.childRun, wrapperChildRun());
     assert.deepStrictEqual(bView.address, b2);
-    assert.deepStrictEqual(bView.readOnly?.childRun, {
-      workflowKey: GRANDCHILD_KEY,
-      runRef: GRANDCHILD_RUN,
-    });
     assert.deepStrictEqual(
       bView.frames.map((frame) => frame.label),
       ["Outer", "Inline workflow: 1 step"]
@@ -270,16 +225,14 @@ suite("Inline projection re-resolution", () => {
       assert.strictEqual(started.readOnly?.childRun, undefined);
 
       // The launch records the child run on the wrapper; the next push links it.
-      await writeChildRun({});
       await instance.promptQueue.persistRuntimeMetadata(1, {
-        childWorkflowKey: CHILD_KEY,
-        childRunRef: CHILD_RUN,
+        childRun: { attempt: 1 },
       });
       await publishRunWrite();
-      assert.deepStrictEqual(lastView(messages, CLIENT_A).readOnly?.childRun, {
-        workflowKey: CHILD_KEY,
-        runRef: CHILD_RUN,
-      });
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).readOnly?.childRun,
+        wrapperChildRun()
+      );
     } finally {
       await instance.dispose?.();
     }

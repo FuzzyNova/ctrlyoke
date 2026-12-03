@@ -25,7 +25,7 @@ const step = {
   type: STEP_TYPES.WORKFLOW,
   workflow: "workflows/verify.ctrlyoke.yaml",
   status: STEP_STATUS.RUNNING,
-  _runtime: { childWorkflowKey: "child-key", childRunRef: "child-run" },
+  _runtime: { stepId: "child-step", childRun: { attempt: 1 } },
 } as never;
 
 function renderWorkflowRow(
@@ -62,30 +62,6 @@ describe("WorkflowStepRow workflow variant", () => {
     useWorkflowStore.setState({ liveOrderedEntries: [], historyOutputs: null });
   });
 
-  it("looks up the live child status by runtime workflow key", () => {
-    useUiStore.setState({
-      loadedWorkflows: [
-        {
-          id: "child-instance",
-          workflowKey: "child-key",
-          workflowName: "Verification",
-          filePath: "verify.ctrlyoke.yaml",
-          executionState: EXECUTION_STATES.PAUSED,
-        },
-      ] as never,
-    });
-
-    renderWorkflowRow();
-
-    expect(screen.getByRole("status")).toHaveTextContent("paused");
-    expect(
-      screen.getByRole("button", { name: "Open run →" })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("workflows/verify.ctrlyoke.yaml")
-    ).toBeInTheDocument();
-  });
-
   it("omits the child state badge when the child is not tracked", () => {
     renderWorkflowRow();
     expect(screen.queryByRole("status")).toBeNull();
@@ -100,8 +76,7 @@ describe("WorkflowStepRow workflow variant", () => {
           timestampMs: 10,
           sequence: 3,
           subWorkflowOutput: {
-            childWorkflowKey: "child-key",
-            childRunRef: "child-run",
+            child: { segment: "child-step", attempt: 1 },
             outcome: { status: "completed" },
           },
         },
@@ -120,8 +95,8 @@ describe("WorkflowStepRow workflow variant", () => {
         workflow: "workflows/verify.ctrlyoke.yaml",
         status: STEP_STATUS.COMPLETED,
         _runtime: {
-          childWorkflowKey: "child-key",
-          childRunRef: "child-run",
+          stepId: "child-step",
+          childRun: { attempt: 1 },
           failureMessage: "child failed but parent continued",
         },
       } as never,
@@ -153,8 +128,8 @@ describe("WorkflowStepRow inline lane variant", () => {
 
   function laneStep(
     runtime: Record<string, unknown> = {
-      childWorkflowKey: "lane-key",
-      childRunRef: "lane-run",
+      stepId: "lane-step",
+      childRun: { attempt: 1 },
     },
     name?: string
   ) {
@@ -181,8 +156,7 @@ describe("WorkflowStepRow inline lane variant", () => {
           timestampMs: 10,
           sequence: 3,
           subWorkflowOutput: {
-            childWorkflowKey: "lane-key",
-            childRunRef: "lane-run",
+            child: { segment: "lane-step", attempt: 1 },
             outcome: { status: "completed" },
             worktree: {
               mode: WORKTREE_MODES.MANAGED,
@@ -206,22 +180,6 @@ describe("WorkflowStepRow inline lane variant", () => {
   };
 
   it("titles a running lane by its inner prompt with harness, model and a worktree badge", () => {
-    useUiStore.setState({
-      loadedWorkflows: [
-        {
-          id: "lane-instance",
-          workflowKey: "lane-key",
-          workflowName: "Lane",
-          filePath: "",
-          executionState: EXECUTION_STATES.RUNNING,
-          worktree: {
-            branchName: "ctrlyoke/lane/run-1",
-            worktreePath: "/repo.worktrees/lane",
-          },
-        },
-      ] as never,
-    });
-
     renderWorkflowRow(laneStep(), STEP_STATUS.RUNNING, laneHarness);
 
     expect(screen.getByText(lanePrompt)).toBeInTheDocument();
@@ -229,8 +187,7 @@ describe("WorkflowStepRow inline lane variant", () => {
     expect(screen.getByText("sonnet")).toBeInTheDocument();
     expect(
       screen.getByTestId("workflow-step-worktree-badge")
-    ).toHaveTextContent("ctrlyoke/lane/run-1");
-    expect(screen.getByRole("status")).toHaveTextContent("running");
+    ).toHaveTextContent(SUB_WORKFLOW_DASHBOARD_LABELS.worktree);
     expect(
       screen.queryByText(SUB_WORKFLOW_DASHBOARD_LABELS.mergeConflict)
     ).toBeNull();
@@ -309,8 +266,7 @@ describe("WorkflowStepRow inline lane variant", () => {
           timestampMs: 20,
           sequence: 7,
           subWorkflowOutput: {
-            childWorkflowKey: "lane-key",
-            childRunRef: "lane-run",
+            child: { segment: "lane-step", attempt: 1 },
             outcome: { status: "completed" },
             worktree: {
               mode: WORKTREE_MODES.MANAGED,
@@ -371,33 +327,6 @@ describe("WorkflowStepRow inline lane variant", () => {
       );
     }
   );
-
-  it("prefers the running child's branch over the definition's", () => {
-    useUiStore.setState({
-      loadedWorkflows: [
-        {
-          id: "lane-instance",
-          workflowKey: "lane-key",
-          workflowName: "Lane",
-          filePath: "",
-          executionState: EXECUTION_STATES.RUNNING,
-          worktree: { branchName: "docs/refresh-2", worktreePath: "/w" },
-        },
-      ] as never,
-    });
-
-    renderWorkflowRow(
-      namedLaneStep(
-        { mode: WORKTREE_MODES.NAMED, branch: "docs/refresh" },
-        { childWorkflowKey: "lane-key", childRunRef: "lane-run" }
-      ),
-      STEP_STATUS.RUNNING
-    );
-
-    expect(
-      screen.getByTestId("workflow-step-worktree-badge")
-    ).toHaveTextContent("docs/refresh-2");
-  });
 
   it("collapses the worktree badge before the lane's title gives up room", () => {
     renderWorkflowRow(laneStep(), STEP_STATUS.PENDING, laneHarness);

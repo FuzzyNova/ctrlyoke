@@ -23,13 +23,15 @@ import type {
   SubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 
+/** The attempt a `run-<n>` label names, on the one step these tests share. */
+const attemptOf = (run: string) => Number(run.replace("run-", ""));
+
 function settled(
-  childRunRef: string,
+  run: string,
   ranWith?: SubWorkflowOutput["ranWith"]
 ): SubWorkflowOutput {
   return {
-    childWorkflowKey: "child" as SubWorkflowOutput["childWorkflowKey"],
-    childRunRef: childRunRef as SubWorkflowOutput["childRunRef"],
+    child: { segment: "lane-step", attempt: attemptOf(run) },
     outcome: { status: PROMPT_TERMINAL_STATUS.COMPLETED },
     ...(ranWith ? { ranWith } : {}),
   };
@@ -185,7 +187,7 @@ describe("subWorkflowDisplay", () => {
       settled("run-2"),
     ]);
     expect([...index]).toEqual([
-      ["run-1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }],
+      ["lane-step#1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }],
     ]);
   });
 
@@ -201,7 +203,7 @@ describe("subWorkflowDisplay", () => {
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
     ]);
     expect([...index]).toEqual([
-      ["run-1", { harness: HARNESS_IDS.CLAUDE_CLI }],
+      ["lane-step#1", { harness: HARNESS_IDS.CLAUDE_CLI }],
     ]);
   });
 
@@ -209,11 +211,14 @@ describe("subWorkflowDisplay", () => {
     const index = indexSubWorkflowRanWith([
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
     ]);
-    const started = (step: SubWorkflowStep, childRunRef: string) =>
+    const started = (step: SubWorkflowStep, run: string) =>
       ({
         ...step,
         status: STEP_STATUS.COMPLETED,
-        _runtime: { childWorkflowKey: "child", childRunRef },
+        _runtime: {
+          stepId: "lane-step",
+          childRun: { attempt: attemptOf(run) },
+        },
       }) as WorkflowStep;
 
     expect(getRecordedLaneRanWith(started(lane, "run-1"), index)).toEqual({
@@ -248,7 +253,7 @@ describe("subWorkflowDisplay", () => {
   });
 
   it("applies a recorded harness only once the step is in a terminal status", () => {
-    // A child continued in place (D6) keeps its childRunRef, so its earlier
+    // A child continued in place (D6) keeps its recorded child, so its earlier
     // settlement is still indexed while the continuation runs.
     const index = indexSubWorkflowRanWith([
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
@@ -256,7 +261,7 @@ describe("subWorkflowDisplay", () => {
     const continued = {
       ...lane,
       status: STEP_STATUS.RUNNING,
-      _runtime: { childWorkflowKey: "child", childRunRef: "run-1" },
+      _runtime: { stepId: "lane-step", childRun: { attempt: 1 } },
     } as WorkflowStep;
 
     expect(getRecordedLaneRanWith(continued, index)).toBeUndefined();

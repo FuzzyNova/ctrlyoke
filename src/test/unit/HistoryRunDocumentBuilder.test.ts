@@ -131,8 +131,7 @@ suite("HistoryRunDocumentBuilder", () => {
         attemptIndex: 3,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: "child-search-key" as WorkflowKey,
-          childRunRef: "run-search-ref" as RunRef,
+          child: { segment: "child-search-key", attempt: 1 },
           outcome: {
             status: "failed",
             failureMessage: "distinctive child failure",
@@ -148,12 +147,7 @@ suite("HistoryRunDocumentBuilder", () => {
     );
     assert.deepStrictEqual(
       documents.map((item) => item.text),
-      [
-        "child-search-key",
-        "run-search-ref",
-        "failed",
-        "distinctive child failure",
-      ]
+      ["child-search-key#1", "failed", "distinctive child failure"]
     );
     assert.ok(documents.every((item) => item.attemptIndex === 3));
   });

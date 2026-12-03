@@ -127,7 +127,7 @@ suite("RunBundleExporter secrets", () => {
         {
           type: "workflow",
           workflow: inline,
-          _runtime: { stepId: "s1", startedAt: 5, childRunRef: "run-x" },
+          _runtime: { stepId: "s1", startedAt: 5, childRun: { attempt: 1 } },
         },
       ],
     });
@@ -165,8 +165,7 @@ suite("RunBundleExporter secrets", () => {
         attemptIndex: 2,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: "child-key" as never,
-          childRunRef: "run-2026-11-26T23-00-00-000Z" as never,
+          child: { segment: "child-key", attempt: 1 },
           outcome: {
             status: PROMPT_TERMINAL_STATUS.FAILED,
             failureMessage: "child failed",
@@ -189,7 +188,10 @@ suite("RunBundleExporter secrets", () => {
     );
     assert.ok(event);
     assert.strictEqual(event.attemptIndex, 2);
-    assert.strictEqual(event.payload.childWorkflowKey, "child-key");
+    assert.deepStrictEqual(event.payload.child, {
+      segment: "child-key",
+      attempt: 1,
+    });
     assert.strictEqual(event.payload.outcome.failureMessage, "child failed");
     const imported = await new RunBundleImporter().importRun({
       bundleDir: exported.bundleDir,
@@ -209,10 +211,10 @@ suite("RunBundleExporter secrets", () => {
         candidate.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED
     );
     assert.ok(importedSettlement);
-    assert.strictEqual(
-      importedSettlement.payload.childRunRef,
-      "run-2026-11-26T23-00-00-000Z"
-    );
+    assert.deepStrictEqual(importedSettlement.payload.child, {
+      segment: "child-key",
+      attempt: 1,
+    });
     assert.strictEqual(
       importedSettlement.payload.outcome.failureMessage,
       "child failed"

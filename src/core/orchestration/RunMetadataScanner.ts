@@ -164,17 +164,13 @@ export class RunMetadataScanner {
   /** Whether the run already recorded the settlement of this exact child run. */
   async hasSubWorkflowSettlement(
     manifestPath: string,
-    childWorkflowKey: string | ChildRunPathEntry,
-    childRunRef?: string
+    child: ChildRunPathEntry
   ): Promise<boolean> {
     for await (const event of this.recorder.streamEvents(manifestPath)) {
       if (
         event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
-        (typeof childWorkflowKey === "string"
-          ? event.payload.childWorkflowKey === childWorkflowKey &&
-            event.payload.childRunRef === childRunRef
-          : event.payload.child?.segment === childWorkflowKey.segment &&
-            event.payload.child.attempt === childWorkflowKey.attempt)
+        event.payload.child?.segment === child.segment &&
+        event.payload.child.attempt === child.attempt
       ) {
         return true;
       }

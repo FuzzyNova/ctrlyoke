@@ -1103,7 +1103,7 @@ export interface UpdateFinalStepMessage {
  */
 export type FinalStepStatusDetails = Pick<
   SubWorkflowRuntimeMetadata,
-  "childWorkflowKey" | "childRunRef" | "childRun" | "childRunsByPass"
+  "childRun" | "childRunsByPass"
 >;
 
 /**

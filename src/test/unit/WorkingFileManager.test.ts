@@ -1548,7 +1548,7 @@ suite("WorkingFileManager", () => {
       source.steps[0]._runtime = {
         ...source.steps[0]._runtime,
         startedAt: 1,
-        childRunRef: "run-old" as RunRef,
+        childRun: { attempt: 1 },
       };
       await writeTrustedRunFile(sourcePath, source);
 

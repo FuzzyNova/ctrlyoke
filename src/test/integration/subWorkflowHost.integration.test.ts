@@ -3427,8 +3427,6 @@ suite("Sub-workflow host end to end", () => {
       assert.ok(isSubWorkflowStep(childStep));
       const childRuntime = childStep._runtime;
       assert.strictEqual(childRuntime?.childRun?.attempt, 1);
-      assert.strictEqual(childRuntime?.childWorkflowKey, undefined);
-      assert.strictEqual(childRuntime?.childRunRef, undefined);
       // The child's path under the parent run is its link to the step.
       const childAddress = recordedChildAddress(parent, 0);
       assert.deepStrictEqual(WorkflowPaths.parentLinkOf(childAddress), {

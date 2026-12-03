@@ -65,18 +65,18 @@ async function startQueueExecution(queue: PromptQueue): Promise<void> {
 
 /** Steps for the group-rewind tests: `before`, a group of two lanes and a prompt member, `after`. */
 function laneGroupQueue(): PromptQueue {
-  const lane = (childRunRef: string) =>
+  const lane = (attempt: number) =>
     ({
       type: STEP_TYPES.WORKFLOW,
       workflow: "child.ctrlyoke.yaml",
-      _runtime: { childWorkflowKey: "child-key", childRunRef },
+      _runtime: { stepId: `lane-${attempt}`, childRun: { attempt } },
     }) as unknown as NonNullable<PromptFile["steps"]>[number];
   const queue = new PromptQueue();
   queue.loadPrompts({
     steps: [
       { prompt: "before" },
-      lane("run-2026-11-27T10-00-00-000Z"),
-      lane("run-2026-11-27T10-00-01-000Z"),
+      lane(1),
+      lane(2),
       { prompt: "cancelled prompt member" },
       { prompt: "after" },
     ],
@@ -1864,10 +1864,7 @@ suite("PromptQueue State Machine Tests", () => {
       const workflowStep = {
         type: STEP_TYPES.WORKFLOW,
         workflow: "child.ctrlyoke.yaml",
-        _runtime: {
-          childWorkflowKey: "child-key",
-          childRunRef: "run-2026-11-26T12-00-00-000Z",
-        },
+        _runtime: { stepId: "lane-1", childRun: { attempt: 1 } },
       } as unknown as NonNullable<PromptFile["steps"]>[number];
       const stopAtFirstStep = async (
         steps: NonNullable<PromptFile["steps"]>
@@ -1906,8 +1903,9 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(rewound.steps[0]._runtime?.terminalStatus, undefined);
       assert.strictEqual(rewound.steps[0]._runtime?.rewoundFailure, undefined);
       assert.strictEqual(
-        (rewound.steps[0]._runtime as { childRunRef?: string })?.childRunRef,
-        "run-2026-11-26T12-00-00-000Z"
+        (rewound.steps[0]._runtime as { childRun?: { attempt: number } })
+          ?.childRun?.attempt,
+        1
       );
 
       const prompt = await stopAtFirstStep([
@@ -1957,8 +1955,9 @@ suite("PromptQueue State Machine Tests", () => {
         ]
       );
       assert.strictEqual(
-        (rewound.steps[2]._runtime as { childRunRef?: string })?.childRunRef,
-        "run-2026-11-27T10-00-01-000Z"
+        (rewound.steps[2]._runtime as { childRun?: { attempt: number } })
+          ?.childRun?.attempt,
+        2
       );
       assert.strictEqual(rewound.steps[2]._runtime?.terminalStatus, undefined);
       assert.strictEqual(
@@ -1990,37 +1989,37 @@ suite("PromptQueue State Machine Tests", () => {
           STEP_STATUS.PENDING,
         ]
       );
-      for (const [index, childRunRef] of [
-        [1, "run-2026-11-27T10-00-00-000Z"],
-        [2, "run-2026-11-27T10-00-01-000Z"],
+      for (const [index, attempt] of [
+        [1, 1],
+        [2, 2],
       ] as const) {
         assert.strictEqual(
           rewound.steps[index]._runtime?.completedAt,
           undefined
         );
         assert.strictEqual(
-          (rewound.steps[index]._runtime as { childRunRef?: string })
-            ?.childRunRef,
-          childRunRef
+          (rewound.steps[index]._runtime as { childRun?: { attempt: number } })
+            ?.childRun?.attempt,
+          attempt
         );
       }
     });
 
     test("a run stopped inside a group that starts right after a joined group re-enters the open one", async () => {
-      const lane = (childRunRef: string) =>
+      const lane = (attempt: number) =>
         ({
           type: STEP_TYPES.WORKFLOW,
           workflow: "child.ctrlyoke.yaml",
-          _runtime: { childWorkflowKey: "child-key", childRunRef },
+          _runtime: { stepId: `lane-${attempt}`, childRun: { attempt } },
         }) as unknown as NonNullable<PromptFile["steps"]>[number];
       const queue = new PromptQueue();
       queue.loadPrompts({
         steps: [
           { prompt: "before" },
-          lane("run-2026-11-27T10-00-00-000Z"),
-          lane("run-2026-11-27T10-00-01-000Z"),
-          lane("run-2026-11-27T10-00-02-000Z"),
-          lane("run-2026-11-27T10-00-03-000Z"),
+          lane(1),
+          lane(2),
+          lane(3),
+          lane(4),
           { prompt: "after" },
         ],
         parallelGroups: [

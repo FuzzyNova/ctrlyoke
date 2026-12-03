@@ -76,8 +76,7 @@ suite("prior-context XML", () => {
         subWorkflow: {
           output: {
             resolvedWorkflowPath: "/private/absolute/child.yaml",
-            childWorkflowKey: "child&key" as never,
-            childRunRef: 'run"1' as never,
+            child: { segment: "child-seg", attempt: 1 },
             outcome: { status: "completed" as never },
             worktree: {
               mode: "managed" as never,
@@ -89,6 +88,11 @@ suite("prior-context XML", () => {
               conflictFiles: ["src/a.ts"],
             },
           },
+          childRun: {
+            workflowKey: "root&key" as never,
+            runRef: 'run"1' as never,
+            child: [{ segment: "child-seg", attempt: 1 }],
+          },
           children: [
             {
               index: 0,
@@ -99,9 +103,16 @@ suite("prior-context XML", () => {
               stepKind: STEP_TYPES.WORKFLOW,
               subWorkflow: {
                 output: {
-                  childWorkflowKey: "grandchild" as never,
-                  childRunRef: "run-2" as never,
+                  child: { segment: "grandchild-seg", attempt: 2 },
                   outcome: { status: "completed" as never },
+                },
+                childRun: {
+                  workflowKey: "root&key" as never,
+                  runRef: 'run"1' as never,
+                  child: [
+                    { segment: "child-seg", attempt: 1 },
+                    { segment: "grandchild-seg", attempt: 2 },
+                  ],
                 },
               },
             },
@@ -117,12 +128,12 @@ suite("prior-context XML", () => {
     assert.ok(!xml.includes("/private/absolute"), xml);
     assert.ok(
       xml.includes(
-        'workflowKey="child&amp;key" runRef="run&quot;1" outcome="completed"'
+        'workflowKey="root&amp;key" runRef="run&quot;1" child="child-seg#1" outcome="completed"'
       ),
       xml
     );
     assert.ok(xml.includes('<merge result="conflict">src/a.ts</merge>'), xml);
-    assert.ok(xml.includes('workflowKey="grandchild"'), xml);
+    assert.ok(xml.includes('child="child-seg#1/grandchild-seg#2"'), xml);
   });
 
   test("omits unset worktree attributes", () => {
@@ -133,8 +144,7 @@ suite("prior-context XML", () => {
         detail: "full",
         subWorkflow: {
           output: {
-            childWorkflowKey: "child" as never,
-            childRunRef: "run-child" as never,
+            child: { segment: "child-seg", attempt: 1 },
             outcome: { status: "completed" as never },
             worktree: { mode: "managed" } as never,
           },
@@ -157,8 +167,7 @@ suite("prior-context XML", () => {
         stepKind: STEP_TYPES.WORKFLOW,
         subWorkflow: {
           output: {
-            childWorkflowKey: "gone" as never,
-            childRunRef: "run-gone" as never,
+            child: { segment: "child-seg", attempt: 1 },
             outcome: { status: "completed" as never },
           },
         },
@@ -232,8 +241,7 @@ suite("prior-context XML", () => {
         detail: "summary",
         subWorkflow: {
           output: {
-            childWorkflowKey: "child-key" as never,
-            childRunRef: "run-child" as never,
+            child: { segment: "child-seg", attempt: 1 },
             outcome: { status: "completed" as never },
           },
           children: [{ ...summaryItem(4), containingRun: run }, commandItem],
@@ -280,9 +288,13 @@ suite("prior-context XML", () => {
         detail: "summary",
         subWorkflow: {
           output: {
-            childWorkflowKey: "child" as never,
-            childRunRef: "run-child" as never,
+            child: { segment: "child-seg", attempt: 1 },
             outcome: { status: "completed" as never },
+          },
+          childRun: {
+            workflowKey: "child" as never,
+            runRef: "run-child" as never,
+            child: [{ segment: "child-seg", attempt: 1 }],
           },
           children: Array.from({ length: 30 }, (_, index) => ({
             index,

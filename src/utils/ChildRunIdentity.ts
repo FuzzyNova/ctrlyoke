@@ -12,7 +12,7 @@ import {
 // Node-free, so the dashboard resolves a step's child run with the host's own
 // logic instead of a copy.
 
-/** Resolve the child recorded by a step, including legacy lineage links. */
+/** Resolve the child recorded by a step. */
 export function childRunAddressOf(
   runtime: SubWorkflowRuntimeMetadata | undefined,
   parentAddress: RunAddress,
@@ -29,22 +29,16 @@ export function childRunAddressOf(
     };
     return { ...parentAddress, child: [...(parentAddress.child ?? []), entry] };
   }
-  if (runtime?.childWorkflowKey && runtime.childRunRef)
-    return {
-      workflowKey: runtime.childWorkflowKey,
-      runRef: runtime.childRunRef,
-    };
   return undefined;
 }
 
-/** Whether a step's runtime records a child run (relocated or legacy). */
+/** Whether a step's runtime records a child run. */
 export function hasRecordedChildRun(
   runtime: SubWorkflowRuntimeMetadata | undefined
 ): boolean {
   return (
     runtime?.childRun !== undefined ||
-    Object.keys(runtime?.childRunsByPass ?? {}).length > 0 ||
-    runtime?.childRunRef !== undefined
+    Object.keys(runtime?.childRunsByPass ?? {}).length > 0
   );
 }
 
@@ -60,8 +54,8 @@ export function latestChildPass(
 
 /**
  * The identity a step's runtime and a settlement share, so a surface can pair
- * them: the child selector for a recorded `childRun`/`childRunsByPass`, else
- * the legacy `childRunRef`. A finalStep slot reads its latest pass.
+ * them: the child selector for a recorded `childRun`/`childRunsByPass`. A
+ * finalStep slot reads its latest pass.
  */
 export function runtimeChildKey(
   runtime: SubWorkflowRuntimeMetadata | undefined,
@@ -82,24 +76,19 @@ export function runtimeChildKey(
         attempt: record.attempt,
       },
     ]);
-  return runtime?.childRunRef;
+  return undefined;
 }
 
 /** The settlement's side of {@link runtimeChildKey}. */
 export function settlementChildKey(
-  output: Pick<SubWorkflowOutput, "child" | "childRunRef">
+  output: Pick<SubWorkflowOutput, "child">
 ): string | undefined {
-  return output.child
-    ? formatChildRunSelector([output.child])
-    : output.childRunRef;
+  return output.child ? formatChildRunSelector([output.child]) : undefined;
 }
 
 /** A settlement written for a step that failed before any child run existed. */
 export function hasNoChildRun(output: SubWorkflowOutput): boolean {
-  return (
-    !output.child &&
-    (output.childWorkflowKey === undefined || output.childRunRef === undefined)
-  );
+  return !output.child;
 }
 
 /** Format a run address for diagnostic messages. */

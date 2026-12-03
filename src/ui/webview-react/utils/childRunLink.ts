@@ -42,20 +42,15 @@ function parentRunAddress(
 /**
  * The child run a step launched, resolved by the host's own
  * `childRunAddressOf` against the run on screen: a recorded `childRun` (or a
- * finalStep's latest `childRunsByPass`) is a child address under it, a legacy
- * key/ref pair is that lineage's run.
+ * finalStep's latest `childRunsByPass`) is a child address under it.
  */
 export function childRunLinkOf(
   runtime: SubWorkflowRuntimeMetadata | undefined,
   viewed: WorkflowViewAddress | null | undefined
 ): WorkflowRunLink | undefined {
   const parent = parentRunAddress(viewed);
-  if (!runtime || !parent) {
-    // No run on screen (a draft): only a legacy link can be followed.
-    return runtime?.childWorkflowKey && runtime.childRunRef
-      ? { workflowKey: runtime.childWorkflowKey, runRef: runtime.childRunRef }
-      : undefined;
-  }
+  // No run on screen (a draft): there is no child to follow.
+  if (!runtime || !parent) return undefined;
   const address = childRunAddressOf(
     runtime,
     parent,

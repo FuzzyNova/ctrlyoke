@@ -1563,30 +1563,39 @@ suite("RunOutputResolver", () => {
   });
 
   test("resolves a workflow step from its timeline and includes child output", async () => {
-    const parentKey = "parent-workflow" as never;
-    const childKey = "child-workflow" as never;
-    const childRun = "run-2026-11-26T23-00-00-000Z" as never;
-    const grandchildKey = "grandchild-workflow" as never;
-    const grandchildRun = "run-2026-11-26T23-01-00-000Z" as never;
+    const rootKey = "parent-workflow-2026-11-26T22-00-00" as never;
+    const rootRun = "run-2026-11-26T22-00-00-000Z" as never;
+    const childEntry = { segment: "3f9c2a1b7d4e", attempt: 1 };
+    const grandchildEntry = { segment: "p1", attempt: 1 };
     const workflowStep = {
       type: "workflow" as const,
       workflow: "waves/child.yaml",
       name: "child",
     };
     const secondParentStep = { prompt: "next parent step" };
-    await recorder.updateManifest(manifestPath, (manifest) => ({
-      ...manifest,
-      initialDefinition: {
+    // The parent is a real run of the tree; its children live under it.
+    const parentManifestPath = await recorder.initializeRunAt(
+      WorkflowPaths.runDir(workspaceRoot, rootKey, rootRun),
+      rootKey,
+      1,
+      1,
+      EXECUTION_STATES.RUNNING,
+      1,
+      {
         workflowName: "parent",
         steps: [workflowStep, secondParentStep],
-      },
-      workflowId: parentKey,
-    }));
-    const childDir = WorkflowPaths.runDir(workspaceRoot, childKey, childRun);
+      }
+    );
+    const childDir = WorkflowPaths.childRunDir(
+      workspaceRoot,
+      rootKey,
+      rootRun,
+      [childEntry]
+    );
     const childManifest = await recorder.initializeRunAt(
       childDir,
-      childKey,
-      2,
+      rootKey,
+      1,
       10,
       EXECUTION_STATES.COMPLETED,
       1,
@@ -1596,9 +1605,12 @@ suite("RunOutputResolver", () => {
       }
     );
     const grandchildManifest = await recorder.initializeRunAt(
-      WorkflowPaths.runDir(workspaceRoot, grandchildKey, grandchildRun),
-      grandchildKey,
-      3,
+      WorkflowPaths.childRunDir(workspaceRoot, rootKey, rootRun, [
+        childEntry,
+        grandchildEntry,
+      ]),
+      rootKey,
+      1,
       11,
       EXECUTION_STATES.COMPLETED,
       1,
@@ -1651,8 +1663,8 @@ suite("RunOutputResolver", () => {
         attemptIndex: 0,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: "resolver-workflow" as never,
-          childRunRef: path.basename(runDirectory) as never,
+          // A child that left no run behind.
+          child: { segment: "p2", attempt: 1 },
           outcome: { status: "completed" },
         },
       },
@@ -1666,13 +1678,12 @@ suite("RunOutputResolver", () => {
         attemptIndex: 1,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: grandchildKey,
-          childRunRef: grandchildRun,
+          child: grandchildEntry,
           outcome: { status: "completed" },
         },
       },
     ]);
-    await recorder.appendEvents(manifestPath, [
+    await recorder.appendEvents(parentManifestPath, [
       {
         eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
         timestampMs: 13,
@@ -1682,8 +1693,7 @@ suite("RunOutputResolver", () => {
         definitionRevision: 1,
         payload: {
           resolvedWorkflowPath: "/private/absolute/child.yaml",
-          childWorkflowKey: childKey,
-          childRunRef: childRun,
+          child: childEntry,
           outcome: { status: "completed" },
         },
       },
@@ -1724,9 +1734,15 @@ suite("RunOutputResolver", () => {
     ]);
     const items = await new RunOutputResolver(
       recorder
-    ).resolvePriorContextItems(manifestPath, ["previous"], [workflowStep], 1, {
-      workspaceRoot,
-    });
+    ).resolvePriorContextItems(
+      parentManifestPath,
+      ["previous"],
+      [workflowStep],
+      1,
+      {
+        workspaceRoot,
+      }
+    );
     const xml = buildPriorContextXmlFromItems(items);
     assert.match(xml, /workflow="waves\/child\.yaml"/);
     assert.ok(!xml.includes("/private/absolute"), xml);
@@ -1738,14 +1754,14 @@ suite("RunOutputResolver", () => {
       1,
       [workflowStep],
       new RunOutputResolver(recorder),
-      manifestPath,
+      parentManifestPath,
       { workspaceRoot }
     );
     assert.strictEqual(preview, xml);
     const summaryContext = await new RunOutputResolver(
       recorder
     ).resolvePriorContextItems(
-      manifestPath,
+      parentManifestPath,
       [{ context: "previous", detail: "summary" }],
       [workflowStep],
       1,
@@ -1757,14 +1773,14 @@ suite("RunOutputResolver", () => {
       1,
       [workflowStep],
       new RunOutputResolver(recorder),
-      manifestPath,
+      parentManifestPath,
       { workspaceRoot }
     );
     assert.strictEqual(summaryPreview, summaryXml);
     const previousTwo = await new RunOutputResolver(
       recorder
     ).resolvePriorContextItems(
-      manifestPath,
+      parentManifestPath,
       [{ previous: 2 }],
       [workflowStep, secondParentStep],
       2,
@@ -1778,16 +1794,22 @@ suite("RunOutputResolver", () => {
     await fs.rm(childDir, { recursive: true, force: true });
     const missingItems = await new RunOutputResolver(
       recorder
-    ).resolvePriorContextItems(manifestPath, ["previous"], [workflowStep], 1, {
-      workspaceRoot,
-    });
+    ).resolvePriorContextItems(
+      parentManifestPath,
+      ["previous"],
+      [workflowStep],
+      1,
+      {
+        workspaceRoot,
+      }
+    );
     assert.ok(
       buildPriorContextXmlFromItems(missingItems).includes(
         "<childRunUnavailable/>"
       )
     );
 
-    await recorder.appendEvents(manifestPath, [
+    await recorder.appendEvents(parentManifestPath, [
       {
         eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
         timestampMs: 14,
@@ -1796,44 +1818,43 @@ suite("RunOutputResolver", () => {
         attemptIndex: 5,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: childKey,
-          childRunRef: "../../invalid" as never,
+          child: { segment: "../../invalid", attempt: 1 },
           outcome: { status: "completed" },
         },
       },
     ]);
     const invalidItems = await new RunOutputResolver(
       recorder
-    ).resolvePriorContextItems(manifestPath, ["previous"], [workflowStep], 1, {
-      workspaceRoot,
-    });
-    assert.ok(
-      buildPriorContextXmlFromItems(invalidItems).includes(
-        "<childRunUnavailable/>"
-      )
+    ).resolvePriorContextItems(
+      parentManifestPath,
+      ["previous"],
+      [workflowStep],
+      1,
+      {
+        workspaceRoot,
+      }
     );
+    // A segment that is not a valid child path reads no run at all.
+    assert.strictEqual(invalidItems[0]?.subWorkflow?.children, undefined);
   });
 
   test("every lane of a parallel group of workflow members resolves its metadata through $step ranges", async () => {
     const lanes = [
       {
         name: "lane a",
-        key: "lane-a-workflow",
-        run: "run-2026-11-26T23-10-00-000Z",
+        segment: "00000000000a",
         workflow: "waves/lane-a.yaml",
         response: "lane a response",
       },
       {
         name: "lane b",
-        key: "lane-b-workflow",
-        run: "run-2026-11-26T23-11-00-000Z",
+        segment: "00000000000b",
         workflow: "waves/lane-b.yaml",
         response: "lane b response",
       },
       {
         name: "lane c",
-        key: "lane-c-workflow",
-        run: "run-2026-11-26T23-12-00-000Z",
+        segment: "00000000000c",
         workflow: "waves/lane-c.yaml",
         response: "lane c response",
       },
@@ -1843,24 +1864,30 @@ suite("RunOutputResolver", () => {
       workflow: lane.workflow,
       name: lane.name,
     }));
-    await recorder.updateManifest(manifestPath, (manifest) => ({
-      ...manifest,
-      initialDefinition: {
+    const rootKey = "parallel-parent-workflow-2026-11-26T22-00-00" as never;
+    const rootRun = "run-2026-11-26T22-00-00-000Z" as never;
+    const parentManifestPath = await recorder.initializeRunAt(
+      WorkflowPaths.runDir(workspaceRoot, rootKey, rootRun),
+      rootKey,
+      1,
+      1,
+      EXECUTION_STATES.RUNNING,
+      1,
+      {
         workflowName: "parent",
         steps: [...members, { prompt: "after the lanes" }],
         parallelGroups: [
           { id: "lanes", startIndex: 0, endIndex: 2, failFast: false },
         ],
-      },
-      workflowId: "parallel-parent-workflow" as never,
-    }));
+      }
+    );
     for (const [index, lane] of lanes.entries()) {
-      const childKey = lane.key as never;
-      const childRun = lane.run as never;
       const childManifestPath = await recorder.initializeRunAt(
-        WorkflowPaths.runDir(workspaceRoot, childKey, childRun),
-        childKey,
-        2,
+        WorkflowPaths.childRunDir(workspaceRoot, rootKey, rootRun, [
+          { segment: lane.segment, attempt: 1 },
+        ]),
+        rootKey,
+        1,
         10,
         EXECUTION_STATES.COMPLETED,
         1,
@@ -1900,7 +1927,7 @@ suite("RunOutputResolver", () => {
           },
         },
       ]);
-      await recorder.appendEvents(manifestPath, [
+      await recorder.appendEvents(parentManifestPath, [
         {
           eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
           timestampMs: 30 + index,
@@ -1910,8 +1937,7 @@ suite("RunOutputResolver", () => {
           definitionRevision: 1,
           payload: {
             resolvedWorkflowPath: `/private/absolute/${lane.workflow}`,
-            childWorkflowKey: childKey,
-            childRunRef: childRun,
+            child: { segment: lane.segment, attempt: 1 },
             outcome: { status: "completed" },
           },
         },
@@ -1920,7 +1946,7 @@ suite("RunOutputResolver", () => {
     const steps = [...members, { prompt: "after the lanes" }];
     const resolver = new RunOutputResolver(recorder);
     const items = await resolver.resolvePriorContextItems(
-      manifestPath,
+      parentManifestPath,
       [{ context: [1, 2, 3], detail: "full" }],
       steps,
       3,
@@ -1936,7 +1962,7 @@ suite("RunOutputResolver", () => {
         xml.includes(`name="${lane.name}" workflow="${lane.workflow}"`),
         xml
       );
-      assert.ok(xml.includes(`workflowKey="${lane.key}"`), xml);
+      assert.ok(xml.includes(`child="${lane.segment}#1"`), xml);
       assert.ok(xml.includes(lane.response), xml);
     }
     assert.ok(!xml.includes("/private/absolute"), xml);
@@ -1945,13 +1971,13 @@ suite("RunOutputResolver", () => {
       3,
       steps,
       resolver,
-      manifestPath,
+      parentManifestPath,
       { workspaceRoot }
     );
     assert.strictEqual(fullPreview, xml);
 
     const summaryItems = await resolver.resolvePriorContextItems(
-      manifestPath,
+      parentManifestPath,
       [{ context: [1, 2, 3], detail: "summary" }],
       steps,
       3,
@@ -1966,14 +1992,14 @@ suite("RunOutputResolver", () => {
       // The summary detail attribute sits between the name and the workflow.
       assert.ok(summaryXml.includes(`name="${lane.name}"`), summaryXml);
       assert.ok(summaryXml.includes(`workflow="${lane.workflow}"`), summaryXml);
-      assert.ok(summaryXml.includes(`workflowKey="${lane.key}"`), summaryXml);
+      assert.ok(summaryXml.includes(`child="${lane.segment}#1"`), summaryXml);
     }
     const summaryPreview = await PriorContextPreviewBuilder.buildPreview(
       "step:summary:1-3",
       3,
       steps,
       resolver,
-      manifestPath,
+      parentManifestPath,
       { workspaceRoot }
     );
     assert.strictEqual(summaryPreview, summaryXml);
@@ -3512,7 +3538,7 @@ suite("RunOutputResolver", () => {
   test("projects each settlement with the stepId its event recorded", async () => {
     const settle = (
       stepIndex: number,
-      childRunRef: string,
+      segment: string,
       stepId?: string
     ): WorkflowTimelineEventDraft => ({
       eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
@@ -3523,15 +3549,14 @@ suite("RunOutputResolver", () => {
       definitionRevision: 1,
       ...(stepId !== undefined ? { stepId } : {}),
       payload: {
-        childWorkflowKey: "child" as never,
-        childRunRef: childRunRef as never,
+        child: { segment, attempt: 1 },
         outcome: { status: "completed" },
       },
     });
     await recorder.appendEvents(manifestPath, [
-      settle(0, "run-recorded", "step-a"),
+      settle(0, "seg-recorded", "step-a"),
       // Written before the field existed.
-      settle(1, "run-legacy"),
+      settle(1, "seg-legacy"),
     ]);
 
     const projection = await new RunOutputResolver(
@@ -3548,12 +3573,12 @@ suite("RunOutputResolver", () => {
 
     assert.deepStrictEqual(
       projection.subWorkflowRuns?.map((run) => [
-        run.output.childRunRef,
+        run.output.child?.segment,
         run.stepId,
       ]),
       [
-        ["run-recorded", "step-a"],
-        ["run-legacy", undefined],
+        ["seg-recorded", "step-a"],
+        ["seg-legacy", undefined],
       ]
     );
   });

@@ -1,3 +1,4 @@
+import type { ChildRunPathEntry } from "../../types/SubWorkflowTypes";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -540,16 +541,13 @@ suite("CliJsonResultBuilder", () => {
   });
 
   test("addresses a settlement recorded before stepId through the step that links its child", () => {
-    const childKey = "child-workflow" as WorkflowKey;
-    const childRun = "child-run" as RunRef;
     const child: WorkflowStep = {
       type: STEP_TYPES.WORKFLOW,
       workflow: "child.ctrlyoke.json",
       _runtime: {
         stepId: "parent-step-id",
         terminalStatus: "completed",
-        childWorkflowKey: childKey,
-        childRunRef: childRun,
+        childRun: { attempt: 1 },
       },
     };
     const result = build({
@@ -563,8 +561,7 @@ suite("CliJsonResultBuilder", () => {
             target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
             timestampMs: 1,
             output: {
-              childWorkflowKey: childKey,
-              childRunRef: childRun,
+              child: { segment: "parent-step-id", attempt: 1 },
               outcome: { status: "completed" },
             },
           },
@@ -574,8 +571,8 @@ suite("CliJsonResultBuilder", () => {
     assert.deepStrictEqual(result.subWorkflowRuns, [
       {
         stepId: "parent-step-id",
-        workflowKey: childKey,
-        runRef: childRun,
+        child: "parent-step-id",
+        attempt: 1,
         status: "completed",
       },
     ]);
@@ -583,13 +580,11 @@ suite("CliJsonResultBuilder", () => {
 
   test("includes one final-step child run address for each settled pass", () => {
     const child1 = {
-      childWorkflowKey: "child-workflow" as WorkflowKey,
-      childRunRef: "child-run-1" as RunRef,
+      child: { segment: "final-1", attempt: 1 },
       outcome: { status: "completed" as const },
     };
     const child2 = {
-      childWorkflowKey: "child-workflow" as WorkflowKey,
-      childRunRef: "child-run-2" as RunRef,
+      child: { segment: "final-2", attempt: 1 },
       outcome: { status: "failed" as const },
     };
     const result = build({
@@ -619,14 +614,14 @@ suite("CliJsonResultBuilder", () => {
     assert.deepStrictEqual(result.subWorkflowRuns, [
       {
         pass: 1,
-        workflowKey: child1.childWorkflowKey,
-        runRef: child1.childRunRef,
+        child: "final-1",
+        attempt: 1,
         status: "completed",
       },
       {
         pass: 2,
-        workflowKey: child2.childWorkflowKey,
-        runRef: child2.childRunRef,
+        child: "final-2",
+        attempt: 1,
         status: "failed",
       },
     ]);
@@ -719,34 +714,28 @@ suite("CliJsonResultBuilder", () => {
     ]);
   });
 
-  test("a direct child with no level entry has no nested list, and a legacy entry never nests", () => {
+  test("a direct child with no level entry has no nested list", () => {
     const result = build({
       steps: [
         {
           type: STEP_TYPES.WORKFLOW,
           workflow: "child.ctrlyoke.json",
           _runtime: {
-            stepId: "legacy-step",
+            stepId: "direct-step",
             terminalStatus: "completed",
-            childWorkflowKey: "legacy-key" as WorkflowKey,
-            childRunRef: "legacy-run" as RunRef,
+            childRun: { attempt: 1 },
           },
         },
       ],
       results: [],
       status: EXECUTION_STATES.COMPLETED,
-      subWorkflowLevels: new Map([
-        [
-          childPathKey([{ segment: "legacy-key", attempt: 1 }]),
-          { steps: [], settlements: [] },
-        ],
-      ]),
+      subWorkflowLevels: new Map(),
     });
     assert.deepStrictEqual(result.subWorkflowRuns, [
       {
-        stepId: "legacy-step",
-        workflowKey: "legacy-key",
-        runRef: "legacy-run",
+        stepId: "direct-step",
+        child: "direct-step",
+        attempt: 1,
         status: null,
       },
     ]);
@@ -921,7 +910,6 @@ function projectionMap(
 }
 
 suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
-  const childKey = "child-workflow" as WorkflowKey;
   let runDirectory: string;
   let manifestPath: string;
   let recorder: TimelineRecorder;
@@ -954,10 +942,9 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
   async function settle(
     target: OutputExecutionTarget,
     runIndex: number,
-    childRunRef: string,
+    child: ChildRunPathEntry,
     status: SubWorkflowOutput["outcome"]["status"],
     stepId?: string,
-    childWorkflowKey: WorkflowKey = childKey,
     worktree?: SubWorkflowOutput["worktree"]
   ): Promise<void> {
     const identity = {
@@ -973,8 +960,7 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
         ...identity,
         ...(stepId !== undefined ? { stepId } : {}),
         payload: {
-          childWorkflowKey,
-          childRunRef: childRunRef as RunRef,
+          child,
           outcome: { status },
           ...(worktree ? { worktree } : {}),
         },
@@ -1011,7 +997,7 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     return {
       type: STEP_TYPES.WORKFLOW,
       workflow: `${stepId}.ctrlyoke.yaml`,
-      _runtime: { stepId, childWorkflowKey: childKey, ...runtime },
+      _runtime: { stepId, ...runtime },
     };
   }
 
@@ -1039,15 +1025,15 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     }).subWorkflowRuns;
   }
 
-  const entry = (
-    stepId: string,
-    runRef: string,
-    status: string | null,
-    workflowKey: WorkflowKey = childKey
-  ) => ({
+  /** A queue child is its step's segment (a plain stepId is its own) and attempt. */
+  const c = (segment: string, attempt: number): ChildRunPathEntry => ({
+    segment,
+    attempt,
+  });
+  const entry = (stepId: string, attempt: number, status: string | null) => ({
     stepId,
-    workflowKey,
-    runRef,
+    child: stepId,
+    attempt,
     status,
   });
 
@@ -1073,36 +1059,34 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     await settle(
       queue(0),
       0,
-      "child-a",
+      c("lane-a", 1),
       "completed",
       "lane-a",
-      childKey,
       mergedWorktree
     );
     await settle(
       queue(1),
       0,
-      "child-b",
+      c("lane-b", 1),
       "completed",
       "lane-b",
-      childKey,
       conflictWorktree
     );
     merged._runtime = {
       ...merged._runtime,
-      childRunRef: "child-a" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "completed",
     };
     conflicted._runtime = {
       ...conflicted._runtime,
-      childRunRef: "child-b" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([merged, conflicted]), [
-      { ...entry("lane-a", "child-a", "completed"), worktree: mergedWorktree },
+      { ...entry("lane-a", 1, "completed"), worktree: mergedWorktree },
       {
-        ...entry("lane-b", "child-b", "completed"),
+        ...entry("lane-b", 1, "completed"),
         worktree: conflictWorktree,
       },
     ]);
@@ -1117,7 +1101,7 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
       baseCommit: "base",
       landingOutcome: WORKTREE_LANDING_OUTCOMES.LANDED,
     };
-    await settle(queue(0), 0, "child-a", "completed", "lane-a", childKey, {
+    await settle(queue(0), 0, c("lane-a", 1), "completed", "lane-a", {
       ...published,
       // Internal worktree record fields a settlement could carry.
       worktreePath: "/repo.worktrees/lane-a",
@@ -1125,12 +1109,12 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     } as SubWorkflowOutput["worktree"]);
     lane._runtime = {
       ...lane._runtime,
-      childRunRef: "child-a" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([lane]), [
-      { ...entry("lane-a", "child-a", "completed"), worktree: published },
+      { ...entry("lane-a", 1, "completed"), worktree: published },
     ]);
   });
 
@@ -1162,33 +1146,33 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
         },
       },
     ]);
-    await settle(queue(1), 0, "child-b", "completed", "lane-b");
+    await settle(queue(1), 0, c("lane-b", 1), "completed", "lane-b");
     failed._runtime = { stepId: "lane-a", terminalStatus: "completed" };
     ok._runtime = {
       ...ok._runtime,
-      childRunRef: "child-b" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([failed, ok]), [
-      entry("lane-b", "child-b", "completed"),
+      entry("lane-b", 1, "completed"),
     ]);
   });
 
   test("lists both child runs of a step that launched two", async () => {
     const step = workflowStep("step-a");
     await startRun([step]);
-    await settle(queue(0), 0, "child-1", "failed", "step-a");
-    await settle(queue(0), 1, "child-2", "completed", "step-a");
+    await settle(queue(0), 0, c("step-a", 1), "failed", "step-a");
+    await settle(queue(0), 1, c("step-a", 2), "completed", "step-a");
     step._runtime = {
       ...step._runtime,
-      childRunRef: "child-2" as RunRef,
+      childRun: { attempt: 2 },
       terminalStatus: "completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([step]), [
-      entry("step-a", "child-1", "failed"),
-      entry("step-a", "child-2", "completed"),
+      entry("step-a", 1, "failed"),
+      entry("step-a", 2, "completed"),
     ]);
   });
 
@@ -1200,32 +1184,32 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
       onFail: CONDITION_ACTIONS.CONTINUE,
     };
     await startRun([step]);
-    await settle(queue(0), 0, "child-1", "cancelled", "step-a");
-    await settle(queue(0), 1, "child-1", "failed", "step-a");
+    await settle(queue(0), 0, c("step-a", 1), "cancelled", "step-a");
+    await settle(queue(0), 1, c("step-a", 1), "failed", "step-a");
     step._runtime = {
       ...step._runtime,
-      childRunRef: "child-1" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([step]), [
-      entry("step-a", "child-1", "failed"),
+      entry("step-a", 1, "failed"),
     ]);
   });
 
   test("lists an in-flight child after the step's earlier settled child", async () => {
     const step = workflowStep("step-a");
     await startRun([step]);
-    await settle(queue(0), 0, "child-1", "failed", "step-a");
+    await settle(queue(0), 0, c("step-a", 1), "failed", "step-a");
     step._runtime = {
       ...step._runtime,
       startedAt: 20,
-      childRunRef: "child-2" as RunRef,
+      childRun: { attempt: 2 },
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([step]), [
-      entry("step-a", "child-1", "failed"),
-      entry("step-a", "child-2", null),
+      entry("step-a", 1, "failed"),
+      entry("step-a", 2, null),
     ]);
   });
 
@@ -1233,18 +1217,18 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     const first = workflowStep("step-a");
     const second = workflowStep("step-b");
     await startRun([first, second]);
-    await settle(queue(0), 0, "child-a1", "failed", "step-a");
-    await settle(queue(0), 1, "child-a2", "failed", "step-a");
+    await settle(queue(0), 0, c("step-a", 1), "failed", "step-a");
+    await settle(queue(0), 1, c("step-a", 2), "failed", "step-a");
     first._runtime = {
       ...first._runtime,
-      childRunRef: "child-a2" as RunRef,
+      childRun: { attempt: 2 },
       terminalStatus: "failed",
     };
 
     // step-a now sits at index 1; the events still say stepIndex 0.
     assert.deepStrictEqual(await subWorkflowRuns([second, first]), [
-      entry("step-a", "child-a1", "failed"),
-      entry("step-a", "child-a2", "failed"),
+      entry("step-a", 1, "failed"),
+      entry("step-a", 2, "failed"),
     ]);
   });
 
@@ -1252,98 +1236,70 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     const first = workflowStep("step-a");
     const second = workflowStep("step-b");
     await startRun([first, second]);
-    await settle(queue(0), 0, "child-a", "completed");
+    await settle(queue(0), 0, c("step-a", 1), "completed");
     first._runtime = {
       ...first._runtime,
-      childRunRef: "child-a" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([second, first]), [
-      entry("step-a", "child-a", "completed"),
+      entry("step-a", 1, "completed"),
     ]);
   });
 
   test("reports the child's outcome, not the parent step's terminal status", async () => {
     const step = workflowStep("step-a");
     await startRun([step]);
-    await settle(queue(0), 0, "child-1", "completed", "step-a");
+    await settle(queue(0), 0, c("step-a", 1), "completed", "step-a");
     step._runtime = {
       ...step._runtime,
-      childRunRef: "child-1" as RunRef,
+      childRun: { attempt: 1 },
       terminalStatus: "failed",
       failureMessage: "parent failed after its child completed",
     };
 
     assert.deepStrictEqual(await subWorkflowRuns([step]), [
-      entry("step-a", "child-1", "completed"),
+      entry("step-a", 1, "completed"),
     ]);
   });
 
-  test("keeps two children that share a runRef apart by their workflowKey", async () => {
-    // RunRefs are unique only within one lineage: two lanes with different
-    // child workflows can start in the same millisecond.
-    const otherKey = "other-workflow" as WorkflowKey;
+  test("attributes events recorded before stepId by their child segment", async () => {
     const first = workflowStep("step-a");
-    const second = workflowStep("step-b", { childWorkflowKey: otherKey });
+    const second = workflowStep("step-b");
     await startRun([first, second]);
-    await settle(queue(0), 0, "same-run", "completed", "step-a");
-    first._runtime = {
-      ...first._runtime,
-      childRunRef: "same-run" as RunRef,
-      terminalStatus: "completed",
-      startedAt: 1,
-      completedAt: 15,
-    };
-    second._runtime = {
-      ...second._runtime,
-      childRunRef: "same-run" as RunRef,
-      startedAt: 1,
-    };
-
-    assert.deepStrictEqual(await subWorkflowRuns([first, second]), [
-      entry("step-a", "same-run", "completed"),
-      entry("step-b", "same-run", null, otherKey),
-    ]);
-  });
-
-  test("attributes events recorded before stepId by workflowKey and runRef", async () => {
-    const otherKey = "other-workflow" as WorkflowKey;
-    const first = workflowStep("step-a");
-    const second = workflowStep("step-b", { childWorkflowKey: otherKey });
-    await startRun([first, second]);
-    await settle(queue(0), 0, "same-run", "completed");
-    await settle(queue(1), 0, "same-run", "failed", undefined, otherKey);
-    first._runtime = { ...first._runtime, childRunRef: "same-run" as RunRef };
-    second._runtime = { ...second._runtime, childRunRef: "same-run" as RunRef };
+    await settle(queue(0), 0, c("step-a", 1), "completed");
+    await settle(queue(1), 0, c("step-b", 1), "failed");
+    first._runtime = { ...first._runtime, childRun: { attempt: 1 } };
+    second._runtime = { ...second._runtime, childRun: { attempt: 1 } };
 
     // Reordered, so the recorded indices point at the other step.
     assert.deepStrictEqual(await subWorkflowRuns([second, first]), [
-      entry("step-a", "same-run", "completed"),
-      entry("step-b", "same-run", "failed", otherKey),
+      entry("step-a", 1, "completed"),
+      entry("step-b", 1, "failed"),
     ]);
   });
 
   test("reports a continued child that is running again as in flight, then its new outcome", async () => {
     const step = workflowStep("step-a");
     await startRun([step]);
-    await settle(queue(0), 0, "child-1", "cancelled", "step-a");
+    await settle(queue(0), 0, c("step-a", 1), "cancelled", "step-a");
     // D6: the stopped step was rewound and claimed again; the same child run
     // continues.
     step._runtime = {
       ...step._runtime,
-      childRunRef: "child-1" as RunRef,
+      childRun: { attempt: 1 },
       startedAt: 100,
     };
     assert.deepStrictEqual(await subWorkflowRuns([step]), [
-      entry("step-a", "child-1", null),
+      entry("step-a", 1, null),
     ]);
 
     // The continued execution settles before the step records completion.
     timestampMs = 200;
-    await settle(queue(0), 1, "child-1", "completed", "step-a");
+    await settle(queue(0), 1, c("step-a", 1), "completed", "step-a");
     assert.deepStrictEqual(await subWorkflowRuns([step]), [
-      entry("step-a", "child-1", "completed"),
+      entry("step-a", 1, "completed"),
     ]);
   });
 
@@ -1351,10 +1307,10 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     const finalStep = workflowStep("final");
     delete finalStep._runtime?.stepId;
     await startRun([], finalStep);
-    await settle(pass(0), 0, "child-1", "cancelled");
+    await settle(pass(0), 0, c("final-1", 1), "cancelled");
     finalStep._runtime = {
       ...finalStep._runtime,
-      childRunRef: "child-1" as RunRef,
+      childRunsByPass: { 1: { attempt: 1 } },
     };
 
     assert.deepStrictEqual(
@@ -1366,7 +1322,7 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
           startedAt: 100,
         },
       }),
-      [{ pass: 1, workflowKey: childKey, runRef: "child-1", status: null }]
+      [{ pass: 1, child: "final-1", attempt: 1, status: null }]
     );
   });
 
@@ -1435,15 +1391,13 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
         .map(byKey)
         .sort()
     );
-    // No legacy lineage fields on a relocated child.
-    assert.ok(runs?.every((run) => run.workflowKey === undefined));
   });
 
   test("drops an event recorded before stepId whose index no longer holds a workflow step", async () => {
     const prompt: WorkflowStep = { prompt: "p", _runtime: { stepId: "p" } };
     const step = workflowStep("step-a");
     await startRun([step]);
-    await settle(queue(0), 0, "child-gone", "completed");
+    await settle(queue(0), 0, c("step-a", 1), "completed");
 
     assert.deepStrictEqual(await subWorkflowRuns([prompt, step]), []);
   });
@@ -1452,11 +1406,11 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     const finalStep = workflowStep("final");
     delete finalStep._runtime?.stepId;
     await startRun([], finalStep);
-    await settle(pass(0), 0, "child-1", "completed");
-    await settle(pass(1), 0, "child-2", "failed");
+    await settle(pass(0), 0, c("final-1", 1), "completed");
+    await settle(pass(1), 0, c("final-2", 1), "failed");
     finalStep._runtime = {
       ...finalStep._runtime,
-      childRunRef: "child-2" as RunRef,
+      childRunsByPass: { 1: { attempt: 1 }, 2: { attempt: 1 } },
     };
 
     assert.deepStrictEqual(
@@ -1469,13 +1423,8 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
         },
       }),
       [
-        {
-          pass: 1,
-          workflowKey: childKey,
-          runRef: "child-1",
-          status: "completed",
-        },
-        { pass: 2, workflowKey: childKey, runRef: "child-2", status: "failed" },
+        { pass: 1, child: "final-1", attempt: 1, status: "completed" },
+        { pass: 2, child: "final-2", attempt: 1, status: "failed" },
       ]
     );
   });
@@ -1484,11 +1433,11 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     const finalStep = workflowStep("final");
     delete finalStep._runtime?.stepId;
     await startRun([], finalStep);
-    await settle(pass(0), 0, "child-1", "completed");
+    await settle(pass(0), 0, c("final-1", 1), "completed");
     // Pass 2 is running but has not launched its child yet.
     finalStep._runtime = {
       ...finalStep._runtime,
-      childRunRef: "child-1" as RunRef,
+      childRunsByPass: { 1: { attempt: 1 } },
     };
     const finalStepRuntime: FinalStepRuntimeState = {
       phase: FINAL_STEP_PHASES.FINAL_STEP,
@@ -1497,31 +1446,19 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
 
     assert.deepStrictEqual(
       await subWorkflowRuns([], { finalStep, finalStepRuntime }),
-      [
-        {
-          pass: 1,
-          workflowKey: childKey,
-          runRef: "child-1",
-          status: "completed",
-        },
-      ]
+      [{ pass: 1, child: "final-1", attempt: 1, status: "completed" }]
     );
 
     // Once pass 2 launches its child, that child is in flight under pass 2.
     finalStep._runtime = {
       ...finalStep._runtime,
-      childRunRef: "child-2" as RunRef,
+      childRunsByPass: { 1: { attempt: 1 }, 2: { attempt: 1 } },
     };
     assert.deepStrictEqual(
       await subWorkflowRuns([], { finalStep, finalStepRuntime }),
       [
-        {
-          pass: 1,
-          workflowKey: childKey,
-          runRef: "child-1",
-          status: "completed",
-        },
-        { pass: 2, workflowKey: childKey, runRef: "child-2", status: null },
+        { pass: 1, child: "final-1", attempt: 1, status: "completed" },
+        { pass: 2, child: "final-2", attempt: 1, status: null },
       ]
     );
   });
