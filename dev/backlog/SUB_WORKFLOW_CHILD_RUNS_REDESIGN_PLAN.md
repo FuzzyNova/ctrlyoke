@@ -540,30 +540,71 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
       The child view's `SHOW_OUTPUT`/`EXPORT_OUTPUT`/`VIEW_WORKTREE_DIFF` act on the bound
       instance, so an unbound child view shows the root's.
 
+- **Round 5 (reviewed 2026-12-03).** Three of five steps landed; 5b was partial and 5d made no
+  commit (the codex step judged the scope too large and reverted). `npm test`: one failure, the
+  known lane-hang timeout ("a parallel member reads only the steps before its group"), this time
+  with `tracedAwait` output; the log is saved at `/tmp/lane-hang-npm-test-2026-12-03.log`.
+  - `4963d5656` (5a): child coordination address from `getRunAddress()` with `child`,
+    `hasRunAddress` compares `child`; `stopChild` latches on a launching step's relay and
+    reports whether it matched; own-execution origin is a module-private `WeakSet`;
+    `executingChildren` unregistered on pause/retain/dispose, retryable, non-array tolerated;
+    `resume()` refuses a relocated child in place; casts removed.
+  - `419efc79a` (5b, partial): `stepMatchesChildSegment` returns false for unformattable ids;
+    `RunViewPublisher` crumbs and `history steps` degrade on a segment collision;
+    `childRunSelectorToInlinePath` deleted (no caller; phase 3 resolves against the
+    definition); EPERM retried only inside `renameWithTransientRetry`. **Not done:** launch-time
+    collision refusal, attempt numbers never reused, the DRY items, publish and
+    `runExecutionIdentity` tests.
+  - `bd72e7194` (5c): managed worktree records carry `childPath` (exact match); a child's
+    finalize re-feeds its root with tree totals (`RunTreeManifests`, `WorkflowTokenTotalsReducer`);
+    `run --json` `subWorkflowRuns` is a tree; worktree-isolated child reattached by parent
+    continuation is covered; `ci.md`/`ctrlyoke.md`.
+  - `e21a3ae9c` (5e): bundles export and import `children/` (segments and attempts validated,
+    parents before children, `.staging-*` never exported, rollback by discarding the published
+    lineage); trash/restore/purge/retention tree tests (`src/test/helpers/childRunTree.ts`);
+    child-run Test slot and Started by deleted.
+  - Review fix (this pass): a doc comment in `WorktreeManager` had been split from its function.
+  - Carried into round 6 from the review:
+    - **Bundle export of a damaged tree.** `RunBundleExporter.writeChildRuns` skips a child
+      without a run file or manifest but still exports its descendants, so the import refuses
+      the whole bundle ("before its parent"). Skip the subtree and record a manifest warning.
+      Missing tests: a corrupt middle child; segments with `/`, `#`, absolute paths; string or
+      fractional attempts; a child with a newer `schemaVersion`; anchors removed on rollback;
+      child file contents after a round trip. Consider an aggregate child count/event cap.
+      `normalizeChildRunFile`/`settleChildRunFile` use `as unknown as WorkingFile`.
+    - **Bundle import is published before its children are written.** A crash mid-import
+      leaves a partial tree. Write the children into the staging run dir before publishing.
+    - **Stale targeted stop.** `WorkflowInstance.stopChild`'s launching branch matches only
+      the segment; a stop naming an already-recorded attempt must not latch on the next
+      launch of that step.
+    - `WorkflowInstance` dispose unregisters membership fire-and-forget (not retried; the
+      entry lasts until the root lock goes stale). Acceptable; noted.
+    - `resolveCliSubWorkflowLevels` reads every child's run file even without workflow steps
+      (nit).
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. Step numbers refer to design note §8.
 
-1. **Round 5 (queued 2026-12-03): review fixes, rest of relocation, deletions, bundles.**
-   - 5a. Execution-safety fixes: coordination address for children, targeted stop latch,
-     non-forgeable origin, `executingChildren` leaks and membership reset, `resume()`
-     refusal.
-   - 5b. Segment and attempt fixes, DRY, publish tests, `runExecutionIdentity` tests.
-   - 5c. Rest of relocation: managed worktree record `childPath` (§7), usage feed for child
-     manifests (Decisions), `subWorkflowRuns` tree with grandchildren, rebuilt worktree/lease
-     continuation coverage.
-   - 5d. Engine/storage deletions (§6, minus dashboard).
-   - 5e. Bundles with `children/`, trash/restore/prune tests over trees, dashboard-side §6
-     deletions (child-run Test slot, Started by).
-2. **Rounds 6–7: dashboard, CLI, MCP (phase 3).** Dropdown child-disclosure removal and the
+1. **Round 6 (queued 2026-12-03): finish phase 2.**
+   - 6a. Rest of 5b: launch-time collision refusal, attempts never reused, DRY items, publish
+     and `runExecutionIdentity` tests, stale targeted stop.
+   - 6b. Lineage machinery deletions (§6 storage half): child index, `ChildLineageReservation`
+     child half, direct child restore, `parentRun` parameters, ancestry, child trash cascade
+     and retention exceptions, `readChildLineages`.
+   - 6c. Legacy identity deletions: `childWorkflowKey`/`childRunRef` readers outside the
+     phase 3 dropdown/breadcrumb code, and in the schema.
+   - 6d. Bundle fixes from the 5e review.
+   - 6e. Lane-hang investigation from the saved traced log.
+2. **Rounds 7–8: dashboard, CLI, MCP (phase 3).** Dropdown child-disclosure removal and the
    merged view with one breadcrumb first (replaces the interim read-only RUN `child` view;
    resolve selector segments to stepIds against the definition); then summary rows,
    runs-of-this-step, attention badge (render `descendantAttention`, fix its refresh and
    ranking), `--child` addressing everywhere, nested status listings, `history list` without
    child nesting.
-3. **Rounds 8–9: one definition (phase 4)**, opening with the remaining spike scope.
-4. **Round 10: file snapshots (phase 5).**
-5. **Round 11: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+3. **Rounds 9–10: one definition (phase 4)**, opening with the remaining spike scope.
+4. **Round 11: file snapshots (phase 5).**
+5. **Round 12: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -644,3 +685,8 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   - The own-execution origin must not be forgeable from parsed JSON or inherited by
     spreading: brand it with a module-private symbol (or keep the `WeakSet`, which a
     copy can't carry) (5a).
+- **Round 5 lessons (orchestration, 2026-12-03):** headless codex steps given a broad
+  multi-area scope either bail (5d) or drift to stale work (5b). Broad deletions and
+  cross-module work go to claude-cli; codex gets narrow, file-bounded steps.
+- **Deeper `subWorkflowRuns` entries keep `stepId`** as the positional id (`p2`), which is the
+  step's real id at that level; `ci.md`'s grandchild example is correct.

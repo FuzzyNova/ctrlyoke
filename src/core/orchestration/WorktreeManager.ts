@@ -233,6 +233,15 @@ function findGitWorktreeEntryForRecord(
   );
 }
 
+/** Whether a record's child path is exactly the requested one (both absent included). */
+function sameManagedChildPath(
+  recorded: ChildRunPath | undefined,
+  requested: ChildRunPath | undefined
+): boolean {
+  const recordedKey = safeChildPathKey(recorded ?? []);
+  return recordedKey !== undefined && recordedKey === childPathKey(requested);
+}
+
 /**
  * Whether a managed run belongs to the runs started from `checkoutRoot`, so
  * that checkout may recover or reclaim it. A record names the checkout it
@@ -244,15 +253,6 @@ function findGitWorktreeEntryForRecord(
  * since such a run can no longer be resumed. A chain that reaches a user's
  * own linked checkout belongs to that checkout.
  */
-/** Whether a record's child path is exactly the requested one (both absent included). */
-function sameManagedChildPath(
-  recorded: ChildRunPath | undefined,
-  requested: ChildRunPath | undefined
-): boolean {
-  const recordedKey = safeChildPathKey(recorded ?? []);
-  return recordedKey !== undefined && recordedKey === childPathKey(requested);
-}
-
 function managedRecordDescendsFromCheckout(
   record: ManagedWorktreeOwnershipRecord,
   checkoutRoot: string,
