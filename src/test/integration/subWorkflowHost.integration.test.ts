@@ -1,3 +1,5 @@
+import { resolveExecutionProperties } from "../../types/ExecutionPropertyResolver";
+import { SettingsPropertyResolver } from "../../utils/SettingsPropertyResolver";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -9760,6 +9762,114 @@ suite("Sub-workflow host end to end", () => {
       restoreGitTimeouts();
       await disposeAll(instances, workspace);
       removeTempDir(`${workspace}.worktrees`);
+    }
+  });
+
+  test("an MCP-appended script runs with literal params and workflow settings", async () => {
+    const environment = {
+      CTRLYOKE_WORKING_FILE: process.env.CTRLYOKE_WORKING_FILE,
+      CTRLYOKE_EXECUTION_ROOT: process.env.CTRLYOKE_EXECUTION_ROOT,
+    };
+    const workspace = makeTempDir("ctrlyoke-mcp-script-");
+    const integration = new MockHarnessIntegration(undefined, false);
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      integration
+    );
+    let parent: WorkflowInstance | undefined;
+    let appendError: unknown;
+    integration.onSend = async (prompt) => {
+      if (prompt.prompt !== "append script") return { responseText: "done" };
+      try {
+        const queue = parent!.promptQueue;
+        process.env.CTRLYOKE_WORKING_FILE = queue.getState().workingFilePath;
+        process.env.CTRLYOKE_EXECUTION_ROOT = workspace;
+        await new CtrlYokeMCPServer({ workspaceRoot: workspace }).invokeTool(
+          MCP_APPEND_STEP_TOOL_NAME,
+          {
+            position: "end",
+            steps: [
+              { type: "script", use: "check", params: { VALUE: "{{var}}" } },
+            ],
+          }
+        );
+        await queue.mergeStepsFromDisk();
+      } catch (error) {
+        appendError = error;
+      }
+      return { responseText: "done" };
+    };
+    try {
+      await ensureMcpStorageInitialized(workspace);
+      await writeJson(path.join(workspace, "parent.ctrlyoke.json"), {
+        name: "Script append",
+        vars: { var: "expanded" },
+        executionMode: "headless",
+        errorBehavior: { onError: "continue" },
+        conditions: {
+          check: {
+            usedAs: "any",
+            script: `node -e "process.stdout.write(process.env.VALUE || '')"`,
+            params: ["VALUE"],
+            compareSource: "stdout",
+            operator: "matches",
+            expected: "^[{][{]var[}][}]$",
+            onFail: "stopWorkflow",
+          },
+        },
+        steps: [{ prompt: "append script" }],
+      });
+      parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(
+        await parent.loadPromptFile(
+          path.join(workspace, "parent.ctrlyoke.json")
+        ),
+        true
+      );
+      await parent.executeLoadedPromptFile();
+      assert.ifError(appendError);
+      const state = parent.promptQueue.getState();
+      assert.strictEqual(
+        state.status,
+        "completed",
+        JSON.stringify(state.results)
+      );
+      assert.strictEqual(state.results[1].status, "completed");
+      const step = state.steps[1];
+      assert.ok(!("executionMode" in step));
+      assert.ok(!("errorBehavior" in step));
+      const workflow = {
+        executionMode: "headless",
+        errorBehavior: { onError: "continue" },
+        steps: [],
+      } as const;
+      const context = SettingsPropertyResolver.createContext();
+      const resolved = resolveExecutionProperties(
+        step as never,
+        workflow as never,
+        context
+      );
+      const authored = resolveExecutionProperties(
+        { type: "script", script: "echo ok" } as never,
+        workflow as never,
+        context
+      );
+      assert.strictEqual(resolved.properties.executionMode, "headless");
+      assert.deepStrictEqual(resolved.properties.errorBehavior, {
+        onError: "continue",
+      });
+      assert.deepStrictEqual(
+        resolved.properties.executionMode,
+        authored.properties.executionMode
+      );
+      assert.deepStrictEqual(
+        resolved.properties.errorBehavior,
+        authored.properties.errorBehavior
+      );
+    } finally {
+      restoreEnvironmentValues(environment);
+      await disposeAll(instances, workspace);
     }
   });
 

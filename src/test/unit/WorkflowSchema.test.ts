@@ -13,7 +13,6 @@ import {
   PERMISSION_MODES,
   STATUS_LINE_HARNESS_IDS,
   PROMPT_TERMINAL_STATUS,
-  WORKFLOW_VALIDATION_WARNING_CODES,
 } from "../../types/DashboardConstants";
 import { VARIABLE_NAME_PATTERN_SOURCE } from "../../utils/KeyValueKeyKinds";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
@@ -1770,17 +1769,10 @@ suite("Workflow template schema", () => {
       const parsed = await parser.parsePromptFile(filePath);
       assert.ok(parsed, `${filePath} should parse`);
       if (templateFiles.includes(filePath)) {
-        // A template's `_templateMeta.conditions` presets are copied in when it
-        // is instantiated, so its `{ use }` references dangle in the raw file by
-        // design. TemplateManager's loop tests check the instantiated workflow.
         assert.deepStrictEqual(
-          parsed.warnings.filter(
-            (warning) =>
-              warning.code !==
-              WORKFLOW_VALIDATION_WARNING_CODES.CONDITION_PRESET_UNRESOLVED
-          ),
+          parsed.warnings,
           [],
-          `${filePath} should not have unknown-key warnings`
+          `${filePath} should not have warnings`
         );
       }
     }

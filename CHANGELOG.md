@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Template files recognize built-in presets listed in `_templateMeta.conditions` when checking references, so editing a raw template no longer reports those references as unresolved.
+
 - Template dialogs show declared variables in `_templateMeta.variables` order, followed by undeclared variables in their first appearance order.
 
 - The bundled loop templates (Spec-Driven, Feature-Driven, Large Spec, Bug Hunt and Bug Drain) use the built-in `committed` condition preset for their clean-tree check, with its generic retry prompt. Before, each carried its own copy, and its retry prompt named the test command; the loops' prompts still name it.

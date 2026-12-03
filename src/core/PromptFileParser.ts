@@ -1,3 +1,4 @@
+import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
 import {
   resolveAuthoredCondition,
   resolveScriptStepReference,
@@ -1043,7 +1044,16 @@ export class PromptFileParser {
     const scopes = new Map<string, Pick<PromptFile, "conditions">>();
     visitInlineDefinitionBoundaries(parsed, "", ({ node, pointer, kind }) => {
       if (kind === INLINE_BOUNDARY_KINDS.DEFINITION) {
-        scopes.set(pointer, node as Pick<PromptFile, "conditions">);
+        scopes.set(
+          pointer,
+          pointer === ""
+            ? {
+                conditions: effectiveTemplateConditions(
+                  node
+                ) as PromptFile["conditions"],
+              }
+            : (node as Pick<PromptFile, "conditions">)
+        );
       }
       const inlineAt = pointer.lastIndexOf("/workflow");
       const scope = scopes.get(

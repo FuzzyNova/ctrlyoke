@@ -50,7 +50,8 @@ A headless step cannot wait for background work: the harness process, and anythi
 ## `append_step`
 
 - `steps`: one or more queue items, in order. Each item is either a step or a future parallel group.
-  - A prompt step takes `prompt` (required), `name`, `model`, `harness`, `agent`, `skills`, `executionMode` (`interactive` or `headless`), `endCondition`, `preCondition`, `worktree`, `resumeSession`, and `sessionId` (1-based step number; needs `resumeSession: true`). Omit execution settings to inherit the workflow values. Condition fields attach named author-defined presets from the workflow's `conditions` map; see [condition presets](/workflows/end-conditions#condition-presets). No other fields are accepted; in particular, harness arguments and permission fields cannot be appended. Script steps cannot be appended through MCP.
+  - A script item takes `type: "script"`, `use`, optional `params`, and optional `name`. It uses a workflow preset marked `usedAs: any`; its params become literal environment values. The step inherits workflow execution settings and can also be a parallel member.
+  - A prompt step takes `prompt` (required), `name`, `model`, `harness`, `agent`, `skills`, `executionMode` (`interactive` or `headless`), `endCondition`, `preCondition`, `worktree`, `resumeSession`, and `sessionId` (1-based step number; needs `resumeSession: true`). Omit execution settings to inherit the workflow values. Condition fields attach named author-defined presets from the workflow's `conditions` map; see [condition presets](/workflows/end-conditions#condition-presets). No other fields are accepted; in particular, harness arguments and permission fields cannot be appended.
   - A parallel group is `{ "parallel": [step, step, ...], "failFast": true }` with at least two steps. `failFast` defaults to `true`.
 - `position`:
   - `"next"` — after the current step, or after the running parallel group. Never joins that group.
@@ -248,5 +249,3 @@ Used only by ctrlyoke's commit-message generation, which denies every other tool
   ```
 
 - With the `execution.ctrlyokeMcpMode: "skill"` setting, the same tools are delivered as built-in skills that call [`ctrlyoke-mcp`](/cli/ctrlyoke-mcp) in one-shot mode instead of attaching the MCP server.
-
-Agents can queue a script preset with `{ type: "script", use: "name", params: { KEY: "value" }, name: "Label" }`, including in a parallel group. Only `usedAs: any` presets qualify. Params are literal environment values; the script and execution settings remain author-controlled.

@@ -21,3 +21,38 @@ export const BUILT_IN_CONDITION_PRESETS: Readonly<
 export function getReservedConditionPresetNames(): string[] {
   return Object.keys(BUILT_IN_CONDITION_PRESETS);
 }
+
+/** Merge template-declared built-ins with authored conditions. */
+export function effectiveTemplateConditions(
+  template: Record<string, unknown>,
+  strict = false
+): unknown {
+  const meta = template._templateMeta;
+  const names =
+    meta && typeof meta === "object" && !Array.isArray(meta)
+      ? (meta as Record<string, unknown>).conditions
+      : undefined;
+  const authored = template.conditions;
+  if (!Array.isArray(names)) return authored;
+  const builtIns: Record<string, unknown> = {};
+  for (const name of names) {
+    if (
+      typeof name !== "string" ||
+      !Object.hasOwn(BUILT_IN_CONDITION_PRESETS, name)
+    ) {
+      if (strict)
+        throw new Error(`Unknown built-in condition preset: ${String(name)}`);
+      continue;
+    }
+    builtIns[name] = { ...BUILT_IN_CONDITION_PRESETS[name] };
+  }
+  if (
+    authored !== undefined &&
+    (authored === null ||
+      typeof authored !== "object" ||
+      Array.isArray(authored))
+  ) {
+    return authored;
+  }
+  return { ...builtIns, ...(authored as Record<string, unknown> | undefined) };
+}
