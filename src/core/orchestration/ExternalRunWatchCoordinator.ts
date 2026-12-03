@@ -215,6 +215,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   private lastLoggedExternalExecutionDecision?: Map<string, string>;
   private activationWorktreeOwnership?: WorkspaceWorktreeOwnership;
   private readonly shownChildRunWatches = new Map<string, ShownChildRunWatch>();
+  private readonly childRowWatches = new Map<string, ShownChildRunWatch>();
+  private readonly childRowWatchGenerations = new Map<string, number>();
 
   constructor(private readonly host: ExternalRunWatchHost) {}
 
@@ -259,6 +261,60 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       watch.watchers.push(watcher);
     }
     this.shownChildRunWatches.set(clientId, watch);
+  }
+
+  /** Watch a shown run and its descendants for row changes from another host. */
+  async watchChildRows(
+    clientId: string,
+    runDirectory: string,
+    onChange: () => void
+  ): Promise<void> {
+    const generation = (this.childRowWatchGenerations.get(clientId) ?? 0) + 1;
+    this.childRowWatchGenerations.set(clientId, generation);
+    const directories = [runDirectory];
+    for await (const child of WorkflowPaths.listChildRunDirs(runDirectory))
+      directories.push(child.dir);
+    if (this.childRowWatchGenerations.get(clientId) !== generation) return;
+    const stamp = directories.sort().join("\n");
+    if (this.childRowWatches.get(clientId)?.runDirectory === stamp) return;
+    this.unwatchChildRows(clientId);
+    this.childRowWatchGenerations.set(clientId, generation);
+    const watch: ShownChildRunWatch = { runDirectory: stamp, watchers: [] };
+    const fire = () => {
+      watch.timer = undefined;
+      onChange();
+    };
+    const schedule = () => {
+      if (!watch.timer)
+        watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
+    };
+    for (const directory of directories) {
+      for (const fileName of [
+        TIMELINE_STORAGE_FILES.MANIFEST,
+        TIMELINE_STORAGE_FILES.EVENTS,
+        WorkflowPaths.WORKING_FILE_NAME,
+      ]) {
+        const watcher = this.host.fileWatcherFactory.createForFile(
+          path.join(directory, fileName)
+        );
+        watcher.onDidChange(schedule);
+        watcher.onDidCreate(schedule);
+        watch.watchers.push(watcher);
+      }
+    }
+    this.childRowWatches.set(clientId, watch);
+  }
+
+  unwatchChildRows(clientId: string): void {
+    this.childRowWatchGenerations.set(
+      clientId,
+      (this.childRowWatchGenerations.get(clientId) ?? 0) + 1
+    );
+    const watch = this.childRowWatches.get(clientId);
+    if (!watch) return;
+    if (watch.timer) clearTimeout(watch.timer);
+    for (const watcher of watch.watchers) watcher.dispose();
+    this.childRowWatches.delete(clientId);
   }
 
   /** Drop a client's child-run watch (it left the frame, or disconnected). */
@@ -1323,6 +1379,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   }
 
   dispose(): void {
+    for (const clientId of [...this.childRowWatches.keys()])
+      this.unwatchChildRows(clientId);
     for (const clientId of [...this.shownChildRunWatches.keys()]) {
       this.unwatchShownChildRun(clientId);
     }

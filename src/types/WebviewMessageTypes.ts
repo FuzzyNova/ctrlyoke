@@ -2354,6 +2354,36 @@ export interface OutputHistoryLoadedMessage {
   workflowId?: string;
 }
 
+/** Host projection of one child attempt in the displayed run. */
+export interface ChildRunRowData {
+  child: import("./SubWorkflowTypes").ChildRunPathEntry;
+  stepId: string;
+  pass?: number;
+  name: string;
+  executionState: import("./DashboardConstants").ExecutionState;
+  stepsRun: number;
+  stepCount: number;
+  currentStep?: {
+    label: string;
+    status: import("./DashboardConstants").StepStatus;
+  };
+  startedAt?: number;
+  completedAt?: number;
+  activeExecutionMs?: number;
+  tokenTotals?: import("./CtrlYokeTypes").WorkflowTokenTotals;
+  summaryLine?: string;
+  failureMessage?: string;
+  worktree?: SubWorkflowOutput["worktree"];
+  changeCount?: { total: number; undone: number };
+  descendantCount: number;
+}
+
+export interface ChildRunRowsUpdatedMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED;
+  run: import("./SubWorkflowTypes").RunAddress;
+  rows: ChildRunRowData[];
+}
+
 /** One coherent, client-local view of either a lineage draft or a promoted run. */
 export interface RunViewLoadedMessage {
   type: typeof MESSAGE_TYPES.RUN_VIEW_LOADED;
@@ -2371,6 +2401,7 @@ export interface RunViewLoadedMessage {
   pageTable?: import("../utils/RunViewPagedHistory").RunViewPageTableEntry[];
   initialPages?: import("../utils/RunViewPagedHistory").RunViewPages;
   runSummaries: RunSummary[];
+  childRunRows?: ChildRunRowData[];
   /**
    * A run-mode inline frame's own run summary (the child run it shows); the
    * `runSummaries` above stay the root lineage's. Absent for any other address.

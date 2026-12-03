@@ -743,6 +743,8 @@ export class WorkflowOrchestrator
       observeWorkflowActivity: (summary) =>
         this.observeWorkflowActivity(summary),
       refreshInlineProjections: (match) => this.refreshInlineProjections(match),
+      childProgress: (child) =>
+        this.runViewPublisherInstance?.scheduleChildRows(child),
       viewAddressChanged: (clientId) =>
         this.runViewPublisherInstance?.dropClientPin(clientId),
       viewAddressUpdated: (clientId) => {

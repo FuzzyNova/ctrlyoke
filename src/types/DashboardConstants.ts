@@ -914,6 +914,7 @@ export const MESSAGE_TYPES = {
   OPEN_HISTORY_SEARCH: "openHistorySearch", // Extension -> Webview: Open global history search UI
   DELETE_RUN_HISTORY: "deleteRunHistory", // Webview -> Extension: Delete a single run by address, any run in the lineage (not required to be the viewed run)
   DELETE_ALL_RUNS_FOR_LINEAGE: "deleteAllRunsForLineage", // Webview -> Extension: Delete every non-executing run of an explicit lineage (run-navigation panel's "Delete all runs")
+  CHILD_RUN_ROWS_UPDATED: "childRunRowsUpdated", // Extension -> Webview: refreshed child attempt rows
   RUN_VIEW_LOADED: "runViewLoaded", // Extension -> Webview: Atomic definition/settings/output snapshot for a view address
   REQUEST_WORKSPACE_SNAPSHOT_CONTENT: "requestWorkspaceSnapshotContent", // Webview -> Extension: Fetch one changed file's captured snapshot content
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content

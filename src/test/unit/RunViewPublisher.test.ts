@@ -276,6 +276,40 @@ async function writeAddressedFile(
 }
 
 suite("RunViewPublisher", () => {
+  test("coalesces child progress for the displayed parent", async () => {
+    const { root, publisher, registry } = await createPublisher();
+    try {
+      const address = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-07-20T10-30-00-000Z" as RunRef,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      };
+      await writeAddressedFile(root, address, 1);
+      const messages: unknown[] = [];
+      let resolveUpdate: (() => void) | undefined;
+      const updated = new Promise<void>((resolve) => {
+        resolveUpdate = resolve;
+      });
+      registry.addViewer("client", address, (message) => {
+        messages.push(message);
+        resolveUpdate?.();
+      });
+      const child = WorkflowPaths.childAddressOf(address, [
+        { segment: "step", attempt: 1 },
+      ]);
+      publisher.scheduleChildRows(child);
+      publisher.scheduleChildRows(child);
+      await updated;
+      assert.strictEqual(messages.length, 1);
+      assert.strictEqual(
+        (messages[0] as { type: string }).type,
+        MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("carries lineage import provenance in the run-view payload", async () => {
     const { root, publisher, lineageRepository } = await createPublisher();
     try {

@@ -1793,6 +1793,8 @@ export type SubWorkflowOutput = {
    * only the outcome and its `failureMessage`. Read tolerantly.
    */
   child?: ChildRunPathEntry;
+  /** Last non-empty response line, or the failure message. */
+  summaryLine?: string;
   outcome: Omit<SubWorkflowResult, "worktree" | "ranWith">;
   worktree?: SubWorkflowResult["worktree"];
   /** Optional and read tolerantly: older events omit it (no format bump). */

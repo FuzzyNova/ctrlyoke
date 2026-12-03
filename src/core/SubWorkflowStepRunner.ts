@@ -1,3 +1,9 @@
+import { getFinalAssistantText } from "../utils/StepOutputText";
+import {
+  TIMELINE_EVENT_TYPES,
+  TIMELINE_STORAGE_FILES,
+} from "../types/WorkflowTimelineTypes";
+import { runAddressDir } from "../utils/WorkflowPaths";
 import { describeRunAddress } from "../utils/ChildRunIdentity";
 import { promises as fs } from "fs";
 import * as path from "path";
@@ -522,6 +528,14 @@ export class SubWorkflowStepRunner {
                 ? { failureMessage: result.failureMessage }
                 : {}),
             },
+            ...(!result.failureMessage && launched.address
+              ? {
+                  summaryLine: await readChildSummaryLine(
+                    context.executionWorkspace.stateRoot,
+                    launched.address
+                  ),
+                }
+              : {}),
             ...(result.worktree ? { worktree: result.worktree } : {}),
             ...(result.ranWith ? { ranWith: result.ranWith } : {}),
           }
@@ -671,6 +685,13 @@ export class SubWorkflowStepRunner {
     stepId: string | undefined,
     settledOutput: SubWorkflowOutput
   ): Promise<void> {
+    const failureMessage = settledOutput.outcome.failureMessage;
+    if (failureMessage && !settledOutput.summaryLine) {
+      settledOutput = {
+        ...settledOutput,
+        summaryLine: failureMessage.trim().slice(0, 200),
+      };
+    }
     if (!context.historyFilePath || !context.outputHistoryManager) return;
     try {
       const { historyFilePath, outputHistoryManager } = context;
@@ -1238,4 +1259,44 @@ function childEntryField(
   entry: ChildRunPathEntry | undefined
 ): Pick<SubWorkflowOutput, "child"> {
   return entry ? { child: entry } : {};
+}
+
+/** Read the last response once, at settlement, rather than during every view load. */
+async function readChildSummaryLine(
+  stateRoot: string,
+  address: RunAddress
+): Promise<string | undefined> {
+  try {
+    const text = await fs.readFile(
+      path.join(
+        runAddressDir(stateRoot, address),
+        TIMELINE_STORAGE_FILES.EVENTS
+      ),
+      "utf8"
+    );
+    let response: string | undefined;
+    for (const line of text.split("\n")) {
+      if (!line.includes(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)) continue;
+      try {
+        const event = JSON.parse(line);
+        if (event.eventType !== TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)
+          continue;
+        const events = event.payload?.cliOutput?.structured?.events;
+        if (Array.isArray(events)) {
+          const value = getFinalAssistantText(events);
+          if (value.trim()) response = value;
+        }
+      } catch {
+        /* tolerate an incomplete event */
+      }
+    }
+    return response
+      ?.split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .at(-1)
+      ?.slice(0, 200);
+  } catch {
+    return undefined;
+  }
 }

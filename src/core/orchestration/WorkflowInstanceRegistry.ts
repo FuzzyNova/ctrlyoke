@@ -151,6 +151,7 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
    * A resident instance's queue changed: inline projections open on its draft
    * (`runRef: null`) or run re-resolve against it (design §3).
    */
+  readonly childProgress?: (child: ChildRunAddress) => void;
   readonly refreshInlineProjections?: (match: {
     workflowKey: WorkflowKey;
     runRef: RunRef | null;
@@ -785,6 +786,7 @@ export class WorkflowInstanceRegistry
         // A sub-workflow child has no row of its own (§2.2): nothing is
         // announced for it, and what needs the user folds onto its root run.
         this.foldDescendantAttention(state.childRun);
+        host.childProgress?.(state.childRun);
         return;
       }
       const summary = instance.getSummary();
