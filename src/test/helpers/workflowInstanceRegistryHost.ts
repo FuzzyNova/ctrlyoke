@@ -59,7 +59,8 @@ export class TestWorkflowInstanceRegistryHost implements WorkflowInstanceRegistr
    */
   constructor(
     workspace?: string,
-    executionIntegration?: MockHarnessIntegration
+    executionIntegration?:
+      MockHarnessIntegration | (() => MockHarnessIntegration)
   ) {
     this.platform = new MockPlatform(workspace);
     this.integrationFactory = new MockIntegrationFactory(

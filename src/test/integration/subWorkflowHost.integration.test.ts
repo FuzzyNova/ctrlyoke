@@ -22,7 +22,9 @@ import {
   HeldResponseHarnessIntegration,
   MockHarnessIntegration,
   MockIntegrationFactory,
+  MOCK_HARNESS_SHARED_FIELDS,
   MockPlatform,
+  perInstanceHarnesses,
 } from "../helpers/mockHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { captureLog } from "../helpers/logCapture";
@@ -177,8 +179,9 @@ class ArtifactLeavingIntegration extends MockHarnessIntegration {
  * a test can act while a settlement is still cleaning up after it.
  */
 class GatedCleanupIntegration extends ArtifactLeavingIntegration {
-  private gate: Promise<void> | undefined;
-  private openGate: (() => void) | undefined;
+  // Not private: `perInstanceHarnesses` forwards them to the shared object.
+  gate: Promise<void> | undefined;
+  openGate: (() => void) | undefined;
   /** Best-effort cleanups that waited on the gate. */
   heldCleanups = 0;
 
@@ -242,6 +245,23 @@ class RestoreFailingIntegration extends MockHarnessIntegration {
     }
     super.resetForNewRun();
   }
+}
+
+/**
+ * A per-instance factory for `shared`: every instance builds its own harness
+ * (a parent and its child runs must not share one, because each disposes its
+ * harness and `dispose()` removes every listener) while the test keeps
+ * configuring and reading `shared` as if it were the only one.
+ */
+function perInstance<T extends MockHarnessIntegration>(
+  shared: T,
+  build: () => T,
+  extraFields: ReadonlyArray<keyof T & string> = []
+): () => T {
+  return perInstanceHarnesses(shared, build, [
+    ...MOCK_HARNESS_SHARED_FIELDS,
+    ...extraFields,
+  ]);
 }
 
 suite("Sub-workflow host end to end", () => {
@@ -1491,7 +1511,8 @@ suite("Sub-workflow host end to end", () => {
    */
   function makeRegistry(
     workspace: string,
-    executionIntegration?: MockHarnessIntegration
+    executionIntegration?:
+      MockHarnessIntegration | (() => MockHarnessIntegration)
   ) {
     const host = new TestWorkflowInstanceRegistryHost(
       workspace,
@@ -2505,7 +2526,10 @@ suite("Sub-workflow host end to end", () => {
     const harness = new HeldResponseHarnessIntegration(undefined, false);
     const { registry, parent, residents, disposeHost } = makeRegistry(
       workspace,
-      harness
+      perInstance(
+        harness,
+        () => new HeldResponseHarnessIntegration(undefined, false)
+      )
     );
     const built = trackBuiltInstances(registry);
     try {
@@ -4567,7 +4591,7 @@ suite("Sub-workflow host end to end", () => {
     const harness = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      harness
+      perInstance(harness, () => new MockHarnessIntegration(undefined, false))
     );
     let parent: WorkflowInstance | undefined;
     let appended = false;
@@ -5189,7 +5213,7 @@ suite("Sub-workflow host end to end", () => {
     };
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      perInstance(recorder, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       const flows = path.join(workspace, "flows");
@@ -5271,7 +5295,7 @@ suite("Sub-workflow host end to end", () => {
     };
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      perInstance(recorder, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       const parent = createInstance();
@@ -5379,7 +5403,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      perInstance(recorder, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       initGitRepository(workspace);
@@ -5491,7 +5515,7 @@ suite("Sub-workflow host end to end", () => {
     };
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      perInstance(recorder, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       const flows = path.join(workspace, "flows");
@@ -5784,7 +5808,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      perInstance(recorder, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
@@ -5886,7 +5910,7 @@ suite("Sub-workflow host end to end", () => {
     const recorder = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder
+      perInstance(recorder, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
@@ -6019,7 +6043,7 @@ suite("Sub-workflow host end to end", () => {
     };
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      harness
+      perInstance(harness, () => new MockHarnessIntegration(undefined, false))
     );
     try {
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
@@ -7430,7 +7454,10 @@ suite("Sub-workflow host end to end", () => {
     const harness = new HeldResponseHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      harness
+      perInstance(
+        harness,
+        () => new HeldResponseHarnessIntegration(undefined, false)
+      )
     );
     try {
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
@@ -9329,7 +9356,10 @@ suite("Sub-workflow host end to end", () => {
     const integration = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      integration
+      perInstance(
+        integration,
+        () => new MockHarnessIntegration(undefined, false)
+      )
     );
     let parent: WorkflowInstance | undefined;
     let appendError: unknown;
@@ -10886,7 +10916,11 @@ suite("Sub-workflow host end to end", () => {
     const integration = new ArtifactLeavingIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      integration
+      perInstance(
+        integration,
+        () => new ArtifactLeavingIntegration(undefined, false),
+        ["bestEffortCleanups", "strictCleanupRoots", "closedTerminals"]
+      )
     );
     try {
       const parent = await pausedWorktreeRun(
@@ -11027,7 +11061,18 @@ suite("Sub-workflow host end to end", () => {
     const integration = new GatedCleanupIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      integration
+      perInstance(
+        integration,
+        () => new GatedCleanupIntegration(undefined, false),
+        [
+          "bestEffortCleanups",
+          "strictCleanupRoots",
+          "closedTerminals",
+          "gate",
+          "openGate",
+          "heldCleanups",
+        ]
+      )
     );
     const log = captureLog();
     try {
@@ -11281,7 +11326,11 @@ suite("Sub-workflow host end to end", () => {
     const integration = new DisposeThrowingIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      integration
+      perInstance(
+        integration,
+        () => new DisposeThrowingIntegration(undefined, false),
+        ["throwOnNextDispose", "disposeFailures"]
+      )
     );
     const log = captureLog();
     try {
