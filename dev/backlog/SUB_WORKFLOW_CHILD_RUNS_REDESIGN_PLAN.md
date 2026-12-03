@@ -921,23 +921,91 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       `buildChildRunChangeData`, the snapshot-content cache key, an unmocked
       `ChildRunChangesDialog`, the row count refreshing after undo.
 
+- **Round 12 (reviewed 2026-12-03): round 11 fixes, runs of this step, child deletion,
+  attention badge, lane hang.** All five steps landed. `npm test` green (extension 10171,
+  ui 5622) with no lane-hang timeout.
+  - `9fdb7c12b` (12a): deferred row-cache eviction (after the new row run is known, skipped
+    for the same run, kept for ancestors and descendants), `scanTimelineLines` moved to
+    `src/utils/TimelineLineScanner.ts` with a 64 MiB line cap, attempt dirs under an
+    existing `children/` watched, terminal lock-listed children no longer forced running,
+    one `isLiveDescendant` helper, childless status JSON tests.
+  - `8bd46f459` (12b): `SHOWN_RUN_SUMMARY_UPDATED` pushed when a bound child settles
+    (`settledBoundChild` removed), child changes dialog closed and histories pruned on
+    navigation, empty-history notice, imported-root Undo pre-disabled, DRY items
+    (`isSameRunAddress`/`isRunAddressWithin`/`childAddressOf` in browser-safe
+    `ChildRunIdentity.ts`, re-exported by `WorkflowPaths`), `ChildRunChangesFlow.test.tsx`.
+  - `f8d29b476` (12c): `StepChildRunLister.ts` (`LIST_STEP_CHILD_RUNS`), `ChildRunDeleter.ts`
+    (`DELETE_CHILD_RUN`, `CHILD_RUN_DELETED`), `StepChildRunsMenu` replacing
+    `OpenChildRunButton`, `InlineProjectionRegistry.restoreAfterRebind` (a frame falling back
+    to definition mode no longer discards the stack), docs, CHANGELOG.
+  - `1a2ac3864` (12d): `awaitingInput` (pending approval or awaiting-input hook),
+    `retiredChildAttention`, badge on the root's dropdown row, docs, CHANGELOG. The busy-event
+    reset does not work on default settings (below).
+  - `20b885362` (12e): the "lane hang" was a test fixture sharing one
+    `MockHarnessIntegration` across concurrent instances; fixed with a per-instance factory,
+    deterministic regression test, bug moved to `dev/bugs/implemented/`.
+  - Phase 3 audit against the note (this pass): every §6 and spec "Dashboard → Delete"
+    item is gone; §1–§5 are implemented. Gaps: stale docs and comments (below).
+  - Carried into round 13 (verified by reading the code):
+    - **Attention (12d, bug).** `CliExecutionRunner` adds `userPromptSubmit`/`preToolUse` to
+      the emitted events only when `notificationPlan.installEvents` already has them, and
+      `resolveHookNotificationPlan` installs only the user's raw events plus the
+      awaiting-input source, so on default settings no busy event arrives after a permission
+      prompt and the badge stays "waiting for input" for the rest of the turn.
+      `WorkflowInstance.hookAwaitingInput` is never reset when the child leaves `RUNNING`.
+      The cycle-start clear of `retiredChildAttention` pushes no summary. Retired entries
+      outlive a root that is retired or disposed without a spent state. Tests missing:
+      running PTY alone, cleared on the next execution, the root-`ERROR` fold guard itself,
+      another workflow id's hook ignored, `userPromptSubmit` as the busy event; the tests
+      reach private members through `as unknown as` and a `Proxy`.
+    - **Deletion and runs menu (12c).** `ChildRunDeleter` checks the lock and manifests and
+      then `fs.rm`s without the segment `withFileLock` the launcher takes; when the attempt
+      dir is already gone it skips the (idempotent) anchor cleanup.
+      `restoreAfterRebind` can reinstate a stack another message closed during
+      `leaveRunMode`. `StepChildRunsMenu`'s unmount clears the global `stepChildRuns` slot of
+      another open menu, and a mounted open menu doesn't refetch when `menu.parent`
+      changes. `` `${runsButton} (${count})` `` and the `" · "` join are inline formats.
+      Tests missing: attempt numbers not reused after deleting the newest attempt, a
+      symlink/junction at the target refused with its target intact,
+      `restoreAfterRebind` directly.
+    - **Host/dashboard nits (12a/12b).** `ActiveDescendantScanner` drops a lock-listed child
+      whose run file has no `_runtime.executionState` yet (treat as idle).
+      The inbound `SHOWN_RUN_SUMMARY_UPDATED` handler compares `describeRunAddress` strings
+      against `displayedViewAddress` while `UNDO_RECORD_UPDATED` uses
+      `appliedViewAddress`; use `isSameRunAddress` and one address. Inline
+      `import("./SubWorkflowTypes").RunAddress` in `WebviewMessageTypes.ts`.
+      `isImportedRootRun` matches `runRef` only. `publishShownChildSummary` pushes once, so
+      a manifest not yet final at that moment leaves a running summary; the publisher test
+      doesn't assert the pushed summary is terminal.
+    - **Docs and comments.** `docs/workflows/sub-workflow-steps.md` ~:8–25 and ~:742 still
+      describe a step's child history as a lineage of its own (numbered child runs,
+      Recently deleted, "a child workflow cannot be deleted on its own"). Comments still say
+      "Open the child run" (`inlineAddressNavigation.ts`) and "Open run →"
+      (`DashboardConstants.ts`, `RunUnavailableError.ts`, `useStepListContextMenus.tsx`).
+    - **Test fixtures (12e follow-up).** Other `subWorkflowHost.integration.test.ts` cases
+      still hand one recorder harness to concurrent children (`recorder.onSend`,
+      `prepareSentPrompt` cases): the same latent hang.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 12 (queued 2026-12-03): round 11 fixes, runs of this step, child deletion,
-   attention badge, lane hang.**
-   - 12a. Host row-reader and status fixes (round 11 carry: eviction, scanner, status).
-   - 12b. Banner on settle and child-changes UI fixes (round 11 carry).
-   - 12c. Runs of this step and child deletion (note §4.3, §8 round 9 step 4).
-   - 12d. Attention badge (note §4.4, §8 round 9 step 5).
-   - 12e. Lane hang investigation (`dev/bugs/backlog/parallel-workflow-lane-hangs-in-parent-prior-context.md`).
-2. **Round 13: phase 3 audit against the note** (deletions §6 included), its fixes, then
-   finalizing the phase 4 design (the remaining spike scope).
-3. **Rounds 14–15: one definition (phase 4)**, plus "+N follow-ups" and child follow-ups in
-   the merged view.
-4. **Round 16: file snapshots (phase 5).**
-5. **Round 17: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 13 (queued 2026-12-03): phase 3 close-out, phase 4 design.**
+   - 13a. Attention fixes (carry above).
+   - 13b. Deletion and runs-menu hardening (carry above).
+   - 13c. Host/dashboard nits (carry above).
+   - 13d. Docs, comments and test fixtures (carry above).
+   - 13e. Phase 4 design note `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` (the
+     "Phase 4 spike" remaining scope, the mutation arm, launch record, "+N follow-ups",
+     child follow-ups in the merged view, step breakdown).
+2. **Round 14: review the phase 4 design** (apply its amendments to this spec, decide its
+   questions), then its first implementation round (the spike scope: runtime-only
+   `run.json`, join-on-read, child `append` into the parent run).
+3. **Round 15–16: rest of phase 4** (mutation arm for edit/remove/reorder, undo, launch
+   record, `continue`/`append --child` on the CLI, "+N follow-ups", follow-ups in the
+   merged view).
+4. **Round 17: file snapshots (phase 5).**
+5. **Round 18: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1086,3 +1154,21 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
 - **Row eviction scope (round 11, 11b).** A run's row caches are kept while any client shows
   that run, a run inside it, or (from round 12) a run containing it; a client reloading the
   run it already shows keeps them.
+- **Runs of this step, accepted deviations (round 12, 12c).** The button reads **Runs** and
+  shows `(N)` only once the count is known (from the rows or an opened list), so a step row
+  never costs a scan on mount. It appears only when the step has a recorded child, or at
+  level 1 when the lineage has other runs. "Other runs" scans at most 200 runs (or
+  `runs.maxRuns` if lower). Deleting an attempt is also refused while that attempt or any
+  descendant is running or paused by its manifest, since a paused child is resumable.
+- **The summary card's View run → stays (round 13).** `InlineWorkflowSummaryCard`'s **View
+  run →** on a started step now opens the merged view through `OPEN_INLINE_ADDRESS`; it is a
+  drill-down, not the deleted link to a child lineage, so the §6 deletion is satisfied.
+- **Busy events for awaiting-input attention (round 13; Nathan may overrule).** Q11 said
+  "without changing hook installation", but on default settings nothing then clears the
+  awaiting-input state after a permission prompt. When the plan installs an awaiting-input
+  source, it also installs that harness's busy events (`preToolUse`, `userPromptSubmit`,
+  where the harness has them) as install-only: delivered to the attention fold, never
+  emitted as notifications. The state also clears when the child leaves `RUNNING`.
+- **A failed child's retired attention lasts until the root's next execution or terminal
+  state (round 12).** A later attempt at the same path in the same root execution does not
+  clear it. Accepted as the spec words it.
