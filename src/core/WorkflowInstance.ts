@@ -71,6 +71,7 @@ import {
   type WorkflowLineageCreationOptions,
   type RunnerHostIdentity,
   type ParallelGroupDefinition,
+  type SubWorkflowRuntimeMetadata,
 } from "../types/CtrlYokeTypes";
 import type {
   RunAddress,
@@ -6601,14 +6602,15 @@ export class WorkflowInstance
             ? this.promptQueue.getWorkflowFile().finalStep?._runtime
             : this.promptQueue.getState().steps[resource.target.stepIndex]
                 ?._runtime
-        ) as
-          | import("../types/CtrlYokeTypes").SubWorkflowRuntimeMetadata
-          | undefined;
+        ) as SubWorkflowRuntimeMetadata | undefined;
         const recorded =
           resource.target.kind === FINAL_STEP_PHASES.FINAL_STEP
             ? runtime?.childRunsByPass?.[resource.target.loopIndex + 1]
             : runtime?.childRun;
-        if (recorded && recorded.attempt >= head.attempt) continue;
+        // Only a stop older than the recorded attempt is stale. One naming
+        // the recorded attempt may be for the attempt this step is about to
+        // resume (a completed record is reattached and ignores the latch).
+        if (recorded && head.attempt < recorded.attempt) continue;
         await forwardSubWorkflowControl(control, "stop", "WorkflowInstance");
         return true;
       }

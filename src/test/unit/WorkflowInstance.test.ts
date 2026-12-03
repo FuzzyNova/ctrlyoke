@@ -527,7 +527,50 @@ suite("WorkflowInstance target resources", () => {
     }
   });
 
-  test("stopChild ignores a settled attempt while its next attempt launches", async () => {
+  test("stopChild while a step launches ignores only an attempt older than the recorded one", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    instance.getRunAddress = () => ({
+      workflowKey: "root-lineage" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    });
+    const target = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 1,
+    } as const;
+    try {
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(target, 0, relay);
+      (instance.promptQueue as any).workflowFile = {
+        steps: [],
+        finalStep: { _runtime: { childRunsByPass: { 2: { attempt: 2 } } } },
+      };
+      // Older than the recorded attempt: a settled attempt's stale stop.
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 1 }]),
+        false
+      );
+      assert.strictEqual(relay.wasStopRequested, false);
+      // Naming the recorded attempt: the attempt being resumed, so it latches.
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 2 }]),
+        true
+      );
+      assert.strictEqual(relay.wasStopRequested, true);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild while a step launches latches a newer attempt than the recorded one", async () => {
     const platform = new MockPlatform();
     const instance = new WorkflowInstance(
       platform,
@@ -554,14 +597,46 @@ suite("WorkflowInstance target resources", () => {
         finalStep: { _runtime: { childRunsByPass: { 2: { attempt: 2 } } } },
       };
       assert.strictEqual(
-        await instance.stopChild([{ segment: "final-2", attempt: 2 }]),
-        false
-      );
-      assert.strictEqual(relay.wasStopRequested, false);
-      assert.strictEqual(
         await instance.stopChild([{ segment: "final-2", attempt: 3 }]),
         true
       );
+      assert.strictEqual(relay.wasStopRequested, true);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild while a step launches with no record latches any attempt", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    instance.getRunAddress = () => ({
+      workflowKey: "root-lineage" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    });
+    try {
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        0,
+        relay
+      );
+      (instance.promptQueue as any).workflowFile = {
+        steps: [],
+        finalStep: { _runtime: {} },
+      };
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 7 }]),
+        true
+      );
+      assert.strictEqual(relay.wasStopRequested, true);
     } finally {
       instance.dispose();
     }

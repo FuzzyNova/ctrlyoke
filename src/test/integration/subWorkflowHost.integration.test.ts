@@ -3020,6 +3020,140 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("a launch after the newest attempt directory was deleted gets a new attempt number and records its settlement", async () => {
+    const workspace = makeTempDir("ctrlyoke-subworkflow-attempt-reuse-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const waiting = path.join(workspace, "child-waiting");
+      const sentinel = path.join(workspace, "sentinel");
+      const childPath = path.join(workspace, "child.ctrlyoke.json");
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(childPath, {
+        steps: [
+          {
+            type: "script",
+            script:
+              "node -e \"const fs=require('fs');fs.writeFileSync('child-waiting','y');const t=setInterval(()=>{if(fs.existsSync('sentinel')){clearInterval(t);process.exit(0)}},50)\"",
+          },
+        ],
+      });
+      await writeJson(parentPath, {
+        steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const execution = parent.executeLoadedPromptFile();
+      await waitForFile(waiting);
+      await parent.stop();
+      await execution;
+
+      const firstAddress = recordedChildAddress(parent, 0);
+      assert.strictEqual(firstAddress.child[0].attempt, 1);
+      const segment = firstAddress.child[0].segment;
+      const segmentDir = path.dirname(
+        WorkflowPaths.runAddressDir(workspace, firstAddress)
+      );
+      const listAttempts = async () =>
+        (await fs.readdir(segmentDir)).filter((entry) => /^\d+$/.test(entry));
+      assert.deepStrictEqual(await listAttempts(), ["1"]);
+
+      // The newest attempt's directory is gone, but the parent step's record
+      // still names it: its number must not be handed out again.
+      await fs.rm(WorkflowPaths.runAddressDir(workspace, firstAddress), {
+        recursive: true,
+        force: true,
+      });
+      await fs.writeFile(sentinel, "go");
+      const parentState = parent.promptQueue.getState();
+      await parent.executeContinuationAtRun(
+        parentState.workflowKey!,
+        parentState.runRef!,
+        parentState.definitionRevision
+      );
+
+      const resumedState = parent.promptQueue.getState();
+      assert.strictEqual(
+        resumedState.status,
+        "completed",
+        JSON.stringify(resumedState.results)
+      );
+      const secondAddress = recordedChildAddress(parent, 0);
+      assert.deepStrictEqual(secondAddress.child, [{ segment, attempt: 2 }]);
+      assert.deepStrictEqual(await listAttempts(), ["2"]);
+      assert.strictEqual(
+        await parent.outputHistoryManager.hasSubWorkflowSettlement(
+          parent.outputHistoryManager.getHistoryFilePath(
+            parent.getRunAddress()!
+          ),
+          { segment, attempt: 2 }
+        ),
+        true
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("two steps whose ids share a child segment fail the workflow step and publish nothing", async () => {
+    const workspace = makeTempDir("ctrlyoke-subworkflow-segment-collision-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        steps: [{ type: "script", script: sentinelScript("marker", "never") }],
+      });
+      // Both ids are UUIDs sharing their first 12 hex digits, which is all a
+      // segment keeps.
+      const firstId = "11111111-1111-4111-8111-111111111111";
+      const secondId = "11111111-1111-4111-8111-222222222222";
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: "child.ctrlyoke.json",
+            _runtime: { stepId: firstId },
+          },
+          {
+            type: "workflow",
+            workflow: "child.ctrlyoke.json",
+            _runtime: { stepId: secondId },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const ids = parent.promptQueue
+        .getState()
+        .steps.map((step) => step._runtime?.stepId);
+      assert.deepStrictEqual(ids, [firstId, secondId]);
+      await parent.executeLoadedPromptFile();
+
+      const state = parent.promptQueue.getState();
+      assert.strictEqual(state.results[0].status, STEP_STATUS.FAILED);
+      const message = state.results[0].error ?? "";
+      // The collision error's message names both step ids.
+      assert.ok(
+        message.includes(firstId) && message.includes(secondId),
+        message
+      );
+      assert.notStrictEqual(state.status, "completed");
+      assert.strictEqual(instances.length, 1, "no child was launched");
+
+      const childrenDir = WorkflowPaths.childRunsDir(
+        WorkflowPaths.runAddressDir(workspace, parent.getRunAddress()!)
+      );
+      const published = await fs.readdir(childrenDir).catch((error) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw error;
+      });
+      assert.deepStrictEqual(published, [], "nothing under children/");
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("continuing a parent stopped mid-child reattaches a worktree-isolated child to the same attempt and worktree", async function () {
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
