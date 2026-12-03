@@ -4757,6 +4757,36 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       ),
       {
         steps: [{ prompt: "nested" }],
+        finalStep: {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { prompt: "final child" },
+          _runtime: { childRunsByPass: { 2: { attempt: 1 } } },
+        },
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.RUNNING,
+          finalStep: { phase: FINAL_STEP_PHASES.FINAL_STEP, loopCount: 1 },
+        },
+      }
+    );
+    const lanePath = [{ segment: "lane", attempt: 1 }];
+    const nestedPath = [...lanePath, { segment: "p1", attempt: 1 }];
+    const finalPath = [...nestedPath, { segment: "final-2", attempt: 1 }];
+    const nestedFile = WorkflowPaths.childRunFilePath(
+      workspaceRoot,
+      run.workflowKey,
+      run.runRef,
+      nestedPath
+    );
+    await writeTrustedRunFile(
+      WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        run.workflowKey,
+        run.runRef,
+        finalPath
+      ),
+      {
+        steps: [],
         _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
       }
     );
@@ -4780,7 +4810,43 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile._runtime = { ...workingFile._runtime!, currentIndex: 1 };
     await writeTrustedRunFile(run.runFilePath, workingFile);
 
+    const dead = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.strictEqual(dead.steps[1].childRun.activeChildren, undefined);
+    const globalDead = responseJson(
+      await server.invokeTool(MCP_GLOBAL_STATUS_TOOL_NAME, {})
+    );
+    assert.strictEqual(globalDead.workflows[0].children, undefined);
+    const lockPath = WorkflowPaths.runnerLockPath(
+      workspaceRoot,
+      run.workflowKey
+    );
+    const writeLock = (lastHeartbeat: number) =>
+      fs.writeFile(
+        lockPath,
+        JSON.stringify({
+          schemaVersion: 2,
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          runner: RUNNER_IDS.CLI,
+          pid: process.pid,
+          ownerToken: "live-lane",
+          startedAt: 1,
+          lastHeartbeat,
+          executingChildren: [lanePath, nestedPath, finalPath],
+        })
+      );
+    await writeLock(1);
+    const stale = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.strictEqual(stale.steps[1].childRun.activeChildren, undefined);
+    await writeLock(Date.now());
     const status = responseJson(await server.invokeTool("workflow_status", {}));
+    const globalLive = responseJson(
+      await server.invokeTool(MCP_GLOBAL_STATUS_TOOL_NAME, {})
+    );
+    assert.strictEqual(
+      globalLive.workflows[0].children[0].children[0].children[0].child,
+      "lane#1/p1#1/final-2#1"
+    );
     assert.strictEqual(status.steps[1].type, STEP_TYPES.WORKFLOW);
     assert.deepStrictEqual(status.steps[1].childRun, {
       workflowKey: run.workflowKey,
@@ -4792,11 +4858,136 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           runRef: run.runRef,
           child: "lane#1/p1#1",
           executionState: EXECUTION_STATES.RUNNING,
+          activeChildren: [
+            {
+              workflowKey: run.workflowKey,
+              runRef: run.runRef,
+              child: "lane#1/p1#1/final-2#1",
+              executionState: EXECUTION_STATES.RUNNING,
+            },
+          ],
         },
       ],
       executionState: EXECUTION_STATES.RUNNING,
       worktree: { mode: "managed", branchName: "ctrlyoke/live-lane" },
     });
+    workingFile._runtime!.executionState = EXECUTION_STATES.COMPLETED;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    const finishedRoot = responseJson(
+      await server.invokeTool("workflow_status", {})
+    );
+    assert.strictEqual(
+      finishedRoot.steps[1].childRun.activeChildren,
+      undefined
+    );
+    workingFile._runtime!.executionState = EXECUTION_STATES.RUNNING;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    const nested = JSON.parse(
+      await fs.readFile(nestedFile, "utf8")
+    ) as WorkingFile;
+    nested._runtime!.finalStep!.completedAt = 10;
+    await writeTrustedRunFile(nestedFile, nested);
+    const settled = responseJson(
+      await server.invokeTool("workflow_status", {})
+    );
+    assert.strictEqual(
+      settled.steps[1].childRun.activeChildren[0].activeChildren,
+      undefined
+    );
+    await writeLock(Date.now());
+    const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+    lock.executingChildren = [lanePath];
+    await fs.writeFile(lockPath, JSON.stringify(lock));
+    const uncovered = responseJson(
+      await server.invokeTool("workflow_status", {})
+    );
+    assert.strictEqual(uncovered.steps[1].childRun.activeChildren, undefined);
+    await writeLock(1);
+    const laneFile = WorkflowPaths.childRunFilePath(
+      workspaceRoot,
+      run.workflowKey,
+      run.runRef,
+      lanePath
+    );
+    const lane = JSON.parse(await fs.readFile(laneFile, "utf8")) as WorkingFile;
+    lane._runtime!.executionState = EXECUTION_STATES.PAUSED;
+    nested._runtime!.executionState = EXECUTION_STATES.PAUSED;
+    await writeTrustedRunFile(laneFile, lane);
+    await writeTrustedRunFile(nestedFile, nested);
+    const stalePaused = responseJson(
+      await server.invokeTool("workflow_status", {})
+    );
+    assert.strictEqual(stalePaused.steps[1].childRun.activeChildren, undefined);
+    workingFile._runtime!.executionState = EXECUTION_STATES.PAUSED;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    const paused = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.strictEqual(
+      paused.steps[1].childRun.activeChildren[0].child,
+      "lane#1/p1#1"
+    );
+  });
+
+  test("workflow_status bounds nested live child traversal", async () => {
+    const server = await setup();
+    const run = await createLaneRun("deep-live-tree");
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    const step: WorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: { prompt: "child" },
+      _runtime: { stepId: "p", startedAt: 1, childRun: { attempt: 1 } },
+    };
+    workingFile.steps = [step];
+    workingFile._runtime!.currentIndex = 0;
+    await writeTrustedRunFile(run.runFilePath, workingFile);
+    const paths: ChildRunPathEntry[][] = [];
+    for (let depth = 1; depth <= 35; depth++) {
+      const childPath = Array.from({ length: depth }, () => ({
+        segment: "p",
+        attempt: 1,
+      }));
+      paths.push(childPath);
+      const file = WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        run.workflowKey,
+        run.runRef,
+        childPath
+      );
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          steps: [step],
+          _runtime: {
+            currentIndex: 0,
+            executionState: EXECUTION_STATES.RUNNING,
+          },
+        })
+      );
+    }
+    await fs.writeFile(
+      WorkflowPaths.runnerLockPath(workspaceRoot, run.workflowKey),
+      JSON.stringify({
+        schemaVersion: 2,
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        runner: RUNNER_IDS.CLI,
+        pid: process.pid,
+        ownerToken: "deep-tree",
+        startedAt: 1,
+        lastHeartbeat: Date.now(),
+        executingChildren: paths,
+      })
+    );
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    let node = status.steps[0].childRun;
+    let count = 0;
+    while (node) {
+      count++;
+      node = node.activeChildren?.[0];
+    }
+    assert.strictEqual(count, 33);
   });
 
   test("caps preset retries and validates declared parameter values", async () => {

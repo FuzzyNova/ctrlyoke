@@ -115,7 +115,7 @@ ctrlyoke status --workflow release --run run-2026-10-03T12-00-00-000Z --json
 
 Text output shows the workflow, run, execution state, current and total steps
 (or `Pass N` while the final step runs), harness, model, start time, the runner lock's PID and heartbeat age, and
-liveness. Active child runs appear indented beneath their root, including nested descendants and paused children. Below the table it prints the `ctrlyoke history steps` command that
+liveness. Active child runs appear indented beneath a listed root, including nested descendants. Running or pausing children require a live root lock that lists them; paused children appear when the root is paused or its lock is live. A lock-listed child can appear before its run file becomes active. Below the table it prints the `ctrlyoke history steps` command that
 shows each step of a listed workflow. It says `No workflows are executing.` when
 nothing is, and prints the same notes and omitted-row count as the JSON. JSON returns the same workflow
 fields as MCP `global_status` (including its optional recursive `children`), plus a `liveness` object for each row:

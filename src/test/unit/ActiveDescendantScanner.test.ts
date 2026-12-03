@@ -2,7 +2,10 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { findActiveDescendant } from "../../core/orchestration/ActiveDescendantScanner";
+import {
+  findActiveDescendant,
+  listActiveDescendants,
+} from "../../core/orchestration/ActiveDescendantScanner";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { removeTempDir } from "../helpers/tempWorkspace";
@@ -80,6 +83,59 @@ suite("ActiveDescendantScanner", () => {
     assert.strictEqual(
       (await find())?.executionState,
       EXECUTION_STATES.RUNNING
+    );
+  });
+
+  test("lists run-file states and lock entries without consulting manifests", async () => {
+    const child = [{ segment: "a", attempt: 1 }];
+    const nested = [...child, { segment: "p1", attempt: 1 }];
+    const idle = [{ segment: "idle", attempt: 1 }];
+    const missing = [{ segment: "missing", attempt: 1 }];
+    await writeChild(child, EXECUTION_STATES.RUNNING);
+    await writeChild(nested, EXECUTION_STATES.PAUSED);
+    await writeChild(idle, EXECUTION_STATES.IDLE);
+    await fs.writeFile(
+      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, idle),
+      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
+    );
+    const runDir = WorkflowPaths.runDir(workspace, workflowKey, runRef);
+    const withoutLock = await listActiveDescendants(runDir);
+    assert.deepStrictEqual(
+      withoutLock.map((entry) => entry.path),
+      [child]
+    );
+    assert.deepStrictEqual(
+      withoutLock[0].children?.map((entry) => entry.path),
+      [nested]
+    );
+    const withLock = await listActiveDescendants(runDir, [idle, missing]);
+    assert.strictEqual(
+      withLock.find((entry) => entry.path[0].segment === "idle")
+        ?.executionState,
+      EXECUTION_STATES.RUNNING
+    );
+    assert.strictEqual(
+      withLock.find((entry) => entry.path[0].segment === "missing")
+        ?.executionState,
+      EXECUTION_STATES.RUNNING
+    );
+  });
+
+  test("first-hit protection does not descend into the first active child", async () => {
+    const child = [{ segment: "a", attempt: 1 }];
+    await writeChild(child, EXECUTION_STATES.RUNNING);
+    const childDir = WorkflowPaths.childRunDir(
+      workspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await fs.writeFile(WorkflowPaths.childRunsDir(childDir), "not a directory");
+    assert.deepStrictEqual((await find())?.path, child);
+    await assert.rejects(
+      listActiveDescendants(
+        WorkflowPaths.runDir(workspace, workflowKey, runRef)
+      )
     );
   });
 });

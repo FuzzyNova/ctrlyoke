@@ -13,6 +13,7 @@ import {
 } from "../../types/DashboardConstants";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 
 suite("CliStatusCommand", () => {
   let root: string;
@@ -118,6 +119,7 @@ suite("CliStatusCommand", () => {
       lastHeartbeat: Date.now(),
       executingChildren: [child, grandchild],
     });
+
     const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
     const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
     for (const [address, state] of [
@@ -162,6 +164,25 @@ suite("CliStatusCommand", () => {
     assert.match(output[1], /  first \(first#1\).*running/);
     assert.match(output[1], /    p1 \(first#1\/p1#1\).*running/);
     assert.match(output[1], /paused \(paused#1\).*paused/);
+  });
+
+  test("reads each runner lock once for both children and liveness", async () => {
+    const workspace = await createWorkspace(true, {
+      lastHeartbeat: Date.now(),
+    });
+    let reads = 0;
+    await statusCommand(
+      { json: true },
+      { writeOut: () => {} },
+      {
+        bootstrapCliWorkspace: async () => workspace,
+        readWorkflowLockInspection: async (...args) => {
+          reads++;
+          return readWorkflowLockInspection(...args);
+        },
+      }
+    );
+    assert.strictEqual(reads, 1);
   });
 
   test("shows a paused run's reason in JSON and human output", async () => {

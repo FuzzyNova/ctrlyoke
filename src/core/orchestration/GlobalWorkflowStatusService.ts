@@ -24,6 +24,7 @@ import {
 import {
   isActiveLock,
   lockCovers,
+  executingChildPaths,
   readWorkflowLockInspection,
 } from "../../utils/WorkflowLockInspector";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
@@ -34,7 +35,9 @@ import {
   type ActiveDescendant,
 } from "./ActiveDescendantScanner";
 import {
+  ChildRunSegmentCollisionError,
   formatChildRunSelector,
+  parseChildRunSegment,
   resolveChildSegmentStep,
 } from "../../utils/ChildRunSelector";
 
@@ -142,7 +145,8 @@ export class GlobalWorkflowStatusService {
   constructor(
     private readonly workspaceRoot: string,
     private readonly lineageRepository = new WorkflowLineageRepository(),
-    private readonly wording: GlobalWorkflowStatusWording = MCP_GLOBAL_STATUS_WORDING
+    private readonly wording: GlobalWorkflowStatusWording = MCP_GLOBAL_STATUS_WORDING,
+    private readonly inspectLock = readWorkflowLockInspection
   ) {}
 
   private async describeTestRun(
@@ -188,6 +192,10 @@ export class GlobalWorkflowStatusService {
       workflowKeys.map(async (workflowKey) => {
         let filePath: string;
         let runRef: RunRef | null;
+        const lockInspection = await this.inspectLock(
+          this.workspaceRoot,
+          workflowKey
+        );
         try {
           if (selector.runRef) {
             filePath = WorkflowPaths.runFilePath(
@@ -202,10 +210,6 @@ export class GlobalWorkflowStatusService {
               workflowKey
             );
             runRef = descriptor.latestRunRef ?? null;
-            const lockInspection = await readWorkflowLockInspection(
-              this.workspaceRoot,
-              workflowKey
-            );
             if (
               lockInspection.liveness !== WORKFLOW_LOCK_LIVENESS.ABSENT &&
               lockInspection.lock.workflowKey === workflowKey
@@ -280,7 +284,7 @@ export class GlobalWorkflowStatusService {
             model: data.model ?? null,
             currentStep: finalStepRunning
               ? null
-              : Math.min(runtime.currentIndex + 1, totalSteps),
+              : Math.min((runtime.currentIndex ?? 0) + 1, totalSteps),
             finalStepPass: finalStepRunning
               ? (runtime.finalStep?.loopCount ?? 0) + 1
               : null,
@@ -313,81 +317,80 @@ export class GlobalWorkflowStatusService {
               : {}),
           };
           if (runRef) {
-            const inspection = await readWorkflowLockInspection(
-              this.workspaceRoot,
-              workflowKey
-            );
             const lock =
-              isActiveLock(inspection) &&
-              lockCovers(inspection.lock, { workflowKey, runRef })
-                ? inspection.lock
+              isActiveLock(lockInspection) &&
+              lockCovers(lockInspection.lock, { workflowKey, runRef })
+                ? lockInspection.lock
                 : undefined;
-            const descendants = await listActiveDescendants(row.runDirectory);
-            const project = async (
-              nodes: ActiveDescendant[],
-              parent: WorkingFile
-            ): Promise<GlobalWorkflowChildStatusRow[]> => {
+            const descendants =
+              lock || runtime.executionState === EXECUTION_STATES.PAUSED
+                ? await listActiveDescendants(
+                    row.runDirectory,
+                    lock ? executingChildPaths(lock) : []
+                  )
+                : [];
+            const project = (
+              nodes: readonly ActiveDescendant[]
+            ): GlobalWorkflowChildStatusRow[] => {
               const rows: GlobalWorkflowChildStatusRow[] = [];
               for (const node of nodes) {
-                try {
-                  const child = JSON.parse(
-                    await fs.readFile(
-                      WorkflowPaths.runAddressFilePath(
-                        this.workspaceRoot,
-                        WorkflowPaths.childAddressOf(
-                          { workflowKey, runRef },
-                          node.path
-                        )
-                      ),
-                      "utf8"
+                const childRuntime = node.file?._runtime;
+                const state = node.executionState;
+                const nested = project(node.children ?? []);
+                const covered =
+                  lock &&
+                  lockCovers(
+                    lock,
+                    WorkflowPaths.childAddressOf(
+                      { workflowKey, runRef },
+                      node.path
                     )
-                  ) as WorkingFile;
-                  const runtime = child._runtime;
-                  const state = runtime?.executionState;
-                  const nested = await project(node.children ?? [], child);
-                  if (
-                    !state ||
-                    !ACTIVE_EXECUTION_STATES.has(state) ||
-                    (state !== EXECUTION_STATES.PAUSED &&
-                      state !== EXECUTION_STATES.PAUSING &&
-                      (!lock ||
-                        !lockCovers(
-                          lock,
-                          WorkflowPaths.childAddressOf(
-                            { workflowKey, runRef },
-                            node.path
-                          )
-                        )))
-                  ) {
-                    rows.push(...nested);
-                    continue;
-                  }
-                  const segment = node.path[node.path.length - 1].segment;
-                  const step = segment.startsWith("final-")
-                    ? parent.finalStep
-                    : resolveChildSegmentStep(parent.steps ?? [], segment);
-                  const totalSteps = child.steps?.length ?? 0;
-                  rows.push({
-                    child: formatChildRunSelector(node.path),
-                    stepName: step?.name ?? segment,
-                    executionState: state,
-                    ...(runtime.pauseReason
-                      ? { pauseReason: runtime.pauseReason }
-                      : {}),
-                    currentStep:
-                      runtime.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP
-                        ? null
-                        : Math.min(runtime.currentIndex + 1, totalSteps),
-                    totalSteps,
-                    ...(nested.length ? { children: nested } : {}),
-                  });
-                } catch {
-                  /* A disappearing or unreadable child is omitted. */
+                  );
+                if (
+                  state === EXECUTION_STATES.PAUSED
+                    ? !lock &&
+                      runtime.executionState !== EXECUTION_STATES.PAUSED
+                    : !covered
+                ) {
+                  rows.push(...nested);
+                  continue;
                 }
+                const segment = node.path[node.path.length - 1].segment;
+                const parent = node.path.length === 1 ? data : node.parentFile;
+                let stepName = segment;
+                try {
+                  const step =
+                    parseChildRunSegment(segment)?.pass !== undefined
+                      ? parent?.finalStep
+                      : resolveChildSegmentStep(parent?.steps ?? [], segment);
+                  stepName = step?.name ?? segment;
+                } catch (error) {
+                  if (!(error instanceof ChildRunSegmentCollisionError))
+                    throw error;
+                }
+                const totalSteps = node.file?.steps?.length ?? 0;
+                rows.push({
+                  child: formatChildRunSelector(node.path),
+                  stepName,
+                  executionState: state,
+                  ...(childRuntime?.pauseReason
+                    ? { pauseReason: childRuntime.pauseReason }
+                    : {}),
+                  currentStep:
+                    childRuntime?.finalStep?.phase ===
+                    FINAL_STEP_PHASES.FINAL_STEP
+                      ? null
+                      : Math.min(
+                          (childRuntime?.currentIndex ?? 0) + 1,
+                          totalSteps
+                        ),
+                  totalSteps,
+                  ...(nested.length ? { children: nested } : {}),
+                });
               }
               return rows;
             };
-            const children = await project(descendants, data);
+            const children = project(descendants);
             if (children.length) row.children = children;
           }
           return row;

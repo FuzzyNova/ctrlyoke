@@ -47,6 +47,7 @@ import type {
   WorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
+  WorkflowRunnerLock,
   CoordinationParticipant,
 } from "./types/CtrlYokeTypes";
 import {
@@ -141,6 +142,11 @@ import {
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
 import { ownExecutionOf } from "./core/orchestration/ChildRunDirectAction";
+import {
+  isActiveLock,
+  lockCovers,
+  readWorkflowLockInspection,
+} from "./utils/WorkflowLockInspector";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
@@ -662,6 +668,8 @@ interface McpLiveChildRun {
   activeChildren?: McpLiveChildRun[];
   worktree?: Pick<WorkingFileWorktreeRuntime, "mode" | "branchName">;
 }
+
+const MAX_LIVE_CHILD_STATUS_DEPTH = 32;
 
 /**
  * The edit_step change for a lane, or for a prompt step being wrapped into one
@@ -1564,18 +1572,35 @@ export class CtrlYokeMCPServer {
    * (still starting) is reported by identity alone.
    */
   private async readLiveChildRun(
-    address: RunAddress
-  ): Promise<McpLiveChildRun> {
+    address: RunAddress,
+    lock: WorkflowRunnerLock | undefined,
+    rootPaused: boolean,
+    depth = 0,
+    requireLive = false
+  ): Promise<McpLiveChildRun | undefined> {
     const childRun = childRunIdentity(address);
+    let child: WorkingFile;
     try {
-      const child = JSON.parse(
+      child = JSON.parse(
         await fs.readFile(
           WorkflowPaths.runAddressFilePath(this.workspaceRoot, address),
           "utf8"
         )
       ) as WorkingFile;
-      const worktree = child._runtime?.worktree;
-      const activeChildren = (
+    } catch {
+      return !requireLive || (lock && lockCovers(lock, address))
+        ? childRun
+        : undefined;
+    }
+    const state = child._runtime?.executionState;
+    const covered = !!lock && lockCovers(lock, address);
+    const live =
+      state === EXECUTION_STATES.PAUSED ? rootPaused || !!lock : covered;
+    if (requireLive && !live) return undefined;
+    const worktree = child._runtime?.worktree;
+    let activeChildren: McpLiveChildRun[] = [];
+    if (live && depth < MAX_LIVE_CHILD_STATUS_DEPTH) {
+      activeChildren = (
         await Promise.all(
           (child.steps ?? []).map(async (step) => {
             if (
@@ -1585,7 +1610,9 @@ export class CtrlYokeMCPServer {
             )
               return undefined;
             const nested = childRunAddressOf(step._runtime, address);
-            return nested ? this.readLiveChildRun(nested) : undefined;
+            return nested
+              ? this.readLiveChildRun(nested, lock, rootPaused, depth + 1, true)
+              : undefined;
           })
         )
       ).filter((entry): entry is McpLiveChildRun => entry !== undefined);
@@ -1593,33 +1620,39 @@ export class CtrlYokeMCPServer {
       if (
         finalStep &&
         isSubWorkflowStep(finalStep) &&
-        child._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP
+        child._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+        child._runtime.finalStep.completedAt === undefined
       ) {
         const nested = childRunAddressOf(
           finalStep._runtime,
           address,
           child._runtime.finalStep.loopCount + 1
         );
-        if (nested) activeChildren.push(await this.readLiveChildRun(nested));
+        if (nested) {
+          const entry = await this.readLiveChildRun(
+            nested,
+            lock,
+            rootPaused,
+            depth + 1,
+            true
+          );
+          if (entry) activeChildren.push(entry);
+        }
       }
-      return {
-        ...childRun,
-        ...(activeChildren.length ? { activeChildren } : {}),
-        ...(child._runtime?.executionState
-          ? { executionState: child._runtime.executionState }
-          : {}),
-        ...(worktree
-          ? {
-              worktree: {
-                mode: worktree.mode,
-                branchName: worktree.branchName,
-              },
-            }
-          : {}),
-      };
-    } catch {
-      return childRun;
     }
+    return {
+      ...childRun,
+      ...(activeChildren.length ? { activeChildren } : {}),
+      ...(state ? { executionState: state } : {}),
+      ...(worktree
+        ? {
+            worktree: {
+              mode: worktree.mode,
+              branchName: worktree.branchName,
+            },
+          }
+        : {}),
+    };
   }
 
   /**
@@ -1761,6 +1794,36 @@ export class CtrlYokeMCPServer {
       });
     // A workflow step whose child is still running has no settlement yet;
     // report the child it launched, with that child's own live state.
+    const inspection = await readWorkflowLockInspection(
+      this.workspaceRoot,
+      selected.workflowKey
+    );
+    const rootAddress = {
+      workflowKey: selected.workflowKey,
+      runRef: selected.address.runRef,
+    };
+    let rootState: ExecutionState | undefined = runtime.executionState;
+    if (selected.address.child) {
+      try {
+        const root = JSON.parse(
+          await fs.readFile(
+            WorkflowPaths.runAddressFilePath(this.workspaceRoot, rootAddress),
+            "utf8"
+          )
+        ) as WorkingFile;
+        rootState = root._runtime?.executionState;
+      } catch {
+        rootState = undefined;
+      }
+    }
+    const rootPaused = rootState === EXECUTION_STATES.PAUSED;
+    const lock =
+      rootState &&
+      ACTIVE_EXECUTION_STATES.has(rootState) &&
+      isActiveLock(inspection) &&
+      lockCovers(inspection.lock, rootAddress)
+        ? inspection.lock
+        : undefined;
     const liveChildRuns = new Map<number, McpLiveChildRun>();
     await Promise.all(
       allSteps.map(async (step, index) => {
@@ -1771,7 +1834,12 @@ export class CtrlYokeMCPServer {
         }
         const childAddress = childRunAddressOf(child, selected.address);
         if (!childAddress) return;
-        liveChildRuns.set(index, await this.readLiveChildRun(childAddress));
+        const childRun = await this.readLiveChildRun(
+          childAddress,
+          lock,
+          rootPaused
+        );
+        if (childRun) liveChildRuns.set(index, childRun);
       })
     );
     // Token, cost and context-window facts for finished prompt steps: one

@@ -160,7 +160,7 @@ suite("GlobalWorkflowStatusService", () => {
         executionInstanceId: "test-execution",
         ownerToken: "test-token",
         startedAt: 1_000,
-        lastHeartbeat: 9_500,
+        lastHeartbeat: Date.now(),
       })
     );
 
@@ -216,5 +216,162 @@ suite("GlobalWorkflowStatusService", () => {
       );
       assert.strictEqual(result.note, undefined);
     }
+  });
+
+  test("requires root liveness for descendants and includes lock-registered idle children", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const { workflowKey } = await repository.createLineage(
+      root,
+      "status",
+      "Status"
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    await repository.updateDescriptor(root, workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+    const runFile = WorkflowPaths.runFilePath(root, workflowKey, runRef);
+    await fs.mkdir(path.dirname(runFile), { recursive: true });
+    const writeRoot = (state: string) =>
+      fs.writeFile(
+        runFile,
+        JSON.stringify({
+          steps: [{ prompt: "root" }],
+          _runtime: { executionState: state, currentIndex: 0 },
+        })
+      );
+    const running = [{ segment: "running", attempt: 1 }];
+    const paused = [{ segment: "paused", attempt: 1 }];
+    const idle = [{ segment: "idle", attempt: 1 }];
+    for (const [child, state] of [
+      [running, EXECUTION_STATES.RUNNING],
+      [paused, EXECUTION_STATES.PAUSED],
+      [idle, EXECUTION_STATES.IDLE],
+    ] as const) {
+      const file = WorkflowPaths.childRunFilePath(
+        root,
+        workflowKey,
+        runRef,
+        child
+      );
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          steps: [{ prompt: "child" }],
+          _runtime: { executionState: state },
+        })
+      );
+    }
+    const lockPath = WorkflowPaths.runnerLockPath(root, workflowKey);
+    const writeLock = (heartbeat: number, pid = process.pid) =>
+      fs.writeFile(
+        lockPath,
+        JSON.stringify({
+          schemaVersion: 2,
+          workflowKey,
+          runRef,
+          runner: RUNNER_IDS.CLI,
+          pid,
+          ownerToken: "status",
+          startedAt: 1,
+          lastHeartbeat: heartbeat,
+          executingChildren: [running, idle, [{ segment: "bad" }], [null]],
+        })
+      );
+    const service = new GlobalWorkflowStatusService(root, repository);
+    const children = async () =>
+      (await service.getStatus({ workflowKey, runRef })).workflows[0].children;
+    await writeRoot(EXECUTION_STATES.RUNNING);
+    assert.strictEqual(await children(), undefined);
+    await writeLock(1);
+    assert.strictEqual(await children(), undefined);
+    await writeLock(Date.now(), 2147483647);
+    assert.strictEqual(await children(), undefined);
+    await writeRoot(EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(
+      (await children())?.map((row) => row.child),
+      ["paused#1"]
+    );
+    await writeRoot(EXECUTION_STATES.RUNNING);
+    await writeLock(Date.now());
+    const live = await children();
+    assert.deepStrictEqual(live?.map((row) => row.child).sort(), [
+      "idle#1",
+      "paused#1",
+      "running#1",
+    ]);
+    assert.strictEqual(
+      live?.find((row) => row.child === "idle#1")?.executionState,
+      EXECUTION_STATES.RUNNING
+    );
+    assert.strictEqual(
+      live?.find((row) => row.child === "idle#1")?.currentStep,
+      1
+    );
+  });
+
+  test("keeps a colliding step and its descendant in the status tree", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const { workflowKey } = await repository.createLineage(
+      root,
+      "collision",
+      "Collision"
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    await repository.updateDescriptor(root, workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+    const file = WorkflowPaths.runFilePath(root, workflowKey, runRef);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        steps: [
+          {
+            name: "One",
+            _runtime: { stepId: "abcdef12-0000-0000-0000-000000000001" },
+          },
+          {
+            name: "Two",
+            _runtime: { stepId: "abcdef12-0000-0000-0000-000000000002" },
+          },
+        ],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.PAUSED },
+      })
+    );
+    const child = [{ segment: "abcdef120000", attempt: 1 }];
+    const grandchild = [...child, { segment: "nested", attempt: 1 }];
+    for (const address of [child, grandchild]) {
+      const childFile = WorkflowPaths.childRunFilePath(
+        root,
+        workflowKey,
+        runRef,
+        address
+      );
+      await fs.mkdir(path.dirname(childFile), { recursive: true });
+      await fs.writeFile(
+        childFile,
+        JSON.stringify({
+          steps: [],
+          _runtime: { executionState: EXECUTION_STATES.PAUSED },
+        })
+      );
+    }
+    const result = await new GlobalWorkflowStatusService(
+      root,
+      repository
+    ).getStatus({ workflowKey, runRef });
+    assert.strictEqual(
+      result.workflows[0].children?.[0].stepName,
+      "abcdef120000"
+    );
+    assert.strictEqual(
+      result.workflows[0].children?.[0].children?.[0].child,
+      "abcdef120000#1/nested#1"
+    );
   });
 });
