@@ -9,6 +9,7 @@ _templateMeta:
         - "**/*.md"
         - "**/*.txt"
       autoFillFilename: true
+  conditions: [committed]
 
 # Each pass is a fresh session that reviews only the round queued before it;
 # the spec's Progress section, not a session, carries the plan between passes.
@@ -134,20 +135,10 @@ finalStep:
   # clean tree when it ends. A dirty tree resumes the step's session to finish
   # and commit; after two retries the workflow stops. stderr is folded into
   # stdout so a git error fails the check instead of leaving stdout empty.
-  endCondition: &committed
-    script: git status --porcelain 2>&1
-    compareSource: stdout
-    operator: isEmpty
-    maxRetries: 2
-    retryPrompt: |
-      You left uncommitted changes. Finish the work, make sure `npm test` passes,
-      and commit your own files with a plain conventional commit message.
-      $endCondition:stdout
+  # The `committed` preset is built in (see _templateMeta.conditions).
+  endCondition: { use: committed }
 
-# The same gate, offered to the orchestrator as the `committed` preset for each
-# queued step that runs on its own. Not a workflow-level endCondition: parallel
-# steps share one working tree, so a member would fail it on a sibling's edits.
-conditions:
-  committed:
-    <<: *committed
-    usedAs: endCondition
+# The orchestrator attaches the `committed` preset (`endCondition: { use:
+# "committed" }`) to each queued step that runs on its own. Not a
+# workflow-level endCondition: parallel steps share one working tree, so a
+# member would fail it on a sibling's edits.

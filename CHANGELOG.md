@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Template dialogs show declared variables in `_templateMeta.variables` order, followed by undeclared variables in their first appearance order.
 
+- The bundled loop templates (Spec-Driven, Feature-Driven, Large Spec, Bug Hunt and Bug Drain) use the built-in `committed` condition preset for their clean-tree check, with its generic retry prompt. Before, each carried its own copy, and its retry prompt named the test command; the loops' prompts still name it.
+
 - Workflow schema v2 requires condition presets to declare `usedAs`; existing workflows migrate automatically.
 - MCP `append_step` and `edit_step` now reject a condition preset attached where its `usedAs` doesn't allow it, such as an `endCondition` preset used as a `preCondition`, and reject retry overrides on a `preCondition`.
 

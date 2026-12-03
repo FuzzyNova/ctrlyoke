@@ -5,6 +5,7 @@ import * as jsYaml from "js-yaml";
 import { suite, teardown, test } from "mocha";
 import { TemplateManager } from "../../core/TemplateManager";
 import {
+  HARNESS_IDS,
   SETTING_SCOPES,
   TEMPLATE_SCOPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
@@ -13,12 +14,30 @@ import {
   type SettingWriteScope,
 } from "../../types/DashboardConstants";
 import { MockPlatform } from "../helpers/mockHarness";
-import { EXECUTION_PROPERTY_KEYS } from "../../types/CtrlYokeTypes";
+import {
+  EXECUTION_PROPERTY_KEYS,
+  type ParsedPromptFile,
+} from "../../types/CtrlYokeTypes";
+import { BUILT_IN_CONDITION_PRESETS } from "../../types/BuiltInConditionPresets";
+import {
+  type ExecutionPropertyDefaults,
+  resolveExecutionProperties,
+} from "../../types/ExecutionPropertyResolver";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import {
   makeTempDir as createTempDir,
   removeTempDir,
 } from "../helpers/tempWorkspace";
+
+function createExecutionDefaults(): ExecutionPropertyDefaults {
+  return {
+    harness: HARNESS_IDS.CLAUDE_CLI,
+    modelsByHarness: {},
+    additionalArgsByHarness: {},
+    executionMode: "headless",
+    resumeSession: false,
+  };
+}
 
 // parseTemplateMeta and mergeVariablesWithMeta are private but pure — they operate
 // only on strings/objects and never touch the ExtensionContext — so we construct a
@@ -1345,8 +1364,9 @@ suite("TemplateManager variable metadata", () => {
       assert.strictEqual(workflow.executionMode, "headless");
       assert.ok(workflow.steps?.[1].prompt.includes("`npm test`"));
       assert.ok(workflow.finalStep?.prompt.includes("`npm test`"));
-      assert.ok(
-        workflow.conditions?.committed?.retryPrompt?.includes("`npm test`")
+      assert.deepStrictEqual(
+        workflow.conditions?.committed,
+        BUILT_IN_CONDITION_PRESETS.committed
       );
       assert.ok(
         workflow.steps?.[1].prompt.includes("@.ctrlyoke/plans/plan.md")
@@ -1659,8 +1679,9 @@ suite("TemplateManager variable metadata", () => {
       assert.strictEqual(workflow.finalStep?.executionMode, "interactive");
       assert.ok(workflow.steps?.[0].prompt.includes("`make check`"));
       assert.ok(workflow.finalStep?.prompt.includes("`make check`"));
-      assert.ok(
-        workflow.conditions?.committed?.retryPrompt?.includes("`make check`")
+      assert.deepStrictEqual(
+        workflow.conditions?.committed,
+        BUILT_IN_CONDITION_PRESETS.committed
       );
     });
 
@@ -1754,71 +1775,97 @@ suite("TemplateManager variable metadata", () => {
     // Each loop commits per step, but the clean-tree gate is never
     // workflow-level: parallel steps share one working tree, so an inherited
     // gate would fail a member on its sibling's unfinished edits. The steps
-    // that never run alongside others (plan, review, final step) carry it
-    // directly, and the orchestrator attaches the same gate to queued steps as
-    // the `committed` preset. The first step to run (the finalStep in
-    // final-step-only loops, which re-checks every pass) requires a clean tree,
-    // so the gate never pushes an agent to commit someone else's changes.
-    // stderr is folded in so outside a repo, git's error fails the check
-    // instead of leaving stdout empty and passing it.
-    const gatedSteps: Record<string, string[]> = {
-      "spec-driven-loop": ["plan", "review"],
-      "feature-driven-loop": ["plan", "review"],
-      "large-spec-loop": ["next-round"],
-      "bug-hunt-loop": ["hunt-bugs"],
-      "bug-drain-loop": ["drain-backlog"],
-    };
-    for (const [templateId, expectedGated] of Object.entries(gatedSteps)) {
-      test(`offers ${templateId} a clean-tree preset instead of a workflow-level gate`, async () => {
+    // that never run alongside others (plan, review, final step) reference the
+    // built-in `committed` preset, and the orchestrator attaches the same
+    // preset to queued steps. Each loop copies the built-in into its own
+    // `conditions`, so the reference resolves to the built-in condition.
+    // Every loop's first step requires a clean tree, so the gate never pushes
+    // an agent to commit someone else's changes.
+    const LOOP_TEMPLATE_DIRECTORIES = {
+      builtIn: path.resolve(__dirname, "../../../src/templates/workflows"),
+      workspace: path.resolve(__dirname, "../../../.ctrlyoke/templates"),
+    } as const;
+    const LOOP_TEMPLATES = [
+      { source: "builtIn", id: "bug-drain-loop", gated: ["drain-backlog"] },
+      { source: "builtIn", id: "bug-hunt-loop", gated: ["hunt-bugs"] },
+      { source: "builtIn", id: "large-spec-loop", gated: ["next-round"] },
+      {
+        source: "builtIn",
+        id: "feature-driven-loop",
+        gated: ["plan", "review"],
+      },
+      { source: "builtIn", id: "spec-driven-loop", gated: ["plan", "review"] },
+      { source: "workspace", id: "bug-drain-loop", gated: ["drain-backlog"] },
+      { source: "workspace", id: "bug-hunt-loop", gated: ["hunt-bugs"] },
+      { source: "workspace", id: "smell-hunt-loop", gated: ["hunt-smells"] },
+      { source: "workspace", id: "yoke-driven-loop", gated: ["next-round"] },
+    ] as const;
+    const isCommittedReference = (condition: unknown): boolean =>
+      typeof condition === "object" &&
+      condition !== null &&
+      "use" in condition &&
+      condition.use === "committed";
+    for (const { source, id, gated } of LOOP_TEMPLATES) {
+      test(`loads ${source} ${id} with the built-in committed preset`, async () => {
         const tm = makeManager();
         tm.getWorkspaceFolder = () => ({ uri: { fsPath: makeTempDir() } });
-        tm.getBuiltInTemplatesPath = () =>
-          path.resolve(__dirname, "../../templates/workflows");
+        const directory = LOOP_TEMPLATE_DIRECTORIES[source];
+        tm.getTemplateContent = async () =>
+          fs.promises.readFile(
+            path.join(directory, `${id}.ctrlyoke.yaml`),
+            "utf-8"
+          );
 
-        const workflow = await tm.createWorkflow(templateId, {
+        const workflow = await tm.createWorkflow(id, {
           specFile: "docs/spec.md",
           featureDescription: "x",
         });
+        // Shipped templates must load clean: a schema warning here means the
+        // template teaches something the schema no longer accepts.
+        assert.deepStrictEqual((workflow as ParsedPromptFile).warnings, []);
+        assert.deepStrictEqual(
+          workflow.conditions?.committed,
+          BUILT_IN_CONDITION_PRESETS.committed
+        );
+        assert.strictEqual(workflow.endCondition, undefined);
+
         const cleanTree = {
           script: "git status --porcelain 2>&1",
           compareSource: "stdout",
           operator: "isEmpty",
-        };
-
-        assert.strictEqual(workflow.endCondition, undefined);
-        const committed = workflow.conditions?.committed;
-        assert.deepStrictEqual(
-          {
-            script: committed?.script,
-            compareSource: committed?.compareSource,
-            operator: committed?.operator,
-          },
-          cleanTree
-        );
-        assert.strictEqual(committed?.maxRetries, 2);
-        assert.ok(
-          !/\{[a-z][a-zA-Z0-9]*\}/.test(committed!.retryPrompt!),
-          committed!.retryPrompt
-        );
-
-        const firstStep = workflow.steps?.[0] ?? workflow.finalStep!;
-        assert.deepStrictEqual(firstStep.preCondition, {
-          ...cleanTree,
           onFail: "stopWorkflow",
-        });
+        };
+        const firstStep = workflow.steps?.[0] ?? workflow.finalStep!;
+        assert.deepStrictEqual(firstStep.preCondition, cleanTree);
+
         const allSteps = [...(workflow.steps ?? []), workflow.finalStep!];
         assert.deepStrictEqual(
           allSteps
-            .filter((step) => step.endCondition?.script === cleanTree.script)
+            .filter((step) => isCommittedReference(step.endCondition))
             .map((step) => step.name),
-          expectedGated
+          gated
         );
+        // The resolver copies the preset without `usedAs` and fills in an empty
+        // `env` on the resolved condition.
+        const { usedAs: _usedAs, ...builtInCondition } =
+          BUILT_IN_CONDITION_PRESETS.committed;
+        const expectedCondition = { ...builtInCondition, env: {} };
         for (const step of allSteps) {
-          if (step.endCondition?.script === cleanTree.script) {
-            const { usedAs, ...condition } = committed!;
-            assert.strictEqual(usedAs, "endCondition");
-            assert.deepStrictEqual(step.endCondition, condition, step.name);
-          }
+          if (!isCommittedReference(step.endCondition)) continue;
+          const resolved = resolveExecutionProperties(step, workflow, {
+            defaults: createExecutionDefaults(),
+            hostCanProvidePty: false,
+          });
+          assert.deepStrictEqual(
+            resolved.properties.endCondition,
+            expectedCondition,
+            step.name
+          );
+          assert.strictEqual(
+            resolved.properties.unresolvedConditions,
+            undefined,
+            step.name
+          );
         }
       });
     }

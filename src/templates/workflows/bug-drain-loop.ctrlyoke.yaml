@@ -33,6 +33,7 @@ _templateMeta:
       harness: fixerHarness
       default: gpt-6-luna
       description: A cheaper model is usually enough for a well-described fix.
+  conditions: [committed]
 
 # This loop reads bug reports from a directory in your repo, not from an issue
 # tracker. Use the Bug Hunt Loop template to file reports in the same layout.
@@ -129,24 +130,10 @@ finalStep:
   # clean tree when it ends. A dirty tree resumes the step's session to finish
   # and commit; after two retries the workflow stops. stderr is folded into
   # stdout so a git error fails the check instead of leaving stdout empty and
-  # passing it. This sits after the prompt so the template dialog keeps its
-  # field order.
-  endCondition: &committed
-    script: git status --porcelain 2>&1
-    compareSource: stdout
-    operator: isEmpty
-    maxRetries: 2
-    retryPrompt: |
-      You left uncommitted changes. Finish the work, make sure `{testCommand}`
-      passes, and commit your own files with a plain conventional commit message.
-      $endCondition:stdout
+  # passing it. The `committed` preset is built in (see _templateMeta.conditions).
+  endCondition: { use: committed }
 
-# The final step's clean-tree gate, offered to the orchestrator as the
-# `committed` preset. It attaches the preset (`endCondition: { use:
+# The orchestrator attaches the `committed` preset (`endCondition: { use:
 # "committed" }`) to each fix step that runs on its own. This is not a
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
-conditions:
-  committed:
-    <<: *committed
-    usedAs: endCondition

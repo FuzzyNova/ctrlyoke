@@ -34,6 +34,7 @@ _templateMeta:
       harness: implementerHarness
       default: sonnet
       description: Each queued step gets a self-contained chunk of the plan, so a faster, cheaper model is often enough.
+  conditions: [committed]
 
 # Every queued step is its own island: a fresh, headless session that gets all
 # the context it needs from its own prompt and the repo. Chaining them into one
@@ -76,10 +77,8 @@ steps:
       Keep the plan concise, grounded in the current code, and free of speculative
       implementation details. Do not modify implementation files. When the plan is
       written, commit it with a plain conventional commit message.
-    # The orchestrator's settings sit after the prompt so the template dialog
-    # asks for the feature, plan path and test command first. The orchestrator
-    # steps run interactively so you can watch and steer the planning and
-    # review sessions.
+    # The orchestrator steps run interactively so you can watch and steer the
+    # planning and review sessions.
     harness: "{orchestratorHarness}"
     model: "{orchestratorModel}"
     executionMode: interactive
@@ -128,32 +127,18 @@ steps:
     # test command stays in the prompt rather than here: agents run it anyway,
     # so gating on it too would run the suite twice per step. stderr is folded
     # into stdout so a git error fails the check instead of leaving stdout
-    # empty and passing it.
-    endCondition: &committed
-      script: git status --porcelain 2>&1
-      compareSource: stdout
-      operator: isEmpty
-      maxRetries: 2
-      retryPrompt: |
-        You left uncommitted changes. Finish the work, make sure `{testCommand}`
-        passes, and commit your own files with a plain conventional commit message.
-        $endCondition:stdout
+    # empty and passing it. The `committed` preset is built in.
+    endCondition: { use: committed }
 
 # Queued steps inherit these workflow defaults; the planning steps and finalStep
-# override them with the orchestrator's harness and model. They sit after the
-# steps so the template dialog asks for the feature and plan path first.
+# override them with the orchestrator's harness and model.
 harness: "{implementerHarness}"
 model: "{implementerModel}"
 
-# The plan step's clean-tree gate, offered to the orchestrator as the
-# `committed` preset. It attaches the preset (`endCondition: { use:
+# The orchestrator attaches the `committed` preset (`endCondition: { use:
 # "committed" }`) to each queued step that runs on its own. This is not a
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
-conditions:
-  committed:
-    <<: *committed
-    usedAs: endCondition
 
 finalStep:
   name: review
@@ -169,7 +154,7 @@ finalStep:
   # it remembers the work it staged. The write-plan step has its own session.
   resumeSession: true
   sessionId: 2
-  endCondition: *committed
+  endCondition: { use: committed }
   prompt: |
     Resume your ctrlyoke orchestrator session for this feature plan:
     @{planDoc}
