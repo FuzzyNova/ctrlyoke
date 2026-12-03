@@ -1,4 +1,10 @@
 import { useState } from "react";
+import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
+import {
+  BUILT_IN_CONDITION_PRESETS,
+  getReservedConditionPresetNames,
+} from "@root/types/BuiltInConditionPresets";
+import { SETTING_PATHS } from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
   SettingSource,
@@ -13,6 +19,9 @@ import {
   UsageGuardEditor,
   initialUsageGuard,
 } from "../../shared";
+import { ConditionPresetsEditor } from "../../shared/ConditionPresetsEditor";
+import { Button } from "../../shared/Button";
+import { useElementNarrow } from "@hooks/useElementNarrow";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { hasSettingSourceBadge } from "../../shared/SettingResetButton";
 
@@ -49,6 +58,158 @@ function ObjectSettingHeader({
         activeScope={activeScope}
         onReset={onReset}
       />
+    </div>
+  );
+}
+
+/** Width below which the presets card keeps the single-column accordion. */
+const PRESETS_WIDE_THRESHOLD_PX = 560;
+const BUILT_IN_NAMES = getReservedConditionPresetNames();
+const BUILT_IN_PRESETS = BUILT_IN_CONDITION_PRESETS as Readonly<
+  Record<string, ConditionPreset>
+>;
+
+function hasOwn(map: object, name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(map, name);
+}
+
+/** Library entries after an edit of the combined (built-in + library) list. */
+function libraryFromCombined(
+  combined: Record<string, ConditionPreset>
+): Record<string, ConditionPreset> {
+  return Object.fromEntries(
+    Object.entries(combined).filter(([name]) => !BUILT_IN_NAMES.includes(name))
+  );
+}
+
+function ConditionPresetsCard({
+  settings,
+  activeScope,
+  onUpdate,
+  onReset,
+}: Props) {
+  const sources = settings.sources as Record<string, SettingSource>;
+  const library = settings.settings.conditionPresets ?? {};
+  const checked = settings.settings.defaults.conditions ?? [];
+  const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
+  const combined: Record<string, ConditionPreset> = {
+    ...BUILT_IN_PRESETS,
+    ...library,
+  };
+  const unknownNames = checked.filter((name) => !hasOwn(combined, name));
+
+  function writeDefaults(names: string[]) {
+    onUpdate(SETTING_PATHS.DEFAULTS_CONDITIONS, names);
+  }
+
+  function handleChange(next: Record<string, ConditionPreset>) {
+    const nextLibrary = libraryFromCombined(next);
+    const removed = Object.keys(library).filter(
+      (name) => !hasOwn(nextLibrary, name)
+    );
+    const added = Object.keys(nextLibrary).filter(
+      (name) => !hasOwn(library, name)
+    );
+    onUpdate(SETTING_PATHS.CONDITION_PRESETS, nextLibrary);
+    // A rename is one name leaving and one arriving: the default follows it.
+    if (
+      removed.length === 1 &&
+      added.length === 1 &&
+      checked.includes(removed[0])
+    ) {
+      writeDefaults(checked.map((n) => (n === removed[0] ? added[0] : n)));
+    }
+  }
+
+  return (
+    <div
+      className="border border-panel-border rounded-sm p-3 group"
+      data-settings-search-id="landmark:validation.conditionPresets"
+    >
+      <div
+        className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1"
+        title="Reusable condition presets for workflows."
+      >
+        <ObjectSettingHeader
+          path={SETTING_PATHS.CONDITION_PRESETS}
+          label="Condition Presets"
+          sources={sources}
+          activeScope={activeScope}
+          onReset={onReset}
+        />
+      </div>
+      <p className="text-xs text-description-fg mb-2">
+        Named gates a workflow can attach to its steps. Check a preset to copy
+        it into every new workflow; existing workflows are not changed. Built-in
+        presets can&apos;t be edited, but you can duplicate one.
+      </p>
+      <div
+        className="flex items-center gap-1.5 text-xs text-description-fg mb-2"
+        data-settings-search-id="landmark:validation.defaultConditionPresets"
+      >
+        <span>Default for new workflows</span>
+        {hasSettingSourceBadge(sources[SETTING_PATHS.DEFAULTS_CONDITIONS]) && (
+          <SettingSourceBadge
+            source={sources[SETTING_PATHS.DEFAULTS_CONDITIONS]}
+          />
+        )}
+        <SettingResetButton
+          label="Default Condition Presets"
+          path={SETTING_PATHS.DEFAULTS_CONDITIONS}
+          source={sources[SETTING_PATHS.DEFAULTS_CONDITIONS]}
+          activeScope={activeScope}
+          onReset={onReset}
+        />
+      </div>
+      {unknownNames.length > 0 && (
+        <ul
+          className="mb-2 flex flex-col gap-1"
+          data-testid="condition-presets-unknown"
+        >
+          {unknownNames.map((name) => (
+            <li
+              key={name}
+              className="flex items-center gap-2 rounded-sm border border-border px-2 py-1 text-xs text-warning-fg"
+            >
+              <span className="min-w-0 flex-1">
+                Unknown preset &apos;{name}&apos; is ignored
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={`Remove unknown preset ${name}`}
+                onClick={() => writeDefaults(checked.filter((n) => n !== name))}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div ref={containerRef}>
+        <ConditionPresetsEditor
+          idPrefix="global-condition-presets"
+          value={combined}
+          onChange={handleChange}
+          readOnly={BUILT_IN_NAMES}
+          narrow={narrow}
+          renderLeading={(name) => (
+            <input
+              type="checkbox"
+              aria-label={`Use ${name} as a default for new workflows`}
+              checked={checked.includes(name)}
+              onChange={(e) =>
+                writeDefaults(
+                  e.target.checked
+                    ? [...checked, name]
+                    : checked.filter((n) => n !== name)
+                )
+              }
+              className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
+            />
+          )}
+        />
+      </div>
     </div>
   );
 }
@@ -167,6 +328,13 @@ export function DefaultsValidationPage({
           />
         </AnimatedSection>
       </div>
+
+      <ConditionPresetsCard
+        settings={settings}
+        activeScope={activeScope}
+        onUpdate={onUpdate}
+        onReset={onReset}
+      />
 
       {/* Default Error Behavior */}
       <div className="border border-panel-border rounded-sm p-3 group">

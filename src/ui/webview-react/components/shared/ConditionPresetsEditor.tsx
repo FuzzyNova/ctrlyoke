@@ -34,7 +34,8 @@ export interface ConditionPresetsEditorProps {
   onChange: (next: Record<string, ConditionPreset>) => void;
   /**
    * References to each preset name, from `countPresetReferences`. A preset with
-   * uses can't be renamed (references are never rewritten).
+   * uses can't be renamed (references are never rewritten). Omit it to hide
+   * the use-count chip (the settings library has no steps to count).
    */
   useCounts?: Readonly<Record<string, number>>;
   /**
@@ -48,6 +49,10 @@ export interface ConditionPresetsEditorProps {
   expandedName?: string;
   /** Prefix for element ids; keep unique per mounted editor. */
   idPrefix?: string;
+  /**
+   * Single-column accordion (default). When false, the list sits beside the
+   * editor of the selected row.
+   */
   narrow?: boolean;
 }
 
@@ -80,7 +85,7 @@ function describeUseCount(count: number): string {
 export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
   value,
   onChange,
-  useCounts = {},
+  useCounts,
   readOnly = false,
   renderLeading,
   expandedName,
@@ -90,12 +95,14 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
     () => new Set(expandedName === undefined ? [] : [expandedName])
   );
+  const [selected, setSelected] = useState<string | undefined>(expandedName);
   const [newName, setNewName] = useState("");
   const [newNameError, setNewNameError] = useState<string>();
   const names = Object.keys(value);
 
   useEffect(() => {
     if (expandedName === undefined) return;
+    setSelected(expandedName);
     setExpanded((prev) =>
       prev.has(expandedName) ? prev : new Set(prev).add(expandedName)
     );
@@ -115,13 +122,17 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
   const setPreset = (name: string, preset: ConditionPreset) =>
     onChange({ ...value, [name]: preset });
 
-  const open = (name: string) => setExpanded((prev) => new Set(prev).add(name));
+  const open = (name: string) => {
+    setSelected(name);
+    setExpanded((prev) => new Set(prev).add(name));
+  };
 
   const rename = (from: string, to: string): string | undefined => {
     const error = presetNameError(to, names, from);
     if (error) return error;
     if (to === from) return undefined;
     onChange(renamePreset(value, from, to));
+    setSelected((prev) => (prev === from ? to : prev));
     setExpanded((prev) => {
       if (!prev.has(from)) return prev;
       const next = new Set(prev);
@@ -163,194 +174,245 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
     setNewNameError(undefined);
   };
 
-  return (
+  const wide = !narrow;
+  const activeName =
+    selected !== undefined && names.includes(selected) ? selected : names[0];
+
+  const renderBody = (name: string) => {
+    const preset = value[name];
+    const rowId = `${idPrefix}-${name}`;
+    const rowReadOnly = isReadOnly(name);
+    const uses = useCounts?.[name] ?? 0;
+    return (
+      <div
+        id={`${rowId}-body`}
+        role="region"
+        aria-labelledby={`${rowId}-header`}
+        className="flex flex-col gap-3 px-2 py-2"
+        data-testid={`${idPrefix}-body-${name}`}
+      >
+        <PresetNameField
+          id={`${rowId}-name`}
+          name={name}
+          readOnly={rowReadOnly}
+          uses={uses}
+          onRename={(to) => rename(name, to)}
+        />
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${rowId}-used-as`} className={LABEL_CLASS}>
+            Used as
+          </label>
+          <CustomSelect
+            id={`${rowId}-used-as`}
+            triggerAriaLabel={`Used as for ${name}`}
+            value={preset.usedAs}
+            disabled={rowReadOnly}
+            options={USED_AS_OPTIONS}
+            onChange={(next) => {
+              if (isUsedAs(next)) {
+                setPreset(name, changePresetUsedAs(preset, next));
+              }
+            }}
+          />
+        </div>
+        <ScriptConditionEditor
+          key={`${name}:${preset.usedAs}`}
+          value={preset as ScriptConditionValue}
+          variant={CONDITION_PRESET_EDITOR_VARIANTS[preset.usedAs]}
+          idPrefix={rowId}
+          narrow={narrow}
+          disabled={rowReadOnly}
+          onChange={(updated) =>
+            setPreset(
+              name,
+              normalizePresetForUsedAs({
+                ...(updated as ConditionPreset),
+                usedAs: preset.usedAs,
+                ...(preset.params === undefined
+                  ? {}
+                  : { params: preset.params }),
+              })
+            )
+          }
+        />
+        <PresetParams
+          id={`${rowId}-params`}
+          name={name}
+          preset={preset}
+          readOnly={rowReadOnly}
+          onChange={(params) => {
+            const next = { ...preset };
+            if (params.length === 0) delete next.params;
+            else next.params = params;
+            setPreset(name, next);
+          }}
+        />
+      </div>
+    );
+  };
+
+  const renderRow = (name: string) => {
+    const preset = value[name];
+    const rowId = `${idPrefix}-${name}`;
+    const isOpen = wide ? name === activeName : expanded.has(name);
+    const rowReadOnly = isReadOnly(name);
+    const uses = useCounts?.[name] ?? 0;
+    return (
+      <div
+        key={name}
+        className={`rounded-sm border bg-input-bg/30 ${
+          wide && isOpen ? "border-focus-border" : "border-border"
+        }`}
+        data-testid={`${idPrefix}-row-${name}`}
+      >
+        <div className="flex items-start gap-2 px-2 py-1.5">
+          {renderLeading?.(name, preset)}
+          <button
+            type="button"
+            id={`${rowId}-header`}
+            {...(wide
+              ? { "aria-current": isOpen ? ("true" as const) : undefined }
+              : {
+                  "aria-expanded": isOpen,
+                  "aria-controls": `${rowId}-body`,
+                })}
+            aria-label={`${name} preset`}
+            onClick={() => (wide ? setSelected(name) : toggle(name))}
+            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+          >
+            <span className="flex flex-wrap items-center gap-2">
+              {!wide && (
+                <Icon name={isOpen ? "chevron-down" : "chevron-right"} />
+              )}
+              <span className="text-sm font-medium">{name}</span>
+              <span
+                className="rounded-sm border border-border px-1 text-xxs text-description-fg"
+                data-testid={`${rowId}-used-as-chip`}
+              >
+                {CONDITION_PRESET_USED_AS_CHIP_LABELS[preset.usedAs] ??
+                  String(preset.usedAs)}
+              </span>
+              {useCounts !== undefined && (
+                <span className="text-xxs text-description-fg">
+                  {describeUseCount(uses)}
+                </span>
+              )}
+            </span>
+            <span
+              className="block w-full truncate font-mono text-xs text-description-fg"
+              data-testid={`${rowId}-script`}
+            >
+              {preset.script}
+            </span>
+          </button>
+          {!rowReadOnly && editable && (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={`Delete preset ${name}`}
+              title={
+                uses > 0
+                  ? `Delete preset (${describeUseCount(uses)} will show a warning)`
+                  : "Delete preset"
+              }
+              onClick={() => remove(name)}
+            >
+              <Icon name="trash" />
+            </Button>
+          )}
+          {rowReadOnly && (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={`Duplicate preset ${name}`}
+              onClick={() => duplicate(name)}
+            >
+              Duplicate
+            </Button>
+          )}
+        </div>
+        {!wide && isOpen && (
+          <div className="border-t border-border">{renderBody(name)}</div>
+        )}
+      </div>
+    );
+  };
+
+  const addForm = editable && (
+    <form
+      className="flex items-start gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        add();
+      }}
+    >
+      <div className="min-w-0 flex-1">
+        <label htmlFor={`${idPrefix}-new-name`} className="sr-only">
+          New preset name
+        </label>
+        <input
+          id={`${idPrefix}-new-name`}
+          type="text"
+          className={INPUT_CLASS}
+          placeholder="New preset name"
+          value={newName}
+          aria-invalid={newNameError ? "true" : undefined}
+          aria-describedby={
+            newNameError ? `${idPrefix}-new-name-error` : undefined
+          }
+          onChange={(event) => {
+            setNewName(event.target.value);
+            setNewNameError(undefined);
+          }}
+        />
+        {newNameError && (
+          <FieldDiagnostic
+            id={`${idPrefix}-new-name-error`}
+            diagnostics={[
+              {
+                severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR,
+                message: newNameError,
+              },
+            ]}
+            className="mt-1"
+          />
+        )}
+      </div>
+      <Button type="submit" size="sm">
+        Add preset
+      </Button>
+    </form>
+  );
+
+  const list = (
     <div className="flex flex-col gap-2" data-testid={`${idPrefix}-list`}>
       {names.length === 0 && (
         <p className="text-xs text-description-fg">No condition presets.</p>
       )}
-      {names.map((name) => {
-        const preset = value[name];
-        const rowId = `${idPrefix}-${name}`;
-        const isOpen = expanded.has(name);
-        const rowReadOnly = isReadOnly(name);
-        const uses = useCounts[name] ?? 0;
-        return (
-          <div
-            key={name}
-            className="rounded-sm border border-border bg-input-bg/30"
-            data-testid={`${idPrefix}-row-${name}`}
-          >
-            <div className="flex items-start gap-2 px-2 py-1.5">
-              {renderLeading?.(name, preset)}
-              <button
-                type="button"
-                id={`${rowId}-header`}
-                aria-expanded={isOpen}
-                aria-controls={`${rowId}-body`}
-                aria-label={`${name} preset`}
-                onClick={() => toggle(name)}
-                className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
-              >
-                <span className="flex flex-wrap items-center gap-2">
-                  <Icon name={isOpen ? "chevron-down" : "chevron-right"} />
-                  <span className="text-sm font-medium">{name}</span>
-                  <span
-                    className="rounded-sm border border-border px-1 text-xxs text-description-fg"
-                    data-testid={`${rowId}-used-as-chip`}
-                  >
-                    {CONDITION_PRESET_USED_AS_CHIP_LABELS[preset.usedAs] ??
-                      String(preset.usedAs)}
-                  </span>
-                  <span className="text-xxs text-description-fg">
-                    {describeUseCount(uses)}
-                  </span>
-                </span>
-                <span
-                  className="block w-full truncate font-mono text-xs text-description-fg"
-                  data-testid={`${rowId}-script`}
-                >
-                  {preset.script}
-                </span>
-              </button>
-              {!rowReadOnly && editable && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={`Delete preset ${name}`}
-                  title={
-                    uses > 0
-                      ? `Delete preset (${describeUseCount(uses)} will show a warning)`
-                      : "Delete preset"
-                  }
-                  onClick={() => remove(name)}
-                >
-                  <Icon name="trash" />
-                </Button>
-              )}
-              {rowReadOnly && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  aria-label={`Duplicate preset ${name}`}
-                  onClick={() => duplicate(name)}
-                >
-                  Duplicate
-                </Button>
-              )}
-            </div>
-            {isOpen && (
-              <div
-                id={`${rowId}-body`}
-                role="region"
-                aria-labelledby={`${rowId}-header`}
-                className="flex flex-col gap-3 border-t border-border px-2 py-2"
-              >
-                <PresetNameField
-                  id={`${rowId}-name`}
-                  name={name}
-                  readOnly={rowReadOnly}
-                  uses={uses}
-                  onRename={(to) => rename(name, to)}
-                />
-                <div className="flex flex-col gap-1">
-                  <label htmlFor={`${rowId}-used-as`} className={LABEL_CLASS}>
-                    Used as
-                  </label>
-                  <CustomSelect
-                    id={`${rowId}-used-as`}
-                    triggerAriaLabel={`Used as for ${name}`}
-                    value={preset.usedAs}
-                    disabled={rowReadOnly}
-                    options={USED_AS_OPTIONS}
-                    onChange={(next) => {
-                      if (isUsedAs(next)) {
-                        setPreset(name, changePresetUsedAs(preset, next));
-                      }
-                    }}
-                  />
-                </div>
-                <ScriptConditionEditor
-                  key={`${name}:${preset.usedAs}`}
-                  value={preset as ScriptConditionValue}
-                  variant={CONDITION_PRESET_EDITOR_VARIANTS[preset.usedAs]}
-                  idPrefix={rowId}
-                  narrow={narrow}
-                  disabled={rowReadOnly}
-                  onChange={(updated) =>
-                    setPreset(
-                      name,
-                      normalizePresetForUsedAs({
-                        ...(updated as ConditionPreset),
-                        usedAs: preset.usedAs,
-                        ...(preset.params === undefined
-                          ? {}
-                          : { params: preset.params }),
-                      })
-                    )
-                  }
-                />
-                <PresetParams
-                  id={`${rowId}-params`}
-                  name={name}
-                  preset={preset}
-                  readOnly={rowReadOnly}
-                  onChange={(params) => {
-                    const next = { ...preset };
-                    if (params.length === 0) delete next.params;
-                    else next.params = params;
-                    setPreset(name, next);
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        );
-      })}
-      {editable && (
-        <form
-          className="flex items-start gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            add();
-          }}
-        >
-          <div className="min-w-0 flex-1">
-            <label htmlFor={`${idPrefix}-new-name`} className="sr-only">
-              New preset name
-            </label>
-            <input
-              id={`${idPrefix}-new-name`}
-              type="text"
-              className={INPUT_CLASS}
-              placeholder="New preset name"
-              value={newName}
-              aria-invalid={newNameError ? "true" : undefined}
-              aria-describedby={
-                newNameError ? `${idPrefix}-new-name-error` : undefined
-              }
-              onChange={(event) => {
-                setNewName(event.target.value);
-                setNewNameError(undefined);
-              }}
-            />
-            {newNameError && (
-              <FieldDiagnostic
-                id={`${idPrefix}-new-name-error`}
-                diagnostics={[
-                  {
-                    severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR,
-                    message: newNameError,
-                  },
-                ]}
-                className="mt-1"
-              />
-            )}
-          </div>
-          <Button type="submit" size="sm">
-            Add preset
-          </Button>
-        </form>
-      )}
+      {names.map(renderRow)}
+      {addForm}
+    </div>
+  );
+
+  if (!wide) return list;
+  return (
+    <div
+      className="flex items-start gap-3"
+      data-testid={`${idPrefix}-wide-layout`}
+    >
+      <div className="w-2/5 min-w-0 shrink-0">{list}</div>
+      <div
+        className="min-w-0 flex-1 rounded-sm border border-border"
+        data-testid={`${idPrefix}-editor`}
+      >
+        {activeName === undefined ? (
+          <p className="px-2 py-2 text-xs text-description-fg">
+            Add a preset to edit it here.
+          </p>
+        ) : (
+          renderBody(activeName)
+        )}
+      </div>
     </div>
   );
 };

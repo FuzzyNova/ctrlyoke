@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Settings can store a condition preset library and select presets to seed new runs and drafts.
+- Settings can store a condition preset library and select presets to seed new runs and drafts. **Settings > Workflow Defaults > Validation** has a **Condition Presets** card to add, edit, rename and delete library presets, duplicate the built-in `committed`, and check the presets new workflows start with; a checked name that no longer exists is flagged and can be removed.
 
 - Workflow Properties has a **Condition presets** section (on the Validation page) to add, edit, rename and remove the workflow's presets; **Edit preset** on a reference opens its row there.
 

@@ -1053,6 +1053,24 @@ const STATIC_SETTINGS_CATALOG = {
     page: "permissions",
     label: "Headless approval timeout (seconds)",
   },
+  "landmark:validation.conditionPresets": {
+    id: "landmark:validation.conditionPresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "validation",
+    label: "Condition presets",
+    description:
+      "Named gates a workflow can attach to its steps. Built-in presets can't be edited; duplicate one to change it.",
+    keywords: ["condition", "preset", "gate", "end condition", "pre-condition"],
+  },
+  "landmark:validation.defaultConditionPresets": {
+    id: "landmark:validation.defaultConditionPresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "validation",
+    label: "Default condition presets",
+    description:
+      "Presets copied into every new workflow. Existing workflows are not changed.",
+    keywords: ["condition", "preset", "default", "new workflows"],
+  },
   "landmark:mcp-manager:servers": {
     id: "landmark:mcp-manager:servers",
     tab: GLOBAL_SETTINGS_TABS.MCP_MANAGER,

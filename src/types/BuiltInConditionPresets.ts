@@ -38,7 +38,7 @@ export function effectiveTemplateConditions(
   for (const name of names) {
     if (
       typeof name !== "string" ||
-      !Object.hasOwn(BUILT_IN_CONDITION_PRESETS, name)
+      !Object.prototype.hasOwnProperty.call(BUILT_IN_CONDITION_PRESETS, name)
     ) {
       if (strict)
         throw new Error(`Unknown built-in condition preset: ${String(name)}`);
@@ -65,9 +65,12 @@ export function seedConditionPresets(
   const conditions: Record<string, ConditionPreset> = {};
   const unknownNames: string[] = [];
   for (const name of names) {
-    const preset = Object.hasOwn(BUILT_IN_CONDITION_PRESETS, name)
+    const preset = Object.prototype.hasOwnProperty.call(
+      BUILT_IN_CONDITION_PRESETS,
+      name
+    )
       ? BUILT_IN_CONDITION_PRESETS[name]
-      : Object.hasOwn(library, name)
+      : Object.prototype.hasOwnProperty.call(library, name)
         ? library[name]
         : undefined;
     if (preset) conditions[name] = structuredClone(preset);

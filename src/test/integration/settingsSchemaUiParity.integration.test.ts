@@ -252,8 +252,6 @@ function settingPathConstants(): Map<string, string> {
  * rather than silently masking future gaps in the same setting.
  */
 const PENDING_UI_PARITY: readonly string[] = [
-  // Stage 5 settings card will provide these controls.
-  "defaults.conditions",
   "languageServers.definitions",
   "languageServers.idleShutdownMinutes",
   "languageServers.maxRunning",

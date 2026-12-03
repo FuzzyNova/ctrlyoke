@@ -384,3 +384,70 @@ describe("ConditionPresetsEditor", () => {
     });
   });
 });
+
+describe("ConditionPresetsEditor use counts", () => {
+  it("omits the use-count chip when no counts are given", () => {
+    renderEditor();
+    const row = screen.getByTestId("condition-presets-row-committed");
+    expect(row.textContent).not.toContain("unused");
+    expect(row.textContent).not.toContain("use");
+  });
+});
+
+describe("ConditionPresetsEditor wide layout", () => {
+  it("keeps the accordion when narrow", () => {
+    renderEditor({ narrow: true });
+    expect(screen.queryByTestId("condition-presets-wide-layout")).toBeNull();
+    expect(screen.queryByTestId("script-editor")).toBeNull();
+  });
+
+  it("shows the selected row's editor beside the list when wide", () => {
+    renderEditor({ narrow: false });
+    expect(screen.getByTestId("condition-presets-wide-layout")).toBeTruthy();
+    // The first row is selected until another is picked.
+    const editor = screen.getByTestId("condition-presets-editor");
+    expect(
+      editor.querySelector("#condition-presets-committed-name")
+    ).toBeTruthy();
+    expect(screen.getAllByTestId("script-editor")).toHaveLength(1);
+
+    expand("gate");
+    expect(editor.querySelector("#condition-presets-gate-name")).toBeTruthy();
+    expect(
+      editor.querySelector("#condition-presets-committed-name")
+    ).toBeNull();
+    expect(screen.getAllByTestId("script-editor")).toHaveLength(1);
+    expect(
+      screen
+        .getByRole("button", { name: "gate preset" })
+        .getAttribute("aria-current")
+    ).toBe("true");
+  });
+
+  it("selects an added preset and honours expandedName", () => {
+    const { onChange, rerender } = renderEditor({
+      narrow: false,
+      expandedName: "typecheck",
+    });
+    expect(
+      screen
+        .getByTestId("condition-presets-editor")
+        .querySelector("#condition-presets-typecheck-name")
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("New preset name"), {
+      target: { value: "fresh" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+    const next = lastValue(onChange);
+    expect(Object.keys(next)).toContain("fresh");
+    rerender(
+      <ConditionPresetsEditor value={next} onChange={onChange} narrow={false} />
+    );
+    expect(
+      screen
+        .getByTestId("condition-presets-editor")
+        .querySelector("#condition-presets-fresh-name")
+    ).toBeTruthy();
+  });
+});
