@@ -154,6 +154,23 @@ describe("ConditionPresetsEditor", () => {
     expect(screen.getByTestId("lead-committed")).toBeTruthy();
   });
 
+  it("renders details below the name line, outside the header button", () => {
+    renderEditor({
+      renderLeading: (name) => <span data-testid={`lead-${name}`}>x</span>,
+      renderDetails: (name) => (
+        <span data-testid={`detail-${name}`}>Workflow only</span>
+      ),
+    });
+    const header = screen.getByRole("button", { name: "committed preset" });
+    const detail = screen.getByTestId("detail-committed");
+    expect(header.contains(detail)).toBe(false);
+    // Line 1 holds the leading slot and the header; details sit after it.
+    expect(header.parentElement!.contains(detail)).toBe(false);
+    expect(
+      header.parentElement!.contains(screen.getByTestId("lead-committed"))
+    ).toBe(true);
+  });
+
   function chooseUsedAs(name: string, label: RegExp): void {
     fireEvent.click(
       screen.getByRole("button", { name: `Used as for ${name}` })

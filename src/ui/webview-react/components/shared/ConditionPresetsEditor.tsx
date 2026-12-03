@@ -43,8 +43,18 @@ export interface ConditionPresetsEditorProps {
    * row, or the names of some (built-ins).
    */
   readOnly?: boolean | readonly string[];
-  /** Slot before each row's name, e.g. an include checkbox (stage 6). */
+  /**
+   * Slot before each row's name on its first line. Keep it to one small
+   * control (an include checkbox): the first line also holds the name and the
+   * row action, and anything wider squeezes the name.
+   */
   renderLeading?: (name: string, preset: ConditionPreset) => ReactNode;
+  /**
+   * Slot after the used-as chip and use count, below the first line, where it
+   * can wrap across the row's full width: labels and row actions such as
+   * "Workflow only" with Save to library.
+   */
+  renderDetails?: (name: string, preset: ConditionPreset) => ReactNode;
   /** Opens this row, e.g. for "Edit preset". */
   expandedName?: string;
   /** Prefix for element ids; keep unique per mounted editor. */
@@ -88,6 +98,7 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
   useCounts,
   readOnly = false,
   renderLeading,
+  renderDetails,
   expandedName,
   idPrefix = "condition-presets",
   narrow = true,
@@ -265,7 +276,10 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
         }`}
         data-testid={`${idPrefix}-row-${name}`}
       >
-        <div className="flex items-start gap-2 px-2 py-1.5">
+        {/* Line 1 is only [leading][chevron][name][action], so the name keeps
+            its room however many details the row carries; everything else
+            wraps across the full width below it. */}
+        <div className="flex items-center gap-2 px-2 pt-1.5">
           {renderLeading?.(name, preset)}
           <button
             type="button"
@@ -278,31 +292,18 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
                 })}
             aria-label={`${name} preset`}
             onClick={() => (wide ? setSelected(name) : toggle(name))}
-            className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left"
           >
-            <span className="flex flex-wrap items-center gap-2">
-              {!wide && (
-                <Icon name={isOpen ? "chevron-down" : "chevron-right"} />
-              )}
-              <span className="text-sm font-medium">{name}</span>
-              <span
-                className="rounded-sm border border-border px-1 text-xxs text-description-fg"
-                data-testid={`${rowId}-used-as-chip`}
-              >
-                {CONDITION_PRESET_USED_AS_CHIP_LABELS[preset.usedAs] ??
-                  String(preset.usedAs)}
-              </span>
-              {useCounts !== undefined && (
-                <span className="text-xxs text-description-fg">
-                  {describeUseCount(uses)}
-                </span>
-              )}
-            </span>
-            <span
-              className="block w-full truncate font-mono text-xs text-description-fg"
-              data-testid={`${rowId}-script`}
-            >
-              {preset.script}
+            {!wide && (
+              <Icon
+                name="chevron-right"
+                className={`shrink-0 transition-transform duration-150 ${
+                  isOpen ? "rotate-90" : ""
+                }`}
+              />
+            )}
+            <span className="min-w-0 truncate text-sm font-medium" title={name}>
+              {name}
             </span>
           </button>
           {!rowReadOnly && editable && (
@@ -325,11 +326,35 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
               size="sm"
               variant="secondary"
               aria-label={`Duplicate preset ${name}`}
+              title="Duplicate preset"
               onClick={() => duplicate(name)}
             >
-              Duplicate
+              <Icon name="copy" />
             </Button>
           )}
+        </div>
+        <div className="flex flex-col gap-1 px-2 pb-1.5 pt-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className="rounded-sm border border-border px-1 text-xxs text-description-fg"
+              data-testid={`${rowId}-used-as-chip`}
+            >
+              {CONDITION_PRESET_USED_AS_CHIP_LABELS[preset.usedAs] ??
+                String(preset.usedAs)}
+            </span>
+            {useCounts !== undefined && (
+              <span className="text-xxs text-description-fg">
+                {describeUseCount(uses)}
+              </span>
+            )}
+            {renderDetails?.(name, preset)}
+          </div>
+          <span
+            className="block w-full truncate font-mono text-xs text-description-fg"
+            data-testid={`${rowId}-script`}
+          >
+            {preset.script}
+          </span>
         </div>
         {!wide && isOpen && (
           <div className="border-t border-border">{renderBody(name)}</div>
@@ -340,13 +365,17 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
 
   const addForm = editable && (
     <form
-      className="flex items-start gap-2"
+      // The wide layout's list column is too narrow to share a line with the
+      // button: the input shrank until it looked like a second button.
+      className={
+        wide ? "flex flex-col items-start gap-2" : "flex items-start gap-2"
+      }
       onSubmit={(event) => {
         event.preventDefault();
         add();
       }}
     >
-      <div className="min-w-0 flex-1">
+      <div className={wide ? "w-full min-w-0" : "min-w-0 flex-1"}>
         <label htmlFor={`${idPrefix}-new-name`} className="sr-only">
           New preset name
         </label>

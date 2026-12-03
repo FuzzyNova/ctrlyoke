@@ -4,7 +4,12 @@ import {
 } from "@root/types/BuiltInConditionPresets";
 import { countPresetReferences } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
-import { PresetRowControls } from "../shared/PresetRowControls";
+import { Button } from "../shared/Button";
+import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
+import {
+  PresetIncludeCheckbox,
+  PresetRowControls,
+} from "../shared/PresetRowControls";
 import React, {
   useState,
   useCallback,
@@ -2287,18 +2292,44 @@ const WorkflowPropertiesPanelInner: React.FC<{
               </PropertyGroup>
 
               <PropertyGroup>
-                <button
-                  id="settings-condition-presets"
-                  type="button"
-                  aria-expanded={presetsExpanded}
-                  onClick={() => setPresetsExpanded(!presetsExpanded)}
-                  className="text-xs font-semibold uppercase text-description-fg"
-                >
-                  Condition presets (
-                  {Object.keys(workflowProperties.conditions ?? {}).length})
-                </button>
-                {presetsExpanded && (
-                  <>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    id="settings-condition-presets"
+                    type="button"
+                    aria-expanded={presetsExpanded}
+                    onClick={() => setPresetsExpanded(!presetsExpanded)}
+                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
+                  >
+                    <Icon
+                      name="chevron-right"
+                      className={`shrink-0 text-xs transition-transform duration-150 ${
+                        presetsExpanded ? "rotate-90" : ""
+                      }`}
+                    />
+                    Condition presets (
+                    {Object.keys(workflowProperties.conditions ?? {}).length})
+                  </button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="shrink-0 gap-1"
+                    title="Open the condition preset library in Settings"
+                    onClick={() =>
+                      useUiStore
+                        .getState()
+                        .revealGlobalSetting(
+                          SETTINGS_CATALOG[
+                            "landmark:validation.conditionPresets"
+                          ]
+                        )
+                    }
+                  >
+                    <Icon name="settings-gear" className="text-xxs" />
+                    Open library
+                  </Button>
+                </div>
+                <AnimatedSection visible={presetsExpanded}>
+                  <div className="space-y-2">
                     <p className="text-xs text-description-fg">
                       Changes apply to every step that uses this preset.
                     </p>
@@ -2324,7 +2355,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         const row = presetRows.find((r) => r.name === name);
                         if (!row) return null;
                         return (
-                          <PresetRowControls
+                          <PresetIncludeCheckbox
                             row={row}
                             onToggleInclude={(include) =>
                               postWorkflowPropertiesUpdate({
@@ -2335,6 +2366,15 @@ const WorkflowPropertiesPanelInner: React.FC<{
                                 ),
                               })
                             }
+                          />
+                        );
+                      }}
+                      renderDetails={(name) => {
+                        const row = presetRows.find((r) => r.name === name);
+                        if (!row) return null;
+                        return (
+                          <PresetRowControls
+                            row={row}
                             onReset={() => {
                               const source = row.sourcePreset;
                               if (!source) return;
@@ -2351,8 +2391,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       expandedName={expandedPresetName}
                       narrow={isNarrow}
                     />
-                  </>
-                )}
+                  </div>
+                </AnimatedSection>
               </PropertyGroup>
 
               {/* Error Behavior Section */}

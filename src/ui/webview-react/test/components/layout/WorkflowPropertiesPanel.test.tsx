@@ -35,6 +35,7 @@ import {
   EXECUTION_MODES,
   HARNESS_IDS,
   HOOK_EVENT_NAMES,
+  GLOBAL_SETTINGS_TABS,
   MESSAGE_TYPES,
   PERMISSION_MODES,
   PICKER_SHORTCUT_TARGETS,
@@ -132,6 +133,20 @@ describe("WorkflowPropertiesPanel permissions", () => {
     }
     const conditions = () =>
       useSettingsStore.getState().workflowProperties.conditions;
+
+    it("opens the preset library in Settings from the section header", () => {
+      useUiStore.setState({ globalSettingsOpen: false });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+      fireEvent.click(screen.getByRole("button", { name: /Open library/ }));
+      const state = useUiStore.getState();
+      expect(state.globalSettingsOpen).toBe(true);
+      expect(state.globalSettingsActiveTab).toBe(GLOBAL_SETTINGS_TABS.WORKFLOW);
+      expect(state.globalSettingsRevealRequest).toMatchObject({
+        id: "landmark:validation.conditionPresets",
+        page: "validation",
+      });
+    });
 
     it("lists built-in, library, then workflow-only presets, counting only the workflow's own", () => {
       useSettingsStore.getState().updateGlobalSetting("conditionPresets", {

@@ -51,6 +51,43 @@ import { DRAWER_PAGES, type DrawerPage } from "@/types/drawerPages";
 import { isFindShortcut } from "@utils/findShortcut";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
 
+/** Gap left above a target scrolled to the top of the settings content. */
+const SETTINGS_SCROLL_MARGIN_PX = 8;
+
+/**
+ * Scroll `target` into view by moving only its `[data-settings-content-scroll]`
+ * pane. `Element.scrollIntoView` also scrolls every scrollable ancestor,
+ * including the drawer's `overflow: hidden` shells, which slid the whole
+ * drawer up under its own header (so it could no longer be closed) and left a
+ * blank strip below it.
+ *
+ * `start` puts the target at the top of the pane; `nearest` scrolls only as
+ * far as needed to show it, preferring its top when it is taller than the
+ * pane.
+ */
+function scrollWithinSettingsContent(
+  target: HTMLElement,
+  align: "start" | "nearest"
+): void {
+  const scroller = target.closest<HTMLElement>(
+    "[data-settings-content-scroll]"
+  );
+  if (!scroller) return;
+  const targetRect = target.getBoundingClientRect();
+  const paneRect = scroller.getBoundingClientRect();
+  const toTop = targetRect.top - paneRect.top - SETTINGS_SCROLL_MARGIN_PX;
+  if (align === "start" || targetRect.top < paneRect.top) {
+    scroller.scrollTop += toTop;
+    return;
+  }
+  if (targetRect.bottom > paneRect.bottom) {
+    scroller.scrollTop += Math.min(
+      targetRect.bottom - paneRect.bottom + SETTINGS_SCROLL_MARGIN_PX,
+      toTop
+    );
+  }
+}
+
 export function GlobalSettingsDrawer() {
   const canReloadHost = useUiStore((state) =>
     state.hostCapabilities.includes(DASHBOARD_HOST_CAPABILITIES.reloadHost)
@@ -234,7 +271,7 @@ export function GlobalSettingsDrawer() {
         findById(activeMatchId) ??
         (entry?.revealedBy ? findById(entry.revealedBy) : undefined);
       if (target) {
-        target.scrollIntoView({ block: "nearest" });
+        scrollWithinSettingsContent(target, "nearest");
         return;
       }
       const contentScroller = root.querySelector<HTMLElement>(
@@ -250,6 +287,39 @@ export function GlobalSettingsDrawer() {
     fullSettings,
     globalSettingsOpen,
     settingsSearch.isOpen,
+  ]);
+
+  // "Open library" and similar links elsewhere in the dashboard: switch to the
+  // requested sub-page, then scroll the target into view once it has rendered
+  // (the drawer mounts, and settings load, after the request is made).
+  const revealRequest = useUiStore((s) => s.globalSettingsRevealRequest);
+  const revealPage = revealRequest?.page;
+  const revealNonce = revealRequest?.nonce;
+  useEffect(() => {
+    if (revealPage) setActivePage(revealPage);
+  }, [revealPage, revealNonce]);
+  useEffect(() => {
+    if (!revealRequest || !shouldRender || !fullSettings) return;
+    if (revealRequest.page && activePage !== revealRequest.page) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = Array.from(
+        drawerElementRef.current?.querySelectorAll<HTMLElement>(
+          "[data-settings-search-id]"
+        ) ?? []
+      ).find(
+        (element) => element.dataset.settingsSearchId === revealRequest.id
+      );
+      if (!target) return;
+      scrollWithinSettingsContent(target, "start");
+      useUiStore.getState().clearGlobalSettingsRevealRequest();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    revealRequest,
+    shouldRender,
+    fullSettings,
+    activePage,
+    effectiveActiveTab,
   ]);
 
   if (!shouldRender) {

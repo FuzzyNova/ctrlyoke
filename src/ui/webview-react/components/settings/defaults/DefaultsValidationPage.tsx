@@ -217,29 +217,29 @@ function ConditionPresetsCard({
           ]}
           narrow={narrow}
           renderLeading={(name) => (
-            <>
-              {hasOwn(otherLibrary, name) &&
-                !hasOwn(library, name) &&
-                !BUILT_IN_NAMES.includes(name) && (
-                  <span className="text-xs">
-                    {SETTING_WRITE_SCOPE_LABELS[otherScope]}
-                  </span>
-                )}
-              <input
-                type="checkbox"
-                aria-label={`Use ${name} as a default for new workflows`}
-                checked={checked.includes(name)}
-                onChange={(e) =>
-                  writeDefaults(
-                    e.target.checked
-                      ? [...checked, name]
-                      : checked.filter((n) => n !== name)
-                  )
-                }
-                className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
-              />
-            </>
+            <input
+              type="checkbox"
+              aria-label={`Use ${name} as a default for new workflows`}
+              checked={checked.includes(name)}
+              onChange={(e) =>
+                writeDefaults(
+                  e.target.checked
+                    ? [...checked, name]
+                    : checked.filter((n) => n !== name)
+                )
+              }
+              className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
+            />
           )}
+          renderDetails={(name) =>
+            hasOwn(otherLibrary, name) &&
+            !hasOwn(library, name) &&
+            !BUILT_IN_NAMES.includes(name) && (
+              <span className="text-xs text-description-fg">
+                {SETTING_WRITE_SCOPE_LABELS[otherScope]}
+              </span>
+            )
+          }
         />
       </div>
     </div>

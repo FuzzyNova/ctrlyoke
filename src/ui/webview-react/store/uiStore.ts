@@ -440,6 +440,13 @@ function withHiddenOutputKeys(
  * prompt editor's Ctrl+click on `{{name}}` and its "add to vars" quick fix).
  * `nonce` makes a repeat request for the same name observable.
  */
+export interface GlobalSettingsRevealRequest {
+  /** A `SETTINGS_CATALOG` id, matched against `data-settings-search-id`. */
+  id: string;
+  page?: DrawerPage;
+  nonce: number;
+}
+
 export interface WorkflowVariableRevealRequest {
   name: string;
   nonce: number;
@@ -1010,6 +1017,10 @@ interface UiState {
   // Global settings drawer state
   globalSettingsOpen: boolean;
   globalSettingsActiveTab: string;
+  // Transient, not persisted: consumed by GlobalSettingsDrawer, which opens
+  // `page` and scrolls the element with `data-settings-search-id={id}` into
+  // view.
+  globalSettingsRevealRequest: GlobalSettingsRevealRequest | null;
 
   // Startup overlay — true once STARTUP_COMPLETE is received (or StartupOverlay's
   // safety timeout fires). WORKFLOW_LOADED deliberately does not set this.
@@ -1422,6 +1433,16 @@ interface UiActions {
   toggleGlobalSettings: () => void;
   closeGlobalSettings: () => void;
   setGlobalSettingsTab: (tab: string) => void;
+  /**
+   * Open the settings drawer at a settings catalog entry: its tab, its
+   * sub-page, scrolled to it. Pass the entry from `SETTINGS_CATALOG`.
+   */
+  revealGlobalSetting: (target: {
+    id: string;
+    tab: string;
+    page?: DrawerPage;
+  }) => void;
+  clearGlobalSettingsRevealRequest: () => void;
 
   /**
    * Closes the Global Settings and History Search drawers together —
@@ -1577,6 +1598,7 @@ const initialState: UiState = {
   pickerShortcutRequest: null,
   globalSettingsOpen: false,
   globalSettingsActiveTab: "general",
+  globalSettingsRevealRequest: null,
   startupReady: false,
   devRestarting: false,
   workspaceFolderRequired: false,
@@ -3026,6 +3048,22 @@ export const useUiStore = create<UiState & UiActions>()(
 
       setGlobalSettingsTab: (tab) => set({ globalSettingsActiveTab: tab }),
 
+      revealGlobalSetting: ({ id, tab, page }) =>
+        set((state) => ({
+          globalSettingsOpen: true,
+          globalSettingsActiveTab: tab,
+          isHistorySearchOpen: false,
+          historySearchLoading: false,
+          globalSettingsRevealRequest: {
+            id,
+            page,
+            nonce: (state.globalSettingsRevealRequest?.nonce ?? 0) + 1,
+          },
+        })),
+
+      clearGlobalSettingsRevealRequest: () =>
+        set({ globalSettingsRevealRequest: null }),
+
       closeFullscreenDrawers: () =>
         set({
           globalSettingsOpen: false,
@@ -3108,6 +3146,7 @@ export const useUiStore = create<UiState & UiActions>()(
           pendingFindRequest: null,
           workflowVariableRevealRequest: null,
           conditionPresetRevealRequest: null,
+          globalSettingsRevealRequest: null,
           pickerShortcutRequest: null,
           recentWorkflows: [],
           recentWorkflowsLoaded: false,

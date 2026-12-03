@@ -12,28 +12,47 @@ import { useSettingsStore } from "@store/settingsStore";
 import type { PresetRow } from "@utils/conditionPresetUi";
 import { CustomSelect } from "./CustomSelect";
 
-interface PresetRowControlsProps {
+interface PresetIncludeCheckboxProps {
   row: PresetRow;
   /** Include the preset in (or remove it from) the workflow's `conditions`. */
   onToggleInclude: (include: boolean) => void;
+}
+
+/**
+ * The leading control of a row in the workflow properties panel's presets
+ * section: whether the preset is included in this workflow.
+ */
+export function PresetIncludeCheckbox({
+  row,
+  onToggleInclude,
+}: PresetIncludeCheckboxProps) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={`Include ${row.name} in this workflow`}
+      checked={row.included}
+      onChange={(e) => onToggleInclude(e.target.checked)}
+      className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
+    />
+  );
+}
+
+interface PresetRowControlsProps {
+  row: PresetRow;
   /** Replace the workflow's copy with the built-in or library entry. */
   onReset: () => void;
 }
 
 /**
- * The leading controls of a row in the workflow properties panel's presets
- * section: the include checkbox, the "Differs from built-in/library" badge with
- * Reset, and the "Workflow only" label with Save to library.
+ * The detail controls of a row in the workflow properties panel's presets
+ * section, shown below the row's name: the "Differs from built-in/library"
+ * badge with Reset, and the "Workflow only" label with Save to library.
  *
  * Save to library owns its own state. It requests a fresh global settings
  * payload and enables Save only once a new one arrives, so the write never
  * spreads a stale per-scope map.
  */
-export function PresetRowControls({
-  row,
-  onToggleInclude,
-  onReset,
-}: PresetRowControlsProps) {
+export function PresetRowControls({ row, onReset }: PresetRowControlsProps) {
   const vscode = useVsCodeApi();
   const fullGlobalSettings = useSettingsStore((s) => s.fullGlobalSettings);
   const globalSettingsReadOnly = useSettingsStore(
@@ -79,13 +98,6 @@ export function PresetRowControls({
 
   return (
     <>
-      <input
-        type="checkbox"
-        aria-label={`Include ${name} in this workflow`}
-        checked={row.included}
-        onChange={(e) => onToggleInclude(e.target.checked)}
-        className="mt-0.5 w-4 h-4 accent-focus-border cursor-pointer"
-      />
       {row.differs && row.sourcePreset && (
         <span className="rounded-sm bg-warning/15 px-1 text-xs text-warning">
           Differs from{" "}
@@ -98,8 +110,8 @@ export function PresetRowControls({
         </span>
       )}
       {row.source === CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY && (
-        <div className="text-xs text-description-fg">
-          Workflow only{" "}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-description-fg">
+          <span>Workflow only</span>
           {saving ? (
             <>
               <CustomSelect

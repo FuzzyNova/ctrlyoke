@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GlobalSettingsDrawer } from "@components/layout/GlobalSettingsDrawer";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
@@ -269,6 +275,56 @@ describe("GlobalSettingsDrawer", () => {
 
     expect(screen.queryByRole("dialog", { name: "Set secret" })).toBeNull();
     expect(useUiStore.getState().globalSettingsOpen).toBe(true);
+  });
+
+  it("opens a reveal request's tab and sub-page and scrolls only the content pane to its target", async () => {
+    const TARGET_ID = "landmark:validation.conditionPresets";
+    // scrollIntoView would also scroll the drawer's overflow-hidden shells,
+    // sliding the drawer under its own header.
+    const scrollIntoView = vi.fn();
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        const el = this as HTMLElement;
+        const top =
+          el.dataset.settingsSearchId === TARGET_ID
+            ? 500
+            : el.hasAttribute("data-settings-content-scroll")
+              ? 100
+              : 0;
+        return { top, bottom: top + 50 } as DOMRect;
+      });
+    try {
+      render(<GlobalSettingsDrawer />);
+      act(() =>
+        useUiStore.getState().revealGlobalSetting({
+          id: "landmark:validation.conditionPresets",
+          tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+          page: "validation",
+        })
+      );
+      expect(screen.getByRole("tab", { name: /Validation/ })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await waitFor(() =>
+        expect(useUiStore.getState().globalSettingsRevealRequest).toBeNull()
+      );
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      const target = document.querySelector<HTMLElement>(
+        `[data-settings-search-id="${TARGET_ID}"]`
+      )!;
+      const pane = target.closest<HTMLElement>(
+        "[data-settings-content-scroll]"
+      )!;
+      // 500 - 100, less the 8px margin.
+      expect(pane.scrollTop).toBe(392);
+    } finally {
+      Element.prototype.scrollIntoView = originalScroll;
+      rect.mockRestore();
+    }
   });
 
   it("moves a search match to its Workflow Defaults tab and sub-page", () => {
