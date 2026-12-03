@@ -187,11 +187,11 @@ child's worktree and merge into it. Once the child's steps finish, it merges
 the combined work into the main checkout. All three worktrees sit side by side
 in `<main>.worktrees/`.
 
-Continuing a child run directly, from its own run or with `ctrlyoke continue`,
-keeps the checkout its worktree branched from: it reuses its worktree and base,
-its target branch is still the parent's, and `merge: true` still merges into the
-parent's checkout. If that checkout has since been removed, the continue fails
-and names it rather than merging somewhere else.
+Continuing the parent run, which resumes a stopped child, keeps the checkout
+the child's worktree branched from: it reuses its worktree and base, its target
+branch is still the parent's, and `merge: true` still merges into the parent's
+checkout. If that checkout has since been removed, the continue fails and names
+it rather than merging somewhere else.
 
 Before a fresh child with a worktree starts, ctrlyoke checks the parent's
 execution checkout. A clean checkout proceeds. Dirty changes in a ctrlyoke
@@ -877,8 +877,8 @@ A child workflow only runs as a step of its parent, so the header never offers
 parent and use [Test run](#test-run) there, whether or not the step has started
 in its parent run. A child that
 runs a workflow file has no Test run: open that file to run it on its own. You
-can still [continue a stopped child run](#continuing-a-child-run-directly) from
-the command line.
+cannot [continue a child run directly](#continuing-a-child-run-directly); continue
+the parent run instead.
 A re-run of a child workflow is refused from every surface, including
 `ctrlyoke rerun`; re-run its top-level workflow instead.
 
@@ -906,11 +906,12 @@ child run; continuing a pass that was stopped reconnects to that pass's child.
 
 ### Continuing a child run directly {#continuing-a-child-run-directly}
 
-You can also continue a stopped child run on its own, with
-`ctrlyoke continue --workflow <child> --run <run>`.
-It continues as its parent's step would: it re-runs the step its stop
-interrupted, then the rest of the child. The child keeps what its launch
-recorded rather than what its parent or its workflow file says now:
+A child run cannot be continued, appended to, edited or re-run on its own, from
+the command line, from an agent over MCP or from the dashboard. Continue the
+parent run instead: it reconnects to a stopped child and re-runs the step its
+stop interrupted, then the rest of the child, as described above. The child
+keeps what its launch recorded rather than what its parent or its workflow file
+says now:
 
 - `./` and `../` references resolve from the same folder as when it launched,
   and trust approvals come from the same workflow file.
@@ -919,19 +920,14 @@ recorded rather than what its parent or its workflow file says now:
   described in [Execution directory and worktrees](#execution-directory-and-worktrees).
 - A workflow step inside it still refuses a file already active above it.
 
-The child runs on its own account, not under its parent. The continue is
-refused, and the run is left unchanged, while:
-
-- its parent's step is reconnecting to it, or a newer parent run is starting
-  the step's next child run (that launch is refused in turn while the child
-  runs);
-- another run of the same workflow is running or paused;
-- another run works in the checkout the child runs in, for example the parent
-  itself in its managed worktree;
-- that checkout no longer exists.
-
-A child run imported from a run bundle continues as a top-level run does: it
-moves on past the step its stop interrupted.
+To look at a child without changing it, use the dashboard's
+[Viewing a child run](#viewing-a-child-run), or from a shell
+`ctrlyoke history show --workflow <workflowKey> --run <runRef> --child <segment>[#<attempt>]`
+(`history steps` takes the same selector); see
+[Inspecting a child run from an agent](#inspecting-a-child-run-from-an-agent).
+Naming a child with `--child` on `run`, `append` or `continue` is refused with
+"Cannot act on a sub-workflow child run directly; continue the parent run
+instead".
 
 ## Using child output in later steps
 
