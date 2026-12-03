@@ -17,7 +17,10 @@ import {
   WORKFLOW_ROW_TIERS,
   type WorkflowRowTier,
 } from "@/constants";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  type ExecutionState,
+} from "@root/types/DashboardConstants";
 import { useUiStore } from "@/store/uiStore";
 
 const totalsBase: WorkflowTokenTotals = {
@@ -44,7 +47,8 @@ function renderWorkflowList(
   tier: WorkflowRowTier,
   kind: (typeof WORKFLOW_ROW_KINDS)[keyof typeof WORKFLOW_ROW_KINDS],
   totals?: WorkflowTokenTotals,
-  descendantAttention?: import("@root/types/CtrlYokeTypes").DescendantAttention
+  descendantAttention?: import("@root/types/CtrlYokeTypes").DescendantAttention,
+  rootState: ExecutionState = EXECUTION_STATES.RUNNING
 ) {
   const row: UnifiedWorkflowRow =
     kind === WORKFLOW_ROW_KINDS.RECENT
@@ -71,7 +75,7 @@ function renderWorkflowList(
             id: "workflow-id",
             workflowName: "Token workflow",
             filePath: "workflow.prompt.md",
-            executionState: EXECUTION_STATES.RUNNING,
+            executionState: rootState,
             currentStep: 1,
             totalSteps: 2,
             harness: HARNESS_IDS.CLAUDE_CLI,
@@ -665,5 +669,16 @@ describe("sub-workflow attention", () => {
       attention
     );
     expect(screen.getByLabelText(label)).toHaveAttribute("title", label);
+  });
+
+  it("hides the badge while the root itself is in error", () => {
+    renderWorkflowList(
+      WORKFLOW_ROW_TIERS.STACKED,
+      WORKFLOW_ROW_KINDS.RUNNING,
+      undefined,
+      { state: EXECUTION_STATES.ERROR, awaitingInput: false },
+      EXECUTION_STATES.ERROR
+    );
+    expect(screen.queryByLabelText("A sub-workflow failed")).toBeNull();
   });
 });

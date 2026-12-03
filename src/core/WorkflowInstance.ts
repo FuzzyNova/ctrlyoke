@@ -1,3 +1,4 @@
+import type { HookArtifact } from "./notifications/NotificationEventFactory";
 import {
   DERIVED_NOTIFICATION_EVENTS,
   HOOK_EVENT_NAMES,
@@ -650,6 +651,38 @@ export class WorkflowInstance
       this.headlessApprovalPolicyService.getPendingRequests().length > 0
     );
   }
+  /**
+   * Fold a hook artifact into the awaiting-input state: an awaiting-input
+   * event sets it, a busy event (the AI is working again) clears it, and
+   * another workflow's artifact is ignored.
+   */
+  handleHookArtifact(artifact: HookArtifact): void {
+    if (artifact.workflowId !== this.id) return;
+    const waiting =
+      artifact.hookEvent === DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT;
+    const busy =
+      artifact.hookEvent === HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT ||
+      artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE;
+    if (waiting || busy) this.setHookAwaitingInput(waiting);
+  }
+
+  /** Ask the user to approve a headless tool call (also a pending-attention source). */
+  requestHeadlessApproval(
+    request: HeadlessApprovalRequestContext,
+    signal: AbortSignal
+  ): Promise<HeadlessApprovalResolution> {
+    return this.headlessApprovalPolicyService.requestApproval(
+      request.policy,
+      request,
+      signal
+    );
+  }
+
+  private setHookAwaitingInput(value: boolean): void {
+    if (this.hookAwaitingInput === value) return;
+    this.hookAwaitingInput = value;
+    this.attentionChangedEmitter.fire();
+  }
   private readonly sessionActivityRecorder: SessionActivityRecorder;
   private readonly statusMessageReporter: StatusMessageReporter;
 
@@ -775,6 +808,11 @@ export class WorkflowInstance
   /** See `SubWorkflowInstance.onDidStartExecutionCycle`. */
   public readonly onDidStartExecutionCycle =
     this.executionCycleStartedEmitter.event;
+
+  /** Announce that a fresh execution cycle began (the single firing point). */
+  notifyExecutionCycleStarted(): void {
+    this.executionCycleStartedEmitter.fire();
+  }
 
   private readonly _streamingEventsEmitter = new TypedEmitter<CliEvent[]>();
   /** Fires structured CLI events (Claude/Codex) from the active execution integration. */
@@ -2562,7 +2600,7 @@ export class WorkflowInstance
         clearOutputBuffers: () => this.clearOutputBuffers(),
         prepareExecutionWorktree: (historyFilePath) =>
           this.prepareExecutionWorktree(historyFilePath),
-        onExecutionCycleStarted: () => this.executionCycleStartedEmitter.fire(),
+        onExecutionCycleStarted: () => this.notifyExecutionCycleStarted(),
         createIntegrationForMode: (modeOverride) =>
           this.createIntegrationForMode(modeOverride),
         startWorkflowExecution: (
@@ -2906,11 +2944,7 @@ export class WorkflowInstance
         request: HeadlessApprovalRequestContext,
         signal: AbortSignal
       ): Promise<HeadlessApprovalResolution> =>
-        this.headlessApprovalPolicyService.requestApproval(
-          request.policy,
-          request,
-          signal
-        ),
+        this.requestHeadlessApproval(request, signal),
       analyzeCompatibilityForPrompt: (
         promptIndex,
         prompt,
@@ -3676,7 +3710,7 @@ export class WorkflowInstance
         return;
       }
       // RUNNING inside the startup guard: a stop or pause now acts on this cycle.
-      this.executionCycleStartedEmitter.fire();
+      this.notifyExecutionCycleStarted();
       await this.resumeAfterSetup(
         stopRequestBaseline,
         resolvedHistoryFilePath,
@@ -6221,18 +6255,7 @@ export class WorkflowInstance
     integration.onResponseComplete(() =>
       this._responseCompleteEmitter.fire(undefined)
     );
-    integration.onHookArtifact((artifact) => {
-      if (artifact.workflowId !== this.id) return;
-      const waiting =
-        artifact.hookEvent === DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT;
-      const busy =
-        artifact.hookEvent === HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT ||
-        artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE;
-      if ((waiting || busy) && this.hookAwaitingInput !== waiting) {
-        this.hookAwaitingInput = waiting;
-        this.attentionChangedEmitter.fire();
-      }
-    });
+    integration.onHookArtifact((artifact) => this.handleHookArtifact(artifact));
     integration.onNotificationEvent((event) =>
       this.dashboardSink?.notifyNotificationEvent?.(event)
     );
@@ -7823,6 +7846,10 @@ export class WorkflowInstance
 
   private onQueueStateChanged(state: QueueState): void {
     const executionState = this.getAuthoritativeExecutionState();
+    // An awaiting-input hook only means something while the turn is running.
+    if (state.status !== EXECUTION_STATES.RUNNING) {
+      this.setHookAwaitingInput(false);
+    }
     Log.debug(
       `[inst:${this.id.slice(0, 8)}] Queue state ${executionState} (step ${state.currentIndex}/${state.steps.length})`
     );

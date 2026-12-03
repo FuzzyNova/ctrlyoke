@@ -7,7 +7,6 @@ import {
   FAILURE_SOURCES,
   CTRLYOKE_ENV_VARS,
   HARNESS_IDS,
-  HOOK_EVENT_NAMES,
   HEADLESS_SOURCE_MODES,
   HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC,
   HEADLESS_APPROVAL_MAX_TIMEOUT_MS,
@@ -850,13 +849,9 @@ export class CliExecutionRunner {
       { hooksDisabled: ctx?.resolvedProperties?.hooks === null }
     );
     const emittedEvents = new Set(notificationPlan.emitRawEvents);
-    for (const event of [
-      HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT,
-      HOOK_EVENT_NAMES.PRE_TOOL_USE,
-    ]) {
-      if (notificationPlan.installEvents.includes(event))
-        emittedEvents.add(event);
-    }
+    // Busy events reach the hook-artifact stream (attention); whether they
+    // also notify is decided by the user's settings in buildHookNotificationEvent.
+    for (const event of notificationPlan.busyEvents) emittedEvents.add(event);
     const turnStartEvent =
       this.deps.provider.notificationMonitor?.getTurnStartHookEvent?.();
     if (turnStartEvent && ctx?.resolvedProperties?.hooks !== null) {

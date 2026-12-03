@@ -291,7 +291,10 @@ export class WorkflowInstanceRegistry
    * publish it on the root's summary when it changed. Children are summarized
    * nowhere else, so this is the dashboard's only sign that one is waiting.
    */
-  private foldDescendantAttention(childRun: ChildRunAddress): void {
+  private foldDescendantAttention(childRun: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  }): void {
     const root = this.findInstanceForRunAddress({
       workflowKey: childRun.workflowKey,
       runRef: childRun.runRef,
@@ -506,6 +509,15 @@ export class WorkflowInstanceRegistry
       retired.set(childPathKey(childRun.child), EXECUTION_STATES.ERROR);
       this.retiredChildAttention.set(key, retired);
     }
+    const retiredState = instance.getQueueState();
+    if (!childRun && retiredState.workflowKey && retiredState.runRef) {
+      this.retiredChildAttention.delete(
+        this.rootRunKey({
+          workflowKey: retiredState.workflowKey,
+          runRef: retiredState.runRef,
+        })
+      );
+    }
     const isViewed = this.isWorkflowViewedByAnyClient(workflowId);
     const ptyManager = getPtyProcessManager();
     const activePtySessions = ptyManager
@@ -530,6 +542,11 @@ export class WorkflowInstanceRegistry
     }
     this.host.dashboardBroadcast.notifyWorkflowDismissed(workflowId);
     void this.host.saveState();
+  }
+
+  /** Forget every retired child's attention; the registry is going away. */
+  clearRetiredChildAttention(): void {
+    this.retiredChildAttention.clear();
   }
 
   getWorkflow(workflowId: string): WorkflowInstance | undefined {
@@ -818,7 +835,11 @@ export class WorkflowInstanceRegistry
             runRef: state.runRef,
           })
         );
-        instance.setDescendantAttention(undefined);
+        // Re-fold so a cleared failure reaches the dashboard, not just memory.
+        this.foldDescendantAttention({
+          workflowKey: state.workflowKey,
+          runRef: state.runRef,
+        });
       }
     });
     let lastLineageIdentity = "";

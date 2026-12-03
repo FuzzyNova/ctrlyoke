@@ -11,6 +11,7 @@ import {
   HOOK_EVENT_NAMES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
+import type { HookArtifact } from "../../core/notifications/NotificationEventFactory";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   QueueState,
@@ -480,8 +481,7 @@ suite("WorkflowInstanceRegistry", () => {
       child: [{ segment: "3f9c2a1b7d4e", attempt: 1 }],
     };
 
-    function build() {
-      const host = new TestWorkflowInstanceRegistryHost();
+    function build(host = new TestWorkflowInstanceRegistryHost()) {
       const added: string[] = [];
       const updated: WorkflowSummary[] = [];
       host.dashboardBroadcast.notifyWorkflowAdded = (summary) => {
@@ -543,7 +543,25 @@ suite("WorkflowInstanceRegistry", () => {
       }
     });
 
-    test("retains a failed child until the root reaches a terminal state", () => {
+    function hookArtifact(
+      workflowId: string,
+      hookEvent: HookArtifact["hookEvent"]
+    ): HookArtifact {
+      return {
+        runId: "run",
+        timestamp: Date.now(),
+        workflowId,
+        workflowName: "child",
+        promptIndex: 0,
+        promptName: "step",
+        hookEvent,
+        nativeHookEvent: hookEvent,
+        harnessId: "claude-cli",
+        rawHookData: {},
+      };
+    }
+
+    test("retains a failed child after it retires", () => {
       const { registry, root, child, setChildStatus } = build();
       try {
         setChildStatus(EXECUTION_STATES.ERROR);
@@ -552,12 +570,22 @@ suite("WorkflowInstanceRegistry", () => {
           root.getSummary().descendantAttention?.state,
           EXECUTION_STATES.ERROR
         );
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("the fold itself shows nothing while the root is in error", () => {
+      const { root, child, setChildStatus } = build();
+      try {
         const base = root.promptQueue.getState.bind(root.promptQueue);
         root.promptQueue.getState = () => ({
           ...base(),
           status: EXECUTION_STATES.ERROR,
         });
-        root.promptQueue.setWorkflowName("root");
+        // A live paused child would otherwise show; the root's own error wins.
+        setChildStatus(EXECUTION_STATES.PAUSED);
         assert.strictEqual(root.getSummary().descendantAttention, undefined);
       } finally {
         child.dispose();
@@ -565,18 +593,101 @@ suite("WorkflowInstanceRegistry", () => {
       }
     });
 
+    test("a retired failure is cleared, and the summary pushed, when the root starts its next cycle", () => {
+      const { registry, root, child, updated, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.ERROR);
+        registry.releaseLauncherOwnedInstance(child);
+        assert.strictEqual(
+          root.getSummary().descendantAttention?.state,
+          EXECUTION_STATES.ERROR
+        );
+        updated.length = 0;
+
+        root.notifyExecutionCycleStarted();
+
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+        const push = updated.filter((summary) => summary.id === root.id).at(-1);
+        assert.ok(push, "the root's summary was pushed");
+        assert.strictEqual(push.descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    for (const [name, forget, observesSuccessor] of [
+      [
+        "retiring the root",
+        (registry: WorkflowInstanceRegistry, root: WorkflowInstance) =>
+          registry.retireWorkflow(root.id),
+        true,
+      ],
+      [
+        "disposing the registry",
+        (registry: WorkflowInstanceRegistry) =>
+          registry.clearRetiredChildAttention(),
+        false,
+      ],
+    ] as const) {
+      test(`${name} forgets its retired child failures`, () => {
+        const { registry, root, child, setChildStatus } = build();
+        const other = registry.createLauncherOwnedInstance({
+          concurrent: false,
+          ancestorPaths: [],
+        });
+        let successor: WorkflowInstance | undefined;
+        try {
+          setChildStatus(EXECUTION_STATES.ERROR);
+          registry.releaseLauncherOwnedInstance(child);
+          forget(registry, root);
+
+          // A root at this address must not show the old failure: a retired
+          // root's successor, or the surviving root once the registry clears.
+          successor = registry.createExternalWorkflowInstance();
+          const successorState = successor.promptQueue.getState.bind(
+            successor.promptQueue
+          );
+          successor.promptQueue.getState = () => ({
+            ...successorState(),
+            workflowKey: childAddress.workflowKey,
+            runRef: childAddress.runRef,
+          });
+          const base = other.promptQueue.getState.bind(other.promptQueue);
+          other.promptQueue.getState = () => ({
+            ...base(),
+            status: EXECUTION_STATES.PAUSED,
+            childRun: {
+              ...childAddress,
+              child: [{ segment: "aaaaaaaaaaaa", attempt: 1 }],
+            },
+          });
+          other.promptQueue.setWorkflowName("other");
+
+          assert.strictEqual(
+            (observesSuccessor ? successor : root).getSummary()
+              .descendantAttention?.state,
+            EXECUTION_STATES.PAUSED,
+            "only the live paused child counts"
+          );
+        } finally {
+          other.dispose();
+          successor?.dispose();
+          child.dispose();
+          root.dispose();
+        }
+      });
+    }
+
     test("approval requests refresh attention without a queue change", async () => {
-      const { root, child, setChildStatus } = build();
+      const host = new TestWorkflowInstanceRegistryHost();
+      host.dashboardBroadcast.updateHeadlessApprovalRequest = () => true;
+      const built = build(host);
+      const { root, child, setChildStatus } = built;
       const controller = new AbortController();
       try {
         setChildStatus(EXECUTION_STATES.RUNNING);
-        const internals = child as unknown as {
-          dashboardSink: unknown;
-          headlessApprovalPolicyService: import("../../core/HeadlessApprovalPolicyService").HeadlessApprovalPolicyService;
-        };
-        internals.dashboardSink = { updateHeadlessApprovalRequest: () => true };
-        const pending = internals.headlessApprovalPolicyService.requestApproval(
-          HEADLESS_APPROVAL_POLICIES.ASK,
+        const pending = child.requestHeadlessApproval(
           {
             policy: HEADLESS_APPROVAL_POLICIES.ASK,
             workflowId: child.id,
@@ -604,42 +715,78 @@ suite("WorkflowInstanceRegistry", () => {
       }
     });
 
-    test("hook input and busy artifacts refresh attention", () => {
+    test("an awaiting-input hook is cleared by userPromptSubmit", () => {
       const { root, child, setChildStatus } = build();
       try {
         setChildStatus(EXECUTION_STATES.RUNNING);
-        let listener:
-          | ((artifact: { workflowId: string; hookEvent: string }) => void)
-          | undefined;
-        const integration = new Proxy(
-          {},
-          {
-            get: (_target, key) =>
-              key === "onHookArtifact"
-                ? (callback: typeof listener) => {
-                    listener = callback;
-                  }
-                : () => undefined,
-          }
+        child.handleHookArtifact(
+          hookArtifact(child.id, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT)
         );
-        (
-          child as unknown as {
-            configureExecutionIntegration: (value: unknown) => void;
-          }
-        ).configureExecutionIntegration(integration);
-        listener?.({
-          workflowId: child.id,
-          hookEvent: DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT,
-        });
         assert.strictEqual(
           root.getSummary().descendantAttention?.awaitingInput,
           true
         );
-        listener?.({
-          workflowId: child.id,
-          hookEvent: HOOK_EVENT_NAMES.PRE_TOOL_USE,
-        });
+        child.handleHookArtifact(
+          hookArtifact(child.id, HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT)
+        );
         assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("an awaiting-input hook is cleared by preToolUse", () => {
+      const { root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        child.handleHookArtifact(
+          hookArtifact(child.id, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT)
+        );
+        child.handleHookArtifact(
+          hookArtifact(child.id, HOOK_EVENT_NAMES.PRE_TOOL_USE)
+        );
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("a hook artifact for another workflow is ignored", () => {
+      const { root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        child.handleHookArtifact(
+          hookArtifact(
+            "another-workflow",
+            DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT
+          )
+        );
+        assert.strictEqual(child.isAwaitingInput, false);
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("awaiting input ends when the child leaves RUNNING", () => {
+      const { root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        child.handleHookArtifact(
+          hookArtifact(child.id, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT)
+        );
+        assert.strictEqual(child.isAwaitingInput, true);
+
+        setChildStatus(EXECUTION_STATES.PAUSED);
+
+        assert.strictEqual(child.isAwaitingInput, false);
+        assert.deepStrictEqual(root.getSummary().descendantAttention, {
+          state: EXECUTION_STATES.PAUSED,
+          awaitingInput: false,
+        });
       } finally {
         child.dispose();
         root.dispose();
