@@ -117,7 +117,10 @@ function normalizeQueueDefinition(
 function normalizeShorthandDefinition(
   source: Record<string, any>
 ): NormalizedInlineWorkflow {
-  const promptFile: FlatPromptFile = { steps: [buildInlineStep(source)] };
+  // A shorthand root has no `conditions` map for a preset to resolve against.
+  const promptFile: FlatPromptFile = {
+    steps: [buildInlineStep(source, { allowPresetReference: false })],
+  };
   for (const key of SHORTHAND_ROOT_KEYS) {
     const value = source[key];
     if (value === undefined) continue;
@@ -133,7 +136,10 @@ function normalizeShorthandDefinition(
 }
 
 /** Build one authored step (queue step, parallel member, final step or shorthand root). */
-function buildInlineStep(source: unknown): WorkflowStep {
+function buildInlineStep(
+  source: unknown,
+  { allowPresetReference = true }: { allowPresetReference?: boolean } = {}
+): WorkflowStep {
   if (!isRecord(source)) {
     throw new Error("An inline workflow step must be an object");
   }
@@ -143,8 +149,15 @@ function buildInlineStep(source: unknown): WorkflowStep {
   const stepType = getStepType(source);
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
-      if (typeof source.script !== "string" && typeof source.use !== "string") {
-        throw new Error("An inline script step needs a script or a preset");
+      if (
+        typeof source.script !== "string" &&
+        !(allowPresetReference && typeof source.use === "string")
+      ) {
+        throw new Error(
+          allowPresetReference
+            ? "An inline script step needs a script or a preset"
+            : "An inline script step needs a script; a single-step inline workflow has no conditions to take a preset from"
+        );
       }
       return buildScriptStepFromSource(source);
     case STEP_TYPES.PROMPT:

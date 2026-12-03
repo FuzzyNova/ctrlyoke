@@ -134,6 +134,39 @@ suite("InlineWorkflowNormalizer", () => {
     });
   });
 
+  suite("script step references", () => {
+    test("a shorthand script root cannot name a preset, as the schema requires", () => {
+      assert.throws(
+        () =>
+          normalizeInlineWorkflowDefinition(
+            authored({ type: "script", use: "typecheck" })
+          ),
+        /script/
+      );
+      assert.throws(
+        () =>
+          normalizeInlineWorkflowDefinition(
+            authored({ type: "script", use: "typecheck", script: "" })
+          ),
+        /script/
+      );
+    });
+
+    test("a queue step may name a preset of the definition's conditions", () => {
+      const { promptFile } = normalizeInlineWorkflowDefinition(
+        authored({
+          conditions: {
+            typecheck: { usedAs: "any", script: "tsc", onFail: "stopWorkflow" },
+          },
+          steps: [{ type: "script", use: "typecheck" }],
+        })
+      );
+      assert.deepStrictEqual(promptFile.steps, [
+        { type: "script", use: "typecheck" },
+      ]);
+    });
+  });
+
   suite("queue definitions", () => {
     test("flattens a parallel group with failFast and carries root keys", () => {
       const { promptFile, name } = normalizeInlineWorkflowDefinition(

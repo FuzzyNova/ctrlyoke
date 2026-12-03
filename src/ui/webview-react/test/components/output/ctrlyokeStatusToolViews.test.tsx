@@ -330,6 +330,69 @@ describe("status and output ctrlyoke tool views", () => {
     expect(row).not.toContain("/8");
   });
 
+  it("accepts a script step reference in read_output and workflow_status", () => {
+    const referenceOutput = {
+      ...readOutput,
+      outputs: [
+        ...readOutput.outputs,
+        {
+          index: 2,
+          type: "script",
+          use: "typecheck",
+          status: "completed",
+          responseText: "ok",
+        },
+      ],
+    };
+    const parsedOutput = parseReadOutputResultText(
+      JSON.stringify(referenceOutput)
+    );
+    expect(parsedOutput?.outputs).toHaveLength(3);
+    expect(readOutputSearchText(undefined, parsedOutput!)[1]).toContain(
+      "preset: typecheck"
+    );
+    expect(
+      parseReadOutputResultText(
+        JSON.stringify({
+          ...readOutput,
+          outputs: [
+            { index: 0, type: "script", status: "x", responseText: null },
+          ],
+        })
+      )
+    ).toBeUndefined();
+
+    const referenceStatus = {
+      ...workflow,
+      steps: [
+        ...workflow.steps,
+        {
+          index: workflow.steps.length,
+          type: "script",
+          use: "typecheck",
+          status: "pending",
+        },
+      ],
+    };
+    const parsedStatus = parseWorkflowStatusResultText(
+      JSON.stringify(referenceStatus)
+    );
+    expect(parsedStatus?.steps[parsedStatus.steps.length - 1]?.use).toBe(
+      "typecheck"
+    );
+    expect(workflowStatusSearchText(undefined, parsedStatus!)[1]).toContain(
+      "preset: typecheck"
+    );
+    expect(
+      parseWorkflowStatusResultText(
+        JSON.stringify({
+          ...workflow,
+          steps: [{ index: 0, type: "script", status: "pending" }],
+        })
+      )
+    ).toBeUndefined();
+  });
+
   it("validates and renders read_output collapsed with store-managed expansion", () => {
     expect(parseReadOutputParams(undefined)).toBeUndefined();
     expect(parseReadOutputParams({ indices: ["one"] })).toBeUndefined();

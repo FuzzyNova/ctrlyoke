@@ -76,6 +76,37 @@ function build(step: PromptStep, overrides: Partial<WorkflowProperties> = {}) {
 }
 
 describe("buildReplyPropertyValues", () => {
+  it("copies a resolvable condition reference as written", () => {
+    const conditions = {
+      committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      ready: { usedAs: "preCondition", script: "true" },
+    } as WorkflowProperties["conditions"];
+    const fromStep = build(
+      {
+        prompt: "Continue",
+        endCondition: { use: "committed", maxRetries: 2 },
+        preCondition: { use: "ready" },
+      },
+      { conditions }
+    );
+    expect(fromStep.endCondition).toEqual({ use: "committed", maxRetries: 2 });
+    expect(fromStep.preCondition).toEqual({ use: "ready" });
+
+    const fromWorkflow = build(
+      { prompt: "Continue" },
+      { conditions, endCondition: { use: "committed" } }
+    );
+    expect(fromWorkflow.endCondition).toEqual({ use: "committed" });
+  });
+
+  it("keeps a dangling condition reference as written", () => {
+    const result = build({
+      prompt: "Continue",
+      endCondition: { use: "missing" },
+    });
+    expect(result.endCondition).toEqual({ use: "missing" });
+  });
+
   it("resolves authored overrides and copies display-only color", () => {
     const result = build({
       prompt: "Continue this work",

@@ -657,9 +657,11 @@ function cloneEndCondition(value: unknown): PromptStep["endCondition"] {
 
   const env = cloneStringRecord(value.env);
   const shell = cloneScriptShell(value.shell);
+  const mcpLiteralEnvKeys = cloneStringArray(value.mcpLiteralEnvKeys);
   return {
     script: value.script,
     ...(env && { env }),
+    ...(mcpLiteralEnvKeys && { mcpLiteralEnvKeys }),
     ...(shell !== undefined && { shell }),
     ...(typeof value.compareSource === "string" && {
       compareSource: value.compareSource as EndCondition["compareSource"],
@@ -706,9 +708,11 @@ function clonePreCondition(value: unknown): PromptStep["preCondition"] {
 
   const env = cloneStringRecord(value.env);
   const shell = cloneScriptShell(value.shell);
+  const mcpLiteralEnvKeys = cloneStringArray(value.mcpLiteralEnvKeys);
   return {
     script: value.script,
     ...(env && { env }),
+    ...(mcpLiteralEnvKeys && { mcpLiteralEnvKeys }),
     ...(shell !== undefined && { shell }),
     ...(typeof value.compareSource === "string" && {
       compareSource: value.compareSource as PreCondition["compareSource"],
@@ -952,6 +956,43 @@ export function buildClearUpdates(
   ) as Partial<PromptStep>;
 }
 
+/** Script step fields that describe the step, not its check, so they survive a script/reference swap. */
+const SCRIPT_STEP_OWN_FIELDS = [
+  PROMPT_PROPERTIES.NAME,
+  PROMPT_PROPERTIES.ENABLED,
+  PROMPT_PROPERTIES.COLOR,
+  PROMPT_PROPERTIES.EXECUTION_MODE,
+  PROMPT_PROPERTIES.ERROR_BEHAVIOR,
+  PROMPT_PROPERTIES.SECRETS,
+] as const;
+
+/**
+ * The step a script/reference shape swap produces: the incoming check (the old
+ * check fields, `use`, `params` and `mcpLiteralEnvKeys` stay behind) on top of
+ * the existing step's own fields, with the edit's clears applied.
+ */
+function carryScriptStepFields(
+  existingStep: WorkflowStep,
+  incomingStep: Partial<WorkflowStep>,
+  clearProperties?: string[]
+): WorkflowStep {
+  const existing = existingStep as unknown as Record<string, unknown>;
+  const carried = Object.fromEntries(
+    SCRIPT_STEP_OWN_FIELDS.filter((key) => existing[key] !== undefined).map(
+      (key) => [key, existing[key]]
+    )
+  );
+  const merged = {
+    ...carried,
+    type: STEP_TYPES.SCRIPT,
+    ...incomingStep,
+    ...buildClearUpdates(clearProperties),
+  } as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(merged).filter(([, value]) => value !== undefined)
+  ) as unknown as WorkflowStep;
+}
+
 /**
  * Apply an incoming step edit without losing properties the editor does not
  * enumerate. Same-kind script edits merge, same-kind prompt edits retain the
@@ -970,7 +1011,9 @@ export function mergeWorkflowStepUpdate(
         ? STEP_TYPES.SCRIPT
         : Object.prototype.hasOwnProperty.call(incomingStep, "prompt")
           ? STEP_TYPES.PROMPT
-          : undefined;
+          : typeof (incomingStep as { use?: unknown }).use === "string"
+            ? STEP_TYPES.SCRIPT
+            : undefined;
 
   if (
     incomingType !== undefined &&
@@ -989,7 +1032,7 @@ export function mergeWorkflowStepUpdate(
     (typeof (incomingStep as { use?: unknown }).use === "string" ||
       Object.prototype.hasOwnProperty.call(incomingStep, "script"))
   ) {
-    return incomingStep as WorkflowStep;
+    return carryScriptStepFields(existingStep, incomingStep, clearProperties);
   }
 
   return {

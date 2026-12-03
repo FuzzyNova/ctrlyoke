@@ -3461,6 +3461,38 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("workflow_status and read_output report a reference step by its preset", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("reference-views");
+    try {
+      const workingFile = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      workingFile.conditions = {
+        typecheck: { usedAs: "any", script: "tsc", onFail: "stopWorkflow" },
+      };
+      workingFile.steps![2] = {
+        type: "script",
+        use: "typecheck",
+      } as WorkflowStep;
+      await writeTrustedRunFile(run.runFilePath, workingFile);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
+      );
+      assert.strictEqual(status.steps[2].use, "typecheck");
+      assert.strictEqual(status.steps[2].script, "preset: typecheck");
+
+      const output = responseJson(
+        await server.invokeTool("read_output", { indices: [2] })
+      );
+      assert.strictEqual(output.outputs[0].use, "typecheck");
+      assert.strictEqual(output.outputs[0].script, undefined);
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("updates and clears every documented edit_step field", async () => {
     const server = await setup();
     const { run, ownerToken } = await prepareActiveRun(

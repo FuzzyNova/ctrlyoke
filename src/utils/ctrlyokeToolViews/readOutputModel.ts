@@ -16,6 +16,8 @@ export interface ReadOutputItem {
   type?: (typeof STEP_TYPES)[keyof typeof STEP_TYPES];
   prompt?: string;
   script?: string;
+  /** A script step reference's preset name, in place of `script`. */
+  use?: string;
   status: string;
   responseText: string | null;
   nextCursor?: string;
@@ -80,7 +82,9 @@ export function parseReadOutputResultText(
 function hasOutputContent(output: Record<string, unknown>): boolean {
   switch (output.type) {
     case STEP_TYPES.SCRIPT:
-      return typeof output.script === "string";
+      return (
+        typeof output.script === "string" || typeof output.use === "string"
+      );
     case undefined:
     case STEP_TYPES.PROMPT:
       return typeof output.prompt === "string";
@@ -120,7 +124,7 @@ export function readOutputHeading(output: ReadOutputItem): string {
 function readOutputItemText(output: ReadOutputItem): string {
   switch (output.type ?? STEP_TYPES.PROMPT) {
     case STEP_TYPES.SCRIPT:
-      return output.script ?? "";
+      return output.script ?? (output.use ? `preset: ${output.use}` : "");
     case STEP_TYPES.PROMPT:
       return output.prompt ?? "";
     default:

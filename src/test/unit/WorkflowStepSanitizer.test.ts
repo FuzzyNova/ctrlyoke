@@ -634,6 +634,86 @@ suite("WorkflowStepSanitizer script step references", () => {
     );
   });
 
+  test("keeps step fields, and drops stale check fields, when a partial update swaps a reference for a script", () => {
+    const step = {
+      ...reference,
+      params: { TARGET: "src" },
+      mcpLiteralEnvKeys: ["TARGET"],
+      name: "Type check",
+      enabled: false,
+      color: "red",
+      executionMode: "headless",
+      errorBehavior: { onError: "continue" },
+      secrets: ["API_TOKEN"],
+    } as WorkflowStep;
+    const merged = mergeWorkflowStepUpdate(step, {
+      script: "npm test",
+    } as Partial<WorkflowStep>);
+    assert.deepStrictEqual(merged, {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+      name: "Type check",
+      enabled: false,
+      color: "red",
+      executionMode: "headless",
+      errorBehavior: { onError: "continue" },
+      secrets: ["API_TOKEN"],
+    });
+  });
+
+  test("keeps step fields when a partial update swaps a script for a reference", () => {
+    const merged = mergeWorkflowStepUpdate(
+      {
+        type: STEP_TYPES.SCRIPT,
+        script: "npm test",
+        env: { A: "b" },
+        onFail: "continue",
+        name: "Tests",
+        secrets: ["API_TOKEN"],
+      } as WorkflowStep,
+      { use: "typecheck" } as Partial<WorkflowStep>
+    );
+    assert.deepStrictEqual(merged, {
+      type: STEP_TYPES.SCRIPT,
+      use: "typecheck",
+      name: "Tests",
+      secrets: ["API_TOKEN"],
+    });
+  });
+
+  test("applies clearProperties when a swap carries step fields over", () => {
+    const merged = mergeWorkflowStepUpdate(
+      { ...reference, color: "red", name: "x" } as WorkflowStep,
+      { type: STEP_TYPES.SCRIPT, script: "npm test" } as Partial<WorkflowStep>,
+      ["color"]
+    );
+    assert.deepStrictEqual(merged, {
+      type: STEP_TYPES.SCRIPT,
+      script: "npm test",
+      name: "x",
+    });
+  });
+
+  test("clipboard copy keeps mcpLiteralEnvKeys on end and pre conditions", () => {
+    const step = {
+      prompt: "p",
+      endCondition: {
+        script: "check",
+        env: { TARGET: "{{x}}" },
+        mcpLiteralEnvKeys: ["TARGET"],
+      },
+      preCondition: {
+        script: "pre",
+        env: { TARGET: "{{x}}" },
+        mcpLiteralEnvKeys: ["TARGET"],
+      },
+    } as WorkflowStep;
+    assert.deepStrictEqual(
+      parseClipboardWorkflowStep(serializeWorkflowStepForClipboard(step)),
+      step
+    );
+  });
+
   test("keeps a reference's own name and params when an edit sends only step fields", () => {
     const merged = mergeWorkflowStepUpdate(reference, {
       type: STEP_TYPES.SCRIPT,
@@ -653,9 +733,11 @@ suite("WorkflowStepSanitizer script step references", () => {
       type: STEP_TYPES.SCRIPT,
       script: "npm test",
     } as WorkflowStep);
+    // The reference's own step fields (its name) stay across the swap.
     assert.deepStrictEqual(toScript, {
       type: STEP_TYPES.SCRIPT,
       script: "npm test",
+      name: "Type check",
     });
     const toReference = mergeWorkflowStepUpdate(inline, {
       type: STEP_TYPES.SCRIPT,

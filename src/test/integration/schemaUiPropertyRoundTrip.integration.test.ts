@@ -823,6 +823,7 @@ suite("Schema -> dashboard property round trip", () => {
       type: "script",
       use: "typecheck",
       params: { TARGET: "{{dir}}" },
+      mcpLiteralEnvKeys: ["TARGET"],
       name: "Type check",
       errorBehavior: { onError: "continue" },
     };

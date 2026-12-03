@@ -22,6 +22,8 @@ export interface WorkflowStatusStep {
   /** The script's first line; `scriptTruncated` marks a shortened one. */
   script?: string;
   scriptTruncated?: boolean;
+  /** A script step reference's preset name; `script` then reads `preset: <name>`. */
+  use?: string;
   status: string;
   model?: string;
 }
@@ -104,7 +106,7 @@ export function parseWorkflowStatusResultText(
 function hasStepContent(step: Record<string, unknown>): boolean {
   switch (step.type) {
     case STEP_TYPES.SCRIPT:
-      return typeof step.script === "string";
+      return typeof step.script === "string" || typeof step.use === "string";
     case undefined:
     case STEP_TYPES.PROMPT:
       return typeof step.prompt === "string";
@@ -138,7 +140,7 @@ export function workflowStatusStepName(step: WorkflowStatusStep): string {
 function workflowStatusStepText(step: WorkflowStatusStep): string {
   switch (step.type ?? STEP_TYPES.PROMPT) {
     case STEP_TYPES.SCRIPT:
-      return step.script ?? "";
+      return step.script ?? (step.use ? `preset: ${step.use}` : "");
     case STEP_TYPES.PROMPT:
       return step.prompt ?? "";
     default:

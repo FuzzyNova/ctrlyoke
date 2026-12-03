@@ -30,6 +30,21 @@ export interface BuildReplyPropertyValuesInput {
   globalSettings: GlobalSettings;
 }
 
+/**
+ * The condition a reply carries. A preset reference is copied as written, from
+ * the step or else the workflow root, so the reply keeps following the preset
+ * instead of freezing what it resolved to; anything else is the resolved value.
+ */
+function replyCondition<Condition extends object>(
+  stepValue: Condition | null | undefined,
+  workflowValue: Condition | null | undefined,
+  resolved: Condition | null | undefined
+): Condition | null {
+  const written = stepValue !== undefined ? stepValue : workflowValue;
+  if (written && "use" in written) return written;
+  return resolved ?? null;
+}
+
 /** Build explicit editor overrides for replying to an already-run prompt step. */
 export function buildReplyPropertyValues({
   step,
@@ -97,12 +112,16 @@ export function buildReplyPropertyValues({
     mcpServers: mcpServers && mcpServers.length > 0 ? mcpServers : null,
     hooks: hooks && hooks.length > 0 ? hooks : null,
     errorBehavior: properties.errorBehavior ?? null,
-    endCondition: properties.unresolvedConditions?.endCondition
-      ? (step.endCondition ?? workflowProperties.endCondition)
-      : (properties.endCondition ?? null),
-    preCondition: properties.unresolvedConditions?.preCondition
-      ? (step.preCondition ?? workflowProperties.preCondition)
-      : (properties.preCondition ?? null),
+    endCondition: replyCondition(
+      step.endCondition,
+      workflowProperties.endCondition,
+      properties.endCondition
+    ),
+    preCondition: replyCondition(
+      step.preCondition,
+      workflowProperties.preCondition,
+      properties.preCondition
+    ),
     priorContext: PRIOR_CONTEXT_KEYWORDS.NONE,
     additionalArgs: additionalArgs || null,
     toolPermissions: toolPermissions

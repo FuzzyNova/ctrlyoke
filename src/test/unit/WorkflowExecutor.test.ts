@@ -307,6 +307,29 @@ class RecordingShellEvaluator extends EndConditionEvaluator {
   }
 }
 
+/** Records each condition it is asked to evaluate and answers from a fixed list; an empty list throws, so a retry loop is always bounded. */
+class RecordingConditionEvaluator extends EndConditionEvaluator {
+  readonly conditions: ScriptProperties[] = [];
+
+  constructor(
+    platform: MockPlatform,
+    private readonly results: EvaluationResult[]
+  ) {
+    super(platform);
+  }
+
+  override async evaluateCondition(
+    condition: ScriptProperties
+  ): Promise<EvaluationResult> {
+    this.conditions.push(condition);
+    const result = this.results.shift();
+    if (!result) {
+      throw new Error("Unexpected condition evaluation");
+    }
+    return result;
+  }
+}
+
 class RecordingScriptTimeoutEvaluator extends EndConditionEvaluator {
   result: EvaluationResult | undefined;
 
@@ -6179,6 +6202,177 @@ suite("WorkflowExecutor finalStep phase 2", () => {
       queue.getState().results[1].status,
       STEP_STATUS.COMPLETED
     );
+  });
+
+  suite("resolved condition references", () => {
+    const gate: ConditionPreset = {
+      usedAs: "endCondition",
+      script: "check",
+      params: ["TARGET"],
+      retryPrompt: "preset retry",
+    };
+
+    test("runs the preset script with params arriving as substituted env", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      const evaluator = new RecordingConditionEvaluator(new MockPlatform(), [
+        shellEvaluationResult(true),
+      ]);
+      queue.loadPrompts({
+        vars: { target: "src/" },
+        conditions: { gate },
+        steps: [
+          {
+            prompt: "work",
+            endCondition: { use: "gate", params: { TARGET: "{{target}}" } },
+          },
+        ],
+      });
+
+      await makeExecutor(queue, evaluator).execute(
+        integration,
+        makeContext(integration)
+      );
+
+      assert.strictEqual(evaluator.conditions.length, 1);
+      assert.strictEqual(evaluator.conditions[0].script, "check");
+      assert.deepStrictEqual(evaluator.conditions[0].env, { TARGET: "src/" });
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("a reference's retryPrompt and maxRetries overrides drive a retry", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      const evaluator = new RecordingConditionEvaluator(new MockPlatform(), [
+        shellEvaluationResult(false),
+        shellEvaluationResult(true),
+      ]);
+      queue.loadPrompts({
+        // A reference may only lower the preset's own retry budget.
+        conditions: { gate: { ...gate, params: undefined, maxRetries: 2 } },
+        steps: [
+          {
+            prompt: "work",
+            endCondition: {
+              use: "gate",
+              retryPrompt: "override retry",
+              maxRetries: 1,
+            },
+          },
+        ],
+      });
+
+      await makeExecutor(queue, evaluator).execute(
+        integration,
+        makeContext(integration)
+      );
+
+      assert.deepStrictEqual(integration.sentPrompts, [
+        "work",
+        "override retry",
+      ]);
+      assert.strictEqual(evaluator.conditions.length, 2);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("resolves a reference on a parallel member", async () => {
+      const queue = new PromptQueue();
+      const integrations = new Map<number, MockHarnessIntegration>([
+        [0, new MockHarnessIntegration(undefined, false)],
+        [1, new MockHarnessIntegration(undefined, false)],
+      ]);
+      const evaluator = new RecordingConditionEvaluator(new MockPlatform(), [
+        shellEvaluationResult(true),
+      ]);
+      queue.loadPrompts({
+        conditions: { gate: { ...gate, params: undefined } },
+        steps: [
+          { prompt: "member-a", endCondition: { use: "gate" } },
+          { prompt: "member-b" },
+        ],
+        parallelGroups: [
+          { id: "group", startIndex: 0, endIndex: 1, failFast: true },
+        ],
+      });
+
+      await makeExecutor(queue, evaluator).execute(
+        integrations.get(0)!,
+        makeParallelContext(integrations)
+      );
+
+      assert.deepStrictEqual(
+        evaluator.conditions.map((condition) => condition.script),
+        ["check"]
+      );
+      assert.deepStrictEqual(integrations.get(0)?.sentPrompts, ["member-a"]);
+      assert.deepStrictEqual(integrations.get(1)?.sentPrompts, ["member-b"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("resolves a reference on the final step", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      const evaluator = new RecordingConditionEvaluator(new MockPlatform(), [
+        shellEvaluationResult(true),
+      ]);
+      queue.loadPrompts({
+        conditions: { gate: { ...gate, params: undefined } },
+        finalStep: { prompt: "final", endCondition: { use: "gate" } },
+      });
+
+      await makeExecutor(queue, evaluator).execute(
+        integration,
+        makeContext(integration)
+      );
+
+      assert.deepStrictEqual(
+        evaluator.conditions.map((condition) => condition.script),
+        ["check"]
+      );
+      assert.strictEqual(
+        queue.getFinalStepRuntime()?.status,
+        STEP_STATUS.COMPLETED
+      );
+    });
+
+    test("runs a script step reference as a parallel member", async () => {
+      const queue = new PromptQueue();
+      const integrations = new Map<number, MockHarnessIntegration>([
+        [0, new MockHarnessIntegration(undefined, false)],
+        [1, new MockHarnessIntegration(undefined, false)],
+      ]);
+      queue.loadPrompts({
+        conditions: {
+          echo: {
+            usedAs: "any",
+            script: `node -e "process.stdout.write(process.env.GREETING || '')"`,
+            params: ["GREETING"],
+            compareSource: "stdout",
+            expected: "hello-world",
+            onFail: "stopWorkflow",
+          },
+        },
+        steps: [
+          { type: "script", use: "echo", params: { GREETING: "hello-world" } },
+          { prompt: "member-b" },
+        ],
+        parallelGroups: [
+          { id: "group", startIndex: 0, endIndex: 1, failFast: true },
+        ],
+      });
+
+      await makeExecutor(queue).execute(
+        integrations.get(0)!,
+        makeParallelContext(integrations)
+      );
+
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.COMPLETED
+      );
+      assert.deepStrictEqual(integrations.get(1)?.sentPrompts, ["member-b"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
   });
 
   test("routes dangling pre- and end-conditions through the phase error policy", async () => {

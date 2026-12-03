@@ -66,7 +66,9 @@ function stepContentPreview(step: WorkflowStep, preview: string) {
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
       if (!isScriptStep(step)) return {};
-      return { type: STEP_TYPES.SCRIPT, script: preview };
+      return isScriptStepReference(step)
+        ? { type: STEP_TYPES.SCRIPT, script: preview, use: step.use }
+        : { type: STEP_TYPES.SCRIPT, script: preview };
     case STEP_TYPES.PROMPT:
       return isPromptStep(step) ? { prompt: preview } : {};
     case STEP_TYPES.WORKFLOW:
