@@ -328,7 +328,6 @@ export async function assertChildJoinMatchesLegacy(dir: string): Promise<{
           const label = `${lineage}/${runRef}/${child.path
             .map((entry) => `${entry.segment}/${entry.attempt}`)
             .join("/")}`;
-          assert.ok(copy, `${label}: the joined child has its copy`);
           assert.ok(state, `${label}: the joined child has its run.json`);
           // Each level's launch record, outermost first.
           const launches: ChildRunLaunchContext[] = [];
@@ -356,6 +355,7 @@ export async function assertChildJoinMatchesLegacy(dir: string): Promise<{
             );
             continue;
           }
+          assert.ok(copy, `${label}: the joined child has its copy`);
           const joined = joinChildRun(
             levels[levels.length - 1].definition,
             state,

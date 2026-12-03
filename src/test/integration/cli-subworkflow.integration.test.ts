@@ -283,6 +283,106 @@ suite("CLI sub-workflow runs", () => {
     assert.strictEqual(await fs.readFile(file, "utf8"), before);
   });
 
+  test("an orphaned joined child with no copy is shown by history and refused by continue and append", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-orphaned-child-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [{ type: "script", script: markerScript("orphan") }],
+          },
+        },
+      ],
+    });
+    const initial = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stderr + initial.stdout);
+    const result = JSON.parse(initial.stdout);
+    const selector = result.subWorkflowRuns[0].child;
+    const runDir = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      result.workflowKey,
+      result.runRef
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    try {
+      process.env.CTRLYOKE_HOME = env.CTRLYOKE_HOME;
+      // The stopped parent's wrapper becomes a file step (an anchored write,
+      // as an edit through ctrlyoke is), which orphans the inline attempt.
+      const rootFile = path.join(runDir, WorkflowPaths.WORKING_FILE_NAME);
+      const persisted =
+        await WorkingFileManager.readWorkingFileFromDisk(rootFile);
+      await WorkingFileManager.writeWorkingFileAtomic(rootFile, {
+        ...persisted,
+        steps: [
+          {
+            type: "workflow",
+            workflow: "other.ctrlyoke.json",
+            _runtime: persisted.steps![0]._runtime,
+          },
+        ] as typeof persisted.steps,
+      });
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+    }
+    const [segment] = await fs.readdir(path.join(runDir, "children"));
+    await fs.rm(
+      path.join(
+        runDir,
+        "children",
+        segment,
+        "1",
+        WorkflowPaths.WORKING_FILE_NAME
+      )
+    );
+    const childArgs = [
+      "--workflow",
+      result.workflowKey,
+      "--run",
+      result.runRef,
+      "--child",
+      selector,
+    ];
+    for (const command of ["show", "steps"]) {
+      const shown = await runCli(
+        ["history", command, ...childArgs, "--json", "-d", root],
+        root,
+        env
+      );
+      assert.strictEqual(shown.code, 0, `${command}: ${shown.stderr}`);
+      assert.ok(
+        shown.stdout.includes("orphan-marker"),
+        `${command}: ${shown.stdout}`
+      );
+    }
+    const continued = await runCli(
+      ["continue", ...childArgs, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.notStrictEqual(continued.code, 0, continued.stdout);
+    assert.match(continued.stdout + continued.stderr, /wrapper is missing/);
+    const tail = await writeWorkflow(root, "tail.ctrlyoke.json", {
+      steps: [{ type: "script", script: markerScript("tail") }],
+    });
+    const appended = await runCli(
+      ["append", tail, ...childArgs, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.notStrictEqual(appended.code, 0, appended.stdout);
+    assert.match(appended.stdout + appended.stderr, /wrapper is missing/);
+  });
+
   test("child actions refuse file children, descendants below files, legacy children and rerun", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-refusals-");

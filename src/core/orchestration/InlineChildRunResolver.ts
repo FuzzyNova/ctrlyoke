@@ -1,4 +1,3 @@
-import * as fs from "fs/promises";
 import type {
   InlinePathSegment,
   PromptFile,
@@ -22,6 +21,7 @@ import {
   inlineSegmentOfChildSegment,
 } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { ChildRunStore } from "./ChildRunStore";
 
 export interface ResolvedLevel {
   segment: InlinePathSegment;
@@ -42,12 +42,7 @@ async function readRun(
   stateRoot: string,
   address: RunAddress
 ): Promise<PromptFile> {
-  return JSON.parse(
-    await fs.readFile(
-      WorkflowPaths.runAddressFilePath(stateRoot, address),
-      "utf8"
-    )
-  ) as PromptFile;
+  return ChildRunStore.readCopyOrRunFile(stateRoot, address);
 }
 
 export async function resolve(

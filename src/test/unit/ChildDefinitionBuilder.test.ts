@@ -1,6 +1,8 @@
 import * as assert from "assert";
 import {
   buildChildDefinition,
+  buildChildDefinitionSnapshot,
+  childDefinitionOfSnapshot,
   joinChildRun,
   splitChildRun,
 } from "../../core/ChildDefinitionBuilder";
@@ -52,5 +54,36 @@ suite("ChildDefinitionBuilder", () => {
     assert.strictEqual(joined.definitionRevision, 2);
     assert.strictEqual(joined.steps?.[0]._runtime?.stepId, "p7");
     assert.strictEqual(joined._runtime?.executionState, EXECUTION_STATES.IDLE);
+  });
+  test("an orphan joins its runtime onto the launch snapshot by step id", () => {
+    const file: WorkingFile = {
+      startedAt: 5,
+      definitionRevision: 1,
+      steps: [
+        { prompt: "one", _runtime: { stepId: "p1", completedAt: 9 } },
+        { prompt: "two", _runtime: { stepId: "p2" } },
+      ],
+      finalStep: { prompt: "final", _runtime: { stepId: "f" } },
+      _runtime: { currentIndex: 1, executionState: EXECUTION_STATES.STOPPED },
+    };
+    const snapshot = buildChildDefinitionSnapshot("child", file);
+    assert.deepStrictEqual(
+      snapshot.steps.map((step) => step._runtime),
+      [{ stepId: "p1" }, { stepId: "p2" }]
+    );
+    assert.deepStrictEqual(snapshot.finalStep?._runtime, { stepId: "f" });
+    const joined = joinChildRun(
+      childDefinitionOfSnapshot(snapshot),
+      splitChildRun(file, "hash"),
+      3
+    );
+    assert.strictEqual(joined.steps?.[0]._runtime?.completedAt, 9);
+    assert.deepStrictEqual(joined.steps?.[1]._runtime, { stepId: "p2" });
+    assert.strictEqual(
+      joined._runtime?.executionState,
+      EXECUTION_STATES.STOPPED
+    );
+    assert.strictEqual(joined.definitionRevision, 3);
+    assert.strictEqual(joined.name, undefined);
   });
 });

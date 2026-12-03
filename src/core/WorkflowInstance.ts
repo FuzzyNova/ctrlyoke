@@ -85,6 +85,7 @@ import type {
   SubWorkflowHost,
   SubWorkflowInstance,
   ChildRunLaunchContext,
+  ChildDefinitionSeed,
   SubWorkflowLoadOptions,
   SubWorkflowParentLink,
   InlineParentDefinition,
@@ -108,7 +109,7 @@ import {
 import {
   ChildRunStore,
   hostVarsOf,
-  recordChildDefinitionInputs,
+  buildChildLaunch,
 } from "./orchestration/ChildRunStore";
 import type { RunTreeLockHosts } from "./orchestration/RunTreeLockHost";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
@@ -2401,6 +2402,14 @@ export class WorkflowInstance
     this.promptQueue.clearQueue();
     this.filePath = displayName;
     this.adoptInheritedParentDefinition(this.inheritedParentDefinition);
+    if (options?.definitionSeed && options.launchContext && options.parentRun) {
+      return this.loadJoinedChildLaunch(
+        displayName,
+        options.definitionSeed,
+        options.launchContext,
+        options.parentRun
+      );
+    }
     // The host re-applies its overrides (the CLI's `--var`) after the
     // materializer merged the inline `vars` over the parent's, so an inline
     // default never beats them, exactly as for a file child. The definition
@@ -2430,33 +2439,63 @@ export class WorkflowInstance
       this.inheritParentExecutionRoot(promptFile);
       this.currentPromptFile = { filePath: displayName, promptFile };
       this.setupPromptFileWatcher(workingFilePath);
-      this.recordJoinedChildDefinitionInputs(promptFile, options);
     }
     this.propagateWorkflowNameToIntegrations();
     return workingFilePath;
   }
 
   /**
-   * A joined child's launch record (design §3.3): the parent's seed plus the
-   * host's variable overrides and the settings defaults this load applied.
-   * It joins the launch context the publish records and anchors.
+   * Launch a joined child (design §4.3): complete its launch record (§3.3)
+   * from the parent's seed, the host's variable overrides and the settings
+   * defaults, build its definition with `buildChildDefinition`, and load that
+   * straight into the queue. No draft is written; the publish writes the
+   * run from the queue and records the launch context with its hash.
    */
-  private recordJoinedChildDefinitionInputs(
-    promptFile: PromptFile,
-    options: SubWorkflowLoadOptions | undefined
-  ): void {
-    const seed = options?.definitionSeed;
-    const launchContext = options?.launchContext;
-    if (!seed || !launchContext || !options?.parentRun) return;
-    this.loadedLaunchContext = {
-      ...launchContext,
-      definitionInputs: recordChildDefinitionInputs(
-        seed,
-        hostVarsOf(promptFile),
-        this.promptFileLoader.getLastSettingsDefaults(),
-        { testIsolation: launchContext.testIsolation === true }
-      ),
-    };
+  private async loadJoinedChildLaunch(
+    displayName: string,
+    seed: ChildDefinitionSeed,
+    launchContext: ChildRunLaunchContext,
+    parentRun: SubWorkflowParentLink
+  ): Promise<string | undefined> {
+    const workspaceFolderPath = this.workspaceFolderPath;
+    if (!workspaceFolderPath) {
+      throw new Error("A child run launch needs a workspace folder");
+    }
+    const { inputs, definition } = buildChildLaunch(
+      seed,
+      this.hostVarOverrides(),
+      PromptFileLoader.settingsDefaultsFor,
+      { testIsolation: launchContext.testIsolation === true }
+    );
+    this.loadedLaunchContext = { ...launchContext, definitionInputs: inputs };
+    const workingFilePath = await this.withLaunchReservation(() =>
+      this.promptFileLoader.loadJoinedChildLaunchOrThrow(
+        definition,
+        displayName,
+        workspaceFolderPath,
+        WorkflowPaths.childLaunchTargetOf(parentRun),
+        inputs.settingsDefaults as Record<string, unknown>,
+        this.inheritedParentDefinition?.sourceDefinitionPath
+      )
+    );
+    if (workingFilePath) {
+      const promptFile = this.promptQueue.getWorkflowFile();
+      this.inheritParentExecutionRoot(promptFile);
+      this.currentPromptFile = { filePath: displayName, promptFile };
+      this.setupPromptFileWatcher(workingFilePath);
+    }
+    this.propagateWorkflowNameToIntegrations();
+    return workingFilePath;
+  }
+
+  /**
+   * The host's variable overrides (the CLI's `--var`), as its
+   * `prepareParsedWorkflow` would merge them into a definition.
+   */
+  private hostVarOverrides(): Record<string, string> {
+    const probe: PromptFile = {};
+    this.executionOptions.prepareParsedWorkflow?.(probe);
+    return hostVarsOf(probe);
   }
 
   /**

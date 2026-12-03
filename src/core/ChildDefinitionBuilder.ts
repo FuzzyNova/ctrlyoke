@@ -9,6 +9,7 @@ import type {
   ChildDefinitionInputs,
   ChildRunState,
 } from "../types/SubWorkflowTypes";
+import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
 import { layerInlineRoot } from "../utils/InlineSubWorkflowMaterializer";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -19,7 +20,10 @@ import { applyInlineIdentities, readInlineIdentities } from "./InlineIdentity";
 import { normalizeInlineWorkflowDefinition } from "./InlineWorkflowNormalizer";
 import { normalizeParallelGroupTopology } from "./ParallelGroupTopology";
 import { withPositionalStepIds } from "./StepIdentity";
-import { stripViewOnlyWorkflowStepFields } from "./WorkflowStepSanitizer";
+import {
+  buildDefinitionSnapshot,
+  stripViewOnlyWorkflowStepFields,
+} from "./WorkflowStepSanitizer";
 
 export const CHILD_DEFINITION_BUILDER_VERSION = 1;
 
@@ -124,5 +128,73 @@ export function joinChildRun(
         }
       : {}),
     _runtime: { ...state.runtime, ...recorded } as WorkingFileRuntime,
+  };
+}
+
+/**
+ * A joined child's `initialDefinition` (its manifest's launch snapshot): the
+ * ordinary snapshot, with each step's (and the `finalStep`'s) stable id kept
+ * as `_runtime.stepId`. A joined child's `run.json` keys its runtime by those
+ * ids, so they are what lets an orphaned child (design §4.2), whose wrapper
+ * no longer rebuilds, join its runtime onto this snapshot instead.
+ */
+export function buildChildDefinitionSnapshot(
+  workflowName: string,
+  file: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep" | "worktree">
+): WorkflowDefinitionSnapshot {
+  const steps = file.steps ?? [];
+  const snapshot = buildDefinitionSnapshot(
+    workflowName,
+    steps,
+    undefined,
+    file.finalStep,
+    file.worktree,
+    file.parallelGroups
+  );
+  const ordered = normalizeParallelGroupTopology({
+    steps,
+    parallelGroups: file.parallelGroups,
+  }).steps;
+  const withId = <T extends { _runtime?: unknown }>(
+    step: T,
+    stepId: string | undefined
+  ): T => (stepId ? { ...step, _runtime: { stepId } } : step);
+  return {
+    ...snapshot,
+    steps: snapshot.steps.map((step, index) =>
+      withId(step, ordered[index]?._runtime?.stepId)
+    ),
+    ...(snapshot.finalStep
+      ? {
+          finalStep: withId(
+            snapshot.finalStep,
+            file.finalStep?._runtime?.stepId
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * The definition of an orphaned joined child (design §4.2): its launch
+ * snapshot, as {@link buildChildDefinitionSnapshot} recorded it, ready for
+ * {@link joinChildRun}. It holds what the launch executed (steps, groups,
+ * `finalStep`, `worktree`), not the root settings the wrapper chain would
+ * rebuild, and is only ever displayed.
+ */
+export function childDefinitionOfSnapshot(
+  snapshot: WorkflowDefinitionSnapshot
+): PromptFile {
+  return {
+    steps: structuredClone(snapshot.steps),
+    ...(snapshot.parallelGroups
+      ? { parallelGroups: structuredClone(snapshot.parallelGroups) }
+      : {}),
+    ...(snapshot.finalStep
+      ? { finalStep: structuredClone(snapshot.finalStep) }
+      : {}),
+    ...(snapshot.worktree !== undefined
+      ? { worktree: structuredClone(snapshot.worktree) }
+      : {}),
   };
 }

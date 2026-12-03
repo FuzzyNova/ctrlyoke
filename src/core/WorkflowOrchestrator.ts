@@ -588,16 +588,11 @@ export class WorkflowOrchestrator
           },
           resolveChildRuns: (address) =>
             resolveInlineChildRuns(this.requireWorkspaceRoot(), address),
-          readRunFile: async (address) =>
-            JSON.parse(
-              await fs.promises.readFile(
-                WorkflowPaths.runAddressFilePath(
-                  this.requireWorkspaceRoot(),
-                  address
-                ),
-                "utf8"
-              )
-            ) as PromptFile,
+          readRunFile: (address) =>
+            ChildRunStore.readCopyOrRunFile(
+              this.requireWorkspaceRoot(),
+              address
+            ),
           publishRunModeView: async (clientId, address, runAddress, reply) => {
             const shown = await this.runViewPublisher.loadShownRunViewForClient(
               address,

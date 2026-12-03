@@ -24,6 +24,7 @@ import type {
   WorkflowLineageCreationOptions,
   TestLineageLaunch,
   ParallelGroupDefinition,
+  PromptFile,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
 import type {
@@ -110,6 +111,7 @@ import {
   writeChildRunStateFile,
 } from "./orchestration/ChildRunStateFile";
 import { ChildRunStore } from "./orchestration/ChildRunStore";
+import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
   getTerminalFailureRetry,
@@ -1223,12 +1225,33 @@ export class WorkingFileManager {
     target: ChildRunLaunchTarget,
     parallelGroups: ParallelGroupDefinition[] = []
   ): Promise<string> {
-    const { draftFilePath } = await this.createChildRunDraftTarget(
+    const draftFilePath = await this.stageChildRunLaunch(
       workspaceFolderPath,
       target
     );
     await this.writeNewDraft(draftFilePath, steps, parallelGroups);
     return draftFilePath;
+  }
+
+  /**
+   * Stage a joined child's launch (design §4.3): a fresh staging directory
+   * under the parent run, and nothing in it. The launch loads the built
+   * definition straight into the queue; {@link promoteChildRun} writes the
+   * staging `run.json`, the manifest and (until 17b) the derived copy from
+   * it, then publishes the directory. The returned path is the copy's, which
+   * the queue addresses the launch by until then; it is never read.
+   */
+  public async stageChildRunLaunch(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget
+  ): Promise<string> {
+    const stagingDir = WorkflowPaths.childStagingRunDir(
+      workspaceFolderPath,
+      target,
+      crypto.randomUUID()
+    );
+    await fs.mkdir(stagingDir, { recursive: true });
+    return path.join(stagingDir, WorkflowPaths.WORKING_FILE_NAME);
   }
 
   /** Write a new, never-executed draft working file. */
@@ -1262,27 +1285,6 @@ export class WorkingFileManager {
     Log.info(
       `[WorkingFileManager] Created draft working file: ${draftFilePath}`
     );
-  }
-
-  /**
-   * The draft target of a parent step's child run launch: a fresh staging
-   * directory under the parent run (`children/<segment>/.staging-<token>/`).
-   * Nothing in it is published until {@link promoteChildRun} renames it onto
-   * the next attempt; a launch that never starts removes it.
-   */
-  private async createChildRunDraftTarget(
-    workspaceFolderPath: string,
-    target: ChildRunLaunchTarget
-  ): Promise<{ draftFilePath: string }> {
-    const stagingDir = WorkflowPaths.childStagingRunDir(
-      workspaceFolderPath,
-      target,
-      crypto.randomUUID()
-    );
-    await fs.mkdir(stagingDir, { recursive: true });
-    return {
-      draftFilePath: path.join(stagingDir, WorkflowPaths.WORKING_FILE_NAME),
-    };
   }
 
   /**
@@ -1527,7 +1529,13 @@ export class WorkingFileManager {
     workspaceFolderPath: string,
     target: ChildRunLaunchTarget,
     startedAt: number,
-    launchContext?: ChildRunLaunchContext
+    launchContext?: ChildRunLaunchContext,
+    /**
+     * A joined child's launched definition (`buildChildDefinition`, design
+     * §4.3), as the queue holds it. Its launch staged no draft: this is the
+     * definition the published run starts from.
+     */
+    joinedDefinition?: PromptFile
   ): Promise<{
     workingFilePath: string;
     address: ChildRunAddress;
@@ -1542,7 +1550,14 @@ export class WorkingFileManager {
       throw new Error("Child run launch has no staged draft to publish");
     }
     const stagingDir = path.dirname(stagingFilePath);
-    const head = await this.readCurrentDefinitionHead();
+    const joined = Boolean(launchContext?.definitionInputs);
+    if (joined && !joinedDefinition) {
+      throw new Error("A joined child run launch has no launched definition");
+    }
+    // A run file never holds `name` (a child's is its manifest's).
+    const head = joined
+      ? withoutChildRunName(joinedDefinition as WorkingFile)
+      : await this.readCurrentDefinitionHead();
     if (head && isNewerRunFile(head)) {
       refuseNewerSchema(
         PERSISTED_STORES.RUN_FILE,
@@ -1572,7 +1587,7 @@ export class WorkingFileManager {
       );
     }
     let workingFile = this.buildPromotedRunFile(head, startedAt);
-    if (launchContext?.definitionInputs) {
+    if (joined) {
       // A joined child's derived copy carries the joined (root) revision from
       // its first write, so a reader that echoes it is never behind the root.
       const rootFile = await readWorkingFileFromDisk(
@@ -1587,16 +1602,20 @@ export class WorkingFileManager {
         definitionRevision: rootFile.definitionRevision ?? 1,
       };
     }
-    await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
-    if (launchContext?.definitionInputs) {
-      // A joined child: its execution state lives in `run.json`, and the
-      // copy's writes mirror into it from here on (design §3.1).
+    if (joined) {
+      // A joined child: its execution state lives in `run.json` (design
+      // §3.1), its definition in the root run file plus the launch record.
       await writeChildRunStateFile(
         path.join(stagingDir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
         childRunStateOf(withInlineIdentities(workingFile)),
         { skipLock: true }
       );
     }
+    // Until 17b a joined child also gets the derived legacy copy, written
+    // from the launched definition and never read back by the launch; the
+    // engine's writes regenerate it from the join after this.
+    await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
+    const workflowName = this.queueAccess.getWorkflowName() ?? "";
     await new TimelineRecorder().initializeRunAt(
       stagingDir,
       root.workflowKey,
@@ -1604,17 +1623,21 @@ export class WorkingFileManager {
       startedAt,
       EXECUTION_STATES.RUNNING,
       // A joined child's timeline is its own counter, not the root's revision.
-      launchContext?.definitionInputs
+      joined
         ? INITIAL_TIMELINE_REVISION
         : (workingFile.definitionRevision ?? 1),
-      buildDefinitionSnapshot(
-        this.queueAccess.getWorkflowName() ?? "",
-        workingFile.steps ?? [],
-        undefined,
-        workingFile.finalStep,
-        workingFile.worktree,
-        workingFile.parallelGroups
-      ),
+      // A joined child's snapshot keeps its step ids: an orphaned child
+      // (design §4.2) joins its `run.json` runtime onto it.
+      joined
+        ? buildChildDefinitionSnapshot(workflowName, workingFile)
+        : buildDefinitionSnapshot(
+            workflowName,
+            workingFile.steps ?? [],
+            undefined,
+            workingFile.finalStep,
+            workingFile.worktree,
+            workingFile.parallelGroups
+          ),
       launchContext
     );
     const segmentDir = WorkflowPaths.childSegmentDir(

@@ -1,4 +1,5 @@
 import type { RunAddress } from "../types/SubWorkflowTypes";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
   ChildRunSegmentCollisionError,
   formatChildRunSelector,
@@ -10,7 +11,6 @@ import {
   isTerminalExecutionState,
   type OutputHistoryManager,
 } from "../core/orchestration/OutputHistoryManager";
-import * as fs from "node:fs/promises";
 import type { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import type { RunNavigationSummary } from "../core/orchestration/OutputHistoryManager";
 import { bootstrapCliWorkspace } from "./CliWorkspaceBootstrap";
@@ -2313,11 +2313,9 @@ async function readRunWorkingDefinition(
   address: RunAddress
 ): Promise<RunWorkingDefinition | undefined> {
   try {
-    const raw: unknown = JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runAddressFilePath(workspaceRoot, address),
-        "utf8"
-      )
+    const raw: unknown = await ChildRunStore.readCopyOrRunFile(
+      workspaceRoot,
+      address
     );
     if (!raw || typeof raw !== "object") return undefined;
     const candidate = raw as Partial<RunWorkingDefinition>;

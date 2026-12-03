@@ -46,6 +46,7 @@ import {
   OutputHistoryManager,
 } from "./OutputHistoryManager";
 import { ChildRunRowReader } from "./ChildRunRowReader";
+import { ChildRunStore } from "./ChildRunStore";
 import { RunUnavailableError } from "./RunUnavailableError";
 import {
   isChildRunAddress,
@@ -1025,9 +1026,12 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const filePath = shownRun
       ? WorkflowPaths.runAddressFilePath(workspaceRoot, shownRun)
       : this.resolveAddressFilePath(workspaceRoot, address);
-    const content = await fs.promises.readFile(filePath, "utf-8");
     const workingFile = stripLegacyWorkingFileLineageMetadata(
-      JSON.parse(content) as WorkingFile
+      shownRun
+        ? await ChildRunStore.readCopyOrRunFile(workspaceRoot, shownRun)
+        : (JSON.parse(
+            await fs.promises.readFile(filePath, "utf-8")
+          ) as WorkingFile)
     );
     Log.debug(`${logPrefix} definition read at ${Date.now() - startTime}ms`);
 

@@ -26,6 +26,7 @@ import {
   WorkingFileRuntime,
   type WorkingFileWorktreeRuntimePatch,
   type RunRef,
+  type WorkflowKey,
   type WorkflowLineageCreationOptions,
 } from "../types/CtrlYokeTypes";
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
@@ -2756,19 +2757,53 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
           parallelGroups
         );
 
-    // Update queue state with working file path and lineage identity. A
-    // child run launch has none: it is published under its parent run when
-    // it starts (see `promoteChildRun`).
+    this.adoptCreatedWorkingFile(
+      workingFilePath,
+      workflowKey,
+      options?.childRun
+    );
+    return workingFilePath;
+  }
+
+  /**
+   * Stage a joined child's launch (design §4.3): no draft is written. The
+   * launch loads its built definition with `loadPrompts`, and
+   * {@link promoteChildRun} writes the run from it when it starts.
+   * @returns The staged working file path the launch is addressed by
+   */
+  public async stageChildRunLaunch(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    workflowName: string
+  ): Promise<string> {
+    this.workingFileWorkspaceRoot = workspaceFolderPath;
+    this.state.workflowName = workflowName;
+    const workingFilePath = await this.workingFileManager.stageChildRunLaunch(
+      workspaceFolderPath,
+      target
+    );
+    this.adoptCreatedWorkingFile(workingFilePath, undefined, target);
+    return workingFilePath;
+  }
+
+  /**
+   * Bind the queue to a just-created working file and its lineage identity.
+   * A child run launch has none: it is published under its parent run when
+   * it starts (see `promoteChildRun`).
+   */
+  private adoptCreatedWorkingFile(
+    workingFilePath: string,
+    workflowKey: WorkflowKey | undefined,
+    childRun: ChildRunLaunchTarget | undefined
+  ): void {
     this.state.workingFilePath = workingFilePath;
     this.state.workflowKey = workflowKey;
     this.state.runRef = undefined;
     this.state.childRun = undefined;
-    this.pendingChildRunLaunch = options?.childRun;
+    this.pendingChildRunLaunch = childRun;
     this.state.definitionRevision = 1;
     this.childTimelineRevision = undefined;
     this.emitStateChange();
-
-    return workingFilePath;
   }
 
   /**
@@ -2866,7 +2901,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workspaceFolderPath,
       target,
       startedAt,
-      launchContext
+      launchContext,
+      // A joined child's launch staged no draft: the run starts from the
+      // definition it loaded (design §4.3).
+      launchContext?.definitionInputs ? this.workflowFile : undefined
     );
     this.pendingChildRunLaunch = undefined;
     this.state.workingFilePath = result.workingFilePath;

@@ -14,6 +14,7 @@ import type {
   ParsedPromptFile,
   WorkflowLineageCreationOptions,
 } from "../../types/CtrlYokeTypes";
+import type { ChildRunLaunchTarget } from "../../types/SubWorkflowTypes";
 import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
@@ -217,6 +218,50 @@ export class PromptFileLoader {
   }
 
   /**
+   * Load a joined child's launch (design §4.3): `definition` is what
+   * `buildChildDefinition` built, settings defaults included, and it goes
+   * straight into the queue. No draft is written: the launch is staged under
+   * its parent run and the run is written from the queue when it starts
+   * (`PromptQueue.promoteChildRun`). Throws on any failure.
+   * @param settingsDefaults What the launch record applied, reported as this
+   *   load's (`getLastSettingsDefaults`).
+   */
+  async loadJoinedChildLaunchOrThrow(
+    definition: PromptFile,
+    displayName: string,
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    settingsDefaults: Record<string, unknown>,
+    sourceDefinitionPath?: string
+  ): Promise<string | undefined> {
+    const workingFilePath = await this.loadParsedPromptFile(
+      definition,
+      displayName,
+      workspaceFolderPath,
+      undefined,
+      [],
+      displayName,
+      true,
+      sourceDefinitionPath,
+      undefined,
+      true,
+      target
+    );
+    this.lastSettingsDefaults = structuredClone(settingsDefaults);
+    return workingFilePath;
+  }
+
+  /**
+   * The settings defaults a load applies to `promptFile`: every execution
+   * property it does not set, from settings (see `populateSettingsDefaults`).
+   */
+  static settingsDefaultsFor(promptFile: PromptFile): Record<string, unknown> {
+    return PromptFileLoader.populateSettingsDefaults(
+      PromptFileLoader.extractWorkflowProperties(promptFile)
+    );
+  }
+
+  /**
    * Shared tail of loadPromptFile/loadFromMemory: validate steps, create the
    * working file, copy/backfill workflow-level properties, load the queue,
    * and notify the dashboard.
@@ -235,7 +280,9 @@ export class PromptFileLoader {
     throwOnFailure = false,
     assetSourceDefinitionPath?: string,
     lineageOptions?: WorkflowLineageCreationOptions,
-    runFile = false
+    runFile = false,
+    /** A joined child's launch: staged, never written (see `loadJoinedChildLaunchOrThrow`). */
+    joinedChildLaunch?: ChildRunLaunchTarget
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
     this.lastSettingsDefaults = {};
@@ -282,7 +329,15 @@ export class PromptFileLoader {
 
     // Create the lineage's draft under run storage/<workflowKey>/draft/.
     let workingFilePath: string | undefined;
-    if (workspaceFolderPath) {
+    if (workspaceFolderPath && joinedChildLaunch) {
+      // The definition is already complete (`buildChildDefinition` applied
+      // the recorded settings defaults); nothing is written until it starts.
+      workingFilePath = await this.promptQueue.stageChildRunLaunch(
+        workspaceFolderPath,
+        joinedChildLaunch,
+        authoredName ?? displayName
+      );
+    } else if (workspaceFolderPath) {
       try {
         workingFilePath = await this.promptQueue.createWorkingFile(
           displayName,
@@ -296,7 +351,8 @@ export class PromptFileLoader {
         // Copy workflow-level properties from loaded file to working file
         // This ensures file properties take precedence over pending/global settings
         if (workingFilePath) {
-          const updates = this.extractWorkflowProperties(promptFile);
+          const updates =
+            PromptFileLoader.extractWorkflowProperties(promptFile);
 
           if (Object.keys(updates).length > 0) {
             const result = await this.promptQueue.updateWorkingFileProperties(
@@ -667,7 +723,7 @@ export class PromptFileLoader {
    * Extract workflow-level ExecutionProperties from a parsed prompt file.
    * Type-safe access without `as any` casts — uses the known keys from ExecutionProperties.
    */
-  private extractWorkflowProperties(
+  private static extractWorkflowProperties(
     promptFile: PromptFile
   ): Record<string, unknown> {
     const updates: Record<string, unknown> = {};

@@ -1,5 +1,6 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
+import { promises as fsPromises } from "fs";
 import * as path from "path";
 import { execFileSync } from "child_process";
 import { suite, test } from "mocha";
@@ -35,11 +36,16 @@ import {
   writeChildRunFixture,
 } from "../helpers/childRunTree";
 import { PromptQueue } from "../../core/PromptQueue";
-import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import {
+  builtDefinitionHashOf,
+  ChildRunStore,
+  rebuildChildChain,
+} from "../../core/orchestration/ChildRunStore";
 import { inlineAddressOf } from "../../core/orchestration/InlineChildRunResolver";
 import {
   createInlineTestOrchestrator,
   inlineMutation,
+  viewClientsAs,
 } from "../helpers/inlineProjectionHarness";
 import {
   RunOutputResolver,
@@ -64,6 +70,8 @@ import {
   TERMINAL_END_REASONS,
   USER_FEEDBACK_SEVERITY,
   WORKFLOW_ATTEMPT_COMMANDS,
+  MESSAGE_TYPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
   type TerminalEndReason,
 } from "../../types/DashboardConstants";
 import {
@@ -82,6 +90,7 @@ import {
   type SubWorkflowStep,
   type WorkingFile,
   type WorkingFileWorktreeRuntime,
+  type PromptFile,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
@@ -6313,15 +6322,155 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a joined child whose wrapper left its parent is orphaned: read-only, with a notice", async () => {
-    shadowCheckExemption = "the test replaces the wrapper the child joined";
-    const workspace = makeTempDir("ctrlyoke-child-engine-orphan-");
+  test("a joined child launches its built definition with no staged draft", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-launch-memory-");
+    const launched: PromptFile[] = [];
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      undefined,
+      undefined,
+      (child) => {
+        const load = child.promptQueue.loadPrompts.bind(child.promptQueue);
+        child.promptQueue.loadPrompts = (promptFile, workingFilePath) => {
+          launched.push(structuredClone(promptFile));
+          load(promptFile, workingFilePath);
+        };
+      }
+    );
+    const createDraft = WorkingFileManager.prototype.createChildRunDraft;
+    let staged = 0;
+    WorkingFileManager.prototype.createChildRunDraft = async function (
+      ...args
+    ) {
+      staged++;
+      return createDraft.apply(this, args);
+    };
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances,
+        [
+          { type: "script", script: touchScript("first.txt") },
+          { type: "script", script: touchScript("second.txt") },
+        ]
+      );
+      assert.strictEqual(staged, 0, "a joined child stages no draft");
+
+      // The attempt: run.json, the manifest with its launch record, and
+      // (until 17b) the derived copy.
+      const entries = await fs.readdir(
+        WorkflowPaths.runAddressDir(workspace, address)
+      );
+      for (const name of [
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME,
+        "manifest.json",
+        WorkflowPaths.WORKING_FILE_NAME,
+      ])
+        assert.ok(entries.includes(name), `${name} in ${entries.join(", ")}`);
+      const manifest = await new TimelineRecorder().readManifest(
+        WorkflowPaths.runAddressManifestPath(workspace, address)
+      );
+      const launch = manifest.launchContext;
+      const inputs = launch?.definitionInputs;
+      assert.ok(launch && inputs, "the manifest records the launch inputs");
+      const anchor = JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.childDefinitionAnchorLayout(
+            WorkflowPaths.runAddressFilePath(workspace, address)
+          )!.anchorPath,
+          "utf8"
+        )
+      );
+      assert.ok(anchor.launchContextHash, "the publish hashed the record");
+      const joined = await ChildRunStore.readJoined(workspace, address);
+      assert.strictEqual(joined.trusted, true);
+
+      // What the child's queue loaded is what the builder makes from the
+      // root run file's wrapper, and what the record names.
+      const levels = rebuildChildChain(
+        await readRunFileAt(workspace, rootOf(address)),
+        address,
+        [launch]
+      );
+      assert.ok(levels, "the child rebuilds from its root");
+      assert.ok(launched.length >= 1, "the child's queue loaded a definition");
+      assert.strictEqual(
+        builtDefinitionHashOf(launched[0]),
+        inputs.builtDefinitionHash
+      );
+      assert.strictEqual(
+        builtDefinitionHashOf(levels[0].definition),
+        inputs.builtDefinitionHash
+      );
+
+      // The launch snapshot keeps the step ids `run.json` keys runtime by.
+      const state = await ChildRunStore.readState(workspace, address);
+      assert.deepStrictEqual(
+        manifest.initialDefinition?.steps.map((step) => step._runtime?.stepId),
+        Object.keys(state.stepRuntime)
+      );
+      assert.strictEqual(Object.keys(state.stepRuntime).length, 2);
+    } finally {
+      WorkingFileManager.prototype.createChildRunDraft = createDraft;
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined launch publishes past a collision on its staging rename", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-launch-collision-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
+    const rename = fsPromises.rename;
+    let occupied: string | undefined;
+    // Another writer takes attempt 1 between the publish's check and its
+    // rename, so the rename itself collides.
+    fsPromises.rename = async (source, destination) => {
+      if (
+        !occupied &&
+        path.basename(String(source)).startsWith(".staging-") &&
+        path.basename(String(destination)) === "1"
+      ) {
+        occupied = String(destination);
+        await fs.mkdir(occupied, { recursive: true });
+        await fs.writeFile(path.join(occupied, "occupied"), "x");
+      }
+      return rename(source, destination);
+    };
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
         createInstance,
         instances
+      );
+      assert.ok(occupied, "the first publish collided");
+      assert.strictEqual(address.child[0].attempt, 2);
+      const joined = await ChildRunStore.readJoined(workspace, address);
+      assert.strictEqual(joined.trusted, true);
+      assert.strictEqual(
+        joined.workingFile._runtime?.executionState,
+        EXECUTION_STATES.COMPLETED
+      );
+      assert.ok(
+        (await ChildRunStore.readState(workspace, address)).stepRuntime,
+        "the retried publish carried run.json"
+      );
+    } finally {
+      fsPromises.rename = rename;
+      if (occupied) await fs.rm(occupied, { recursive: true, force: true });
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined child whose wrapper left its parent is orphaned: read-only, with a notice", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-engine-orphan-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const childScript = touchScript("child-done.txt");
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances,
+        [{ type: "script", script: childScript }]
       );
       const rootPath = WorkflowPaths.runAddressFilePath(
         workspace,
@@ -6329,13 +6478,23 @@ suite("Sub-workflow host end to end", () => {
       );
       const root = await WorkingFileManager.readWorkingFileFromDisk(rootPath);
       const wrapper = root.steps![0];
+      // A stopped parent may switch a started wrapper from inline to a file,
+      // which orphans its attempt (plan, "Round 15 deviations").
       await WorkingFileManager.writeWorkingFileAtomic(rootPath, {
         ...root,
         steps: [
-          { type: "script", script: "true", _runtime: wrapper._runtime },
+          {
+            type: "workflow",
+            workflow: "other.ctrlyoke.json",
+            _runtime: wrapper._runtime,
+          },
           ...root.steps!.slice(1),
         ] as WorkingFile["steps"],
       });
+      // After 17b a joined child has no copy; the orphan must not need one.
+      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      await fs.rm(copyPath);
+
       const orphaned = await ChildRunStore.readJoined(workspace, address);
       assert.strictEqual(orphaned.orphaned, true);
       assert.strictEqual(orphaned.trusted, false);
@@ -6343,11 +6502,68 @@ suite("Sub-workflow host end to end", () => {
         orphaned.notice,
         INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING
       );
+      // Its launch snapshot, joined with its run.json runtime.
+      const assertComplete = (file: WorkingFile) => {
+        assert.strictEqual(file.steps?.length, 1);
+        const step = file.steps![0] as WorkflowStep & { script?: string };
+        assert.strictEqual(step.script, childScript);
+        assert.ok(step._runtime?.completedAt, "the step keeps its runtime");
+        assert.strictEqual(
+          file._runtime?.executionState,
+          EXECUTION_STATES.COMPLETED
+        );
+      };
+      assertComplete(orphaned.workingFile);
+      assertComplete(
+        (await ChildRunStore.readRunFile(workspace, address)) as WorkingFile
+      );
+
+      // The dashboard's run view: the file step's run-mode frame shows it.
+      const orchestrator = createInlineTestOrchestrator(
+        workspace,
+        "orphan-host"
+      );
+      const runAddress = {
+        workflowKey: address.workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: address.runRef,
+      } as const;
+      const messages = viewClientsAs(orchestrator, [
+        ["browser:orphan", runAddress],
+      ]);
+      await orchestrator.openInlineProjection(
+        "browser:orphan",
+        runAddress,
+        wrapper._runtime!.stepId!
+      );
+      const loaded = messages
+        .get("browser:orphan")!
+        .filter((message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED);
+      assert.ok(loaded.length > 0, "the child's run view loaded");
+      assertComplete(loaded.at(-1).workingFile);
+
+      // Read-only: no load for execution, no direct continue, no mutation.
       const queue = new PromptQueue();
       queue.setWorkingFileWorkspaceRoot(workspace);
       await assert.rejects(
-        queue.readWorkingFile(
-          WorkflowPaths.runAddressFilePath(workspace, address)
+        queue.readWorkingFile(copyPath),
+        /wrapper is missing/
+      );
+      const direct = createInstance();
+      instances.push(direct);
+      await assert.rejects(
+        direct.continueChildRunDirectly(address, orphaned.rootRevision),
+        /wrapper is missing/
+      );
+      await assert.rejects(
+        RunContinuationService.appendStepsToRun(
+          workspace,
+          directContinuationOf(address),
+          [{ type: "script", script: "true" }],
+          orphaned.rootRevision,
+          100,
+          undefined,
+          true
         ),
         /wrapper is missing/
       );

@@ -41,6 +41,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   buildChildDefinition,
   CHILD_DEFINITION_BUILDER_VERSION,
+  childDefinitionOfSnapshot,
   joinChildRun,
 } from "../ChildDefinitionBuilder";
 import {
@@ -112,6 +113,19 @@ export interface ChildLaunchChain {
   }[];
 }
 
+const ORPHANED_REASON = "its wrapper is missing from the parent run";
+const ORPHANED = {
+  orphaned: true,
+  notice: INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING,
+} as const;
+
+/** A missing child file, with the `ENOENT` code a plain read would carry. */
+function missingChildRunFile(copyPath: string): Error {
+  return Object.assign(new Error(`Child run file is missing: ${copyPath}`), {
+    code: NODE_ERROR_CODES.ENOENT,
+  });
+}
+
 const CACHE_LIMIT = 128;
 const manifestCache = new Map<
   string,
@@ -168,31 +182,42 @@ export function builtDefinitionHashOf(definition: PromptFile): string {
 }
 
 /**
- * Complete a joined child's launch record from the parent's seed and what the
- * child's load applied (design §3.3). It rebuilds the definition once to
- * record `builtDefinitionHash`.
+ * A joined child's launch (design §4.3): its launch record, completed from the
+ * parent's seed, the host's variable overrides and the settings defaults the
+ * launch applies, and the definition `buildChildDefinition` builds from them,
+ * which the launch loads straight into the child's queue. The settings
+ * defaults are computed once, over the definition built without them
+ * (§4.1), exactly as a load's `populateSettingsDefaults` would.
  */
-export function recordChildDefinitionInputs(
+export function buildChildLaunch(
   seed: ChildDefinitionSeed,
   hostVars: Readonly<Record<string, string>>,
-  settingsDefaults: Readonly<Record<string, unknown>>,
+  settingsDefaultsOf: (definition: PromptFile) => Record<string, unknown>,
   options: { testIsolation?: boolean } = {}
-): ChildDefinitionInputs {
-  const inputs: ChildDefinitionInputs = {
+): { inputs: ChildDefinitionInputs; definition: PromptFile } {
+  const base: ChildDefinitionInputs = {
     version: 1,
     builderVersion: CHILD_DEFINITION_BUILDER_VERSION,
     inherited: seed.inherited,
     hostVars: { ...hostVars },
-    settingsDefaults: structuredClone(settingsDefaults),
+    settingsDefaults: {},
     displayName: seed.displayName,
     wrapperBodyHash: wrapperBodyHashOf(seed.wrapper),
     builtDefinitionHash: "",
   };
+  const settingsDefaults = structuredClone(
+    settingsDefaultsOf(buildChildDefinition(seed.wrapper, base, options))
+  );
+  const recorded = { ...base, settingsDefaults };
+  const definition = buildChildDefinition(seed.wrapper, recorded, options);
   return {
-    ...inputs,
-    builtDefinitionHash: builtDefinitionHashOf(
-      buildChildDefinition(seed.wrapper, inputs, options)
-    ),
+    inputs: {
+      ...recorded,
+      builtDefinitionHash: builtDefinitionHashOf(definition),
+    },
+    // The record goes into the manifest at publish; the queue's copy must
+    // not share its objects.
+    definition: structuredClone(definition),
   };
 }
 
@@ -467,7 +492,7 @@ export class ChildRunStore {
     );
     if (firstSelfContained !== -1) {
       const copy = await readCopy();
-      if (!copy) throw new Error(`Child run file is missing: ${copyPath}`);
+      if (!copy) throw missingChildRunFile(copyPath);
       const root = await this.readRoot(stateRoot, address).catch(
         () => undefined
       );
@@ -486,7 +511,7 @@ export class ChildRunStore {
     }
     const untrusted = (reason: string, extra: Partial<JoinedChildRun> = {}) =>
       readCopy().then((copy) => {
-        if (!copy) throw new Error(`Child run file is missing: ${copyPath}`);
+        if (!copy) throw missingChildRunFile(copyPath);
         return {
           workingFile: copy,
           rootRevision: copy.definitionRevision ?? 1,
@@ -501,10 +526,13 @@ export class ChildRunStore {
     const launches = chain.levels.map((level) => level.launch!);
     const { root, levels } = await this.readChain(stateRoot, address, launches);
     if (!levels)
-      return untrusted("its wrapper is missing from the parent run", {
-        orphaned: true,
-        notice: INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING,
-      });
+      return this.readOrphaned(
+        stateRoot,
+        address,
+        own.launch,
+        root.workingFile.definitionRevision ?? 1,
+        () => untrusted(ORPHANED_REASON, ORPHANED)
+      );
     if (root.untrusted) return untrusted(root.untrusted);
     let state: ChildRunState;
     try {
@@ -527,6 +555,51 @@ export class ChildRunStore {
   }
 
   /**
+   * An orphaned joined child (design §4.2): its wrapper chain no longer
+   * rebuilds (the wrapper was removed, or is no longer inline), so it is
+   * read-only and its definition is its manifest's `initialDefinition`,
+   * joined with its `run.json` runtime. It needs no `workflow.ctrlyoke.json`.
+   * Only a child whose state or snapshot cannot be read, or whose snapshot
+   * predates recorded step ids while a derived copy still exists, falls back
+   * to that copy.
+   */
+  private static async readOrphaned(
+    stateRoot: string,
+    address: ChildRunAddress,
+    launch: ChildRunLaunchContext | undefined,
+    rootRevision: number,
+    fromCopy: () => Promise<JoinedChildRun>
+  ): Promise<JoinedChildRun> {
+    const [state, snapshot] = await Promise.all([
+      this.readState(stateRoot, address).catch(() => undefined),
+      new TimelineRecorder()
+        .readManifest(WorkflowPaths.runAddressManifestPath(stateRoot, address))
+        .then((manifest) => manifest.initialDefinition)
+        .catch(() => undefined),
+    ]);
+    if (!state || !snapshot) return fromCopy();
+    const hasStepIds = [...snapshot.steps, snapshot.finalStep].some(
+      (step) => step?._runtime?.stepId !== undefined
+    );
+    if (!hasStepIds && Object.keys(state.stepRuntime).length > 0) {
+      const copy = await fromCopy().catch(() => undefined);
+      if (copy) return copy;
+    }
+    return {
+      workingFile: joinChildRun(
+        childDefinitionOfSnapshot(snapshot),
+        state,
+        rootRevision
+      ),
+      rootRevision,
+      ...(launch ? { launch } : {}),
+      trusted: false,
+      reason: ORPHANED_REASON,
+      ...ORPHANED,
+    };
+  }
+
+  /**
    * A run file of any kind: the plain read for a root or a self-contained
    * child, the join for a joined one.
    */
@@ -540,6 +613,30 @@ export class ChildRunStore {
       );
     return (await this.readJoined(stateRoot, address as ChildRunAddress))
       .workingFile;
+  }
+
+  /**
+   * A run file as the readers not yet converted to the join read it (until
+   * 17a): its own `workflow.ctrlyoke.json`, parsed as it is; and, once that is
+   * gone, the store's view ({@link readRunFile}). A joined child after 17b, or
+   * an orphaned one (design §4.2) whose copy was removed, stays readable.
+   */
+  static async readCopyOrRunFile(
+    stateRoot: string,
+    address: RunAddress
+  ): Promise<WorkingFile> {
+    try {
+      return JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runAddressFilePath(stateRoot, address),
+          "utf8"
+        )
+      ) as WorkingFile;
+    } catch (error) {
+      if (!address.child || !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT))
+        throw error;
+      return structuredClone(await this.readRunFile(stateRoot, address));
+    }
   }
 
   /** Whether the first self-contained level's wrapper is inline (a phase 2–3 child). */
