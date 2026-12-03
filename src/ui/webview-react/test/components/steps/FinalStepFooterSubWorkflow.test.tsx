@@ -8,12 +8,16 @@ import type { WorkflowStep } from "@store/workflowStore";
 import {
   FINAL_STEP_PHASES,
   MESSAGE_TYPES,
+  STEP_KEY_FORMAT,
   STEP_STATUS,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 
 const postMessage = vi.fn();
+
+const RUNS_BUTTON = new RegExp(`^${SUB_WORKFLOW_DASHBOARD_LABELS.runsButton}`);
+const runsButton = () => screen.getByRole("button", { name: RUNS_BUTTON });
 
 const CHILD = { childRunsByPass: { 1: { attempt: 1 } } };
 
@@ -69,14 +73,33 @@ describe("FinalStepFooter with a workflow final step", () => {
     expect(screen.queryByText("sleep 15")).not.toBeInTheDocument();
   });
 
-  it("offers the child run while it is running, and opens it", () => {
+  it("offers the step's runs while a child is running, and opens one", () => {
     renderFooter(finalChild(CHILD));
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
-      })
+    fireEvent.click(runsButton());
+
+    const request = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === MESSAGE_TYPES.LIST_STEP_CHILD_RUNS);
+    expect(request).toMatchObject({
+      parent: { workflowKey: "wf", runRef: "run-root" },
+      stepKey: STEP_KEY_FORMAT.FINAL_STEP,
+    });
+    act(() =>
+      useUiStore.getState().setStepChildRuns(request.requestId, [
+        {
+          runRef: "run-root",
+          runId: 1,
+          child: [{ segment: "final-1", attempt: 1 }],
+          pass: 1,
+          attempt: 1,
+          executionState: "running",
+          current: true,
+          inThisRun: true,
+        },
+      ] as never)
     );
+    fireEvent.click(screen.getByText(/Pass 1/));
 
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -93,11 +116,7 @@ describe("FinalStepFooter with a workflow final step", () => {
   it("shows no link before the child run is known", () => {
     renderFooter(finalChild());
 
-    expect(
-      screen.queryByRole("button", {
-        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
-      })
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: RUNS_BUTTON })).toBeNull();
   });
 
   it("shows the link once the host announces the child run to the store", () => {
@@ -107,11 +126,7 @@ describe("FinalStepFooter with a workflow final step", () => {
       return finalStep ? renderFooterElement(finalStep) : null;
     }
     render(<Live />);
-    expect(
-      screen.queryByRole("button", {
-        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
-      })
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: RUNS_BUTTON })).toBeNull();
 
     act(() =>
       createMessageHandlers(false)[MESSAGE_TYPES.FINAL_PROMPT_STATUS_CHANGED]({
@@ -122,11 +137,7 @@ describe("FinalStepFooter with a workflow final step", () => {
       } as never)
     );
 
-    expect(
-      screen.getByRole("button", {
-        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
-      })
-    ).toBeInTheDocument();
+    expect(runsButton()).toBeInTheDocument();
   });
 });
 

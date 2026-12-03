@@ -19,9 +19,9 @@ delete is refused, and nothing moves, while any child workflow is running or
 paused. Deleting one parent run does not touch child history, since that
 history also serves the parent's other runs. A child workflow cannot be deleted
 on its own: the workflow dropdown offers no delete for it, and ctrlyoke refuses
-one with a message naming the parent. A step's **Open run →** or **View run →**
-that leads to a deleted child run shows a short notice and leaves you where you
-were. When `runs.maxRuns` prunes a child
+one with a message naming the parent. An entry in a step's **Runs** list or a
+**View run →** that leads to a deleted child run shows a short notice and leaves
+you where you were. When `runs.maxRuns` prunes a child
 workflow's runs, it keeps any child run that a paused, stopped or interrupted
 parent run would reattach to when you continue it.
 
@@ -736,7 +736,7 @@ resuming a child directly does not pause or resume the parent.
 
 Workflow steps appear with a Workflow badge, the referenced workflow file, and a
 live child state when that child is tracked. Once the child run is created, use
-**Open run →** to view its own output and history. The parent's output shows a
+**Runs** to list its attempts and open one to view its own output and history. The parent's output shows a
 [summary row](#child-summary-rows) for each child run.
 
 A step's child workflow has no row of its own in the workflow dropdown. Reach it
@@ -808,8 +808,9 @@ the row's count and the dialog update.
 
 ### Viewing a child run {#viewing-a-child-run}
 
-Open the child from its step in the parent's run: **Open run →** on a workflow
-step, or **View run →** on an inline step's summary card. (Before the step has
+Open the child from its step in the parent's run: **Runs** on a workflow step
+(see [Runs of this step](#runs-of-this-step)), or **View run →** on an inline
+step's summary card. (Before the step has
 run, **Edit inline workflow →** opens its editable definition.) The child opens in place of its parent, under one breadcrumb bar
 that runs from the top-level workflow down to the child on screen, for example
 `Release — Run 7 › Verify › Smoke tests`. **Back** returns one level, and each
@@ -823,9 +824,35 @@ has run.
 
 A child run is read-only here for now: the prompt box is disabled, and Re-run,
 Resume, Schedule and Save are hidden. Its steps stay clickable: selecting one
-opens it read-only, and **Open run →** on a step opens the run that step started.
+opens it read-only, and **Runs** on a step lists the runs that step started.
 Stop, steer and approvals appear only while the child is running in this
 ctrlyoke window, and **Stop** stops that child only, not its parent.
+
+### Runs of this step {#runs-of-this-step}
+
+**Runs** on a workflow step (and on a `finalStep` card) lists the step's child
+runs. **This run** lists every attempt of the step under the run on screen,
+newest first, with every pass of a `finalStep`; the attempt the step opens by
+default (the one its record names) is marked _current_, and each entry shows its
+state. **Other runs** lists, newest run first, the attempts of the same step in
+the workflow's other runs. It appears only for a step of the top-level workflow:
+below that, a step is identified by its position, and the same position in
+another run can be a different step, so only the chain you are viewing is listed.
+A draft offers only **Other runs**. ctrlyoke reads at most 200 other
+runs (fewer when `runs.maxRuns` is lower). Choosing an entry opens the merged view
+at that attempt.
+
+### Deleting a child run {#deleting-a-child-run}
+
+**Delete** beside an entry removes that attempt's folder (its output, history and
+anything it ran below it) after a confirmation. The delete is permanent: it does
+not go to Recently deleted and Undo does not bring it back. Nothing else changes.
+The step's definition, the parent's record of the step and the step's other
+attempts are untouched. If the deleted attempt was the one the step recorded, the
+step shows its definition until it runs again; a view open on a deleted attempt
+returns to the step's current attempt, or to its definition, with a short notice.
+The delete is refused while the parent workflow is running, and for an attempt
+that is itself paused (stop it first). Any other viewer of the run is refreshed.
 
 ### Editing after a run {#editing-after-a-run}
 

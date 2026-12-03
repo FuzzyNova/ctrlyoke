@@ -226,6 +226,25 @@ export class InlineProjectionRegistry {
   }
 
   /**
+   * A frame left run mode while frames remain: re-binding the client to its
+   * parent's lineage re-derived its address as the base's, which would make
+   * the (still valid) stack stale. Point the address back at the innermost
+   * frame, unless something else moved it meanwhile (it must still read as
+   * the base the re-bind set).
+   */
+  restoreAfterRebind(
+    clientId: string,
+    stack: readonly InlineProjectionFrame[]
+  ): void {
+    const top = stack[stack.length - 1];
+    const address = top ? inlineFrameAddress(top) : null;
+    if (!top || !address || !top.base) return;
+    if (!sameViewAddress(this.port.getViewAddress(clientId), top.base)) return;
+    this.stacks.set(clientId, [...stack]);
+    this.port.setViewAddress(clientId, address);
+  }
+
+  /**
    * Pop frames until `toDepth` remain, then point the client's view at the new
    * innermost frame, or at the base once none remain. Returns the new address,
    * or null when the client had no frames (its address is left alone).

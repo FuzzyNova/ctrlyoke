@@ -31,6 +31,7 @@ import {
   EXECUTION_MODES,
   STEP_TYPES,
   PREVIEW_SCOPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
   type TokenTotalConfidence,
   type ApprovalDecision,
   type ScriptOutputSource,
@@ -3836,6 +3837,66 @@ export interface ChildRunChangesMessage {
   requestId: string;
   run: ChildRunAddress;
   history?: WorkflowOutputHistory;
+}
+
+/**
+ * What a "Runs of this step" request is made against: the run on screen (a
+ * root run, or a child run in a run-mode frame, which has a `child` path) or
+ * a draft lineage address.
+ */
+export type StepChildRunsParent =
+  | import("./SubWorkflowTypes").RunAddress
+  | { workflowKey: WorkflowKey; kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.DRAFT };
+
+/** Webview → Extension: list the child runs of one workflow step. */
+export interface ListStepChildRunsMessage {
+  type: typeof MESSAGE_TYPES.LIST_STEP_CHILD_RUNS;
+  requestId: string;
+  parent: StepChildRunsParent;
+  /** The step's `stepId` (positional below level 1), or `finalStep` for the final-step slot. */
+  stepKey: string;
+  /** A final-step pass; absent lists every pass. */
+  pass?: number;
+}
+
+/** One attempt of a step, in this run or (level 1 only) another run of the lineage. */
+export interface StepChildRunEntry {
+  runRef: RunRef;
+  runId: number;
+  /** The attempt's path below `runRef`. */
+  child: ChildRunPath;
+  pass?: number;
+  attempt: number;
+  executionState: ExecutionState;
+  startedAt?: number;
+  completedAt?: number;
+  /** This is the attempt the step's runtime records in the run on screen, which the view opens by default. */
+  current: boolean;
+  /** The attempt belongs to the run on screen rather than another run. */
+  inThisRun: boolean;
+}
+
+/** Extension → Webview: a step's child runs, newest first (this run, then other runs). */
+export interface StepChildRunsMessage {
+  type: typeof MESSAGE_TYPES.STEP_CHILD_RUNS;
+  requestId: string;
+  stepKey: string;
+  pass?: number;
+  entries: StepChildRunEntry[];
+}
+
+/** Webview → Extension: permanently delete one child attempt. */
+export interface DeleteChildRunMessage {
+  type: typeof MESSAGE_TYPES.DELETE_CHILD_RUN;
+  requestId: string;
+  run: ChildRunAddress;
+}
+
+/** Extension → Webview: the attempt of a `DELETE_CHILD_RUN` was deleted. */
+export interface ChildRunDeletedMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_DELETED;
+  requestId: string;
+  run: ChildRunAddress;
 }
 
 /** Webview → Extension: request to redo previously undone changes */

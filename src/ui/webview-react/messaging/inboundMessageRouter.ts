@@ -128,6 +128,8 @@ import type {
   BatchedDashboardMessage,
   RunViewPagesLoadedMessage,
   ChildRunChangesMessage,
+  ChildRunDeletedMessage,
+  StepChildRunsMessage,
   FindInRunViewResultMessage,
 } from "@root/types/WebviewMessageTypes";
 import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
@@ -3779,6 +3781,18 @@ export function createMessageHandlers(
         USER_FEEDBACK_SEVERITY.ERROR
       );
     }
+  };
+
+  // --------------------------------------------------------------------------
+  // STEP_CHILD_RUNS / CHILD_RUN_DELETED - the "Runs of this step" menu's list
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.STEP_CHILD_RUNS] = (message) => {
+    const m = message as StepChildRunsMessage;
+    useUiStore.getState().setStepChildRuns(m.requestId, m.entries ?? []);
+  };
+  handlers[MESSAGE_TYPES.CHILD_RUN_DELETED] = (message) => {
+    const m = message as ChildRunDeletedMessage;
+    useUiStore.getState().removeStepChildRun(m.run);
   };
 
   // --------------------------------------------------------------------------

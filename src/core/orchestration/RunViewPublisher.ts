@@ -262,6 +262,13 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     ReturnType<typeof setTimeout>
   >();
 
+  /** A child attempt was deleted: drop its cached row and the rows of anything beneath it. */
+  forgetChildRun(child: ChildRunAddress): void {
+    const root = this.host.workspaceRoot;
+    if (!root) return;
+    this.childRunRowReader.clearRun(WorkflowPaths.runAddressDir(root, child));
+  }
+
   /** Coalesce a child's progress into one parent-row refresh per client. */
   scheduleChildRows(child: ChildRunAddress): void {
     const parent = WorkflowPaths.parentAddressOf(child);

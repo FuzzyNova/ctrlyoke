@@ -906,6 +906,10 @@ export const MESSAGE_TYPES = {
   RUN_VIEW_PAGES_LOADED: "runViewPagesLoaded", // Extension -> Webview: Page bodies for a LOAD_RUN_VIEW_PAGES request
   LOAD_CHILD_RUN_CHANGES: "loadChildRunChanges", // Webview -> Extension: Fetch one child attempt's redacted history for its changes dialog
   CHILD_RUN_CHANGES: "childRunChanges", // Extension -> Webview: A child attempt's redacted history, request-correlated
+  LIST_STEP_CHILD_RUNS: "listStepChildRuns", // Webview -> Extension: List one workflow step's child runs (this run, and other runs at level 1)
+  STEP_CHILD_RUNS: "stepChildRuns", // Extension -> Webview: A workflow step's child runs, request-correlated
+  DELETE_CHILD_RUN: "deleteChildRun", // Webview -> Extension: Permanently delete one child attempt's directory
+  CHILD_RUN_DELETED: "childRunDeleted", // Extension -> Webview: A child attempt was deleted, request-correlated
   LOAD_RUN_SUMMARIES: "loadRunSummaries", // Webview -> Extension: Fetch another lineage's run list (summary-only, no view switch)
   RUN_SUMMARIES_LOADED: "runSummariesLoaded", // Extension -> Webview: Manifest-only run listing for one lineage, request-correlated
   SEARCH_HISTORY: "searchHistory", // Webview -> Extension: Search global run history
@@ -3864,6 +3868,9 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT]: IP.REFUSED,
   // Reads one child attempt's history; served in a run-mode frame for that frame's own child or a descendant.
   [MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES]: IP.REFUSED,
+  // Both name the runs they act on and never touch the bound executor, so any frame may send them.
+  [MESSAGE_TYPES.LIST_STEP_CHILD_RUNS]: IP.ADDRESSED,
+  [MESSAGE_TYPES.DELETE_CHILD_RUN]: IP.ADDRESSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_CREATED]: IP.REFUSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_FAILED]: IP.REFUSED,
   [MESSAGE_TYPES.CREATE_CUSTOM_TEMPLATE]: IP.REFUSED,
@@ -6432,7 +6439,24 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "Couldn't load this sub-workflow's changes. Its run may have been deleted.",
   /** Shown when a child attempt's history holds no file changes to list. */
   childChangesEmpty: "This sub-workflow has no recorded file changes to show.",
-  openRun: "Open run →",
+  /** The "Runs of this step" button; a count follows once the step's attempts are known. */
+  runsButton: "Runs",
+  runsButtonTitle: "Show this step's child runs",
+  runsThisRun: "This run",
+  runsOtherRuns: "Other runs",
+  runsLoading: "Loading runs…",
+  runsEmpty: "This step has no child runs.",
+  runsEmptyThisRun: "No runs in this run.",
+  runsCurrent: "current",
+  runsAttemptPrefix: "Attempt",
+  runsRunPrefix: "Run",
+  runsDelete: "Delete",
+  runsDeleteTitle: "Permanently delete this child run",
+  runsDeleteDialogTitle: "Delete child run?",
+  runsDeleteBody:
+    "This permanently deletes this child run's directory, its output and its history. This cannot be undone. The step's definition is not changed.",
+  runsDeleteConfirm: "Delete permanently",
+  runsDeleteCancel: "Cancel",
   warning: "Completed with a warning",
   outcome: "Outcome",
   failure: "Failure",

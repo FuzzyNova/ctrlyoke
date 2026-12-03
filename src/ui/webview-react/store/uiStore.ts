@@ -31,6 +31,7 @@ import type {
   WorkflowOutputHistory,
 } from "@root/types/OutputHistoryTypes";
 import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
+import { childPathKey } from "@root/utils/ChildRunSelector";
 import type {
   HistorySearchCountState,
   HistorySearchIndexState,
@@ -57,6 +58,7 @@ import type {
   InlineProjectionViewFrame,
   TemplateCatalogItem,
   ChildRunRowData,
+  StepChildRunEntry,
 } from "@root/types/WebviewMessageTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
@@ -856,6 +858,15 @@ interface UiState {
     /** The attempt's workflow name, for the dialog subtitle. */
     name: string;
   } | null;
+  /**
+   * The open "Runs of this step" menu's list: the request it waits on and,
+   * once the host answered, its entries. One menu is open at a time. Not
+   * persisted; cleared when the menu closes.
+   */
+  stepChildRuns: {
+    requestId: string;
+    entries: StepChildRunEntry[] | null;
+  } | null;
   /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
   inlineProjectionBase: WorkflowLineageViewAddress | null;
   /** The breadcrumb's root crumb text, as the host built it; null while it sent none. */
@@ -1405,6 +1416,13 @@ interface UiActions {
     name: string
   ) => void;
   closeChildChangesDialog: () => void;
+  /** Start waiting for a step's child-run list (replaces any earlier one). */
+  beginStepChildRuns: (requestId: string) => void;
+  /** Apply the host's list when it answers the request still being waited on. */
+  setStepChildRuns: (requestId: string, entries: StepChildRunEntry[]) => void;
+  /** Drop a deleted attempt from the open list. */
+  removeStepChildRun: (run: ChildRunAddress) => void;
+  clearStepChildRuns: () => void;
   /** Adopt a published inline-projection stack with at least one frame. */
   setInlineProjectionView: (view: {
     frames: InlineProjectionViewFrame[];
@@ -1624,6 +1642,7 @@ const initialState: UiState = {
   inlineFrames: [],
   childChangeHistories: {},
   childChangesDialog: null,
+  stepChildRuns: null,
   inlineProjectionBase: null,
   inlineBaseLabel: null,
   inlineProjectionReadOnly: null,
@@ -2813,6 +2832,31 @@ export const useUiStore = create<UiState & UiActions>()(
       openChildChangesDialog: (run, requestId, name) =>
         set({ childChangesDialog: { run, requestId, name } }),
       closeChildChangesDialog: () => set({ childChangesDialog: null }),
+      beginStepChildRuns: (requestId) =>
+        set({ stepChildRuns: { requestId, entries: null } }),
+      setStepChildRuns: (requestId, entries) =>
+        set((state) =>
+          state.stepChildRuns?.requestId === requestId
+            ? { stepChildRuns: { requestId, entries } }
+            : {}
+        ),
+      removeStepChildRun: (run) =>
+        set((state) => {
+          const current = state.stepChildRuns;
+          if (!current?.entries) return {};
+          const key = childPathKey(run.child);
+          return {
+            stepChildRuns: {
+              ...current,
+              entries: current.entries.filter(
+                (entry) =>
+                  entry.runRef !== run.runRef ||
+                  childPathKey(entry.child) !== key
+              ),
+            },
+          };
+        }),
+      clearStepChildRuns: () => set({ stepChildRuns: null }),
 
       setInlineProjectionView: ({
         frames,

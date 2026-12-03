@@ -4,12 +4,20 @@ import {
 } from "@root/types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  STEP_KEY_FORMAT,
   PROMPT_TERMINAL_STATUS,
   STEP_STATUS,
 } from "@root/types/DashboardConstants";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
-import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
-import { stepChildRunAddress } from "@utils/inlineAddressNavigation";
+import {
+  hasRecordedChildRun,
+  runtimeChildKey,
+} from "@root/utils/ChildRunIdentity";
+import {
+  isLevelOneParent,
+  stepChildRunsParentOfView,
+  type StepChildRunsMenuInput,
+} from "@utils/stepChildRuns";
 import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
 import { useSettingsStore } from "@store/settingsStore";
@@ -21,13 +29,14 @@ import {
   getSubWorkflowMergeWarning,
   hasInlineWorktree,
 } from "@utils/subWorkflowDisplay";
+import { useMemo } from "react";
 import type { ExecutionState, StepStatus } from "../types/messages";
 import type { WorkflowStepComponentProps } from "../components/steps/WorkflowStepRow";
 
 /** The child-run facts a workflow step's card shows (queue row or final step). */
 export type SubWorkflowStepCardProps = Pick<
   WorkflowStepComponentProps,
-  | "workflowRun"
+  | "childRunsMenu"
   | "childExecutionState"
   | "showFailureWarning"
   | "workflowIsInline"
@@ -45,17 +54,46 @@ export type SubWorkflowStepCardProps = Pick<
 export function useSubWorkflowStepCard(
   step: WorkflowStep | null | undefined,
   status: StepStatus | null | undefined,
-  name: string | undefined
+  name: string | undefined,
+  isFinalStep = false
 ): SubWorkflowStepCardProps {
   const subStep = step && isSubWorkflowStep(step) ? step : undefined;
   const childKey = runtimeChildKey(subStep?._runtime);
   const displayedAddress = useUiStore((state) => state.displayedViewAddress);
   const inlineFrames = useUiStore((state) => state.inlineFrames);
-  const childRun = stepChildRunAddress(
-    subStep?._runtime,
+  const childRunRows = useUiStore((state) => state.childRunRows);
+  const runCount = useUiStore((state) => state.runSummaries.length);
+  const stepKey = isFinalStep
+    ? STEP_KEY_FORMAT.FINAL_STEP
+    : subStep?._runtime?.stepId;
+  const childRunsMenu = useMemo((): StepChildRunsMenuInput | undefined => {
+    const parent = stepChildRunsParentOfView(displayedAddress, inlineFrames);
+    if (!subStep || !parent || !stepKey) return undefined;
+    // A step offers its runs once it has launched one, or, at level 1, when
+    // the lineage has other runs that may have (a draft counts every run).
+    const otherRunsPossible =
+      isLevelOneParent(parent) &&
+      ("runRef" in parent ? runCount > 1 : runCount > 0);
+    if (!hasRecordedChildRun(subStep._runtime) && !otherRunsPossible) {
+      return undefined;
+    }
+    const attempts = childRunRows.filter(
+      (row) => row.stepId === stepKey
+    ).length;
+    return {
+      parent,
+      stepKey,
+      ...(attempts > 0 ? { thisRunCount: attempts } : {}),
+      stepName: getSubWorkflowDisplayName(subStep),
+    };
+  }, [
     displayedAddress,
-    inlineFrames
-  );
+    inlineFrames,
+    subStep,
+    stepKey,
+    runCount,
+    childRunRows,
+  ]);
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
     if (!childKey) return undefined;
@@ -68,12 +106,7 @@ export function useSubWorkflowStepCard(
   if (!subStep) return {};
   const isInline = typeof subStep.workflow !== "string";
   return {
-    workflowRun: childRun
-      ? {
-          ...childRun,
-          workflowName: getSubWorkflowDisplayName(subStep),
-        }
-      : undefined,
+    childRunsMenu,
     childExecutionState: settledChildExecutionState(childSettlement),
     showFailureWarning:
       status === STEP_STATUS.COMPLETED && !!subStep._runtime?.failureMessage,

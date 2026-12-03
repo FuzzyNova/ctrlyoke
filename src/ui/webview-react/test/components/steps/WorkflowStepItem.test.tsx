@@ -4,7 +4,7 @@ import { WorkflowStepItem } from "@components/steps/WorkflowStepItem";
 import { STEP_STATUS, type CliOutput } from "@/types/messages";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import { useSettingsStore } from "@store/settingsStore";
-import { MESSAGE_TYPES, STEP_TYPES } from "@root/types/DashboardConstants";
+import { STEP_TYPES } from "@root/types/DashboardConstants";
 
 const { postMessage } = vi.hoisted(() => ({ postMessage: vi.fn() }));
 vi.mock("@hooks/useVsCodeApi", () => ({
@@ -150,7 +150,7 @@ describe("WorkflowStepItem workflow variant", () => {
     expect(container).not.toHaveTextContent("Claude");
   });
 
-  it("shows the D9 warning and opens the child run address", () => {
+  it("shows the D9 warning and the child state, with the step's runs one click away", () => {
     render(
       <WorkflowStepItem
         text="workflows/verify.ctrlyoke.yaml"
@@ -159,26 +159,22 @@ describe("WorkflowStepItem workflow variant", () => {
         stepType={STEP_TYPES.WORKFLOW}
         showFailureWarning
         childExecutionState="running"
-        workflowRun={{
-          workflowKey: "child-key" as never,
-          runRef: "child-run" as never,
-          child: [{ segment: "step-uuid", attempt: 1 }],
-          workflowName: "Verification",
+        childRunsMenu={{
+          parent: {
+            workflowKey: "child-key" as never,
+            runRef: "child-run" as never,
+          },
+          stepKey: "step-uuid",
+          thisRunCount: 2,
+          stepName: "Verification",
         }}
       />
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("running");
-    fireEvent.click(screen.getByRole("button", { name: "Open run →" }));
-    // The link asks the host to open the child run's inline address.
-    expect(postMessage).toHaveBeenCalledWith({
-      type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
-      child: expect.objectContaining({
-        workflowKey: "child-key",
-        runRef: "child-run",
-        child: [{ segment: "step-uuid", attempt: 1 }],
-      }),
-    });
+    expect(
+      screen.getByRole("button", { name: "Runs (2): Verification" })
+    ).toBeInTheDocument();
   });
 
   it("renders an inline lane with harness, worktree branch and merge warning", () => {

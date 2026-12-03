@@ -4,7 +4,13 @@
  * A started definition-mode wrapper (and a deleted or system lineage) still
  * dims and blocks the whole list.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowStepsPanel } from "@components/layout/WorkflowStepsPanel";
 import { useEditorStore } from "@store/editorStore";
@@ -117,25 +123,54 @@ describe("WorkflowStepsPanel in a run-mode inline frame", () => {
     });
   });
 
-  it("opens the grandchild from Open run → through OPEN_INLINE_ADDRESS", () => {
+  it("lists the grandchild's runs and opens one through OPEN_INLINE_ADDRESS", () => {
     openFrame(INLINE_FRAME_MODES.RUN);
     render(<WorkflowStepsPanel />);
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
+        name: new RegExp(`^${SUB_WORKFLOW_DASHBOARD_LABELS.runsButton}`),
       })
     );
+    // The chain the frame shows is the parent: a deeper level lists no other runs.
+    const request = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === MESSAGE_TYPES.LIST_STEP_CHILD_RUNS);
+    expect(request).toMatchObject({
+      parent: {
+        workflowKey: "wf",
+        runRef: "run-root",
+        child: [{ segment: "step-a", attempt: 1 }],
+      },
+      stepKey: "p2",
+    });
+    act(() =>
+      useUiStore.getState().setStepChildRuns(request.requestId, [
+        {
+          runRef: "run-root",
+          runId: 1,
+          child: [
+            { segment: "step-a", attempt: 1 },
+            { segment: "p2", attempt: 1 },
+          ],
+          attempt: 1,
+          executionState: "completed",
+          current: true,
+          inThisRun: true,
+        },
+      ] as never)
+    );
+    fireEvent.click(screen.getByText(/Attempt 1/));
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
-      child: expect.objectContaining({
+      child: {
         workflowKey: "wf",
         runRef: "run-root",
         child: [
           { segment: "step-a", attempt: 1 },
           { segment: "p2", attempt: 1 },
         ],
-      }),
+      },
     });
   });
 

@@ -11,7 +11,10 @@ import {
   parseClientLineageViewAddress,
   sameViewAddress,
 } from "../../utils/WorkflowViewAddress";
-import { changesMessageRunAddress } from "../../utils/ChangesMessageRunAddress";
+import {
+  changesMessageRunAddress,
+  parseStepChildRunsParent,
+} from "../../utils/ChangesMessageRunAddress";
 import { isRunAddressWithin } from "../../utils/WorkflowPaths";
 import {
   runtimeChildKey,
@@ -231,5 +234,61 @@ suite("child run view guards", () => {
       );
     }
     assert.strictEqual(changesMessageRunAddress(undefined), undefined);
+  });
+
+  test("listing and deleting child runs pass the gate in both frame modes", () => {
+    for (const type of [
+      MESSAGE_TYPES.LIST_STEP_CHILD_RUNS,
+      MESSAGE_TYPES.DELETE_CHILD_RUN,
+    ]) {
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), true, type);
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+    }
+  });
+
+  test("a step-runs parent is a validated run, child run or draft lineage, never a guess", () => {
+    const ref = "run-2026-01-01T00-00-00-000Z";
+    const valid = [{ segment: "abcdef012345", attempt: 2 }];
+    assert.deepStrictEqual(
+      parseStepChildRunsParent({ workflowKey: "wf-a", runRef: ref }),
+      { workflowKey: "wf-a", runRef: ref }
+    );
+    assert.deepStrictEqual(
+      parseStepChildRunsParent({
+        workflowKey: "wf-a",
+        runRef: ref,
+        child: valid,
+      }),
+      { workflowKey: "wf-a", runRef: ref, child: valid }
+    );
+    assert.deepStrictEqual(
+      parseStepChildRunsParent({
+        workflowKey: "wf-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      }),
+      { workflowKey: "wf-a" }
+    );
+    for (const bad of [
+      { workflowKey: "wf-a", kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE },
+      { workflowKey: "../escape", kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT },
+      {
+        workflowKey: "wf-a",
+        runRef: ref,
+        child: [{ segment: "../x", attempt: 1 }],
+      },
+      { workflowKey: "wf-a" },
+      { workflowKey: 1, runRef: ref },
+      null,
+    ]) {
+      assert.strictEqual(
+        parseStepChildRunsParent(bad),
+        undefined,
+        JSON.stringify(bad)
+      );
+    }
   });
 });

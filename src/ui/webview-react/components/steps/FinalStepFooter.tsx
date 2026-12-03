@@ -1,5 +1,5 @@
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
-import { OpenChildRunButton } from "./OpenChildRunButton";
+import { StepChildRunsMenu } from "./StepChildRunsMenu";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
 import {
   useDisplayedStepName,
@@ -152,7 +152,8 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
   const subWorkflowCard = useSubWorkflowStepCard(
     finalStep,
     status,
-    displayedName
+    displayedName,
+    true
   );
   const hasFinalStep = !!finalStep;
   const effectiveStatus: StepStatus = hasFinalStep
@@ -267,8 +268,8 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                   className="mt-1 mr-2"
                 />
               )}
-              {subWorkflowCard.workflowRun && (
-                <OpenChildRunButton run={subWorkflowCard.workflowRun} />
+              {subWorkflowCard.childRunsMenu && (
+                <StepChildRunsMenu menu={subWorkflowCard.childRunsMenu} />
               )}
             </div>
             <ContextWindowBar

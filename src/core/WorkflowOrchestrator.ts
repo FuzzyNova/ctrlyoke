@@ -195,6 +195,12 @@ import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
+import { deleteChildRunAttempt } from "./orchestration/ChildRunDeleter";
+import {
+  listStepChildRuns,
+  type StepChildRunsRequest,
+} from "./orchestration/StepChildRunLister";
+import type { StepChildRunEntry } from "../types/WebviewMessageTypes";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
@@ -4208,6 +4214,43 @@ export class WorkflowOrchestrator
    */
   notifyChildRunChangesRecorded(child: ChildRunAddress): void {
     this.runViewPublisher.scheduleChildRows(child);
+  }
+
+  /** The child runs of one workflow step: this run's attempts, and for level 1 the lineage's other runs. */
+  async listStepChildRuns(
+    request: StepChildRunsRequest
+  ): Promise<StepChildRunEntry[]> {
+    const stateRoot = this.currentWorkspaceFolderPath;
+    if (!stateRoot) return [];
+    return listStepChildRuns(
+      {
+        stateRoot,
+        listRunRefs: (workflowKey) =>
+          this.lineageRepository.listRunRefs(stateRoot, workflowKey),
+        maxRuns: ConfigurationUtils.getMaxRuns(),
+      },
+      request
+    );
+  }
+
+  /**
+   * Permanently delete one child attempt (design §4.3). Refused while the
+   * root's tree executes. Afterwards every client showing the root, or a
+   * frame inside it, is re-resolved: a frame on the deleted attempt falls
+   * back like a missing recorded attempt, and the parent's rows drop it.
+   * Resolves false when the attempt was already gone.
+   */
+  async deleteChildRun(run: ChildRunAddress): Promise<boolean> {
+    const stateRoot = this.currentWorkspaceFolderPath;
+    if (!stateRoot) throw new Error("No workspace is open");
+    const deleted = await deleteChildRunAttempt(
+      { stateRoot, isTreeExecuting: (root) => this.isRunInFlight(root) },
+      run
+    );
+    this.runViewPublisher.forgetChildRun(run);
+    await this.invalidateRunViews(run.workflowKey, run.runRef);
+    this.runViewPublisher.scheduleChildRows(run);
+    return deleted;
   }
 
   /** One child attempt's redacted history for its changes dialog. */

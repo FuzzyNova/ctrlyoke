@@ -289,7 +289,8 @@ Right-click a workflow or run for:
 A [sub-workflow](/workflows/sub-workflow-steps) has no row in the workflow menu.
 You reach it from the step that runs it. On an inline step, **Edit inline workflow →**
 opens its editable definition before the step has run, and **View run →** replaces
-it once the step has started. On a workflow step that has run, use **Open run →**.
+it once the step has started. On a workflow step that has run, use **Runs**
+(see [Runs of this step](#runs-of-this-step)).
 An opened child run shows its steps, output and history, read-only, like a
 finished run. In the parent's output, each child run a step started also has a
 summary row with its progress, duration, tokens, outcome and worktree result,
@@ -305,11 +306,29 @@ another attempt; a `finalStep` crumb names its pass (`Final Step Pass 2`) and
 the menu lists the other passes. Choosing one reopens that level and closes the
 levels below it, because another attempt has different nested runs.
 
+### Runs of this step {#runs-of-this-step}
+
+A workflow step that has started a child run shows a **Runs** button (**Runs (3)**
+once it knows how many attempts this run holds). It opens a list with two
+sections. **This run** holds every attempt of the step in the run on screen,
+newest first, and every pass of a `finalStep`; the attempt the step shows by
+default is marked _current_. **Other runs** holds the attempts of the same step
+in the workflow's other runs, newest run first, and appears only for a step of
+the top-level workflow, since a step nested deeper has no identity across runs.
+On a draft only **Other runs** is offered. Choosing an entry opens that attempt.
+
+**Delete** on an entry permanently removes that attempt's folder after a
+confirmation. It cannot be undone and nothing goes to Recently deleted. The
+step's definition and its other attempts stay; the step then shows its
+remaining attempts, or its definition when none is left. Delete is off for an
+attempt that is running or paused, and refused while the workflow runs. See
+[Deleting a child run](/workflows/sub-workflow-steps#deleting-a-child-run).
+
 While you view a child run, the prompt box is disabled, with a note that
 follow-ups in a sub-workflow arrive in a later version. Re-run, Resume,
 Schedule, Save and step editing are hidden or off, because they would act on the
-parent. Selecting a step opens it read-only, and **Open run →** on a step opens
-the run that step started. **Test run** still works while a child run is on
+parent. Selecting a step opens it read-only, and **Runs** on a step lists the
+runs that step started. **Test run** still works while a child run is on
 screen: it tests the definition in its own Test run lineage and leaves the child
 run alone. A child that runs a workflow file has no Test run. **Edit in a new
 run** in the breadcrumb bar prepares an unstarted run of the parent and reopens

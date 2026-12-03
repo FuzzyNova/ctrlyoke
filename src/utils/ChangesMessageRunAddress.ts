@@ -1,4 +1,6 @@
-import type { RunAddress } from "../types/SubWorkflowTypes";
+import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "../types/DashboardConstants";
+import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
 import { childAddressOf } from "./ChildRunIdentity";
 import { parseClientChildPath } from "./WorkflowViewAddress";
 import { assertValidRunRef, assertValidWorkflowKey } from "./WorkflowPaths";
@@ -37,4 +39,41 @@ export function changesMessageRunAddress(
   if (source.child === undefined) return root;
   const child = parseClientChildPath(source.child);
   return child ? childAddressOf(root, child) : undefined;
+}
+
+/** What `LIST_STEP_CHILD_RUNS` is asked against: a validated run (with its child path) or a draft lineage. */
+export interface StepChildRunsParent {
+  workflowKey: WorkflowKey;
+  runRef?: RunRef;
+  child?: ChildRunPath;
+}
+
+/**
+ * The parent a `LIST_STEP_CHILD_RUNS` message names: a run address (root or
+ * child, validated like every client-supplied child path) or a draft lineage
+ * address (`kind: "draft"`, no run). Anything else is undefined.
+ */
+export function parseStepChildRunsParent(
+  value: unknown
+): StepChildRunsParent | undefined {
+  const candidate = value as
+    { workflowKey?: unknown; kind?: unknown } | null | undefined;
+  if (!candidate || typeof candidate.workflowKey !== "string") return undefined;
+  if (candidate.kind !== undefined) {
+    if (candidate.kind !== WORKFLOW_VIEW_ADDRESS_KIND.DRAFT) return undefined;
+    try {
+      assertValidWorkflowKey(candidate.workflowKey);
+    } catch {
+      return undefined;
+    }
+    return { workflowKey: candidate.workflowKey };
+  }
+  const run = changesMessageRunAddress({ run: value });
+  return run
+    ? {
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        ...(run.child ? { child: run.child } : {}),
+      }
+    : undefined;
 }

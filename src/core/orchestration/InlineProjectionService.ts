@@ -1303,12 +1303,16 @@ export class InlineProjectionService {
     if (!this.shownRuns.delete(clientId)) return;
     const base = top?.base ?? options.closedBase ?? null;
     if (!base) return;
+    const stack = top ? [...this.registry.frames(clientId)] : [];
     await this.port.leaveRunMode(
       clientId,
       base,
       { reloadBase: !top },
       options.reply
     );
+    // The re-bind moved the client's address to the base's; the frames below
+    // (a definition frame after a deleted or rewound attempt) still stand.
+    this.registry.restoreAfterRebind(clientId, stack);
   }
 
   /**

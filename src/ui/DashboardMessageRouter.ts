@@ -83,10 +83,15 @@ import {
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import type {
   ChildRunChangesMessage,
+  ChildRunDeletedMessage,
+  StepChildRunsMessage,
   WorkspaceSnapshotContentMessage,
 } from "../types/WebviewMessageTypes";
 import { isChildRunAddress } from "../types/SubWorkflowTypes";
-import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
+import {
+  changesMessageRunAddress,
+  parseStepChildRunsParent,
+} from "../utils/ChangesMessageRunAddress";
 import { isRunAddressWithin } from "../utils/ChildRunIdentity";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
@@ -3003,6 +3008,66 @@ export class DashboardMessageRouter {
         ...(history ? { history } : {}),
       };
       ctx.emit(reply);
+    });
+
+    table.set(MESSAGE_TYPES.LIST_STEP_CHILD_RUNS, async (message, ctx) => {
+      const parent = parseStepChildRunsParent(message.parent);
+      if (
+        typeof message.requestId !== "string" ||
+        typeof message.stepKey !== "string" ||
+        !parent
+      ) {
+        Log.warn("[StepChildRuns] ignored malformed LIST_STEP_CHILD_RUNS");
+        return;
+      }
+      const entries =
+        (await this.getOrchestrator()?.listStepChildRuns({
+          parent,
+          stepKey: message.stepKey,
+          ...(typeof message.pass === "number" ? { pass: message.pass } : {}),
+        })) ?? [];
+      const reply: StepChildRunsMessage = {
+        type: MESSAGE_TYPES.STEP_CHILD_RUNS,
+        requestId: message.requestId,
+        stepKey: message.stepKey,
+        ...(typeof message.pass === "number" ? { pass: message.pass } : {}),
+        entries,
+      };
+      ctx.emit(reply);
+    });
+
+    table.set(MESSAGE_TYPES.DELETE_CHILD_RUN, async (message, ctx) => {
+      const run = changesMessageRunAddress(message);
+      if (
+        typeof message.requestId !== "string" ||
+        !run ||
+        !isChildRunAddress(run)
+      ) {
+        Log.warn("[ChildRunDelete] ignored malformed DELETE_CHILD_RUN");
+        return;
+      }
+      try {
+        const orchestrator = this.getOrchestrator();
+        if (!orchestrator) {
+          throw new Error(
+            "ctrlyoke is still starting up — try again in a moment"
+          );
+        }
+        await orchestrator.deleteChildRun(run);
+        const reply: ChildRunDeletedMessage = {
+          type: MESSAGE_TYPES.CHILD_RUN_DELETED,
+          requestId: message.requestId,
+          run,
+        };
+        ctx.emit(reply);
+      } catch (error) {
+        await this.mutationCoordinator.reportActionFailure(
+          ctx,
+          "delete child run",
+          error,
+          message.requestId
+        );
+      }
     });
 
     table.set(MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES, async (message, ctx) => {

@@ -29,7 +29,8 @@ import {
 import { assertNever } from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
-import { OpenChildRunButton, type StepChildRun } from "./OpenChildRunButton";
+import { StepChildRunsMenu } from "./StepChildRunsMenu";
+import type { StepChildRunsMenuInput } from "@utils/stepChildRuns";
 import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
@@ -118,7 +119,8 @@ interface WorkflowStepProps {
   /** When true, suppresses the bottom border*/
   hideBorderBottom?: boolean;
   stepType?: StepType;
-  workflowRun?: StepChildRun;
+  /** Workflow steps: the "Runs of this step" menu's input; absent when the step has no runs to list. */
+  childRunsMenu?: StepChildRunsMenuInput;
   childExecutionState?: string;
   /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
   testRunBadge?: { crumbLabel: string; onOpen: () => void };
@@ -199,7 +201,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   liveContextWindow,
   runtimeMeta,
   stepType = STEP_TYPES.PROMPT,
-  workflowRun,
+  childRunsMenu,
   childExecutionState,
   testRunBadge,
   showFailureWarning = false,
@@ -462,7 +464,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 className="mt-1 mr-2"
               />
             )}
-            {workflowRun && <OpenChildRunButton run={workflowRun} />}
+            {childRunsMenu && <StepChildRunsMenu menu={childRunsMenu} />}
           </>
         );
       default:

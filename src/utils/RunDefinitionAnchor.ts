@@ -8,7 +8,10 @@ import type {
   WorkingFile,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
-import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunLaunchContext,
+} from "../types/SubWorkflowTypes";
 import {
   RUN_DEFINITION_CHANGE_SCOPES,
   RUN_DEFINITION_INTEGRITY,
@@ -957,4 +960,30 @@ async function readJsonIfPresent(filePath: string): Promise<unknown> {
     // An unparseable file has no definition to launder; the write replaces it.
     return undefined;
   }
+}
+
+/**
+ * Remove the anchors of one deleted child attempt: its own anchor and the
+ * subtree holding its descendants' (`<anchors>/<key>/<runRef>/children/...`).
+ * A sibling attempt and the parent's anchor are untouched. An attempt whose
+ * directory exists again keeps its anchors, like `removeRunDefinitionAnchors`.
+ */
+export async function removeChildRunDefinitionAnchors(
+  stateRoot: string,
+  address: ChildRunAddress
+): Promise<void> {
+  const anchorPath = definitionAnchorPath(
+    WorkflowPaths.runAddressFilePath(stateRoot, address)
+  );
+  if (
+    !anchorPath ||
+    fs.existsSync(WorkflowPaths.runAddressDir(stateRoot, address))
+  ) {
+    return;
+  }
+  await fs.promises.rm(anchorPath, { force: true });
+  await fs.promises.rm(anchorPath.slice(0, -".json".length), {
+    recursive: true,
+    force: true,
+  });
 }
