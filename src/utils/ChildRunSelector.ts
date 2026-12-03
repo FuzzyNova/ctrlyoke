@@ -71,8 +71,10 @@ export function stepMatchesChildSegment(
 }
 
 export class ChildRunSegmentCollisionError extends Error {
-  constructor(segment: string) {
-    super(`Multiple steps map to child run segment "${segment}"`);
+  constructor(segment: string, stepIds: readonly string[]) {
+    super(
+      `Multiple steps map to child run segment "${segment}": ${stepIds.join(", ")}`
+    );
     this.name = "ChildRunSegmentCollisionError";
   }
 }
@@ -85,7 +87,11 @@ export function resolveChildSegmentStep<
       step._runtime?.stepId !== undefined &&
       stepMatchesChildSegment(step._runtime.stepId, segment)
   );
-  if (matches.length > 1) throw new ChildRunSegmentCollisionError(segment);
+  if (matches.length > 1)
+    throw new ChildRunSegmentCollisionError(
+      segment,
+      matches.map((step) => step._runtime!.stepId!)
+    );
   return matches[0];
 }
 

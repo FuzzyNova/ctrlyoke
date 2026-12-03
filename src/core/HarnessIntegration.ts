@@ -63,7 +63,10 @@ import {
 } from "../utils/HarnessShellEscape";
 import type { CtrlYokeNotificationEvent } from "./notifications/NotificationEventFactory";
 import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
-import { formatChildRunSelector } from "../utils/ChildRunSelector";
+import {
+  formatChildRunSelector,
+  safeChildPathKey,
+} from "../utils/ChildRunSelector";
 import { hasNoChildRun } from "../utils/ChildRunIdentity";
 import { HarnessAdapterUtils } from "./harness/shared/HarnessAdapterUtils";
 import type { DisposableRegistry } from "./HostPorts";
@@ -465,18 +468,16 @@ function renderPriorContextStep(item: PriorContextItem): string {
       const output = item.subWorkflow.output;
       // A child is named by the root run plus its selector.
       const childRun = item.subWorkflow.childRun;
+      const childPath =
+        childRun?.child ?? (output.child ? [output.child] : undefined);
+      const childSelector = childPath ? safeChildPathKey(childPath) : undefined;
+      const invalidChild =
+        childPath !== undefined && childSelector === undefined;
       const attrs = [
         ["workflow", item.workflowPath],
         ["workflowKey", childRun?.workflowKey],
         ["runRef", childRun?.runRef],
-        [
-          "child",
-          childRun?.child
-            ? formatChildRunSelector(childRun.child)
-            : output.child
-              ? formatChildRunSelector([output.child])
-              : undefined,
-        ],
+        ["child", childSelector],
         ["outcome", output.outcome.status],
       ]
         .filter(
@@ -508,12 +509,16 @@ function renderPriorContextStep(item: PriorContextItem): string {
         : "";
       // A step that failed before any child run existed (D12a) has no
       // children to render and none to read: its failure message is its output.
-      const children = hasNoChildRun(output)
-        ? `<failure>${escapeXmlAttribute(output.outcome.failureMessage ?? "Sub-workflow failed before a child run existed")}</failure>`
-        : (item.subWorkflow.children?.map(renderPriorContextStep).join("\n") ??
-          // The child's history is gone or unreadable, so no read_output hint:
-          // that call would fail against the same missing run.
-          "<childRunUnavailable/>");
+      const children = invalidChild
+        ? "<childRunUnavailable>Invalid child run selector</childRunUnavailable>"
+        : hasNoChildRun(output)
+          ? `<failure>${escapeXmlAttribute(output.outcome.failureMessage ?? "Sub-workflow failed before a child run existed")}</failure>`
+          : (item.subWorkflow.children
+              ?.map(renderPriorContextStep)
+              .join("\n") ??
+            // The child's history is gone or unreadable, so no read_output hint:
+            // that call would fail against the same missing run.
+            "<childRunUnavailable/>");
       return `<step ${attributes}${attrs}>\n${worktree}${merge}${children}\n</step>`;
     }
     case STEP_TYPES.SCRIPT: {

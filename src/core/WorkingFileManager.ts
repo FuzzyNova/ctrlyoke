@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import * as path from "path";
 import * as crypto from "crypto";
+import { streamFileLines } from "../utils/TextLines";
 import {
   childPathKey,
   parseChildRunSegment,
@@ -1471,18 +1472,35 @@ export class WorkingFileManager {
           ...attempts,
           ...records.filter((value): value is number => value !== undefined)
         );
-        for await (const event of new TimelineRecorder().streamEvents(
+        const eventsPath = TimelineRecorder.getEventsPathFromManifestPath(
           WorkflowPaths.runAddressManifestPath(
             workspaceFolderPath,
             target.parent
           )
-        )) {
-          if (
-            event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
-            event.payload.child?.segment === target.segment
-          ) {
-            maxAttempt = Math.max(maxAttempt, event.payload.child.attempt);
+        );
+        try {
+          for await (const line of streamFileLines(eventsPath)) {
+            if (
+              !line.includes(
+                JSON.stringify(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED)
+              )
+            )
+              continue;
+            try {
+              const event = JSON.parse(line);
+              if (
+                event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
+                event.payload?.child?.segment === target.segment &&
+                Number.isSafeInteger(event.payload.child.attempt) &&
+                event.payload.child.attempt > 0
+              )
+                maxAttempt = Math.max(maxAttempt, event.payload.child.attempt);
+            } catch {
+              // An incomplete or malformed event must not block a new child.
+            }
           }
+        } catch (error) {
+          if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
         }
         const attempt = maxAttempt + 1;
         const candidate = WorkflowPaths.childAddressOf(root, [

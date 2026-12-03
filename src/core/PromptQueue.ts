@@ -583,6 +583,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // has no lineage of its own (Q1), so key and ref stay undefined.
       const treeAddress =
         WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
+      if (
+        treeAddress?.childPath?.length &&
+        !(workspaceRoot ?? this.workingFileWorkspaceRoot)
+      ) {
+        throw new Error("Workspace root is required to restore a child run");
+      }
       const address =
         (workspaceRoot ?? this.workingFileWorkspaceRoot)
           ? WorkflowPaths.parseRunAddressFromWorkingFile(

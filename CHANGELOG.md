@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Child attempt allocation tolerates malformed timeline records, and prior context reports invalid child selectors without failing.
+
 - Run bundles skip damaged child subtrees with a warning, limit total child runs and events, and publish imported child trees atomically.
 
 - Child launches refuse colliding step segments, preserve attempt numbers after deletion, and ignore stale targeted stops.

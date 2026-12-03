@@ -6,6 +6,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, afterEach } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
@@ -187,15 +188,71 @@ suite("WorkingFileManager", () => {
       );
       await fs.appendFile(
         path.join(dir, "events.jsonl"),
-        JSON.stringify({
-          eventType: "subWorkflowSettled",
-          payload: { child: { segment: "p1", attempt: 2 } },
-        }) + "\n"
+        `{ "eventType": ${JSON.stringify(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED)}, bad }\n` +
+          JSON.stringify({
+            eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+            payload: { child: { segment: "p1", attempt: 2 } },
+          }) +
+          "\n"
       );
       const next = await (
         await stage()
       ).promoteChildRun(root, target, Date.now());
       assert.strictEqual(next.address.child[0].attempt, 3);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("child publication advances attempts recorded only in the parent", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-record-"));
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      const stepId = "12345678-1234-0000-0000-000000000001";
+      const parentFile = {
+        ...makeMinimalWorkingFile(),
+        steps: [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.yaml",
+            _runtime: { stepId, childRun: { attempt: 4 } },
+          },
+        ],
+        finalStep: {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: "child.yaml",
+          _runtime: { childRunsByPass: { 2: { attempt: 6 } } },
+        },
+      };
+      await fs.writeFile(
+        WorkflowPaths.runAddressFilePath(root, parent),
+        JSON.stringify(parentFile)
+      );
+      await new TimelineRecorder().initializeRunAt(
+        dir,
+        parent.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.RUNNING
+      );
+      for (const [segment, expected] of [
+        ["123456781234", 5],
+        ["final-2", 7],
+      ] as const) {
+        const target = { parent, segment };
+        const file = await new WorkingFileManager(
+          makeMockAccess()
+        ).createChildRunDraft([], root, target);
+        const result = await new WorkingFileManager(
+          makeMockAccess(file)
+        ).promoteChildRun(root, target, Date.now());
+        assert.strictEqual(result.address.child[0].attempt, expected);
+      }
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

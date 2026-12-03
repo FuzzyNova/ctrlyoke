@@ -72,6 +72,24 @@ function aiOutput(stepIndex: number, text: string, timestampMs: number) {
 }
 
 suite("Child run prior context and history on a relocated tree", () => {
+  test("malformed settlement child selector renders an unavailable note", () => {
+    const item = {
+      index: 0,
+      detail: PRIOR_CONTEXT_DETAILS.FULL,
+      stepKind: STEP_TYPES.WORKFLOW,
+      subWorkflow: {
+        output: {
+          child: { segment: "../../x", attempt: 1 },
+          outcome: { status: "completed" },
+        },
+        children: [],
+      },
+    } as PriorContextItem;
+    const xml = buildPriorContextXmlFromItems([item]);
+    assert.match(xml, /Invalid child run selector/);
+    assert.doesNotMatch(xml, /child="/);
+  });
+
   let workspaceRoot: string;
   let recorder: TimelineRecorder;
   let parentManifest: string;

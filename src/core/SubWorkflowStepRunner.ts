@@ -36,7 +36,10 @@ import type {
   SubWorkflowResult,
   SubWorkflowWorktreePlan,
 } from "../types/SubWorkflowTypes";
-import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
+import {
+  isChildRunAddress,
+  SUB_WORKFLOW_SOURCE_KINDS,
+} from "../types/SubWorkflowTypes";
 import { childRunAddressOf } from "../utils/ChildRunIdentity";
 import {
   childLaunchTargetOf,
@@ -1223,13 +1226,8 @@ function relativeChildEntry(
   parent: RunAddress
 ): ChildRunPathEntry | undefined {
   if (
-    !child.child ||
-    !isSameRunAddress(
-      parentAddressOf(
-        child as import("../types/SubWorkflowTypes").ChildRunAddress
-      ),
-      parent
-    )
+    !isChildRunAddress(child) ||
+    !isSameRunAddress(parentAddressOf(child), parent)
   )
     return undefined;
   return child.child[child.child.length - 1];

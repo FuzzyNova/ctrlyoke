@@ -31,7 +31,9 @@ suite("WorkflowPaths", () => {
     ];
     assert.throws(
       () => WorkflowPaths.childLaunchTargetOf(link, steps),
-      /Multiple steps map to child run segment/
+      (error: Error) =>
+        error.message.includes(link.stepId) &&
+        error.message.includes(steps[1]._runtime.stepId)
     );
   });
 
