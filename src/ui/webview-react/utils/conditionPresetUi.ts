@@ -163,15 +163,30 @@ export function referenceWarning(
 export function customizeReference<T extends ConditionUseSite>(
   reference: ConditionPresetReference,
   conditions: ConditionPresets | undefined,
-  site: T
+  site: T,
+  defaultMaxRetries = 0
 ): Record<string, unknown> | undefined {
   const preset = getDeclaredPreset(conditions, reference.use);
   if (!preset) return undefined;
-  const result = resolveConditionPreset(conditions, reference, site);
+  const result = resolveConditionPreset(
+    conditions,
+    reference,
+    site,
+    defaultMaxRetries
+  );
   if (result.resolved) return { ...result.value };
   const { usedAs: _usedAs, params: _params, ...condition } = preset;
   return {
     ...condition,
+    ...(reference.retryPrompt === undefined
+      ? {}
+      : { retryPrompt: reference.retryPrompt }),
+    ...(reference.passRetryPrompt === undefined
+      ? {}
+      : { passRetryPrompt: reference.passRetryPrompt }),
+    ...(reference.maxRetries === undefined
+      ? {}
+      : { maxRetries: reference.maxRetries }),
     env: { ...(preset.env ?? {}), ...(reference.params ?? {}) },
   };
 }

@@ -366,6 +366,28 @@ suite("InlineWorkflowExtract", () => {
       assert.deepStrictEqual(report.addedKeys, ["endCondition"]);
     });
 
+    test("writes the original unresolved reference when the file lacks the preset", async () => {
+      const reference = { use: "missing", retryPrompt: "again", maxRetries: 1 };
+      const { document } = await build(
+        { steps: [{ prompt: "x" }] } as AuthoredInlineWorkflowDefinition,
+        parentWorking({ endCondition: reference })
+      );
+      assert.deepStrictEqual(document.endCondition, reference);
+    });
+
+    test("keeps an unresolved reference when the file has the same preset", async () => {
+      const gate = { ...parentGate, params: ["FILE"] };
+      const reference = { use: "gate" };
+      const { document } = await build(
+        {
+          conditions: { gate },
+          steps: [{ prompt: "x" }],
+        } as unknown as AuthoredInlineWorkflowDefinition,
+        parentWorking({ conditions: { gate }, endCondition: reference })
+      );
+      assert.deepStrictEqual(document.endCondition, reference);
+    });
+
     test("a reference the parent cannot resolve is not satisfied by the file's preset", async () => {
       const { document } = await build(
         {

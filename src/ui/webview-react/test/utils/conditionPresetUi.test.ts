@@ -152,6 +152,36 @@ describe("conditionPresetUi", () => {
     expect(result).not.toHaveProperty("usedAs");
   });
 
+  it("preserves retry overrides when resolution falls back", () => {
+    expect(
+      customizeReference(
+        {
+          use: "withParam",
+          retryPrompt: "retry",
+          passRetryPrompt: "pass",
+          maxRetries: 1,
+        },
+        conditions,
+        CONDITION_USE_SITES.END_CONDITION
+      )
+    ).toMatchObject({
+      retryPrompt: "retry",
+      passRetryPrompt: "pass",
+      maxRetries: 1,
+    });
+  });
+
+  it("uses the settings retry default when resolving", () => {
+    expect(
+      customizeReference(
+        { use: "typecheck", maxRetries: 1 },
+        conditions,
+        CONDITION_USE_SITES.END_CONDITION,
+        3
+      )
+    ).toMatchObject({ maxRetries: 1 });
+  });
+
   it("still customizes when a param is not yet filled in", () => {
     const result = customizeReference(
       { use: "withParam" },

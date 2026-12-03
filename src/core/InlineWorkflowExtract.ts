@@ -88,8 +88,8 @@ function isConditionKey(key: string): key is ConditionKey {
  * and the reference is written as it was. When the file already defines a
  * different preset of that name, the reference would resolve to the wrong
  * check, so the resolved condition is written instead. A plain condition, and
- * a reference the parent could not resolve (already an unresolved marker), are
- * written as the layer supplied them.
+ * a reference the parent could not resolve are preserved unless a conflicting
+ * preset requires retaining the unresolved marker.
  */
 function bakeInheritedCondition(
   key: ConditionKey,
@@ -102,16 +102,27 @@ function bakeInheritedCondition(
   const written = (writingRoot(supplied.fromDepth) as Record<string, unknown>)[
     key
   ];
-  if (
-    !isRecord(written) ||
-    typeof written.use !== "string" ||
-    (isRecord(resolved) &&
-      typeof resolved.use === "string" &&
-      isReferenceUnresolvedInParent({ use: resolved.use }))
-  ) {
+  if (!isRecord(written) || typeof written.use !== "string") {
     return resolved;
   }
   const name = written.use;
+  if (
+    isRecord(resolved) &&
+    typeof resolved.use === "string" &&
+    isReferenceUnresolvedInParent({ use: resolved.use })
+  ) {
+    const own = projection[PROMPT_PROPERTIES.CONDITIONS] as
+      Record<string, unknown> | undefined;
+    const existing = getDeclaredPreset(own, name);
+    const parentPreset = getDeclaredPreset(
+      writingRoot(supplied.fromDepth).conditions,
+      name
+    );
+    return existing === undefined ||
+      (parentPreset !== undefined && isDeepStrictEqual(existing, parentPreset))
+      ? structuredClone(written)
+      : resolved;
+  }
   const preset = getDeclaredPreset(
     writingRoot(supplied.fromDepth).conditions,
     name

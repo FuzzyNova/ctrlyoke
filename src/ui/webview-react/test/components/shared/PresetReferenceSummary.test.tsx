@@ -172,6 +172,18 @@ describe("PresetReferenceSummary", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it.each([CONDITION_USE_SITES.PRE_CONDITION, CONDITION_USE_SITES.SCRIPT_STEP])(
+    "disables customization for an incompatible preset at %s",
+    (site) => {
+      renderSummary({ use: "committed" }, site);
+      expect(screen.getByRole("button", { name: /Customize/ })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /Customize/ })).toHaveAttribute(
+        "title",
+        expect.stringContaining("can't be used")
+      );
+    }
+  );
+
   it("opens the workflow file from Edit preset", () => {
     renderSummary({ use: "committed" });
     fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));

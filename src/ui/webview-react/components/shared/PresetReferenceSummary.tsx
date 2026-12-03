@@ -1,5 +1,8 @@
 import React from "react";
-import { USE_SITE_LABELS } from "@root/types/ConditionPresetResolver";
+import {
+  USE_SITE_LABELS,
+  presetAllowsUseSite,
+} from "@root/types/ConditionPresetResolver";
 import type {
   ConditionPreset,
   ConditionPresetReference,
@@ -102,6 +105,7 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
   // A missing preset has nothing to show; the source select carries the warning.
   if (!preset) return null;
 
+  const fitsSite = presetAllowsUseSite(preset.usedAs, site);
   const isEnd = site === CONDITION_USE_SITES.END_CONDITION;
   const retryLimit = resolveRetryBudgetMaxRetries(preset, defaultMaxRetries);
   const params = preset.params ?? [];
@@ -123,7 +127,12 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
   };
 
   const customize = () => {
-    const condition = customizeReference(reference, conditions, site);
+    const condition = customizeReference(
+      reference,
+      conditions,
+      site,
+      defaultMaxRetries
+    );
     if (condition) onCustomize(condition);
   };
 
@@ -252,8 +261,12 @@ export const PresetReferenceSummary: React.FC<PresetReferenceSummaryProps> = ({
           label="Customize"
           icon="edit"
           onClick={customize}
-          disabled={disabled}
-          title="Copy this preset into a custom condition for this step. The step stops following the preset."
+          disabled={disabled || !fitsSite}
+          title={
+            fitsSite
+              ? "Copy this preset into a custom condition for this step. The step stops following the preset."
+              : `Preset cannot be customized because it can't be used as ${USE_SITE_LABELS[site]}.`
+          }
         />
         <ActionButton
           label="Edit preset"

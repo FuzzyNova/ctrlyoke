@@ -97,9 +97,10 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
     });
   }
   pushPresetOptions(options, fitting, schemaPath);
-  if (allowCustom) {
+  if (allowCustom || value.kind === CONDITION_SOURCE_KINDS.CUSTOM) {
     options.push({
       ...meta[PROPERTY_EDITOR_MODES.CUSTOM],
+      disabled: !allowCustom,
       ...(customLabel === undefined ? {} : { label: customLabel }),
       pseudo: { writes: `${schemaPath}: { script: "<value>" }` },
     });

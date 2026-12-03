@@ -1648,6 +1648,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                       scriptUse: undefined,
                       scriptParams: undefined,
                       scriptMcpLiteralEnvKeys: undefined,
+                      isDirty: true,
                     });
                   }
                 }}
@@ -1660,7 +1661,10 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                   idPrefix="script-step"
                   disabled={isExternallyManaged}
                   onChange={(reference) =>
-                    useEditorStore.setState({ scriptParams: reference.params })
+                    useEditorStore.setState({
+                      scriptParams: reference.params,
+                      isDirty: true,
+                    })
                   }
                   onCustomize={(condition) => {
                     handleScriptChange({
@@ -1670,7 +1674,15 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                     useEditorStore.setState({
                       scriptUse: undefined,
                       scriptParams: undefined,
-                      scriptMcpLiteralEnvKeys: undefined,
+                      scriptMcpLiteralEnvKeys: useEditorStore
+                        .getState()
+                        .scriptMcpLiteralEnvKeys?.filter((key) =>
+                          Object.prototype.hasOwnProperty.call(
+                            scriptParams ?? {},
+                            key
+                          )
+                        ),
+                      isDirty: true,
                     });
                   }}
                 />

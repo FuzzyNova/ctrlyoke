@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Condition preset customization preserves reference overrides and literal script parameters, disables incompatible presets, and tracks script source edits. Bulk selection shows shared custom conditions, and extracting an unresolved inherited reference preserves its original name when possible.
+
 ### Fixed
 
 - An end condition with a `retryPrompt` and `maxRetries` but no `onFail` retries when it fails, and the step editor and execution preview now say so: On Fail shows Retry with the retry prompt and max retries, instead of Stop Workflow.

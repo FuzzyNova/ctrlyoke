@@ -874,6 +874,17 @@ describe("PromptPropertiesDrawer condition presets", () => {
       expect(screen.queryByTestId("prop-end-preset-summary")).toBeNull();
     });
 
+    it("shows Custom for identical custom conditions", () => {
+      useWorkflowStore.getState().setPrompts([
+        { prompt: "one", endCondition: { script: "check" } },
+        { prompt: "two", endCondition: { script: "check" } },
+      ]);
+      renderValidationDrawer();
+      expect(
+        screen.getByRole("button", { name: /^End Condition/ })
+      ).toHaveTextContent("Custom");
+    });
+
     it("leaves Custom out and marks differing steps as mixed", () => {
       renderValidationDrawer();
       expect(

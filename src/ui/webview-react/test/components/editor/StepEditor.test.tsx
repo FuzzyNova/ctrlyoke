@@ -1732,10 +1732,19 @@ describe("StepEditor — script-step properties", () => {
     fireEvent.click(rows[0].querySelector("button")!);
     expect(useEditorStore.getState().scriptUse).toBe("check");
     const param = screen.getByLabelText("TARGET");
+    useEditorStore.setState({ isDirty: false });
     fireEvent.change(param, { target: { value: "src" } });
     fireEvent.blur(param);
     expect(useEditorStore.getState().scriptParams).toEqual({ TARGET: "src" });
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    useEditorStore.setState({
+      scriptMcpLiteralEnvKeys: ["TARGET", "OTHER"],
+      isDirty: false,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Customize" }));
+    expect(useEditorStore.getState().scriptMcpLiteralEnvKeys).toEqual([
+      "TARGET",
+    ]);
     expect(useEditorStore.getState()).toMatchObject({
       scriptUse: undefined,
       scriptParams: undefined,
@@ -1758,7 +1767,9 @@ describe("StepEditor — script-step properties", () => {
     const custom = document.querySelector<HTMLElement>(
       `[${LISTBOX_OPTION_VALUE_ATTRIBUTE}="custom"]`
     )!;
+    useEditorStore.setState({ isDirty: false });
     fireEvent.click(custom.querySelector("button")!);
+    expect(useEditorStore.getState().isDirty).toBe(true);
     expect(useEditorStore.getState().scriptUse).toBeUndefined();
   });
 
