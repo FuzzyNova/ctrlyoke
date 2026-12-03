@@ -185,16 +185,11 @@ suite("TimelineRecorder", () => {
       const bare = await initializeChild(undefined);
       assert.ok(!("launchContext" in (await recorder.readManifest(bare))));
       await recorder.appendEvents(bare, [createStatusEventDraft(210, "x")]);
-      assert.strictEqual(
-        (await recorder.readManifest(bare)).parentRun,
-        undefined
-      );
     });
 
     test("a run retains its supplied context and records no parent", async () => {
       const rootPath = await initializeChild(launchContext);
       const manifest = await recorder.readManifest(rootPath);
-      assert.strictEqual(manifest.parentRun, undefined);
       assert.deepStrictEqual(manifest.launchContext, launchContext);
     });
   });

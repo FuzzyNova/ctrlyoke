@@ -1,4 +1,3 @@
-import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as nodeFs from "fs";
@@ -39,6 +38,8 @@ import { formatMergedPriorContextBody } from "../../utils/PriorContextMerge";
 import { encode } from "gpt-tokenizer";
 import { pathsEqual } from "../../utils/PathCasing";
 import { CompletionCore } from "../../completions/CompletionCore";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { InMemoryWorkspaceFileQueries } from "../helpers/InMemoryWorkspaceFileQueries";
 import {
   symbolCompletionGolden,
@@ -883,12 +884,10 @@ suite("PromptEditorSupportService", () => {
 
   suite("parent prior-context preview and token counts", () => {
     const parentKey = "parent-2026-07-22T00-00-00" as WorkflowKey;
-    const childKey = "child-2026-07-22T00-05-00" as WorkflowKey;
     const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
-    const scopedChildRunRef = "run-2026-07-22T00-05-00-000Z" as RunRef;
-    const unscopedChildRunRef = "run-2026-07-22T00-06-00-000Z" as RunRef;
-    const brokenChildRunRef = "run-2026-07-22T00-07-00-000Z" as RunRef;
-    const missingParentRunRef = "run-2026-07-22T00-99-00-000Z" as RunRef;
+    const scopedChild = [{ segment: "000000000001", attempt: 1 }];
+    const unscopedChild = [{ segment: "000000000002", attempt: 1 }];
+    const missingChild = [{ segment: "000000000009", attempt: 1 }];
 
     class FakeOutputHistory implements PromptEditorOutputHistoryPort {
       constructor(
@@ -898,8 +897,8 @@ suite("PromptEditorSupportService", () => {
       getRunOutputResolver(): RunOutputResolver {
         return this.resolver;
       }
-      getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string {
-        return WorkflowPaths.manifestPath(this.root, workflowKey, runRef);
+      getHistoryFilePath(address: RunAddress): string {
+        return WorkflowPaths.runAddressManifestPath(this.root, address);
       }
     }
 
@@ -937,11 +936,18 @@ suite("PromptEditorSupportService", () => {
         const address = requireLineageViewAddress(this.viewAddress);
         return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
           ? WorkflowPaths.draftFilePath(this.root, address.workflowKey)
-          : WorkflowPaths.runFilePath(
-              this.root,
-              address.workflowKey,
-              address.runRef
-            );
+          : address.child
+            ? WorkflowPaths.childRunFilePath(
+                this.root,
+                address.workflowKey,
+                address.runRef,
+                address.child
+              )
+            : WorkflowPaths.runFilePath(
+                this.root,
+                address.workflowKey,
+                address.runRef
+              );
       }
       async getViewSourceDefinitionPath(): Promise<string | null> {
         return null;
@@ -1034,10 +1040,10 @@ suite("PromptEditorSupportService", () => {
       const cutoff =
         (await resolver.getManifest(parentManifest)).nextSequence - 1;
 
-      // Seed draft, scoped child run, unscoped child run, and child run with missing parent.
+      // Seed a draft, a scoped child run and an unscoped child run.
       const childDraftFile = WorkflowPaths.draftFilePath(
         workspaceRoot,
-        childKey
+        parentKey
       );
       await fs.mkdir(path.dirname(childDraftFile), { recursive: true });
       await fs.writeFile(
@@ -1046,16 +1052,9 @@ suite("PromptEditorSupportService", () => {
         "utf8"
       );
 
-      for (const [runRef, runId, parentLink, launchContext] of [
+      for (const [child, launchContext] of [
         [
-          scopedChildRunRef,
-          1,
-          {
-            workflowKey: parentKey,
-            runRef: parentRunRef,
-            phase: FINAL_STEP_PHASES.QUEUE,
-            stepId: "s2",
-          },
+          scopedChild,
           {
             ancestorPaths: [],
             parentScope: {
@@ -1066,59 +1065,15 @@ suite("PromptEditorSupportService", () => {
             },
           },
         ],
-        [
-          unscopedChildRunRef,
-          2,
-          {
-            workflowKey: parentKey,
-            runRef: parentRunRef,
-            phase: FINAL_STEP_PHASES.QUEUE,
-            stepId: "s2",
-          },
-          undefined,
-        ],
-        [
-          brokenChildRunRef,
-          3,
-          {
-            workflowKey: parentKey,
-            runRef: missingParentRunRef,
-            phase: FINAL_STEP_PHASES.QUEUE,
-            stepId: "s2",
-          },
-          {
-            ancestorPaths: [],
-            parentScope: {
-              queueBoundary: 1,
-              finalStepPassesVisible: 0,
-              timelineCutoff: cutoff,
-              definitionRevision: 1,
-            },
-          },
-        ],
+        [unscopedChild, undefined],
       ] as const) {
-        const runDir = WorkflowPaths.runDir(workspaceRoot, childKey, runRef);
-        await fs.mkdir(runDir, { recursive: true });
-        await fs.writeFile(
-          WorkflowPaths.runFilePath(workspaceRoot, childKey, runRef),
-          JSON.stringify({ steps: [{ prompt: "implement $parent:previous" }] }),
-          "utf8"
-        );
-        await initializeLegacyChildRunAt(
-          recorder,
-          runDir,
-          childKey,
-          runId,
-          20 + runId,
-          EXECUTION_STATES.RUNNING,
-          1,
-          {
-            workflowName: "Child",
-            steps: [{ prompt: "implement $parent:previous" }],
-          },
-          parentLink,
-          launchContext
-        );
+        await writeChildRunFixture({
+          stateRoot: workspaceRoot,
+          workflowKey: parentKey,
+          runRef: parentRunRef,
+          child,
+          launchContext,
+        });
       }
 
       const tokenRef = encodePriorContextTokenRef(
@@ -1157,8 +1112,9 @@ suite("PromptEditorSupportService", () => {
       // 1. Scoped child run resolves against the parent run's launch scope.
       orchestrator.viewAddress = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        workflowKey: childKey,
-        runRef: scopedChildRunRef,
+        workflowKey: parentKey,
+        runRef: parentRunRef,
+        child: scopedChild,
       };
       const resolvedXml = await previewFor();
       assert.match(resolvedXml, /<step index="1" parent="true">/);
@@ -1169,7 +1125,7 @@ suite("PromptEditorSupportService", () => {
       // 2. Draft view keeps the note and counts zero.
       orchestrator.viewAddress = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-        workflowKey: childKey,
+        workflowKey: parentKey,
       };
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
@@ -1186,45 +1142,50 @@ suite("PromptEditorSupportService", () => {
       // 4. Unscoped child run keeps the note and counts zero.
       orchestrator.viewAddress = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        workflowKey: childKey,
-        runRef: unscopedChildRunRef,
+        workflowKey: parentKey,
+        runRef: parentRunRef,
+        child: unscopedChild,
       };
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
 
-      // 5. Resolver error (missing parent run) keeps the note and counts zero.
+      // 5. Resolver error (a child that is not on disk) keeps the note and counts zero.
       orchestrator.viewAddress = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        workflowKey: childKey,
-        runRef: brokenChildRunRef,
+        workflowKey: parentKey,
+        runRef: parentRunRef,
+        child: missingChild,
       };
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
 
       // 6. Unbound browser client never borrows the panel's scoped child queue.
       orchestrator.viewAddress = null;
-      orchestrator.queueWorkingFilePath = WorkflowPaths.runFilePath(
+      orchestrator.queueWorkingFilePath = WorkflowPaths.childRunFilePath(
         workspaceRoot,
-        childKey,
-        scopedChildRunRef
+        parentKey,
+        parentRunRef,
+        scopedChild
       );
       assert.strictEqual(await previewFor("browser:1"), expectedNote);
       assert.strictEqual(await countFor("browser:1"), 0);
 
       // 7. A projection never borrows its bound parent: the queue file below
       // is a scoped child run that would resolve, and the view's base is one.
-      orchestrator.queueWorkingFilePath = WorkflowPaths.runFilePath(
+      orchestrator.queueWorkingFilePath = WorkflowPaths.childRunFilePath(
         workspaceRoot,
-        childKey,
-        scopedChildRunRef
+        parentKey,
+        parentRunRef,
+        scopedChild
       );
       const base = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        workflowKey: childKey,
-        runRef: scopedChildRunRef,
+        workflowKey: parentKey,
+        runRef: parentRunRef,
+        child: scopedChild,
       } as const;
       orchestrator.viewAddress = {
-        workflowKey: childKey,
+        workflowKey: parentKey,
         kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
         base,
         inlinePath: ["s1"],

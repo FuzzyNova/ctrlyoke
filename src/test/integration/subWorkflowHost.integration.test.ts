@@ -3009,8 +3009,6 @@ suite("Sub-workflow host end to end", () => {
       const rerunChildManifest = await new TimelineRecorder().readManifest(
         parent.outputHistoryManager.getHistoryFilePath(rerunChild)
       );
-      // The path is the link: a relocated child records no `parentRun`.
-      assert.strictEqual(rerunChildManifest.parentRun, undefined);
       assert.strictEqual(rerunChildManifest.executionState, "completed");
       assert.strictEqual(await fs.readFile(marker, "utf8"), "ran\nran\n");
     } finally {
@@ -3438,7 +3436,6 @@ suite("Sub-workflow host end to end", () => {
       const childManifest = await new TimelineRecorder().readManifest(
         instances[0].outputHistoryManager.getHistoryFilePath(childAddress)
       );
-      assert.strictEqual(childManifest.parentRun, undefined);
       assert.strictEqual(childManifest.executionState, "completed");
 
       await writeWorkflow(child, [
@@ -4109,8 +4106,6 @@ suite("Sub-workflow host end to end", () => {
             WorkflowPaths.runAddressManifestPath(workspace, run)
           );
           assert.strictEqual(manifest.executionState, "completed");
-          // The path is the link: a relocated child records no `parentRun`.
-          assert.strictEqual(manifest.parentRun, undefined);
           const runFile = await WorkingFileManager.readWorkingFileFromDisk(
             WorkflowPaths.runAddressFilePath(workspace, run)
           );

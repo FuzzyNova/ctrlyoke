@@ -3,13 +3,11 @@ import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import type {
   ChildRunLaunchContext,
   RunAddress,
-  SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import type { WorkflowRunManifest } from "../../types/WorkflowTimelineTypes";
 import { Log } from "../../utils/Log";
 import { verifyLaunchContextAnchor } from "../../utils/RunDefinitionAnchor";
 import {
-  parentLinkOf,
   runAddressManifestPath,
   WORKING_FILE_NAME,
 } from "../../utils/WorkflowPaths";
@@ -30,6 +28,11 @@ export type LaunchContextPurpose =
 interface LaunchContextReadOptions {
   imported?: boolean;
   purpose?: LaunchContextPurpose;
+  /**
+   * The run sits under a parent run (its path names the parent), so a missing
+   * context is still checked against its anchor instead of reading as a root.
+   */
+  child?: boolean;
 }
 
 /** Runs already warned about, so a reader called per message warns once. */
@@ -49,8 +52,7 @@ const MAX_WARNED_REJECTIONS = 500;
  * only and never for resolution or trust.
  */
 export function readChildLaunchContext(
-  manifest:
-    Pick<WorkflowRunManifest, "parentRun" | "launchContext"> | undefined,
+  manifest: Pick<WorkflowRunManifest, "launchContext"> | undefined,
   options: LaunchContextReadOptions = {}
 ): ChildRunLaunchContext | undefined {
   if (!manifest?.launchContext) return undefined;
@@ -82,19 +84,18 @@ export interface VerifiedLaunchContext {
  * the run. Runs recorded before hashes existed are trusted as their
  * definitions are.
  *
- * A manifest with neither a context nor a parent is a root run: nothing to
- * claim, nothing read. A child whose context was removed is still checked, so
+ * A manifest with neither a context nor a parent path is a root run: nothing
+ * to claim, nothing read. A child whose context was removed is still checked, so
  * deleting it (or just `testIsolation`) is a rejection, not a silent
  * de-isolation.
  */
 export async function readVerifiedLaunchContext(
   manifestFilePath: string,
-  manifest:
-    Pick<WorkflowRunManifest, "parentRun" | "launchContext"> | undefined,
+  manifest: Pick<WorkflowRunManifest, "launchContext"> | undefined,
   options: LaunchContextReadOptions = {}
 ): Promise<VerifiedLaunchContext> {
   const claimed = manifest?.launchContext;
-  if (!claimed && !manifest?.parentRun) return { rejected: false };
+  if (!claimed && !options.child) return { rejected: false };
   const runFilePath = path.join(
     path.dirname(manifestFilePath),
     WORKING_FILE_NAME
@@ -157,9 +158,8 @@ export async function isRestoredTestIsolation(
 }
 
 /**
- * One recorded run's launch: its verified context, the parent step that
- * started it (only with a context, as a continue restores both, I7) and
- * whether the manifest's context was rejected. Never throws: a missing or
+ * One recorded run's launch: its verified context and whether the
+ * manifest's context was rejected. Never throws: a missing or
  * unreadable manifest has no context.
  */
 export async function readRunLaunch(
@@ -168,26 +168,17 @@ export async function readRunLaunch(
   options: LaunchContextReadOptions = {}
 ): Promise<{
   launchContext?: ChildRunLaunchContext;
-  parentRun?: SubWorkflowParentLink;
   rejected: boolean;
 }> {
   try {
     const recorded = runAddressManifestPath(stateRoot, address);
     const manifest = await new TimelineRecorder().readManifest(recorded);
-    // A relocated child records no `parentRun`: its path is the link.
-    const parentRun = address.child
-      ? parentLinkOf(address)
-      : manifest.parentRun;
     const { context, rejected } = await readVerifiedLaunchContext(
       recorded,
-      { ...manifest, ...(parentRun ? { parentRun } : {}) },
-      options
+      manifest,
+      { ...options, child: Boolean(address.child) }
     );
-    return {
-      ...(context ? { launchContext: context } : {}),
-      ...(context && parentRun ? { parentRun } : {}),
-      rejected,
-    };
+    return { ...(context ? { launchContext: context } : {}), rejected };
   } catch {
     return { rejected: false };
   }
@@ -208,26 +199,4 @@ export async function readRunLaunchContext(
   options: LaunchContextReadOptions = {}
 ): Promise<ChildRunLaunchContext | undefined> {
   return (await readRunLaunch(stateRoot, address, options)).launchContext;
-}
-
-/**
- * A recorded child run's launch: the exact parent step that started it and
- * the launch context it recorded, under the same rules as
- * {@link readVerifiedLaunchContext}. A direct continue of the child restores
- * both (I7). Never throws.
- */
-export async function readRunChildLaunch(
-  stateRoot: string,
-  address: RunAddress,
-  options: LaunchContextReadOptions = {}
-): Promise<
-  | { parentRun: SubWorkflowParentLink; launchContext: ChildRunLaunchContext }
-  | undefined
-> {
-  const { launchContext, parentRun } = await readRunLaunch(
-    stateRoot,
-    address,
-    options
-  );
-  return launchContext && parentRun ? { parentRun, launchContext } : undefined;
 }

@@ -21,10 +21,7 @@ import type {
   WorkflowStopReason,
   SubWorkflowOutput,
 } from "./CtrlYokeTypes";
-import type {
-  ChildRunLaunchContext,
-  SubWorkflowParentLink,
-} from "./SubWorkflowTypes";
+import type { ChildRunLaunchContext } from "./SubWorkflowTypes";
 import type {
   OutputExecutionTarget,
   WorkspaceSnapshot,
@@ -118,11 +115,9 @@ export interface WorkflowRunManifest {
   completedAt?: number;
   /** Pause-aware active execution time; absent on runs created before this field. */
   activeExecutionMs?: number;
-  /** The sub-workflow step that launched this run, when it has a parent. */
-  parentRun?: SubWorkflowParentLink;
   /**
    * How this run was launched by its parent, written once in its first
-   * manifest write. Optional like `parentRun`; manifest rewrites spread the
+   * manifest write. Optional; manifest rewrites spread the
    * current manifest, so it survives continuation.
    */
   launchContext?: ChildRunLaunchContext;

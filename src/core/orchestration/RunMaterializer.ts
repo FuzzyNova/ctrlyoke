@@ -214,6 +214,10 @@ export class RunMaterializer {
         // reader still only displays it (`LAUNCH_CONTEXT_PURPOSES.DISPLAY`).
         input.launchContext
       );
+      // Nothing after the publish rename can fail, so a published run is always
+      // complete and the catch below never has a published run to clean up:
+      // `refreshSearchIndex` swallows its own failures (the index is derived
+      // and rebuilt on demand) and the rest of this block only builds paths.
       await history.refreshSearchIndex();
       return {
         workflowKey: created.workflowKey,

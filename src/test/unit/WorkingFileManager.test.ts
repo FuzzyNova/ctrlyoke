@@ -1,4 +1,3 @@
-import { stampLegacyParentRun } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import * as fs from "fs/promises";
@@ -1420,10 +1419,6 @@ suite("WorkingFileManager", () => {
         workflowKey as any,
         Date.now(),
         launch?.launchContext
-      );
-      await stampLegacyParentRun(
-        WorkflowPaths.manifestPath(workspace, workflowKey as any, runRef),
-        launch?.parentRun
       );
       return { workflowKey, runRef };
     }

@@ -73,7 +73,7 @@ suite("RunBundleExporter secrets", () => {
     assert.ok(values.includes("step-secret"));
   });
 
-  test("exports parentRun in the bundled run manifest", async () => {
+  test("a manifest an earlier build stamped with parentRun still exports and imports, ignoring it", async () => {
     const { workflowKey, runRef } = await createRun({
       state: EXECUTION_STATES.STOPPED,
       currentIndex: 0,
@@ -91,10 +91,14 @@ suite("RunBundleExporter secrets", () => {
       phase: "finalStep" as const,
       loopIndex: 1,
     };
-    await recorder.updateManifest(manifestPath, (manifest) => ({
-      ...manifest,
-      parentRun,
-    }));
+    await recorder.updateManifest(
+      manifestPath,
+      (manifest) =>
+        ({
+          ...manifest,
+          parentRun,
+        }) as typeof manifest
+    );
     const exported = await exportRunBundle({
       stateRoot: workspace,
       workspaceRoot: workspace,
@@ -104,7 +108,12 @@ suite("RunBundleExporter secrets", () => {
       exportedByVersion: "test",
     });
     const bundle = await readRunBundle(exported.bundleDir, workspace);
-    assert.deepStrictEqual(bundle.runManifest.parentRun, parentRun);
+    assert.strictEqual(bundle.runManifest.eventCount >= 0, true);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: workspace,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
   });
 
   test("exports an inline definition with its authored parallel topology and no run metadata", async () => {

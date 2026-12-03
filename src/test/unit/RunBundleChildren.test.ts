@@ -6,6 +6,11 @@ import { findActiveDescendant } from "../../core/orchestration/ActiveDescendantS
 import { exportRunBundle } from "../../core/orchestration/RunBundleExporter";
 import { readRunBundleHeader } from "../../core/orchestration/RunBundleReader";
 import { RunBundleImporter } from "../../core/orchestration/RunBundleImporter";
+import {
+  RunMaterializer,
+  type MaterializedRun,
+  type RunMaterializationInput,
+} from "../../core/orchestration/RunMaterializer";
 import { readVerifiedLaunchContext } from "../../core/orchestration/RunLaunchContextReader";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -25,6 +30,10 @@ import {
   writeStagingChildDir,
 } from "../helpers/childRunTree";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+
+type MaterializedRunIdentity = Parameters<
+  NonNullable<RunMaterializationInput["beforePublish"]>
+>[0];
 
 const FIRST: ChildRunPath = [{ segment: "step1", attempt: 1 }];
 const SECOND: ChildRunPath = [{ segment: "step1", attempt: 2 }];
@@ -142,7 +151,6 @@ suite("run bundles with child runs", () => {
       );
       assert.strictEqual(importedManifest.workflowId, imported.workflowKey);
       assert.strictEqual(importedManifest.runId, importedRoot.runId);
-      assert.strictEqual(importedManifest.parentRun, undefined);
       assert.strictEqual(importedManifest.executionState, "completed");
       assert.strictEqual(
         (await WorkingFileManager.inspectDefinitionIntegrity(importedRunFile))
@@ -302,6 +310,218 @@ suite("run bundles with child runs", () => {
         ))
       );
     }
+  });
+
+  suite("damaged children on export", () => {
+    const corruptions: Array<[string, (dir: string) => Promise<void>]> = [
+      [
+        "a corrupt manifest.json",
+        (dir) => fs.writeFile(path.join(dir, "manifest.json"), "{not json"),
+      ],
+      [
+        "a missing events.jsonl",
+        (dir) => fs.rm(path.join(dir, "events.jsonl")),
+      ],
+      [
+        "an unreadable events.jsonl",
+        (dir) =>
+          fs.writeFile(
+            path.join(dir, "events.jsonl"),
+            '{"eventType":"cliOutputRecorded"\n{"eventType":"cliOutputRecorded"}\n'
+          ),
+      ],
+    ];
+    for (const [name, damage] of corruptions) {
+      test(`${name} skips that child and its subtree with a warning and still imports`, async () => {
+        await child(FIRST, { commands: ["bad"] });
+        await child(GRANDCHILD, { commands: ["under bad"] });
+        await child(SECOND, { commands: ["good"] });
+        await damage(
+          path.dirname(
+            WorkflowPaths.childManifestPath(source, workflowKey, runRef, FIRST)
+          )
+        );
+
+        const exported = await exportBundle();
+
+        assert.deepStrictEqual(
+          exported.manifest.children?.map((entry) => entry.path),
+          [SECOND]
+        );
+        assert.match(
+          exported.manifest.warnings!.join("\n"),
+          /Skipped child run step1#1 and its descendants/
+        );
+        assert.ok(
+          !(await exists(
+            path.join(exported.bundleDir, "children", "step1", "1")
+          ))
+        );
+        const imported = await new RunBundleImporter().importRun({
+          workspaceRoot: target,
+          bundleDir: exported.bundleDir,
+        });
+        assert.strictEqual(imported.status, "imported");
+      });
+    }
+  });
+
+  test("a bundle without a warnings field imports unchanged", async () => {
+    await child(FIRST, { commands: ["child"] });
+    const exported = await exportBundle("no-warnings.ctrlyokerun");
+    const runJsonPath = path.join(exported.bundleDir, "run.json");
+    const { warnings: _warnings, ...withoutWarnings } = JSON.parse(
+      await fs.readFile(runJsonPath, "utf8")
+    ) as RunBundleManifest;
+    await fs.writeFile(runJsonPath, JSON.stringify(withoutWarnings));
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+  });
+
+  test("a round trip keeps a child's run file, manifest and live usage, and rewrites its working directories", async () => {
+    const { manifestPath } = await child(FIRST, { commands: ["work"] });
+    await new TimelineRecorder().appendEvents(manifestPath!, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 400,
+        target: { kind: "queue", stepIndex: 0 },
+        attemptIndex: 7,
+        definitionRevision: 1,
+        payload: {
+          cliOutput: {
+            cliCommand: "where",
+            elapsed: 1,
+            isStreaming: false,
+            workingDirectory: "/bundle/author/checkout",
+          },
+        },
+      },
+    ]);
+    const liveUsage = { "step-1": { inputTokens: 12, contextTokens: 34 } };
+    await fs.writeFile(
+      WorkflowPaths.childLiveUsagePath(source, workflowKey, runRef, FIRST),
+      JSON.stringify(liveUsage)
+    );
+
+    const exported = await exportBundle("fidelity.ctrlyokerun");
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+
+    const json = async (file: string) =>
+      JSON.parse(await fs.readFile(file, "utf8"));
+    const importedRunFile = await json(
+      WorkflowPaths.childRunFilePath(
+        target,
+        imported.workflowKey,
+        imported.runRef,
+        FIRST
+      )
+    );
+    const sourceRunFile = await json(
+      WorkflowPaths.childRunFilePath(source, workflowKey, runRef, FIRST)
+    );
+    assert.deepStrictEqual(importedRunFile.steps, sourceRunFile.steps);
+    assert.strictEqual(importedRunFile.startedAt, sourceRunFile.startedAt);
+    assert.deepStrictEqual(
+      await json(
+        WorkflowPaths.childLiveUsagePath(
+          target,
+          imported.workflowKey,
+          imported.runRef,
+          FIRST
+        )
+      ),
+      liveUsage
+    );
+    const importedManifestPath = WorkflowPaths.childManifestPath(
+      target,
+      imported.workflowKey,
+      imported.runRef,
+      FIRST
+    );
+    const importedManifest = await new TimelineRecorder().readManifest(
+      importedManifestPath
+    );
+    const sourceManifest = await new TimelineRecorder().readManifest(
+      manifestPath!
+    );
+    assert.strictEqual(importedManifest.startedAt, sourceManifest.startedAt);
+    assert.strictEqual(
+      importedManifest.definitionRevision,
+      sourceManifest.definitionRevision
+    );
+    assert.deepStrictEqual(
+      importedManifest.initialDefinition,
+      sourceManifest.initialDefinition
+    );
+    const directories = (await eventsOf(importedManifestPath)).flatMap(
+      (event) => {
+        const output = (
+          event as { payload?: { cliOutput?: { workingDirectory?: string } } }
+        ).payload?.cliOutput;
+        return output?.workingDirectory ? [output.workingDirectory] : [];
+      }
+    );
+    assert.deepStrictEqual(directories, [target]);
+  });
+
+  test("a failure after the children were written leaves no run directory or child anchor", async () => {
+    await child(FIRST, { commands: ["fine"] });
+    await child(SECOND, { commands: ["also fine"] });
+    const exported = await exportBundle("partial.ctrlyokerun");
+    let identity: MaterializedRunIdentity | undefined;
+    class SpyingMaterializer extends RunMaterializer {
+      override materialize(
+        input: RunMaterializationInput
+      ): Promise<MaterializedRun> {
+        const { beforePublish } = input;
+        return super.materialize({
+          ...input,
+          beforePublish: async (root) => {
+            identity = root;
+            // The header check rejects a corrupt child before anything is
+            // allocated, so fail here: every child is on disk and anchored.
+            await beforePublish?.(root);
+            throw new Error("injected failure before publish");
+          },
+        });
+      }
+    }
+    await assert.rejects(
+      () =>
+        new RunBundleImporter(new SpyingMaterializer()).importRun({
+          workspaceRoot: target,
+          bundleDir: exported.bundleDir,
+        }),
+      /injected failure before publish/
+    );
+    assert.ok(identity, "the failure happened after the root was staged");
+    const { workflowKey: key, runRef: ref } = identity!;
+    assert.ok(
+      !(await exists(WorkflowPaths.runDir(target, key, ref))),
+      "no run directory"
+    );
+    for (const childPath of [FIRST, SECOND]) {
+      const layout = WorkflowPaths.childDefinitionAnchorLayout(
+        WorkflowPaths.childRunFilePath(target, key, ref, childPath)
+      );
+      assert.ok(layout, "the layout resolves for the child's path");
+      assert.ok(
+        !(await exists(layout!.anchorPath)),
+        `no definition anchor for ${childPath[0].segment}/${childPath[0].attempt}`
+      );
+    }
+    assert.deepStrictEqual(
+      await new WorkflowLineageRepository().listLineageKeys(target),
+      []
+    );
   });
 
   test("limits children and aggregate events", async () => {

@@ -187,8 +187,7 @@ export class AddressedPriorContextResolver {
 
   /**
    * Read the immediate parent as the launching step saw it. The parent of a
-   * child published under its parent run is the run its own path sits under;
-   * a legacy child lineage's is the run its manifest names in `parentRun`.
+   * child published under its parent run is the run its own path sits under.
    * What is visible is
    * the `launchContext.parentScope` recorded when the launch happened, so a
    * continuation after the parent grew or was rewound sees the launch-time
@@ -220,32 +219,18 @@ export class AddressedPriorContextResolver {
       this.workspaceRoot,
       path.join(path.dirname(ownManifestPath), WorkflowPaths.WORKING_FILE_NAME)
     );
-    // The path is the link: a relocated child records no `parentRun`.
-    const pathParent = ownAddress?.child
-      ? WorkflowPaths.parentLinkOf(ownAddress)
-      : undefined;
     const { context: launchContext } = await tracedAwait(
       TRACE_SCOPE,
       "read verified launch context",
       () =>
-        readVerifiedLaunchContext(
-          ownManifestPath,
-          pathParent ? { ...ownManifest, parentRun: pathParent } : ownManifest
-        )
+        readVerifiedLaunchContext(ownManifestPath, ownManifest, {
+          child: Boolean(ownAddress?.child),
+        })
     );
-    let parentRun: RunAddress | undefined;
-    if (ownAddress?.child) {
-      parentRun = WorkflowPaths.parentAddressOf(ownAddress);
-    } else if (ownManifest.parentRun) {
-      // A legacy child lineage never had a child run for a parent.
-      if (ownManifest.parentRun.child) {
-        throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
-      }
-      parentRun = {
-        workflowKey: ownManifest.parentRun.workflowKey,
-        runRef: ownManifest.parentRun.runRef,
-      };
-    }
+    // The path is the link: a child records no parent in its manifest.
+    const parentRun: RunAddress | undefined = ownAddress?.child
+      ? WorkflowPaths.parentAddressOf(ownAddress)
+      : undefined;
     const source = await tracedAwait(TRACE_SCOPE, "resolve parent source", () =>
       this.resolveParentSource(parentRun, launchContext)
     );

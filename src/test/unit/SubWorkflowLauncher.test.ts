@@ -1,4 +1,3 @@
-import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -959,16 +958,13 @@ suite("SubWorkflowLauncher", () => {
         lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
-      await initializeLegacyChildRunAt(
-        new TimelineRecorder(),
+      await new TimelineRecorder().initializeRunAt(
         childRunDir,
         "child-key",
         1,
         Date.now(),
         EXECUTION_STATES.STOPPED,
-        1,
-        undefined,
-        launchRequest.parent
+        1
       );
       const resumeFactory = new FakeFactory();
       resumeFactory.child.continuationError = new Error("stop here");
@@ -1006,8 +1002,7 @@ suite("SubWorkflowLauncher", () => {
       const withoutContext = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 28));
       const launchRequest = { ...request(), stateRoot };
       for (const [index, runRef] of [withContext, withoutContext].entries()) {
-        await initializeLegacyChildRunAt(
-          new TimelineRecorder(),
+        await new TimelineRecorder().initializeRunAt(
           WorkflowPaths.runDir(stateRoot, key, runRef),
           key,
           index + 1,
@@ -1015,7 +1010,6 @@ suite("SubWorkflowLauncher", () => {
           EXECUTION_STATES.STOPPED,
           1,
           undefined,
-          launchRequest.parent,
           runRef === withContext
             ? { ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"] }
             : undefined
@@ -1099,16 +1093,13 @@ suite("SubWorkflowLauncher", () => {
         lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
-      await initializeLegacyChildRunAt(
-        new TimelineRecorder(),
+      await new TimelineRecorder().initializeRunAt(
         childRunDir,
         "child-key",
         1,
         Date.now(),
         EXECUTION_STATES.STOPPED,
-        1,
-        undefined,
-        launchRequest.parent
+        1
       );
       const factory = new FakeFactory();
       factory.child.continuationError = new Error("continuation exploded");

@@ -105,20 +105,16 @@ import type {
   RunOutputResolver,
 } from "../core/orchestration/RunOutputResolver";
 import { PromptFileParser } from "../core/PromptFileParser";
+import type { ChildRunAddress, RunAddress } from "../types/SubWorkflowTypes";
 import type { WorkflowFileKind } from "../types/DashboardConstants";
-import type {
-  RunRef,
-  WorkflowKey,
-  WorkflowStep,
-  WorkflowViewAddress,
-} from "../types/CtrlYokeTypes";
+import type { WorkflowStep, WorkflowViewAddress } from "../types/CtrlYokeTypes";
 import type { ViewDefinitionSource } from "../core/orchestration/ViewDefinitionSource";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { SecretRegistryService } from "./SecretRegistryService";
 
 export interface PromptEditorOutputHistoryPort {
   getRunOutputResolver(): RunOutputResolver;
-  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+  getHistoryFilePath(address: RunAddress): string;
 }
 
 export interface PromptEditorOrchestratorPort extends ViewDefinitionSource {
@@ -1606,9 +1602,9 @@ export class PromptEditorSupportService {
         const raw = fs.readFileSync(workingFilePath, "utf-8");
         const workingFile = JSON.parse(raw) as { steps?: unknown[] };
         const steps = (workingFile.steps ?? []) as WorkflowStep[];
-        const address =
-          WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
-        if (!address?.runRef) {
+        const parsed =
+          WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
+        if (!parsed?.runRef) {
           return isParentRef
             ? parentNote
             : `<!-- $${ref}: no executed run output is available for this draft -->`;
@@ -1619,10 +1615,14 @@ export class PromptEditorSupportService {
           stepCount,
           steps,
           outputHistoryManager.getRunOutputResolver(),
-          outputHistoryManager.getHistoryFilePath(
-            address.workflowKey,
-            address.runRef
-          ),
+          outputHistoryManager.getHistoryFilePath({
+            workflowKey: parsed.workflowKey,
+            runRef: parsed.runRef,
+            // A relocated child resolves `$parent:` against its own launch scope.
+            ...(parsed.childPath?.length
+              ? { child: parsed.childPath as ChildRunAddress["child"] }
+              : {}),
+          }),
           orchestrator.getPriorContextProjectionOptions()
         );
       } catch {

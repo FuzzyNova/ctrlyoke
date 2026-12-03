@@ -193,8 +193,8 @@ export interface ParentLaunchScope {
 }
 
 /**
- * Per-run launch context, recorded on the child's manifest beside `parentRun`
- * in its first manifest write. Optional everywhere (no schema bump): a run
+ * Per-run launch context, recorded on the child's manifest in its first
+ * manifest write. Optional everywhere (no schema bump): a run
  * seeded re-run can retain the source and trust paths without a parent, and an
  * older manifest without it still reads.
  * Replay, reattach and direct continue read the run's own value, never the
@@ -228,7 +228,7 @@ export interface ChildRunLaunchContext {
   /**
    * Only on a Test run of a level-1 inline workflow opened from a run (I9 on
    * I4): the parent run its `$parent:` reads are served from, and what the
-   * wrapper's step could see of it at test launch. It is **not** `parentRun`:
+   * wrapper's step could see of it at test launch. It is **not** a parent link:
    * the test is nobody's child, so nothing links the parent run to it.
    */
   readonly referenceParent?: {
@@ -259,7 +259,7 @@ export interface SubWorkflowLoadOptions {
   parentDefinition?: InlineParentDefinition;
   /**
    * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
-   * `inlinePathKey`. A test run has no `parentRun`; this is its only link.
+   * `inlinePathKey`. A test run is nobody's child; this is its only link.
    */
   testRun?: { rootWorkflowKey: WorkflowKey; inlinePathKey: string };
 }

@@ -326,7 +326,6 @@ suite("InlineTestRunLauncher (I4)", () => {
     const manifest = await new TimelineRecorder().readManifest(
       WorkflowPaths.manifestPath(workspace, handle.workflowKey, handle.runRef)
     );
-    assert.strictEqual(manifest.parentRun, undefined);
     assert.strictEqual(
       manifest.launchContext?.sourceDefinitionPath,
       parentFile()
@@ -962,7 +961,6 @@ suite("InlineTestRunLauncher (I4)", () => {
       const manifest = await new TimelineRecorder().readManifest(
         testManifestPath(handle)
       );
-      assert.strictEqual(manifest.parentRun, undefined);
       assert.deepStrictEqual(manifest.launchContext?.referenceParent, {
         workflowKey: parent.workflowKey,
         runRef: parent.runRef,
@@ -1007,7 +1005,6 @@ suite("InlineTestRunLauncher (I4)", () => {
       const manifest = await new TimelineRecorder().readManifest(
         testManifestPath(rerun)
       );
-      assert.strictEqual(manifest.parentRun, undefined);
       assert.strictEqual(manifest.launchContext?.testIsolation, true);
       const items = await readParentAs(rerun);
       assert.ok(items.length > 0);

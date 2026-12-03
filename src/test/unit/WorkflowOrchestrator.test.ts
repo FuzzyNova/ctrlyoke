@@ -1,4 +1,3 @@
-import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
@@ -904,12 +903,6 @@ suite("WorkflowOrchestrator execution preview definition sources", () => {
 });
 
 suite("WorkflowOrchestrator addressed run launch context", () => {
-  const parent = {
-    workflowKey: "parent-key" as WorkflowKey,
-    runRef: "run-parent" as RunRef,
-    phase: "queue",
-    stepId: "step-1",
-  } as const;
   let root: string;
   let key: WorkflowKey;
   const runA = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 1));
@@ -932,8 +925,7 @@ suite("WorkflowOrchestrator addressed run launch context", () => {
       runId: number,
       launchContext?: ChildRunLaunchContext
     ) => {
-      await initializeLegacyChildRunAt(
-        recorder,
+      await recorder.initializeRunAt(
         WorkflowPaths.runDir(root, key, runRef),
         key,
         runId,
@@ -941,7 +933,6 @@ suite("WorkflowOrchestrator addressed run launch context", () => {
         EXECUTION_STATES.COMPLETED,
         1,
         undefined,
-        launchContext ? parent : undefined,
         launchContext
       );
       await writeTrustedRunFile(

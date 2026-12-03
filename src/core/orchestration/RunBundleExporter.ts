@@ -28,6 +28,7 @@ import {
 import {
   TIMELINE_EVENT_TYPES,
   TIMELINE_STORAGE_FILES,
+  type WorkflowRunManifest,
   type WorkflowTimelineEvent,
   type WorkflowTimelineEventType,
 } from "../../types/WorkflowTimelineTypes";
@@ -703,26 +704,49 @@ async function writeChildRuns(
     const relative = (name: string): string =>
       `${RUN_BUNDLE_FILES.CHILDREN_DIR}/${label}/${name}`;
 
-    const childManifest = await recorder.readManifest(manifestFile);
+    // A damaged child (corrupt manifest, missing or unreadable events) is
+    // skipped with its subtree, like a missing run file: the importer refuses a
+    // child without a readable timeline, and one bad child must not sink the
+    // whole export.
+    let childManifest: WorkflowRunManifest;
+    let eventCount: number;
     const settled = settleChildRunFile(runFile);
-    const collapsed =
-      options.includeStreamDeltas === true
-        ? new Set<number>()
-        : await findSupersededChunkSequences(
-            recorder.streamEvents(manifestFile)
-          );
-    const eventCount = await writeEvents(
-      recorder.streamEvents(manifestFile),
-      path.join(outDir, RUN_BUNDLE_FILES.EVENTS),
-      transform,
-      options.includeSnapshots === true,
-      collapsed,
-      options.includeStreamDeltas === true
-    );
+    try {
+      if (
+        !fs.existsSync(
+          TimelineRecorder.getEventsPathFromManifestPath(manifestFile)
+        )
+      ) {
+        throw new Error("events.jsonl is missing");
+      }
+      childManifest = await recorder.readManifest(manifestFile);
+      const collapsed =
+        options.includeStreamDeltas === true
+          ? new Set<number>()
+          : await findSupersededChunkSequences(
+              recorder.streamEvents(manifestFile)
+            );
+      eventCount = await writeEvents(
+        recorder.streamEvents(manifestFile),
+        path.join(outDir, RUN_BUNDLE_FILES.EVENTS),
+        transform,
+        options.includeSnapshots === true,
+        collapsed,
+        options.includeStreamDeltas === true
+      );
+    } catch (error) {
+      await fs.promises.rm(outDir, { recursive: true, force: true });
+      skipped.push(child.path as ChildRunPath);
+      warnings.push(
+        `Skipped child run ${label} and its descendants: ${
+          error instanceof Error ? error.message : String(error)
+        }.`
+      );
+      continue;
+    }
     const {
       workflowId: _workflowId,
       runId: _runId,
-      parentRun: _parentRun,
       ...portable
     } = childManifest;
     portable.eventCount = eventCount;

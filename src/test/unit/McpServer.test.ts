@@ -1,4 +1,3 @@
-import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import { asPromptStep, executionRuntime } from "../helpers/stepAssertions";
 import { spawnSync } from "child_process";
@@ -30,6 +29,7 @@ import {
 } from "../../utils/PersistedSchemaGuard";
 import { STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS } from "../../utils/TextUtils";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
+import { writeChildRunFixture } from "../helpers/childRunTree";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import {
   MCP_APPEND_STEP_TOOL_NAME,
@@ -58,10 +58,7 @@ import type {
   WorkingFileWorktreeRuntime,
   EndCondition,
 } from "../../types/CtrlYokeTypes";
-import type {
-  ChildRunPathEntry,
-  SubWorkflowParentLink,
-} from "../../types/SubWorkflowTypes";
+import type { ChildRunPathEntry } from "../../types/SubWorkflowTypes";
 import {
   DEFAULT_MAX_STEPS,
   CLI_EVENT_TYPES,
@@ -222,7 +219,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       executionState?: ExecutionState;
       finalStep?: NonNullable<WorkingFile["_runtime"]>["finalStep"];
       maxSteps?: number;
-      parentRun?: SubWorkflowParentLink;
       testRunOf?: WorkflowLineageDescriptor["testRunOf"];
     } = {}
   ): Promise<RunFixture> {
@@ -284,8 +280,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     await writeTrustedRunFile(runFilePath, workingFile);
     if (!options.draftOnly) {
       const recorder = new TimelineRecorder();
-      const manifestPath = await initializeLegacyChildRunAt(
-        recorder,
+      const manifestPath = await recorder.initializeRunAt(
         path.dirname(runFilePath),
         workflowKey,
         1,
@@ -295,8 +290,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         {
           workflowName: descriptor.workflowName,
           steps: workingFile.steps ?? [],
-        },
-        options.parentRun
+        }
       );
       await recorder.appendEvents(manifestPath, [
         {
@@ -1498,20 +1492,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
   });
 
-  test("reads child and grandchild output and status through run without changing paging", async () => {
+  test("reads a settled child step through the parent and matches the $step:/$previous preview", async () => {
     const server = await setup();
     const parent = await createRun("desc-parent", "2026-02-01T00-00-00-000Z");
     process.env.CTRLYOKE_WORKING_FILE = parent.runFilePath;
-    const child = await createRun("desc-child", "2026-02-02T00-00-00-000Z", {
-      responseText: "child response text",
-      stepCount: 2,
-      parentRun: {
-        workflowKey: parent.workflowKey,
-        runRef: parent.runRef,
-        phase: FINAL_STEP_PHASES.QUEUE,
-        stepId: "parent-step",
-      },
-    });
     const parentFile = JSON.parse(
       await fs.readFile(parent.runFilePath, "utf8")
     ) as WorkingFile;
@@ -1595,20 +1579,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         },
       },
     ]);
-    const grandchild = await createRun(
-      "desc-grandchild",
-      "2026-02-03T00-00-00-000Z",
-      {
-        responseText: "grandchild response",
-        parentRun: {
-          workflowKey: child.workflowKey,
-          runRef: child.runRef,
-          phase: FINAL_STEP_PHASES.QUEUE,
-          stepId: "child-step",
-        },
-      }
-    );
-
     const status = responseJson(
       await server.invokeTool("workflow_status", {
         run: { workflowKey: parent.workflowKey, runRef: parent.runRef },
@@ -1655,37 +1625,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.ok(
       parentStepOutput.outputs[0].responseText.includes("child response text")
     );
-    const descendantStatus = responseJson(
-      await server.invokeTool("workflow_status", {
-        run: { workflowKey: child.workflowKey, runRef: child.runRef },
-      })
-    );
-    assert.strictEqual(
-      descendantStatus.metadata.workflowKey,
-      child.workflowKey
-    );
-    assert.strictEqual(descendantStatus.steps.length, 2);
-
-    const childOutput = responseJson(
-      await server.invokeTool("read_output", {
-        run: { workflowKey: child.workflowKey, runRef: child.runRef },
-        indices: [0],
-        limit: 5,
-      })
-    );
-    assert.strictEqual(childOutput.outputs[0].responseText, "child");
-    assert.ok(childOutput.outputs[0].nextCursor);
-    const grandchildOutput = responseJson(
-      await server.invokeTool("read_output", {
-        run: { workflowKey: grandchild.workflowKey, runRef: grandchild.runRef },
-        indices: [0],
-        tail: 9,
-      })
-    );
-    assert.strictEqual(grandchildOutput.outputs[0].responseText, " response");
   });
 
-  test("rejects non-descendant, invalid, and cyclic run addresses with scope guidance", async () => {
+  test("rejects non-descendant and invalid run addresses with scope guidance", async () => {
     const server = await setup();
     const parent = await createRun("scope-parent", "2026-03-01T00-00-00-000Z");
     process.env.CTRLYOKE_WORKING_FILE = parent.runFilePath;
@@ -1693,23 +1635,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       "scope-other-parent",
       "2026-03-02T00-00-00-000Z"
     );
-    const sibling = await createRun(
-      "scope-sibling",
-      "2026-03-03T00-00-00-000Z",
-      {
-        parentRun: {
-          workflowKey: otherParent.workflowKey,
-          runRef: otherParent.runRef,
-          phase: FINAL_STEP_PHASES.QUEUE,
-          stepId: "other-step",
-        },
-      }
-    );
     const unrelated = await createRun(
       "scope-unrelated",
       "2026-03-04T00-00-00-000Z"
     );
-    for (const run of [sibling, unrelated]) {
+    for (const run of [otherParent, unrelated]) {
       await assert.rejects(
         () =>
           server.invokeTool("read_output", {
@@ -1733,31 +1663,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       /must be this workflow or a descendant started by one of its sub-workflow steps/
     );
 
-    const finalPhaseChild = await createRun(
-      "scope-final-child",
-      "2026-03-08T00-00-00-000Z",
-      {
-        parentRun: {
-          workflowKey: parent.workflowKey,
-          runRef: parent.runRef,
-          phase: FINAL_STEP_PHASES.FINAL_STEP,
-          loopIndex: 0,
-        },
-      }
-    );
-    const finalPhaseOutput = responseJson(
-      await server.invokeTool("read_output", {
-        run: {
-          workflowKey: finalPhaseChild.workflowKey,
-          runRef: finalPhaseChild.runRef,
-        },
-        indices: [0],
-      })
-    );
-    assert.strictEqual(
-      finalPhaseOutput.outputs[0].responseText,
-      "output-scope-final-child"
-    );
     await assert.rejects(
       () =>
         server.invokeTool("read_output", {
@@ -1768,157 +1673,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         }),
       /must be this workflow or a descendant started by one of its sub-workflow steps/
     );
-
-    const first = await createRun("scope-cycle-a", "2026-03-05T00-00-00-000Z", {
-      parentRun: {
-        workflowKey: "mcp-scope-cycle-b-2026-01-01T00-00-00" as WorkflowKey,
-        runRef: "run-2026-03-06T00-00-00-000Z" as RunRef,
-        phase: FINAL_STEP_PHASES.QUEUE,
-        stepId: "b",
-      },
-    });
-    await createRun("scope-cycle-b", "2026-03-06T00-00-00-000Z", {
-      parentRun: {
-        workflowKey: first.workflowKey,
-        runRef: first.runRef,
-        phase: FINAL_STEP_PHASES.QUEUE,
-        stepId: "a",
-      },
-    });
-    await assert.rejects(
-      () =>
-        server.invokeTool("read_output", {
-          run: { workflowKey: first.workflowKey, runRef: first.runRef },
-        }),
-      /must be this workflow or a descendant started by one of its sub-workflow steps/
-    );
-  });
-
-  suite("descendant reads from a parallel group member", () => {
-    const SIBLING_RULE =
-      /parallel group member may only read runs started by a step before its group or by its own step/;
-
-    // Steps 0-1 precede the group (steps 2-4); the caller is member 3.
-    async function setupGroupWithChildren(options: { grouped: boolean }) {
-      const server = await setup();
-      const parent = await createRun(
-        "lane-parent",
-        "2026-04-01T00-00-00-000Z",
-        {
-          stepCount: 5,
-          currentIndex: 3,
-          executionState: EXECUTION_STATES.RUNNING,
-          ...(options.grouped
-            ? {
-                parallelGroups: [
-                  {
-                    id: "lane-group",
-                    startIndex: 2,
-                    endIndex: 4,
-                    failFast: true,
-                  },
-                ],
-              }
-            : {}),
-        }
-      );
-      const parentFile = JSON.parse(
-        await fs.readFile(parent.runFilePath, "utf8")
-      ) as WorkingFile;
-      parentFile.steps = (parentFile.steps ?? []).map((step, index) => ({
-        ...step,
-        _runtime: { ...step._runtime, stepId: `lane-step-${index}` },
-      })) as WorkflowStep[];
-      await writeTrustedRunFile(parent.runFilePath, parentFile);
-      process.env.CTRLYOKE_WORKING_FILE = parent.runFilePath;
-      if (options.grouped) {
-        process.env.CTRLYOKE_PROMPT_INDEX = "3";
-        process.env.CTRLYOKE_PARALLEL_GROUP_ID = "lane-group";
-      }
-      const childOf = (
-        suffix: string,
-        day: string,
-        under: RunFixture,
-        stepId: string
-      ) =>
-        createRun(suffix, `2026-04-${day}T00-00-00-000Z`, {
-          parentRun: {
-            workflowKey: under.workflowKey,
-            runRef: under.runRef,
-            phase: FINAL_STEP_PHASES.QUEUE,
-            stepId,
-          },
-        });
-      const earlier = await childOf(
-        "lane-earlier",
-        "02",
-        parent,
-        "lane-step-1"
-      );
-      const own = await childOf("lane-own", "03", parent, "lane-step-3");
-      const ownGrandchild = await childOf(
-        "lane-own-grand",
-        "04",
-        own,
-        "own-child-step"
-      );
-      const sibling = await childOf(
-        "lane-sibling",
-        "05",
-        parent,
-        "lane-step-4"
-      );
-      const siblingGrandchild = await childOf(
-        "lane-sibling-grand",
-        "06",
-        sibling,
-        "sibling-child-step"
-      );
-      const readFrom = (tool: string, run: RunFixture) =>
-        server.invokeTool(tool, {
-          run: { workflowKey: run.workflowKey, runRef: run.runRef },
-          ...(tool === "read_output" ? { indices: [0] } : {}),
-        });
-      return {
-        earlier,
-        own,
-        ownGrandchild,
-        sibling,
-        siblingGrandchild,
-        readFrom,
-      };
-    }
-
-    for (const tool of ["read_output", "workflow_status"]) {
-      test(`${tool}: refuses a sibling lane's child run and its descendants`, async () => {
-        const lanes = await setupGroupWithChildren({ grouped: true });
-        for (const run of [lanes.sibling, lanes.siblingGrandchild]) {
-          await assert.rejects(() => lanes.readFrom(tool, run), SIBLING_RULE);
-        }
-      });
-
-      test(`${tool}: allows the member's own child run, its grandchild and a child started before the group`, async () => {
-        const lanes = await setupGroupWithChildren({ grouped: true });
-        for (const run of [lanes.own, lanes.ownGrandchild, lanes.earlier]) {
-          const result = responseJson(await lanes.readFrom(tool, run));
-          assert.ok(result, `${tool} ${run.workflowKey}`);
-        }
-      });
-
-      test(`${tool}: lets a caller outside a group read every descendant`, async () => {
-        const lanes = await setupGroupWithChildren({ grouped: false });
-        for (const run of [
-          lanes.earlier,
-          lanes.own,
-          lanes.ownGrandchild,
-          lanes.sibling,
-          lanes.siblingGrandchild,
-        ]) {
-          const result = responseJson(await lanes.readFrom(tool, run));
-          assert.ok(result, `${tool} ${run.workflowKey}`);
-        }
-      });
-    }
   });
 
   test("workflow_status reports each step's effective resumeSession", async () => {
@@ -2439,17 +2193,20 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
       // The caller belongs to the attached run, never to a descendant.
       process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
-      const child = await createRun("self-child", "2026-01-02T00-00-00-000Z", {
-        parentRun: {
-          workflowKey: run.workflowKey,
-          runRef: run.runRef,
-          stepId: "step-id-a",
-          phase: "queue",
-        } as SubWorkflowParentLink,
+      const child = [{ segment: "step-a", attempt: 1 }];
+      await writeChildRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child,
       });
       status = responseJson(
         await server.invokeTool("workflow_status", {
-          run: { workflowKey: child.workflowKey, runRef: child.runRef },
+          run: {
+            workflowKey: run.workflowKey,
+            runRef: run.runRef,
+            child: "step-a#1",
+          },
         })
       );
       assert.ok(!("self" in status), "descendant run");

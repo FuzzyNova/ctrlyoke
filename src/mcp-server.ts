@@ -49,7 +49,6 @@ import type {
   WorkingFileWorktreeRuntime,
   CoordinationParticipant,
 } from "./types/CtrlYokeTypes";
-import type { WorkflowRunManifest } from "./types/WorkflowTimelineTypes";
 import {
   assertNever,
   getFinalStepPassCount,
@@ -2997,10 +2996,8 @@ export class CtrlYokeMCPServer {
    * tools. A parallel group member may only reach descendants started by a
    * step before its group or by its own step, never a sibling lane's.
    *
-   * A descendant is named either by `child` (a selector from the attached
-   * run's root, resolved by path) or, for a child that is still a lineage of
-   * its own, by its `{workflowKey, runRef}` walked up through manifest
-   * `parentRun`.
+   * A descendant is named by `child`, a selector from the attached run's
+   * root, resolved by path.
    */
   private async resolveSelectedRun(
     operation: string,
@@ -3020,80 +3017,14 @@ export class CtrlYokeMCPServer {
         context
       );
     }
-    // A child run has no lineage of its own, so a lineage address can only
-    // name the attached run's ancestors, never the run itself or a descendant.
-    if (attached.address.child) throw new Error(scopeMessage);
-    // The link from the attached run's direct child down to the requested run.
-    let topLevelLink: SubWorkflowParentLink | undefined;
-    let workflowKey = requestedRun.workflowKey as WorkflowKey;
-    let runRef = requestedRun.runRef as RunRef;
-    const addressKey = (key: string, ref: string) => `${key}\0${ref}`;
-    const seen = new Set<string>();
-    for (let depth = 0; depth < 128; depth++) {
-      const key = addressKey(workflowKey, runRef);
-      if (seen.has(key)) throw new Error(scopeMessage);
-      seen.add(key);
-      if (workflowKey === attached.workflowKey && runRef === attached.runRef) {
-        if (key === addressKey(requestedRun.workflowKey, requestedRun.runRef)) {
-          return attached;
-        }
-        const filePath = WorkflowPaths.runFilePath(
-          this.workspaceRoot,
-          requestedRun.workflowKey as WorkflowKey,
-          requestedRun.runRef as RunRef
-        );
-        let descriptorRevision: number;
-        try {
-          descriptorRevision = (
-            await lineageRepository.readDescriptor(
-              this.workspaceRoot,
-              requestedRun.workflowKey as WorkflowKey
-            )
-          ).revision;
-          await fs.access(filePath);
-        } catch {
-          throw new Error(scopeMessage);
-        }
-        if (context?.groupStartBoundary !== undefined) {
-          await this.assertGroupMemberMayReadDescendant(
-            operation,
-            attached.filePath,
-            topLevelLink,
-            context
-          );
-        }
-        return {
-          address: {
-            workflowKey: requestedRun.workflowKey as WorkflowKey,
-            runRef: requestedRun.runRef as RunRef,
-          },
-          workflowKey: requestedRun.workflowKey as WorkflowKey,
-          runRef: requestedRun.runRef as RunRef,
-          filePath,
-          descriptorRevision,
-        };
-      }
-
-      let manifestPath: string;
-      let manifest: WorkflowRunManifest;
-      try {
-        manifestPath = WorkflowPaths.manifestPath(
-          this.workspaceRoot,
-          workflowKey,
-          runRef
-        );
-        manifest = JSON.parse(
-          await fs.readFile(manifestPath, "utf8")
-        ) as WorkflowRunManifest;
-      } catch {
-        throw new Error(scopeMessage);
-      }
-      if (manifest.workflowId !== workflowKey || !manifest.parentRun) {
-        throw new Error(scopeMessage);
-      }
-      topLevelLink = manifest.parentRun;
-      workflowKey = manifest.parentRun.workflowKey;
-      runRef = manifest.parentRun.runRef;
+    // A descendant is only reachable by `child` selector: a bare lineage
+    // address can name nothing but the attached run itself.
+    if (
+      requestedRun.workflowKey === attached.workflowKey &&
+      requestedRun.runRef === attached.runRef &&
+      !attached.address.child
+    ) {
+      return attached;
     }
     throw new Error(scopeMessage);
   }

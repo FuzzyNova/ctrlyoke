@@ -1,7 +1,3 @@
-import {
-  initializeLegacyChildRunAt,
-  stampLegacyParentRun,
-} from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -12,7 +8,6 @@ import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
   isRestoredTestIsolation,
-  readRunChildLaunch,
   readRunLaunch,
   readRunLaunchContext,
 } from "../../core/orchestration/RunLaunchContextReader";
@@ -124,10 +119,6 @@ suite("launchContext anchoring", () => {
       Date.now(),
       launch?.launchContext
     );
-    await stampLegacyParentRun(
-      WorkflowPaths.manifestPath(workspace, workflowKey as WorkflowKey, runRef),
-      launch?.parentRun
-    );
     return { workflowKey: workflowKey as WorkflowKey, runRef };
   }
 
@@ -159,10 +150,6 @@ suite("launchContext anchoring", () => {
     );
     assert.strictEqual(anchor?.launchContextHash, launchContextHashOf(context));
     assert.deepStrictEqual(await readRunLaunchContext(workspace, run), context);
-    assert.deepStrictEqual(await readRunChildLaunch(workspace, run), {
-      parentRun: parent,
-      launchContext: context,
-    });
     assert.deepStrictEqual(warnings(run), []);
   });
 
@@ -198,7 +185,6 @@ suite("launchContext anchoring", () => {
         manifest.launchContext = tamper(context);
       });
       assert.strictEqual(await readRunLaunchContext(workspace, run), undefined);
-      assert.strictEqual(await readRunChildLaunch(workspace, run), undefined);
       assert.strictEqual((await readRunLaunch(workspace, run)).rejected, true);
       assert.strictEqual(warnings(run).length, 1);
     });
@@ -288,8 +274,7 @@ suite("launchContext anchoring", () => {
     const key = "legacy-key" as WorkflowKey;
     const runRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 1));
     const runDir = WorkflowPaths.runDir(workspace, key, runRef);
-    await initializeLegacyChildRunAt(
-      new TimelineRecorder(),
+    await new TimelineRecorder().initializeRunAt(
       runDir,
       key,
       1,
@@ -297,7 +282,6 @@ suite("launchContext anchoring", () => {
       EXECUTION_STATES.COMPLETED,
       1,
       undefined,
-      parent,
       context
     );
     await fs.writeFile(
@@ -348,8 +332,7 @@ suite("launchContext anchoring", () => {
   test("a run with no anchor at all rejects a claimed context", async () => {
     const key = "unanchored-key" as WorkflowKey;
     const runRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 2));
-    await initializeLegacyChildRunAt(
-      new TimelineRecorder(),
+    await new TimelineRecorder().initializeRunAt(
       WorkflowPaths.runDir(workspace, key, runRef),
       key,
       1,
@@ -357,7 +340,6 @@ suite("launchContext anchoring", () => {
       EXECUTION_STATES.COMPLETED,
       1,
       undefined,
-      parent,
       context
     );
     // No run file, so no baseline can anchor it either.

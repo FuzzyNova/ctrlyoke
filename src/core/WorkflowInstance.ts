@@ -7448,9 +7448,7 @@ export class WorkflowInstance
       // A relocated child: its launch is read by its own address, and its
       // parent is the run its path names. It has no descriptor of its own.
       const launch = await readRunLaunch(workspaceRoot, childAddress);
-      this.restoredLaunchContext = launch.parentRun
-        ? launch.launchContext
-        : undefined;
+      this.restoredLaunchContext = launch.launchContext;
       this.restoredTestIsolation = await isRestoredTestIsolation(
         launch,
         this.lineageRepository,
@@ -7482,7 +7480,6 @@ export class WorkflowInstance
         }
       );
       const launchContext = launch.launchContext;
-      this.restoredLaunchContext = launch.parentRun ? launchContext : undefined;
       this.restoredTestIsolation = await isRestoredTestIsolation(
         launch,
         this.lineageRepository,
