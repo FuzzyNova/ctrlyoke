@@ -1,3 +1,4 @@
+import { streamFileLines } from "../utils/TextLines";
 import { getFinalAssistantText } from "../utils/StepOutputText";
 import {
   TIMELINE_EVENT_TYPES,
@@ -689,7 +690,7 @@ export class SubWorkflowStepRunner {
     if (failureMessage && !settledOutput.summaryLine) {
       settledOutput = {
         ...settledOutput,
-        summaryLine: failureMessage.trim().slice(0, 200),
+        summaryLine: failureMessage.trim().replace(/\s+/g, " ").slice(0, 200),
       };
     }
     if (!context.historyFilePath || !context.outputHistoryManager) return;
@@ -1267,15 +1268,13 @@ async function readChildSummaryLine(
   address: RunAddress
 ): Promise<string | undefined> {
   try {
-    const text = await fs.readFile(
+    let response: string | undefined;
+    for await (const line of streamFileLines(
       path.join(
         runAddressDir(stateRoot, address),
         TIMELINE_STORAGE_FILES.EVENTS
-      ),
-      "utf8"
-    );
-    let response: string | undefined;
-    for (const line of text.split("\n")) {
+      )
+    )) {
       if (!line.includes(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)) continue;
       try {
         const event = JSON.parse(line);
@@ -1284,18 +1283,18 @@ async function readChildSummaryLine(
         const events = event.payload?.cliOutput?.structured?.events;
         if (Array.isArray(events)) {
           const value = getFinalAssistantText(events);
-          if (value.trim()) response = value;
+          const tail = value
+            .split(/\r?\n/)
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .at(-1);
+          if (tail) response = tail.slice(0, 200);
         }
       } catch {
         /* tolerate an incomplete event */
       }
     }
-    return response
-      ?.split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .at(-1)
-      ?.slice(0, 200);
+    return response;
   } catch {
     return undefined;
   }

@@ -294,6 +294,12 @@ suite("RunViewPublisher", () => {
         messages.push(message);
         resolveUpdate?.();
       });
+      const otherMessages: unknown[] = [];
+      registry.addViewer(
+        "other",
+        { ...address, runRef: "run-other" as RunRef },
+        (message) => otherMessages.push(message)
+      );
       const child = WorkflowPaths.childAddressOf(address, [
         { segment: "step", attempt: 1 },
       ]);
@@ -301,10 +307,16 @@ suite("RunViewPublisher", () => {
       publisher.scheduleChildRows(child);
       await updated;
       assert.strictEqual(messages.length, 1);
+      assert.deepStrictEqual(otherMessages, []);
       assert.strictEqual(
         (messages[0] as { type: string }).type,
         MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED
       );
+      publisher.scheduleChildRows(child);
+      publisher.forgetClient("client");
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      assert.strictEqual(messages.length, 1);
+      publisher.dispose();
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

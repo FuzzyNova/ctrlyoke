@@ -8110,6 +8110,7 @@ export class WorkflowOrchestrator
     }
     this.instances.clear();
 
+    this.runViewPublisherInstance?.dispose();
     this.externalRunWatchCoordinator.dispose();
 
     for (const session of this.coordinationWatchSessions?.values() ?? []) {

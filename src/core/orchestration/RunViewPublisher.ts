@@ -266,13 +266,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   scheduleChildRows(child: ChildRunAddress): void {
     const parent = WorkflowPaths.parentAddressOf(child);
     for (const [clientId] of this.host.registry.getViewMessageSinks()) {
-      const address = this.getViewAddress(clientId);
-      const shown =
-        address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-          ? this.shownRuns.get(clientId)?.runAddress
-          : address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-            ? runAddressOfView(address)
-            : undefined;
+      const shown = this.shownRunOfClient(clientId);
       if (
         !shown ||
         !WorkflowPaths.isSameRunAddress(shown, parent) ||
@@ -298,12 +292,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   ): Promise<void> {
     const root = this.host.workspaceRoot;
     const address = this.getViewAddress(clientId);
-    const shown =
-      address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-        ? this.shownRuns.get(clientId)?.runAddress
-        : address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-          ? runAddressOfView(address)
-          : undefined;
+    const shown = this.shownRunOfClient(clientId);
     if (!root || !shown || !WorkflowPaths.isSameRunAddress(shown, run)) return;
     try {
       const working = JSON.parse(
@@ -314,12 +303,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       ) as WorkingFile;
       const rows = await this.childRunRowReader.read(root, run, working);
       if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
-      const currentShown =
-        address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-          ? this.shownRuns.get(clientId)?.runAddress
-          : address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-            ? runAddressOfView(address)
-            : undefined;
+      const currentShown = this.shownRunOfClient(clientId);
       if (!currentShown || !WorkflowPaths.isSameRunAddress(currentShown, run))
         return;
       this.watchChildRows(clientId, run);
@@ -364,6 +348,23 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     );
   }
 
+  private shownRunOfClient(clientId: string): RunAddress | undefined {
+    const address = this.getViewAddress(clientId);
+    return address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? this.shownRuns.get(clientId)?.runAddress
+      : address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? runAddressOfView(address)
+        : undefined;
+  }
+
+  dispose(): void {
+    for (const clientId of this.childRowTimers.keys())
+      this.dropClientPin(clientId);
+    for (const [clientId] of this.host.registry.getViewMessageSinks())
+      this.dropClientPin(clientId);
+    this.childRunRowReader.clear();
+  }
+
   private watchChildRows(clientId: string, run: RunAddress): void {
     const root = this.host.workspaceRoot;
     if (!root) return;
@@ -371,13 +372,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       clientId,
       WorkflowPaths.runAddressDir(root, run),
       () => {
-        const address = this.getViewAddress(clientId);
-        const shown =
-          address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-            ? this.shownRuns.get(clientId)?.runAddress
-            : address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-              ? runAddressOfView(address)
-              : undefined;
+        const shown = this.shownRunOfClient(clientId);
         if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) {
           this.host.externalRunWatch.unwatchChildRows?.(clientId);
           return;
@@ -402,6 +397,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const timer = this.childRowTimers.get(clientId);
     if (timer) clearTimeout(timer);
     this.childRowTimers.delete(clientId);
+    this.childRunRowReader.clear();
   }
 
   /** The cached JSON of a history this publisher delivered, for transports that splice it. */
@@ -1287,7 +1283,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       : { nextSequence: 0 };
     if (delivery.paged && view.history)
       this.runHistoryCache.pin(clientId, view.history);
-    else this.dropClientPin(clientId);
+    else this.runHistoryCache.unpin(clientId);
     const initialPages: RunViewPages = {};
     if (delivery.paged) {
       let bytes = 2; // JSON object braces

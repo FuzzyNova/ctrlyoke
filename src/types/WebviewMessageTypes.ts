@@ -2354,8 +2354,10 @@ export interface OutputHistoryLoadedMessage {
   workflowId?: string;
 }
 
-/** Host projection of one child attempt in the displayed run. */
+/** Host projection of one child attempt; rows are ordered by step, pass, then attempt ascending. */
 export interface ChildRunRowData {
+  /** Earlier attempts were omitted by the host limit. */
+  attemptsTruncated: boolean;
   child: import("./SubWorkflowTypes").ChildRunPathEntry;
   stepId: string;
   pass?: number;

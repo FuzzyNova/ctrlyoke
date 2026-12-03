@@ -23,6 +23,24 @@ suite("ChildRunRowReader", () => {
     await removeTempDir(root);
   });
 
+  test("returns no rows when the run has no children directory", async () => {
+    const parent = await createRunParent(
+      root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const working = (await readWorkingFile(parent.runPath)) as WorkingFile;
+    await fs.rm(parent.runPath);
+    await fs.rm(
+      path.join(path.dirname(parent.runPath), TIMELINE_STORAGE_FILES.EVENTS),
+      { force: true }
+    );
+    assert.deepStrictEqual(
+      await new ChildRunRowReader().read(root, parent.runAddress, working),
+      []
+    );
+  });
+
   test("projects attempts, descendants, final passes and reuses unchanged rows", async () => {
     const parent = await createRunParent(
       root,
@@ -94,6 +112,15 @@ suite("ChildRunRowReader", () => {
     const reader = new ChildRunRowReader();
     const rows = await reader.read(root, parent.runAddress, working);
     assert.strictEqual(rows.length, 3);
+    assert.deepStrictEqual(
+      rows.map((row) => [row.child.segment, row.child.attempt]),
+      [
+        [segment, 1],
+        [segment, 2],
+        ["final-2", 1],
+      ]
+    );
+    assert.strictEqual(rows[0].attemptsTruncated, false);
     assert.strictEqual(
       rows.find((row) => row.child.attempt === 2)?.summaryLine,
       "failure details"
@@ -130,12 +157,49 @@ suite("ChildRunRowReader", () => {
         (row) => row.child.segment === segment && row.child.attempt === 1
       )
     );
+    const childEvents = path.join(first.dir, TIMELINE_STORAGE_FILES.EVENTS);
+    const snapshot = (filePath: string) =>
+      JSON.stringify({
+        eventType: "workspaceSnapshotCaptured",
+        payload: { workspaceSnapshot: { changedFiles: [{ path: filePath }] } },
+      }) + "\n";
+    await fs.appendFile(childEvents, snapshot("one.ts"));
+    const one = await reader.read(root, parent.runAddress, working);
+    assert.strictEqual(
+      one.find(
+        (row) => row.child.segment === segment && row.child.attempt === 1
+      )?.changeCount?.total,
+      1
+    );
+    await fs.appendFile(childEvents, snapshot("two.ts"));
+    const two = await reader.read(root, parent.runAddress, working);
+    assert.strictEqual(
+      two.find(
+        (row) => row.child.segment === segment && row.child.attempt === 1
+      )?.changeCount?.total,
+      2
+    );
+    await fs.writeFile(childEvents, snapshot("reset.ts"));
+    const reset = await reader.read(root, parent.runAddress, working);
+    assert.strictEqual(
+      reset.find(
+        (row) => row.child.segment === segment && row.child.attempt === 1
+      )?.changeCount?.total,
+      1
+    );
     const manifest = path.join(first.dir, TIMELINE_STORAGE_FILES.MANIFEST);
     const updatedManifest = JSON.parse(await fs.readFile(manifest, "utf8"));
     updatedManifest.stepCount = 2;
+    updatedManifest.executionState = EXECUTION_STATES.PAUSED;
     await fs.writeFile(manifest, JSON.stringify(updatedManifest));
+    const paused = await reader.read(root, parent.runAddress, working);
+    assert.ok(
+      paused.find(
+        (row) => row.child.segment === segment && row.child.attempt === 1
+      )?.currentStep
+    );
     assert.notStrictEqual(
-      (await reader.read(root, parent.runAddress, working)).find(
+      paused.find(
         (row) => row.child.segment === segment && row.child.attempt === 1
       ),
       rows.find(

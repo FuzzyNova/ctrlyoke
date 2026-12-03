@@ -216,7 +216,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   private activationWorktreeOwnership?: WorkspaceWorktreeOwnership;
   private readonly shownChildRunWatches = new Map<string, ShownChildRunWatch>();
   private readonly childRowWatches = new Map<string, ShownChildRunWatch>();
-  private readonly childRowWatchGenerations = new Map<string, number>();
+  private readonly childRowWatchGenerations = new Map<string, object>();
 
   constructor(private readonly host: ExternalRunWatchHost) {}
 
@@ -269,7 +269,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     runDirectory: string,
     onChange: () => void
   ): Promise<void> {
-    const generation = (this.childRowWatchGenerations.get(clientId) ?? 0) + 1;
+    const generation = {};
     this.childRowWatchGenerations.set(clientId, generation);
     const directories = [runDirectory];
     for await (const child of WorkflowPaths.listChildRunDirs(runDirectory))
@@ -289,11 +289,13 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
         watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
     };
     for (const directory of directories) {
-      for (const fileName of [
-        TIMELINE_STORAGE_FILES.MANIFEST,
-        TIMELINE_STORAGE_FILES.EVENTS,
-        WorkflowPaths.WORKING_FILE_NAME,
-      ]) {
+      for (const fileName of directories.length === 1
+        ? [WorkflowPaths.WORKING_FILE_NAME]
+        : [
+            TIMELINE_STORAGE_FILES.MANIFEST,
+            TIMELINE_STORAGE_FILES.EVENTS,
+            WorkflowPaths.WORKING_FILE_NAME,
+          ]) {
         const watcher = this.host.fileWatcherFactory.createForFile(
           path.join(directory, fileName)
         );
@@ -306,10 +308,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   }
 
   unwatchChildRows(clientId: string): void {
-    this.childRowWatchGenerations.set(
-      clientId,
-      (this.childRowWatchGenerations.get(clientId) ?? 0) + 1
-    );
+    this.childRowWatchGenerations.delete(clientId);
     const watch = this.childRowWatches.get(clientId);
     if (!watch) return;
     if (watch.timer) clearTimeout(watch.timer);
@@ -1381,6 +1380,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   dispose(): void {
     for (const clientId of [...this.childRowWatches.keys()])
       this.unwatchChildRows(clientId);
+    this.childRowWatchGenerations.clear();
     for (const clientId of [...this.shownChildRunWatches.keys()]) {
       this.unwatchShownChildRun(clientId);
     }

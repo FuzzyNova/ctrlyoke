@@ -147,11 +147,11 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
   readonly syncExecutingRunViews: (instance: WorkflowInstance) => void;
   /** Every instance state change, before a terminal state retires it. */
   readonly observeWorkflowActivity: (summary: WorkflowSummary) => void;
+  readonly childProgress?: (child: ChildRunAddress) => void;
   /**
    * A resident instance's queue changed: inline projections open on its draft
    * (`runRef: null`) or run re-resolve against it (design §3).
    */
-  readonly childProgress?: (child: ChildRunAddress) => void;
   readonly refreshInlineProjections?: (match: {
     workflowKey: WorkflowKey;
     runRef: RunRef | null;
