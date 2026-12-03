@@ -19,10 +19,9 @@ delete is refused, and nothing moves, while any child workflow is running or
 paused. Deleting one parent run does not touch child history, since that
 history also serves the parent's other runs. A child workflow cannot be deleted
 on its own: the workflow dropdown offers no delete for it, and ctrlyoke refuses
-one with a message naming the parent. You can still delete single child runs
-from the child's run panel. A step's **Open run →** that leads to a deleted
-child run shows a short notice and leaves you where you were, and then reads
-**Run deleted**. When `runs.maxRuns` prunes a child
+one with a message naming the parent. A step's **Open run →** or **View run →**
+that leads to a deleted child run shows a short notice and leaves you where you
+were. When `runs.maxRuns` prunes a child
 workflow's runs, it keeps any child run that a paused, stopped or interrupted
 parent run would reattach to when you continue it.
 
@@ -508,9 +507,9 @@ The Inline form shows:
 - **New inline workflow** while the step has no definition. It opens an empty
   inline workflow; nothing is added to this workflow until you change it.
 - Once the step has a definition, a summary card with its step count, harness,
-  worktree and final step, and **Edit inline workflow →**. A step whose child
-  run has started shows a link to that child run instead; see
-  [Editing an inline workflow](#editing-an-inline-workflow).
+  worktree and final step, and **Edit inline workflow →**. A step that has
+  started shows **View run →** instead, which opens its child run; see
+  [Viewing a child run](#viewing-a-child-run).
 - **On Fail** and the step colour, as in the File form.
 
 The steps, prompts, scripts and settings of an inline workflow are edited inside
@@ -688,9 +687,10 @@ the inline workflow.
 ### When the parent changes
 
 - **Read-only.** When the step that holds the inline workflow starts in its
-  parent run, the inline workflow is read-only and a banner says so. If its
-  child run exists, the banner links to **Open the child run**. If the step ended
-  before its child run started, the banner says that and has no link.
+  parent run, the inline workflow is read-only and a banner says so. Once its
+  child run exists, the same step opens that child run instead; see
+  [Viewing a child run](#viewing-a-child-run). If the step ended before its child
+  run started, the banner says that.
 - **Edit not saved.** If the parent workflow changed since you opened the inline
   workflow, or the step has started, your edit is not saved. A banner says so,
   and your input stays in the field so you can apply it again. Dismiss the banner
@@ -759,9 +759,9 @@ each lane's chip filters its outcome block like any member's output.
 
 ### Viewing a child run {#viewing-a-child-run}
 
-Open the child from its step in the parent's run: **Open run →** on the step, or
-**Edit inline workflow →** on an inline step, which shows the child run once the
-step has run. The child opens in place of its parent, under one breadcrumb bar
+Open the child from its step in the parent's run: **Open run →** on a workflow
+step, or **View run →** on an inline step's summary card. (Before the step has
+run, **Edit inline workflow →** opens its editable definition.) The child opens in place of its parent, under one breadcrumb bar
 that runs from the top-level workflow down to the child on screen, for example
 `Release — Run 7 › Verify › Smoke tests`. **Back** returns one level, and each
 crumb jumps to its level. A step that ran more than once in this run (for
@@ -773,16 +773,18 @@ its editable definition at the same address. A file-backed step opens only once 
 has run.
 
 A child run is read-only here for now: the prompt box is disabled, and Re-run,
-Resume, Schedule and Save are hidden. Stop, steer and approvals appear only
-while the child is running in this ctrlyoke window.
+Resume, Schedule and Save are hidden. Its steps stay clickable: selecting one
+opens it read-only, and **Open run →** on a step opens the run that step started.
+Stop, steer and approvals appear only while the child is running in this
+ctrlyoke window, and **Stop** stops that child only, not its parent.
 
 A child workflow only runs as a step of its parent, so the header never offers
 **Re-run** on it. To run an inline child on its own, open it inline from its
-parent and use [Test run](#test-run) there; that works even though the step has
-already started. A child that runs a workflow file has no Test run: open that
-file to run it on its own. **Stop** acts on the child run itself while it runs,
-and you can still [continue a stopped child run](#continuing-a-child-run-directly)
-from the command line.
+parent and use [Test run](#test-run) there. Test run is off once the step has
+started in its parent run, and a child run on screen has none. A child that
+runs a workflow file has no Test run: open that file to run it on its own. You
+can still [continue a stopped child run](#continuing-a-child-run-directly) from
+the command line.
 A re-run of a child workflow is refused from every surface, including
 `ctrlyoke rerun`; re-run its top-level workflow instead.
 
@@ -810,8 +812,8 @@ child run; continuing a pass that was stopped reconnects to that pass's child.
 
 ### Continuing a child run directly {#continuing-a-child-run-directly}
 
-You can also continue a stopped child run on its own, from its row in the
-workflow dropdown or with `ctrlyoke continue --workflow <child> --run <run>`.
+You can also continue a stopped child run on its own, with
+`ctrlyoke continue --workflow <child> --run <run>`.
 It continues as its parent's step would: it re-runs the step its stop
 interrupted, then the rest of the child. The child keeps what its launch
 recorded rather than what its parent or its workflow file says now:

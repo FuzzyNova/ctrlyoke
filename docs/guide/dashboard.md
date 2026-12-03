@@ -287,11 +287,11 @@ Right-click a workflow or run for:
 ### Opening a sub-workflow {#opening-a-sub-workflow}
 
 A [sub-workflow](/workflows/sub-workflow-steps) has no row in the workflow menu.
-You reach it from the step that runs it: **Edit inline workflow →** on an inline
-step, or **Open run →** on a workflow step that has run. One address covers
-both. Before the step has run, it opens the editable definition. After it has
-run, the same step opens the child run: its steps, output and history, read-only,
-like a finished run.
+You reach it from the step that runs it. On an inline step, **Edit inline workflow →**
+opens its editable definition before the step has run, and **View run →** replaces
+it once the step has started. On a workflow step that has run, use **Open run →**.
+An opened child run shows its steps, output and history, read-only, like a
+finished run.
 
 A breadcrumb bar under the header shows where you are, for example
 `Release — Run 7 › Verify › Smoke tests`. The first crumb is the top-level
@@ -305,9 +305,10 @@ levels below it, because another attempt has different nested runs.
 While you view a child run, the prompt box is disabled, with a note that
 follow-ups in a sub-workflow arrive in a later version. Re-run, Resume,
 Schedule, Save and step editing are hidden or off, because they would act on the
-parent. **Test run** and the step editor's read-only view are still available.
+parent. Selecting a step opens it read-only, and **Open run →** on a step opens
+the run that step started. **Test run** is off while a child run is on screen.
 Stop, steer and approvals appear only while the child is running in this
-ctrlyoke window.
+ctrlyoke window, and **Stop** stops that child only, not its parent.
 
 ### Scheduling workflows
 

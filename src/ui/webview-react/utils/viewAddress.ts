@@ -96,3 +96,25 @@ export function isRunShown(
     frameMode === INLINE_FRAME_MODES.RUN
   );
 }
+
+/**
+ * Whether `address` is the INLINE address of the innermost frame, which must be
+ * in run mode. A child-run snapshot is only meaningful for that frame: one that
+ * arrives after Back, or for a level the stack no longer shows, is stale.
+ */
+export function isTopRunModeFrameAddress(
+  state: {
+    inlineFrames: ReadonlyArray<{
+      mode?: InlineFrameMode;
+      address?: WorkflowViewAddress | null;
+    }>;
+  },
+  address: WorkflowViewAddress
+): boolean {
+  const top = state.inlineFrames[state.inlineFrames.length - 1];
+  return (
+    top?.mode === INLINE_FRAME_MODES.RUN &&
+    !!top.address &&
+    workflowViewAddressKey(top.address) === workflowViewAddressKey(address)
+  );
+}

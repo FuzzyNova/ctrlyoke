@@ -42,6 +42,7 @@ import {
   type ExecutionPhase,
 } from "../../types/DashboardConstants";
 import { Log } from "../../utils/Log";
+import { getErrorMessage } from "../../utils/ErrorUtils";
 import { isNewerRunFile } from "../../utils/PersistedSchemaGuard";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
@@ -1542,63 +1543,15 @@ export class OutputHistoryManager {
     try {
       const manifest =
         await this.timelineRecorder.readManifest(historyFilePath);
-      const {
-        executionState,
-        executionEndTime,
-        primaryHarness,
-        primaryModel,
-        hasMixedHarnesses,
-        hasMixedModels,
-        hasFinalStep,
-        workingFileStepCount,
-        unstarted,
-        tokenTotals,
-        activeExecutionMs,
-        worktree,
-        worktreeNotice,
-        stopReason,
-      } = await this.readRunFileSummaryFields(runFilePath);
-      const runActiveExecutionMs =
-        activeExecutionMs ?? manifest.activeExecutionMs;
-
       const record: RunSummaryRecord = {
         manifestExecutionState: manifest.executionState,
-        summary: {
+        summary: await this.buildRunSummary(
           workflowKey,
           runRef,
-          runDirectory: runDirectoryPath,
-          runId: manifest.runId,
-          startedAt: manifest.startedAt,
-          // The run's own working file wins over the manifest's denormalized
-          // copy whenever the two disagree. `_runtime.executionState` is written
-          // on every transition by the executor itself, while the manifest copy
-          // is written by a separate best-effort path that can be skipped
-          // entirely (see `appendRuntimeTransition`'s empty-path early return) —
-          // so the manifest can lag permanently behind a run that actually
-          // finished. Reading it here is free: this file is already open for
-          // harness disclosure. Manifest values remain the fallback for a run
-          // whose working file is missing or unreadable.
-          completedAt: executionEndTime ?? manifest.completedAt,
-          executionState: executionState ?? manifest.executionState,
-          definitionRevision: manifest.definitionRevision,
-          stepCount: manifest.stepCount,
-          ...(workingFileStepCount !== undefined
-            ? { workingFileStepCount }
-            : {}),
-          ...(hasFinalStep !== undefined ? { hasFinalStep } : {}),
-          primaryHarness,
-          primaryModel,
-          hasMixedHarnesses,
-          hasMixedModels,
-          ...(runActiveExecutionMs !== undefined
-            ? { activeExecutionMs: runActiveExecutionMs }
-            : {}),
-          ...(unstarted ? { unstarted } : {}),
-          tokenTotals: tokenTotals ?? manifest.tokenTotals,
-          worktree,
-          worktreeNotice,
-          stopReason: stopReason ?? manifest.stopReason,
-        },
+          runDirectoryPath,
+          manifest,
+          runFilePath
+        ),
       };
 
       storeRunSummary(runDirectoryPath, stamp, record);
@@ -1612,6 +1565,96 @@ export class OutputHistoryManager {
         error
       );
       return null;
+    }
+  }
+
+  /**
+   * The summary of one run directory from its manifest and run file. Shared by
+   * the lineage listing and by a child run's own summary
+   * ({@link getRunSummaryAtAddress}).
+   */
+  private async buildRunSummary(
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    runDirectoryPath: string,
+    manifest: WorkflowRunManifest,
+    runFilePath: string
+  ): Promise<RunSummary> {
+    const {
+      executionState,
+      executionEndTime,
+      primaryHarness,
+      primaryModel,
+      hasMixedHarnesses,
+      hasMixedModels,
+      hasFinalStep,
+      workingFileStepCount,
+      unstarted,
+      tokenTotals,
+      activeExecutionMs,
+      worktree,
+      worktreeNotice,
+      stopReason,
+    } = await this.readRunFileSummaryFields(runFilePath);
+    const runActiveExecutionMs =
+      activeExecutionMs ?? manifest.activeExecutionMs;
+    return {
+      workflowKey,
+      runRef,
+      runDirectory: runDirectoryPath,
+      runId: manifest.runId,
+      startedAt: manifest.startedAt,
+      // The run's own working file wins over the manifest's denormalized copy
+      // whenever the two disagree. `_runtime.executionState` is written on
+      // every transition by the executor itself, while the manifest copy is
+      // written by a separate best-effort path that can be skipped entirely
+      // (see `appendRuntimeTransition`'s empty-path early return), so the
+      // manifest can lag permanently behind a run that actually finished.
+      // Manifest values remain the fallback for a run whose working file is
+      // missing or unreadable.
+      completedAt: executionEndTime ?? manifest.completedAt,
+      executionState: executionState ?? manifest.executionState,
+      definitionRevision: manifest.definitionRevision,
+      stepCount: manifest.stepCount,
+      ...(workingFileStepCount !== undefined ? { workingFileStepCount } : {}),
+      ...(hasFinalStep !== undefined ? { hasFinalStep } : {}),
+      primaryHarness,
+      primaryModel,
+      hasMixedHarnesses,
+      hasMixedModels,
+      ...(runActiveExecutionMs !== undefined
+        ? { activeExecutionMs: runActiveExecutionMs }
+        : {}),
+      ...(unstarted ? { unstarted } : {}),
+      tokenTotals: tokenTotals ?? manifest.tokenTotals,
+      worktree,
+      worktreeNotice,
+      stopReason: stopReason ?? manifest.stopReason,
+    };
+  }
+
+  /**
+   * One run's summary by directory address, for a child run a run-mode view
+   * shows (the lineage listing holds top-level runs only). Undefined when the
+   * run's manifest cannot be read. Not cached: a view load reads one run.
+   */
+  async getRunSummaryAtAddress(
+    address: RunAddress
+  ): Promise<RunSummary | undefined> {
+    try {
+      const manifest = await this.readRunManifest(address);
+      return await this.buildRunSummary(
+        address.workflowKey,
+        address.runRef,
+        WorkflowPaths.runAddressDir(this._workspaceFolderPath, address),
+        manifest,
+        WorkflowPaths.runAddressFilePath(this._workspaceFolderPath, address)
+      );
+    } catch (error) {
+      Log.debug(
+        `[OutputHistoryManager] no summary for ${address.workflowKey}/${address.runRef}: ${getErrorMessage(error)}`
+      );
+      return undefined;
     }
   }
 

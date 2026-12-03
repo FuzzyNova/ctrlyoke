@@ -6,6 +6,7 @@ import {
 import {
   areWorkflowAddressesEqual,
   isRunShown,
+  isTopRunModeFrameAddress,
   topInlineFrameMode,
   workflowRunAddress,
   workflowViewAddressKey,
@@ -147,5 +148,52 @@ describe("isRunShown", () => {
         inlineFrames: [{ mode: INLINE_FRAME_MODES.RUN }, {}],
       })
     ).toBe(INLINE_FRAME_MODES.DEFINITION);
+  });
+});
+
+describe("isTopRunModeFrameAddress", () => {
+  const base = {
+    workflowKey: "w" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef: "r" as never,
+  };
+  const inline = (levels?: Array<{ attempt: number }>) =>
+    ({
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base,
+      inlinePath: ["p1"],
+      ...(levels ? { levels } : {}),
+    }) as never;
+
+  it("matches only the top frame, in run mode, by address key", () => {
+    const frames = [
+      { mode: INLINE_FRAME_MODES.RUN, address: inline([{ attempt: 1 }]) },
+    ];
+    expect(
+      isTopRunModeFrameAddress(
+        { inlineFrames: frames },
+        inline([{ attempt: 1 }])
+      )
+    ).toBe(true);
+    expect(
+      isTopRunModeFrameAddress(
+        { inlineFrames: frames },
+        inline([{ attempt: 2 }])
+      )
+    ).toBe(false);
+    expect(isTopRunModeFrameAddress({ inlineFrames: [] }, inline())).toBe(
+      false
+    );
+    expect(
+      isTopRunModeFrameAddress(
+        {
+          inlineFrames: [
+            { mode: INLINE_FRAME_MODES.DEFINITION, address: inline() },
+          ],
+        },
+        inline()
+      )
+    ).toBe(false);
   });
 });

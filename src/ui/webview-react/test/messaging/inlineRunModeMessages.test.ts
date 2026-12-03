@@ -216,6 +216,67 @@ describe("a run-mode inline frame", () => {
     expect(useUiStore.getState().isViewingHistory).toBe(false);
   });
 
+  it("ignores a late child snapshot once the client went Back to the base", () => {
+    openRunMode();
+    childRunViewLoaded([{ prompt: "ran" }]);
+    // Back: the host closed the stack and re-sent the base's own view.
+    act(() =>
+      dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+        address: BASE,
+        workingFile: { steps: [{ prompt: "base" }], definitionRevision: 9 },
+        runSummaries: [],
+        workflowProperties: {},
+        descriptorRevision: 2,
+      })
+    );
+    expect(prompts()).toEqual(["base"]);
+
+    // A republish built before Back arrives afterwards.
+    childRunViewLoaded([{ prompt: "late child" }]);
+
+    expect(prompts()).toEqual(["base"]);
+    expect(useUiStore.getState().displayedViewAddress).toEqual(BASE);
+    expect(useUiStore.getState().inlineFrames).toEqual([]);
+  });
+
+  it("ignores a child snapshot for a level that is not the top frame", () => {
+    openRunMode();
+    childRunViewLoaded([{ prompt: "ran" }]);
+    const otherLevel = { ...LEVEL_1, levels: [{ attempt: 2 }] };
+    childRunViewLoaded([{ prompt: "other attempt" }], { address: otherLevel });
+    expect(prompts()).toEqual(["ran"]);
+  });
+
+  it("ignores a child snapshot while a definition-mode frame is on top", () => {
+    publishView({
+      frames: [{ ...runFrame(), mode: INLINE_FRAME_MODES.DEFINITION }],
+      base: BASE,
+      address: LEVEL_1,
+      definition: { steps: [{ prompt: "projected" }] },
+      definitionRevision: 4,
+    });
+    childRunViewLoaded([{ prompt: "stale child" }]);
+    expect(prompts()).toEqual(["projected"]);
+  });
+
+  it("keeps the child's summary and live flag from its snapshot, and clears them with the next view", () => {
+    openRunMode();
+    const summary = { runRef: "run-1", runId: 1 };
+    childRunViewLoaded([{ prompt: "ran" }], {
+      shownRunSummary: summary,
+      liveState: {
+        executionState: EXECUTION_STATES.RUNNING,
+        currentIndex: 0,
+        steps: [{ prompt: "ran" }],
+      },
+    });
+    expect(useUiStore.getState().shownRunSummary).toEqual(summary);
+    expect(useUiStore.getState().shownRunBoundLive).toBe(true);
+
+    childRunViewLoaded([{ prompt: "ran" }], { shownRunSummary: summary });
+    expect(useUiStore.getState().shownRunBoundLive).toBe(false);
+  });
+
   it("a RUN address snapshot still leaves the projection", () => {
     openRunMode();
     act(() =>

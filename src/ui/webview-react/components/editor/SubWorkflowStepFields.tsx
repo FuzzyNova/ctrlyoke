@@ -14,6 +14,10 @@ import {
   openNewInlineWorkflow,
 } from "@utils/inlineWrapperEditor";
 import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
+import {
+  openChildRunAddress,
+  stepChildRunAddress,
+} from "@utils/inlineAddressNavigation";
 import { InlineWorkflowSummaryCard } from "./InlineWorkflowSummaryCard";
 import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
@@ -155,6 +159,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const finalStepStatus = useWorkflowStore((s) => s.finalStepStatus);
   const projectionReadOnly = useInlineProjectionReadOnly();
   const displayedAddress = useUiStore((s) => s.displayedViewAddress);
+  const inlineFrames = useUiStore((s) => s.inlineFrames);
   const recentWorkflows = useUiStore((s) => s.recentWorkflows);
   const recentWorkflowsLoaded = useUiStore((s) => s.recentWorkflowsLoaded);
   const copySource = useInlineCopyStore((s) => s.sourceInfo);
@@ -434,6 +439,11 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   // Why Extract and Refresh cannot act on this step: the inline view would be
   // read-only for it (started step, or a read-only frame).
   const mutationBlockedReason = startedReason ?? copyBlockedReason;
+  const childRunAddress = stepChildRunAddress(
+    startedChild,
+    displayedAddress,
+    inlineFrames
+  );
   const savedInline =
     editedStep &&
     isSubWorkflowStep(editedStep) &&
@@ -521,6 +531,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           startedChild
             ? {
                 hasChildRun: runtimeChildKey(startedChild) !== undefined,
+                onViewRun: childRunAddress
+                  ? () => openChildRunAddress(vscode, childRunAddress)
+                  : null,
                 childRunPending:
                   editedStep?._runtime?.completedAt === undefined &&
                   (liveStatus === STEP_STATUS.RUNNING ||

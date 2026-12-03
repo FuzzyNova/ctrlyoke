@@ -128,6 +128,96 @@ suite("InlineProjectionService run-mode frames", () => {
       JSON.stringify(loaded.at(-1).history).includes("child-only command")
     );
     assert.ok(inlineViews(messages, CLIENT).at(-1)!.readOnly);
+    // The banner reads the child's own summary, not the lineage's list entry.
+    assert.ok(loaded.at(-1).shownRunSummary);
+    assert.strictEqual(loaded.at(-1).shownRunSummary.runRef, runRef);
+    assert.ok(loaded.at(-1).shownRunSummary.runDirectory.includes("children"));
+  });
+
+  suite("stopping the live child a frame shows", () => {
+    class FakeRoot {
+      stopped: unknown[] = [];
+      stopWholeRun = 0;
+      result = true;
+      async stopChild(path: unknown): Promise<boolean> {
+        this.stopped.push(path);
+        return this.result;
+      }
+      async stop(): Promise<void> {
+        this.stopWholeRun++;
+      }
+    }
+    let root: FakeRoot;
+    const childInstance = { id: "child-instance" };
+
+    async function openLive(bound: boolean): Promise<WorkflowViewAddress> {
+      await markLaunched();
+      await writeChild();
+      const address = await orchestrator.openInlineProjection(
+        CLIENT,
+        runAddress,
+        wrapperId
+      );
+      const internal = orchestrator as any;
+      internal.workflowInstanceRegistry.findInstanceForRunAddress = (target: {
+        child?: unknown;
+      }) => (target.child ? childInstance : root);
+      internal.getBoundInstance = () =>
+        bound ? childInstance : { id: "root-instance" };
+      return address;
+    }
+
+    setup(() => {
+      root = new FakeRoot();
+    });
+
+    test("stops that child through the root with the child path, not the parent", async () => {
+      const address = await openLive(true);
+      await orchestrator.stopShownChildRun(CLIENT, address as any);
+      assert.deepStrictEqual(root.stopped, [
+        [{ segment: childSegmentOfInlineSegment(wrapperId), attempt: 1 }],
+      ]);
+      assert.strictEqual(root.stopWholeRun, 0);
+    });
+
+    test("is refused unless this client is bound to the live child", async () => {
+      const address = await openLive(false);
+      await assert.rejects(
+        orchestrator.stopShownChildRun(CLIENT, address as any),
+        /not running in this window/
+      );
+      assert.deepStrictEqual(root.stopped, []);
+    });
+
+    test("is refused for an address that is not the frame on screen", async () => {
+      const address = (await openLive(true)) as any;
+      await assert.rejects(
+        orchestrator.stopShownChildRun(CLIENT, {
+          ...address,
+          levels: [{ attempt: 2 }],
+        }),
+        /no longer on screen/
+      );
+      // Leaving the frame rebinds the client for real: drop the stubs first.
+      delete (orchestrator as any).getBoundInstance;
+      delete (orchestrator as any).workflowInstanceRegistry
+        .findInstanceForRunAddress;
+      await orchestrator.closeInlineProjection(CLIENT, 0);
+      await assert.rejects(
+        orchestrator.stopShownChildRun(CLIENT, address),
+        /no longer on screen/
+      );
+      assert.deepStrictEqual(root.stopped, []);
+    });
+
+    test("reports a child that already settled", async () => {
+      const address = await openLive(true);
+      root.result = false;
+      await assert.rejects(
+        orchestrator.stopShownChildRun(CLIENT, address as any),
+        /no longer running/
+      );
+    });
   });
 
   test("a definition frame becomes a run-mode frame once its wrapper launches", async () => {

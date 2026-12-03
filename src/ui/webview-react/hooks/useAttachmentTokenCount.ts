@@ -11,11 +11,14 @@
  */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { MESSAGE_TYPES } from "../types/messages";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 import { countTokens } from "../utils/tokenizer";
 import { sendMessage } from "@messaging/sendMessage";
 import { useUiStore } from "@store/uiStore";
-import { workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  isRunShown,
+  topInlineFrameMode,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 import { decodePriorContextTokenRef } from "@root/utils/FileReferenceParser";
 import { isWorkflowRelativeReferencePath } from "@root/utils/promptPathUtils";
 import {
@@ -228,6 +231,7 @@ export function useAttachmentTokenCount(
   const displayedViewAddress = useUiStore(
     (state) => state.displayedViewAddress
   );
+  const inlineFrameMode = useUiStore((state) => topInlineFrameMode(state));
   const viewKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
     : "draft";
@@ -235,7 +239,7 @@ export function useAttachmentTokenCount(
   // the workflow itself (never on drafts or standalone file previews).
   const includeParentPriorContext =
     sourceDefinitionPath === undefined &&
-    displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN;
+    isRunShown(displayedViewAddress, inlineFrameMode);
 
   const [priorContextCounts, setPriorContextCounts] = useState<{
     viewKey: string;

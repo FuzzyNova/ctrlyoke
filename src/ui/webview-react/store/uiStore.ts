@@ -683,6 +683,10 @@ interface UiState {
   /** The displayed lineage's runs, newest first. Stable identities only — run
    * navigation addresses runs by `runRef`, never by position in this array. */
   runSummaries: RunSummary[];
+  /** The child run a run-mode inline frame shows, as the host summarized it; null otherwise. */
+  shownRunSummary: RunSummary | null;
+  /** The run-mode frame's child run is the live instance this client is bound to (its snapshot carried live state). */
+  shownRunBoundLive: boolean;
   /**
    * Mirrors `WorkflowLineageDescriptor.isSystemGenerated` for the lineage
    * currently displayed (e.g. commit message generation) — set on every
@@ -1532,6 +1536,8 @@ const initialState: UiState = {
   terminalRailSizePx: 140,
   isViewingHistory: false,
   runSummaries: [],
+  shownRunSummary: null,
+  shownRunBoundLive: false,
   viewedLineageIsSystemGenerated: false,
   displayedViewAddress: null,
   displayedRunDirectory: null,

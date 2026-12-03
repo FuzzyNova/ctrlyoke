@@ -244,13 +244,18 @@ const OutputSectionInner: React.FC = () => {
   // stable — and the component doesn't re-render — while unrelated store
   // fields change; only the useMemo below allocates the combined object,
   // and only when one of its inputs actually changes.
+  // A run-mode inline frame shows a child run: its own summary (sent by the
+  // host with the run view) stands in for the lineage's list entry.
   const displayedRunSummary = useUiStore((s) => {
     const displayedAddress = s.displayedViewAddress;
-    if (displayedAddress?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN)
-      return undefined;
-    return s.runSummaries.find(
-      (summary) => summary.runRef === displayedAddress.runRef
-    );
+    if (displayedAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      return s.runSummaries.find(
+        (summary) => summary.runRef === displayedAddress.runRef
+      );
+    }
+    return isRunShown(displayedAddress, topInlineFrameMode(s))
+      ? (s.shownRunSummary ?? undefined)
+      : undefined;
   });
   const displayedAddress = useUiStore((s) => s.displayedViewAddress);
   const outputFilterAddressKey = displayedAddress
@@ -271,12 +276,17 @@ const OutputSectionInner: React.FC = () => {
   );
   const toggleRunBannerPinned = useUiStore((s) => s.toggleRunBannerPinned);
   const displayedRunBanner = useMemo<RunBannerData | undefined>(() => {
-    if (
-      !displayedRunSummary ||
-      displayedAddress?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN
-    )
-      return undefined;
-    const isDisplayedExecutionRun = executionRunRef === displayedAddress.runRef;
+    if (!displayedRunSummary || !displayedAddress) return undefined;
+    // The banner's merge action names a top-level run; a child run has none.
+    const bannerAddress =
+      displayedAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? displayedAddress
+        : undefined;
+    // A child run is live only when this client is bound to its instance, which
+    // is then the active workflow whose live summary the banner follows.
+    const isDisplayedExecutionRun = bannerAddress
+      ? executionRunRef === bannerAddress.runRef
+      : liveWorkflowSummary !== undefined;
     if (!isDisplayedExecutionRun) {
       const matchingHistoryMetadata =
         historyRunMetadata?.runId === displayedRunSummary.runId
@@ -284,7 +294,7 @@ const OutputSectionInner: React.FC = () => {
           : undefined;
       return {
         runId: displayedRunSummary.runId,
-        address: displayedAddress,
+        address: bannerAddress,
         startedAt:
           matchingHistoryMetadata?.startedAt ?? displayedRunSummary.startedAt,
         executionState:
@@ -304,7 +314,7 @@ const OutputSectionInner: React.FC = () => {
     }
     return {
       runId: displayedRunSummary.runId,
-      address: displayedAddress,
+      address: bannerAddress,
       startedAt:
         liveWorkflowSummary?.startedAt ?? displayedRunSummary.startedAt,
       executionState: liveWorkflowSummary?.executionState ?? executionState,

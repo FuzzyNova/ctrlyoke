@@ -19,6 +19,7 @@ import type {
   ExecuteDraftMessage,
   InsertWorkflowStepMessage,
   RunExecutionControlMessage,
+  StopChildRunMessage,
   ReorderPromptsMessage,
   SeedNewRunMessage,
   PrepareNewRunMessage,
@@ -36,6 +37,7 @@ import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGu
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
+import { parseClientViewAddress } from "../utils/WorkflowViewAddress";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { WorkflowMutationCoordinator } from "./WorkflowMutationCoordinator";
@@ -806,6 +808,30 @@ export class WorkflowStepHandlers {
       this.mutationCoordinator.showRunActionFailure(
         ctx,
         "control execution",
+        error
+      );
+    }
+  }
+
+  /** Stop the live child run the client's run-mode frame shows (not its parent). */
+  async handleStopChildRun(
+    ctx: DashboardClientContext,
+    message: StopChildRunMessage
+  ): Promise<void> {
+    try {
+      const address = parseClientViewAddress(message.address);
+      if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+        throw new Error("Stop names no inline workflow");
+      }
+      const orchestrator = this.getOrchestrator();
+      if (!orchestrator) {
+        throw new Error("WorkflowOrchestrator not initialized");
+      }
+      await orchestrator.stopShownChildRun(ctx.clientId, address);
+    } catch (error) {
+      this.mutationCoordinator.showRunActionFailure(
+        ctx,
+        "stop sub-workflow run",
         error
       );
     }

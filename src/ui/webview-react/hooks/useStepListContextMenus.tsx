@@ -13,12 +13,16 @@ import { isPromptStep } from "@root/types/CtrlYokeTypes";
 import { buildWorkflowStepEnabledState } from "@utils/stepEnabledToggle";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { sendMessage } from "@messaging/sendMessage";
+import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
 import { isWorkflowRunning } from "../utils/status";
 import { useActiveWorkflowExternalOwner } from "./useActiveWorkflowExternalOwner";
 import { useFinalStepContextMenu } from "./useFinalStepContextMenu";
 import { useFinalStepLatestOutput } from "./useLatestStepOutput";
 import { useIsSystemGeneratedWorkflow } from "./useIsSystemGeneratedWorkflow";
-import { useIsInlineProjectionReadOnly } from "./useIsViewingInlineProjection";
+import {
+  useIsInlineProjectionReadOnly,
+  useIsViewingRunModeFrame,
+} from "./useIsViewingInlineProjection";
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
 import {
   usePasteToEndContextMenu,
@@ -54,12 +58,30 @@ export function useStepListContextMenus() {
     isViewingDeletedWorkflow ||
     isSystemGeneratedWorkflow ||
     isInlineProjectionReadOnly;
+  // A run-mode frame shows a child run: read-only (no edit affordance) but
+  // still navigable. Selecting a step, **Open run →** and scrolling must work,
+  // so only a deleted/system lineage or a started definition-mode wrapper
+  // dims and blocks the whole list.
+  const isRunModeFrame = useIsViewingRunModeFrame();
+  const isStepListBlocked =
+    isViewingDeletedWorkflow ||
+    isSystemGeneratedWorkflow ||
+    (isInlineProjectionReadOnly && !isRunModeFrame);
+  // The context menus treat a run-mode frame like an externally managed run:
+  // every edit entry is disabled, with a reason.
+  const menusReadOnly = isExternallyManaged || isRunModeFrame;
+  const menusReadOnlyLabel = isRunModeFrame
+    ? INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
+    : externalReadOnlyLabel;
 
   const isRunning = isWorkflowRunning(executionState);
   const isPaused = executionState === EXECUTION_STATES.PAUSED;
   const canChangeStartPosition =
-    !isRunning && executionState !== EXECUTION_STATES.CANCELLING;
-  const canPasteStep = executionState !== EXECUTION_STATES.CANCELLING;
+    !isRunning &&
+    executionState !== EXECUTION_STATES.CANCELLING &&
+    !isLineageReadOnly;
+  const canPasteStep =
+    executionState !== EXECUTION_STATES.CANCELLING && !isLineageReadOnly;
   const pendingGroups = useMemo(
     () =>
       parallelGroups
@@ -74,8 +96,8 @@ export function useStepListContextMenus() {
   );
 
   const stepContextMenu = useStepContextMenu({
-    isExternallyManaged,
-    externalReadOnlyLabel,
+    isExternallyManaged: menusReadOnly,
+    externalReadOnlyLabel: menusReadOnlyLabel,
     canChangeStartPosition,
     canPasteStep,
     executionState,
@@ -89,15 +111,15 @@ export function useStepListContextMenus() {
   });
 
   const pasteToEndContextMenu = usePasteToEndContextMenu({
-    isExternallyManaged,
-    externalReadOnlyLabel,
+    isExternallyManaged: menusReadOnly,
+    externalReadOnlyLabel: menusReadOnlyLabel,
     canPasteStep,
     executionState,
     totalSteps: steps.length,
   });
 
   const handleFinalStepSelect = useCallback(() => {
-    if (isExternallyManaged || isLineageReadOnly) return;
+    if (isExternallyManaged || isStepListBlocked) return;
     if (finalStep) {
       selectFinalStep(finalStep);
     } else {
@@ -106,7 +128,7 @@ export function useStepListContextMenus() {
     }
   }, [
     isExternallyManaged,
-    isLineageReadOnly,
+    isStepListBlocked,
     finalStep,
     selectFinalStep,
     setFinalStepFooterExpanded,
@@ -146,6 +168,7 @@ export function useStepListContextMenus() {
     isViewingDeletedWorkflow,
     isSystemGeneratedWorkflow,
     isLineageReadOnly,
+    isStepListBlocked,
     isRunning,
     isPaused,
     canChangeStartPosition,

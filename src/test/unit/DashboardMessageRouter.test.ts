@@ -4767,6 +4767,7 @@ suite("DashboardMessageRouter — FIND_IN_RUN_VIEW", () => {
 suite("DashboardMessageRouter — run-mode inline frame gate", () => {
   function makeRouter(boundToLiveChild: boolean) {
     const reached: string[] = [];
+    const stoppedAddresses: unknown[] = [];
     const router = new DashboardMessageRouter(
       () => {},
       { sendWorkflowPropertiesToSettings: async () => {} } as any,
@@ -4784,11 +4785,15 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
             reached.push(MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL);
             return true;
           },
+          stopShownChildRun: async (_clientId: string, address: unknown) => {
+            reached.push(MESSAGE_TYPES.STOP_CHILD_RUN);
+            stoppedAddresses.push(address);
+          },
         }) as any,
       {} as any,
       { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
     );
-    return { router, reached };
+    return { router, reached, stoppedAddresses };
   }
   const failures = (replies: any[]) =>
     replies
@@ -4832,6 +4837,44 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
     assert.deepStrictEqual(failures(replies), [
       MESSAGE_TYPES.SEND_STEER_MESSAGE,
     ]);
+  });
+
+  const stopChildMessage = {
+    type: MESSAGE_TYPES.STOP_CHILD_RUN,
+    address: {
+      workflowKey: "workflow-a",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: {
+        workflowKey: "workflow-a",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-2026-01-01T00-00-00-000Z",
+      },
+      inlinePath: ["step-1"],
+    },
+  };
+
+  test("Stop for the child reaches the orchestrator with the frame's address when bound to the live child", async () => {
+    const { router, reached, stoppedAddresses } = makeRouter(true);
+    const replies: any[] = [];
+    await router.route(stopChildMessage, {
+      clientTag: "browser:child-stop",
+      postMessage: (message: unknown) => replies.push(message),
+    });
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    assert.deepStrictEqual(reached, [MESSAGE_TYPES.STOP_CHILD_RUN]);
+    assert.deepStrictEqual(stoppedAddresses, [stopChildMessage.address]);
+    assert.deepStrictEqual(failures(replies), []);
+  });
+
+  test("Stop for the child is refused when the client is not bound to the live child", async () => {
+    const { router, reached } = makeRouter(false);
+    const replies: any[] = [];
+    await router.route(stopChildMessage, {
+      clientTag: "browser:child-stop-unbound",
+      postMessage: (message: unknown) => replies.push(message),
+    });
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    assert.deepStrictEqual(reached, []);
   });
 
   test("a definition edit is refused in a run-mode frame even when bound to the live child", async () => {

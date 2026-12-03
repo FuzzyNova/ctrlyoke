@@ -1041,6 +1041,7 @@ export const MESSAGE_TYPES = {
   STOP_RUN: "stopRun",
   STOP_CLI_RUN: "stopCliRun", // Kill the CLI process for a CLI-managed workflow: { workflowId }
   STOP_VSCODE_RUN: "stopVscodeRun", // Request a sibling VS Code owner to stop via its sentinel: { workflowId }
+  STOP_CHILD_RUN: "stopChildRun", // Webview -> Extension: { address: InlineViewAddress } stop the live sub-workflow run a run-mode frame shows (only that child, never its parent)
   WORKSPACE_WORKTREE_OWNERSHIP: "workspaceWorktreeOwnership", // Extension -> Webview: current folder's managed-worktree ownership
 
   // Recent workflow management — Webview → Extension
@@ -3531,6 +3532,12 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** The follow-up composer's reason while a run-mode frame shows a child run (design §2.4, phase 3 Q10). */
   RUN_MODE_FOLLOW_UP_TOOLTIP:
     "Follow-ups in a sub-workflow arrive in a later version. Use Edit in a new run.",
+  /** Header Stop's tooltip target while a run-mode frame shows a live child run. */
+  STOP_CHILD_RUN_TARGET: "this sub-workflow run",
+  /** Pause and Resume are not offered for a child run shown in a run-mode frame. */
+  CHILD_RUN_NO_PAUSE: "Pause is not available for a sub-workflow run",
+  /** Why every edit entry is off while a run-mode frame shows a child run. */
+  RUN_MODE_READ_ONLY_LABEL: "Read-only — this is a sub-workflow run",
   /** The breadcrumb's attempt/pass picker. */
   BREADCRUMB_PICKER_LABEL: "Choose another run of this step",
   BREADCRUMB_ATTEMPT_ITEM: "Attempt",
@@ -3862,6 +3869,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_CLI_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
+  // Names the child run its run-mode frame shows; served only there, while bound to the live child.
+  [MESSAGE_TYPES.STOP_CHILD_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.REDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES]: IP.REFUSED,
@@ -3972,6 +3981,7 @@ const CHILD_RUN_VIEW_LIVE_CONTROL_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
   MESSAGE_TYPES.SEND_STEER_MESSAGE,
   MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
+  MESSAGE_TYPES.STOP_CHILD_RUN,
 ]);
 
 /**
@@ -6518,6 +6528,9 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   EDIT_SAVE_FIRST: "Save this step before editing its inline workflow.",
   EDIT_MANAGED: "This workflow is externally managed and cannot be edited.",
   EDIT_ARROW: "→",
+  /** Opens the child run a started step launched (replaces Edit). */
+  VIEW_RUN: "View run",
+  VIEW_RUN_TITLE: "Open the run this step started",
   TITLE: "Inline workflow",
   STEPS_LABEL: "Steps",
   HARNESS_LABEL: "Harness",

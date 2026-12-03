@@ -12,12 +12,14 @@ type InlineWorkflowSummaryCardProps = {
   /** Opens the inline workflow's projection. */
   onEdit: () => void;
   /**
-   * Replaces Edit once the step has started. The child run itself opens from
-   * the step's row; with none recorded, the card says why.
+   * Replaces Edit once the step has started: a link to its child run, or the
+   * note that it has none yet.
    */
   started?: {
-    /** The step launched a child run, so there is nothing to explain. */
+    /** The step launched a child run (the card then shows no note). */
     hasChildRun: boolean;
+    /** Opens that run; null when no run on screen can name it (a draft). */
+    onViewRun?: (() => void) | null;
     /** The step is still running, so its child has not launched yet (not "never launched"). */
     childRunPending?: boolean;
   };
@@ -100,7 +102,19 @@ export const InlineWorkflowSummaryCard: React.FC<
       </dl>
       <div className="flex flex-wrap items-center gap-2">
         {started ? (
-          started.hasChildRun ? null : (
+          started.hasChildRun ? (
+            started.onViewRun ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={started.onViewRun}
+                title={INLINE_WORKFLOW_CARD_TEXT.VIEW_RUN_TITLE}
+              >
+                {INLINE_WORKFLOW_CARD_TEXT.VIEW_RUN}{" "}
+                {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
+              </Button>
+            ) : null
+          ) : (
             <span
               className="text-xs text-description-fg"
               title={INLINE_WORKFLOW_CARD_TEXT.STARTED_TITLE}

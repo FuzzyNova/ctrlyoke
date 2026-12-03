@@ -49,6 +49,7 @@ suite("child run view guards", () => {
       MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
       MESSAGE_TYPES.SEND_STEER_MESSAGE,
       MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
+      MESSAGE_TYPES.STOP_CHILD_RUN,
     ];
     for (const type of reads) {
       assert.strictEqual(isInlineRunViewAllowedRequest({ type }), true, type);

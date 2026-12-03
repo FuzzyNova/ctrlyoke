@@ -1355,6 +1355,81 @@ describe("Header inline projection breadcrumb", () => {
     ).not.toBeInTheDocument();
   });
 
+  describe("Stop inside a run-mode frame", () => {
+    const BASE = {
+      workflowKey: "workflow-a" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1" as never,
+    };
+    const FRAME_ADDRESS = {
+      workflowKey: "workflow-a" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: BASE,
+      inlinePath: ["step-1"],
+      levels: [{ attempt: 1 }],
+    } as never;
+
+    function openRunModeFrame(boundLive: boolean) {
+      useUiStore.setState({
+        displayedViewAddress: FRAME_ADDRESS,
+        shownRunBoundLive: boundLive,
+        inlineFrames: [
+          {
+            depth: 1,
+            address: FRAME_ADDRESS,
+            committed: true,
+            label: "Verify",
+            summary: "Inline workflow",
+            mode: INLINE_FRAME_MODES.RUN,
+          },
+        ],
+      });
+    }
+
+    const executionControls = () =>
+      screen.getByRole("group", { name: "Workflow execution controls" });
+
+    it("stops only the child the frame shows while it runs live", () => {
+      useWorkflowStore.setState({ executionState: EXECUTION_STATES.RUNNING });
+      openRunModeFrame(true);
+      render(<Header />);
+
+      const stop = within(executionControls()).getByRole("button", {
+        name: "Stop",
+      });
+      expect(stop).toBeEnabled();
+      fireEvent.click(stop);
+
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.STOP_CHILD_RUN,
+        address: FRAME_ADDRESS,
+      });
+      expect(postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.STOP_RUN })
+      );
+    });
+
+    it("offers no Stop for a stored child this window does not run", () => {
+      useWorkflowStore.setState({ executionState: EXECUTION_STATES.RUNNING });
+      openRunModeFrame(false);
+      render(<Header />);
+
+      expect(
+        within(executionControls()).getByRole("button", { name: "Stop" })
+      ).toBeDisabled();
+    });
+
+    it("drops Stop once the live child has finished", () => {
+      useWorkflowStore.setState({ executionState: EXECUTION_STATES.COMPLETED });
+      openRunModeFrame(true);
+      render(<Header />);
+
+      expect(
+        within(executionControls()).getByRole("button", { name: "Stop" })
+      ).toBeDisabled();
+    });
+  });
+
   it("keeps Save for a definition-mode frame", () => {
     useUiStore.setState({
       inlineFrames: [

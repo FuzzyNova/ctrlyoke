@@ -29,6 +29,7 @@ import {
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
 import { openChildRunAddress } from "@utils/inlineAddressNavigation";
+import { isRunShown, topInlineFrameMode } from "@utils/viewAddress";
 import { formatRelativeTimeVerbose } from "@utils/time";
 import { formatSearchResultCount, truncateSnippet } from "@utils/string";
 import {
@@ -216,6 +217,7 @@ export function HistorySearchDrawer() {
   const historySearchFilters = useUiStore((s) => s.historySearchFilters);
   const workflowKey = useUiStore((s) => s.displayedViewAddress?.workflowKey);
   const displayedViewAddress = useUiStore((s) => s.displayedViewAddress);
+  const inlineFrameMode = useUiStore((s) => topInlineFrameMode(s));
   const workflowName = useWorkflowStore((s) => s.workflowName);
   const closeHistorySearch = useUiStore((s) => s.closeHistorySearch);
   const setHistorySearchQuery = useUiStore((s) => s.setHistorySearchQuery);
@@ -700,8 +702,9 @@ export function HistorySearchDrawer() {
     )}${activeFilterCount > 0 ? " (filtered)" : ""}`;
   }, [activeFilterCount, countState, totalCount, trimmedQuery.length]);
 
+  // A run-mode inline frame shows a run too: the lineage scope applies to it.
   const workflowScopeAvailable =
-    displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+    isRunShown(displayedViewAddress, inlineFrameMode) &&
     Boolean(workflowKey && workflowName);
 
   return (

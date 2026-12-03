@@ -5812,6 +5812,37 @@ export class WorkflowOrchestrator
     return live !== undefined && live === this.getBoundInstance(clientId);
   }
 
+  /**
+   * Stop the live sub-workflow run the client's run-mode frame shows (design
+   * §2.4). `address` must be that frame's own address, so a stop built before
+   * Back cannot reach a run the client no longer shows, and the client must be
+   * bound to the live child: a child this process does not run has nothing to
+   * stop here. The stop goes through the tree's root instance with the child
+   * path relative to it, so the child (and what it runs) stops and its parent
+   * keeps going.
+   */
+  async stopShownChildRun(
+    clientId: string,
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>
+  ): Promise<void> {
+    const shown = this.getShownChildRunAddress(clientId);
+    const top = this.inlineProjectionService.topFrame(clientId);
+    const topAddress = top ? inlineFrameAddress(top) : null;
+    if (!shown || !topAddress || !sameViewAddress(topAddress, address)) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    if (!this.isBoundToLiveChildRun(clientId)) {
+      throw new Error("This sub-workflow run is not running in this window");
+    }
+    const root = this.workflowInstanceRegistry.findInstanceForRunAddress({
+      workflowKey: shown.workflowKey,
+      runRef: shown.runRef,
+    });
+    if (!root || !(await root.stopChild(shown.child))) {
+      throw new Error("This sub-workflow run is no longer running");
+    }
+  }
+
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
   }

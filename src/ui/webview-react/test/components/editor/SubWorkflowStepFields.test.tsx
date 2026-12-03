@@ -369,7 +369,7 @@ describe("SubWorkflowStepFields", () => {
       expect(openedMessage()).toMatchObject({ segment: "p1" });
     });
 
-    it("replaces Edit with no link once the wrapper has started and launched its child", () => {
+    it("replaces Edit with a View run link once the wrapper has started and launched its child", () => {
       const step = wrapper("step-uuid", {
         _runtime: {
           stepId: "step-uuid",
@@ -385,7 +385,44 @@ describe("SubWorkflowStepFields", () => {
       expect(
         screen.queryByRole("button", { name: /Edit inline workflow/ })
       ).toBeNull();
-      expectNoChildRunNote();
+      const link = screen.getByRole("button", {
+        name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.VIEW_RUN),
+      });
+      fireEvent.click(link);
+
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+        child: {
+          workflowKey: "wf",
+          runRef: "run-root",
+          child: [{ segment: "step-uuid", attempt: 1 }],
+        },
+      });
+    });
+
+    it("offers no View run link on a draft, where no run can name the child", () => {
+      const step = wrapper("step-uuid", {
+        _runtime: {
+          stepId: "step-uuid",
+          startedAt: "2026-11-30T10:00:00.000Z",
+          childRun: { attempt: 1 },
+        },
+      });
+      useUiStore.setState({
+        displayedViewAddress: {
+          workflowKey: "wf" as never,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+        },
+      });
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().enterEditMode(0, step as never);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      expect(
+        screen.queryByRole("button", {
+          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.VIEW_RUN),
+        })
+      ).toBeNull();
     });
 
     it("switches from Edit to the started card on the live status alone, then drops the pending note once it settles", () => {
@@ -484,7 +521,7 @@ describe("SubWorkflowStepFields", () => {
 
     const CHILD = { childRun: { attempt: 1 } };
     const FINAL_CHILD = { childRunsByPass: { 1: { attempt: 1 } } };
-    /** The card offers no link (the step row opens the child) and no "no child" note. */
+    /** The card shows no "pending" or "no child" note, and nothing was opened on its own. */
     function expectNoChildRunNote() {
       expect(
         screen.queryByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)

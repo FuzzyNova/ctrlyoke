@@ -2371,6 +2371,11 @@ export interface RunViewLoadedMessage {
   pageTable?: import("../utils/RunViewPagedHistory").RunViewPageTableEntry[];
   initialPages?: import("../utils/RunViewPagedHistory").RunViewPages;
   runSummaries: RunSummary[];
+  /**
+   * A run-mode inline frame's own run summary (the child run it shows); the
+   * `runSummaries` above stay the root lineage's. Absent for any other address.
+   */
+  shownRunSummary?: RunSummary;
   workflowProperties: Record<string, unknown>;
   /** The exact run currently bound to execution, if the lineage is active. */
   executionRunRef?: import("./CtrlYokeTypes").RunRef;
@@ -3264,6 +3269,16 @@ export interface RunExecutionControlMessage {
     | typeof MESSAGE_TYPES.RESUME_RUN
     | typeof MESSAGE_TYPES.STOP_RUN;
   address: Extract<WorkflowViewAddress, { kind: "run" }>;
+}
+
+/**
+ * Webview -> Extension: stop the live sub-workflow run a run-mode inline frame
+ * shows. `address` is that frame's INLINE address; the host stops only that
+ * child through its root instance and refuses unless this client is bound to it.
+ */
+export interface StopChildRunMessage {
+  type: typeof MESSAGE_TYPES.STOP_CHILD_RUN;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
 }
 
 /** Webview -> Extension: ask a sibling VS Code owner to stop without touching its lock. */

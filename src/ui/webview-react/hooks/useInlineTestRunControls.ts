@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from "react";
 import {
   EXECUTION_STATES,
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_UI_TEXT,
   INLINE_TEST_RUN_ICON,
   MESSAGE_TYPES,
@@ -9,6 +10,7 @@ import {
   type WorkflowExecutionControlAction,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
+import { useWorkflowStore } from "@store/workflowStore";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
@@ -24,7 +26,11 @@ import {
   isWorkflowActive,
   type WorkflowExecutionControlsState,
 } from "@utils/status";
-import { workflowRunAddress, workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  topInlineFrameMode,
+  workflowRunAddress,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 
 /**
  * Why Test run cannot start now, or null when it can. The host re-checks every
@@ -120,11 +126,32 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   const activeAddress = active ? workflowRunAddress(active) : null;
   const pauseRequested = useIsPauseRequested(activeAddress);
   const disabledReason = useTestRunDisabledReason();
+  // A run-mode frame bound to its live child: Stop acts on that child, not on
+  // a Test run, and the frame's own execution state drives it.
+  const childStopAddress = useUiStore((s) => {
+    const top = s.inlineFrames[s.inlineFrames.length - 1];
+    return topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN &&
+      s.shownRunBoundLive &&
+      top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? top.address
+      : null;
+  });
+  const childExecutionState = useWorkflowStore((s) => s.executionState);
+  const childLive =
+    childStopAddress !== null && isWorkflowActive(childExecutionState);
 
   const onAction = useCallback(
     (action: WorkflowExecutionControlAction) => {
       if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN) {
         launchTestRun();
+        return;
+      }
+      if (childLive) {
+        if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.STOP) {
+          sendMessage(MESSAGE_TYPES.STOP_CHILD_RUN, {
+            address: childStopAddress,
+          });
+        }
         return;
       }
       if (!activeAddress) return;
@@ -138,7 +165,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
         sendMessage(MESSAGE_TYPES.STOP_RUN, { address: activeAddress });
       }
     },
-    [activeAddress]
+    [activeAddress, childLive, childStopAddress]
   );
 
   const testRunSlot = (enabled: boolean, title: string) => ({
@@ -150,6 +177,33 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     enabled,
     title,
   });
+
+  if (childLive) {
+    const controls = getWorkflowExecutionControls({
+      viewedExecutionState: childExecutionState,
+      viewedKind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      hasFile: true,
+      hasSteps: true,
+      pendingRewind: false,
+      executionRunLabel: INLINE_PROJECTION_UI_TEXT.STOP_CHILD_RUN_TARGET,
+      pauseRequested: false,
+    });
+    return {
+      slot1: testRunSlot(
+        false,
+        disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
+      ),
+      slot2: {
+        ...controls.slot2,
+        action: WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
+        enabled: false,
+        title: INLINE_PROJECTION_UI_TEXT.CHILD_RUN_NO_PAUSE,
+      },
+      slot3: controls.slot3,
+      isPausing: false,
+      onAction,
+    };
+  }
 
   if (active) {
     const controls = getWorkflowExecutionControls({

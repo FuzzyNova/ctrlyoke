@@ -166,6 +166,7 @@ interface AddressedRunView {
   importedFrom?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
   isSystemGenerated: boolean;
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
+  shownRunSummary?: RunViewLoadedMessage["shownRunSummary"];
 }
 
 /** Keep the snapshot index in run-view messages; full file bodies are fetched per consumer. */
@@ -737,14 +738,16 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     Log.debug(`${logPrefix} definition read at ${Date.now() - startTime}ms`);
 
     const historyManager = new OutputHistoryManager(workspaceRoot);
-    const [runSummaries, descriptor, integrity] = await Promise.all([
-      historyManager.getRunSummaries(address.workflowKey),
-      this.host.lineageRepository.readDescriptor(
-        workspaceRoot,
-        address.workflowKey
-      ),
-      WorkingFileManager.inspectDefinitionIntegrity(filePath),
-    ]);
+    const [runSummaries, descriptor, integrity, shownRunSummary] =
+      await Promise.all([
+        historyManager.getRunSummaries(address.workflowKey),
+        this.host.lineageRepository.readDescriptor(
+          workspaceRoot,
+          address.workflowKey
+        ),
+        WorkingFileManager.inspectDefinitionIntegrity(filePath),
+        shownRun ? historyManager.getRunSummaryAtAddress(shownRun) : undefined,
+      ]);
     const historyRun =
       shownRun ??
       (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
@@ -774,6 +777,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       workingFile,
       history,
       runSummaries,
+      ...(shownRunSummary ? { shownRunSummary } : {}),
       importedFrom: descriptor.importedFrom,
       workflowProperties,
       descriptorRevision: descriptor.revision,
@@ -1164,6 +1168,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         ? { pageTable: delivery.paged.pageTable, initialPages }
         : {}),
       runSummaries: view.runSummaries,
+      ...(view.shownRunSummary
+        ? { shownRunSummary: view.shownRunSummary }
+        : {}),
       workflowProperties: view.workflowProperties,
       executionRunRef: isChildView ? undefined : executionRunRef,
       // Never persisted (see WorkflowInstance.getActiveStepIndices), so this

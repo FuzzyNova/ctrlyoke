@@ -142,6 +142,7 @@ import { mergeSubWorkflowRuntime } from "@utils/subWorkflowRuntimeMerge";
 import { getReadyPreferredViewAddress } from "@/navigation/readyRoute";
 import {
   areWorkflowAddressesEqual,
+  isTopRunModeFrameAddress,
   workflowViewAddressKey,
   saveTargetAddress,
 } from "@utils/viewAddress";
@@ -2731,6 +2732,18 @@ export function createMessageHandlers(
       liveState,
     } = message;
     if (!address || !workingFile) return;
+    // A child run's snapshot belongs to the innermost run-mode frame only: one
+    // built before Back (or for a level no longer shown) must not paint over
+    // the view the client returned to.
+    if (
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+      !isTopRunModeFrameAddress(useUiStore.getState(), address)
+    ) {
+      WebviewLog.debug(
+        "[RUN_VIEW_LOADED] dropping a child-run snapshot for a frame that is not on top"
+      );
+      return;
+    }
     // A paged history ships CLI aggregates as `structured.pagedEventRefs`
     // (indices into the activity events *as received*). Expand them here, once,
     // before the history reaches workflowStore and before any live event can
@@ -3015,6 +3028,10 @@ export function createMessageHandlers(
       message.runDirectory,
       message.isSystemGenerated
     );
+    useUiStore.setState({
+      shownRunSummary: message.shownRunSummary ?? null,
+      shownRunBoundLive: isInlineRunSnapshot && liveState !== undefined,
+    });
     ui.setDefinitionChangedOutside(
       message.definitionChangedOutside
         ? { address, ...message.definitionChangedOutside }

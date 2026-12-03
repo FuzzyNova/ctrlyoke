@@ -96,6 +96,7 @@ import type {
   ContinueRunMessage,
   AppendAndContinueRunMessage,
   RunExecutionControlMessage,
+  StopChildRunMessage,
   SetStartPositionMessage,
   ReorderPromptsMessage,
   DiscardContinuationMessage,
@@ -4379,6 +4380,13 @@ export class DashboardMessageRouter {
       void this.workflowStepHandlers.handleRunExecutionControl(
         ctx,
         message as RunExecutionControlMessage
+      );
+    });
+
+    table.set(MESSAGE_TYPES.STOP_CHILD_RUN, (message, ctx) => {
+      void this.workflowStepHandlers.handleStopChildRun(
+        ctx,
+        message as StopChildRunMessage
       );
     });
 
