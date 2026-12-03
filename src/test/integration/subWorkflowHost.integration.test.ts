@@ -2231,12 +2231,12 @@ suite("Sub-workflow host end to end", () => {
       });
       const parent = createInstance();
       instances.push(parent);
-      // An imported run keeps its parentRun backlink but not the scope.
+      // An imported run keeps its place under its parent but not the scope.
       const original = TimelineRecorder.prototype.initializeRunAt;
       TimelineRecorder.prototype.initializeRunAt = function (
         ...args: Parameters<typeof original>
       ) {
-        args[8] = undefined;
+        args[7] = undefined;
         return original.apply(this, args);
       };
       try {
@@ -4132,13 +4132,12 @@ suite("Sub-workflow host end to end", () => {
         firstRoot.workflowKey,
       ]);
       assert.strictEqual(
-        (
-          await new WorkflowLineageRepository().readDescriptor(
+        "childLineages" in
+          (await new WorkflowLineageRepository().readDescriptor(
             workspace,
             firstRoot.workflowKey
-          )
-        ).childLineages,
-        undefined
+          )),
+        false
       );
     } finally {
       await disposeAll(instances, workspace);

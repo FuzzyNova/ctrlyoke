@@ -115,7 +115,7 @@ suite("CliRunSelector", () => {
     }
   });
 
-  test("child lineages match keys but do not contribute names or slugs", async () => {
+  test("test lineages match keys but do not contribute names or slugs", async () => {
     const parent = "build-2026-07-20T10-30-00-000" as WorkflowKey;
     const child = "build-2026-07-21T10-30-00-000" as WorkflowKey;
     const childOnly = "tests-2026-07-21T10-30-00-000" as WorkflowKey;
@@ -125,14 +125,14 @@ suite("CliRunSelector", () => {
         child,
         {
           workflowName: "Build",
-          parentLineage: { workflowKey: parent, stepKey: "build" },
+          testRunOf: { workflowKey: parent, inlinePath: "build" },
         } as WorkflowLineageDescriptor,
       ],
       [
         childOnly,
         {
           workflowName: "Tests",
-          parentLineage: { workflowKey: parent, stepKey: "tests" },
+          testRunOf: { workflowKey: parent, inlinePath: "tests" },
         } as WorkflowLineageDescriptor,
       ],
     ]);

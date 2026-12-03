@@ -2,10 +2,7 @@ import React from "react";
 import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
 import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useOpenedTestRun } from "@hooks/useOpenedTestRun";
-import {
-  useDisplayedChildRun,
-  useIsViewingChildRun,
-} from "@hooks/useDisplayedChildRun";
+import { useIsViewingChildRun } from "@hooks/useDisplayedChildRun";
 import { InlineProjectionBreadcrumb } from "../workflow/InlineProjectionBreadcrumb";
 import { TestRunBreadcrumb } from "../workflow/TestRunBreadcrumb";
 import { ChildRunBreadcrumb } from "../workflow/ChildRunBreadcrumb";
@@ -22,9 +19,7 @@ import { InlineTestRunsMenu } from "../workflow/InlineTestRunsMenu";
 export const InlineBreadcrumbBar: React.FC = () => {
   const isProjection = useIsViewingInlineProjection();
   const isTestRun = useOpenedTestRun() !== null;
-  const legacyChildRun = useDisplayedChildRun();
-  const viewingChildAddress = useIsViewingChildRun();
-  const isChildRun = legacyChildRun !== null || viewingChildAddress;
+  const isChildRun = useIsViewingChildRun();
   if (!isProjection && !isTestRun && !isChildRun) return null;
   return (
     <div

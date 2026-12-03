@@ -570,13 +570,6 @@ export class WorkflowOrchestrator
               descriptorRevision: descriptor.revision,
             };
           },
-          readChildLineages: async (workflowKey) =>
-            (
-              await this.lineageRepository.readDescriptor(
-                this.requireWorkspaceRoot(),
-                workflowKey
-              )
-            ).childLineages,
           readRunDefinition: async (workflowKey, runRef) =>
             (
               await this.readLineageDefinition({

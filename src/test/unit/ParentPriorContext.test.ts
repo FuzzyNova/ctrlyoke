@@ -1,3 +1,4 @@
+import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -302,7 +303,8 @@ suite("{ parent } prior context", () => {
           definitionRevision: 1,
         },
       };
-      const childManifest = await recorder.initializeRunAt(
+      const childManifest = await initializeLegacyChildRunAt(
+        recorder,
         childRunDir,
         childKey,
         1,
@@ -496,7 +498,8 @@ suite("{ parent } prior context", () => {
         unscopedRunRef
       );
       await fs.mkdir(unscopedDir, { recursive: true });
-      const unscopedManifest = await recorder.initializeRunAt(
+      const unscopedManifest = await initializeLegacyChildRunAt(
+        recorder,
         unscopedDir,
         childKey,
         2,

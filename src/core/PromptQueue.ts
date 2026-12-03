@@ -31,7 +31,6 @@ import {
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
 import type {
   ChildRunLaunchContext,
-  SubWorkflowParentLink,
   ChildRunAddress,
   ChildRunLaunchTarget,
 } from "../types/SubWorkflowTypes";
@@ -2729,7 +2728,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public async promoteToNewRun(
     workspaceFolderPath: string,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink,
     launchContext?: ChildRunLaunchContext,
     /** A RunRef this instance already holds the lineage's runner lock under. */
     reservedRunRef?: RunRef
@@ -2758,7 +2756,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workspaceFolderPath,
       workflowKey,
       startedAt,
-      parentRun,
       launchContext,
       reservedRunRef
     );

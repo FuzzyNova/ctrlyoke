@@ -1,3 +1,4 @@
+import { stampLegacyParentRun } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import * as fs from "fs/promises";
@@ -23,7 +24,6 @@ import {
   EXECUTION_STATES,
   STEP_STATUS,
   STEP_TYPES,
-  subWorkflowRerunRefusal,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
@@ -1362,8 +1362,11 @@ suite("WorkingFileManager", () => {
         workspace,
         workflowKey as any,
         Date.now(),
-        launch?.parentRun,
         launch?.launchContext
+      );
+      await stampLegacyParentRun(
+        WorkflowPaths.manifestPath(workspace, workflowKey as any, runRef),
+        launch?.parentRun
       );
       return { workflowKey, runRef };
     }
@@ -1431,68 +1434,6 @@ suite("WorkingFileManager", () => {
         sourceDefinitionPath: "flows/a.yaml",
         trustIdentityPath: "flows/trusted.yaml",
       });
-    });
-
-    test("refuses a re-run of a sub-workflow's own lineage", async () => {
-      tmpWorkspace = await makeTmpWorkspace();
-      const { workflowKey, runRef } = await makeSourceRun(
-        tmpWorkspace,
-        [],
-        EXECUTION_STATES.COMPLETED
-      );
-      const descriptorPath = WorkflowPaths.descriptorPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey
-      );
-      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
-      descriptor.parentLineage = { workflowKey: "parent", stepKey: "step" };
-      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
-      await assert.rejects(
-        WorkingFileManager.seedNewRun(
-          tmpWorkspace,
-          workflowKey as WorkflowKey,
-          runRef as RunRef
-        ),
-        (error: Error) =>
-          error.message === subWorkflowRerunRefusal("Source Workflow")
-      );
-    });
-
-    test("refuses a re-run of an imported child", async () => {
-      tmpWorkspace = await makeTmpWorkspace();
-      const { workflowKey, runRef } = await makeSourceRun(
-        tmpWorkspace,
-        [],
-        EXECUTION_STATES.COMPLETED
-      );
-      const manifestPath = WorkflowPaths.manifestPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey,
-        runRef as RunRef
-      );
-      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-      manifest.parentRun = {
-        workflowKey: "parent",
-        runRef: "run-parent",
-        phase: "queue",
-        stepId: "step",
-      };
-      await fs.writeFile(manifestPath, JSON.stringify(manifest));
-      const descriptorPath = WorkflowPaths.descriptorPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey
-      );
-      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
-      descriptor.importedFrom = { source: "bundle" };
-      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
-      await assert.rejects(
-        WorkingFileManager.seedNewRun(
-          tmpWorkspace,
-          workflowKey as WorkflowKey,
-          runRef as RunRef
-        ),
-        /imported child run/
-      );
     });
 
     test("seeds a new run from an existing run's persisted definition", async () => {

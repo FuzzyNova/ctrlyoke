@@ -14,7 +14,7 @@ import type {
   ParsedPromptFile,
   WorkflowLineageCreationOptions,
 } from "../../types/CtrlYokeTypes";
-import { ChildLineageBusyError } from "./ChildLineageReservation";
+import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
@@ -128,7 +128,7 @@ export class PromptFileLoader {
       );
     } catch (error) {
       // The parent's step reports a busy child lineage under its onFail.
-      if (error instanceof ChildLineageBusyError) throw error;
+      if (error instanceof HiddenLineageBusyError) throw error;
       notifyUserFeedback(
         this.userFeedbackSink,
         USER_FEEDBACK_SEVERITY.ERROR,
@@ -318,7 +318,7 @@ export class PromptFileLoader {
       } catch (error) {
         // A child launch without its lineage has no run to report on, so its
         // failure must reach the launching step rather than fall back.
-        if (lineageOptions?.childLineage || lineageOptions?.childRun) {
+        if (lineageOptions?.testLineage || lineageOptions?.childRun) {
           throw error;
         }
         Log.error("[PromptFileLoader] Failed to create working file:", error);

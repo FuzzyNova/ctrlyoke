@@ -1,3 +1,4 @@
+import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
@@ -931,7 +932,8 @@ suite("WorkflowOrchestrator addressed run launch context", () => {
       runId: number,
       launchContext?: ChildRunLaunchContext
     ) => {
-      await recorder.initializeRunAt(
+      await initializeLegacyChildRunAt(
+        recorder,
         WorkflowPaths.runDir(root, key, runRef),
         key,
         runId,

@@ -323,7 +323,6 @@ suite("InlineTestRunLauncher (I4)", () => {
       workflowKey: parent.workflowKey,
       inlinePath: parent.stepIds[0],
     });
-    assert.strictEqual(descriptor.parentLineage, undefined);
     const manifest = await new TimelineRecorder().readManifest(
       WorkflowPaths.manifestPath(workspace, handle.workflowKey, handle.runRef)
     );
@@ -988,8 +987,6 @@ suite("InlineTestRunLauncher (I4)", () => {
         before,
         "the parent run's files are byte-identical"
       );
-      const root = await lineages.readDescriptor(workspace, parent.workflowKey);
-      assert.strictEqual(root.childLineages, undefined, "no child entry");
     });
 
     test("a seeded re-run of a test run reads the same parent run and scope", async () => {

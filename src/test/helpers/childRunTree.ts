@@ -68,7 +68,6 @@ export async function writeChildRunFixture(
     state,
     1,
     undefined,
-    undefined,
     fixture.launchContext
   );
   await recorder.appendEvents(

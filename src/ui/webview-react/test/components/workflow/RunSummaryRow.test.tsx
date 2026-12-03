@@ -60,37 +60,6 @@ function renderRow(tier: WorkflowRowTier) {
 }
 
 describe("RunSummaryRow", () => {
-  it("shows no parent link, even for a run that still records a parent", () => {
-    render(
-      <RunSummaryRow
-        row={{
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          summary: {
-            ...summary,
-            parentRun: {
-              workflowKey: "parent" as never,
-              runRef: "parent-run" as never,
-              phase: "queue" as const,
-              stepId: "step-id",
-            },
-            parentRunName: "Parent workflow",
-          },
-        }}
-        rowKey="run:wf:run-14"
-        isViewed={false}
-        isPending={false}
-        isLive={false}
-        canDelete={false}
-        onSelect={vi.fn()}
-      />
-    );
-
-    expect(screen.queryByText(/Started by/)).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Parent workflow" })
-    ).toBeNull();
-  });
-
   it("shows the run's settled run time after its usage", () => {
     const { container } = render(
       <RunSummaryRow

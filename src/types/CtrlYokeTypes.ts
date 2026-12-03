@@ -918,18 +918,9 @@ export interface WorkflowLineageDescriptor {
     bundleName: string;
   };
   /**
-   * Child lineages launched from this lineage's steps, keyed by the parent
-   * step key (`stepKeyOfParentLink`). Written only by
-   * `WorkflowLineageRepository.resolveChildLineage`, under this descriptor's
-   * lock. Optional and additive: no schema bump, older writers spread it along.
-   */
-  childLineages?: { [stepKey: string]: WorkflowKey };
-  /** Back-link on a child lineage: the parent lineage and step it belongs to. */
-  parentLineage?: { workflowKey: WorkflowKey; stepKey: string };
-  /**
    * Test lineages of this (root) lineage's inline workflows (I4), keyed by
    * `inlinePathKey`. Written only by `WorkflowLineageRepository.resolveTestLineage`
-   * under this descriptor's lock. Optional and additive, like `childLineages`.
+   * under this descriptor's lock. Optional and additive.
    */
   testRunLineages?: { [inlinePathKey: string]: WorkflowKey };
   /**
@@ -944,7 +935,7 @@ export interface WorkflowLineageDescriptor {
   /**
    * Back-link on a test lineage: the root lineage and the inline path (an
    * `inlinePathKey`) it tests. Never carries a client or projection identity.
-   * A test lineage has no `parentLineage`: it is not a child run of anything.
+   * A test lineage is not a child run of anything.
    */
   testRunOf?: { workflowKey: WorkflowKey; inlinePath: string };
   /** Monotonic; never decremented after deletion. */
@@ -970,32 +961,28 @@ export interface WorkflowLineageCreationOptions {
   existingWorkflowKey?: WorkflowKey;
   isSystemGenerated?: boolean;
   /**
-   * A parent step's launch of a child (I5): the draft goes into the child
-   * lineage the parent's index names for this step, allocated on first use.
+   * A Test run's launch (I4): the draft goes into the hidden test lineage the
+   * root's `testRunLineages` names for this inline path, allocated on first
+   * use.
    */
-  childLineage?: ChildLineageLaunch;
+  testLineage?: TestLineageLaunch;
   /**
    * A parent step's launch of a child run: the draft is written into a
    * staging directory under the parent run (`children/<segment>/.staging-*`)
    * and published as the next attempt when the child starts. No lineage is
-   * created. Test runs still use `childLineage`.
+   * created.
    */
   childRun?: import("./SubWorkflowTypes").ChildRunLaunchTarget;
 }
 
-/** Where a launched child's lineage comes from, and how its launch reserves it. */
-export interface ChildLineageLaunch {
-  parentWorkflowKey: WorkflowKey;
-  /** `stepKeyOfParentLink` of the launching step (an `inlinePathKey` for a test run). */
-  stepKey: string;
+/** Where a Test run's lineage comes from, and how its launch reserves it. */
+export interface TestLineageLaunch {
+  /** The root lineage whose inline workflow is tested. */
+  rootWorkflowKey: WorkflowKey;
+  /** The `inlinePathKey` of the tested inline workflow. */
+  inlinePathKey: string;
   /**
-   * The launch is a Test run (I4): `parentWorkflowKey` is the root lineage and
-   * `stepKey` the inline path key, resolved through the root's
-   * `testRunLineages` instead of `childLineages`.
-   */
-  testRun?: true;
-  /**
-   * Takes the child lineage's start reservation (its runner lock). Called
+   * Takes the test lineage's start reservation (its runner lock). Called
    * after the lineage is resolved and before anything in it is touched;
    * throws when an older run still owns the lineage.
    */

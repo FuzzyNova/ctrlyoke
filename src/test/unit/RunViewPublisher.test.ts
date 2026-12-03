@@ -183,7 +183,6 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
     >
   ) {}
 
-  public parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
   public descriptorMissing = false;
 
   async readDescriptor(): Promise<{
@@ -194,7 +193,6 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
     importedFrom?: NonNullable<
       import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"]
     >;
-    parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
   }> {
     this.events.push("read");
     if (this.descriptorMissing) throw new Error("ENOENT: no descriptor");
@@ -204,7 +202,6 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
       workflowName: "fixture",
       isSystemGenerated: false,
       importedFrom: this.importedFrom,
-      ...(this.parentLineage ? { parentLineage: this.parentLineage } : {}),
     };
   }
 }
@@ -331,7 +328,8 @@ suite("RunViewPublisher", () => {
 
     async function assertUnavailable(
       configure: (repository: FakeLineageRepository) => void,
-      notice: string
+      notice: string,
+      viewAddress: WorkflowViewAddress = address
     ): Promise<void> {
       const { root, publisher, registry, events, lineageRepository } =
         await createPublisher();
@@ -346,7 +344,7 @@ suite("RunViewPublisher", () => {
         await assert.rejects(
           () =>
             publisher.loadRunViewForClient(
-              address,
+              viewAddress,
               (message) => sent.push(message),
               "client-a",
               "request-1"
@@ -368,12 +366,11 @@ suite("RunViewPublisher", () => {
     }
 
     test("a deleted sub-workflow run is reported unavailable before binding", async () => {
-      await assertUnavailable((repository) => {
-        repository.parentLineage = {
-          workflowKey: "parent" as WorkflowKey,
-          stepKey: "step-1",
-        };
-      }, RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN);
+      await assertUnavailable(
+        () => {},
+        RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN,
+        { ...address, child: [{ segment: "step-1", attempt: 1 }] }
+      );
     });
 
     test("a deleted top-level run is reported unavailable", async () => {

@@ -150,10 +150,6 @@ export interface InlineProjectionServicePort {
   readBaseRevisions(
     base: WorkflowLineageViewAddress
   ): Promise<{ definitionRevision: number; descriptorRevision: number }>;
-  /** A lineage descriptor's `childLineages` index (step key → child lineage). */
-  readChildLineages(
-    workflowKey: WorkflowKey
-  ): Promise<Readonly<Record<string, WorkflowKey>> | undefined>;
   /** A run's working file, to follow a child-run link one level deeper. */
   readRunDefinition(
     workflowKey: WorkflowKey,
@@ -1404,9 +1400,8 @@ export class InlineProjectionService {
   }
 
   /**
-   * The child run a step launched: its `_runtime` records the run, and its
-   * lineage comes from there or from the parent descriptor's `childLineages`.
-   * A relocated child (a recorded `childRun`) is a child address under the
+   * The child run a step launched: its `_runtime` records the run. A
+   * relocated child (a recorded `childRun`) is a child address under the
    * parent run, which only a run base can name.
    */
   private async childRunOf(
@@ -1434,17 +1429,9 @@ export class InlineProjectionService {
     }
     const launched = launchedChildRun(step);
     if (!launched) return undefined;
-    let workflowKey = launched.workflowKey;
-    if (!workflowKey) {
-      try {
-        workflowKey = (await this.port.readChildLineages(parent.workflowKey))?.[
-          stepKey
-        ];
-      } catch {
-        workflowKey = undefined;
-      }
-    }
-    return workflowKey ? { workflowKey, runRef: launched.runRef } : undefined;
+    return launched.workflowKey
+      ? { workflowKey: launched.workflowKey, runRef: launched.runRef }
+      : undefined;
   }
 
   private async chainCommit<T>(

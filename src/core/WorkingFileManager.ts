@@ -21,7 +21,7 @@ import type {
   WorkingFileWorktreeRuntimePatch,
   WorkflowTokenTotals,
   WorkflowLineageCreationOptions,
-  ChildLineageLaunch,
+  TestLineageLaunch,
   ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
@@ -29,7 +29,6 @@ import type {
   ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunLaunchTarget,
-  SubWorkflowParentLink,
 } from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
@@ -47,7 +46,6 @@ import {
   type RunDefinitionDecision,
   type RunDefinitionIntegrity,
   NODE_ERROR_CODES,
-  subWorkflowRerunRefusal,
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { pathsEqual } from "../utils/PathCasing";
@@ -1021,13 +1019,13 @@ export class WorkingFileManager {
     if (options?.childRun) {
       throw new Error("A child run launch is staged by createChildRunDraft");
     }
-    const { workflowKey, draftFilePath } = options?.childLineage
-      ? await this.createChildLineageDraftTarget(
+    const { workflowKey, draftFilePath } = options?.testLineage
+      ? await this.createTestLineageDraftTarget(
           workspaceFolderPath,
           nameForFile,
           workflowName,
           originalFilePath,
-          options.childLineage,
+          options.testLineage,
           options.isSystemGenerated
         )
       : await this.lineageRepository.createLineage(
@@ -1118,28 +1116,24 @@ export class WorkingFileManager {
   }
 
   /**
-   * The draft target of a parent step's child launch (I5): the child lineage
-   * the parent's index names for that step, allocated on first use, reserved
+   * The draft target of a Test run's launch (I4): the test lineage the
+   * root's index names for that inline path, allocated on first use, reserved
    * before anything in it is written. A reused lineage's name and source file
    * follow the definition being launched now; a refused reservation leaves the
    * lineage, its runs and its descriptor exactly as they were.
    */
-  private async createChildLineageDraftTarget(
+  private async createTestLineageDraftTarget(
     workspaceFolderPath: string,
     nameForFile: string,
     workflowName: string,
     originalFilePath: string | undefined,
-    launch: ChildLineageLaunch,
+    launch: TestLineageLaunch,
     isSystemGenerated: boolean | undefined
   ): Promise<{ workflowKey: WorkflowKey; draftFilePath: string }> {
-    const resolve = launch.testRun
-      ? this.lineageRepository.resolveTestLineage
-      : this.lineageRepository.resolveChildLineage;
-    const resolved = await resolve.call(
-      this.lineageRepository,
+    const resolved = await this.lineageRepository.resolveTestLineage(
       workspaceFolderPath,
-      launch.parentWorkflowKey,
-      launch.stepKey,
+      launch.rootWorkflowKey,
+      launch.inlinePathKey,
       {
         nameHint: nameForFile,
         workflowName,
@@ -1213,7 +1207,6 @@ export class WorkingFileManager {
     workspaceFolderPath: string,
     workflowKey: WorkflowKey,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink,
     launchContext?: ChildRunLaunchContext,
     reservedRunRef?: RunRef
   ): Promise<{
@@ -1287,7 +1280,6 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      parentRun,
       launchContext
     );
     await WorkingFileManager.publishAnchoredRun(
@@ -1426,7 +1418,6 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      undefined,
       launchContext
     );
     const segmentDir = WorkflowPaths.childSegmentDir(
@@ -1612,17 +1603,6 @@ export class WorkingFileManager {
       workspaceFolderPath,
       workflowKey
     );
-    // A sub-workflow's lineage holds the runs its parent launched; a root run
-    // seeded into it would be nobody's child yet sit in that history. Every
-    // Re-run path (dashboard, start-from-the-top, CLI) seeds through here.
-    if (sourceDescriptor.parentLineage) {
-      throw new Error(subWorkflowRerunRefusal(sourceDescriptor.workflowName));
-    }
-    const sourceManifest = await new TimelineRecorder()
-      .readManifest(
-        WorkflowPaths.manifestPath(workspaceFolderPath, workflowKey, fromRunRef)
-      )
-      .catch(() => undefined);
     const sourceContext = await readRunLaunchContext(
       workspaceFolderPath,
       { workflowKey, runRef: fromRunRef },
@@ -1632,15 +1612,6 @@ export class WorkingFileManager {
         ),
       }
     );
-    if (
-      sourceManifest?.parentRun &&
-      !sourceContext &&
-      (sourceDescriptor.importedFrom || source._runtime?.importedFrom)
-    ) {
-      throw new Error(
-        "Cannot re-run an imported child run: its source definition paths belong to another workspace"
-      );
-    }
     // A child run's context, or a seeded re-run's (which kept only these two
     // paths), carries over so a re-run of a re-run keeps the same definition.
     // A Test run's re-run is still a test (its lineage is the test lineage), so
@@ -1738,7 +1709,6 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      undefined,
       seededContext
     );
     await WorkingFileManager.publishAnchoredRun(

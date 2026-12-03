@@ -213,7 +213,6 @@ export interface HistorySearchCommandService {
 interface HistoryListRow {
   workflowKey: WorkflowKey;
   workflowName: string;
-  parentLineage?: WorkflowLineageDescriptor["parentLineage"];
   /** Set on a test run's lineage (I4); listed only with `--include-tests`. */
   testRunOf?: WorkflowLineageDescriptor["testRunOf"];
   isFavorite: boolean;
@@ -2172,9 +2171,6 @@ function createHistoryListRow(
   return {
     workflowKey,
     workflowName,
-    ...(descriptor?.parentLineage
-      ? { parentLineage: descriptor.parentLineage }
-      : {}),
     ...(descriptor?.testRunOf ? { testRunOf: descriptor.testRunOf } : {}),
     isFavorite: descriptor?.isFavorite ?? false,
     createdAt: descriptor?.createdAt ?? null,
@@ -2184,9 +2180,9 @@ function createHistoryListRow(
   };
 }
 
-/** The lineage a row nests under: its parent run's lineage, or the root it tests. */
+/** The lineage a row nests under: the root it tests. */
 function historyListRowParent(row: HistoryListRow): WorkflowKey | undefined {
-  return row.parentLineage?.workflowKey ?? row.testRunOf?.workflowKey;
+  return row.testRunOf?.workflowKey;
 }
 
 function renderHistoryList(

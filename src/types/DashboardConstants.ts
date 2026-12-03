@@ -6385,8 +6385,6 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   warning: "Completed with a warning",
   /** Accessible name of a child run's breadcrumb (`ChildRunBreadcrumb`). */
   breadcrumbNav: "Sub-workflow breadcrumb",
-  /** A child run's breadcrumb root when its parent run is gone. */
-  parentRunUnavailable: "Parent run unavailable",
   outcome: "Outcome",
   failure: "Failure",
   branch: "Branch",
@@ -6416,14 +6414,6 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   previewDisabledChildNote:
     "The child's step is disabled, so the child starts, skips it and runs nothing.",
 } as const;
-
-/**
- * Why a sub-workflow's own lineage cannot be re-run directly: it runs only as
- * a step of its parent (or as a Test run of its inline definition).
- */
-export function subWorkflowRerunRefusal(workflowName: string): string {
-  return `"${workflowName}" is a sub-workflow, so it runs only as a step of its parent workflow. Re-run the top-level workflow, or use Test run to run an inline sub-workflow on its own.`;
-}
 
 /** The execution preview's "Runs <file>" entry for a file-referenced child. */
 export function formatSubWorkflowRunsLabel(workflowPath: string): string {

@@ -1,3 +1,4 @@
+import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as nodeFs from "fs";
@@ -1103,7 +1104,8 @@ suite("PromptEditorSupportService", () => {
           JSON.stringify({ steps: [{ prompt: "implement $parent:previous" }] }),
           "utf8"
         );
-        await recorder.initializeRunAt(
+        await initializeLegacyChildRunAt(
+          recorder,
           runDir,
           childKey,
           runId,

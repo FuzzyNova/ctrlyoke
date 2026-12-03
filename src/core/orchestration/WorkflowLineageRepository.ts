@@ -62,14 +62,14 @@ export interface AllocatedRun {
   draftFilePathToRemove?: string;
 }
 
-export interface ResolvedChildLineage {
+export interface ResolvedHiddenLineage {
   workflowKey: WorkflowKey;
   /** True when this call allocated the lineage; false when it reused one. */
   created: boolean;
   descriptor: WorkflowLineageDescriptor;
 }
 
-export interface ChildLineageOptions {
+export interface HiddenLineageOptions {
   /** Hint for the new lineage's `WorkflowKey`. */
   nameHint: string;
   /** Display name for the new lineage's descriptor. */
@@ -79,7 +79,7 @@ export interface ChildLineageOptions {
 }
 
 /** One hidden child lineage and the lineage whose index names it. */
-export interface ChildLineageLink {
+export interface HiddenLineageLink {
   workflowKey: WorkflowKey;
   parentWorkflowKey: WorkflowKey;
 }
@@ -92,13 +92,12 @@ export interface DeletedRun {
 }
 
 /**
- * One of the two indexes a lineage descriptor keeps for hidden lineages that
- * travel with it: child lineages (`childLineages`/`parentLineage`) and test
- * lineages (`testRunLineages`/`testRunOf`). The table keeps their lookup,
- * back-link and publish rules in one place so both allocate identically.
+ * The index a lineage descriptor keeps for the hidden lineages that travel
+ * with it: test lineages (`testRunLineages`/`testRunOf`). The table keeps their
+ * lookup, back-link and publish rules in one place.
  */
 interface HiddenLineageIndex {
-  kind: "child" | "test";
+  kind: "test";
   entries(parent: WorkflowLineageDescriptor): { [key: string]: WorkflowKey };
   /** The index entry for `entryKey`; only an own property counts. */
   read(
@@ -121,7 +120,7 @@ interface HiddenLineageIndex {
   creationLink(
     parentKey: WorkflowKey,
     entryKey: string
-  ): Pick<WorkflowLineageDescriptor, "parentLineage" | "testRunOf">;
+  ): Pick<WorkflowLineageDescriptor, "testRunOf">;
   parentOf(child: WorkflowLineageDescriptor): WorkflowKey | undefined;
   entryKeyOf(child: WorkflowLineageDescriptor): string | undefined;
   deletedMessage(parentKey: WorkflowKey): string;
@@ -137,25 +136,6 @@ function readOwnEntry<T>(
 }
 
 const HIDDEN_LINEAGE_INDEXES = {
-  CHILD: {
-    kind: "child",
-    entries: (parent) => parent.childLineages ?? {},
-    read: (parent, entryKey) => readOwnEntry(parent.childLineages, entryKey),
-    publish: (parent, entryKey, childKey) => ({
-      ...parent,
-      childLineages: { ...parent.childLineages, [entryKey]: childKey },
-    }),
-    backLinkNames: (child, parentKey, entryKey) =>
-      child.parentLineage?.workflowKey === parentKey &&
-      child.parentLineage.stepKey === entryKey,
-    creationLink: (parentKey, entryKey) => ({
-      parentLineage: { workflowKey: parentKey, stepKey: entryKey },
-    }),
-    parentOf: (child) => child.parentLineage?.workflowKey,
-    entryKeyOf: (child) => child.parentLineage?.stepKey,
-    deletedMessage: (parentKey) =>
-      `Workflow "${parentKey}" was deleted while its step was launching a child workflow`,
-  },
   TEST: {
     kind: "test",
     entries: (parent) => parent.testRunLineages ?? {},
@@ -188,8 +168,8 @@ const HIDDEN_LINEAGE_INDEXES = {
  */
 export class WorkflowLineageRepository {
   /**
-   * Child lineages allocated (back-link written) whose parent index entry
-   * failed to publish, keyed by parent + step. The next resolve adopts them
+   * Test lineages allocated (back-link written) whose root index entry
+   * failed to publish, keyed by root + inline path. The next resolve adopts them
    * instead of allocating a duplicate. Process-local: a crash between the two
    * writes leaves an unreferenced hidden lineage, which is harmless.
    */
@@ -214,7 +194,6 @@ export class WorkflowLineageRepository {
     },
     options?: WorkflowLineageCreationOptions & {
       importedFrom?: WorkflowLineageDescriptor["importedFrom"];
-      parentLineage?: WorkflowLineageDescriptor["parentLineage"];
       testRunOf?: WorkflowLineageDescriptor["testRunOf"];
     }
   ): Promise<CreatedLineage> {
@@ -264,9 +243,6 @@ export class WorkflowLineageRepository {
       ...(options?.isSystemGenerated ? { isSystemGenerated: true } : {}),
       ...(provenance ?? {}),
       ...(options?.importedFrom ? { importedFrom: options.importedFrom } : {}),
-      ...(options?.parentLineage
-        ? { parentLineage: options.parentLineage }
-        : {}),
       ...(options?.testRunOf ? { testRunOf: options.testRunOf } : {}),
       isFavorite: false,
       createdAt: now,
@@ -756,44 +732,19 @@ export class WorkflowLineageRepository {
   }
 
   /**
-   * Returns the child lineage for `(parentWorkflowKey, stepKey)`, allocating it
-   * on first use. The whole lookup/allocate/publish sequence runs under the
-   * parent descriptor's lock, which is the outermost lock: nothing here takes a
-   * parent lock while holding a child's, and the child is written without a lock.
-   *
-   * An index entry is trusted only when the child descriptor exists and its
-   * `parentLineage` names this parent and step. Anything else (missing
-   * directory, mismatched back-link) allocates fresh and overwrites the entry;
-   * it never adopts another lineage. A child allocated by an earlier call whose
-   * index publish failed is adopted rather than duplicated.
-   */
-  async resolveChildLineage(
-    workspaceRoot: string,
-    parentWorkflowKey: WorkflowKey,
-    stepKey: string,
-    options: ChildLineageOptions
-  ): Promise<ResolvedChildLineage> {
-    return this.resolveIndexedLineage(
-      workspaceRoot,
-      parentWorkflowKey,
-      HIDDEN_LINEAGE_INDEXES.CHILD,
-      stepKey,
-      options
-    );
-  }
-
-  /**
    * Returns the test lineage of `rootWorkflowKey`'s inline workflow at
-   * `inlinePathKey` (I4), allocating it on first use. Same protocol as
-   * {@link resolveChildLineage}, over `testRunLineages` and the `testRunOf`
-   * back-link. The root may itself be a child lineage.
+   * `inlinePathKey` (I4), allocating it on first use, over `testRunLineages`
+   * and the `testRunOf` back-link. The lookup, allocation and publish run
+   * under the root descriptor's lock, which is the outermost lock: nothing here
+   * takes a root lock while holding a test lineage's, and the test lineage is
+   * written without a lock.
    */
   async resolveTestLineage(
     workspaceRoot: string,
     rootWorkflowKey: WorkflowKey,
     inlinePathKey: string,
-    options: ChildLineageOptions
-  ): Promise<ResolvedChildLineage> {
+    options: HiddenLineageOptions
+  ): Promise<ResolvedHiddenLineage> {
     return this.resolveIndexedLineage(
       workspaceRoot,
       rootWorkflowKey,
@@ -804,17 +755,20 @@ export class WorkflowLineageRepository {
   }
 
   /**
-   * The shared lookup-or-allocate for both hidden-lineage indexes. Lock order,
-   * back-link check, index publication without a `revision` bump and the
-   * process-local recovery of an unpublished allocation are identical for both.
+   * The lookup-or-allocate for a hidden-lineage index: an index entry is
+   * trusted only when the test descriptor exists and its back-link names this
+   * root and entry (anything else allocates fresh and overwrites the entry; it
+   * never adopts another lineage), the index is published without a `revision`
+   * bump, and an allocation whose publish failed is adopted by the next call
+   * rather than duplicated.
    */
   private async resolveIndexedLineage(
     workspaceRoot: string,
     parentWorkflowKey: WorkflowKey,
     index: HiddenLineageIndex,
     entryKey: string,
-    options: ChildLineageOptions
-  ): Promise<ResolvedChildLineage> {
+    options: HiddenLineageOptions
+  ): Promise<ResolvedHiddenLineage> {
     const parentDescriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
       parentWorkflowKey
@@ -919,8 +873,8 @@ export class WorkflowLineageRepository {
   }
 
   /**
-   * Every hidden lineage under `rootKey` (child lineages and test lineages),
-   * recursively, parents before their children. An index entry is followed
+   * Every hidden test lineage under `rootKey`, recursively, parents before
+   * their children. An index entry is followed
    * only when the descriptor exists and its back-link names that parent and
    * entry; a missing or mismatched one is skipped, never adopted. Read-only
    * and cycle-safe.
@@ -928,8 +882,8 @@ export class WorkflowLineageRepository {
   async collectChildLineages(
     workspaceRoot: string,
     rootKey: WorkflowKey
-  ): Promise<ChildLineageLink[]> {
-    const found: ChildLineageLink[] = [];
+  ): Promise<HiddenLineageLink[]> {
+    const found: HiddenLineageLink[] = [];
     const seen = new Set<WorkflowKey>([rootKey]);
     const visit = async (parentKey: WorkflowKey): Promise<void> => {
       const parent = await this.tryReadDescriptor(workspaceRoot, parentKey);
@@ -958,33 +912,18 @@ export class WorkflowLineageRepository {
 
   /**
    * Like {@link collectChildLineages}, but taken under `rootKey`'s descriptor
-   * lock (the lock `resolveChildLineage` uses), so no launch can allocate a
-   * new child into the tree while the caller inspects it. The caller must not
+   * lock (the lock `resolveTestLineage` uses), so no launch can allocate a
+   * new test lineage into the tree while the caller inspects it. The caller must not
    * hold the lock while it moves the lineage: the lock file lives inside it.
    */
   async collectChildLineagesLocked(
     workspaceRoot: string,
     rootKey: WorkflowKey
-  ): Promise<ChildLineageLink[]> {
+  ): Promise<HiddenLineageLink[]> {
     if (!(await this.tryReadDescriptor(workspaceRoot, rootKey))) return [];
     return withFileLock(
       WorkflowPaths.descriptorPath(workspaceRoot, rootKey),
       () => this.collectChildLineages(workspaceRoot, rootKey)
-    );
-  }
-
-  /**
-   * True when `key` is a hidden child that its parent's index still names,
-   * so it travels with that parent instead of standing alone.
-   */
-  async isIndexedChildLineage(
-    workspaceRoot: string,
-    key: WorkflowKey
-  ): Promise<boolean> {
-    return this.isIndexedLineage(
-      workspaceRoot,
-      key,
-      HIDDEN_LINEAGE_INDEXES.CHILD
     );
   }
 
@@ -1003,15 +942,12 @@ export class WorkflowLineageRepository {
     );
   }
 
-  /** True for either kind of indexed hidden lineage: it travels with its parent. */
+  /** True for an indexed hidden lineage: it travels with its parent. */
   async isIndexedHiddenLineage(
     workspaceRoot: string,
     key: WorkflowKey
   ): Promise<boolean> {
-    return (
-      (await this.isIndexedChildLineage(workspaceRoot, key)) ||
-      (await this.isIndexedTestLineage(workspaceRoot, key))
-    );
+    return this.isIndexedTestLineage(workspaceRoot, key);
   }
 
   private async isIndexedLineage(
@@ -1260,7 +1196,7 @@ export class WorkflowLineageRepository {
     workspaceRoot: string,
     workflowKey: WorkflowKey,
     workflowName: string,
-    hiddenLink: Pick<WorkflowLineageDescriptor, "parentLineage" | "testRunOf">,
+    hiddenLink: Pick<WorkflowLineageDescriptor, "testRunOf">,
     runRef: RunRef
   ): Promise<boolean> {
     let runId: number | undefined;

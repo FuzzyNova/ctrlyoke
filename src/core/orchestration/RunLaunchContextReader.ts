@@ -118,47 +118,31 @@ function warnRejectedOnce(runFilePath: string, reason: string): void {
   );
 }
 
-/** Longest `parentLineage` chain followed before assuming the worst. */
-const MAX_LINEAGE_CHAIN_DEPTH = 64;
-
 /**
- * Whether a lineage is inside a Test run's tree: its descriptor has
- * `testRunOf`, or its `parentLineage` chain reaches one that does. The
- * descriptors are ctrlyoke's own (not the agent-writable run directory), so an
- * edited manifest cannot change the answer.
- *
- * Isolation only ever restricts, so doubt keeps it: a chain that cannot be
- * read past a descriptor that names a parent, loops, or is implausibly deep
- * counts as inside the tree. A lineage whose own descriptor cannot be read
- * has no chain to follow and is not.
+ * Whether a lineage is a Test run's: its descriptor has `testRunOf`. A child
+ * run lives under its root run and is addressed by the root's key, so the
+ * root's descriptor decides for the whole tree. The descriptors are
+ * ctrlyoke's own (not the agent-writable run directory), so an edited
+ * manifest cannot change the answer. A lineage whose descriptor cannot be
+ * read is not one.
  */
 export async function isTestLineage(
   lineages: Pick<WorkflowLineageRepository, "tryReadDescriptor">,
   stateRoot: string,
   workflowKey: WorkflowKey
 ): Promise<boolean> {
-  const visited = new Set<WorkflowKey>();
-  let current = await lineages.tryReadDescriptor(stateRoot, workflowKey);
-  while (current) {
-    if (current.testRunOf) return true;
-    const parent = current.parentLineage?.workflowKey;
-    if (!parent) return false;
-    if (visited.has(parent) || visited.size >= MAX_LINEAGE_CHAIN_DEPTH) {
-      return true;
-    }
-    visited.add(parent);
-    current = await lineages.tryReadDescriptor(stateRoot, parent);
-  }
-  // Only reachable past the first descriptor: an ancestor could not be read.
-  return visited.size > 0;
+  return Boolean(
+    (await lineages.tryReadDescriptor(stateRoot, workflowKey))?.testRunOf
+  );
 }
 
 /**
  * Whether a restored run is inside a Test run's tree (I11): its verified
- * launch context says so, or its lineage chain does ({@link isTestLineage}).
- * A rejected context says nothing either way: an ordinary child run whose
- * manifest or anchor was rewritten is not a test, and a descendant of a test
- * lineage is isolated by the chain whatever its manifest holds.
+ * launch context says so, or its root lineage is a Test run's
+ * ({@link isTestLineage}). A rejected context says nothing either way: an
+ * ordinary child run whose manifest or anchor was rewritten is not a test, and
+ * a descendant of a test lineage is isolated by its root whatever its
+ * manifest holds.
  */
 export async function isRestoredTestIsolation(
   launch: { launchContext?: ChildRunLaunchContext },

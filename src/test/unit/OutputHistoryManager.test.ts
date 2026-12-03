@@ -171,15 +171,9 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     await fs.rm(tempWorkspace, { recursive: true, force: true });
   });
 
-  test("resolves the exact parent run and refreshes cached availability", async () => {
+  test("a run summary carries no parent or ancestry, even for an older manifest that names a parent", async () => {
     const parent = await initTestRun(manager, tempWorkspace, "Parent workflow");
     const child = await initTestRun(manager, tempWorkspace, "Child workflow");
-    const parentRun = {
-      workflowKey: parent.workflowKey,
-      runRef: parent.runRef,
-      phase: FINAL_STEP_PHASES.QUEUE,
-      stepId: "step-id",
-    };
     const manifestPath = WorkflowPaths.manifestPath(
       tempWorkspace,
       child.workflowKey,
@@ -188,88 +182,22 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     await fs.writeFile(
       manifestPath,
-      JSON.stringify({ ...manifest, parentRun })
+      JSON.stringify({
+        ...manifest,
+        parentRun: {
+          workflowKey: parent.workflowKey,
+          runRef: parent.runRef,
+          phase: FINAL_STEP_PHASES.QUEUE,
+          stepId: "step-id",
+        },
+      })
     );
 
-    assert.strictEqual(
-      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
-      "Parent workflow"
-    );
-    await fs.rm(
-      WorkflowPaths.runDir(tempWorkspace, parent.workflowKey, parent.runRef),
-      { recursive: true }
-    );
-    assert.strictEqual(
-      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
-      undefined
-    );
-    await fs.rm(WorkflowPaths.lineageDir(tempWorkspace, parent.workflowKey), {
-      recursive: true,
-    });
-    assert.strictEqual(
-      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
-      undefined
-    );
-    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
-    const rootSummary = (await manager.getRunSummaries(root.workflowKey))[0];
-    assert.strictEqual("parentRunName" in rootSummary, false);
-    assert.strictEqual("ancestorRuns" in rootSummary, false);
-  });
-
-  test("lists a nested child run's ancestors root first, stopping at a gone run", async () => {
-    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
-    const middle = await initTestRun(manager, tempWorkspace, "Middle workflow");
-    const leaf = await initTestRun(manager, tempWorkspace, "Leaf workflow");
-    const linkTo = async (
-      child: { workflowKey: WorkflowKey; runRef: RunRef },
-      parent: { workflowKey: WorkflowKey; runRef: RunRef }
-    ) => {
-      const manifestPath = WorkflowPaths.manifestPath(
-        tempWorkspace,
-        child.workflowKey,
-        child.runRef
-      );
-      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-      await fs.writeFile(
-        manifestPath,
-        JSON.stringify({
-          ...manifest,
-          parentRun: {
-            workflowKey: parent.workflowKey,
-            runRef: parent.runRef,
-            phase: FINAL_STEP_PHASES.QUEUE,
-            stepId: "p1",
-          },
-        })
-      );
-    };
-    await linkTo(middle, root);
-    await linkTo(leaf, middle);
-
-    const summary = (await manager.getRunSummaries(leaf.workflowKey))[0];
-    assert.strictEqual(summary.parentRunName, "Middle workflow");
-    assert.deepStrictEqual(
-      summary.ancestorRuns?.map((run) => [
-        run.workflowKey,
-        run.runRef,
-        run.workflowName,
-      ]),
-      [
-        [root.workflowKey, root.runRef, "Root workflow"],
-        [middle.workflowKey, middle.runRef, "Middle workflow"],
-      ]
-    );
-
-    await fs.rm(
-      WorkflowPaths.runDir(tempWorkspace, root.workflowKey, root.runRef),
-      { recursive: true }
-    );
-    assert.deepStrictEqual(
-      (await manager.getRunSummaries(leaf.workflowKey))[0].ancestorRuns?.map(
-        (run) => run.workflowName
-      ),
-      ["Middle workflow"]
-    );
+    const summary = (await manager.getRunSummaries(child.workflowKey))[0];
+    assert.strictEqual(summary.runRef, child.runRef);
+    assert.strictEqual("parentRun" in summary, false);
+    assert.strictEqual("parentRunName" in summary, false);
+    assert.strictEqual("ancestorRuns" in summary, false);
   });
 
   test("strips wire-only scriptOutput before persisting the CLI aggregate", async () => {

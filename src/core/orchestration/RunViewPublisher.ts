@@ -153,7 +153,6 @@ export interface RunViewPublisherLineageRepository {
     workflowName: string;
     isSystemGenerated?: boolean;
     importedFrom?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
-    parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
   }>;
 }
 
@@ -515,7 +514,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       .catch(() => undefined);
     const notice = !descriptor
       ? RUN_UNAVAILABLE_NOTICES.WORKFLOW
-      : descriptor.parentLineage || address.child
+      : address.child
         ? RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN
         : RUN_UNAVAILABLE_NOTICES.RUN;
     Log.info(

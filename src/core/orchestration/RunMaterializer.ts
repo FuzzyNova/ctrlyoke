@@ -27,10 +27,7 @@ import { OutputHistoryManager } from "./OutputHistoryManager";
 import { TimelineRecorder } from "./TimelineRecorder";
 import { WorkingFileManager } from "../WorkingFileManager";
 import { getErrorMessage } from "../../utils/ErrorUtils";
-import type {
-  ChildRunLaunchContext,
-  SubWorkflowParentLink,
-} from "../../types/SubWorkflowTypes";
+import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
 
 export interface RunMaterializationInput {
   workspaceRoot: string;
@@ -44,7 +41,6 @@ export interface RunMaterializationInput {
   runtimeState?: Partial<WorkingFileRuntime>;
   startedAt?: number;
   activeExecutionMs?: number;
-  parentRun?: SubWorkflowParentLink;
   /** Kept for display only; an imported run never acts on it. */
   launchContext?: ChildRunLaunchContext;
   provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]>;
@@ -161,7 +157,6 @@ export class RunMaterializer {
         startedAt,
         [],
         initialDefinition,
-        input.parentRun,
         input.launchContext
       );
       const manifestPath = initialized.filePath;

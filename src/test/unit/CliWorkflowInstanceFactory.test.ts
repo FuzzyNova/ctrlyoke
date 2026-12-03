@@ -29,6 +29,7 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import type { WorkflowInstance } from "../../core/WorkflowInstance";
 import { isScriptStep, type RunRef } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 
@@ -167,6 +168,11 @@ suite("createCliSubWorkflowInstance", () => {
         1,
         parentStartedAt,
         EXECUTION_STATES.RUNNING
+      );
+      // Allocating the child's attempt reads the parent's run file.
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspace, parentKey, parentRunRef),
+        { steps: [] }
       );
       let launcher: SubWorkflowLauncher;
       launcher = new SubWorkflowLauncher((options) => {

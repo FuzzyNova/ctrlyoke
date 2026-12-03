@@ -4,11 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { setup, suite, teardown, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import type {
-  ChildRunLaunchContext,
-  SubWorkflowParentLink,
-} from "../../types/SubWorkflowTypes";
-import type { WorkflowKey, RunRef } from "../../types/CtrlYokeTypes";
+import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -115,40 +111,7 @@ suite("TimelineRecorder", () => {
     assert.strictEqual(manifest.lastUpdatedAt, 131);
   });
 
-  test("writes parentRun only when supplied and preserves it in later writes", async () => {
-    const parentRun: SubWorkflowParentLink = {
-      workflowKey: "parent-workflow" as WorkflowKey,
-      runRef: "parent-run" as RunRef,
-      phase: "finalStep",
-      loopIndex: 0,
-    };
-    const parentPath = await recorder.initializeRunAt(
-      path.join(tempDir, "child"),
-      "child-workflow",
-      2,
-      200,
-      EXECUTION_STATES.RUNNING,
-      1,
-      undefined,
-      parentRun
-    );
-    await recorder.appendEvents(parentPath, [
-      createStatusEventDraft(210, "updated"),
-    ]);
-    assert.deepStrictEqual(
-      (await recorder.readManifest(parentPath)).parentRun,
-      parentRun
-    );
-    assert.ok(!("parentRun" in (await recorder.readManifest(manifestPath))));
-  });
-
   suite("launchContext", () => {
-    const parentRun: SubWorkflowParentLink = {
-      workflowKey: "parent-workflow" as WorkflowKey,
-      runRef: "parent-run" as RunRef,
-      phase: "queue",
-      stepId: "step-1",
-    };
     const launchContext: ChildRunLaunchContext = {
       sourceDefinitionPath: "/repo/child.ctrlyoke.json",
       trustIdentityPath: "/repo/child.ctrlyoke.json",
@@ -164,8 +127,7 @@ suite("TimelineRecorder", () => {
     };
 
     async function initializeChild(
-      withContext: ChildRunLaunchContext | undefined,
-      withParent: SubWorkflowParentLink | null = parentRun
+      withContext: ChildRunLaunchContext | undefined
     ): Promise<string> {
       return recorder.initializeRunAt(
         path.join(tempDir, `child-${Math.random().toString(36).slice(2)}`),
@@ -175,12 +137,11 @@ suite("TimelineRecorder", () => {
         EXECUTION_STATES.RUNNING,
         1,
         undefined,
-        withParent ?? undefined,
         withContext
       );
     }
 
-    test("is written with parentRun and survives every later manifest write", async () => {
+    test("is written and survives every later manifest write", async () => {
       const childPath = await initializeChild(launchContext);
       assert.deepStrictEqual(
         (await recorder.readManifest(childPath)).launchContext,
@@ -225,13 +186,13 @@ suite("TimelineRecorder", () => {
       assert.ok(!("launchContext" in (await recorder.readManifest(bare))));
       await recorder.appendEvents(bare, [createStatusEventDraft(210, "x")]);
       assert.strictEqual(
-        (await recorder.readManifest(bare)).parentRun?.workflowKey,
-        parentRun.workflowKey
+        (await recorder.readManifest(bare)).parentRun,
+        undefined
       );
     });
 
-    test("a run with no parent retains its supplied context", async () => {
-      const rootPath = await initializeChild(launchContext, null);
+    test("a run retains its supplied context and records no parent", async () => {
+      const rootPath = await initializeChild(launchContext);
       const manifest = await recorder.readManifest(rootPath);
       assert.strictEqual(manifest.parentRun, undefined);
       assert.deepStrictEqual(manifest.launchContext, launchContext);

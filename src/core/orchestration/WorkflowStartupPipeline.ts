@@ -183,8 +183,6 @@ export interface WorkflowStartupExecutionPort {
     missingDirectories: readonly string[]
   ) => string;
   readonly getDefinitionRevisionContext: () => DefinitionRevisionContext;
-  readonly getParentRun?: () =>
-    import("../../types/SubWorkflowTypes").SubWorkflowParentLink | undefined;
   readonly getLaunchContext?: () =>
     import("../../types/SubWorkflowTypes").ChildRunLaunchContext | undefined;
   /**
@@ -951,7 +949,8 @@ export class WorkflowStartupPipeline {
         throw new Error("Continuation requires an explicit promoted run");
       }
       this.historyFilePath =
-        this.historyFilePath || this.port.history.getHistoryFilePath(runAddress);
+        this.historyFilePath ||
+        this.port.history.getHistoryFilePath(runAddress);
       Log.debug(
         `[WorkflowInstance] [APPEND-DEBUG] Manual resume: Reusing existing history file: ${this.historyFilePath}`
       );
@@ -1436,7 +1435,6 @@ export class WorkflowStartupPipeline {
     const promoted = await this.port.queue.promoteToNewRun(
       runWorkspaceRoot,
       startedAt,
-      this.port.execution.getParentRun?.(),
       this.port.execution.getLaunchContext?.(),
       this.port.execution.takeReservedRunRef?.()
     );
@@ -1455,7 +1453,6 @@ export class WorkflowStartupPipeline {
       startedAt,
       [],
       this.port.execution.getDefinitionRevisionContext().definition,
-      this.port.execution.getParentRun?.(),
       this.port.execution.getLaunchContext?.()
     );
     if (!historyInit.filePath) {

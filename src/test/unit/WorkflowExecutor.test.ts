@@ -6979,8 +6979,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     const finalRuntime = () =>
       (
         run.queue.getWorkflowFile().finalStep as
-          | { _runtime?: SubWorkflowRuntimeMetadata }
-          | undefined
+          { _runtime?: SubWorkflowRuntimeMetadata } | undefined
       )?._runtime;
     for (
       let index = 0;
@@ -7927,10 +7926,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     test("a finalStep child reattaches only within its own pass and keeps the other passes' records", async () => {
       for (const loopIndex of [0, 1]) {
         const run = await setupRecordedRun(true);
-        await writeChildRunFile(
-          run.recordedAddress,
-          EXECUTION_STATES.STOPPED
-        );
+        await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED);
         const host = new RecordingSubWorkflowHost();
         run.context.subWorkflowHost = host;
         const dispatch = run.executor as unknown as {
@@ -7960,8 +7956,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         );
         const recorded = (
           run.queue.getWorkflowFile().finalStep as
-            | { _runtime?: SubWorkflowRuntimeMetadata }
-            | undefined
+            { _runtime?: SubWorkflowRuntimeMetadata } | undefined
         )?._runtime?.childRunsByPass;
         assert.deepStrictEqual(
           recorded,

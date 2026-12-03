@@ -1,3 +1,4 @@
+import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import { asPromptStep, executionRuntime } from "../helpers/stepAssertions";
 import { spawnSync } from "child_process";
@@ -280,7 +281,8 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     await writeTrustedRunFile(runFilePath, workingFile);
     if (!options.draftOnly) {
       const recorder = new TimelineRecorder();
-      const manifestPath = await recorder.initializeRunAt(
+      const manifestPath = await initializeLegacyChildRunAt(
+        recorder,
         path.dirname(runFilePath),
         workflowKey,
         1,

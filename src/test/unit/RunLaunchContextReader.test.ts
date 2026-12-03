@@ -1,3 +1,4 @@
+import { initializeLegacyChildRunAt } from "../helpers/legacyChildManifest";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -112,7 +113,6 @@ suite("RunLaunchContextReader", () => {
       EXECUTION_STATES.IDLE,
       1,
       undefined,
-      undefined,
       paths
     );
     await writeTrustedRunFile(
@@ -146,7 +146,8 @@ suite("RunLaunchContextReader", () => {
         [runB, contextB],
       ] as const
     ).entries()) {
-      await recorder.initializeRunAt(
+      await initializeLegacyChildRunAt(
+        recorder,
         WorkflowPaths.runDir(stateRoot, key, runRef),
         key,
         index + 1,

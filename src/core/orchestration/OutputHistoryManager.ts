@@ -55,7 +55,6 @@ import type {
   ChildRunLaunchContext,
   ChildRunPathEntry,
   RunAddress,
-  SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
@@ -76,8 +75,6 @@ import {
   type TimelineAttemptTerminalState,
   type WorkflowTimelineEventDraft,
   type WorkflowDefinitionSnapshot,
-  MAX_RUN_ANCESTOR_DEPTH,
-  type RunAncestor,
   type RunSummary,
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
@@ -90,7 +87,6 @@ import {
 } from "./HistoryTrashRepository";
 import {
   lookupRunSummary,
-  resolveParentRun,
   stampRunFiles,
   storeRunSummary,
   type RunFilesStamp,
@@ -441,7 +437,6 @@ export class OutputHistoryManager {
     startedAt: number,
     retentionProtectedRunRefs: readonly RunRef[] = [],
     initialDefinition?: WorkflowDefinitionSnapshot,
-    parentRun?: SubWorkflowParentLink,
     launchContext?: ChildRunLaunchContext
   ): Promise<{ filePath: string; runCount: number }> {
     Log.debug(
@@ -456,7 +451,6 @@ export class OutputHistoryManager {
         EXECUTION_STATES.RUNNING,
         1,
         initialDefinition,
-        parentRun,
         launchContext
       );
 
@@ -1529,75 +1523,9 @@ export class OutputHistoryManager {
     const records = stamped.map(
       (entry) => entry.cached ?? missedRecords.get(entry.runRef) ?? null
     );
-    return Promise.all(
-      records
-        .filter((record): record is RunSummaryRecord => record !== null)
-        .map(async (record) => {
-          const parent = record.summary.parentRun;
-          if (!parent) return record;
-          const ancestorRuns = await this.resolveAncestorRuns(parent);
-          const direct = ancestorRuns[ancestorRuns.length - 1];
-          const parentRunName =
-            direct &&
-            direct.workflowKey === parent.workflowKey &&
-            direct.runRef === parent.runRef
-              ? direct.workflowName
-              : undefined;
-          return {
-            ...record,
-            summary: {
-              ...record.summary,
-              parentRunName,
-              ...(ancestorRuns.length > 0 ? { ancestorRuns } : {}),
-            },
-          };
-        })
+    return records.filter(
+      (record): record is RunSummaryRecord => record !== null
     );
-  }
-
-  /**
-   * The runs above a child run, root first and ending with `parent`. The walk
-   * stops at the first run that is gone (its chain above it is unknowable), so
-   * a missing direct parent gives an empty chain. Bounded against a corrupt
-   * manifest that links back into its own chain.
-   */
-  private async resolveAncestorRuns(
-    parent: Pick<SubWorkflowParentLink, "workflowKey" | "runRef">
-  ): Promise<RunAncestor[]> {
-    const chain: RunAncestor[] = [];
-    const seen = new Set<string>();
-    let next: { workflowKey: string; runRef: string } | undefined = parent;
-    while (next && chain.length < MAX_RUN_ANCESTOR_DEPTH) {
-      const id = `${next.workflowKey}\0${next.runRef}`;
-      if (seen.has(id)) break;
-      seen.add(id);
-      let resolved: Awaited<ReturnType<typeof resolveParentRun>>;
-      try {
-        resolved = await resolveParentRun(
-          WorkflowPaths.descriptorPath(
-            this._workspaceFolderPath,
-            next.workflowKey as WorkflowKey
-          ),
-          WorkflowPaths.manifestPath(
-            this._workspaceFolderPath,
-            next.workflowKey as WorkflowKey,
-            next.runRef as RunRef
-          )
-        );
-      } catch {
-        // Invalid or missing parent references are unavailable.
-        resolved = undefined;
-      }
-      if (!resolved) break;
-      chain.unshift({
-        workflowKey: next.workflowKey as WorkflowKey,
-        runRef: next.runRef as RunRef,
-        workflowName: resolved.name,
-        ...(resolved.runId !== undefined ? { runId: resolved.runId } : {}),
-      });
-      next = resolved.parentRun;
-    }
-    return chain;
   }
 
   private async readRunSummaryRecord(
@@ -1640,7 +1568,6 @@ export class OutputHistoryManager {
         summary: {
           workflowKey,
           runRef,
-          ...(manifest.parentRun ? { parentRun: manifest.parentRun } : {}),
           runDirectory: runDirectoryPath,
           runId: manifest.runId,
           startedAt: manifest.startedAt,
@@ -1826,19 +1753,10 @@ export class OutputHistoryManager {
     for (const runRef of runs.slice(0, maxRuns)) {
       protectedRunRefs.add(runRef);
     }
-    // A child lineage's runs serve parent runs. Only the runs about to be
-    // deleted are checked, so the cost is O(deletion candidates): one manifest
-    // and one parent run file each, never a scan of other lineages.
+    // Only the runs about to be deleted are checked, so the cost is
+    // O(deletion candidates): one child-tree walk each.
     const candidates = runs.filter((runRef) => !protectedRunRefs.has(runRef));
     const toDelete: RunRef[] = [];
-    const isChildLineage =
-      candidates.length > 0 &&
-      (
-        await this.lineageRepository.tryReadDescriptor(
-          this._workspaceFolderPath,
-          workflowKey
-        )
-      )?.parentLineage !== undefined;
     for (const runRef of candidates) {
       // A run whose child run tree still has a live or paused child run is
       // kept, however the candidate itself looks.
@@ -1846,12 +1764,6 @@ export class OutputHistoryManager {
         await findActiveDescendant(
           WorkflowPaths.runDir(this._workspaceFolderPath, workflowKey, runRef)
         )
-      ) {
-        continue;
-      }
-      if (
-        isChildLineage &&
-        (await this.isNeededByResumableParent(workflowKey, runRef))
       ) {
         continue;
       }
@@ -1874,47 +1786,6 @@ export class OutputHistoryManager {
     }
     if (toDelete.length > 0) {
       await this.refreshSearchIndex();
-    }
-  }
-
-  /**
-   * True when this child run is the one a still-resumable parent run recorded
-   * for its step (`_runtime.childRunRef`), i.e. the run a parent continue
-   * reattaches to (D6). The exact parent run comes from this run's manifest
-   * `parentRun`. A parent that completed, never started, or is gone does not
-   * need it; neither does a run whose manifest or parent file is unreadable,
-   * which keeps the existing unavailable state for pruned history (D12a).
-   */
-  private async isNeededByResumableParent(
-    childWorkflowKey: WorkflowKey,
-    childRunRef: RunRef
-  ): Promise<boolean> {
-    try {
-      const parent = (await this.readRunManifest(childWorkflowKey, childRunRef))
-        .parentRun;
-      if (!parent) return false;
-      const parentFile = JSON.parse(
-        await fs.promises.readFile(
-          WorkflowPaths.runFilePath(
-            this._workspaceFolderPath,
-            parent.workflowKey,
-            parent.runRef
-          ),
-          "utf8"
-        )
-      ) as WorkingFile;
-      const state = parentFile._runtime?.executionState;
-      if (
-        state === undefined ||
-        state === EXECUTION_STATES.COMPLETED ||
-        (state === EXECUTION_STATES.IDLE &&
-          (parentFile._runtime?.currentIndex ?? 0) <= 0)
-      ) {
-        return false;
-      }
-      return recordsChildRun(parentFile, childWorkflowKey, childRunRef);
-    } catch {
-      return false;
     }
   }
 
@@ -2425,35 +2296,4 @@ function mostUsedValue(
     }
   }
   return best;
-}
-
-/**
- * Whether any step of `value` (queue, parallel member, or final step, at any
- * depth) records this child run in its `_runtime`.
- */
-function recordsChildRun(
-  value: unknown,
-  childWorkflowKey: WorkflowKey,
-  childRunRef: RunRef
-): boolean {
-  if (Array.isArray(value)) {
-    return value.some((item) =>
-      recordsChildRun(item, childWorkflowKey, childRunRef)
-    );
-  }
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  const runtime = record._runtime as
-    { childWorkflowKey?: unknown; childRunRef?: unknown } | undefined;
-  if (
-    runtime?.childWorkflowKey === childWorkflowKey &&
-    runtime.childRunRef === childRunRef
-  ) {
-    return true;
-  }
-  return Object.entries(record).some(
-    ([key, child]) =>
-      key !== "_runtime" &&
-      recordsChildRun(child, childWorkflowKey, childRunRef)
-  );
 }

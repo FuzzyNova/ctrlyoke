@@ -109,7 +109,6 @@ async function importChild(
         state,
         child.runManifest.definitionRevision ?? 1,
         child.runManifest.initialDefinition,
-        undefined,
         launchContext
       );
       let batch: WorkflowTimelineEventDraft[] = [];

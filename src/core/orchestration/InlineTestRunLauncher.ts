@@ -34,7 +34,7 @@ import {
   materializeInlineChain,
 } from "../InlineChainMaterializer";
 import { computeReferenceParentScope } from "../SubWorkflowLaunchContext";
-import { ChildLineageBusyError } from "./ChildLineageReservation";
+import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import {
   resolveChainTestRunPlacement,
   type TestRunPlacement,
@@ -484,7 +484,7 @@ export class InlineTestRunLauncher {
 
   /** A busy test lineage is the "already running" refusal, naming the run. */
   private async translateLaunchFailure(error: unknown): Promise<unknown> {
-    if (!(error instanceof ChildLineageBusyError)) return error;
+    if (!(error instanceof HiddenLineageBusyError)) return error;
     const run = error.runRef ? `run ${error.runRef}` : "an earlier run";
     const why =
       error.executionState === undefined

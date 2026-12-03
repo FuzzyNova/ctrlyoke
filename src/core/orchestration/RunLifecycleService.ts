@@ -6,8 +6,6 @@ import {
 } from "./RunContinuationService";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
-import { assertChildRunContinuable } from "./ChildLineageReservation";
-import { readRunChildLaunch } from "./RunLaunchContextReader";
 import {
   ActiveDescendantDeleteError,
   HistoryTrashRepository,
@@ -780,9 +778,6 @@ export class RunLifecycleService {
     const resident =
       activeInstance ??
       this.findResidentInstanceForRun(address.workflowKey, address.runRef);
-    // A child run's continuation claims its lineage's runner lock, and a
-    // refused claim must not leave the appended steps behind.
-    await this.assertChildRunClaimable(workspaceRoot, address, resident);
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
       { workflowKey: address.workflowKey, runRef: address.runRef },
@@ -850,37 +845,6 @@ export class RunLifecycleService {
     await this.host.views.invalidateRunViews(
       address.workflowKey,
       address.runRef
-    );
-  }
-
-  /**
-   * Refuse, before anything is written, a continuation that
-   * `executeContinuationAtRun` would refuse when it claims a child run's
-   * lineage. A resident that already owns the lock is the claim's owner.
-   * Top-level and imported runs take no claim. The claim itself stays
-   * authoritative; this only keeps a refusal from following an append.
-   */
-  private async assertChildRunClaimable(
-    workspaceRoot: string,
-    address: WorkflowRunAddress,
-    resident: RunLifecycleInstancePort | undefined
-  ): Promise<void> {
-    if (resident?.ownsRunnerLock()) return;
-    const descriptor = await this.host
-      .getLineageRepository()
-      .tryReadDescriptor(workspaceRoot, address.workflowKey);
-    const target = await this.readRunFile(workspaceRoot, address);
-    const launch = await readRunChildLaunch(workspaceRoot, address, {
-      imported: Boolean(
-        descriptor?.importedFrom || target._runtime?.importedFrom
-      ),
-    });
-    if (!launch) return;
-    await assertChildRunContinuable(
-      workspaceRoot,
-      address.workflowKey,
-      address.runRef,
-      this.host.getLineageRepository()
     );
   }
 
