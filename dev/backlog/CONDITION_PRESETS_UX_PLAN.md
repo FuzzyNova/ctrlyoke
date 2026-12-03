@@ -648,21 +648,37 @@ define them in the file.
     through `uiStore.revealConditionPresets`; reset still leaves
     `conditions` alone (`bf0077e4a`).
 
+- **Round 5** (reviewed 2026-12-03, `npm test` green: extension 10137, UI
+  5624, packaging):
+  - Round 4 cleanups: per-`usedAs` actions and end-only fields single-sourced
+    in `ConditionPresetResolver.ts` with a schema-agreement test;
+    `countPresetReferences` takes store steps without casts (`4616fd5ea`).
+  - Stage 5 backend: settings `conditionPresets` and `defaults.conditions`,
+    reserved built-in names, sensitivity, `seedConditionPresets` used by
+    `populateSettingsDefaults`, webview settings store (`6d39dac11`).
+  - Stage 5 settings page: "Condition presets" card with built-ins read-only,
+    default checkbox, unknown-name row, wide list-beside-editor layout
+    (`3623a175f`). Review fix: built-ins listed first and win over a
+    hand-edited library entry of the same name (`fe8d50f21`).
+  - Stage 5 reset: `resetConditions` keeps referenced presets; the root reset
+    reseeds, an inline projection keeps only referenced ones (`f4b2437dc`).
+  - Round 5 review findings, queued as round 6 step 1: the card writes the
+    merged (user + workspace) library and `defaults.conditions` back to the
+    active scope, copying one scope's presets into the other; a rename can
+    write a duplicate into `defaults.conditions`; inline child runs are seeded.
+
 ### Next
 
-- **Round 5 (queued):**
-  1. Round 4 cleanups: single-source the end-only fields and per-`usedAs`
-     actions; drop the `as unknown as` casts around `countPresetReferences`.
-  2. Stage 5 backend: settings schema, types, config plumbing, sensitivity,
-     reserved built-in names, seeding in `populateSettingsDefaults`, the
-     library and `defaults.conditions` reaching the webview settings store.
-  3. Stage 5 settings page: "Condition presets" card on
-     `DefaultsValidationPage` (built-ins first, read-only; checkbox = default
-     for new workflows; wide list-beside-editor layout; unknown-name badge).
-  4. Stage 5 reset: "Reset all to default" in the panel replaces
-     `conditions` with the seeded defaults, keeping referenced presets.
-- **Round 6:** stage 6 (library in the panel, differs badge, Save to library),
-  then the whole-spec check.
+- **Round 6 (queued):**
+  1. Round 5 review fixes: per-scope library and defaults (`*ByScope`
+     payload, like `modelPricingByScope`), rename dedupe, no seeding for an
+     inline definition's child run; drop the `onCustomize` `as unknown as`
+     casts in `WorkflowPropertiesPanel`.
+  2. Stage 6a: the panel's presets section lists built-in, library and
+     workflow presets; checkbox copies in / removes; workflow-only label.
+  3. Stage 6b: "differs from library/built-in" badge with reset, and Save to
+     library.
+- **Round 7:** the whole-spec check against the code, then close out.
 
 ### Decisions
 
@@ -723,3 +739,22 @@ define them in the file.
 - **Deferred, low value:** "Did you mean" suggestions for a mistyped
   reference key (`PromptFileParser.getValidKeysAtPointer` only knows
   `$defs/endCondition` keys).
+- **Library edits are per scope** (round 5 review): the settings card edits
+  only the active scope's own `conditionPresets` and `defaults.conditions`,
+  never the merged view, so a workspace preset is never copied into user
+  settings (which would bypass the workspace trust gate) or vice versa.
+- **An inline definition's child run is not seeded** (round 5 review): its
+  `conditions` is its own scope (decision 4), as the panel reset already
+  assumes. A child run of a workflow _file_ is seeded like any other run.
+- **Stage 6 rows** (round 6): in the properties panel, an unchecked library
+  or built-in row is a read-only preview; checking copies it into the
+  workflow's `conditions`, unchecking removes it (allowed while referenced;
+  those steps then warn). Built-in and library rows show for an inline
+  projection too, since copying into an inline map is harmless. "Differs"
+  is deep equality of the workflow copy against the source entry; reset
+  replaces the copy. Save to library asks for the scope (user default) and
+  is offered only for a workflow-only preset; names are reserved, so it
+  never collides with a built-in.
+- **A root-only reference survives a root reset** (round 5): use counts are
+  taken before the reset replaces the root conditions, so a preset only the
+  old root referenced is kept. Harmless; not worth a second pass.
