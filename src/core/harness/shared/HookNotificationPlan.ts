@@ -36,12 +36,13 @@ export const AWAITING_INPUT_SOURCES: Record<
 
 /**
  * Events that mean the AI is working again, so an awaiting-input state ends.
- * Every harness with an awaiting-input source exposes both (OpenCode maps
+ * Every harness with an awaiting-input source exposes these events (OpenCode maps
  * `userPromptSubmit` to `session.status busy`). They are installed only to
  * reach the hook-artifact stream, never emitted as user notifications.
  */
 export const AWAITING_INPUT_BUSY_EVENTS: readonly HookEvent[] = [
   HOOK_EVENT_NAMES.PRE_TOOL_USE,
+  HOOK_EVENT_NAMES.POST_TOOL_USE,
   HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT,
 ];
 

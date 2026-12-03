@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When awaiting-input notifications are enabled, ctrlyoke also runs its hook before and after each tool call and on prompt submit to clear the waiting state.
+
 - Child-run deletion now coordinates with new attempts, cleans up orphaned definition anchors, and preserves navigation and Runs menus when views change concurrently.
 
 - Show an attention badge when a sub-workflow needs input, is paused, or fails.

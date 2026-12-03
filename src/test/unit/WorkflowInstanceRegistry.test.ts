@@ -20,6 +20,13 @@ import type {
   WorkflowSummary,
 } from "../../types/CtrlYokeTypes";
 
+class TestWorkflowInstance extends WorkflowInstance {
+  public override handleHookArtifact = super.handleHookArtifact;
+  public override requestHeadlessApproval = super.requestHeadlessApproval;
+  public override notifyExecutionCycleStarted = super
+    .notifyExecutionCycleStarted;
+}
+
 function fakeInstance(
   id: string,
   workflowKey: string,
@@ -71,16 +78,16 @@ suite("WorkflowInstanceRegistry", () => {
   });
 
   test("passes its launcher to externally created instances without viewing them", () => {
+    let hasLauncher = false;
     const registry = new WorkflowInstanceRegistry(
-      new TestWorkflowInstanceRegistryHost()
+      new TestWorkflowInstanceRegistryHost(),
+      (...args) => {
+        hasLauncher = !!args[18]?.subWorkflowHost;
+        return new WorkflowInstance(...args);
+      }
     );
     const instance = registry.createExternalWorkflowInstance();
-    const options = (
-      instance as unknown as {
-        executionOptions: { subWorkflowHost?: unknown };
-      }
-    ).executionOptions;
-    assert.ok(options.subWorkflowHost);
+    assert.ok(hasLauncher);
     assert.strictEqual(registry.getViewedWorkflowId("panel"), null);
     assert.strictEqual(registry.getInstances().get(instance.id), instance);
     instance.dispose();
@@ -490,18 +497,25 @@ suite("WorkflowInstanceRegistry", () => {
       host.dashboardBroadcast.notifyWorkflowSummaryUpdated = (summary) => {
         updated.push(summary);
       };
-      const registry = new WorkflowInstanceRegistry(host);
-      const root = registry.createExternalWorkflowInstance();
+      const created: TestWorkflowInstance[] = [];
+      const registry = new WorkflowInstanceRegistry(host, (...args) => {
+        const instance = new TestWorkflowInstance(...args);
+        created.push(instance);
+        return instance;
+      });
+      registry.createExternalWorkflowInstance();
+      const root = created[0];
       const rootState = root.promptQueue.getState.bind(root.promptQueue);
       root.promptQueue.getState = () => ({
         ...rootState(),
         workflowKey: rootKey,
         runRef: rootRun,
       });
-      const child = registry.createLauncherOwnedInstance({
+      registry.createLauncherOwnedInstance({
         concurrent: false,
         ancestorPaths: [],
       });
+      const child = created[1];
       const setChildStatus = (status: QueueState["status"]) => {
         const base = child.promptQueue.getState.bind(child.promptQueue);
         child.promptQueue.getState = () => ({
@@ -730,6 +744,47 @@ suite("WorkflowInstanceRegistry", () => {
           hookArtifact(child.id, HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT)
         );
         assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("postToolUse clears awaiting input after approval", () => {
+      const { root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        child.handleHookArtifact({
+          ...hookArtifact(child.id, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT),
+          timestamp: 200,
+        });
+        child.handleHookArtifact({
+          ...hookArtifact(child.id, HOOK_EVENT_NAMES.POST_TOOL_USE),
+          timestamp: 300,
+        });
+        assert.strictEqual(root.getSummary().descendantAttention, undefined);
+      } finally {
+        child.dispose();
+        root.dispose();
+      }
+    });
+
+    test("an older busy artifact cannot clear newer awaiting input", () => {
+      const { root, child, setChildStatus } = build();
+      try {
+        setChildStatus(EXECUTION_STATES.RUNNING);
+        child.handleHookArtifact({
+          ...hookArtifact(child.id, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT),
+          timestamp: 200,
+        });
+        child.handleHookArtifact({
+          ...hookArtifact(child.id, HOOK_EVENT_NAMES.PRE_TOOL_USE),
+          timestamp: 100,
+        });
+        assert.strictEqual(
+          root.getSummary().descendantAttention?.awaitingInput,
+          true
+        );
       } finally {
         child.dispose();
         root.dispose();

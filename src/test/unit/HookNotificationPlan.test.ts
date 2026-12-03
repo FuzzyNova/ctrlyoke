@@ -39,14 +39,19 @@ suite("HookNotificationPlan", () => {
         plan.installEvents,
         source
           ? HOOK_EVENT_ORDER.filter((event) =>
-              [source, "preToolUse", "userPromptSubmit"].includes(event)
+              [
+                source,
+                "preToolUse",
+                "postToolUse",
+                "userPromptSubmit",
+              ].includes(event)
             )
           : [],
         harnessId
       );
       assert.deepStrictEqual(
         plan.busyEvents,
-        source ? ["preToolUse", "userPromptSubmit"] : [],
+        source ? ["preToolUse", "postToolUse", "userPromptSubmit"] : [],
         harnessId
       );
       assert.deepStrictEqual(plan.emitRawEvents, [], harnessId);
@@ -82,6 +87,7 @@ suite("HookNotificationPlan", () => {
 
     assert.deepStrictEqual(plan.installEvents, [
       "preToolUse",
+      "postToolUse",
       "userPromptSubmit",
       "permissionRequest",
     ]);
@@ -103,6 +109,7 @@ suite("HookNotificationPlan", () => {
 
     assert.deepStrictEqual(plan.installEvents, [
       "preToolUse",
+      "postToolUse",
       "userPromptSubmit",
       "permissionRequest",
     ]);
@@ -141,6 +148,7 @@ suite("HookNotificationPlan", () => {
         [
           "stop",
           "preToolUse",
+          "postToolUse",
           "userPromptSubmit",
           "permissionRequest",
           "notification",
@@ -157,12 +165,17 @@ suite("HookNotificationPlan", () => {
         hookEvents: {
           ...notificationSettings.events.hookEvents,
           preToolUse: false,
+          postToolUse: false,
           userPromptSubmit: false,
         },
       },
     });
 
-    assert.deepStrictEqual(plan.busyEvents, ["preToolUse", "userPromptSubmit"]);
+    assert.deepStrictEqual(plan.busyEvents, [
+      "preToolUse",
+      "postToolUse",
+      "userPromptSubmit",
+    ]);
     assert.deepStrictEqual(plan.emitRawEvents, []);
   });
 

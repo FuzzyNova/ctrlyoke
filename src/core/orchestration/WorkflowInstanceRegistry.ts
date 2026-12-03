@@ -230,7 +230,12 @@ export class WorkflowInstanceRegistry
    */
   private readonly launcherOwnedInstanceIds = new Set<string>();
 
-  constructor(private readonly host: WorkflowInstanceRegistryHost) {
+  constructor(
+    private readonly host: WorkflowInstanceRegistryHost,
+    private readonly instanceFactory: (
+      ...args: ConstructorParameters<typeof WorkflowInstance>
+    ) => WorkflowInstance = (...args) => new WorkflowInstance(...args)
+  ) {
     this.viewerRegistry.set(this.host.panelClientId, null);
     this.subWorkflowLauncher = new SubWorkflowLauncher(
       (options) => this.createLauncherOwnedInstance(options),
@@ -795,7 +800,7 @@ export class WorkflowInstanceRegistry
     }
   ): WorkflowInstance {
     const host = this.host;
-    const instance = new WorkflowInstance(
+    const instance = this.instanceFactory(
       host.platform,
       host.dashboardSink,
       host.integrationFactory,

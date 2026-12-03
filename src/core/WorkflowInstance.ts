@@ -644,6 +644,7 @@ export class WorkflowInstance
   private readonly attentionChangedEmitter = new TypedEmitter<void>();
   public readonly onAttentionChanged = this.attentionChangedEmitter.event;
   private hookAwaitingInput = false;
+  private lastAwaitingInputTimestamp = -Infinity;
 
   get isAwaitingInput(): boolean {
     return (
@@ -656,18 +657,27 @@ export class WorkflowInstance
    * event sets it, a busy event (the AI is working again) clears it, and
    * another workflow's artifact is ignored.
    */
-  handleHookArtifact(artifact: HookArtifact): void {
+  protected handleHookArtifact(artifact: HookArtifact): void {
     if (artifact.workflowId !== this.id) return;
     const waiting =
       artifact.hookEvent === DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT;
     const busy =
       artifact.hookEvent === HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT ||
-      artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE;
-    if (waiting || busy) this.setHookAwaitingInput(waiting);
+      artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE ||
+      artifact.hookEvent === HOOK_EVENT_NAMES.POST_TOOL_USE;
+    if (waiting) {
+      this.lastAwaitingInputTimestamp = Math.max(
+        this.lastAwaitingInputTimestamp,
+        artifact.timestamp
+      );
+      this.setHookAwaitingInput(true);
+    } else if (busy && artifact.timestamp >= this.lastAwaitingInputTimestamp) {
+      this.setHookAwaitingInput(false);
+    }
   }
 
   /** Ask the user to approve a headless tool call (also a pending-attention source). */
-  requestHeadlessApproval(
+  protected requestHeadlessApproval(
     request: HeadlessApprovalRequestContext,
     signal: AbortSignal
   ): Promise<HeadlessApprovalResolution> {
@@ -810,7 +820,7 @@ export class WorkflowInstance
     this.executionCycleStartedEmitter.event;
 
   /** Announce that a fresh execution cycle began (the single firing point). */
-  notifyExecutionCycleStarted(): void {
+  protected notifyExecutionCycleStarted(): void {
     this.executionCycleStartedEmitter.fire();
   }
 
