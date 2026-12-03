@@ -1,5 +1,8 @@
 import type {
   PromptFile,
+  PromptRuntimeMetadata,
+  SubWorkflowRuntimeMetadata,
+  WorkingFileRuntime,
   ParsedPromptFile,
   QueueState,
   RunRef,
@@ -192,6 +195,35 @@ export interface ParentLaunchScope {
   readonly definitionRevision: number;
 }
 
+/** Inputs captured when an inline child definition is built. */
+export interface ChildDefinitionInputs {
+  readonly version: 1;
+  readonly builderVersion: number;
+  readonly inherited: PromptFile;
+  readonly hostVars: Readonly<Record<string, string>>;
+  readonly settingsDefaults: Readonly<Record<string, unknown>>;
+  readonly displayName: string;
+  readonly wrapperBodyHash: string;
+  readonly builtDefinitionHash: string;
+}
+
+/** Execution state for a joined inline child. */
+export interface ChildRunState {
+  schemaVersion: number;
+  startedAt: number;
+  runtime: Omit<
+    WorkingFileRuntime,
+    "schemaVersion" | "settingsDefaultedKeys" | "cliVarNames"
+  >;
+  stepRuntime: Record<
+    string,
+    PromptRuntimeMetadata | SubWorkflowRuntimeMetadata
+  >;
+  finalStepRuntime?: PromptRuntimeMetadata | SubWorkflowRuntimeMetadata;
+  timelineRevision: number;
+  definitionHash: string;
+}
+
 /**
  * Per-run launch context, recorded on the child's manifest in its first
  * manifest write. Optional everywhere (no schema bump): a run
@@ -201,6 +233,7 @@ export interface ParentLaunchScope {
  * lineage's latest source.
  */
 export interface ChildRunLaunchContext {
+  readonly definitionInputs?: ChildDefinitionInputs;
   /** Base for `./`/`../` references in the child's definition (not Save's destination). */
   readonly sourceDefinitionPath?: string;
   /** Path workflow-scoped trust approvals are keyed by. */
