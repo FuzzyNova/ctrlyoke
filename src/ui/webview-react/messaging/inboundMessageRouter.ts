@@ -1745,10 +1745,7 @@ export function createMessageHandlers(
   // land after the client moved on; only the run still on screen takes them.
   handlers[MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED] = (message) => {
     const ui = useUiStore.getState();
-    const shown = shownRunAddressOfView(
-      ui.appliedViewAddress,
-      ui.inlineFrames
-    );
+    const shown = shownRunAddressOfView(ui.appliedViewAddress, ui.inlineFrames);
     if (!shown || !isSameRunAddress(shown, message.run)) return;
     useUiStore.setState({ childRunRows: message.rows });
   };

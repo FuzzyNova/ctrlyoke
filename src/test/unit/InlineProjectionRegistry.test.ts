@@ -86,7 +86,9 @@ suite("InlineProjectionRegistry frame removal", () => {
     let address: WorkflowViewAddress | null = base;
     const registry = new InlineProjectionRegistry({
       getViewAddress: () => address,
-      setViewAddress: (_, value) => { address = value; },
+      setViewAddress: (_, value) => {
+        address = value;
+      },
       getViewedWorkflowId: () => null,
     });
     registry.clear("client");

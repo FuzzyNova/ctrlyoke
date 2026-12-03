@@ -2203,7 +2203,12 @@ suite("RunViewPublisher child row lifecycle", () => {
     const { publisher, child, inline, registry } = await setUpRun(true);
     const sent: any[] = [];
     registry.addViewer("child", inline, (message) => sent.push(message));
-    await publisher.loadShownRunViewForClient(inline, child, (message) => sent.push(message), "child");
+    await publisher.loadShownRunViewForClient(
+      inline,
+      child,
+      (message) => sent.push(message),
+      "child"
+    );
     const original = OutputHistoryManager.prototype.getRunSummaryAtAddress;
     let reads = 0;
     OutputHistoryManager.prototype.getRunSummaryAtAddress = async function (
@@ -2212,7 +2217,9 @@ suite("RunViewPublisher child row lifecycle", () => {
     ) {
       reads += 1;
       const summary = await original.apply(this, args);
-      return summary ? { ...summary, executionState: EXECUTION_STATES.RUNNING } : undefined;
+      return summary
+        ? { ...summary, executionState: EXECUTION_STATES.RUNNING }
+        : undefined;
     };
     try {
       publisher.scheduleShownChildSummary(child);
@@ -2223,7 +2230,11 @@ suite("RunViewPublisher child row lifecycle", () => {
       publisher.dispose();
       await new Promise((resolve) => setTimeout(resolve, 600));
       assert.strictEqual(reads, 1);
-      assert.strictEqual(sent.filter((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED).length, 0);
+      assert.strictEqual(
+        sent.filter((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED)
+          .length,
+        0
+      );
     } finally {
       OutputHistoryManager.prototype.getRunSummaryAtAddress = original;
       publisher.dispose();
