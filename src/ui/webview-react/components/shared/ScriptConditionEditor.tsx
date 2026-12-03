@@ -28,6 +28,7 @@ import {
   fieldValidationBorderClass,
   type FieldDiagnostic as FieldDiagnosticItem,
 } from "@utils/fieldValidation";
+import { allowedActionsForUseSite } from "@utils/conditionPresetUi";
 import { CodeMirrorEditor } from "@components/editor/CodeMirrorEditor";
 import { ScriptCommandEditor } from "./ScriptCommandEditor";
 import { EDITOR_FONT_SIZE } from "@utils/codemirrorTheme";
@@ -206,20 +207,7 @@ const CustomScriptConditionEditor: React.FC<
     SCRIPT_OPERATOR_OPTIONS_META,
     operatorPath
   );
-  const actionOptions =
-    variant === PROMPT_PROPERTIES.END_CONDITION
-      ? [
-          CONDITION_ACTIONS.CONTINUE,
-          CONDITION_ACTIONS.RETRY,
-          CONDITION_ACTIONS.STOP_WORKFLOW,
-        ]
-      : variant === PROMPT_PROPERTIES.PRE_CONDITION
-        ? [
-            CONDITION_ACTIONS.CONTINUE,
-            CONDITION_ACTIONS.SKIP_PROMPT,
-            CONDITION_ACTIONS.STOP_WORKFLOW,
-          ]
-        : [CONDITION_ACTIONS.CONTINUE, CONDITION_ACTIONS.STOP_WORKFLOW];
+  const actionOptions = allowedActionsForUseSite(variant);
   const actionOptionsFor = (property: "onPass" | "onFail") =>
     actionOptions.map((action) => ({
       ...CONDITION_ACTION_OPTIONS_META[action],

@@ -7,6 +7,9 @@
  * "which presets fit" rule and the dangling-reference warnings are written once.
  */
 import {
+  CONDITION_PRESET_ALLOWED_ACTIONS,
+  CONDITION_PRESET_ALLOWED_END_ONLY_FIELDS,
+  CONDITION_PRESET_END_ONLY_FIELDS,
   CONDITION_PRESET_NAME_PATTERN,
   CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
@@ -24,6 +27,7 @@ import {
   CONDITION_USE_SITES,
   NONE_OPTION,
   PROPERTY_EDITOR_MODES,
+  type ConditionAction,
   type ConditionPresetUsedAs,
   type ConditionUseSite,
 } from "@root/types/DashboardConstants";
@@ -224,50 +228,40 @@ export const CONDITION_PRESET_EDITOR_VARIANTS = {
   [CONDITION_PRESET_USED_AS.ANY]: CONDITION_USE_SITES.SCRIPT_STEP,
 } as const satisfies Record<ConditionPresetUsedAs, ConditionUseSite>;
 
-/** Actions `onPass`/`onFail` may take for each `usedAs` (the schema's `if`/`then`). */
-const ALLOWED_ACTIONS: Record<ConditionPresetUsedAs, readonly string[]> = {
-  [CONDITION_PRESET_USED_AS.END_CONDITION]: [
-    CONDITION_ACTIONS.CONTINUE,
-    CONDITION_ACTIONS.RETRY,
-    CONDITION_ACTIONS.STOP_WORKFLOW,
-  ],
-  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: [
-    CONDITION_ACTIONS.CONTINUE,
-    CONDITION_ACTIONS.SKIP_PROMPT,
-    CONDITION_ACTIONS.STOP_WORKFLOW,
-  ],
-  [CONDITION_PRESET_USED_AS.ANY]: [
-    CONDITION_ACTIONS.CONTINUE,
-    CONDITION_ACTIONS.STOP_WORKFLOW,
-  ],
-};
+/** The `usedAs` whose rule governs a `ScriptConditionEditor` variant. */
+const USED_AS_BY_EDITOR_VARIANT = {
+  [CONDITION_USE_SITES.END_CONDITION]: CONDITION_PRESET_USED_AS.END_CONDITION,
+  [CONDITION_USE_SITES.PRE_CONDITION]: CONDITION_PRESET_USED_AS.PRE_CONDITION,
+  [CONDITION_USE_SITES.SCRIPT_STEP]: CONDITION_PRESET_USED_AS.ANY,
+} as const satisfies Record<ConditionUseSite, ConditionPresetUsedAs>;
 
-/** Fields only an end condition may carry. */
-const END_ONLY_FIELDS = [
-  "maxRetries",
-  "retryPrompt",
-  "passRetryPrompt",
-  "resumeSessionOnRetry",
-] as const;
+/** The `onPass`/`onFail` actions an editor for `site` offers. */
+export function allowedActionsForUseSite(
+  site: ConditionUseSite
+): readonly ConditionAction[] {
+  return CONDITION_PRESET_ALLOWED_ACTIONS[USED_AS_BY_EDITOR_VARIANT[site]];
+}
 
 /**
- * The preset made valid for its own `usedAs`: end-only fields dropped unless it
- * is an end condition, actions the kind doesn't allow dropped, and an `any`
- * preset given the `onFail` it requires.
+ * The preset made valid for its own `usedAs`: end-only fields dropped unless the
+ * kind allows them, actions the kind doesn't allow dropped, and an `any` preset
+ * given the `onFail` it requires.
  */
 export function normalizePresetForUsedAs(
   preset: ConditionPreset
 ): ConditionPreset {
   const next: ConditionPreset = { ...preset };
-  const allowed = ALLOWED_ACTIONS[next.usedAs] ?? [];
+  const allowed = CONDITION_PRESET_ALLOWED_ACTIONS[next.usedAs] ?? [];
   if (next.onPass !== undefined && !allowed.includes(next.onPass)) {
     delete next.onPass;
   }
   if (next.onFail !== undefined && !allowed.includes(next.onFail)) {
     delete next.onFail;
   }
-  if (next.usedAs !== CONDITION_PRESET_USED_AS.END_CONDITION) {
-    for (const field of END_ONLY_FIELDS) delete next[field];
+  const allowedEndOnly =
+    CONDITION_PRESET_ALLOWED_END_ONLY_FIELDS[next.usedAs] ?? [];
+  for (const field of CONDITION_PRESET_END_ONLY_FIELDS) {
+    if (!allowedEndOnly.includes(field)) delete next[field];
   }
   if (
     next.usedAs === CONDITION_PRESET_USED_AS.ANY &&

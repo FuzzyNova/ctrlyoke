@@ -9,15 +9,25 @@
  * `conditions`, never the enclosing file's.
  */
 import { STEP_TYPES } from "./DashboardConstants";
-import type {
-  ConditionPresetReference,
-  PromptFile,
-  ScriptStepReference,
-  WorkflowStep,
-} from "./CtrlYokeTypes";
+import type { PromptFile } from "./CtrlYokeTypes";
+
+/**
+ * The fields of a step that can name a preset. Structural on purpose: the
+ * engine's steps and the dashboard store's steps both satisfy it, so callers
+ * pass them without a cast. Each condition field is a full condition, a
+ * `{ use }` reference, `null`, or absent; only the reference's `use` is read.
+ */
+export interface PresetUsageStep {
+  readonly type?: string;
+  readonly endCondition?: unknown;
+  readonly preCondition?: unknown;
+  /** A script step reference's preset name. */
+  readonly use?: unknown;
+}
 
 /** An authored `parallel:` container, or a flat step. */
-type UsageStepItem = WorkflowStep | { parallel: readonly WorkflowStep[] };
+type UsageStepItem =
+  PresetUsageStep | { readonly parallel: readonly PresetUsageStep[] };
 
 /** The slice of a workflow whose references count against its own `conditions`. */
 export type PresetUsageSource = Pick<
@@ -25,7 +35,7 @@ export type PresetUsageSource = Pick<
   "endCondition" | "preCondition"
 > & {
   steps?: readonly UsageStepItem[];
-  finalStep?: WorkflowStep;
+  finalStep?: PresetUsageStep;
 };
 
 function referenceName(value: unknown): string | undefined {
@@ -34,18 +44,18 @@ function referenceName(value: unknown): string | undefined {
   return typeof use === "string" ? use : undefined;
 }
 
-function countStep(step: WorkflowStep, add: (name: string) => void): void {
+function countStep(step: PresetUsageStep, add: (name: string) => void): void {
   // A workflow step's inline definition is its own scope; its own condition
   // fields (if any) are not this file's references either.
   if (step.type === STEP_TYPES.WORKFLOW) return;
   if (step.type === STEP_TYPES.SCRIPT) {
     // A script step is a reference (`use`) or a full script; it has no conditions.
-    const name = referenceName(step as ScriptStepReference);
+    const name = referenceName(step);
     if (name !== undefined) add(name);
     return;
   }
   for (const field of [step.endCondition, step.preCondition]) {
-    const name = referenceName(field as ConditionPresetReference | null);
+    const name = referenceName(field);
     if (name !== undefined) add(name);
   }
 }

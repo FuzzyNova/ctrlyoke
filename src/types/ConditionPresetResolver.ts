@@ -8,8 +8,11 @@
  * It never throws; callers decide what an unresolved result means.
  */
 import {
+  CONDITION_ACTIONS,
   CONDITION_PRESET_USED_AS,
   CONDITION_USE_SITES,
+  END_CONDITION_PROPERTIES,
+  type ConditionAction,
   type ConditionPresetUsedAs,
   type ConditionUseSite,
 } from "./DashboardConstants";
@@ -116,6 +119,56 @@ const USE_SITES_BY_USED_AS: Record<
     CONDITION_USE_SITES.PRE_CONDITION,
     CONDITION_USE_SITES.SCRIPT_STEP,
   ],
+};
+
+/**
+ * The retry-only fields a condition preset may carry, by name. Every other
+ * `usedAs` forbids them (see {@link CONDITION_PRESET_ALLOWED_END_ONLY_FIELDS}).
+ */
+export const CONDITION_PRESET_END_ONLY_FIELDS = [
+  END_CONDITION_PROPERTIES.MAX_RETRIES,
+  END_CONDITION_PROPERTIES.RETRY_PROMPT,
+  END_CONDITION_PROPERTIES.PASS_RETRY_PROMPT,
+  END_CONDITION_PROPERTIES.RESUME_SESSION_ON_RETRY,
+] as const;
+
+export type ConditionPresetEndOnlyField =
+  (typeof CONDITION_PRESET_END_ONLY_FIELDS)[number];
+
+/**
+ * `onPass`/`onFail` actions a preset of each `usedAs` may take. The schema's
+ * `if`/`then` rules for `conditionPreset` must agree with this table; a test
+ * reads the schema to check it.
+ */
+export const CONDITION_PRESET_ALLOWED_ACTIONS: Readonly<
+  Record<ConditionPresetUsedAs, readonly ConditionAction[]>
+> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: [
+    CONDITION_ACTIONS.CONTINUE,
+    CONDITION_ACTIONS.RETRY,
+    CONDITION_ACTIONS.STOP_WORKFLOW,
+  ],
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: [
+    CONDITION_ACTIONS.CONTINUE,
+    CONDITION_ACTIONS.SKIP_PROMPT,
+    CONDITION_ACTIONS.STOP_WORKFLOW,
+  ],
+  [CONDITION_PRESET_USED_AS.ANY]: [
+    CONDITION_ACTIONS.CONTINUE,
+    CONDITION_ACTIONS.STOP_WORKFLOW,
+  ],
+};
+
+/**
+ * The end-only fields a preset of each `usedAs` may carry. Only an end
+ * condition has any; the schema forbids them on the other two.
+ */
+export const CONDITION_PRESET_ALLOWED_END_ONLY_FIELDS: Readonly<
+  Record<ConditionPresetUsedAs, readonly ConditionPresetEndOnlyField[]>
+> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: CONDITION_PRESET_END_ONLY_FIELDS,
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: [],
+  [CONDITION_PRESET_USED_AS.ANY]: [],
 };
 
 /** The field name a caller attaches a preset to, for "attach it as ..." hints. */

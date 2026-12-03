@@ -1,14 +1,29 @@
 import * as assert from "assert";
 import { countPresetReferences } from "../../types/ConditionPresetUsage";
+import { STEP_TYPES } from "../../types/DashboardConstants";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 
 suite("countPresetReferences", () => {
   test("returns an empty map for no workflow or no references", () => {
     assert.deepStrictEqual(countPresetReferences(undefined), {});
     assert.deepStrictEqual(
-      countPresetReferences({ steps: [{ prompt: "a" }] }),
+      countPresetReferences({ steps: [{ type: STEP_TYPES.PROMPT }] }),
       {}
     );
+  });
+
+  test("accepts a store-shaped step without a cast, with its runtime status", () => {
+    // The dashboard store's steps carry extra runtime fields; the util only
+    // reads the preset-bearing ones, so a step of that shape is passed as-is.
+    const storeStep = {
+      type: STEP_TYPES.PROMPT,
+      prompt: "a",
+      endCondition: { use: "committed" },
+      status: "running",
+    };
+    assert.deepStrictEqual(countPresetReferences({ steps: [storeStep] }), {
+      committed: 1,
+    });
   });
 
   test("counts root, step, parallel member, final step and script step references", () => {

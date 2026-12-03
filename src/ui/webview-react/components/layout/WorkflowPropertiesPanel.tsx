@@ -1,7 +1,4 @@
-import {
-  countPresetReferences,
-  type PresetUsageSource,
-} from "@root/types/ConditionPresetUsage";
+import { countPresetReferences } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import React, {
   useState,
@@ -497,9 +494,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
     useUiStore.getState().clearConditionPresetRevealRequest();
   }, [presetReveal, setActivePage]);
   const presetUseCounts = countPresetReferences({
-    steps: steps as unknown as PresetUsageSource["steps"],
-    finalStep: (finalStep ??
-      undefined) as unknown as PresetUsageSource["finalStep"],
+    steps,
+    finalStep: finalStep ?? undefined,
     endCondition: workflowProperties.endCondition,
     preCondition: workflowProperties.preCondition,
   });
