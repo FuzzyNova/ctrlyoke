@@ -1066,6 +1066,52 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     armed afterwards. `RunViewPublisher` now tracks disposal. After the fix `npm test` was
     green apart from that case (extension 10190, ui 5628), which passes in isolation.
 
+- **Round 15 (reviewed 2026-12-03): phase 4 spike, first half.** All four steps landed;
+  `npm test` green (extension 10258, ui 5628). Reviewed by two independent subagent passes
+  over the diffs plus spot checks.
+  - `7f3ecb6ad` (15a): `src/core/InlineIdentity.ts`; ids persisted under `_runtime` in run-file
+    inline bodies; the parser relaxation is run-file only (child and Test-run memory loads pass
+    `runFile`); every exit strips ids (Save, Save As, Extract, `seedNewRun`, bundle
+    `DEFINITION`, clipboard, timeline snapshots); launches reuse the body's group ids.
+    Projection fills only its own level (`withInlineLevelIdentities`). `segmentKeptPlace`
+    treats an id change before a wrapper as a move (accepted). RCS allocators were deferred
+    to 15c, which did them.
+  - `bd1ace45b` (15b, codex): only the pure builder, types and store registration. The launch
+    inputs, shadow `run.json` and `assertChildJoinMatchesLegacy` were missing; 15c filled them.
+  - `a01e5dbcc` (15c): `ChildRunStore`, `ChildDefinitionTransaction` (append, join, edit; locks
+    descriptor → root run file → child copy → `run.json`), own-execution MCP append/edit routed
+    to it, `mergeDiskDefinition` adopts `finalStep`, shadow check with no revision skip.
+    CHANGELOG and `sub-workflow-steps.md` note that a child's own MCP changes reach its parent
+    run's inline workflow.
+  - `9dbc4d066` (15d): `WorkingFileManager` child mode; engine readers on the join; the child
+    timeline has its own `timelineRevision` and commits a snapshot only on a built-definition
+    change; `RunOutputResolver` initial revision fixed; legacy phase 2–3 inline children
+    read-only. The child's revision is the root's, so a child and a root append from the same
+    base conflict (one lands; accepted). Deferred: the in-memory launch (§4.3), the orphan
+    fallback to the manifest's `initialDefinition`, a Mocha test for a legacy child relaunching.
+  - Review fix (this pass, `a33001897`): three files left unformatted by round 14.
+  - Carried into round 16 (verified by reading the code):
+    - **Lost mutations.** MCP `remove_step`/`reorder_steps` from a joined child's own execution
+      go through `mutateRunDefinition` (`RunContinuationService.removeStepsAtRun`/
+      `reorderStepsAtRun`), which writes only the derived copy; the engine rebuilds from the
+      root and the change vanishes, and the caller's revision is then refused. A manifest read
+      error in `ChildRunStore` is cached as `claimsJoined: false`, so `isJoined` sends the next
+      mutations down the copy-only path. A failure after the root write (copy, `run.json`
+      mirror or timeline) leaves root and child out of step with no repair.
+    - **Engine/nudge.** `restoreWorkflowFromWorkingFile`/`autoLoadFromWorkingFile` read the
+      working file before `setWorkingFileWorkspaceRoot` and pass `workspaceFolderPath` rather
+      than `getStateRoot()`, so a fresh D6 instance can load the derived copy instead of the
+      join. `WorkflowInstanceRegistry.adoptChildDefinitionCommit` reloads every matching
+      instance regardless of execution state or `stateRoot` (the watcher reloads only while
+      active), and is untested in production form.
+    - **Guards and tests.** `assertExecutedChildStepsUnchanged` treats any
+      `_runtime.finalStep.phase` as started (the executor sets `phase: "queue"` at run start);
+      `assertInlineIdsPreserved` checks only the active group's id; the executed-step,
+      sibling-change and "writes nothing" (child copy and `run.json`) tests are missing or
+      vacuous; `assertChildJoinMatchesLegacy` silently skips an unbuildable chain. The
+      parser's run-file relaxation also accepts `_runtime: {stepId}` at a definition root.
+      `as unknown as` in `childRunTree.ts` and the 15d test fakes.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
@@ -1073,22 +1119,24 @@ Rounds are a forecast and are re-planned every pass. For phase 4, the step break
 §12 lists the spec amendments that land with the work (applied to the body above in phase 6,
 or earlier where a pass finds the body misleading).
 
-1. **Round 15 (queued 2026-12-03): phase 4 spike, first half** (note §11, round 15).
-   - 15a. Stable inline ids (behaviour-neutral).
-   - 15b. `ChildDefinitionBuilder`, launch `definitionInputs`, shadow `run.json` with the
-     `assertChildJoinMatchesLegacy` check in the two integration suites.
-   - 15c. `ChildRunStore` (read side) and `ChildDefinitionTransaction`: own-execution MCP
-     append and edit commit to the root wrapper, parent idle and running; `finalStep`
-     adoption on merge.
-   - 15d. The engine on the join (`WorkingFileManager` child mode), a derived legacy copy
-     kept; child timeline snapshot dedup.
-2. **Round 16: spike second half and the gate** (note §11: 16a `RunTreeLockHost`, direct
-   continue, Q6/Q7, tree-executing checks; 16b CLI `continue`/`append --child` and the
-   acceptance test; 16c host-level undo). Then the fallback decision.
-3. **Round 17: reader fan-out, the flip to `run.json` only, the full mutation arm.**
-4. **Round 18: dashboard host and webview, "+N follow-ups", Q11 inheritance switch, cleanup.**
-5. **Round 19: file snapshots (phase 5).**
-6. **Round 20: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 16 (queued 2026-12-03): round 15 fixes, spike second half** (note §11, round 16).
+   - 16-fix1. Transaction: remove and reorder through the transaction (pulled forward from
+     17c for MCP own execution only; CLI `step … --child` stays 17c), commit-failure
+     ordering, guard fixes and the missing tests.
+   - 16-fix2. Store and engine: fail closed on unreadable manifests, restore paths on the
+     join, commit nudge scoped to state root and execution state, parser boundary nit,
+     legacy relaunch test, cast cleanup.
+   - 16a. `RunTreeLockHost`, direct continue, Q6/Q7, tree-executing checks.
+   - 16b. CLI `continue --child`/`append --child` and the spike acceptance test.
+   - 16c. Host-level undo of the append.
+   - Then the gate: review rounds 15–16 against §10's fallback condition.
+2. **Round 17: reader fan-out, the flip to `run.json` only, the full mutation arm.** Before
+   17b (the flip), the 15d deferrals must land: the in-memory launch (§4.3, no staging copy)
+   and the orphan fallback to the manifest's `initialDefinition`, since after the flip an
+   orphaned child would otherwise be unreadable everywhere.
+3. **Round 18: dashboard host and webview, "+N follow-ups", Q11 inheritance switch, cleanup.**
+4. **Round 19: file snapshots (phase 5).**
+5. **Round 20: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1314,3 +1362,18 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   (reader fan-out) rather than filed separately. The bundle entry for a child's `run.json` gets
   its own name (the note's `child-state.json`), since `run.json` already names a bundle's
   descriptor. 15c lands before 15d, as the note orders them.
+- **Round 15 deviations, accepted (orchestrator, 2026-12-03; Nathan may overrule).**
+  - A joined child's definition revision is its root's revision, so a child mutation and a
+    root mutation made from the same base conflict and one is refused (resynced, retryable),
+    and a child commit advances the parent run's revision. The child timeline keeps its own
+    `timelineRevision`.
+  - The display `name` is never stored in a joined child's derived copy (a run file never stores
+    it) and is excluded from the shadow comparison.
+  - The child's write lock stays on the derived copy until the flip (17b); `run.json` is written
+    inside it.
+  - §4.2's "ctrlyoke's own guards never produce an orphan" is wrong: switching a stopped,
+    started wrapper from inline to a file orphans its attempt. The orphan path is therefore
+    real user data, which is why the `initialDefinition` fallback must land before 17b.
+  - MCP `remove_step`/`reorder_steps` from a child's own execution move from 17c into round 16
+    (fix1), because since 15d they silently lose the change. 17c keeps the CLI
+    `step … --child` surface and the descendant `run` argument.
