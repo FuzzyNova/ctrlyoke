@@ -4,9 +4,13 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test } from "mocha";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { validateBranchName } from "../../utils/GitUtils";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
-import { RUN_HISTORY_LOCATIONS } from "../../types/DashboardConstants";
+import {
+  FINAL_STEP_PHASES,
+  RUN_HISTORY_LOCATIONS,
+} from "../../types/DashboardConstants";
 import {
   initializeRunHistoryLocation,
   resetRunHistoryLocationForTests,
@@ -14,6 +18,44 @@ import {
 import { projectStateRoot } from "../../utils/ProjectStatePaths";
 
 suite("WorkflowPaths", () => {
+  test("child launch refuses colliding segments", () => {
+    const link = {
+      workflowKey: "root" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      phase: FINAL_STEP_PHASES.QUEUE,
+      stepId: "12345678-1234-0000-0000-000000000001",
+    } as const;
+    const steps = [
+      { _runtime: { stepId: link.stepId } },
+      { _runtime: { stepId: "12345678-1234-0000-0000-000000000002" } },
+    ];
+    assert.throws(
+      () => WorkflowPaths.childLaunchTargetOf(link, steps),
+      /Multiple steps map to child run segment/
+    );
+  });
+
+  test("execution identities are stable and distinguish child paths", async () => {
+    const root = {
+      workflowKey: "root" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    };
+    const first = WorkflowPaths.childAddressOf(root, [
+      { segment: "step", attempt: 1 },
+    ]);
+    const second = WorkflowPaths.childAddressOf(root, [
+      { segment: "step", attempt: 2 },
+    ]);
+    assert.deepStrictEqual(WorkflowPaths.runExecutionIdentity(root), root);
+    const identity = WorkflowPaths.runExecutionIdentity(first);
+    assert.deepStrictEqual(identity, WorkflowPaths.runExecutionIdentity(first));
+    assert.notDeepStrictEqual(
+      identity,
+      WorkflowPaths.runExecutionIdentity(second)
+    );
+    await validateBranchName(identity.runRef);
+  });
+
   suite("assertValidWorkflowKey / assertValidRunRef", () => {
     test("accepts a well-formed workflowKey", () => {
       assert.doesNotThrow(() =>

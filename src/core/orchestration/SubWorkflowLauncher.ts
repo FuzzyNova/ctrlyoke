@@ -36,7 +36,7 @@ import {
   type WorkingFileWorktreeRuntime,
 } from "../../types/CtrlYokeTypes";
 import { forwardSubWorkflowControl } from "./SubWorkflowControlRelay";
-import { childPathKey } from "../../utils/ChildRunSelector";
+import { describeRunAddress } from "../../utils/ChildRunIdentity";
 
 const LOG_SOURCE = "SubWorkflowLauncher";
 
@@ -793,12 +793,6 @@ function projectWorktree(
     mergeOutcome,
     conflictFiles,
   };
-}
-
-function describeRunAddress(address: RunAddress): string {
-  return `${address.workflowKey}/${address.runRef}${
-    address.child ? `/${childPathKey(address.child)}` : ""
-  }`;
 }
 
 function errorMessage(error: unknown): string {

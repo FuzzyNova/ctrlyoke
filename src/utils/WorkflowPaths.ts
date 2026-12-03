@@ -19,6 +19,7 @@ import {
   STEP_KEY_FORMAT,
 } from "../types/DashboardConstants";
 import { isSafeSegment } from "./SafePathSegment";
+import { resolveChildSegmentStep } from "./ChildRunSelector";
 import * as fs from "fs";
 import * as crypto from "crypto";
 import * as path from "path";
@@ -1004,7 +1005,8 @@ export function parentLinkOf(address: ChildRunAddress): SubWorkflowParentLink {
  * address is the parent's own run.
  */
 export function childLaunchTargetOf(
-  link: SubWorkflowParentLink
+  link: SubWorkflowParentLink,
+  steps?: readonly { _runtime?: { stepId?: string } }[]
 ): ChildRunLaunchTarget {
   const root = { workflowKey: link.workflowKey, runRef: link.runRef };
   const parent: RunAddress = link.child?.length
@@ -1014,6 +1016,8 @@ export function childLaunchTargetOf(
     link.phase === FINAL_STEP_PHASES.QUEUE
       ? formatChildRunSegment(link.stepId)
       : formatChildRunSegment(STEP_KEY_FORMAT.FINAL_STEP, link.loopIndex + 1);
+  if (steps && link.phase === FINAL_STEP_PHASES.QUEUE)
+    resolveChildSegmentStep(steps, segment);
   return { parent, segment };
 }
 
@@ -1023,7 +1027,9 @@ export function childSegmentDir(
   target: ChildRunLaunchTarget
 ): string {
   if (!parseChildRunSegment(target.segment)) {
-    throw new WorkflowPathError(`Invalid child run segment: "${target.segment}"`);
+    throw new WorkflowPathError(
+      `Invalid child run segment: "${target.segment}"`
+    );
   }
   const dir = path.join(
     childRunsDir(runAddressDir(stateRoot, target.parent)),

@@ -1547,12 +1547,14 @@ export class WorkflowInstance
     // A child that is disposed (retired while paused, or abandoned) is no
     // longer executing: take it off the root's list now, since nothing else
     // will. A root's lock is left to stale detection, as above.
-    void this.runnerLockCoordinator.unregisterMembership().catch((error) =>
-      Log.warn(
-        `[inst:${this.id.slice(0, 8)}] Failed to unregister child run from the tree lock on dispose:`,
-        error
-      )
-    );
+    void this.runnerLockCoordinator
+      .unregisterMembership()
+      .catch((error) =>
+        Log.warn(
+          `[inst:${this.id.slice(0, 8)}] Failed to unregister child run from the tree lock on dispose:`,
+          error
+        )
+      );
     this.promptFileWatcher.dispose();
     this.endConditionEvaluator.dispose();
     this.headlessApprovalPolicyService.dispose();
@@ -6746,8 +6748,24 @@ export class WorkflowInstance
         // there is no handle to match yet. Match it by the segment it will
         // launch under and latch the stop on its relay: the relay replays it
         // once the handle binds. Nothing exists below a launching child.
-        if (rest.length || this.segmentOfTarget(resource.target) !== head.segment)
+        if (
+          rest.length ||
+          this.segmentOfTarget(resource.target) !== head.segment
+        )
           continue;
+        const runtime = (
+          resource.target.kind === FINAL_STEP_PHASES.FINAL_STEP
+            ? this.promptQueue.getWorkflowFile().finalStep?._runtime
+            : this.promptQueue.getState().steps[resource.target.stepIndex]
+                ?._runtime
+        ) as
+          | import("../types/CtrlYokeTypes").SubWorkflowRuntimeMetadata
+          | undefined;
+        const recorded =
+          resource.target.kind === FINAL_STEP_PHASES.FINAL_STEP
+            ? runtime?.childRunsByPass?.[resource.target.loopIndex + 1]
+            : runtime?.childRun;
+        if (recorded && recorded.attempt >= head.attempt) continue;
         await forwardSubWorkflowControl(control, "stop", "WorkflowInstance");
         return true;
       }
@@ -7355,12 +7373,14 @@ export class WorkflowInstance
       // A paused or terminal-retaining child keeps its worktree and lease but
       // is not executing, so it leaves the root's executing list. A resume
       // registers it again (`ensureRunnerLock`).
-      await this.runnerLockCoordinator.unregisterMembership().catch((err) =>
-        Log.warn(
-          `[inst:${this.id.slice(0, 8)}] startWorkflowExecution: failed to unregister child run from the tree lock:`,
-          err
-        )
-      );
+      await this.runnerLockCoordinator
+        .unregisterMembership()
+        .catch((err) =>
+          Log.warn(
+            `[inst:${this.id.slice(0, 8)}] startWorkflowExecution: failed to unregister child run from the tree lock:`,
+            err
+          )
+        );
     }
   }
 

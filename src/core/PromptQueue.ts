@@ -485,7 +485,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    */
   async restoreFromWorkingFile(
     workingFilePath: string,
-    preventRunningAutoStart: boolean = false
+    preventRunningAutoStart: boolean = false,
+    workspaceRoot?: string
   ): Promise<void> {
     try {
       // Read the working file
@@ -583,16 +584,14 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // has no lineage of its own (Q1), so key and ref stay undefined.
       const treeAddress =
         WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
-      const childRun =
-        treeAddress?.runRef && treeAddress.childPath?.length
-          ? WorkflowPaths.childAddressOf(
-              {
-                workflowKey: treeAddress.workflowKey,
-                runRef: treeAddress.runRef,
-              },
-              treeAddress.childPath
+      const address =
+        (workspaceRoot ?? this.workingFileWorkspaceRoot)
+          ? WorkflowPaths.parseRunAddressFromWorkingFile(
+              (workspaceRoot ?? this.workingFileWorkspaceRoot)!,
+              workingFilePath
             )
           : undefined;
+      const childRun = address?.child ? address : undefined;
       const lineageAddress = childRun ? undefined : treeAddress;
       this.pendingChildRunLaunch = undefined;
 
@@ -738,6 +737,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     // Stale session IDs from a previous run would cause log discovery and session
     // resumption to find the wrong session when re-running the same workflow.
     this.state.steps = this.state.steps.map(resetStepRuntimeForRewind);
+    if (this.workflowFile?.finalStep) {
+      this.workflowFile = {
+        ...this.workflowFile,
+        finalStep: resetStepRuntimeForRewind(this.workflowFile.finalStep),
+      };
+    }
 
     this.emitStateChange();
     Log.info("[PromptQueue] Queue restarted from beginning");

@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, test, afterEach } from "mocha";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
@@ -137,6 +138,100 @@ suite("WorkingFileManager", () => {
       } catch {
         // best-effort cleanup
       }
+    }
+  });
+
+  test("child publication allocates distinct attempts and does not reuse a settled one", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-attempt-"));
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const target = { parent, segment: "p1" };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        WorkflowPaths.runAddressFilePath(root, parent),
+        JSON.stringify(makeMinimalWorkingFile())
+      );
+      await new TimelineRecorder().initializeRunAt(
+        dir,
+        parent.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.RUNNING
+      );
+      const stage = async () => {
+        const creator = new WorkingFileManager(makeMockAccess());
+        const file = await creator.createChildRunDraft([], root, target);
+        return new WorkingFileManager(makeMockAccess(file));
+      };
+      const first = await stage();
+      const second = await stage();
+      const published = await Promise.all([
+        first.promoteChildRun(root, target, Date.now()),
+        second.promoteChildRun(root, target, Date.now()),
+      ]);
+      assert.deepStrictEqual(
+        published.map((value) => value.address.child[0].attempt).sort(),
+        [1, 2]
+      );
+      await fs.rm(
+        WorkflowPaths.runAddressDir(
+          root,
+          published.find((value) => value.address.child[0].attempt === 2)!
+            .address
+        ),
+        { recursive: true }
+      );
+      await fs.appendFile(
+        path.join(dir, "events.jsonl"),
+        JSON.stringify({
+          eventType: "subWorkflowSettled",
+          payload: { child: { segment: "p1", attempt: 2 } },
+        }) + "\n"
+      );
+      const next = await (
+        await stage()
+      ).promoteChildRun(root, target, Date.now());
+      assert.strictEqual(next.address.child[0].attempt, 3);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("child publication refuses a corrupt root manifest", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-corrupt-"));
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const target = { parent, segment: "p1" };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        WorkflowPaths.runAddressManifestPath(root, parent),
+        "{}"
+      );
+      const file = await new WorkingFileManager(
+        makeMockAccess()
+      ).createChildRunDraft([], root, target);
+      await assert.rejects(
+        new WorkingFileManager(makeMockAccess(file)).promoteChildRun(
+          root,
+          target,
+          Date.now()
+        ),
+        /root run manifest is unreadable or invalid/
+      );
+      assert.deepStrictEqual(
+        await WorkflowPaths.listChildAttempts(dir, target.segment),
+        []
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 

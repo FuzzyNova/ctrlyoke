@@ -2,7 +2,12 @@ import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import * as path from "path";
 import * as crypto from "crypto";
-import { childPathKey } from "../utils/ChildRunSelector";
+import {
+  childPathKey,
+  parseChildRunSegment,
+  stepMatchesChildSegment,
+} from "../utils/ChildRunSelector";
+import { TIMELINE_EVENT_TYPES } from "../types/WorkflowTimelineTypes";
 import type {
   RunRef,
   WorkflowKey,
@@ -10,6 +15,7 @@ import type {
   WorkflowStep,
   PromptRuntimeMetadata,
   WorkingFile,
+  SubWorkflowRuntimeMetadata,
   WorkingFileRuntime,
   ActiveParallelGroupRuntime,
   WorkingFileWorktreeRuntimePatch,
@@ -1322,6 +1328,9 @@ export class WorkingFileManager {
     const finalStepRuntime = this.queueAccess.getFinalStepRuntime();
     return {
       ...head,
+      ...(head?.finalStep
+        ? { finalStep: resetStepRuntimeForRewind(head.finalStep) }
+        : {}),
       startedAt,
       definitionRevision: 1,
       steps: ensureStepIds(this.queueAccess.getSteps()).map(
@@ -1348,9 +1357,9 @@ export class WorkingFileManager {
    * parent run (`children/<segment>/<attempt>/`). The run file and timeline
    * are written in the staging directory first; the timeline names the root
    * lineage and run (`workflowId`, `runId`) and records no `parentRun`, since
-   * the path is the parent link. The attempt is `1 + max(existing)`, decided
-   * under the segment's file lock, and never read from the parent's record,
-   * so a deleted or unrecorded attempt is never reused. No lineage is touched.
+   * the path is the parent link. The attempt exceeds the attempts on disk and
+   * those recorded by the parent, decided under the segment's file lock.
+   * No lineage is touched.
    */
   public async promoteChildRun(
     workspaceFolderPath: string,
@@ -1383,13 +1392,23 @@ export class WorkingFileManager {
       workflowKey: target.parent.workflowKey,
       runRef: target.parent.runRef,
     };
-    const rootManifest = await new TimelineRecorder().readManifest(
-      WorkflowPaths.manifestPath(
-        workspaceFolderPath,
-        root.workflowKey,
-        root.runRef
-      )
+    const rootManifestPath = WorkflowPaths.manifestPath(
+      workspaceFolderPath,
+      root.workflowKey,
+      root.runRef
     );
+    let rootManifest: Awaited<ReturnType<TimelineRecorder["readManifest"]>>;
+    try {
+      rootManifest = await new TimelineRecorder().readManifest(
+        rootManifestPath
+      );
+      if (!Number.isSafeInteger(rootManifest.runId) || rootManifest.runId < 1)
+        throw new Error("invalid run ID");
+    } catch (error) {
+      throw new Error(
+        `Cannot publish child: root run manifest is unreadable or invalid (${rootManifestPath}): ${getErrorMessage(error)}`
+      );
+    }
     const workingFile = this.buildPromotedRunFile(head, startedAt);
     await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
     await new TimelineRecorder().initializeRunAt(
@@ -1424,7 +1443,57 @@ export class WorkingFileManager {
           parentDir,
           target.segment
         );
-        const attempt = (attempts[attempts.length - 1] ?? 0) + 1;
+        const parentFile = JSON.parse(
+          await fs.readFile(
+            WorkflowPaths.runAddressFilePath(
+              workspaceFolderPath,
+              target.parent
+            ),
+            "utf8"
+          )
+        ) as WorkingFile;
+        const parsed = parseChildRunSegment(target.segment);
+        const records =
+          parsed?.pass === undefined
+            ? (parentFile.steps ?? [])
+                .filter(
+                  (step) =>
+                    step._runtime?.stepId &&
+                    stepMatchesChildSegment(
+                      step._runtime.stepId,
+                      target.segment
+                    )
+                )
+                .map(
+                  (step) =>
+                    (step._runtime as SubWorkflowRuntimeMetadata | undefined)
+                      ?.childRun?.attempt
+                )
+            : [
+                (
+                  parentFile.finalStep?._runtime as
+                    SubWorkflowRuntimeMetadata | undefined
+                )?.childRunsByPass?.[parsed.pass]?.attempt,
+              ];
+        let maxAttempt = Math.max(
+          0,
+          ...attempts,
+          ...records.filter((value): value is number => value !== undefined)
+        );
+        for await (const event of new TimelineRecorder().streamEvents(
+          WorkflowPaths.runAddressManifestPath(
+            workspaceFolderPath,
+            target.parent
+          )
+        )) {
+          if (
+            event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
+            event.payload.child?.segment === target.segment
+          ) {
+            maxAttempt = Math.max(maxAttempt, event.payload.child.attempt);
+          }
+        }
+        const attempt = maxAttempt + 1;
         const candidate = WorkflowPaths.childAddressOf(root, [
           ...(target.parent.child ?? []),
           { segment: target.segment, attempt },

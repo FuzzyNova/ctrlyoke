@@ -482,7 +482,8 @@ export class PromptFileLoader {
         );
         await this.promptQueue.restoreFromWorkingFile(
           workingFilePath,
-          preventRunningAutoStart
+          preventRunningAutoStart,
+          workspaceFolderPath
         );
         if (descriptor) {
           this.promptQueue.syncWorkflowName(descriptor.workflowName);

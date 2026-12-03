@@ -101,3 +101,8 @@ export function hasNoChildRun(output: SubWorkflowOutput): boolean {
     (output.childWorkflowKey === undefined || output.childRunRef === undefined)
   );
 }
+
+/** Format a run address for diagnostic messages. */
+export function describeRunAddress(address: RunAddress): string {
+  return `${address.workflowKey}/${address.runRef}${address.child ? `/${formatChildRunSelector(address.child)}` : ""}`;
+}

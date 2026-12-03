@@ -1,3 +1,4 @@
+import { describeRunAddress } from "../utils/ChildRunIdentity";
 import { promises as fs } from "fs";
 import * as path from "path";
 import { PlatformAdapter } from "../platform/PlatformAdapter";
@@ -37,7 +38,13 @@ import type {
 } from "../types/SubWorkflowTypes";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import { childRunAddressOf } from "../utils/ChildRunIdentity";
-import { queueRunAddress, runAddressFilePath } from "../utils/WorkflowPaths";
+import {
+  childLaunchTargetOf,
+  queueRunAddress,
+  runAddressFilePath,
+  isSameRunAddress,
+  parentAddressOf,
+} from "../utils/WorkflowPaths";
 import { WorkingFileManager } from "./WorkingFileManager";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import {
@@ -403,7 +410,8 @@ export class SubWorkflowStepRunner {
           };
         } else if (control.wasStopRequested) {
           return settleCancelled();
-        } else
+        } else {
+          if (!resumeChildRun) childLaunchTargetOf(parent, queueState.steps);
           handle = await host.launch({
             source,
             parent,
@@ -444,6 +452,7 @@ export class SubWorkflowStepRunner {
             // sibling that is still running.
             concurrent: (preflightMember?.groupEffectiveWidth ?? 1) > 1,
           });
+        }
       } catch (error) {
         if (control.wasStopRequested) return settleCancelled();
         // No child run exists yet (e.g. the file failed to load before the
@@ -1105,7 +1114,7 @@ export class SubWorkflowStepRunner {
     const address = childRunAddressOf(runtime, parentAddress, pass);
     if (!address?.child) return undefined;
     const stateRoot = context.executionWorkspace.stateRoot;
-    const label = describeChild(address);
+    const label = describeRunAddress(address);
     const recordedPath = record.resolvedWorkflowPath;
     // An inline launch records no file, so a recorded file under a step that
     // is now inline means the step was edited from a file into an inline one.
@@ -1217,22 +1226,17 @@ function relativeChildEntry(
   child: RunAddress,
   parent: RunAddress
 ): ChildRunPathEntry | undefined {
-  const childPath = child.child;
-  const parentPath = parent.child ?? [];
   if (
-    !childPath ||
-    child.workflowKey !== parent.workflowKey ||
-    child.runRef !== parent.runRef ||
-    childPath.length !== parentPath.length + 1 ||
-    parentPath.some(
-      (entry, index) =>
-        entry.segment !== childPath[index].segment ||
-        entry.attempt !== childPath[index].attempt
+    !child.child ||
+    !isSameRunAddress(
+      parentAddressOf(
+        child as import("../types/SubWorkflowTypes").ChildRunAddress
+      ),
+      parent
     )
-  ) {
+  )
     return undefined;
-  }
-  return childPath[childPath.length - 1];
+  return child.child[child.child.length - 1];
 }
 
 /** A settlement's child identity: the relative entry, else a lineage link. */
@@ -1244,12 +1248,4 @@ function settlementChildIdentity(
   return address.child
     ? {}
     : { childWorkflowKey: address.workflowKey, childRunRef: address.runRef };
-}
-
-function describeChild(address: RunAddress): string {
-  return `${address.workflowKey}/${address.runRef}${
-    address.child
-      ? `/${address.child.map((entry) => `${entry.segment}#${entry.attempt}`).join("/")}`
-      : ""
-  }`;
 }

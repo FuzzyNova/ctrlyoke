@@ -493,6 +493,80 @@ suite("WorkflowInstance target resources", () => {
     }
   });
 
+  test("release of an unstarted child removes its staging directory", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-staging-"));
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      root
+    );
+    try {
+      const target = {
+        parent: {
+          workflowKey: "parent" as WorkflowKey,
+          runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+        },
+        segment: "p1",
+      };
+      const dir = WorkflowPaths.childStagingRunDir(root, target, "token");
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, WorkflowPaths.WORKING_FILE_NAME);
+      await fs.writeFile(file, "{}");
+      (instance.promptQueue as any).pendingChildRunLaunch = target;
+      (instance.promptQueue as any).state.workingFilePath = file;
+      await instance.releaseLaunchReservation();
+      await assert.rejects(fs.access(dir));
+    } finally {
+      instance.dispose();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("stopChild ignores a settled attempt while its next attempt launches", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    instance.getRunAddress = () => ({
+      workflowKey: "root-lineage" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    });
+    try {
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        0,
+        relay
+      );
+      (instance.promptQueue as any).workflowFile = {
+        steps: [],
+        finalStep: { _runtime: { childRunsByPass: { 2: { attempt: 2 } } } },
+      };
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 2 }]),
+        false
+      );
+      assert.strictEqual(relay.wasStopRequested, false);
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 3 }]),
+        true
+      );
+    } finally {
+      instance.dispose();
+    }
+  });
+
   test("stopChild latches a stop for a child still launching and replays it when the handle binds", async () => {
     const platform = new MockPlatform();
     const instance = new WorkflowInstance(

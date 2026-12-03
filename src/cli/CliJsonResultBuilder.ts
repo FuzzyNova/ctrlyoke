@@ -5,7 +5,6 @@ import { relativePathEscapes } from "../utils/PathSecurity";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
-  STEP_KEY_FORMAT,
   STEP_STATUS,
   STEP_TYPES,
   CLI_VALIDATE_ERROR_CODES,
@@ -38,7 +37,8 @@ import type {
   WorkflowValidationWarning,
 } from "../types/CtrlYokeTypes";
 import type { ChildRunPath, ChildRunSegment } from "../types/SubWorkflowTypes";
-import { formatChildRunSegment } from "../utils/ChildRunAddress";
+import { runtimeChildKey } from "../utils/ChildRunIdentity";
+import { parseChildRunSelector } from "../utils/ChildRunSelector";
 import {
   childPathKey,
   formatChildRunSelector,
@@ -573,17 +573,15 @@ function recordedChildIdentity(
   runtime: SubWorkflowRuntimeMetadata,
   pass?: number
 ): { key: string; identity: CliJsonSubWorkflowRunIdentity } | undefined {
-  const record =
-    pass === undefined ? runtime.childRun : runtime.childRunsByPass?.[pass];
-  const stepId =
-    pass === undefined ? runtime.stepId : STEP_KEY_FORMAT.FINAL_STEP;
-  if (record && stepId) {
-    const entry = {
-      segment: formatChildRunSegment(stepId, pass),
-      attempt: record.attempt,
-    };
+  const key = runtimeChildKey(runtime, pass);
+  const entry =
+    key &&
+    (pass === undefined ? runtime.childRun : runtime.childRunsByPass?.[pass])
+      ? parseChildRunSelector(key)?.[0]
+      : undefined;
+  if (entry?.attempt !== undefined) {
     return {
-      key: subWorkflowChildKey({ child: entry }),
+      key: key!,
       identity: { child: entry.segment, attempt: entry.attempt },
     };
   }
