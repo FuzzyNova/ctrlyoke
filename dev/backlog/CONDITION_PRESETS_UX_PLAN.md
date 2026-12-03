@@ -48,8 +48,9 @@ the steps it queues. Today:
   retry, when it has a `retryPrompt` and a retry budget) and on a script step
   (`$defs/stepOnFail`), but `skipPrompt` on a pre-condition.
 - **Script steps** (`$defs/scriptStep`) share `script`, `env`,
-  `compareSource`, `returns`, `operator`, `expected`, `ignoreCase`,
-  `timeoutSec` and `shell` with conditions, and allow only
+  `compareSource`, `operator`, `expected`, `ignoreCase`,
+  `timeoutSec` and `shell` with conditions (`returns` is a removed field,
+  `not: {}`, so it isn't part of a preset either), and allow only
   `continue`/`stopWorkflow` for `onPass`/`onFail`. On top of that they have
   step fields that are not part of the check: `name`, `enabled`, `color`,
   `executionMode`, `errorBehavior` and `secrets`.
@@ -120,8 +121,16 @@ the steps it queues. Today:
   first workflow bump, not the first run of "Changing the schemas" in
   `CONTRIBUTING.md`. `schema:bump` also re-points the settings schema's
   `../v1/workflow.json` references to `v2`.
-- **Extraction:** `InlineWorkflowExtract` and `InlineWorkflowCopy` don't carry
-  `conditions` into the inline workflow they create.
+- **Extraction:** there is no "wrap steps into an inline workflow" action.
+  `InlineWorkflowCopy` copies a workflow _file_ (or lineage) into an inline
+  definition, and `InlineWorkflowExtract` writes an inline definition out to a
+  new file, baking the root keys the child inherits from its parent
+  (`BAKED_ROOT_KEYS`, which include `endCondition`/`preCondition`).
+- **Inline inheritance:** `layerInlineRoot`
+  (`src/utils/InlineSubWorkflowMaterializer.ts`, also used by the dashboard's
+  `InlineInheritedLayer`) copies the parent's root `endCondition`/
+  `preCondition` into an inline child as written
+  (`INLINE_INHERITED_EXECUTION_KEYS`).
 
 ## Decisions
 
@@ -206,6 +215,13 @@ the steps it queues. Today:
    inline workflow's own `conditions`, never the enclosing file's, just as a
    child workflow never inherits its parent's settings.
 
+   A reference resolves in the scope where it is **written**. A root
+   `endCondition: { use: committed }` that an inline child inherits is
+   resolved against the parent's `conditions` before it is layered into the
+   child, so the child gets the parent's gate even when it declares no
+   presets, or declares a different preset with the same name. The same goes
+   for Extract baking an inherited reference into a new file (Stage 1 item 6).
+
    A reference can only dangle when the map lacks the name: someone removed the
    preset from that workflow, hand-edited the file, or copied a step from
    another workflow. That is allowed, and treated like the stale dropdown
@@ -219,10 +235,13 @@ the steps it queues. Today:
      stop). It is never skipped, because silently dropping a gate is worse than
      stopping.
 
-   Extracting steps into an inline workflow (`InlineWorkflowExtract`,
-   `InlineWorkflowCopy`) copies the presets those steps reference into the new
-   inline workflow's `conditions`, so extraction never creates a dangling
-   reference.
+   Copying and extracting never create a dangling reference:
+   `InlineWorkflowCopy` carries the source file's `conditions` into the inline
+   definition with the steps that reference it, and `InlineWorkflowExtract`
+   carries the inline workflow's own `conditions` into the new file. A baked
+   inherited reference (above) is written into the new file's `conditions`
+   under its name when the file doesn't define that name, and baked as the
+   resolved full condition when it defines a different preset of that name.
 
 5. **Picking a preset in an editor writes a reference, not a copy.** Every
    place that edits an end condition, a pre-condition or a script step offers
@@ -416,8 +435,10 @@ changes once.
      already depended on where it was attached, and the end condition is the
      only field the MCP guidance and loop templates name.
 
-   A preset that uses both `retry` and `skipPrompt` was never valid as either
-   kind and fails the migration with a message naming it. Add the fixture,
+   A preset that uses `skipPrompt` together with `retry` or an end-only field
+   was never valid as either kind and fails the migration with a message
+   naming it. A preset that already has `usedAs` keeps it (a file without
+   `schemaVersion` counts as format 1 even if it was written for format 2). Add the fixture,
    including a working file with `_runtime`, since old runs migrate on resume.
 
 4. Move the resolver to a webview-safe `src/types/ConditionPresetResolver.ts`
@@ -437,8 +458,10 @@ changes once.
 5. `VarSubstitutionPolicy` entries for the condition reference's `params.*`,
    `retryPrompt`, `passRetryPrompt` and `maxRetries`, and for the script step
    reference's `params.*`.
-6. Copy referenced presets when extracting to an inline workflow
-   (`InlineWorkflowExtract`, `InlineWorkflowCopy`).
+6. Inline inheritance and extraction (decision 4): resolve an inherited root
+   reference in the parent's scope in `layerInlineRoot`; make
+   `InlineWorkflowCopy` and `InlineWorkflowExtract` carry `conditions` and
+   handle a baked inherited reference.
 7. Built-in presets (`src/types/BuiltInConditionPresets.ts`),
    `_templateMeta.conditions` support in `TemplateManager`, and the
    `_templateMeta.variables` ordering change in `mergeVariablesWithMeta`.
@@ -555,27 +578,41 @@ define them in the file.
 
 ### Done
 
-Nothing yet. Pass 1 (2026-12-02) checked "Today's state" against the code and
-fixed the workspace loop filenames.
+- **Round 1** (reviewed 2026-12-03, `npm test` green: extension 10068, UI
+  5536, packaging):
+  - Stage 0: `conditions` carried through the dashboard store, read-only,
+    inline projections use their own map (`c3523eb77`).
+  - Stage 1 items 1–3: schema bump to v2, `usedAs` with its `if`/`then`
+    rules, the `1 → 2` migration and fixtures, `usedAs` on every in-repo
+    `conditions` map (`4a62f3621`). Review fix: the migration now also rejects
+    `skipPrompt` with an end-only field and keeps an existing `usedAs`.
+  - Stage 1 item 4 (resolver part): webview-safe
+    `src/types/ConditionPresetResolver.ts` with the use-site check; MCP
+    `append_step`/`edit_step` enforce it (`73f616795`).
+  - Decision 2 / Stage 1 items 4–5: authored condition references resolved
+    in `resolveExecutionProperties` (all callers pass `conditions`), load and
+    dry-run warnings, run-time internal error, `VarSubstitutionPolicy` entries
+    (`6f4ffac98`).
+  - Decision 3: script step references: schema, runner, dry run, load
+    warning, dashboard round trip with a read-only display in `StepEditor`
+    (`055d8206f`).
 
 ### Next
 
-- **Round 1 (queued):** stage 0, plus stage 1 items 1–5, split as:
-  1. Stage 0: carry `conditions` through the dashboard.
-  2. Schema bump, `usedAs` with its `if`/`then` rules, the `1 → 2` migration
-     and fixtures, `usedAs` added to every in-repo `conditions` map.
-  3. Shared webview-safe `ConditionPresetResolver` with the `usedAs` check;
-     MCP `append_step`/`edit_step` enforce it.
-  4. Authored condition references: schema, `resolveExecutionProperties`
-     resolution against `conditions` (every caller, webview included), load
-     and dry-run warning, run-time internal error, `VarSubstitutionPolicy`.
-  5. Script step references (decision 3): schema, runner, dry run.
-- **Round 2:** the rest of stage 1: copy presets on extraction (item 6),
-  built-ins, `_templateMeta.conditions` and dialog order (item 7), convert the
-  nine loops (item 8), any test gaps from round 1 (item 9), docs and CHANGELOG
-  catch-up (item 10). Stage 2 (agents append script steps) if it fits.
-- **Round 3:** stage 2 if it didn't fit, then stage 3 (preset pickers in the
-  three editors).
+- **Round 2 (queued):**
+  1. Inline inheritance and extraction (Stage 1 item 6, decision 4's
+     "resolves where written"); reply-to-step keeps references.
+  2. Round 1 review fixes: `read_output`/`workflow_status` tool view models
+     with a reference item, `edit_step` swapping a reference step to a script
+     keeps step fields, clipboard keeps `mcpLiteralEnvKeys`, round-trip test
+     covers `mcpLiteralEnvKeys`, `InlineWorkflowNormalizer` agrees with the
+     schema on shorthand `use`, plus run-time tests of a resolved reference
+     (params as env, override-driven retry, parallel member, final step).
+  3. Built-in presets, `_templateMeta.conditions`, dialog order (item 7).
+  4. Convert the nine loops (item 8).
+  5. Stage 2: agents append script steps.
+- **Round 3:** item 9/10 consistency check (docs, CHANGELOG, test gaps), then
+  stage 3 (preset pickers in the three editors).
 - **Round 4:** stage 4 (`ConditionPresetsEditor` in the properties panel).
 - **Round 5:** stages 5 and 6 (settings library, defaults, library in the
   panel).
@@ -588,3 +625,17 @@ fixed the workspace loop filenames.
   until this lands on `main`, so this is still "the schema changes once".
 - **Each step updates the docs and CHANGELOG for its own piece**, instead of
   leaving all of it to stage 1 item 10. Item 10 becomes a consistency check.
+- **`finalStep` may be a script step reference.** The schema's `workflowStep`
+  is shared with `finalStep` and the runner path is identical (round 1).
+- **`--script-timeout` skips reference steps**, since `timeoutSec` can't sit
+  beside `use`. No override path for now.
+- **History, CLI JSON and import preview show a reference script step as
+  `preset: <name>`**; MCP `workflow_status` step content gets an additive `use`
+  field.
+- **A reference resolves in the scope where it is written** (decision 4,
+  added round 2): an inherited root reference uses the parent's map.
+- **Reply-to-step copies a condition reference as a reference**, not as its
+  resolved condition, so the reply keeps following the preset (decision 5).
+- **Deferred, low value:** "Did you mean" suggestions for a mistyped
+  reference key (`PromptFileParser.getValidKeysAtPointer` only knows
+  `$defs/endCondition` keys).
