@@ -612,7 +612,9 @@ suite("Sub-workflow host end to end", () => {
 
   /** The child run a step recorded, or undefined before it launched one. */
   function childRecordOf(step: WorkflowStep | undefined) {
-    return step && isSubWorkflowStep(step) ? step._runtime?.childRun : undefined;
+    return step && isSubWorkflowStep(step)
+      ? step._runtime?.childRun
+      : undefined;
   }
 
   /** An instance's run as a key comparable with `childRunKeyOf`. */
@@ -3020,6 +3022,154 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("continuing a parent stopped mid-child reattaches a worktree-isolated child to the same attempt and worktree", async function () {
+    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-subworkflow-worktree-resume-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      initGitRepository(workspace);
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        name: "iso-child",
+        worktree: { mode: "managed", keep: true },
+        steps: [
+          {
+            type: "script",
+            script:
+              "node -e \"require('fs').writeFileSync('child-marker.txt',process.cwd())\"",
+          },
+          {
+            type: "script",
+            script:
+              "node -e \"const fs=require('fs');fs.writeFileSync('child-waiting','y');const t=setInterval(()=>{if(fs.existsSync('sentinel')){clearInterval(t);process.exit(0)}},50)\"",
+          },
+        ],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+      });
+      commitAll(workspace, "add workflows");
+
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const execution = parent.executeLoadedPromptFile();
+      // The child's cwd is its own worktree, so the marker is not in the
+      // main checkout.
+      const childMarker = await waitForChildWorktreeFile(
+        workspace,
+        "child-waiting"
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await parent.stop();
+      await execution;
+
+      const childAddress = recordedChildAddress(parent, 0);
+      const identity = WorkflowPaths.runExecutionIdentity(childAddress);
+      const commonDirectory = path.join(workspace, ".git");
+      const recordsDir = path.join(
+        commonDirectory,
+        "ctrlyoke",
+        "managed-worktrees"
+      );
+      const readRecords = async () =>
+        Promise.all(
+          (await fs.readdir(recordsDir)).map(
+            async (name) =>
+              JSON.parse(
+                await fs.readFile(path.join(recordsDir, name), "utf8")
+              ) as {
+                runRef: string;
+                workflowKey: string;
+                branchName: string;
+                worktreePath: string;
+                childPath?: unknown;
+              }
+          )
+        );
+      const before = await readRecords();
+      assert.strictEqual(before.length, 1, JSON.stringify(before));
+      assert.strictEqual(before[0].workflowKey, identity.workflowKey);
+      assert.strictEqual(before[0].runRef, identity.runRef);
+      assert.deepStrictEqual(before[0].childPath, childAddress.child);
+      assert.notStrictEqual(before[0].runRef, childAddress.runRef);
+      assert.ok(
+        before[0].branchName.startsWith("ctrlyoke/iso-child/"),
+        before[0].branchName
+      );
+      assert.ok(
+        before[0].branchName.endsWith(identity.runRef),
+        before[0].branchName
+      );
+      // The child ran in its own worktree, not the main checkout.
+      assert.strictEqual(
+        await fs.realpath(await fs.readFile(childMarker, "utf8")),
+        await fs.realpath(before[0].worktreePath)
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      // The child's worktree is its cwd; the sentinel lives in the main
+      // checkout, so mirror it where the child polls.
+      await fs.writeFile(path.join(before[0].worktreePath, "sentinel"), "go");
+      const parentState = parent.promptQueue.getState();
+      await parent.executeContinuationAtRun(
+        parentState.workflowKey!,
+        parentState.runRef!,
+        parentState.definitionRevision
+      );
+
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      // Same attempt, same single record, same worktree.
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), childAddress);
+      const after = await readRecords();
+      assert.strictEqual(after.length, 1, JSON.stringify(after));
+      assert.strictEqual(after[0].worktreePath, before[0].worktreePath);
+      assert.strictEqual(after[0].branchName, before[0].branchName);
+      assert.deepStrictEqual(after[0].childPath, childAddress.child);
+    } finally {
+      restoreGitTimeouts();
+      await disposeAll(instances, workspace);
+      removeTempDir(`${workspace}.worktrees`);
+    }
+  });
+
+  /** Waits for a file inside the single managed child worktree; returns its marker path. */
+  async function waitForChildWorktreeFile(
+    workspace: string,
+    fileName: string
+  ): Promise<string> {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const worktrees = execFileSync(
+        "git",
+        ["-C", workspace, "worktree", "list", "--porcelain"],
+        { encoding: "utf8" }
+      )
+        .split("\n")
+        .filter((line) => line.startsWith("worktree "))
+        .map((line) => line.slice("worktree ".length))
+        .filter((entry) => path.resolve(entry) !== path.resolve(workspace));
+      for (const entry of worktrees) {
+        const candidate = path.join(entry, fileName);
+        const exists = await fs.stat(candidate).then(
+          () => true,
+          () => false
+        );
+        if (exists) return path.join(entry, "child-marker.txt");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`Timed out waiting for ${fileName} in a child worktree`);
+  }
+
   test("inherits a managed parent's worktree when worktree is absent and honors false", async () => {
     const workspace = makeTempDir("ctrlyoke-subworkflow-inherit-");
     const instances: WorkflowInstance[] = [];
@@ -3946,7 +4096,10 @@ suite("Sub-workflow host end to end", () => {
       ] as const) {
         // Each child is attempt 1 of its own step's segment, under the run
         // that launched it, and the two steps never share a segment.
-        assert.notStrictEqual(runs[0].child[0].segment, runs[1].child[0].segment);
+        assert.notStrictEqual(
+          runs[0].child[0].segment,
+          runs[1].child[0].segment
+        );
         for (const run of runs) {
           assert.deepStrictEqual(rootOf(run), root);
           assert.strictEqual(run.child.length, 1);
@@ -4212,8 +4365,7 @@ suite("Sub-workflow host end to end", () => {
         Object.keys(
           (
             parent.promptQueue.getWorkflowFile().finalStep?._runtime as
-              | SubWorkflowRuntimeMetadata
-              | undefined
+              SubWorkflowRuntimeMetadata | undefined
           )?.childRunsByPass ?? {}
         ),
         ["1", "2"]
@@ -4224,7 +4376,10 @@ suite("Sub-workflow host end to end", () => {
       ] as const) {
         assert.deepStrictEqual(rootOf(run), root);
         assert.deepStrictEqual(run.child, [
-          { segment: formatChildRunSegment(STEP_KEY_FORMAT.FINAL_STEP, pass), attempt: 1 },
+          {
+            segment: formatChildRunSegment(STEP_KEY_FORMAT.FINAL_STEP, pass),
+            attempt: 1,
+          },
         ]);
         const manifest = await new TimelineRecorder().readManifest(
           WorkflowPaths.runAddressManifestPath(workspace, run)
@@ -5259,9 +5414,7 @@ suite("Sub-workflow host end to end", () => {
         "start\nstart\ndone\nsecond\n"
       );
       // A child takes no runner lock of its own: there is no child lineage.
-      assert.deepStrictEqual(await lineageKeys(workspace), [
-        child.workflowKey,
-      ]);
+      assert.deepStrictEqual(await lineageKeys(workspace), [child.workflowKey]);
     } finally {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
@@ -5845,12 +5998,14 @@ suite("Sub-workflow host end to end", () => {
   ): WorkflowInstance | undefined {
     // Each member has its own segment, so the address tells lanes apart.
     const childRun = childRunKeyOf(parent, stepIndex);
-    return [...instances].reverse().find(
-      (instance) =>
-        instance !== parent &&
-        childRun !== undefined &&
-        runKeyOf(instance) === childRun
-    );
+    return [...instances]
+      .reverse()
+      .find(
+        (instance) =>
+          instance !== parent &&
+          childRun !== undefined &&
+          runKeyOf(instance) === childRun
+      );
   }
 
   /**
@@ -6762,9 +6917,7 @@ suite("Sub-workflow host end to end", () => {
       // Both lanes reattached to their recorded child runs (D6) and re-ran
       // the step the stop or the restart interrupted.
       assert.deepStrictEqual(
-        [0, 1].map((stepIndex) =>
-          childRunKeyOf(restarted, stepIndex, resumed)
-        ),
+        [0, 1].map((stepIndex) => childRunKeyOf(restarted, stepIndex, resumed)),
         laneRunRefs
       );
       for (const stepIndex of [0, 1]) {
@@ -8336,7 +8489,10 @@ suite("Sub-workflow host end to end", () => {
       // The newest instance on the lane's address is the reattached one.
       const continued = instanceAt(instances, laneAddress);
       assert.ok(continued && continued !== lane, "the lane was reattached");
-      assert.deepStrictEqual(recordedChildAddress(resumedParent, 0), laneAddress);
+      assert.deepStrictEqual(
+        recordedChildAddress(resumedParent, 0),
+        laneAddress
+      );
       assert.strictEqual(
         continued.promptQueue.getState().status,
         EXECUTION_STATES.COMPLETED,

@@ -60,6 +60,7 @@ import type {
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
 import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
+import { observedTotalsFromRunTree } from "../harness/shared/usage/RunTreeManifests";
 import { ObservedHarnessUsageStore } from "../harness/shared/usage/ObservedHarnessUsageStore";
 import {
   LifetimeUsageStore,
@@ -2319,18 +2320,31 @@ export class OutputHistoryManager {
    */
   private feedUsageStores(historyFilePath: string): void {
     if (!ConfigurationUtils.shouldPersistObservedHarnessUsage()) return;
-    const address = WorkflowPaths.parseRunArtifactPath(
+    // A child run counts as its root run (Q5): its finalize re-feeds the
+    // root, whose tree totals include every descendant.
+    const address = WorkflowPaths.parseRunTreeArtifactPath(
       this._workspaceFolderPath,
       historyFilePath
     );
     if (!address || address.fileName !== TIMELINE_STORAGE_FILES.MANIFEST) {
       return;
     }
+    const rootManifestPath = WorkflowPaths.manifestPath(
+      this._workspaceFolderPath,
+      address.workflowKey,
+      address.runRef
+    );
     this.pendingObservedUsageFeed = this.pendingObservedUsageFeed
       .then(async () => {
         const manifest =
-          await this.timelineRecorder.readManifest(historyFilePath);
+          await this.timelineRecorder.readManifest(rootManifestPath);
         const lifetimeContribution = await contributionFromRunTree(
+          this._workspaceFolderPath,
+          address.workflowKey,
+          address.runRef,
+          manifest
+        );
+        const tree = await observedTotalsFromRunTree(
           this._workspaceFolderPath,
           address.workflowKey,
           address.runRef,
@@ -2340,8 +2354,8 @@ export class OutputHistoryManager {
           this.observedHarnessUsageStore.upsertRunContribution(
             address.workflowKey,
             address.runRef,
-            manifest.tokenTotals,
-            manifest.lastUpdatedAt
+            tree.tokenTotals,
+            tree.updatedAt
           ),
           this.lifetimeUsageStore.upsertRunContribution(
             lifetimeContribution,

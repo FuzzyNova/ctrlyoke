@@ -101,6 +101,7 @@ import {
   buildCliValidationJsonResult,
   type CliValidationJsonHarness,
 } from "./cli/CliJsonResultBuilder";
+import { resolveCliSubWorkflowLevels } from "./cli/CliSubWorkflowLevels";
 import { Log } from "./utils/Log";
 import { setRuntimeMode } from "./utils/RuntimeMode";
 import {
@@ -1527,7 +1528,7 @@ async function runCommand(
 
     if (options.json) {
       const promptFile = instance.promptQueue.getWorkflowFile();
-      const outputProjection = await resolveCliJsonOutputProjection(
+      const resolvedOutput = await resolveCliJsonOutputProjection(
         instance,
         state,
         workingDir
@@ -1545,7 +1546,8 @@ async function runCommand(
         ),
         workflowFileReference: file,
         workspaceRoot: workingDir,
-        outputProjection,
+        outputProjection: resolvedOutput?.projection,
+        subWorkflowLevels: resolvedOutput?.subWorkflowLevels,
         finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
       });
       if (emitJsonResult) {
@@ -2216,16 +2218,27 @@ async function resolveCliJsonOutputProjection(
     .getOutputHistoryManager()
     .getHistoryFilePath(state.workflowKey, state.runRef);
 
-  return instance
-    .getOutputHistoryManager()
-    .getRunOutputResolver()
-    .resolveAttemptProjection(manifestPath, queueTargets, finalStepTargets, {
-      workspaceRoot,
-      approvedExternalRoots:
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
-          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-        ),
-    });
+  const resolver = instance.getOutputHistoryManager().getRunOutputResolver();
+  const projectionOptions = {
+    workspaceRoot,
+    approvedExternalRoots:
+      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+      ),
+  };
+  return {
+    projection: await resolver.resolveAttemptProjection(
+      manifestPath,
+      queueTargets,
+      finalStepTargets,
+      projectionOptions
+    ),
+    subWorkflowLevels: await resolveCliSubWorkflowLevels(
+      manifestPath,
+      resolver,
+      projectionOptions
+    ),
+  };
 }
 
 async function executeAddressedCliOperation(

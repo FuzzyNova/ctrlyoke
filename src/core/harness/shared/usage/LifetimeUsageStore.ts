@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../utils/JsonTypeGuards";
+import { readRunTreeChildManifests } from "./RunTreeManifests";
 import * as fs from "fs/promises";
 import type { Dirent } from "fs";
 import * as path from "path";
@@ -31,11 +32,8 @@ import {
   assertValidWorkflowKey,
   isRunDirEntry,
   lineageDir,
-  listChildRunDirs,
   manifestPath,
-  runDir,
 } from "../../../../utils/WorkflowPaths";
-import { TIMELINE_STORAGE_FILES } from "../../../../types/WorkflowTimelineTypes";
 import { lifetimeStatsPath } from "../../../../utils/UsagePaths";
 import {
   assertWritableSchema,
@@ -461,21 +459,11 @@ async function contributionFromRunTree(
   addByHarness(byHarness, root.byHarness, 1);
   let updatedAt = root.updatedAt;
   let foldedChildren = false;
-  for await (const child of listChildRunDirs(
-    runDir(workspaceRoot, workflowKey, runRef)
+  for await (const childManifest of readRunTreeChildManifests(
+    workspaceRoot,
+    workflowKey,
+    runRef
   )) {
-    let childManifest: WorkflowRunManifest;
-    try {
-      childManifest = JSON.parse(
-        await fs.readFile(
-          path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST),
-          "utf8"
-        )
-      ) as WorkflowRunManifest;
-    } catch {
-      continue;
-    }
-    if (!isRecord(childManifest)) continue;
     const contribution = contributionFromManifest(
       workflowKey,
       runRef,

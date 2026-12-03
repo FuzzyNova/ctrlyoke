@@ -6640,6 +6640,7 @@ export class WorkflowInstance
             ...sharedOptions,
             workflowName:
               this.promptQueue.getState().workflowName || this.workflowName,
+            ...(runAddress.child ? { childPath: runAddress.child } : {}),
             targetBranch: undefined,
             delegationChain: this.loadedDelegationChain,
           })

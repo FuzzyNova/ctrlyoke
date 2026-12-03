@@ -646,6 +646,99 @@ suite("CLI sub-workflow runs", () => {
     );
   });
 
+  test("run --json nests a grandchild under its child, and each child selector addresses its run directory", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-tree-");
+    const stateHome = path.join(root, "state");
+    const env = { CTRLYOKE_HOME: stateHome };
+    const parentPath = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              { type: "script", script: markerScript("child") },
+              {
+                type: "workflow",
+                workflow: {
+                  type: "script",
+                  script: markerScript("grandchild"),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const run = await runCli(
+      ["run", parentPath, "--headless", "--json", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(run.code, 0, run.stderr);
+    const result = JSON.parse(run.stdout) as CliJsonWithChildren & {
+      workflowKey: string;
+      runRef: string;
+    };
+    assert.strictEqual(result.subWorkflowRuns.length, 1, run.stdout);
+    const [child] = result.subWorkflowRuns;
+    assert.strictEqual(child.status, "completed");
+    assert.strictEqual(child.attempt, 1);
+    assert.strictEqual(child.subWorkflowRuns?.length, 1, run.stdout);
+    const [grandchild] = child.subWorkflowRuns!;
+    assert.strictEqual(grandchild.status, "completed");
+    assert.strictEqual(grandchild.attempt, 1);
+    assert.strictEqual(grandchild.subWorkflowRuns, undefined);
+    // A direct child is its bare segment; the grandchild's selector carries
+    // the child's attempt, so it is the path from the top-level run.
+    assert.ok(child.child && !child.child.includes("/"), String(child.child));
+    assert.ok(
+      grandchild.child?.startsWith(`${child.child}#1/`),
+      String(grandchild.child)
+    );
+
+    const stateRoot = path.join(stateHome, "projects", projectKey(root));
+    const runDir = path.join(
+      WorkflowPaths.runsRootForProjectState(stateRoot),
+      result.workflowKey,
+      result.runRef
+    );
+    const segments = grandchild
+      .child!.split("/")
+      .map((part) => part.split("#"));
+    const attempts = [child.attempt, grandchild.attempt];
+    let directory = runDir;
+    segments.forEach(([segment, attempt], index) => {
+      directory = path.join(
+        directory,
+        "children",
+        segment,
+        attempt ?? String(attempts[index])
+      );
+    });
+    await fs.access(path.join(directory, WorkflowPaths.WORKING_FILE_NAME));
+
+    // The same selector works as `--child`.
+    const shown = await runCli(
+      [
+        "history",
+        "show",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        grandchild.child!,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(shown.code, 0, shown.stderr);
+  });
+
   test("reports a child's prompt headers and final-step pass label under its prefix", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-final-");
@@ -689,15 +782,18 @@ suite("CLI sub-workflow runs", () => {
   });
 });
 
+interface CliJsonChildRun {
+  stepId?: string;
+  child?: string;
+  attempt?: number;
+  workflowKey?: string;
+  runRef?: string;
+  status: string | null;
+  subWorkflowRuns?: CliJsonChildRun[];
+}
+
 interface CliJsonWithChildren {
-  subWorkflowRuns: Array<{
-    stepId?: string;
-    child?: string;
-    attempt?: number;
-    workflowKey?: string;
-    runRef?: string;
-    status: string | null;
-  }>;
+  subWorkflowRuns: CliJsonChildRun[];
 }
 
 /** The root's output before child reporting was single-sourced. */

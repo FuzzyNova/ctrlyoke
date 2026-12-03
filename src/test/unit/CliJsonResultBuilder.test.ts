@@ -26,6 +26,11 @@ import {
   WORKTREE_MODES,
 } from "../../types/DashboardConstants";
 import { formatChildRunSegment } from "../../utils/ChildRunAddress";
+import {
+  childPathKey,
+  parseChildRunSelector,
+} from "../../utils/ChildRunSelector";
+import type { SubWorkflowSettlement } from "../../core/orchestration/SubWorkflowSettlements";
 import type {
   ConditionEvaluationSummary,
   FinalStepRuntimeState,
@@ -627,6 +632,126 @@ suite("CliJsonResultBuilder", () => {
     ]);
   });
 
+  test("nests a child's own workflow steps' children, each child selector pasteable into --child", () => {
+    const stepId = "11111111-2222-3333-4444-555555555555";
+    const childSegment = formatChildRunSegment(stepId);
+    const settle = (
+      target: SubWorkflowSettlement["target"],
+      entry: { segment: string; attempt: number },
+      status: "completed" | "failed"
+    ): SubWorkflowSettlement => ({
+      target,
+      timestampMs: 1,
+      output: { child: entry, outcome: { status } },
+    });
+    const grandchildStep: WorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "grandchild.ctrlyoke.json",
+      _runtime: {
+        stepId: "child-step-id",
+        terminalStatus: "completed",
+        childRun: { attempt: 2 },
+      },
+    };
+    const grandchildSegment = formatChildRunSegment("child-step-id");
+    const parentStep: WorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "child.ctrlyoke.json",
+      _runtime: {
+        stepId,
+        terminalStatus: "completed",
+        childRun: { attempt: 1 },
+      },
+    };
+    const levels = new Map([
+      [
+        childPathKey([{ segment: childSegment, attempt: 1 }]),
+        {
+          steps: [grandchildStep],
+          settlements: [
+            settle(
+              { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+              { segment: grandchildSegment, attempt: 2 },
+              "failed"
+            ),
+          ],
+        },
+      ],
+    ]);
+    const result = build({
+      steps: [parentStep],
+      results: [],
+      status: EXECUTION_STATES.COMPLETED,
+      subWorkflowLevels: levels,
+      outputProjection: {
+        targets: new Map(),
+        subWorkflowRuns: [
+          settle(
+            { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            { segment: childSegment, attempt: 1 },
+            "completed"
+          ),
+        ],
+      },
+    });
+    assert.deepStrictEqual(result.subWorkflowRuns, [
+      {
+        stepId,
+        child: childSegment,
+        attempt: 1,
+        status: "completed",
+        subWorkflowRuns: [
+          {
+            stepId: "child-step-id",
+            // Relative to the top-level run: the parent's attempt is carried.
+            child: `${childSegment}#1/${grandchildSegment}`,
+            attempt: 2,
+            status: "failed",
+          },
+        ],
+      },
+    ]);
+    const nested = result.subWorkflowRuns?.[0].subWorkflowRuns?.[0];
+    assert.ok(nested?.child);
+    assert.deepStrictEqual(parseChildRunSelector(nested.child), [
+      { segment: childSegment, attempt: 1 },
+      { segment: grandchildSegment },
+    ]);
+  });
+
+  test("a direct child with no level entry has no nested list, and a legacy entry never nests", () => {
+    const result = build({
+      steps: [
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: "child.ctrlyoke.json",
+          _runtime: {
+            stepId: "legacy-step",
+            terminalStatus: "completed",
+            childWorkflowKey: "legacy-key" as WorkflowKey,
+            childRunRef: "legacy-run" as RunRef,
+          },
+        },
+      ],
+      results: [],
+      status: EXECUTION_STATES.COMPLETED,
+      subWorkflowLevels: new Map([
+        [
+          childPathKey([{ segment: "legacy-key", attempt: 1 }]),
+          { steps: [], settlements: [] },
+        ],
+      ]),
+    });
+    assert.deepStrictEqual(result.subWorkflowRuns, [
+      {
+        stepId: "legacy-step",
+        workflowKey: "legacy-key",
+        runRef: "legacy-run",
+        status: null,
+      },
+    ]);
+  });
+
   test("serializes each guardrail stop reason at the run level", () => {
     const reasons = [
       [GUARDRAIL_STOP_CODES.QUEUE_SIZE_LIMIT, "steps"],
@@ -655,6 +780,7 @@ function build(overrides: {
   promptFile?: PromptFile;
   outputProjection?: RunOutputProjection;
   finalStepRuntime?: CliJsonResultInput["finalStepRuntime"];
+  subWorkflowLevels?: CliJsonResultInput["subWorkflowLevels"];
   startTime?: number;
   executionEndTime?: number;
   error?: unknown;
@@ -687,6 +813,7 @@ function build(overrides: {
     runRef,
     outputProjection: overrides.outputProjection,
     finalStepRuntime: overrides.finalStepRuntime,
+    subWorkflowLevels: overrides.subWorkflowLevels,
     error: overrides.error,
   });
 }
@@ -1296,7 +1423,12 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     assert.deepStrictEqual(
       runs?.map(byKey).sort(),
       [
-        { stepId: "lane-a", child: laneSegment, attempt: 2, status: "completed" },
+        {
+          stepId: "lane-a",
+          child: laneSegment,
+          attempt: 2,
+          status: "completed",
+        },
         { pass: 1, child: finalSegment(1), attempt: 1, status: "completed" },
         { pass: 2, child: finalSegment(2), attempt: 1, status: null },
       ]

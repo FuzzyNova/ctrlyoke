@@ -3494,6 +3494,106 @@ suite("OutputHistoryManager usage store feed", () => {
     assert.ok(Object.keys(observed.runs).length > 0);
   });
 
+  test("a child's finalize re-feeds its root once with the whole tree's totals, idempotently", async () => {
+    const { filePath, workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-usage-tree",
+      { startedAt: 1000 }
+    );
+    const internals = manager as unknown as {
+      timelineRecorder: TimelineRecorder;
+      feedUsageStores: (historyFilePath: string) => void;
+      pendingObservedUsageFeed: Promise<void>;
+    };
+    const today = new Date();
+    const localDay = `${today.getFullYear()}-${String(
+      today.getMonth() + 1
+    ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const totalsOf = (total: number) => {
+      const harness = {
+        input: total,
+        output: 0,
+        total,
+        coverage: "complete" as const,
+        reportedAttemptCount: 1,
+        attemptCount: 1,
+      };
+      return {
+        total,
+        coverage: "complete" as const,
+        reportedAttemptCount: 1,
+        attemptCount: 1,
+        isFinal: true,
+        byHarness: { [HARNESS_IDS.CLAUDE_CLI]: harness },
+        byLocalDay: { [localDay]: { [HARNESS_IDS.CLAUDE_CLI]: harness } },
+      };
+    };
+    await internals.timelineRecorder.updateManifest(filePath, (manifest) => ({
+      ...manifest,
+      completedAt: 2500,
+      lastUpdatedAt: Date.now(),
+      executionState: EXECUTION_STATES.COMPLETED,
+      stepCount: 1,
+      tokenTotals: totalsOf(5),
+    }));
+    const rootManifest =
+      await internals.timelineRecorder.readManifest(filePath);
+    const child = [{ segment: "step-1", attempt: 1 }];
+    const grandchild = [...child, { segment: "p1", attempt: 1 }];
+    const childManifestFile = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    const grandchildManifestFile = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      grandchild
+    );
+    for (const [file, total] of [
+      [childManifestFile, 8],
+      [grandchildManifestFile, 13],
+    ] as const) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          ...rootManifest,
+          lastUpdatedAt: rootManifest.lastUpdatedAt + total,
+          tokenTotals: totalsOf(total),
+        })
+      );
+    }
+
+    const observedTotal = async () => {
+      const observed = await new ObservedHarnessUsageStore(
+        tempWorkspace
+      ).read();
+      const runs = Object.values(observed.runs);
+      assert.strictEqual(runs.length, 1, "one contribution, keyed by the root");
+      assert.strictEqual(runs[0].workflowKey, workflowKey);
+      assert.strictEqual(runs[0].runRef, runRef);
+      return runs[0].byLocalDay[localDay]?.[HARNESS_IDS.CLAUDE_CLI]?.total;
+    };
+
+    // The grandchild finalizing feeds the root, with all three manifests summed.
+    internals.feedUsageStores(grandchildManifestFile);
+    await internals.pendingObservedUsageFeed;
+    assert.strictEqual(await observedTotal(), 26);
+    // Re-feeding from any manifest in the tree changes nothing.
+    internals.feedUsageStores(childManifestFile);
+    internals.feedUsageStores(filePath);
+    await internals.pendingObservedUsageFeed;
+    assert.strictEqual(await observedTotal(), 26);
+    assert.strictEqual(
+      (await new LifetimeUsageStore(tempWorkspace).read()).totals.total,
+      26
+    );
+  });
+
   test("requests one Copilot refresh after terminal recording without blocking on failure", async () => {
     const { filePath } = await initTestRun(
       manager,
