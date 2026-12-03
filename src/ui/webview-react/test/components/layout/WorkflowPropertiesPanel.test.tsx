@@ -1365,7 +1365,9 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       sandboxMode: "read-only",
       worktree: { mode: WORKTREE_MODES.NAMED, branch: "custom" },
       trustedExternalRoots: ["/custom/root"],
-      conditions: { committed: { script: "git status --porcelain" } },
+      conditions: {
+        committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      },
     };
     const global = useSettingsStore.getState().globalSettings;
     const expected: Record<keyof WorkflowProperties, unknown> = {

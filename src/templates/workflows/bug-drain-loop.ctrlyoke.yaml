@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: Bug Drain Loop
   description: "Fixes the bug reports already filed in your repo. Each pass reviews the last round of fixes, then queues fixes for what's left in the backlog directory, until it's empty. Never files new bugs."
@@ -147,4 +147,6 @@ finalStep:
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition

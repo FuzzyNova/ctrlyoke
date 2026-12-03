@@ -315,7 +315,7 @@ suite("WorktreeResolution", () => {
     assert.strictEqual(
       settingsSchema.properties.defaults.properties.worktree.$ref,
       // Settings live under /schema/v2/, so the ref names the v1 workflow schema.
-      "../v1/workflow.json#/$defs/worktreeConfig"
+      "workflow.json#/$defs/worktreeConfig"
     );
     const managed = variants.find(
       (variant) => variant.properties && "merge" in variant.properties

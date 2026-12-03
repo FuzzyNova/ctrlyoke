@@ -1,5 +1,5 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: https://ctrlyoke.dev/schema/v1/workflow.json
+$id: https://ctrlyoke.dev/schema/v2/workflow.json
 title: ctrlyoke Prompt Schema
 type: object
 description: >-
@@ -1394,7 +1394,100 @@ $defs:
     description: Author-defined condition preset available to MCP steps.
     allOf:
       - $ref: '#/$defs/scriptProperties'
+      - if:
+          properties:
+            usedAs:
+              const: endCondition
+              title: Used As
+          required:
+            - usedAs
+        then:
+          properties:
+            onPass:
+              enum:
+                - continue
+                - retry
+                - stopWorkflow
+              title: On Pass
+            onFail:
+              enum:
+                - continue
+                - retry
+                - stopWorkflow
+              title: On Fail
+      - if:
+          properties:
+            usedAs:
+              const: preCondition
+              title: Used As
+          required:
+            - usedAs
+        then:
+          properties:
+            onPass:
+              enum:
+                - continue
+                - skipPrompt
+                - stopWorkflow
+              title: On Pass
+            onFail:
+              enum:
+                - continue
+                - skipPrompt
+                - stopWorkflow
+              title: On Fail
+          not:
+            anyOf:
+              - required:
+                  - maxRetries
+              - required:
+                  - retryPrompt
+              - required:
+                  - passRetryPrompt
+              - required:
+                  - resumeSessionOnRetry
+      - if:
+          properties:
+            usedAs:
+              const: any
+              title: Used As
+          required:
+            - usedAs
+        then:
+          properties:
+            onPass:
+              enum:
+                - continue
+                - stopWorkflow
+              title: On Pass
+            onFail:
+              enum:
+                - continue
+                - stopWorkflow
+              title: On Fail
+          not:
+            anyOf:
+              - required:
+                  - maxRetries
+              - required:
+                  - retryPrompt
+              - required:
+                  - passRetryPrompt
+              - required:
+                  - resumeSessionOnRetry
+          required:
+            - onFail
     properties:
+      usedAs:
+        type: string
+        enum:
+          - endCondition
+          - preCondition
+          - any
+        description: >-
+          Where this preset may be used: endCondition, preCondition, or any (end condition,
+          pre-condition, or script step).
+        title: Used As
       script:
         $ref: '#/$defs/scriptProperties/properties/script'
         title: Script
@@ -1424,15 +1517,35 @@ $defs:
         title: Ignore Case
       maxRetries:
         $ref: '#/$defs/endCondition/properties/maxRetries'
+        description: >-
+          Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or
+          1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted,
+          one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before
+          dispatch. Only allowed when usedAs is endCondition.
         title: Max Retries
       retryPrompt:
         $ref: '#/$defs/endCondition/properties/retryPrompt'
+        description: >-
+          Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for
+          condition output fields (stdout, stderr, exitCode, actual, expected, compareSource).
+          $preCondition:* works in the step and retry prompts; $endCondition:* is only available in
+          the retry prompt. Only allowed when usedAs is endCondition.
         title: Retry Prompt
       passRetryPrompt:
         $ref: '#/$defs/endCondition/properties/passRetryPrompt'
+        description: >-
+          Template for the prompt sent after the end condition passes and onPass is 'retry'.
+          Supports $preCondition:<field> and $endCondition:<field> for condition output fields
+          (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted
+          on a pass retry. If omitted, the step's own prompt is re-sent. Only allowed when usedAs is
+          endCondition.
         title: Pass Retry Prompt
       resumeSessionOnRetry:
         $ref: '#/$defs/endCondition/properties/resumeSessionOnRetry'
+        description: >-
+          Whether retries continue in the same session. Default: true (retries resume the existing
+          session for context continuity). Set to false to start a fresh session for each retry.
+          Only allowed when usedAs is endCondition.
         title: Resume Session On Retry
       onPass:
         type: string
@@ -1442,8 +1555,8 @@ $defs:
           - skipPrompt
           - stopWorkflow
         description: >-
-          Action when the condition passes. Valid actions depend on whether the preset is used as an
-          end condition or pre-condition.
+          Action on pass: continue or stopWorkflow for any; retry is also allowed for endCondition,
+          and skipPrompt for preCondition. Default: continue.
         title: On Pass
       onFail:
         type: string
@@ -1453,8 +1566,9 @@ $defs:
           - skipPrompt
           - stopWorkflow
         description: >-
-          Action when the condition fails. Valid actions depend on whether the preset is used as an
-          end condition or pre-condition.
+          Action on failure: continue or stopWorkflow for any; retry is also allowed for
+          endCondition, and skipPrompt for preCondition. Required for any because defaults differ by
+          use; otherwise the condition kind supplies its default.
         title: On Fail
       params:
         type: array
@@ -1468,6 +1582,7 @@ $defs:
         title: Params
     required:
       - script
+      - usedAs
     unevaluatedProperties: false
   scriptProperties:
     type: object

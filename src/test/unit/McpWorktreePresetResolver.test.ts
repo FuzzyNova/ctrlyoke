@@ -65,7 +65,9 @@ suite("McpNamedPresets", () => {
       startedAt: 1,
       definitionRevision: 1,
       steps: [],
-      conditions: { committed: { script: "git status --porcelain" } },
+      conditions: {
+        committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      },
     };
     for (const name of PROTOTYPE_NAMES) {
       assert.throws(

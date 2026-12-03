@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: Parallel Research
   description: "Run three independent research passes concurrently, then synthesize their findings."

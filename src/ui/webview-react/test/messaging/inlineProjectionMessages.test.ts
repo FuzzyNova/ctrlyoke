@@ -156,14 +156,16 @@ describe("INLINE_PROJECTION_VIEW", () => {
 
   it("carries the inline workflow's own conditions, not the parent's", () => {
     useSettingsStore.getState().setWorkflowProperties({
-      conditions: { parentGate: { script: "exit 1" } },
+      conditions: { parentGate: { usedAs: "endCondition", script: "exit 1" } },
     });
     publishView({
       frames: [frame(1, LEVEL_1, "Outer")],
       base: BASE,
       address: LEVEL_1,
       definition: {
-        conditions: { inlineGate: { script: "exit 0" } },
+        conditions: {
+          inlineGate: { usedAs: "endCondition", script: "exit 0" },
+        },
         steps: [{ prompt: "inner one" }],
       },
       definitionRevision: 4,
@@ -171,7 +173,7 @@ describe("INLINE_PROJECTION_VIEW", () => {
     });
 
     expect(useSettingsStore.getState().workflowProperties.conditions).toEqual({
-      inlineGate: { script: "exit 0" },
+      inlineGate: { usedAs: "endCondition", script: "exit 0" },
     });
   });
 

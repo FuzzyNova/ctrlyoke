@@ -143,7 +143,7 @@ suite("InlineWorkflowNormalizer", () => {
           vars: { A: "1" },
           maxSteps: 9,
           worktree: true,
-          conditions: { done: { script: "true" } },
+          conditions: { done: { usedAs: "endCondition", script: "true" } },
           worktreePresets: { lane: { mode: "managed" } },
           steps: [
             { prompt: "one" },
@@ -174,7 +174,7 @@ suite("InlineWorkflowNormalizer", () => {
       assert.strictEqual(promptFile.maxSteps, 9);
       assert.deepStrictEqual(promptFile.worktree, { mode: "managed" });
       assert.deepStrictEqual(promptFile.conditions, {
-        done: { script: "true" },
+        done: { usedAs: "endCondition", script: "true" },
       });
       assert.deepStrictEqual(promptFile.worktreePresets, {
         lane: { mode: "managed" },

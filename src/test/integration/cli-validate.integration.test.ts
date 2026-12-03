@@ -201,7 +201,7 @@ suite("ctrlyoke validate compatibility command", () => {
     const workflow = path.join(root, "future.ctrlyoke.yaml");
     await fs.writeFile(
       workflow,
-      "schemaVersion: 2\nfutureWorkflowProperty: true\n",
+      "schemaVersion: 3\nfutureWorkflowProperty: true\n",
       "utf8"
     );
 
@@ -209,9 +209,9 @@ suite("ctrlyoke validate compatibility command", () => {
     assert.strictEqual(human.code, 2);
     assert.match(
       human.stderr,
-      /future\.ctrlyoke\.yaml \(YAML\) uses workflow format 2/u
+      /future\.ctrlyoke\.yaml \(YAML\) uses workflow format 3/u
     );
-    assert.match(human.stderr, /supports format 1/u);
+    assert.match(human.stderr, /supports format 2/u);
 
     const json = await runCli(["validate", workflow, "--json"], root);
     assert.strictEqual(json.code, 2);

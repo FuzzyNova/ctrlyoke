@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Workflow schema v2 requires condition presets to declare `usedAs`; existing workflows migrate automatically.
+
 - An end condition's explicit `onFail` now always wins over its `retryPrompt`. `onFail: stopWorkflow` stops at the first failure instead of retrying first, so choosing Stop Workflow in the editor now actually stops. A `retryPrompt` still turns on retries (with a non-zero `maxRetries`) when `onFail` is left unset.
 - Very large run views now load tool calls, tool results, commands and file edits as you scroll, showing a “Loading…” placeholder until they arrive. Find shows an approximate count (≈) until matches in unloaded output are confirmed.
 - Agents queuing steps move a step off its default harness only when that harness's stored quota window is at or above `usageTracking.warningPercentUsed` (80% by default) and resets after the step will likely finish, preferring a harness that offers the same model family; a stale or missing reading changes nothing.

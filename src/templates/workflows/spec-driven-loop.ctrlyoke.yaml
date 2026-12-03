@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: Spec-Driven Loop
   description: "Orchestrator loop. Give it a spec/design doc — it breaks the work into steps, queues them, then reviews and keeps looping until every requirement is satisfied. Needs a git repository: every step commits its own work."
@@ -117,7 +117,9 @@ model: "{implementerModel}"
 # queued without a worktree preset share one working tree, so such a member
 # would fail it on a sibling's unfinished edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition
 
 # Parallel work the orchestrator queues as lanes (`worktree: { use: "lane" }`)
 # runs in its own fresh managed worktree and branch, so each lane can run the

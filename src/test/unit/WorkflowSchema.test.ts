@@ -112,7 +112,7 @@ suite("Workflow template schema", () => {
     const template = yaml.load(fs.readFileSync(templatePath, "utf-8"));
     assert.strictEqual(
       (template as { schemaVersion?: number }).schemaVersion,
-      1
+      2
     );
 
     assert.strictEqual(
@@ -410,7 +410,7 @@ suite("Workflow template schema", () => {
     }
   });
 
-  test("stamps every bundled workflow template with schemaVersion 1", () => {
+  test("stamps every bundled workflow template with schemaVersion 2", () => {
     const workflowsDirectory = path.resolve(
       __dirname,
       "../../../src/templates/workflows"
@@ -427,7 +427,7 @@ suite("Workflow template schema", () => {
         path.join(workflowsDirectory, fileName),
         "utf8"
       );
-      assert.strictEqual(template.schemaVersion, 1, fileName);
+      assert.strictEqual(template.schemaVersion, 2, fileName);
       // An in-file schema link would override the extension's bundled
       // yamlValidation association and fetch the remote schema instead.
       assert.ok(
@@ -634,15 +634,15 @@ suite("Workflow template schema", () => {
       const cases = [
         [
           "deploy.ctrlyoke.yaml",
-          "schemaVersion: 2\nunknownFutureField: true\n",
+          "schemaVersion: 3\nunknownFutureField: true\n",
         ],
         [
           "deploy.ctrlyoke.json",
-          JSON.stringify({ schemaVersion: 2, future: true }),
+          JSON.stringify({ schemaVersion: 3, future: true }),
         ],
         [
           "deploy.prompt.md",
-          "---\nschemaVersion: 2\nfuture: true\n---\nDo the work",
+          "---\nschemaVersion: 3\nfuture: true\n---\nDo the work",
         ],
       ] as const;
       for (const [fileName, content] of cases) {
@@ -653,12 +653,12 @@ suite("Workflow template schema", () => {
         assert.match(
           parser.lastNewerSchemaError?.message ?? "",
           new RegExp(
-            `${fileName.replaceAll(".", "\\.")} \\([^)]+\\) uses workflow format 2`
+            `${fileName.replaceAll(".", "\\.")} \\([^)]+\\) uses workflow format 3`
           )
         );
         assert.match(
           parser.lastNewerSchemaError?.message ?? "",
-          /supports format 1/u
+          /supports format 2/u
         );
         assert.match(
           parser.lastNewerSchemaError?.message ?? "",
@@ -698,8 +698,56 @@ suite("Workflow template schema", () => {
     );
   });
 
+  test("enforces condition preset use restrictions", () => {
+    const check = (preset: object) =>
+      validate({
+        steps: [{ prompt: "x" }],
+        conditions: { gate: { script: "true", ...preset } },
+      });
+    for (const field of ["onPass", "onFail"]) {
+      for (const [usedAs, action] of [
+        ["endCondition", "skipPrompt"],
+        ["preCondition", "retry"],
+        ["any", "retry"],
+        ["any", "skipPrompt"],
+      ]) {
+        assert.strictEqual(
+          check({ usedAs, onFail: "stopWorkflow", [field]: action }),
+          false,
+          `${usedAs} ${field} ${action}`
+        );
+      }
+    }
+    for (const usedAs of ["preCondition", "any"]) {
+      for (const field of [
+        "maxRetries",
+        "retryPrompt",
+        "passRetryPrompt",
+        "resumeSessionOnRetry",
+      ]) {
+        assert.strictEqual(
+          check({
+            usedAs,
+            onFail: "stopWorkflow",
+            [field]:
+              field === "maxRetries"
+                ? 1
+                : field === "resumeSessionOnRetry"
+                  ? true
+                  : "x",
+          }),
+          false,
+          `${usedAs} ${field}`
+        );
+      }
+    }
+    assert.strictEqual(check({ usedAs: "any" }), false);
+    assert.strictEqual(check({ usedAs: "any", onFail: "stopWorkflow" }), true);
+  });
+
   test("validates named condition presets and confines params to presets", async () => {
     const preset = {
+      usedAs: "preCondition",
       script: 'test -f "$BUG_FILE"',
       params: ["BUG_FILE"],
       env: { CI: "1" },
@@ -748,6 +796,7 @@ suite("Workflow template schema", () => {
           steps: [{ prompt: "work" }],
           conditions: {
             bugStillOpen: {
+              usedAs: "endCondition",
               script: "echo ok",
               params: ["BUG_FILE", "bug_file"],
             },

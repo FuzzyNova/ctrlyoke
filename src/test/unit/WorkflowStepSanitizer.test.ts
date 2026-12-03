@@ -586,7 +586,7 @@ suite("buildAuthoredWorkflow inline definitions", () => {
   test("keeps a multi-step definition's catalogs and run-scoped execution keys", () => {
     const definition = {
       steps: [{ prompt: "go" }],
-      conditions: { c: { script: "true" } },
+      conditions: { c: { usedAs: "endCondition", script: "true" } },
       worktreePresets: { lane: { base: "main" } },
       priorContext: "all",
       harness: "codex-cli",

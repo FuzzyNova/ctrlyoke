@@ -1973,6 +1973,7 @@ export interface PreCondition extends ScriptProperties {
 
 /** Author-defined condition preset, including its MCP-only parameter declarations. */
 export interface ConditionPreset extends ScriptProperties {
+  usedAs: "endCondition" | "preCondition" | "any";
   maxRetries?: number;
   retryPrompt?: string;
   passRetryPrompt?: string;

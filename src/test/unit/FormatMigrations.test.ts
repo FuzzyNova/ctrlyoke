@@ -27,6 +27,94 @@ const RETIRED_SETTINGS: ReadonlyArray<readonly [section: string, key: string]> =
   ];
 
 suite("FormatMigrations", () => {
+  test("migrates preset uses at the root and in nested inline workflows", () => {
+    const conditions = {
+      retry: { script: "true", onPass: "retry" },
+      endField: { script: "true", maxRetries: 1 },
+      skip: { script: "true", onFail: "skipPrompt" },
+      explicit: { script: "true", onFail: "stopWorkflow" },
+      defaulted: { script: "true" },
+    };
+    const child = { conditions, steps: [{ prompt: "x" }] };
+    const input = {
+      schemaVersion: 1,
+      conditions,
+      steps: [
+        { type: "workflow", workflow: child },
+        { parallel: [{ type: "workflow", workflow: child }] },
+      ],
+      finalStep: {
+        type: "workflow",
+        workflow: { ...child, steps: [{ type: "workflow", workflow: child }] },
+      },
+      _runtime: { schemaVersion: 4, currentIndex: 1 },
+    };
+    const result = migrateToCurrent(PERSISTED_STORES.WORKFLOW_DEFINITION, input)
+      .doc as typeof input;
+    const kinds = (map: typeof conditions) =>
+      Object.values(map).map((p) => (p as { usedAs?: string }).usedAs);
+    const expected = [
+      "endCondition",
+      "endCondition",
+      "preCondition",
+      "any",
+      "endCondition",
+    ];
+    assert.deepStrictEqual(kinds(result.conditions), expected);
+    assert.deepStrictEqual(
+      kinds(
+        (result.steps[0] as { workflow: typeof child }).workflow.conditions
+      ),
+      expected
+    );
+    assert.deepStrictEqual(
+      kinds(
+        (result.steps[1] as { parallel: Array<{ workflow: typeof child }> })
+          .parallel[0].workflow.conditions
+      ),
+      expected
+    );
+    assert.deepStrictEqual(
+      kinds(result.finalStep.workflow.conditions),
+      expected
+    );
+    assert.deepStrictEqual(result._runtime, input._runtime);
+    assert.throws(
+      () =>
+        migrateToCurrent(PERSISTED_STORES.WORKFLOW_DEFINITION, {
+          conditions: {
+            bad: { script: "x", onPass: "retry", onFail: "skipPrompt" },
+          },
+        }),
+      /bad.*retry.*skipPrompt/
+    );
+  });
+
+  test("migrates workflow and working-file fixtures", async () => {
+    for (const [file, expected] of [
+      ["workflow-v1.json", "any"],
+      ["working-v1.json", "endCondition"],
+    ]) {
+      const fixture = JSON.parse(
+        await fs.readFile(
+          path.resolve(
+            __dirname,
+            "../../../src/test/fixtures/formats/workflow-migration",
+            file
+          ),
+          "utf8"
+        )
+      );
+      const result = migrateToCurrent(
+        PERSISTED_STORES.WORKFLOW_DEFINITION,
+        fixture
+      ).doc as typeof fixture;
+      assert.strictEqual(result.schemaVersion, 2);
+      assert.strictEqual(result.conditions.gate.usedAs, expected);
+      assert.deepStrictEqual(result._runtime, fixture._runtime);
+    }
+  });
+
   test("every store has a contiguous chain from its baseline to current", () => {
     for (const store of Object.values(PERSISTED_STORES)) {
       assert.strictEqual(

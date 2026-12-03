@@ -443,13 +443,13 @@ suite("InlineSubWorkflowMaterializer", () => {
     test("conditions and worktreePresets are the inline definition's own", () => {
       const definition = materialize(
         {
-          conditions: { gate: { script: "true" } },
+          conditions: { gate: { usedAs: "endCondition", script: "true" } },
           worktreePresets: { lane: { mode: "managed" } },
           steps: [{ prompt: "one" }],
         },
         {
           ...parent,
-          conditions: { other: { script: "false" } },
+          conditions: { other: { usedAs: "endCondition", script: "false" } },
         } as PromptFile
       );
       assert.deepStrictEqual(Object.keys(definition.conditions ?? {}), [

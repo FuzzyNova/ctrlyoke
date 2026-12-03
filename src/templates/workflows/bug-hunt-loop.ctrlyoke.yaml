@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: Bug Hunt Loop
   description: "Open-ended loop. Each pass reviews the last round of fixes, files at least two new bugs as Markdown files in your repo, and queues their fixes. Runs until you stop it, a pass finds nothing, or it reaches the step limit."
@@ -179,4 +179,6 @@ finalStep:
 # its own. This is not a workflow-level endCondition: parallel steps share one
 # working tree, so a member would fail it on a sibling's unfinished edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition

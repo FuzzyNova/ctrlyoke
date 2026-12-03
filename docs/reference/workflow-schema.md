@@ -984,6 +984,13 @@ Author-defined condition preset available to MCP steps.
 
 Also includes every field from [Shared script fields](#script-fields).
 
+### `usedAs` {#condition-presets-usedas}
+
+- **Type:** `"endCondition" | "preCondition" | "any"`
+- **Required:** yes
+
+Where this preset may be used: endCondition, preCondition, or any (end condition, pre-condition, or script step).
+
 ### `script` {#condition-presets-script}
 
 - **Type:** `string`
@@ -1063,7 +1070,7 @@ Accepted forms:
 
 - **Type:** `-1` or `integer` or `string`
 
-Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch. Only allowed when usedAs is endCondition.
 
 Accepted forms:
 
@@ -1074,31 +1081,31 @@ Accepted forms:
 
 - **Type:** `string`
 
-Template for retry prompt. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:\* works in the step and retry prompts; $endCondition:\* is only available in the retry prompt.
+Template for retry prompt. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:\* works in the step and retry prompts; $endCondition:\* is only available in the retry prompt. Only allowed when usedAs is endCondition.
 
 ### `passRetryPrompt` {#condition-presets-passretryprompt}
 
 - **Type:** `string`
 
-Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent.
+Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent. Only allowed when usedAs is endCondition.
 
 ### `resumeSessionOnRetry` {#condition-presets-resumesessiononretry}
 
 - **Type:** `boolean`
 
-Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry.
+Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry. Only allowed when usedAs is endCondition.
 
 ### `onPass` {#condition-presets-onpass}
 
 - **Type:** `"continue" | "retry" | "skipPrompt" | "stopWorkflow"`
 
-Action when the condition passes. Valid actions depend on whether the preset is used as an end condition or pre-condition.
+Action on pass: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Default: continue.
 
 ### `onFail` {#condition-presets-onfail}
 
 - **Type:** `"continue" | "retry" | "skipPrompt" | "stopWorkflow"`
 
-Action when the condition fails. Valid actions depend on whether the preset is used as an end condition or pre-condition.
+Action on failure: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Required for any because defaults differ by use; otherwise the condition kind supplies its default.
 
 ### `params` {#condition-presets-params}
 

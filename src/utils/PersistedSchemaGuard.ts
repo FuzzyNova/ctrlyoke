@@ -56,7 +56,7 @@ export type PersistedStore =
  * only for a change an older host would misread or silently drop.
  */
 export const CURRENT_SCHEMA_VERSIONS = {
-  [PERSISTED_STORES.WORKFLOW_DEFINITION]: 1,
+  [PERSISTED_STORES.WORKFLOW_DEFINITION]: 2,
   [PERSISTED_STORES.SETTINGS]: 2,
   [PERSISTED_STORES.RUN_FILE]: 4,
   [PERSISTED_STORES.LINEAGE_DESCRIPTOR]: 1,

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"conditions":{"gate":{"script":"true","onFail":"stopWorkflow"}},"steps":[{"prompt":"work"}]}

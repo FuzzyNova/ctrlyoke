@@ -104,11 +104,12 @@ workflow author's control while letting an agent choose a gate per step.
 
 Declare presets in the workflow's root `conditions` map. The scripts and their
 execution settings come from the workflow author; an MCP agent names a preset
-when appending or editing a step and cannot supply or change its script.
+when appending or editing a step and cannot supply or change its script. Each preset requires `usedAs`: `endCondition`, `preCondition`, or `any`. The chosen kind limits actions and retry fields; `any` requires an explicit `onFail` because the defaults differ. Existing workflows migrate automatically.
 
 ```yaml
 conditions:
   committed:
+    usedAs: endCondition
     script: git status --porcelain
     compareSource: stdout
     operator: isEmpty

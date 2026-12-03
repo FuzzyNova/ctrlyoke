@@ -147,8 +147,7 @@ export function materializeMcpConditionPreset(
 
   const presetLimit = resolveRetryBudgetMaxRetries(preset, defaultMaxRetries);
   const maxRetries = resolveMaxRetries(preset, reference, field, presetLimit);
-  const condition = { ...preset };
-  delete condition.params;
+  const { params: _params, usedAs: _usedAs, ...condition } = preset;
   const literalEnvKeys = Object.keys(suppliedParams);
   return {
     ...condition,

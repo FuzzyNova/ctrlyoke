@@ -207,7 +207,7 @@ describe("WORKFLOW_PROPERTIES_UPDATE conditions", () => {
 
   it("drops the presets when a later payload has none", () => {
     useSettingsStore.getState().setWorkflowProperties({
-      conditions: { gate: { script: "exit 0" } },
+      conditions: { gate: { usedAs: "endCondition", script: "exit 0" } },
     });
 
     createMessageHandlers(false)[MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE]({

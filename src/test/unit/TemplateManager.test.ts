@@ -1815,7 +1815,9 @@ suite("TemplateManager variable metadata", () => {
         );
         for (const step of allSteps) {
           if (step.endCondition?.script === cleanTree.script) {
-            assert.deepStrictEqual(step.endCondition, committed, step.name);
+            const { usedAs, ...condition } = committed!;
+            assert.strictEqual(usedAs, "endCondition");
+            assert.deepStrictEqual(step.endCondition, condition, step.name);
           }
         }
       });
@@ -2016,7 +2018,7 @@ suite("TemplateManager variable metadata", () => {
         onFail: "continue",
       };
       assert.deepStrictEqual(workflow, {
-        schemaVersion: 1,
+        schemaVersion: 2,
         ...executionProperties,
         vars: { branch: "main" },
         steps: [expectedPrompt, expectedScript],

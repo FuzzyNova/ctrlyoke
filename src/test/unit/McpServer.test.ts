@@ -1933,12 +1933,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     workingFile.conditions = {
       committed: {
+        usedAs: "endCondition",
         script: "git status --porcelain 2>&1\necho second line",
         compareSource: "stdout",
         operator: "isEmpty",
         maxRetries: 2,
       },
       inspect: {
+        usedAs: "endCondition",
         script: 'node "$BUG_FILE"',
         params: ["BUG_FILE"],
         onFail: "retry",
@@ -1974,8 +1976,12 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
-      committed: { script: "git status --porcelain" },
-      inspect: { script: 'node "$BUG_FILE"', params: ["BUG_FILE"] },
+      committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      inspect: {
+        usedAs: "endCondition",
+        script: 'node "$BUG_FILE"',
+        params: ["BUG_FILE"],
+      },
     };
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
@@ -3838,8 +3844,8 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile.executionMode = EXECUTION_MODES.HEADLESS;
     workingFile.resumeSession = true;
     workingFile.conditions = {
-      committed: { script: "git status --porcelain" },
-      ready: { script: "npm run typecheck" },
+      committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      ready: { usedAs: "endCondition", script: "npm run typecheck" },
     };
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
@@ -3938,6 +3944,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile.endCondition = { script: "workflow end gate" };
     workingFile.conditions = {
       committed: {
+        usedAs: "endCondition",
         script: "git status --porcelain",
         compareSource: "stdout",
         operator: "isEmpty",
@@ -3946,6 +3953,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         env: { AUTHOR_VALUE: "fixed" },
       },
       inspect: {
+        usedAs: "endCondition",
         script: 'node "$BUG_FILE"',
         env: { PREFIX: "src/" },
         params: ["BUG_FILE"],
@@ -4063,7 +4071,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
-      committed: { script: "git status --porcelain" },
+      committed: { usedAs: "endCondition", script: "git status --porcelain" },
     };
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
@@ -4116,7 +4124,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const workingFile = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
-    workingFile.conditions = { committed: { script: "git status" } };
+    workingFile.conditions = {
+      committed: { usedAs: "endCondition", script: "git status" },
+    };
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
@@ -4171,7 +4181,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
-      committed: { script: "git status --porcelain", operator: "isEmpty" },
+      committed: {
+        usedAs: "endCondition",
+        script: "git status --porcelain",
+        operator: "isEmpty",
+      },
     };
     if (worktreePresets) workingFile.worktreePresets = worktreePresets;
     await writeTrustedRunFile(run.runFilePath, workingFile);
@@ -4391,7 +4405,11 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
-      committed: { script: "git status --porcelain", operator: "isEmpty" },
+      committed: {
+        usedAs: "endCondition",
+        script: "git status --porcelain",
+        operator: "isEmpty",
+      },
     };
     workingFile.worktreePresets = {
       lane: { mode: "managed", merge: true, setup: "npm ci" },
@@ -4582,7 +4600,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         ...[
           { vars: { topic: "x" } },
           { maxSteps: 3 },
-          { conditions: { gate: { script: "true" } } },
+          { conditions: { gate: { usedAs: "endCondition", script: "true" } } },
           { worktreePresets: { lane: { mode: "managed" } } },
         ].map((extra) => ({
           type: STEP_TYPES.WORKFLOW,
@@ -4985,8 +5003,16 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
-      committed: { script: "git status --porcelain", maxRetries: 1 },
-      inspect: { script: 'node "$FILE"', params: ["FILE"] },
+      committed: {
+        usedAs: "endCondition",
+        script: "git status --porcelain",
+        maxRetries: 1,
+      },
+      inspect: {
+        usedAs: "endCondition",
+        script: 'node "$FILE"',
+        params: ["FILE"],
+      },
     };
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
@@ -5046,7 +5072,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       {
         startedAt: 0,
         definitionRevision: 0,
-        conditions: { gate: { script: "x", onFail: "retry" } },
+        conditions: {
+          gate: { usedAs: "endCondition", script: "x", onFail: "retry" },
+        },
       } as WorkingFile,
       "endCondition",
       { use: "gate", maxRetries: 1 }
@@ -5060,7 +5088,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       {
         startedAt: 0,
         definitionRevision: 0,
-        conditions: { gate: { script: "x" } },
+        conditions: { gate: { usedAs: "endCondition", script: "x" } },
       } as WorkingFile,
       "endCondition",
       { use: "gate", retryPrompt: "fix it" },
@@ -5080,7 +5108,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       {
         startedAt: 0,
         definitionRevision: 0,
-        conditions: { gate: { script: "x", maxRetries: 2 } },
+        conditions: {
+          gate: { usedAs: "endCondition", script: "x", maxRetries: 2 },
+        },
       } as WorkingFile,
       "preCondition",
       { use: "gate", passRetryPrompt: "try again" },
@@ -5096,7 +5126,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           {
             startedAt: 0,
             definitionRevision: 0,
-            conditions: { gate: { script: "x" } },
+            conditions: { gate: { usedAs: "endCondition", script: "x" } },
           } as WorkingFile,
           "preCondition",
           { use: "gate", maxRetries: 1 }
@@ -7333,7 +7363,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const workingFile = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
-    workingFile.schemaVersion = 2;
+    workingFile.schemaVersion = 3;
     await writeTrustedRunFile(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
@@ -7343,7 +7373,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           position: "end",
           steps: [{ prompt: "must not append" }],
         }),
-      /workflow\.ctrlyoke\.json \(JSON\) uses workflow format 2[\s\S]*supports format 1/u
+      /workflow\.ctrlyoke\.json \(JSON\) uses workflow format 3[\s\S]*supports format 2/u
     );
   });
 

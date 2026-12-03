@@ -83,9 +83,64 @@ function migrateSettingsV1ToV2(doc: unknown): unknown {
   return next;
 }
 
+/** Add the intended use to each preset in a workflow and its inline children. */
+function migrateWorkflowV1ToV2(doc: unknown): unknown {
+  function visit(value: unknown, definition: boolean): unknown {
+    if (Array.isArray(value)) return value.map((item) => visit(item, false));
+    if (!isJsonObject(value)) return value;
+    const next: JsonObject = { ...value };
+    if (definition && isJsonObject(value.conditions)) {
+      next.conditions = Object.fromEntries(
+        Object.entries(value.conditions).map(([name, preset]) => {
+          if (!isJsonObject(preset)) return [name, preset];
+          const actions = [preset.onPass, preset.onFail];
+          const retry = actions.includes("retry");
+          const skip = actions.includes("skipPrompt");
+          if (retry && skip)
+            throw new Error(
+              `Condition preset '${name}' uses both retry and skipPrompt`
+            );
+          const endOnly = [
+            "maxRetries",
+            "retryPrompt",
+            "passRetryPrompt",
+            "resumeSessionOnRetry",
+          ].some((field) => field in preset);
+          const usedAs =
+            retry || endOnly
+              ? "endCondition"
+              : skip
+                ? "preCondition"
+                : preset.onFail !== undefined
+                  ? "any"
+                  : "endCondition";
+          return [name, { ...preset, usedAs }];
+        })
+      );
+    }
+    for (const key of ["steps", "parallel", "finalStep"]) {
+      if (key in value) next[key] = visit(value[key], false);
+    }
+    if (isJsonObject(value.workflow))
+      next.workflow = visit(value.workflow, true);
+    return next;
+  }
+  const result = visit(doc, true);
+  if (isJsonObject(result) && typeof result.schemaVersion === "number")
+    result.schemaVersion = 2;
+  return result;
+}
+
 /** Ordered migrations, one entry for every version transition. */
 export const MIGRATIONS: Record<PersistedStore, readonly FormatMigration[]> = {
-  [PERSISTED_STORES.WORKFLOW_DEFINITION]: [],
+  [PERSISTED_STORES.WORKFLOW_DEFINITION]: [
+    {
+      store: PERSISTED_STORES.WORKFLOW_DEFINITION,
+      from: 1,
+      describe: "Infer condition preset uses",
+      migrate: migrateWorkflowV1ToV2,
+    },
+  ],
   [PERSISTED_STORES.SETTINGS]: [
     {
       store: PERSISTED_STORES.SETTINGS,
@@ -221,7 +276,7 @@ export function migrateToCurrent(
       throw new MigrationError(
         store,
         migration.from,
-        `Failed to migrate ${store} format ${migration.from}: ${migration.describe}`,
+        `Failed to migrate ${store} format ${migration.from}: ${migration.describe}: ${error instanceof Error ? error.message : String(error)}`,
         error
       );
     }

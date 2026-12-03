@@ -369,6 +369,7 @@ worktreePresets:
     setup: npm ci
 conditions:
   committed:
+    usedAs: endCondition
     script: git status --porcelain
     compareSource: stdout
     operator: isEmpty

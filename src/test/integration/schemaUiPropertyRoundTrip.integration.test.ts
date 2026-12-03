@@ -160,6 +160,7 @@ const SAMPLES: Record<string, unknown> = {
   sandboxMode: "read-only",
   conditions: {
     committed: {
+      usedAs: "endCondition",
       script: "git status --porcelain",
       compareSource: "stdout",
       operator: "isEmpty",

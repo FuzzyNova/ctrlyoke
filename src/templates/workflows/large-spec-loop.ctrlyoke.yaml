@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: Large Spec Loop
   description: "Final-step-only loop for large specs. Each pass is a fresh session that reviews the last round of work, records progress in the spec, and queues the next round, sized so one pass can review it. Needs a git repository: every step commits its own work."
@@ -178,4 +178,6 @@ finalStep:
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition

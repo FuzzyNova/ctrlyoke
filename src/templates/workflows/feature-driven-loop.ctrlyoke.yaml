@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: Feature-Driven Loop
   description: "Describe a feature and get a plan-first self-extending loop that queues and reviews work until the goal is met. Needs a git repository: every step commits its own work."
@@ -151,7 +151,9 @@ model: "{implementerModel}"
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition
 
 finalStep:
   name: review

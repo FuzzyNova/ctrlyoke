@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ctrlyoke.dev/schema/v1/workflow.json",
+  "$id": "https://ctrlyoke.dev/schema/v2/workflow.json",
   "title": "ctrlyoke Prompt Schema",
   "type": "object",
   "description": "Schema for ctrlyoke workflows. Steps should be in final-form format with all context references (e.g., @path/to/file, @path/to/dir/, #selection:path:line-line, #sym.<kind>:path:symbol:line-line) included directly in the prompt text. ctrlyoke inserts the kinded #sym.<kind>: form; hand-authored #sym:path:symbol:line-line remains valid and generic. ctrlyoke expands these references into inline file/symbol content before sending to the AI.",
@@ -1212,9 +1212,107 @@
       "allOf": [
         {
           "$ref": "#/$defs/scriptProperties"
+        },
+        {
+          "if": {
+            "properties": {
+              "usedAs": {
+                "const": "endCondition"
+              }
+            },
+            "required": ["usedAs"]
+          },
+          "then": {
+            "properties": {
+              "onPass": {
+                "enum": ["continue", "retry", "stopWorkflow"]
+              },
+              "onFail": {
+                "enum": ["continue", "retry", "stopWorkflow"]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "usedAs": {
+                "const": "preCondition"
+              }
+            },
+            "required": ["usedAs"]
+          },
+          "then": {
+            "properties": {
+              "onPass": {
+                "enum": ["continue", "skipPrompt", "stopWorkflow"]
+              },
+              "onFail": {
+                "enum": ["continue", "skipPrompt", "stopWorkflow"]
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["maxRetries"]
+                },
+                {
+                  "required": ["retryPrompt"]
+                },
+                {
+                  "required": ["passRetryPrompt"]
+                },
+                {
+                  "required": ["resumeSessionOnRetry"]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "usedAs": {
+                "const": "any"
+              }
+            },
+            "required": ["usedAs"]
+          },
+          "then": {
+            "properties": {
+              "onPass": {
+                "enum": ["continue", "stopWorkflow"]
+              },
+              "onFail": {
+                "enum": ["continue", "stopWorkflow"]
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["maxRetries"]
+                },
+                {
+                  "required": ["retryPrompt"]
+                },
+                {
+                  "required": ["passRetryPrompt"]
+                },
+                {
+                  "required": ["resumeSessionOnRetry"]
+                }
+              ]
+            },
+            "required": ["onFail"]
+          }
         }
       ],
       "properties": {
+        "usedAs": {
+          "type": "string",
+          "enum": ["endCondition", "preCondition", "any"],
+          "description": "Where this preset may be used: endCondition, preCondition, or any (end condition, pre-condition, or script step)."
+        },
         "script": {
           "$ref": "#/$defs/scriptProperties/properties/script"
         },
@@ -1243,26 +1341,30 @@
           "$ref": "#/$defs/scriptProperties/properties/ignoreCase"
         },
         "maxRetries": {
-          "$ref": "#/$defs/endCondition/properties/maxRetries"
+          "$ref": "#/$defs/endCondition/properties/maxRetries",
+          "description": "Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value {{name}} placeholder is coerced and validated before dispatch. Only allowed when usedAs is endCondition."
         },
         "retryPrompt": {
-          "$ref": "#/$defs/endCondition/properties/retryPrompt"
+          "$ref": "#/$defs/endCondition/properties/retryPrompt",
+          "description": "Template for retry prompt. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:* works in the step and retry prompts; $endCondition:* is only available in the retry prompt. Only allowed when usedAs is endCondition."
         },
         "passRetryPrompt": {
-          "$ref": "#/$defs/endCondition/properties/passRetryPrompt"
+          "$ref": "#/$defs/endCondition/properties/passRetryPrompt",
+          "description": "Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:<field> and $endCondition:<field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent. Only allowed when usedAs is endCondition."
         },
         "resumeSessionOnRetry": {
-          "$ref": "#/$defs/endCondition/properties/resumeSessionOnRetry"
+          "$ref": "#/$defs/endCondition/properties/resumeSessionOnRetry",
+          "description": "Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry. Only allowed when usedAs is endCondition."
         },
         "onPass": {
           "type": "string",
           "enum": ["continue", "retry", "skipPrompt", "stopWorkflow"],
-          "description": "Action when the condition passes. Valid actions depend on whether the preset is used as an end condition or pre-condition."
+          "description": "Action on pass: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Default: continue."
         },
         "onFail": {
           "type": "string",
           "enum": ["continue", "retry", "skipPrompt", "stopWorkflow"],
-          "description": "Action when the condition fails. Valid actions depend on whether the preset is used as an end condition or pre-condition."
+          "description": "Action on failure: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Required for any because defaults differ by use; otherwise the condition kind supplies its default."
         },
         "params": {
           "type": "array",
@@ -1274,7 +1376,7 @@
           "uniqueItems": true
         }
       },
-      "required": ["script"],
+      "required": ["script", "usedAs"],
       "unevaluatedProperties": false
     },
     "scriptProperties": {
@@ -1857,13 +1959,17 @@
         },
         "settingsDefaultedKeys": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "uniqueItems": true,
           "description": "Workflow-level properties whose value was filled in from settings rather than written by the author, sorted. Writing one of them explicitly removes it from the list."
         },
         "cliVarNames": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "uniqueItems": true,
           "description": "Names in vars whose value came from the CLI's --var rather than the workflow's author, sorted; empty when there were none. Writing one of them explicitly removes it from the list. Run bookkeeping: an extracted or copied workflow never carries these values."
         },

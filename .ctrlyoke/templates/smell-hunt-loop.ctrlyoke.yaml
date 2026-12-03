@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: smell-hunt-loop
   description: Never-ending final-step-only loop. Each pass reviews the last round of refactors, finds at least two behavior-preserving code-smell fixes (DRY violations first), and queues them. Stop it manually or with maxSteps.
@@ -203,4 +203,6 @@ finalStep:
 # refactor step that runs on its own. Not a workflow-level endCondition: parallel
 # steps share one working tree, so a member would fail it on a sibling's edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition

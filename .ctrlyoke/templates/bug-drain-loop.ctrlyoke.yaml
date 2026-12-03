@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: bug-drain-loop
   description: Final-step-only loop that reviews the last round of bug fixes, then queues fixes for every bug in dev/bugs/backlog/ until the backlog is empty. Never files new bugs.
@@ -130,4 +130,6 @@ finalStep:
 # fix step that runs on its own. Not a workflow-level endCondition: parallel
 # steps share one working tree, so a member would fail it on a sibling's edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition

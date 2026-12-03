@@ -1,4 +1,4 @@
-schemaVersion: 1
+schemaVersion: 2
 _templateMeta:
   name: bug-hunt-loop
   description: Never-ending final-step-only loop. Each pass reviews the last round of bug fixes, files at least two new high-confidence bugs, and queues their fixes. Stop it manually or with maxSteps.
@@ -155,4 +155,6 @@ finalStep:
 # fix step that runs on its own. Not a workflow-level endCondition: parallel
 # steps share one working tree, so a member would fail it on a sibling's edits.
 conditions:
-  committed: *committed
+  committed:
+    <<: *committed
+    usedAs: endCondition

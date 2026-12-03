@@ -1499,6 +1499,7 @@ suite("WorkflowLibraryHandlers", () => {
             workflowName: "parallel serializer test",
             conditions: {
               committed: {
+                usedAs: "endCondition",
                 script: "git status --porcelain",
                 compareSource: "stdout",
                 operator: "isEmpty",
@@ -1546,9 +1547,10 @@ suite("WorkflowLibraryHandlers", () => {
           steps: Array<Record<string, unknown>>;
           parallelGroups?: unknown;
         };
-        assert.strictEqual(saved.schemaVersion, 1);
+        assert.strictEqual(saved.schemaVersion, 2);
         assert.deepStrictEqual(saved.conditions, {
           committed: {
+            usedAs: "endCondition",
             script: "git status --porcelain",
             compareSource: "stdout",
             operator: "isEmpty",

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"conditions":{"gate":{"script":"true","onFail":"retry"}},"steps":[{"prompt":"work"}],"_runtime":{"schemaVersion":4,"currentIndex":0}}

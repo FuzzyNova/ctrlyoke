@@ -1875,7 +1875,7 @@ suite("PromptFileParser Tests", () => {
         const result = await parser.parsePromptFile(filePath);
 
         assertValidResult(result);
-        assert.strictEqual(result.schemaVersion, 1);
+        assert.strictEqual(result.schemaVersion, 2);
         assert.strictEqual(
           (result.steps[0] as PromptStep).prompt,
           "Markdown workflow"
@@ -1972,7 +1972,7 @@ suite("PromptFileParser Tests", () => {
         const result = await parser.parsePromptFile(filePath);
 
         assertValidResult(result);
-        assert.strictEqual(result.schemaVersion, 1);
+        assert.strictEqual(result.schemaVersion, 2);
         assert.strictEqual(
           (result.steps[0] as PromptStep).prompt,
           "Markdown workflow"

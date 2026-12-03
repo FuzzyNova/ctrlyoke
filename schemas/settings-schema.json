@@ -69,7 +69,7 @@
         "harness": {
           "anyOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/harnessId"
+              "$ref": "workflow.json#/$defs/harnessId"
             },
             {
               "const": ""
@@ -129,17 +129,17 @@
           "additionalProperties": false
         },
         "agent": {
-          "$ref": "../v1/workflow.json#/$defs/agent",
+          "$ref": "workflow.json#/$defs/agent",
           "description": "Default portable ctrlyoke workflow agent attachment for new workflows. Native harness agent discovery is managed separately by the Agents & Skills settings page.",
           "default": ""
         },
         "skills": {
-          "$ref": "../v1/workflow.json#/$defs/skills",
+          "$ref": "workflow.json#/$defs/skills",
           "description": "Default portable ctrlyoke workflow skill attachments for new workflows. Native harness skill discovery is managed separately by the Agents & Skills settings page and does not determine workflow skill support.",
           "default": []
         },
         "secrets": {
-          "$ref": "../v1/workflow.json#/$defs/secrets",
+          "$ref": "workflow.json#/$defs/secrets",
           "description": "Default secret environment-variable names inherited by workflows that set no secrets of their own. Values are resolved by the execution host and never stored in workflow definitions.",
           "default": []
         },
@@ -157,13 +157,13 @@
         "priorContext": {
           "oneOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/priorContextKeyword"
+              "$ref": "workflow.json#/$defs/priorContextKeyword"
             },
             {
-              "$ref": "../v1/workflow.json#/$defs/priorContextPromptNumbers"
+              "$ref": "workflow.json#/$defs/priorContextPromptNumbers"
             },
             {
-              "$ref": "../v1/workflow.json#/$defs/priorContextPreviousCount"
+              "$ref": "workflow.json#/$defs/priorContextPreviousCount"
             }
           ],
           "description": "Default priorContext for every step that doesn't set its own.",
@@ -173,7 +173,7 @@
           "type": "array",
           "description": "Default MCP servers to attach to each prompt execution. A workspace-scope entry that launches a command takes effect only after you approve that exact entry on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "items": {
-            "$ref": "../v1/workflow.json#/$defs/mcpServerEntry"
+            "$ref": "workflow.json#/$defs/mcpServerEntry"
           },
           "default": []
         },
@@ -181,27 +181,27 @@
           "type": "array",
           "description": "User-defined hooks to run at various execution lifecycle points. A workspace-scope hook takes effect only after you approve that exact hook on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "items": {
-            "$ref": "../v1/workflow.json#/$defs/userHookConfig"
+            "$ref": "workflow.json#/$defs/userHookConfig"
           },
           "default": []
         },
         "errorBehavior": {
-          "$ref": "../v1/workflow.json#/$defs/errorBehaviorDefault",
+          "$ref": "workflow.json#/$defs/errorBehaviorDefault",
           "description": "Default policy for internal errors in any step phase. `null` (the default) stops the workflow unless the workflow or step sets its own policy.",
           "default": null
         },
         "sandbox": {
-          "$ref": "../v1/workflow.json#/$defs/executionProperties/properties/sandbox",
+          "$ref": "workflow.json#/$defs/executionProperties/properties/sandbox",
           "description": "Default terminal-command containment for workflows and steps that omit sandbox. `false` (the default) turns each harness's sandbox off, `true` turns it on where the harness supports it and skips the others with a warning, and `null` passes no sandbox flags so each harness's own settings apply. A workspace-scope value that is less contained than your user value (`false` or `null` while yours is `true`, or `false` while yours is `null`) takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": false
         },
         "sandboxMode": {
-          "$ref": "../v1/workflow.json#/$defs/executionProperties/properties/sandboxMode",
+          "$ref": "workflow.json#/$defs/executionProperties/properties/sandboxMode",
           "description": "How strict `sandbox: true` is for workflows and steps that omit sandboxMode. Replaces `permissions.codexSandboxMode`. A workspace-scope `workspace-write` while your user value is `read-only` takes effect only after you approve it on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": "workspace-write"
         },
         "toolPermissions": {
-          "$ref": "../v1/workflow.json#/$defs/toolPermissions",
+          "$ref": "workflow.json#/$defs/toolPermissions",
           "description": "Default tool permission settings for prompt execution. In auto mode, the harness's own safety judge approves or blocks each request; the deny list always blocks, while the allow list pre-approves tools without limiting what runs. Unsupported harnesses run with custom tool permissions and report a warning. Codex auto review can approve sandbox escalations. `headlessApprovals` controls human approval requests on headless Claude Code and Qwen Code steps, Codex CLI 0.146.0+ steps, Copilot CLI 1.0.112+ ACP requests in `custom` mode, and OpenCode 2.3.0+ plugin requests when using its private standalone server; OpenCode 1 and OpenCode 2 versions before 2.3.0 continue to reject these requests. Copilot `auto` remains on its assisted-approval path. `headlessApprovalTimeoutSec` bounds the dashboard wait. Allowed Tools and Denied Tools are supported by Copilot CLI, Claude CLI, Qwen Code, OpenCode, and Antigravity; Qwen is inline granular support, OpenCode uses OPENCODE_CONFIG_CONTENT without writing a workspace opencode.json, and Antigravity cannot translate web search or subagent tools. Codex has no allow list and does NOT ENFORCE Allowed Tools; of Denied Tools it enforces only `mcp__<server>__<tool>` entries for MCP servers the workflow attaches. While a list is still the shipped default, a harness that can't enforce it reports an information note rather than a compatibility warning. A workspace-scope value that grants more than your user value (a broader mode, an allowed tool your custom list lacks, a denied tool removed, or `none`/`null` while yours is managed) takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies. A workspace value that only narrows permissions applies without asking.",
           "default": {
             "mode": "allowAll",
@@ -238,22 +238,22 @@
           }
         },
         "endCondition": {
-          "$ref": "../v1/workflow.json#/$defs/endConditionDefault",
+          "$ref": "workflow.json#/$defs/endConditionDefault",
           "description": "Default end condition for new workflows. `null` (the default) means new workflows have no end condition. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": null
         },
         "preCondition": {
-          "$ref": "../v1/workflow.json#/$defs/preConditionDefault",
+          "$ref": "workflow.json#/$defs/preConditionDefault",
           "description": "Default pre-condition for new workflows. `null` (the default) means new workflows have no pre-condition. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": null
         },
         "worktree": {
-          "$ref": "../v1/workflow.json#/$defs/worktreeConfig",
+          "$ref": "workflow.json#/$defs/worktreeConfig",
           "description": "Default worktree behavior for workflows that omit a root worktree value. Uses the same false, shorthand, and object forms as workflow worktree; an inherited value degrades to ordinary execution when the workspace is not eligible. A workspace-scope value with a `setup` command or path-form `directory` takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies. A bare-name directory applies without asking. A value without setup or a path directory, or one whose setup command and path directory match your user value's, applies without asking.",
           "default": false
         },
         "usageGuard": {
-          "$ref": "../v1/workflow.json#/$defs/usageGuardDefault",
+          "$ref": "workflow.json#/$defs/usageGuardDefault",
           "description": "Quota guard that new workflows start with, and that a workflow file (or sub-workflow) setting no `usageGuard` of its own gets when it is loaded; changing it does not change workflows already created. Before each prompt step starts, the run pauses at its boundary (or moves the step to a `fallbackHarnesses` entry) when the step's harness has a fresh quota window at or above `pauseAtPercentUsed`. `null` (the default) turns the guard off; a workflow's own `usageGuard: null` turns it off over this default.",
           "default": null
         }
@@ -443,7 +443,7 @@
       "type": "object",
       "description": "Optional per-harness/per-model USD pricing overrides. User and workspace scopes merge per model, with workspace rates taking precedence for the same model. Rates are USD per one million tokens.",
       "propertyNames": {
-        "$ref": "../v1/workflow.json#/$defs/harnessId"
+        "$ref": "workflow.json#/$defs/harnessId"
       },
       "additionalProperties": {
         "type": "object",
@@ -510,7 +510,7 @@
         "maxPromptTimeoutSec": {
           "oneOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/unlimitedValue"
+              "$ref": "workflow.json#/$defs/unlimitedValue"
             },
             {
               "type": "integer",
@@ -546,7 +546,7 @@
       "additionalProperties": false,
       "properties": {
         "maxSteps": {
-          "$ref": "../v1/workflow.json#/$defs/maxStepsValue",
+          "$ref": "workflow.json#/$defs/maxStepsValue",
           "description": "Maximum number of entries in the run's steps array, including disabled steps and each member of a parallel group. Checked before execution starts and after steps are appended; retries and final-step passes do not add entries. A workflow's own `maxSteps` replaces this value for that workflow, so a workflow `maxSteps: -1` lifts this cap. Dashboard appends, MCP `append_step`, and run continuation enforce the same resolved limit. `-1` disables the queue-size limit.",
           "default": 100
         },
@@ -559,7 +559,7 @@
         "maxWorkflowExecutionTimeSec": {
           "oneOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/unlimitedValue"
+              "$ref": "workflow.json#/$defs/unlimitedValue"
             },
             {
               "type": "integer",
@@ -579,7 +579,7 @@
         "maxRuns": {
           "oneOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/unlimitedValue"
+              "$ref": "workflow.json#/$defs/unlimitedValue"
             },
             {
               "type": "integer",
@@ -776,7 +776,7 @@
         "outputVirtualizationRowThreshold": {
           "oneOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/unlimitedValue"
+              "$ref": "workflow.json#/$defs/unlimitedValue"
             },
             {
               "type": "integer",
@@ -1166,7 +1166,7 @@
         "harness": {
           "anyOf": [
             {
-              "$ref": "../v1/workflow.json#/$defs/harnessId"
+              "$ref": "workflow.json#/$defs/harnessId"
             },
             {
               "const": ""
