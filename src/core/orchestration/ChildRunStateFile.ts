@@ -1,6 +1,9 @@
 import * as fs from "fs/promises";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
-import { NODE_ERROR_CODES } from "../../types/DashboardConstants";
+import {
+  INITIAL_TIMELINE_REVISION,
+  NODE_ERROR_CODES,
+} from "../../types/DashboardConstants";
 import type { ChildRunState } from "../../types/SubWorkflowTypes";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { hasErrnoCode } from "../../utils/ErrorUtils";
@@ -32,14 +35,34 @@ export async function readJsonIfPresent(filePath: string): Promise<unknown> {
   return JSON.parse(raw) as unknown;
 }
 
-/** The `run.json` a joined child's self-contained copy mirrors (until 17b). */
-export function childRunStateOf(workingFile: WorkingFile): ChildRunState {
-  return splitChildRun(
-    workingFile,
-    runDefinitionHashOf(workingFile),
-    // The copy's own revision is the child-local counter its timeline uses.
-    workingFile.definitionRevision ?? 1
-  );
+/**
+ * The `run.json` a joined child's derived copy mirrors (until 17b). The
+ * timeline revision is the child's own counter (design §5.5), never the copy's
+ * `definitionRevision` (that carries the root's): it starts at
+ * {@link INITIAL_TIMELINE_REVISION} and moves only when the built definition's
+ * hash differs from the one `previous` recorded.
+ */
+export function childRunStateOf(
+  workingFile: WorkingFile,
+  previous?: Pick<ChildRunState, "timelineRevision" | "definitionHash">
+): ChildRunState {
+  // `definitionRevision` and `startedAt` are part of the anchored hash of a
+  // run file but not of its definition: the revision is the root's, and moves
+  // with every root edit, so hashing it would make each one look like a change.
+  const {
+    definitionRevision: _revision,
+    startedAt: _startedAt,
+    ...definition
+  } = workingFile;
+  void _revision;
+  void _startedAt;
+  const definitionHash = runDefinitionHashOf(definition as WorkingFile);
+  const timelineRevision = !previous
+    ? INITIAL_TIMELINE_REVISION
+    : previous.definitionHash === definitionHash
+      ? previous.timelineRevision
+      : previous.timelineRevision + 1;
+  return splitChildRun(workingFile, definitionHash, timelineRevision);
 }
 
 /**
@@ -85,10 +108,11 @@ export async function mirrorChildRunState(
 ): Promise<void> {
   const statePath = childRunStatePathForWorkingFile(workingFilePath);
   if (!statePath) return;
-  try {
-    await fs.access(statePath);
-  } catch {
-    return;
-  }
-  await writeChildRunStateFile(statePath, childRunStateOf(workingFile));
+  const previous = (await readJsonIfPresent(statePath)) as
+    ChildRunState | undefined;
+  if (previous === undefined) return;
+  await writeChildRunStateFile(
+    statePath,
+    childRunStateOf(workingFile, previous)
+  );
 }

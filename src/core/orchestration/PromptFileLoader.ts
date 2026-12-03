@@ -403,6 +403,9 @@ export class PromptFileLoader {
     loadOptions: WorkingFileLoadOptions = {}
   ): Promise<void> {
     try {
+      // A joined child is read through `ChildRunStore`, which resolves its
+      // root run file from the state root.
+      this.promptQueue.setWorkingFileWorkspaceRoot?.(workspaceFolderPath);
       // Read working file
       const workingFile =
         await this.promptQueue.readWorkingFile(workingFilePath);

@@ -32,7 +32,78 @@ class TestFileWatcher implements FileWatcher {
   }
 }
 
+/** One watcher per file, so a test can fire a change on a chosen path. */
+class WatcherSet {
+  readonly watchers = new Map<string, TestFileWatcher>();
+  readonly factory: FileWatcherFactory = {
+    create: () => new TestFileWatcher(),
+    createForFile: (filePath: string) => {
+      const watcher = new TestFileWatcher();
+      this.watchers.set(filePath, watcher);
+      return watcher;
+    },
+  };
+}
+
 suite("PromptFileWatcher", () => {
+  test("reloads a joined child when its root run file or run.json changes", async () => {
+    const dir = path.join(path.sep, "workspace");
+    const workingFilePath = path.join(dir, "child", "workflow.ctrlyoke.json");
+    const rootPath = path.join(dir, "workflow.ctrlyoke.json");
+    const statePath = path.join(dir, "child", "run.json");
+    const set = new WatcherSet();
+    const queue = {
+      getState: () => ({ status: EXECUTION_STATES.RUNNING, workingFilePath }),
+      onDidChangeState: () => ({ dispose() {} }),
+    } as unknown as PromptQueue;
+    const watcher = new PromptFileWatcher(queue, undefined, set.factory, () => [
+      dir,
+    ]);
+    const reloaded: string[] = [];
+    watcher.setupFileWatcher(
+      workingFilePath,
+      async (filePath) => {
+        reloaded.push(filePath);
+      },
+      () => undefined,
+      () => [rootPath, statePath]
+    );
+    try {
+      await set.watchers.get(rootPath)!.change(rootPath);
+      await set.watchers.get(statePath)!.change(statePath);
+      // Each reload re-reads the child through its own working file path.
+      assert.deepStrictEqual(reloaded, [workingFilePath, workingFilePath]);
+    } finally {
+      watcher.dispose();
+    }
+    // A disposed watcher stops listening to the companions too.
+    await set.watchers.get(rootPath)!.change(rootPath);
+    assert.strictEqual(reloaded.length, 2);
+  });
+
+  test("a run with no companion files watches only its working file", () => {
+    const workingFilePath = path.join(path.sep, "workspace", "working.json");
+    const set = new WatcherSet();
+    const queue = {
+      getState: () => ({ status: EXECUTION_STATES.RUNNING, workingFilePath }),
+      onDidChangeState: () => ({ dispose() {} }),
+    } as unknown as PromptQueue;
+    const watcher = new PromptFileWatcher(queue, undefined, set.factory, () => [
+      path.dirname(workingFilePath),
+    ]);
+    watcher.setupFileWatcher(
+      workingFilePath,
+      async () => undefined,
+      () => undefined,
+      () => []
+    );
+    try {
+      assert.deepStrictEqual([...set.watchers.keys()], [workingFilePath]);
+    } finally {
+      watcher.dispose();
+    }
+  });
+
   test("reloads MCP appends while an execution is pausing", async () => {
     const workingFilePath = path.join(path.sep, "workspace", "working.json");
     const fileWatcher = new TestFileWatcher();

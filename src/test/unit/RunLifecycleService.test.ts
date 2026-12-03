@@ -29,6 +29,7 @@ import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   UserFeedback,
   UserFeedbackSink,
@@ -628,6 +629,42 @@ suite("RunLifecycleService resident reconciliation", () => {
 
     await service.reconcileResidentWithRunFile(other, runRef);
 
+    assert.strictEqual(other.resyncCount, 1);
+  });
+
+  test("resyncs a resident joined child, a cache of its root file and run.json, unless it executes", async () => {
+    const childAddress = {
+      workflowKey,
+      runRef,
+      child: [{ segment: "p-abcdef012345", attempt: 1 }],
+    } as unknown as ChildRunAddress;
+    const idle = new FakeInstance({
+      ...queueState(EXECUTION_STATES.COMPLETED),
+      childRun: childAddress,
+    });
+    const service = createService(idle);
+    // Neither the root's `runRef` nor the child's bare run ref names it.
+    assert.strictEqual(
+      await service.findCurrentResidentInstanceForRunAddress(childAddress),
+      idle
+    );
+    assert.strictEqual(idle.resyncCount, 1);
+
+    const executing = new FakeInstance({
+      ...queueState(EXECUTION_STATES.RUNNING),
+      childRun: childAddress,
+    });
+    await service.reconcileResidentWithRunFile(executing, childAddress);
+    assert.strictEqual(executing.resyncCount, 0);
+
+    const other = new FakeInstance({
+      ...queueState(EXECUTION_STATES.RUNNING),
+      childRun: {
+        ...childAddress,
+        child: [{ segment: "p-abcdef012345", attempt: 2 }],
+      } as unknown as ChildRunAddress,
+    });
+    await service.reconcileResidentWithRunFile(other, childAddress);
     assert.strictEqual(other.resyncCount, 1);
   });
 });

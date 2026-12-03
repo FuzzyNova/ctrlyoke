@@ -160,6 +160,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   private state: InternalQueueState;
   private workflowFile?: PromptFile; // Store complete workflow file with workflow-level properties
   private workingFileWorkspaceRoot?: string;
+  /**
+   * A joined child's own timeline revision (design §5.5), adopted from its
+   * `run.json` each time its join is read; `undefined` for every other run,
+   * whose timeline revision is `definitionRevision`.
+   */
+  private childTimelineRevision?: number;
   private finalStepRuntime?: FinalStepRuntimeState;
   /** Set between a child run launch's load and its publish (`promoteChildRun`). */
   private pendingChildRunLaunch?: ChildRunLaunchTarget;
@@ -233,6 +239,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       getDefinitionRevision: () => this.state.definitionRevision,
       setDefinitionRevision: (revision: number) => {
         this.state.definitionRevision = revision;
+      },
+      getStateRoot: () => this.workingFileWorkspaceRoot,
+      setTimelineRevision: (revision) => {
+        this.childTimelineRevision = revision;
       },
     };
     this.workingFileManager = new WorkingFileManager(queueAccess);
@@ -2742,6 +2752,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.state.childRun = undefined;
     this.pendingChildRunLaunch = options?.childRun;
     this.state.definitionRevision = 1;
+    this.childTimelineRevision = undefined;
     this.emitStateChange();
 
     return workingFilePath;
@@ -2793,6 +2804,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     // A promoted run starts its own definition-revision sequence (mirrors the
     // hardcoded `definitionRevision: 1` WorkingFileManager.promoteToNewRun writes).
     this.state.definitionRevision = 1;
+    this.childTimelineRevision = undefined;
     this.state.tokenTotals = undefined;
     this.emitStateChange();
 
@@ -2849,9 +2861,29 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.state.runRef = undefined;
     this.state.childRun = result.address;
     this.state.definitionRevision = 1;
+    this.childTimelineRevision = undefined;
     this.state.tokenTotals = undefined;
     this.emitStateChange();
     return result;
+  }
+
+  /**
+   * The state root run storage is resolved from, for a queue that reads its
+   * working file before it has created or promoted one (a restore). A joined
+   * child is read through `ChildRunStore`, which needs it.
+   */
+  public setWorkingFileWorkspaceRoot(root: string | undefined): void {
+    if (root) this.workingFileWorkspaceRoot = root;
+  }
+
+  /**
+   * The revision this run's timeline records attempts under: a joined child's
+   * own counter (design §5.5), else the definition revision. A joined child's
+   * `definitionRevision` is its root's, which moves with every unrelated root
+   * edit and is not a revision of the child's definition.
+   */
+  public getTimelineRevision(): number {
+    return this.childTimelineRevision ?? this.state.definitionRevision;
   }
 
   /**

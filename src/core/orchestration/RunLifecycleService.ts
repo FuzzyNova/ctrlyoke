@@ -17,6 +17,7 @@ import {
   assertDescriptorRevision,
 } from "./RevisionPrecondition";
 import { readDraftAtRevisions } from "./DraftRevisionPrecondition";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
 import type {
   RunnerHostIdentity,
   QueueState,
@@ -1485,16 +1486,44 @@ export class RunLifecycleService {
    */
   async reconcileResidentWithRunFile(
     instance: RunLifecycleInstancePort,
-    runRef: RunRef
+    /**
+     * The run: a top-level run's `RunRef`, or the full address of a child run
+     * (a joined child's resident is a cache of the join of its root file and
+     * its `run.json`, design §5.4, and goes stale the same way).
+     */
+    target: RunRef | RunAddress
   ): Promise<void> {
     const state = instance.getQueueState();
+    const bound = WorkflowPaths.queueRunAddress(state);
     const executesRun =
       isExecutionOwnerState(state.status) &&
-      (instance.getExecutionRunRef() ?? state.runRef) === runRef;
+      (typeof target === "string"
+        ? (instance.getExecutionRunRef() ?? state.runRef) === target
+        : bound !== undefined && WorkflowPaths.isSameRunAddress(bound, target));
     if (executesRun || instance.ownsRunnerLock()) {
       return;
     }
     await instance.resyncWorkingFileFromDisk();
+  }
+
+  /**
+   * {@link findCurrentResidentInstanceForRun} for a child run's address: the
+   * resident bound to it, reconciled with its join before it is acted on.
+   */
+  async findCurrentResidentInstanceForRunAddress(
+    address: RunAddress
+  ): Promise<RunLifecycleInstancePort | undefined> {
+    const resident = [
+      ...this.host.registry.getInstances().values(),
+      ...this.host.registry.getRetiredInstances().values(),
+    ].find((instance) => {
+      const bound = WorkflowPaths.queueRunAddress(instance.getQueueState());
+      return (
+        bound !== undefined && WorkflowPaths.isSameRunAddress(bound, address)
+      );
+    });
+    if (resident) await this.reconcileResidentWithRunFile(resident, address);
+    return resident;
   }
 
   /** Every live, then retired, instance whose queue is bound to this run. */

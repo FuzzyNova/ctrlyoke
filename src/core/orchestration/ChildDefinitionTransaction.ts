@@ -32,6 +32,7 @@ import {
 } from "../../utils/RunDefinitionAnchor";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { joinChildRun } from "../ChildDefinitionBuilder";
 import { inlineIdAllocator, type InlineIdAllocator } from "../InlineIdentity";
 import {
   projectInlineDefinition,
@@ -46,7 +47,7 @@ import {
   stripViewOnlyWorkflowStepFields,
 } from "../WorkflowStepSanitizer";
 import { OutputHistoryManager } from "./OutputHistoryManager";
-import { readJsonIfPresent } from "./ChildRunStateFile";
+import { childRunStateOf, readJsonIfPresent } from "./ChildRunStateFile";
 import { ChildRunStore, rebuildChildChain } from "./ChildRunStore";
 import type { ChildChainLevel } from "./ChildRunStore";
 import { assertDefinitionRevision } from "./RevisionPrecondition";
@@ -65,12 +66,11 @@ export type ChildDefinitionTransform<T> = (
 
 export interface ChildDefinitionCommit<T> {
   result: T;
-  /** The child's run file after the commit (the derived copy, until 17b). */
+  /** The child's run file after the commit (the join; the derived copy mirrors it until 17b). */
   workingFile: WorkingFile;
   /**
-   * The child copy's own revision after the commit. Interim (15c): callers
-   * still read the copy, so this is the token they echo; from 15d it is the
-   * root's.
+   * The child's joined revision after the commit: the root run file's. It is
+   * the token callers echo, since the derived copy they still read carries it.
    */
   definitionRevision: number;
   /** The root run file's revision after the commit. */
@@ -228,11 +228,11 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * `run.json`, inside the copy's writer). No writer holds a child lock while
  * taking a root lock, so there is no cycle.
  *
- * Interim (15c, until 15d): the engine still executes from the child's
- * self-contained copy. So the transaction reads the child's runtime from that
- * copy under its lock, checks the caller's revision against the copy's, and
- * rewrites the copy's definition from the new join (keeping its runtime and
- * bumping its own revision), which mirrors into `run.json`.
+ * The engine executes from the join (design §5.3): the transaction reads the
+ * child's runtime from `run.json`, checks the caller's revision against the
+ * root's, and regenerates the derived copy (which mirrors into `run.json`)
+ * from the new join. The copy exists only for readers not yet converted
+ * (until 17b) and is never read here.
  */
 export class ChildDefinitionTransaction {
   /**
@@ -319,18 +319,25 @@ export class ChildDefinitionTransaction {
               throw new Error(
                 `Cannot ${action} child run: its wrapper is missing from the parent run`
               );
-            const copy =
-              await WorkingFileManager.readWorkingFileFromDisk(copyPath);
-            // Interim revision check: callers still read the copy (15c).
-            assertDefinitionRevision(
-              expectedRevision,
-              copy.definitionRevision ?? 1
+            // The child as the engine sees it: the rebuilt definition with its
+            // `run.json` runtime (design §5.1). The derived copy is never read.
+            const level = levels[levels.length - 1];
+            const currentState = await ChildRunStore.readState(
+              stateRoot,
+              address
             );
+            const rootRevision = rootFile.definitionRevision ?? 1;
+            const copy = joinChildRun(
+              level.definition,
+              currentState,
+              rootRevision
+            );
+            // The joined revision is the root's, and so is the check.
+            assertDefinitionRevision(expectedRevision, rootRevision);
             if (copy._runtime?.pendingRewind)
               throw new Error(
                 `Cannot ${action} child run while a continuation from an earlier step is pending`
               );
-            const level = levels[levels.length - 1];
             const body = level.wrapper
               .workflow as AuthoredInlineWorkflowDefinition;
             const joined = joinedViewOf(body, copy, action);
@@ -378,8 +385,8 @@ export class ChildDefinitionTransaction {
               return {
                 result,
                 workingFile: copy,
-                definitionRevision: copy.definitionRevision ?? 1,
-                rootDefinitionRevision: rootFile.definitionRevision ?? 1,
+                definitionRevision: rootRevision,
+                rootDefinitionRevision: rootRevision,
                 descriptorRevision: descriptor.revision,
                 changed: false,
               } satisfies ChildDefinitionCommit<T>;
@@ -416,8 +423,9 @@ export class ChildDefinitionTransaction {
             const newRoot = replaceWrapperChain(rootFile, levels, newBody);
             await writeRunFileAtomic(rootPath, newRoot);
 
-            // 8. Interim: rewrite the copy's definition from the new join,
-            // keeping its runtime; its write mirrors into `run.json`.
+            // 8. Regenerate the derived copy from the new join (until 17b),
+            // keeping its runtime; its write mirrors into `run.json`, whose
+            // timeline revision moves because the built definition did.
             const rebuilt = rebuildChildChain(newRoot, address, launches);
             if (!rebuilt)
               throw new Error(
@@ -427,7 +435,8 @@ export class ChildDefinitionTransaction {
               copy,
               joined,
               next,
-              rebuilt[rebuilt.length - 1].definition
+              rebuilt[rebuilt.length - 1].definition,
+              newRoot.definitionRevision ?? 1
             );
             await WorkingFileManager.writeWorkingFileAtomic(copyPath, newCopy, {
               skipLock: true,
@@ -438,7 +447,8 @@ export class ChildDefinitionTransaction {
             await new OutputHistoryManager(stateRoot).commitDefinitionRevision(
               WorkflowPaths.runAddressManifestPath(stateRoot, address),
               {
-                definitionRevision: newCopy.definitionRevision ?? 1,
+                definitionRevision: childRunStateOf(newCopy, currentState)
+                  .timelineRevision,
                 definition: buildDefinitionSnapshot(
                   rebuilt[rebuilt.length - 1].definition.name ?? "",
                   newCopy.steps ?? [],
@@ -452,7 +462,7 @@ export class ChildDefinitionTransaction {
             return {
               result,
               workingFile: newCopy,
-              definitionRevision: newCopy.definitionRevision ?? 1,
+              definitionRevision: newRoot.definitionRevision ?? 1,
               rootDefinitionRevision: newRoot.definitionRevision ?? 1,
               descriptorRevision: descriptor.revision,
               changed: true,
@@ -584,13 +594,14 @@ function replaceWrapperChain(
  * The child copy after a commit: the rebuilt definition's steps (a step the
  * transform left unchanged keeps the copy's own definition, so nothing the
  * engine already runs moves), each with the transformed runtime, and the
- * transformed root `_runtime`. Its own revision moves past the copy's.
+ * transformed root `_runtime`. It carries the root's revision (the joined one).
  */
 function rewriteCopy(
   copy: WorkingFile,
   joined: WorkingFile,
   next: WorkingFile,
-  rebuilt: PromptFile
+  rebuilt: PromptFile,
+  rootRevision: number
 ): WorkingFile {
   const copyById = new Map((copy.steps ?? []).map((s) => [idOf(s), s]));
   const joinedById = new Map((joined.steps ?? []).map((s) => [idOf(s), s]));
@@ -611,11 +622,15 @@ function rewriteCopy(
       _runtime: nextStep?._runtime ?? { stepId: id! },
     } as WorkflowStep;
   });
+  // A run file never holds `name` (the manifest names a child), so the copy
+  // regenerated from the join does not either.
+  const { name: _displayName, ...copyWithoutName } = copy;
+  void _displayName;
   const newCopy: WorkingFile = {
-    ...copy,
+    ...copyWithoutName,
     steps,
     parallelGroups: rebuilt.parallelGroups ?? [],
-    definitionRevision: (copy.definitionRevision ?? 1) + 1,
+    definitionRevision: rootRevision,
     _runtime: {
       ...copy._runtime!,
       ...next._runtime,

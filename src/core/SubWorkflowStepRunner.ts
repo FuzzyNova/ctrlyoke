@@ -52,11 +52,10 @@ import { childRunAddressOf } from "../utils/ChildRunIdentity";
 import {
   childLaunchTargetOf,
   queueRunAddress,
-  runAddressFilePath,
   isSameRunAddress,
   parentAddressOf,
 } from "../utils/WorkflowPaths";
-import { WorkingFileManager } from "./WorkingFileManager";
+import { ChildRunStore } from "./orchestration/ChildRunStore";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
@@ -672,7 +671,9 @@ export class SubWorkflowStepRunner {
         this.deps.promptQueue.getFinalStepRuntime()
       ),
       timelineCutoff: nextSequence - 1,
-      definitionRevision: queueState.definitionRevision,
+      // The parent's timeline revision: its own definition revision, or for a
+      // joined child its own counter (design §5.5), which attempts record.
+      definitionRevision: this.deps.promptQueue.getTimelineRevision(),
     });
     if (groupMember) this.groupParentScopes.set(groupStart, parentScope);
     return { parentScope };
@@ -1177,11 +1178,23 @@ export class SubWorkflowStepRunner {
     }
     let executionState: string | undefined;
     try {
-      executionState = (
-        await WorkingFileManager.readWorkingFileFromDisk(
-          runAddressFilePath(stateRoot, address)
-        )
-      )._runtime?.executionState;
+      const recordedRun = await ChildRunStore.readJoined(
+        stateRoot,
+        address as ChildRunAddress
+      );
+      // A legacy inline child (written before phase 4, §3.6) is read-only,
+      // and a joined child whose definition cannot be trusted is never
+      // continued: both launch a new attempt.
+      if (
+        recordedRun.legacy ||
+        (!recordedRun.selfContained && !recordedRun.trusted)
+      ) {
+        Log.warn(
+          `[WorkflowExecutor] Recorded sub-workflow ${label} cannot be continued (${recordedRun.legacy ? "it predates joined child runs" : recordedRun.reason}); launching a new attempt`
+        );
+        return undefined;
+      }
+      executionState = recordedRun.workingFile._runtime?.executionState;
     } catch {
       Log.warn(
         `[WorkflowExecutor] Recorded sub-workflow ${label} is missing or unreadable; launching a new attempt`

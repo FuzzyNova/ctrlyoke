@@ -913,6 +913,21 @@ export function childRunStatePathForWorkingFile(
     ? path.join(path.dirname(workingFilePath), CHILD_RUN_STATE_FILE_NAME)
     : undefined;
 }
+/**
+ * The top-level run file a child run's working file sits under, by directory
+ * shape alone (as `childDefinitionAnchorLayout` does); `undefined` for any
+ * path that is not a child run's.
+ */
+export function rootRunFilePathForChildWorkingFile(
+  workingFilePath: string
+): string | undefined {
+  const parsed = parseTreeWorkingFileAddressFromPath(workingFilePath);
+  if (!parsed?.runRef || !parsed.childPath?.length) return undefined;
+  let runDirPath = path.dirname(path.resolve(workingFilePath));
+  for (const _entry of parsed.childPath)
+    runDirPath = path.dirname(path.dirname(path.dirname(runDirPath)));
+  return path.join(runDirPath, WORKING_FILE_NAME);
+}
 export function runAddressManifestPath(
   root: string,
   address: RunAddress

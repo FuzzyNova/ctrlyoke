@@ -8063,7 +8063,17 @@ export const INLINE_FILE_CHILD_NOT_RUN_MESSAGE =
 export const INLINE_CHILD_RUN_NOTICES = {
   ATTEMPT_MISSING: "attemptMissing",
   RUN_DELETED: "runDeleted",
+  /** A joined child's wrapper is gone from its parent run (phase 4, §4.2). */
+  DEFINITION_MISSING: "definitionMissing",
 } as const;
+
+/**
+ * The `definitionRevision` a run's timeline starts at: its manifest is seeded
+ * with it and `RunOutputResolver` treats the manifest's `initialDefinition` as
+ * this revision. A joined child's own timeline counter starts here too,
+ * whatever revision its root run file is at (phase 4, §5.5).
+ */
+export const INITIAL_TIMELINE_REVISION = 1;
 export type InlineChildRunNotice =
   (typeof INLINE_CHILD_RUN_NOTICES)[keyof typeof INLINE_CHILD_RUN_NOTICES];
 
@@ -8076,6 +8086,8 @@ export const INLINE_CHILD_RUN_NOTICE_MESSAGES: Record<
     "The attempt you asked for no longer exists; showing the step's current run.",
   [INLINE_CHILD_RUN_NOTICES.RUN_DELETED]:
     "This step's run no longer exists, so its definition is shown.",
+  [INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING]:
+    "This run's step is missing from its parent run, so it is read-only.",
 };
 
 export const DESCENDANT_ATTENTION_LABELS = {

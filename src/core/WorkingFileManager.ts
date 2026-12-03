@@ -30,11 +30,13 @@ import type {
   ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunLaunchTarget,
+  RunAddress,
 } from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
   IN_FLIGHT_EXECUTION_STATES,
+  INITIAL_TIMELINE_REVISION,
   PROMPT_PROPERTIES,
   QUEUE_POSITION,
   RUN_DEFINITION_DECISIONS,
@@ -107,6 +109,7 @@ import {
   mirrorChildRunState,
   writeChildRunStateFile,
 } from "./orchestration/ChildRunStateFile";
+import { ChildRunStore } from "./orchestration/ChildRunStore";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
   getTerminalFailureRetry,
@@ -757,6 +760,19 @@ export interface IWorkingFileQueueAccess {
   /** Reconcile the in-memory definition revision counter after a disk-authoritative write. */
   setDefinitionRevision(revision: number): void;
 
+  /**
+   * The state root this queue's run storage lives under, when the host knows
+   * it. A joined child's file is read through `ChildRunStore`, which needs it;
+   * without it every working file is read as a plain file.
+   */
+  getStateRoot?(): string | undefined;
+
+  /**
+   * A joined child's own timeline revision (design §5.5), adopted from its
+   * `run.json` whenever the join is read; `undefined` for any other file.
+   */
+  setTimelineRevision?(revision: number | undefined): void;
+
   /** Current workflow name */
   getWorkflowName(): string | undefined;
 
@@ -862,6 +878,8 @@ export class WorkingFileManager {
     workingFile: WorkingFile;
     untrusted?: UntrustedRunDefinitionVerdict;
   }> {
+    const joined = await this.readJoinedChild(workingFilePath);
+    if (joined) return { workingFile: joined };
     let verified: Awaited<ReturnType<typeof verifyRunDefinitionFile>>;
     try {
       verified = await verifyRunDefinitionFile(workingFilePath);
@@ -897,6 +915,53 @@ export class WorkingFileManager {
       workingFile: normalizeParsedWorkingFile(workingFile, workingFilePath),
       untrusted: verdict,
     };
+  }
+
+  /**
+   * A joined child's run as the join of its root run file's wrapper and its
+   * `run.json` (design §5.3), or `undefined` when `workingFilePath` is not a
+   * joined child's file: a root run, a draft, a self-contained child (a file
+   * child, or a legacy inline one, §3.6), or a host that does not report a
+   * state root. The path is the derived copy's until 17a; the copy is only the
+   * address, never read here. An untrusted child (tampered or unhashed launch
+   * record, changed root definition, missing state, §3.4) fails the load, with
+   * the reason in the error.
+   */
+  private async readJoinedChild(
+    workingFilePath: string
+  ): Promise<WorkingFile | undefined> {
+    const stateRoot = this.queueAccess.getStateRoot?.();
+    if (!stateRoot) return undefined;
+    let address: RunAddress | undefined;
+    try {
+      address = WorkflowPaths.parseRunAddressFromWorkingFile(
+        stateRoot,
+        workingFilePath
+      );
+    } catch {
+      return undefined;
+    }
+    if (!address?.child) {
+      this.queueAccess.setTimelineRevision?.(undefined);
+      return undefined;
+    }
+    const joined = await ChildRunStore.readJoined(stateRoot, address);
+    if (joined.selfContained) {
+      this.queueAccess.setTimelineRevision?.(undefined);
+      return undefined;
+    }
+    if (!joined.trusted) {
+      throw new Error(
+        `Cannot load child run ${workingFilePath}: ${joined.reason ?? "its definition is not trusted"}`
+      );
+    }
+    this.trustedDefinitionPath = workingFilePath;
+    this.queueAccess.setTimelineRevision?.(joined.timelineRevision);
+    // A run file never holds `name` (the lineage owns it, and a child's is its
+    // manifest's), so neither does the copy the engine's next write derives.
+    const { name: _displayName, ...workingFile } = joined.workingFile;
+    void _displayName;
+    return workingFile;
   }
 
   /**
@@ -1427,7 +1492,22 @@ export class WorkingFileManager {
         `Cannot publish child: root run manifest is unreadable or invalid (${rootManifestPath}): ${getErrorMessage(error)}`
       );
     }
-    const workingFile = this.buildPromotedRunFile(head, startedAt);
+    let workingFile = this.buildPromotedRunFile(head, startedAt);
+    if (launchContext?.definitionInputs) {
+      // A joined child's derived copy carries the joined (root) revision from
+      // its first write, so a reader that echoes it is never behind the root.
+      const rootFile = await readWorkingFileFromDisk(
+        WorkflowPaths.runFilePath(
+          workspaceFolderPath,
+          root.workflowKey,
+          root.runRef
+        )
+      );
+      workingFile = {
+        ...workingFile,
+        definitionRevision: rootFile.definitionRevision ?? 1,
+      };
+    }
     await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
     if (launchContext?.definitionInputs) {
       // A joined child: its execution state lives in `run.json`, and the
@@ -1444,7 +1524,10 @@ export class WorkingFileManager {
       rootManifest.runId,
       startedAt,
       EXECUTION_STATES.RUNNING,
-      workingFile.definitionRevision ?? 1,
+      // A joined child's timeline is its own counter, not the root's revision.
+      launchContext?.definitionInputs
+        ? INITIAL_TIMELINE_REVISION
+        : (workingFile.definitionRevision ?? 1),
       buildDefinitionSnapshot(
         this.queueAccess.getWorkflowName() ?? "",
         workingFile.steps ?? [],

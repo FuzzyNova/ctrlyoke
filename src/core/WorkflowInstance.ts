@@ -3342,7 +3342,7 @@ export class WorkflowInstance
     await this.outputHistoryManager.reopenRun(
       historyFilePath,
       EXECUTION_STATES.RUNNING,
-      state.definitionRevision,
+      this.promptQueue.getTimelineRevision(),
       state.steps.length
     );
 
@@ -7494,6 +7494,23 @@ export class WorkflowInstance
     if (workingFilePath) await this.adoptWorkingFile(workingFilePath);
   }
 
+  /**
+   * The files a joined child's definition is read from besides its working
+   * file: its root run file (the wrapper) and its `run.json` (design §5.4).
+   * Any other run is read from its working file alone.
+   */
+  private joinedChildCompanionPaths(workingFilePath: string): string[] {
+    const statePath =
+      WorkflowPaths.childRunStatePathForWorkingFile(workingFilePath);
+    const rootPath =
+      WorkflowPaths.rootRunFilePathForChildWorkingFile(workingFilePath);
+    // Only a joined child has a `run.json` (a published one: a launch's
+    // staging file has none yet, and the watcher re-points on promotion).
+    return statePath && rootPath && fs.existsSync(statePath)
+      ? [rootPath, statePath]
+      : [];
+  }
+
   private setupPromptFileWatcher(filePath: string): void {
     this.promptFileWatcher.setupFileWatcher(
       filePath,
@@ -7518,7 +7535,8 @@ export class WorkflowInstance
           return;
         }
         this.currentPromptFile = undefined;
-      }
+      },
+      (workingFilePath) => this.joinedChildCompanionPaths(workingFilePath)
     );
   }
 
@@ -7625,7 +7643,9 @@ export class WorkflowInstance
   private getDefinitionRevisionContext(): DefinitionRevisionContext {
     const state = this.promptQueue.getState();
     return {
-      definitionRevision: state.definitionRevision,
+      // A joined child's attempts record its own timeline revision (design
+      // §5.5), not its root's definition revision.
+      definitionRevision: this.promptQueue.getTimelineRevision(),
       definition: buildDefinitionSnapshot(
         state.workflowName ?? "",
         state.steps,

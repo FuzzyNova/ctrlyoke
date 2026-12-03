@@ -1,4 +1,5 @@
 import type {
+  ChildRunAddress,
   RunAddress,
   SubWorkflowCompletedChildRequest,
   SubWorkflowHandle,
@@ -24,6 +25,7 @@ import {
   runAddressFilePath,
   runAddressManifestPath,
 } from "../../utils/WorkflowPaths";
+import { ChildRunStore } from "./ChildRunStore";
 import { TimelineRecorder } from "./TimelineRecorder";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
 import { Log } from "../../utils/Log";
@@ -248,9 +250,18 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         const recordedManifest = await new TimelineRecorder().readManifest(
           runAddressManifestPath(request.stateRoot, target)
         );
+        // A joined child is bound at its root run file's revision (design
+        // §7.1): the join carries the root's, and the manifest's is the
+        // child's own timeline counter.
+        const joined = await ChildRunStore.readJoined(
+          request.stateRoot,
+          target as ChildRunAddress
+        ).catch(() => undefined);
         const execution = instance.executeContinuationAtAddress(
           target,
-          recordedManifest.definitionRevision,
+          joined && !joined.selfContained
+            ? joined.rootRevision
+            : recordedManifest.definitionRevision,
           undefined,
           {
             parentRun: request.parent,

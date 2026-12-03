@@ -31,6 +31,11 @@ export class PromptFileWatcher {
   private watchedFilePath?: string;
   private onFileChangedCallback?: (filePath: string) => Promise<void>;
   private onFileDeletedCallback?: (filePath: string) => void;
+  private getCompanionPaths?: (workingFilePath: string) => readonly string[];
+  private companionWatchers: FileWatcher[] = [];
+  private companionPollingInterval?: ReturnType<typeof setInterval>;
+  private companionSignatures = new Map<string, string>();
+  private companionPollingInFlight = false;
 
   constructor(
     private promptQueue: PromptQueue,
@@ -54,17 +59,23 @@ export class PromptFileWatcher {
    * @param filePath Path to the working file to watch
    * @param onFileChanged Callback when file changes (should reload queue)
    * @param onFileDeleted Callback when file is deleted (should cleanup references)
+   * @param getCompanionPaths Other files this run's definition is read from.
+   *   A joined child is the join of its root run file and its `run.json`
+   *   (design §5.4), so a change to either re-reads it like a change to the
+   *   working file itself. Their deletion is never acted on.
    */
   setupFileWatcher(
     filePath: string,
     onFileChanged: (filePath: string) => Promise<void>,
-    onFileDeleted: (filePath: string) => void
+    onFileDeleted: (filePath: string) => void,
+    getCompanionPaths?: (workingFilePath: string) => readonly string[]
   ): void {
     // Dispose existing watcher
     this.dispose();
 
     this.onFileChangedCallback = onFileChanged;
     this.onFileDeletedCallback = onFileDeleted;
+    this.getCompanionPaths = getCompanionPaths;
     this.stateChangeSubscription = this.promptQueue.onDidChangeState(
       (state) => {
         const nextWorkingFilePath = state.workingFilePath;
@@ -92,6 +103,72 @@ export class PromptFileWatcher {
     Log.trace(`[PromptFileWatcher] Set up file watcher for ${filePath}`);
     this.watchedFilePath = filePath;
     this.startPollingIfNeeded(filePath);
+    this.watchCompanions(filePath);
+  }
+
+  /** Watch the files the working file's definition is joined from. */
+  private watchCompanions(workingFilePath: string): void {
+    const companions = this.getCompanionPaths?.(workingFilePath) ?? [];
+    const polled: string[] = [];
+    for (const companion of companions) {
+      const nativelyWatched =
+        this.fileWatcherFactory !== undefined &&
+        isPathWithinAnyDirectory(companion, this.getNativelyWatchedRoots());
+      if (this.fileWatcherFactory) {
+        const watcher = this.fileWatcherFactory.createForFile(companion);
+        const changed = async () => {
+          if (this.onFileChangedCallback) {
+            await this.onFileChanged(
+              workingFilePath,
+              this.onFileChangedCallback
+            );
+          }
+        };
+        watcher.onDidChange(changed);
+        watcher.onDidCreate(changed);
+        this.companionWatchers.push(watcher);
+      }
+      if (!nativelyWatched) polled.push(companion);
+    }
+    if (polled.length === 0) return;
+    this.companionPollingInterval = setInterval(() => {
+      void this.pollCompanions(workingFilePath, polled);
+    }, 1_000);
+    void this.pollCompanions(workingFilePath, polled);
+  }
+
+  private async pollCompanions(
+    workingFilePath: string,
+    companions: readonly string[]
+  ): Promise<void> {
+    if (this.companionPollingInFlight) return;
+    this.companionPollingInFlight = true;
+    try {
+      let changed = false;
+      for (const companion of companions) {
+        let signature: string;
+        try {
+          const stats = await fs.stat(companion);
+          signature = `${stats.mtimeMs}:${stats.ctimeMs}:${stats.size}:${stats.ino}`;
+        } catch (error) {
+          if (getErrnoCode(error) !== NODE_ERROR_CODES.ENOENT) {
+            Log.trace(
+              `[PromptFileWatcher] Unable to poll ${companion}:`,
+              error
+            );
+          }
+          continue;
+        }
+        const previous = this.companionSignatures.get(companion);
+        this.companionSignatures.set(companion, signature);
+        if (previous !== undefined && previous !== signature) changed = true;
+      }
+      if (changed && this.onFileChangedCallback) {
+        await this.onFileChanged(workingFilePath, this.onFileChangedCallback);
+      }
+    } finally {
+      this.companionPollingInFlight = false;
+    }
   }
 
   private watchFileNatively(filePath: string): void {
@@ -261,11 +338,20 @@ export class PromptFileWatcher {
     this.watchedFilePath = undefined;
     this.onFileChangedCallback = undefined;
     this.onFileDeletedCallback = undefined;
+    this.getCompanionPaths = undefined;
   }
 
   private disposeWatcher(): void {
     this.watcher?.dispose();
     this.watcher = undefined;
+    for (const watcher of this.companionWatchers) watcher.dispose();
+    this.companionWatchers = [];
+    if (this.companionPollingInterval !== undefined) {
+      clearInterval(this.companionPollingInterval);
+      this.companionPollingInterval = undefined;
+    }
+    this.companionSignatures.clear();
+    this.companionPollingInFlight = false;
     if (this.pollingInterval !== undefined) {
       clearInterval(this.pollingInterval);
       this.pollingInterval = undefined;

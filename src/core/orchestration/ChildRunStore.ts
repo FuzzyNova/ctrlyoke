@@ -7,8 +7,10 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import { isSubWorkflowStep } from "../../types/CtrlYokeTypes";
 import {
+  INLINE_CHILD_RUN_NOTICES,
   NODE_ERROR_CODES,
   STEP_KEY_FORMAT,
+  type InlineChildRunNotice,
 } from "../../types/DashboardConstants";
 import type {
   ChildDefinitionInputs,
@@ -75,6 +77,14 @@ export interface JoinedChildRun {
   legacy?: true;
   /** A joined child whose wrapper is gone from its parent (§4.2): read-only. */
   orphaned?: true;
+  /** What to tell the user about an orphaned child. */
+  notice?: InlineChildRunNotice;
+  /**
+   * The child's own timeline revision (§5.5), from its `run.json`: what its
+   * attempts record, independent of the root revision. Set for a trusted
+   * joined child.
+   */
+  timelineRevision?: number;
 }
 
 /** One level of a joined child's chain, outermost first. */
@@ -276,7 +286,14 @@ export class ChildRunStore {
         stateRoot,
         levelAddress
       );
-      const stamp = await statStamp(manifestPath);
+      // The verdict depends on the anchor as much as on the manifest: an
+      // anchor edited or removed behind a cached "trusted" must not be served.
+      const anchorPath = WorkflowPaths.childDefinitionAnchorLayout(
+        WorkflowPaths.runAddressFilePath(stateRoot, levelAddress)
+      )?.anchorPath;
+      const stamp = `${await statStamp(manifestPath)}|${
+        anchorPath ? await statStamp(anchorPath) : ""
+      }`;
       const cached = manifestCache.get(manifestPath);
       if (cached && cached.stamp === stamp) {
         levels.push(cached.level);
@@ -486,6 +503,7 @@ export class ChildRunStore {
     if (!levels)
       return untrusted("its wrapper is missing from the parent run", {
         orphaned: true,
+        notice: INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING,
       });
     if (root.untrusted) return untrusted(root.untrusted);
     let state: ChildRunState;
@@ -504,6 +522,7 @@ export class ChildRunStore {
       rootRevision,
       launch: own.launch,
       trusted: true,
+      timelineRevision: state.timelineRevision,
     };
   }
 

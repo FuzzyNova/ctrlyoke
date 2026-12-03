@@ -1520,15 +1520,25 @@ async function joinedChildAddress(
   workspaceRoot: string,
   address: RunAddress
 ): Promise<ChildRunAddress | undefined> {
-  return isChildRunAddress(address) &&
-    (await ChildRunStore.isJoined(workspaceRoot, address))
-    ? address
-    : undefined;
+  if (!isChildRunAddress(address)) return undefined;
+  if (await ChildRunStore.isJoined(workspaceRoot, address)) return address;
+  // An inline child written before phase 4 keeps a copy no wrapper can
+  // reproduce (§3.6): it is displayed, never changed.
+  const run = await ChildRunStore.readJoined(workspaceRoot, address).catch(
+    () => undefined
+  );
+  if (run?.legacy) {
+    throw new Error(
+      "Cannot change this child run's definition: it was written before child runs joined their parent run, so it is read-only"
+    );
+  }
+  return undefined;
 }
 
 /**
- * A joined child's commit in the shape a run mutation returns. Interim
- * (15c): the revision is the child copy's, the token its readers echo.
+ * A joined child's commit in the shape a run mutation returns. The revision
+ * is the joined one (the root's), which the derived copy readers still use
+ * carries too.
  */
 function commitResultOf(
   commit: Omit<ChildDefinitionCommit<unknown>, "result">

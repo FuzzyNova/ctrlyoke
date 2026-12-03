@@ -20,6 +20,7 @@ import {
   FINAL_STEP_PHASES,
   STEP_TYPES,
   PRIOR_CONTEXT_DETAILS,
+  INITIAL_TIMELINE_REVISION,
   PRIOR_CONTEXT_ITEM_TYPES,
   PRIOR_CONTEXT_KEYWORDS,
   RUN_OUTPUT_RESOLVER_EVENT_KINDS,
@@ -526,10 +527,13 @@ export class RunOutputResolver {
     events:
       Iterable<WorkflowTimelineEvent> | AsyncIterable<WorkflowTimelineEvent>
   ): AsyncGenerator<RunOutputResolverEvent, void, undefined> {
+    // The manifest's initial definition is the timeline's first revision. A
+    // joined child's own counter starts there regardless of its root's
+    // revision (design §5.5), so this holds for every run.
     let activeDefinition: ResolvedAttemptDefinition | undefined =
       manifest.initialDefinition
         ? {
-            definitionRevision: 1,
+            definitionRevision: INITIAL_TIMELINE_REVISION,
             definition: manifest.initialDefinition,
           }
         : undefined;
