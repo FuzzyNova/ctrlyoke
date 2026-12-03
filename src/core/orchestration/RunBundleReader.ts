@@ -24,6 +24,7 @@ import {
   parseChildRunSegment,
   positiveInteger,
 } from "../../utils/ChildRunSelector";
+import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import {
   assertWritableSchema,
@@ -43,6 +44,8 @@ import {
 const MAX_BUNDLE_FILE_BYTES = 64 * 1024 * 1024;
 /** A single JSONL event is bounded while the events file itself is streamed. */
 const MAX_EVENT_LINE_BYTES = 64 * 1024 * 1024;
+const MAX_BUNDLE_CHILDREN = 10_000;
+const MAX_BUNDLE_EVENTS = 1_000_000;
 
 export interface ReadRunBundleOptions {
   /** Override for tests that need to exercise the per-event limit cheaply. */
@@ -51,6 +54,7 @@ export interface ReadRunBundleOptions {
   maxBundleFileBytes?: number;
   maxTotalBytes?: number;
   maxEventCount?: number;
+  maxChildren?: number;
 }
 
 export interface RunBundleHeader {
@@ -71,7 +75,7 @@ export interface RunBundleChildHeader {
   dir: string;
   runManifest: RunBundleRunManifest;
   /** The child's run file (its definition and `_runtime`). */
-  runFile: Record<string, unknown>;
+  runFile: WorkingFile;
   /** The executing host's last live reading; absent for a settled child. */
   liveUsage?: Record<string, unknown>;
 }
@@ -228,8 +232,24 @@ export async function readRunBundleHeader(
     resolvedDir,
     manifest.children,
     load,
-    maxBundleFileBytes
+    maxBundleFileBytes,
+    options.maxChildren
   );
+  let eventCount = 0;
+  const maxEvents = options.maxEventCount ?? MAX_BUNDLE_EVENTS;
+  for (const dir of [resolvedDir, ...children.map((child) => child.dir)]) {
+    for await (const _event of readEvents(
+      dir,
+      load,
+      options.maxEventLineBytes,
+      maxEvents
+    )) {
+      if (++eventCount > maxEvents)
+        throw new RunBundleFormatError(
+          `events.jsonl exceeds the ${maxEvents}-event limit.`
+        );
+    }
+  }
   const resolvedManifest = load<RunBundleManifest>(manifest);
   // sourceRoot is provenance, not an input path. Preserve the exporter's value
   // instead of resolving its workspace token onto the importing workspace.
@@ -334,12 +354,17 @@ async function readChildHeaders(
   bundleDir: string,
   entries: unknown,
   load: <T>(value: unknown) => T,
-  maxBytes: number | undefined
+  maxBytes: number | undefined,
+  maxChildren = MAX_BUNDLE_CHILDREN
 ): Promise<RunBundleChildHeader[]> {
   if (entries === undefined) return [];
   if (!Array.isArray(entries)) {
     throw new RunBundleFormatError("run.json children must be an array.");
   }
+  if (entries.length > maxChildren)
+    throw new RunBundleFormatError(
+      `run.json exceeds the ${maxChildren}-child limit.`
+    );
   const bundleReal = await fs.promises.realpath(bundleDir);
   const seen = new Set<string>();
   const result: RunBundleChildHeader[] = [];
@@ -419,7 +444,7 @@ async function readChildHeaders(
       path: childPath,
       dir,
       runManifest,
-      runFile: load<Record<string, unknown>>(rawRunFile),
+      runFile: load<WorkingFile>(rawRunFile),
       ...(liveUsage && typeof liveUsage === "object"
         ? { liveUsage: liveUsage as Record<string, unknown> }
         : {}),
@@ -516,7 +541,7 @@ async function* readEvents(
   bundleDir: string,
   load: <T>(value: unknown) => T,
   maxEventLineBytes = MAX_EVENT_LINE_BYTES,
-  maxEventCount = 1_000_000
+  maxEventCount = MAX_BUNDLE_EVENTS
 ): AsyncGenerator<RunBundleEvent, void, undefined> {
   const fileName = RUN_BUNDLE_FILES.EVENTS;
   const filePath = path.join(bundleDir, fileName);

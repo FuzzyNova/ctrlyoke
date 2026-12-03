@@ -162,6 +162,8 @@ export interface RunBundleManifest {
    * Absent when the run launched none; older importers ignore it.
    */
   children?: RunBundleChildEntry[];
+  /** Warnings encountered while preparing the export. */
+  warnings?: string[];
 }
 
 /** One child run in a bundle, addressed relative to the exported run. */

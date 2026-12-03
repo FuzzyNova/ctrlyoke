@@ -211,11 +211,13 @@ export class RunBundleImporter {
         activeExecutionMs: header.runManifest.activeExecutionMs,
         launchContext: header.runManifest.launchContext,
         provenance,
-        afterPublish: (root) =>
+        beforePublish: (root) =>
           importBundleChildren({
             workspaceRoot: options.workspaceRoot,
             header,
             root,
+            stagingRunDir: root.stagingRunDir,
+            rootRunId: root.rootRunId,
             executionRoot,
             options,
           }).then(() => undefined),

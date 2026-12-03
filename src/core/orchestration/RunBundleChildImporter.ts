@@ -18,6 +18,7 @@ import {
   launchContextHashFor,
   writeAnchoredRunDefinition,
 } from "../../utils/RunDefinitionAnchor";
+import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
@@ -48,6 +49,8 @@ export interface BundleChildImportInput {
   header: RunBundleHeader;
   /** The imported run the children belong to. */
   root: { workflowKey: WorkflowKey; runRef: RunRef };
+  stagingRunDir: string;
+  rootRunId: number;
   /** Where imported outputs record their working directory. */
   executionRoot: string;
   options?: ReadRunBundleOptions;
@@ -63,18 +66,12 @@ export interface BundleChildImportInput {
 export async function importBundleChildren(
   input: BundleChildImportInput
 ): Promise<number> {
-  const { header, root } = input;
+  const { header } = input;
   if (!header.children.length) return 0;
   const recorder = new TimelineRecorder();
-  const rootManifest = await recorder.readManifest(
-    WorkflowPaths.manifestPath(
-      input.workspaceRoot,
-      root.workflowKey,
-      root.runRef
-    )
-  );
+
   for (const child of header.children) {
-    await importChild(input, child, rootManifest.runId, recorder);
+    await importChild(input, child, input.rootRunId, recorder);
   }
   return header.children.length;
 }
@@ -86,7 +83,7 @@ async function importChild(
   recorder: TimelineRecorder
 ): Promise<void> {
   const address = WorkflowPaths.childAddressOf(input.root, child.path);
-  const dir = WorkflowPaths.runAddressDir(input.workspaceRoot, address);
+  const dir = path.join(input.stagingRunDir, childRunRelativeDir(child.path));
   const runFilePath = WorkflowPaths.runAddressFilePath(
     input.workspaceRoot,
     address
@@ -100,7 +97,10 @@ async function importChild(
     runFile,
     async () => {
       await fs.promises.mkdir(dir, { recursive: true });
-      await WorkingFileManager.writeWorkingFileAtomic(runFilePath, runFile);
+      await WorkingFileManager.writeWorkingFileAtomic(
+        path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
+        runFile
+      );
       const manifestPath = await recorder.initializeRunAt(
         dir,
         input.root.workflowKey,
@@ -151,8 +151,7 @@ async function importChild(
 }
 
 /** An imported child is settled and never resumes a worktree it did not create. */
-function normalizeChildRunFile(source: Record<string, unknown>): WorkingFile {
-  const file = source as unknown as WorkingFile;
+function normalizeChildRunFile(file: WorkingFile): WorkingFile {
   const runtime = { ...(file._runtime ?? {}) } as NonNullable<
     WorkingFile["_runtime"]
   >;

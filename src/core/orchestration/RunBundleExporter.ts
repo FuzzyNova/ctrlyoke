@@ -571,16 +571,19 @@ export async function exportRunBundle(
         },
       };
     }
+    const childWarnings: string[] = [];
     const children = await writeChildRuns(
       options,
       stagingDir,
       transform,
-      recorder
+      recorder,
+      childWarnings
     );
     const warnings = [
       ...analysis.plan.blockers.map((blocker) => blocker.message),
       ...analysis.plan.warnings.map((warning) => warning.message),
       ...writeResult.warnings,
+      ...childWarnings,
     ];
     const importedFrom =
       workingFile._runtime?.importedFrom ??
@@ -631,6 +634,7 @@ export async function exportRunBundle(
       ...(writeResult.files.length > 0 ? { assets: writeResult.files } : {}),
       ...(continuation ? { continuation } : {}),
       ...(children.length > 0 ? { children } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
     await writeJson(
       path.join(stagingDir, RUN_BUNDLE_FILES.BUNDLE),
@@ -663,7 +667,8 @@ async function writeChildRuns(
   options: RunBundleExportOptions,
   stagingDir: string,
   transform: BundleTransform,
-  recorder: TimelineRecorder
+  recorder: TimelineRecorder,
+  warnings: string[]
 ): Promise<RunBundleChildEntry[]> {
   const entries: RunBundleChildEntry[] = [];
   const rootDir = WorkflowPaths.runDir(
@@ -671,11 +676,28 @@ async function writeChildRuns(
     options.workflowKey,
     options.runRef
   );
+  const skipped: ChildRunPath[] = [];
   for await (const child of WorkflowPaths.listChildRunDirs(rootDir)) {
+    if (
+      skipped.some((prefix) =>
+        prefix.every(
+          (part, index) =>
+            child.path[index]?.segment === part.segment &&
+            child.path[index]?.attempt === part.attempt
+        )
+      )
+    )
+      continue;
     const label = formatChildRunSelector(child.path);
     const manifestFile = path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST);
     const runFile = await readChildRunFile(child.dir);
-    if (!runFile || !fs.existsSync(manifestFile)) continue;
+    if (!runFile || !fs.existsSync(manifestFile)) {
+      skipped.push(child.path as ChildRunPath);
+      warnings.push(
+        `Skipped child run ${label} and its descendants: run file or manifest is missing.`
+      );
+      continue;
+    }
     const outDir = path.join(stagingDir, childRunRelativeDir(child.path));
     await fs.promises.mkdir(outDir, { recursive: true });
     const relative = (name: string): string =>
@@ -743,18 +765,18 @@ async function readJsonRecord(
   }
 }
 
-function readChildRunFile(
-  dir: string
-): Promise<Record<string, unknown> | undefined> {
-  return readJsonRecord(path.join(dir, WorkflowPaths.WORKING_FILE_NAME));
+async function readChildRunFile(dir: string): Promise<WorkingFile | undefined> {
+  return (await readJsonRecord(
+    path.join(dir, WorkflowPaths.WORKING_FILE_NAME)
+  )) as WorkingFile | undefined;
 }
 
 /** A live child with no owner is exported stopped, as an orphaned root is. */
-function settleChildRunFile(runFile: Record<string, unknown>): {
-  file: Record<string, unknown>;
+function settleChildRunFile(runFile: WorkingFile): {
+  file: WorkingFile;
   state?: ExecutionState;
 } {
-  const file = runFile as unknown as WorkingFile;
+  const file = runFile;
   const state = file._runtime?.executionState;
   if (!state || !ACTIVE_EXECUTION_STATES.has(state)) return { file: runFile };
   file._runtime!.executionState = EXECUTION_STATES.STOPPED;

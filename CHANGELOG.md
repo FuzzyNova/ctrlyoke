@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Run bundles skip damaged child subtrees with a warning, limit total child runs and events, and publish imported child trees atomically.
+
 - Child launches refuse colliding step segments, preserve attempt numbers after deletion, and ignore stale targeted stops.
 
 - Child-run history and breadcrumbs remain available when shortened step IDs collide, and child publication reports permission errors.

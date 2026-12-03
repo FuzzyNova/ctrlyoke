@@ -8,6 +8,7 @@ import {
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
+  RunRef,
   WorkflowKey,
   WorkflowLineageDescriptor,
   WorkingFile,
@@ -45,16 +46,17 @@ export interface RunMaterializationInput {
   launchContext?: ChildRunLaunchContext;
   provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]>;
   /**
-   * Runs after the run is published and anchored. A failure here discards the
-   * whole imported lineage, as one earlier in the pipeline would.
+   * Writes additional run files into staging before publication.
    */
-  afterPublish?: (identity: {
+  beforePublish?: (identity: {
     workflowKey: WorkflowKey;
-    runRef: import("../../types/CtrlYokeTypes").RunRef;
+    runRef: RunRef;
+    stagingRunDir: string;
+    rootRunId: number;
   }) => Promise<void>;
   beforeEvents?: (identity: {
     workflowKey: WorkflowKey;
-    runRef: import("../../types/CtrlYokeTypes").RunRef;
+    runRef: RunRef;
   }) => Promise<{
     runtimeState?: Partial<WorkingFileRuntime>;
     rollback?: () => Promise<void>;
@@ -63,7 +65,7 @@ export interface RunMaterializationInput {
 
 export interface MaterializedRun {
   workflowKey: WorkflowKey;
-  runRef: import("../../types/CtrlYokeTypes").RunRef;
+  runRef: RunRef;
   runFilePath: string;
   manifestPath: string;
 }
@@ -195,6 +197,12 @@ export class RunMaterializer {
           payload: {},
         },
       ]);
+      await input.beforePublish?.({
+        workflowKey: created.workflowKey,
+        runRef: allocation.runRef,
+        stagingRunDir: allocation.stagingRunDir,
+        rootRunId: allocation.runId,
+      });
       await WorkingFileManager.publishAnchoredRun(
         input.workspaceRoot,
         created.workflowKey,
@@ -206,21 +214,6 @@ export class RunMaterializer {
         // reader still only displays it (`LAUNCH_CONTEXT_PURPOSES.DISPLAY`).
         input.launchContext
       );
-      if (input.afterPublish) {
-        try {
-          await input.afterPublish({
-            workflowKey: created.workflowKey,
-            runRef: allocation.runRef,
-          });
-        } catch (error) {
-          await this.discardPublishedLineage(
-            input.workspaceRoot,
-            created.workflowKey,
-            allocation.runRef
-          );
-          throw error;
-        }
-      }
       await history.refreshSearchIndex();
       return {
         workflowKey: created.workflowKey,
@@ -244,6 +237,13 @@ export class RunMaterializer {
         rollbackError = cleanupError;
       }
       if (allocation)
+        await removeRunDefinitionAnchors(
+          input.workspaceRoot,
+          created.workflowKey,
+          [allocation.runRef],
+          { includeDraft: true }
+        ).catch(() => undefined);
+      if (allocation)
         await fs.promises
           .rm(allocation.stagingRunDir, { recursive: true, force: true })
           .catch(() => undefined);
@@ -257,23 +257,6 @@ export class RunMaterializer {
       }
       throw error;
     }
-  }
-
-  /** Undo a published run (and its anchors) whose later import step failed. */
-  private async discardPublishedLineage(
-    workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: import("../../types/CtrlYokeTypes").RunRef
-  ): Promise<void> {
-    await fs.promises
-      .rm(WorkflowPaths.lineageDir(workspaceRoot, workflowKey), {
-        recursive: true,
-        force: true,
-      })
-      .catch(() => undefined);
-    await removeRunDefinitionAnchors(workspaceRoot, workflowKey, [runRef], {
-      includeDraft: true,
-    }).catch(() => undefined);
   }
 }
 

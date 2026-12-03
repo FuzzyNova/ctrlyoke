@@ -4,6 +4,7 @@ import * as path from "path";
 import { suite, setup, teardown, test } from "mocha";
 import { findActiveDescendant } from "../../core/orchestration/ActiveDescendantScanner";
 import { exportRunBundle } from "../../core/orchestration/RunBundleExporter";
+import { readRunBundleHeader } from "../../core/orchestration/RunBundleReader";
 import { RunBundleImporter } from "../../core/orchestration/RunBundleImporter";
 import { readVerifiedLaunchContext } from "../../core/orchestration/RunLaunchContextReader";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
@@ -245,6 +246,12 @@ suite("run bundles with child runs", () => {
 
     for (const children of [
       [{ path: [{ segment: "..", attempt: 1 }] }],
+      ...["step/1", "step#1", path.resolve(root)].map((segment) => [
+        { path: [{ segment, attempt: 1 }] },
+      ]),
+      ...["1", 1.5].map((attempt) => [
+        { path: [{ segment: "step1", attempt }] },
+      ]),
       [{ path: GRANDCHILD }, { path: FIRST }],
       [{ path: FIRST }, { path: FIRST }],
       [{ path: [{ segment: "step1", attempt: 0 }] }],
@@ -263,6 +270,100 @@ suite("run bundles with child runs", () => {
       );
       assert.deepStrictEqual(await repository.listLineageKeys(target), []);
     }
+  });
+
+  test("skips a damaged child and its descendants", async () => {
+    await child(FIRST);
+    await child(GRANDCHILD);
+    await child(SECOND);
+    await fs.rm(
+      WorkflowPaths.childManifestPath(source, workflowKey, runRef, FIRST)
+    );
+    const exported = await exportBundle();
+    assert.match(exported.manifest.warnings!.join(" "), /step1/);
+    assert.deepStrictEqual(
+      exported.manifest.children?.map((entry) => entry.path),
+      [SECOND]
+    );
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status === "imported") {
+      assert.ok(
+        !(await exists(
+          WorkflowPaths.childRunFilePath(
+            target,
+            imported.workflowKey,
+            imported.runRef,
+            FIRST
+          )
+        ))
+      );
+    }
+  });
+
+  test("limits children and aggregate events", async () => {
+    await child(FIRST, { commands: ["one"] });
+    await child(SECOND, { commands: ["two"] });
+    const exported = await exportBundle();
+    await assert.rejects(
+      () => readRunBundleHeader(exported.bundleDir, target, { maxChildren: 1 }),
+      /child limit/
+    );
+    await assert.rejects(
+      () =>
+        readRunBundleHeader(exported.bundleDir, target, { maxEventCount: 2 }),
+      /event limit/
+    );
+  });
+
+  test("rejects a newer child before allocation", async () => {
+    await child(FIRST);
+    const exported = await exportBundle();
+    const file = path.join(
+      exported.bundleDir,
+      "children",
+      "step1",
+      "1",
+      "manifest.json"
+    );
+    const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+    await fs.writeFile(
+      file,
+      JSON.stringify({ ...manifest, schemaVersion: 99999 })
+    );
+    await assert.rejects(
+      () =>
+        new RunBundleImporter().importRun({
+          workspaceRoot: target,
+          bundleDir: exported.bundleDir,
+        }),
+      /newer/i
+    );
+    assert.deepStrictEqual(
+      await new WorkflowLineageRepository().listLineageKeys(target),
+      []
+    );
+  });
+
+  test("rejects children symlinked outside the bundle", async function () {
+    if (process.platform === "win32") this.skip();
+    await child(FIRST);
+    const exported = await exportBundle();
+    const children = path.join(exported.bundleDir, "children");
+    const external = path.join(root, "external-children");
+    await fs.rename(children, external);
+    await fs.symlink(external, children, "dir");
+    await assert.rejects(
+      () =>
+        new RunBundleImporter().importRun({
+          workspaceRoot: target,
+          bundleDir: exported.bundleDir,
+        }),
+      /escapes/
+    );
   });
 
   test("a failing child discards the whole imported run", async () => {
