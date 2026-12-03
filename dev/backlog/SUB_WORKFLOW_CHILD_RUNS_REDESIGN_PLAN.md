@@ -467,32 +467,103 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
       view→`RunAddress` conversions, three child-path comparisons, the re-export shim in
       `SubWorkflowSettlements.ts`, and `hasSubWorkflowSettlement`'s union parameter.
 
+- **Round 4 (reviewed 2026-12-03): relocation.** Children now run under the parent run.
+  `npm test` green (extension 10074, ui 5527).
+  - `8cc91fb86` (4a): short level-1 segments, `childRunSegmentOfStep`-style helper,
+    `stepMatchesChildSegment`, `resolveChildSegmentStep` + `ChildRunSegmentCollisionError`;
+    builders/comparators converted; `positiveInteger`/`childPathKey` single-sourced.
+  - `579ab1bae` (4b): `RunOutputResolver` resolves children from settlement `child`;
+    `child=` metadata and `read_output` hints; history entries carry `childRun`; MCP bodies
+    and the coordination participant `address` carry `child`; finalStep inline links pass
+    the pass; skill and `sub-workflow-steps.md`; `tracedAwait` (`src/utils/TracedAwait.ts`,
+    debug-only) around `$parent:` resolution and lane settlement. The lane-hang bug is still
+    unreproduced and stays open.
+  - `efbf03279` (4c): `WorkflowPaths.resolveChildRunSelector` shared by CLI and MCP;
+    `history show --child` JSON carries `child` and child counts; mutating CLI commands
+    given `--child` refused (usage exit code); docs.
+  - `ea3ba3e61` (4d): children published via `children/<segment>/.staging-<token>` →
+    `<attempt>`; `_runtime.childRun`/`childRunsByPass`; settlement `child`; D6 by record and
+    path; child `QueueState` key/ref undefined; top-level-only mutation entry points typed
+    `WorkflowRunAddress`, `requireTopLevelRunView` on dashboard mutations; startup refusal
+    of a direct child re-run. Brought forward from round 5: `$parent:` parent from the path,
+    `readRunLaunch` by address, `WorkflowPaths.runExecutionIdentity` (lease and managed
+    worktree identity, `<rootRunRef>-c<hash12>`). `run --json` `subWorkflowRuns` reshaped to
+    a **flat** list of `{stepId|pass, child, attempt, status, worktree?}` (not yet the tree).
+  - `181d19ee4` (4e): tree lease through `SubWorkflowLaunchRequest`, `joinTree` member mode,
+    `stopChild` required and implemented, malformed `executingChildren` entries tolerated,
+    `ExternalExecutionResolver` reads the executing child; children emit no
+    `WORKFLOW_ADDED`/summary, `WorkflowSummary.descendantAttention` folded onto the root
+    (not rendered yet); `OwnChildRunAddress` with `origin` replaces the `WeakSet`
+    (`ownExecutionOf`); child-view router allowlist (`isBoundToLiveChildRun`).
+  - `229420ad0` (review cleanups): dead `isSameSubWorkflowParentLink` removed, a misplaced
+    doc comment in `WorkingFileManager`.
+  - Carried into round 5 from the review (verified by reading the code):
+    - **Coordination for children is broken.** `WorkflowInstance.getCoordinationAddress`
+      returns `undefined` when `state.workflowKey/runRef` are unset, which is now every
+      child, so a child never closes its participants or releases its group claims;
+      `ExecutionRootCoordination.hasRunAddress` ignores `child`, so once children do get an
+      address, closing a child's participants would close the root's.
+    - **Targeted stop lost during launch.** `RunnerLockCoordinator.pollStopRequest` deletes
+      the request after `stopChild` even when nothing matched; the control relay latches a
+      plain stop but not a targeted one, so a stop aimed at a child still loading is dropped.
+    - **Origin is forgeable and inherited.** `isOwnExecution` checks an enumerable string
+      field, so any `JSON.parse`d object passes, and `childRunAddressOf`'s spread carries it
+      onto derived grandchild addresses. Not reachable today; brand it non-forgeably.
+      `CHILD_RUN_ACTION_ORIGINS`/`RUN_CONTINUATION_ACTIONS` live outside the constants files.
+    - **`executingChildren` leaks** when a paused child is disposed or released without
+      `releaseRunnerLock` (`WorkflowInstanceRegistry.releaseLauncherOwnedInstance`, paused
+      worktree reservation, named-worktree retention) and when unregister fails after the
+      owner token was cleared; `RunnerLockCoordinator.membership` is never cleared; a
+      non-array `executingChildren` still throws; `safeChildPathKey` duplicates `lockCovers`'
+      try/catch.
+    - **`resume()` bypass.** A child whose launch context is missing or unverified, or an
+      IDLE child with `currentIndex > 0`, resumes in place without the
+      `ChildRunDirectActionError` refusal.
+    - **Segments.** `stepMatchesChildSegment` throws for an unformattable stepId (should
+      return false); the collision check never runs at launch (`childLaunchTargetOf`), and
+      readers throw instead of degrading (`RunViewPublisher` crumbs, `history steps`).
+      `childRunSelectorToInlinePath` puts the 12-hex segment into an `inlinePath` that
+      compares full stepIds (no production caller yet; phase 3 must resolve it against the
+      definition).
+    - **Attempt numbers can be reused** after the highest attempt dir is deleted, and the
+      parent's old `segment#attempt` settlement then hides the new attempt's settlement.
+    - **DRY**: `describeChild`/`describeRunAddress`, `recordedChildIdentity` vs
+      `childRunAddressOf`, `PromptQueue` hand-rolled `parseRunAddressFromWorkingFile`,
+      `relativeChildEntry` vs `parentAddressOf`; casts `as ChildRunAddress`/`as RunAddress`.
+    - **Tests missing** for `promoteChildRun` (retry, racing publishes, staging cleanup on a
+      failed launch, corrupt root manifest), `runExecutionIdentity`, `queueRunAddress`; the
+      worktree/lease direct-continue coverage 4d deleted has not been rebuilt on
+      parent-driven continuation.
+    - `docs/cli/ci.md` says nested descendants appear under their parent; the code is flat.
+    - Phase 3: `descendantAttention` refreshes only on queue-state changes, counts any
+      running PTY as "waiting on terminal", and drops "failed" when the child is retired.
+      The child view's `SHOW_OUTPUT`/`EXPORT_OUTPUT`/`VIEW_WORKTREE_DIFF` act on the bound
+      instance, so an unbound child view shows the root's.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. Step numbers refer to design note §8.
 
-1. **Round 4 (queued 2026-12-02): finish round 3, short segments, relocation core.**
-   - 4a. Short level-1 segments (see Decisions: Windows path length).
-   - 4b. Rest of 3a: prior context (`RunOutputResolver`, `HarnessIntegration` `child=`,
-     timeline adapter), skill and docs, tests.
-   - 4c. Rest of 3c: `subWorkflowRuns` tree, CLI mutating refusal, `ci.md`, tests.
-   - 4d. 5a-i relocation core: children published under the parent run (staging + rename,
-     anchored), §3 records, D6 by record and path, `QueueState.childRun` with key/ref
-     undefined, history path from the address, direct-action refusal kept.
-   - 4e. 5a-ii tree lease through `SubWorkflowLaunchRequest`, member mode on, `stopChild`
-     required and implemented, launcher-owned children hidden from summaries with attention
-     folded into the root, `ExternalExecutionResolver` reading the executing child.
-2. **Round 5: rest of relocation and deletions** (§8 steps 5b, 6). Managed worktree identity
-   (Q4), prior-context parent from the path (`AddressedPriorContextResolver`),
-   `RunLaunchContextReader` by address, usage feed for child manifests (see Decisions);
-   deletions (§6) and bundles with `children/`.
-3. **Rounds 6–7: dashboard, CLI, MCP (phase 3).** Dropdown/Started-by removal and the merged
-   view with one breadcrumb first (replaces the interim read-only RUN `child` view); then
-   summary rows, runs-of-this-step, attention badge (beyond round 3's simple root fold),
-   `--child` addressing everywhere, nested status listings.
-4. **Rounds 7–8: one definition (phase 4)**, opening with the remaining spike scope.
-5. **Round 9: file snapshots (phase 5).**
-6. **Round 10: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 5 (queued 2026-12-03): review fixes, rest of relocation, deletions, bundles.**
+   - 5a. Execution-safety fixes: coordination address for children, targeted stop latch,
+     non-forgeable origin, `executingChildren` leaks and membership reset, `resume()`
+     refusal.
+   - 5b. Segment and attempt fixes, DRY, publish tests, `runExecutionIdentity` tests.
+   - 5c. Rest of relocation: managed worktree record `childPath` (§7), usage feed for child
+     manifests (Decisions), `subWorkflowRuns` tree with grandchildren, rebuilt worktree/lease
+     continuation coverage.
+   - 5d. Engine/storage deletions (§6, minus dashboard).
+   - 5e. Bundles with `children/`, trash/restore/prune tests over trees, dashboard-side §6
+     deletions (child-run Test slot, Started by).
+2. **Rounds 6–7: dashboard, CLI, MCP (phase 3).** Dropdown child-disclosure removal and the
+   merged view with one breadcrumb first (replaces the interim read-only RUN `child` view;
+   resolve selector segments to stepIds against the definition); then summary rows,
+   runs-of-this-step, attention badge (render `descendantAttention`, fix its refresh and
+   ranking), `--child` addressing everywhere, nested status listings, `history list` without
+   child nesting.
+3. **Rounds 8–9: one definition (phase 4)**, opening with the remaining spike scope.
+4. **Round 10: file snapshots (phase 5).**
+5. **Round 11: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -555,3 +626,21 @@ Rounds are a forecast and are re-planned every pass. Step numbers refer to desig
   share a 12-hex prefix (≈2⁻⁴⁸ per pair) the formatter refuses with a typed error rather than
   aliasing. Temp-file stems already use the 16-hex path hash. Still unverified on Windows past
   `MAX_PATH`, but three levels now stay well under 260 in user mode.
+- **Round 4 judgment calls, accepted (2026-12-03):**
+  - `subWorkflowRuns` became a flat list in 4d; the tree with `subWorkflowRuns?` nesting
+    lands in round 5 (5c). Each entry's `child` is the selector relative to the top-level
+    run, so it pastes into `--child`. `stepId` beside it stays (useful for CI scripts that
+    know their step ids), documented.
+  - A child launch requires the root run's manifest (it supplies the root `runId`). The
+    root is promoted, manifest included, before any step runs, so this only refuses a root
+    whose manifest is corrupt.
+  - Children's lease and managed-worktree identity is `runExecutionIdentity` (root key,
+    `<rootRunRef>-c<hash12(child path)>`). It is an identity, not a `RunRef` that resolves
+    to a run: it must never be passed to anything that opens a run by ref.
+  - **Attempt numbers are never reused.** A new attempt is `1 + max(attempts on disk,
+attempts named by the parent run's settlements and `_runtime` records for that
+segment)`, so deleting the newest attempt can't make a later settlement look already
+    recorded (5b).
+  - The own-execution origin must not be forgeable from parsed JSON or inherited by
+    spreading: brand it with a module-private symbol (or keep the `WeakSet`, which a
+    copy can't carry) (5a).
