@@ -92,9 +92,11 @@ function ConditionPresetsCard({
   const library = settings.settings.conditionPresets ?? {};
   const checked = settings.settings.defaults.conditions ?? [];
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
+  // Built-ins are listed first and win over a hand-edited library entry of the
+  // same name (decision 7); the schema reserves their names.
   const combined: Record<string, ConditionPreset> = {
     ...BUILT_IN_PRESETS,
-    ...library,
+    ...libraryFromCombined(library),
   };
   const unknownNames = checked.filter((name) => !hasOwn(combined, name));
 
