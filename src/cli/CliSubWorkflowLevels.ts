@@ -11,6 +11,7 @@ import { Log } from "../utils/Log";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { listChildRunDirs, WORKING_FILE_NAME } from "../utils/WorkflowPaths";
 import type { CliSubWorkflowLevel } from "./CliJsonResultBuilder";
+import type { ChildRunPath } from "../types/SubWorkflowTypes";
 
 /**
  * Read every descendant run of a top-level run that has workflow steps of its
@@ -22,7 +23,8 @@ import type { CliSubWorkflowLevel } from "./CliJsonResultBuilder";
 export async function resolveCliSubWorkflowLevels(
   rootManifestPath: string,
   resolver: RunOutputResolver,
-  options: RunOutputProjectionOptions
+  options: RunOutputProjectionOptions,
+  ancestors: ChildRunPath = []
 ): Promise<Map<string, CliSubWorkflowLevel>> {
   const levels = new Map<string, CliSubWorkflowLevel>();
   for await (const child of listChildRunDirs(path.dirname(rootManifestPath))) {
@@ -44,7 +46,7 @@ export async function resolveCliSubWorkflowLevels(
         [],
         options
       );
-      levels.set(childPathKey(child.path), {
+      levels.set(childPathKey([...ancestors, ...child.path]), {
         steps,
         settlements: projection.subWorkflowRuns ?? [],
         ...(finalStep ? { finalStep } : {}),

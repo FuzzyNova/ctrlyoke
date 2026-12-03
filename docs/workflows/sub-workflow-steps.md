@@ -872,12 +872,12 @@ It is refused while the workflow is running, like any new run. A step that runs 
 workflow file has no definition to edit here: the new run opens with that step
 selected so you can open its file.
 
-A child workflow only runs as a step of its parent, so the header never offers
-**Re-run** on it. To run an inline child on its own, open it inline from its
+A child run has no independent lineage, so the header never offers
+**Re-run** on it. To test an inline child on its own, open it inline from its
 parent and use [Test run](#test-run) there, whether or not the step has started
 in its parent run. A child that
 runs a workflow file has no Test run: open that file to run it on its own. You
-cannot [continue a child run directly](#continuing-a-child-run-directly); continue
+can [continue a joined inline child directly](#continuing-a-child-run-directly), or continue
 the parent run instead.
 A re-run of a child workflow is refused from every surface, including
 `ctrlyoke rerun`; re-run its top-level workflow instead.
@@ -906,17 +906,32 @@ child run; continuing a pass that was stopped reconnects to that pass's child.
 
 ### Continuing a child run directly {#continuing-a-child-run-directly}
 
-A child run cannot be continued, appended to, edited or re-run on its own, from
-the command line, from an agent over MCP or from the dashboard. Continue the
-parent run instead: it reconnects to a stopped child and re-runs the step its
-stop interrupted, then the rest of the child, as described above. The child
-keeps what its launch recorded rather than what its parent or its workflow file
-says now. The exception is the agent running inside the child: it can still
-append, edit, remove and reorder its own run's pending steps over MCP. For an
-inline child, those changes are saved in the parent run's inline workflow too,
-so a `finalStep` child's changes also apply to every later pass. A reorder that
-would split a parallel group or move a step that already started is refused, as
-it is for a top-level run. The launch record covers:
+A joined inline child (with inline ancestors all the way to the root) can be
+continued directly from the CLI:
+
+```bash
+ctrlyoke continue --workflow <workflowKey> --run <runRef> --child <selector>
+ctrlyoke append followup.ctrlyoke.yaml --workflow <workflowKey> --run <runRef> --child <selector>
+```
+
+`append` saves the new steps in the root run's inline wrapper, then continues
+the child and runs them. A new run seeded from the parent includes those steps.
+The JSON result includes `child`, ready to paste into `--child`. A selector is
+`<segment>[#<attempt>][/…]`; omitting an attempt selects the latest attempt.
+The root must have stopped, and another process must not hold the tree lock.
+Continuing the child does not change its parent's settled step or resume the parent.
+
+File children, children below a file child, and legacy inline children recorded
+before joined storage remain refused. `rerun --child` and direct CLI step edits,
+removal and reordering remain refused. Direct continuation from MCP or the
+dashboard is not available yet. Continue the parent to reconnect to a stopped
+child through its launching step instead.
+
+The agent running inside a child can append, edit, remove and reorder its own
+pending steps over MCP. For a joined inline child these changes are saved in the
+parent run's inline workflow too; a `finalStep` child's changes apply to later
+passes. A reorder that splits a parallel group or moves a started step is refused.
+The child keeps its recorded launch context. The launch record covers:
 
 - `./` and `../` references resolve from the same folder as when it launched,
   and trust approvals come from the same workflow file.
@@ -930,9 +945,6 @@ To look at a child without changing it, use the dashboard's
 `ctrlyoke history show --workflow <workflowKey> --run <runRef> --child <segment>[#<attempt>]`
 (`history steps` takes the same selector); see
 [Inspecting a child run from an agent](#inspecting-a-child-run-from-an-agent).
-Naming a child with `--child` on `run`, `append` or `continue` is refused with
-"Cannot act on a sub-workflow child run directly; continue the parent run
-instead".
 
 ## Using child output in later steps
 

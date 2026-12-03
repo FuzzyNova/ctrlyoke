@@ -26,6 +26,7 @@ import {
 import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import {
   assertChildRunActionAllowed,
+  isDirectContinuation,
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "./ChildRunDirectAction";
@@ -294,8 +295,15 @@ export class RunContinuationService {
       throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
     }
     if (
+      isDirectContinuation(address) &&
+      treeLock === RUN_TREE_LOCK_STATES.ROOT
+    ) {
+      throw new Error(PARENT_RUN_RUNNING_MESSAGE);
+    }
+    if (
       address.child &&
-      action === RUN_CONTINUATION_ACTIONS.CONTINUE &&
+      (action === RUN_CONTINUATION_ACTIONS.CONTINUE ||
+        isDirectContinuation(address)) &&
       !lockNamesTarget
     ) {
       if (treeLock === RUN_TREE_LOCK_STATES.ROOT) {

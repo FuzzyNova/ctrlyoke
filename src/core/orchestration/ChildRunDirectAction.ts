@@ -1,3 +1,4 @@
+import type { JoinedChildRun } from "./ChildRunStore";
 import { RUN_CONTINUATION_ACTIONS } from "../../types/DashboardConstants";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
@@ -79,11 +80,29 @@ export function childRunNotContinuableMessage(reason: string): string {
   return `Cannot continue this sub-workflow run directly: ${reason}`;
 }
 
+/** Shared execution eligibility for CLI append/continue and the engine. */
+export function assertChildRunContinuable(
+  joined: JoinedChildRun,
+  action = "continue"
+): void {
+  if (joined.selfContained && !joined.legacy)
+    throw new ChildRunDirectActionError(action);
+  if (joined.legacy || !joined.trusted) {
+    throw new Error(
+      childRunNotContinuableMessage(
+        joined.legacy
+          ? "it was recorded before sub-workflow runs joined their parent run and is read-only"
+          : (joined.reason ?? "it is not trusted")
+      )
+    );
+  }
+}
+
 /**
  * A child address a host has decided to continue directly (design §7.2).
  * Only {@link directContinuationOf} makes one, vouched for in a
- * module-private `WeakSet` like {@link OwnChildRunAddress}. It admits the
- * `continue` validation only; the engine still refuses a self-contained,
+ * module-private `WeakSet` like {@link OwnChildRunAddress}. It admits continue
+ * and the append transaction preceding it; the engine still refuses a self-contained,
  * legacy or untrusted child when it loads the run.
  */
 export interface DirectChildContinuationAddress extends ChildRunAddress {
@@ -123,7 +142,9 @@ export function assertChildRunActionAllowed(
   if (!isChildRunAddress(address)) return;
   if (
     isDirectContinuation(address) &&
-    action === RUN_CONTINUATION_ACTIONS.CONTINUE
+    (action === undefined ||
+      action === RUN_CONTINUATION_ACTIONS.CONTINUE ||
+      action === RUN_CONTINUATION_ACTIONS.APPEND)
   ) {
     return;
   }

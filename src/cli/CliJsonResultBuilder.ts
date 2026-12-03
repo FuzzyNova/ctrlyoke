@@ -307,6 +307,8 @@ export interface CliSubWorkflowLevel {
 }
 
 export interface CliJsonResult {
+  /** Exact selector for an addressed child, pasteable beside --run. */
+  child?: string;
   schemaVersion: 1;
   success: boolean;
   workflowFile: string | null;
@@ -328,6 +330,9 @@ export interface CliJsonResult {
 }
 
 export interface CliJsonResultInput {
+  child?: string;
+  /** Addressed child's path under the root, for descendant result selectors. */
+  childPath?: ChildRunPath;
   state?: QueueState;
   promptFile?: PromptFile;
   harness?: HarnessId;
@@ -353,6 +358,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
   const workflowKey = input.workflowKey ?? state?.workflowKey ?? null;
   const runRef = input.runRef ?? state?.runRef ?? null;
   const base = {
+    ...(input.child !== undefined ? { child: input.child } : {}),
     schemaVersion: 1 as const,
     workflowFile: input.workflowFileReference ?? null,
     workflowKey,
@@ -401,7 +407,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
       finalStep: promptFile?.finalStep,
       finalStepRuntime: input.finalStepRuntime,
     },
-    [],
+    input.childPath ?? [],
     input.subWorkflowLevels ?? new Map()
   );
   const startedAt = toIso(state.startTime);

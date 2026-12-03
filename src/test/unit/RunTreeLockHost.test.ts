@@ -130,6 +130,28 @@ suite("RunTreeLockHost", () => {
     removeTempDir(workspace);
   });
 
+  test("classification of a child address reads the root state under a foreign tree lease", async () => {
+    await writeRootState(EXECUTION_STATES.STOPPED);
+    await foreignLock({ executingChildren: [childA] });
+    const child: ChildRunAddress = { ...root, child: childA };
+    const file = WorkflowPaths.runAddressFilePath(workspace, child);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(
+      file,
+      JSON.stringify({ _runtime: { executionState: EXECUTION_STATES.RUNNING } })
+    );
+    const lock = await readWorkflowLock(workspace, workflowKey);
+    assert.strictEqual(
+      await classifyRunTreeLock(workspace, child, lock!),
+      RUN_TREE_LOCK_STATES.CHILDREN
+    );
+    await writeRootState(EXECUTION_STATES.RUNNING);
+    assert.strictEqual(
+      await classifyRunTreeLock(workspace, child, lock!),
+      RUN_TREE_LOCK_STATES.ROOT
+    );
+  });
+
   test("the first member acquires the root's lock, later ones join, and the last to leave releases it", async () => {
     const first = await enter(childA);
     let lock = await readWorkflowLock(workspace, workflowKey);

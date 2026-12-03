@@ -294,11 +294,12 @@ same execution options as `run` apart from `--prompt`, `--var`, the session
 flags, and `--dry-run`. Shared execution flags set workflow defaults for the
 new run.
 
-Child runs selected with `--child` are read-only: run, append and continue refuse direct actions. Continue the parent run instead.
+`rerun --child` remains refused. Use `continue --child` or `append --child`
+for a joined inline child, or continue the parent run instead.
 
 ## `ctrlyoke append`
 
-Append steps to an existing run and continue executing it. A `--child` selector is refused:
+Append steps to an existing run and continue executing it:
 
 ```bash
 ctrlyoke append followup.ctrlyoke.yaml --workflow release --run 7
@@ -314,11 +315,17 @@ workflow defaults for pending work. They do not rewrite completed step
 properties. `append --harness` continues to select the harness for appended
 steps only.
 
+For a joined inline child, add `--child <segment>[#<attempt>][/…]` beside
+`--run`. The append updates the root run’s inline wrapper and always continues
+the child, running the appended steps. The JSON result includes a pasteable
+`child` selector. File children and children below them, and legacy inline
+children recorded before joined storage, remain refused.
+
 ## `ctrlyoke continue`
 
 Continuing a usage-guard pause pushes through the affected harness window until it resets. With automatic resume enabled, a CLI run waits in process until reset; Ctrl+C leaves it paused.
 
-Resume the unchanged pending work of a stopped, paused, or interrupted run. A `--child` selector is refused:
+Resume the unchanged pending work of a stopped, paused, or interrupted run:
 
 ```bash
 ctrlyoke continue --workflow release --run 7
@@ -332,6 +339,12 @@ completed — a completed run has no pending work, so use `append` to add steps
 or `rerun` to start a new run. `--headless`, `--interactive`,
 and the tool permission flags set workflow defaults for pending work; they do
 not rewrite completed step properties. `continue` does not accept `--force`.
+
+Add `--child <segment>[#<attempt>][/…]` to continue a stopped joined inline
+child directly. Omit an attempt to select the latest one. The JSON result
+includes the resolved `child` selector. The root must be stopped and the tree
+lock available; file children, children below them, and legacy inline children
+remain refused. `rerun --child` remains refused.
 
 Session options are available on `run` only. For `run`, property overrides set
 workflow values by default, and `--force <flag>` applies selected flags to

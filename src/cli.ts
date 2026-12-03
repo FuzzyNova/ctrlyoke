@@ -1,7 +1,14 @@
-import { ChildRunDirectActionError } from "./core/orchestration/ChildRunDirectAction";
+import {
+  directContinuationOf,
+  assertChildRunContinuable,
+  ChildRunDirectActionError,
+} from "./core/orchestration/ChildRunDirectAction";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
+import { ChildRunStore } from "./core/orchestration/ChildRunStore";
+import { isChildRunAddress } from "./types/SubWorkflowTypes";
+import { formatChildRunSelector } from "./utils/ChildRunSelector";
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
 import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
 import { Command } from "commander";
@@ -144,6 +151,7 @@ import {
 import { readWorkflowLockInspection } from "./utils/WorkflowLockInspector";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
+  resolveCliChildRun,
   resolveCliRunRefAtLineage,
   resolveCliWorkflowKey,
 } from "./cli/CliRunSelector";
@@ -992,7 +1000,11 @@ async function runCommand(
         }),
     });
   };
-  if (options.child !== undefined) {
+  if (
+    options.child !== undefined &&
+    operation.kind !== CLI_RUN_OPERATION_KINDS.APPEND &&
+    operation.kind !== CLI_RUN_OPERATION_KINDS.CONTINUE
+  ) {
     reportRunUsageError(
       new CliUsageError(new ChildRunDirectActionError().message)
     );
@@ -1535,6 +1547,10 @@ async function runCommand(
       );
       const result = buildCliJsonResult({
         state,
+        child: options.child,
+        childPath: instance.getRunAddress()?.child,
+        workflowKey: instance.getRunAddress()?.workflowKey,
+        runRef: instance.getRunAddress()?.runRef,
         promptFile,
         ...resolveCliRunHarnessAndModel(
           getCliReportingWorkflow(
@@ -1611,6 +1627,7 @@ async function runCommand(
         const state = instance.getQueueState();
         return buildCliJsonResult({
           state: undefined,
+          child: options.child,
           promptFile: instance.promptQueue.getWorkflowFile(),
           ...resolveCliRunHarnessAndModel(
             getCliReportingWorkflow(
@@ -1622,8 +1639,9 @@ async function runCommand(
           ),
           workflowFileReference: file,
           workspaceRoot: workingDir,
-          workflowKey: state.workflowKey,
-          runRef: state.runRef,
+          workflowKey:
+            instance.getRunAddress()?.workflowKey ?? state.workflowKey,
+          runRef: instance.getRunAddress()?.runRef ?? state.runRef,
           error: message,
         });
       },
@@ -2195,9 +2213,12 @@ async function resolveCliJsonOutputProjection(
   state: QueueState,
   workspaceRoot: string
 ) {
-  if (!state.workflowKey || !state.runRef) {
-    return undefined;
-  }
+  const address =
+    instance.getRunAddress() ??
+    (state.workflowKey && state.runRef
+      ? { workflowKey: state.workflowKey, runRef: state.runRef }
+      : undefined);
+  if (!address) return undefined;
 
   const workflowFile = instance.promptQueue.getWorkflowFile();
   const finalStepRuntime = instance.promptQueue.getFinalStepRuntime();
@@ -2216,7 +2237,7 @@ async function resolveCliJsonOutputProjection(
     : [];
   const manifestPath = instance
     .getOutputHistoryManager()
-    .getHistoryFilePath(state.workflowKey, state.runRef);
+    .getHistoryFilePath(address);
 
   const resolver = instance.getOutputHistoryManager().getRunOutputResolver();
   const projectionOptions = {
@@ -2236,7 +2257,8 @@ async function resolveCliJsonOutputProjection(
     subWorkflowLevels: await resolveCliSubWorkflowLevels(
       manifestPath,
       resolver,
-      projectionOptions
+      projectionOptions,
+      address.child
     ),
   };
 }
@@ -2331,15 +2353,51 @@ async function executeAddressedCliOperation(
     operation.run,
     "--run"
   );
-  const target = await validateCliContinuationTarget(
+  const resolved = await resolveCliChildRun(
     workspaceRoot,
-    workflowKey,
-    runRef,
+    { workflowKey, runRef },
+    options.child
+  );
+  const address = isChildRunAddress(resolved)
+    ? directContinuationOf(resolved)
+    : resolved;
+  if (isChildRunAddress(address)) {
+    const joined = await ChildRunStore.readJoined(workspaceRoot, address);
+    assertChildRunContinuable(joined, operation.kind);
+    // Return an exact, pasteable selector even when the caller omitted attempts.
+    options.child = formatChildRunSelector(address.child);
+  }
+  const target = await RunContinuationService.validateContinuationTarget(
+    workspaceRoot,
+    address,
     lineageRepository,
     operation.kind === CLI_RUN_OPERATION_KINDS.APPEND
       ? RUN_CONTINUATION_ACTIONS.APPEND
-      : RUN_CONTINUATION_ACTIONS.CONTINUE
+      : RUN_CONTINUATION_ACTIONS.CONTINUE,
+    false,
+    cliRunnerHostIdentity
   );
+  const execute = async (revision: number): Promise<void> => {
+    const prepared = async (): Promise<void> => {
+      await applyAddressedCliPropertyOverrides(
+        instance,
+        options,
+        ConfigurationUtils.getIntegrationMode(),
+        false
+      );
+      await warnIfNeeded();
+    };
+    if (isChildRunAddress(address)) {
+      await instance.continueChildRunDirectly(address, revision, prepared);
+    } else {
+      await instance.executeContinuationAtRun(
+        workflowKey,
+        runRef,
+        revision,
+        prepared
+      );
+    }
+  };
 
   if (operation.kind === CLI_RUN_OPERATION_KINDS.APPEND) {
     const descriptor = await lineageRepository.readDescriptor(
@@ -2350,7 +2408,7 @@ async function executeAddressedCliOperation(
     // lineage's latest source file.
     const runLaunchContext = await readRunLaunchContext(
       workspaceRoot,
-      { workflowKey, runRef },
+      address,
       { imported: Boolean(descriptor.importedFrom) }
     );
     const tail = await parseAppendTail(
@@ -2364,7 +2422,7 @@ async function executeAddressedCliOperation(
     );
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
-      { workflowKey, runRef },
+      address,
       tail,
       target.definitionRevision,
       ConfigurationUtils.getGlobalMaxSteps(),
@@ -2383,40 +2441,15 @@ async function executeAddressedCliOperation(
         )
       );
     }
-    await instance.executeContinuationAtRun(
-      workflowKey,
-      runRef,
-      appended.definitionRevision,
-      async () => {
-        await applyAddressedCliPropertyOverrides(
-          instance,
-          options,
-          ConfigurationUtils.getIntegrationMode(),
-          false
-        );
-        await warnIfNeeded();
-      }
-    );
+    await execute(appended.definitionRevision);
     return;
   }
 
-  const persisted = await readRunDefinition(workspaceRoot, workflowKey, runRef);
+  const persisted = isChildRunAddress(address)
+    ? (await ChildRunStore.readJoined(workspaceRoot, address)).workingFile
+    : await readRunDefinition(workspaceRoot, workflowKey, runRef);
   recordContinueUsageGuardOverride(instance, persisted);
-
-  await instance.executeContinuationAtRun(
-    workflowKey,
-    runRef,
-    target.definitionRevision,
-    async () => {
-      await applyAddressedCliPropertyOverrides(
-        instance,
-        options,
-        ConfigurationUtils.getIntegrationMode(),
-        false
-      );
-      await warnIfNeeded();
-    }
-  );
+  await execute(target.definitionRevision);
 }
 
 async function applyAddressedCliPropertyOverrides(
@@ -2510,29 +2543,6 @@ async function assertLineageAvailableForCli(
   if (lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE) {
     throw new Error("Another run in this workflow lineage is executing");
   }
-}
-
-async function validateCliContinuationTarget(
-  workspaceRoot: string,
-  workflowKey: WorkflowKey,
-  runRef: RunRef,
-  lineageRepository: WorkflowLineageRepository,
-  action:
-    | typeof RUN_CONTINUATION_ACTIONS.APPEND
-    | typeof RUN_CONTINUATION_ACTIONS.CONTINUE
-): Promise<{
-  definitionRevision: number;
-  descriptorRevision: number;
-  allowInterruptedRun: boolean;
-}> {
-  return RunContinuationService.validateContinuationTarget(
-    workspaceRoot,
-    { workflowKey, runRef },
-    lineageRepository,
-    action,
-    false,
-    cliRunnerHostIdentity
-  );
 }
 
 async function readRunDefinition(

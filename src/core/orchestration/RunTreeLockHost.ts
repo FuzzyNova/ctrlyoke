@@ -119,7 +119,15 @@ export async function classifyRunTreeLock(
     return RUN_TREE_LOCK_STATES.IDLE;
   }
   if (lock.runRef !== root.runRef) return RUN_TREE_LOCK_STATES.OTHER_RUN;
-  if (await runFileInFlight(stateRoot, root)) return RUN_TREE_LOCK_STATES.ROOT;
+  // Callers may pass a child address structurally; classify the root file,
+  // never the executing child's own state.
+  if (
+    await runFileInFlight(stateRoot, {
+      workflowKey: root.workflowKey,
+      runRef: root.runRef,
+    })
+  )
+    return RUN_TREE_LOCK_STATES.ROOT;
   return executingChildPaths(lock).length
     ? RUN_TREE_LOCK_STATES.CHILDREN
     : RUN_TREE_LOCK_STATES.ROOT;

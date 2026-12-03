@@ -102,7 +102,7 @@ import {
 } from "../utils/ChildRunSelector";
 import {
   ChildRunDirectActionError,
-  childRunNotContinuableMessage,
+  assertChildRunContinuable,
 } from "./orchestration/ChildRunDirectAction";
 import {
   ChildRunStore,
@@ -3343,21 +3343,7 @@ export class WorkflowInstance
     address: ChildRunAddress
   ): Promise<void> {
     const joined = await ChildRunStore.readJoined(stateRoot, address);
-    if (joined.selfContained && !joined.legacy) {
-      throw new ChildRunDirectActionError("continue");
-    }
-    if (joined.legacy) {
-      throw new Error(
-        childRunNotContinuableMessage(
-          "it was recorded before sub-workflow runs joined their parent run and is read-only"
-        )
-      );
-    }
-    if (!joined.trusted) {
-      throw new Error(
-        childRunNotContinuableMessage(joined.reason ?? "it is not trusted")
-      );
-    }
+    assertChildRunContinuable(joined);
   }
 
   /**
