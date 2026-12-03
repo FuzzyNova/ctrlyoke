@@ -281,7 +281,7 @@ Right-click a workflow or run for:
 - **Schedule…** / **Edit Schedule…** opens the workflow's schedule view.
 - **Delete Workflow** / **Delete Run**: moves it to Recently deleted. You can
   restore it from **Settings → Advanced → Run History**. A sub-workflow's child
-  workflow has no **Delete Workflow**; it is deleted with its parent (see
+  runs are stored inside their parent run, so they go with it (see
   [Sub-workflow steps](/workflows/sub-workflow-steps)).
 
 ### Scheduling workflows

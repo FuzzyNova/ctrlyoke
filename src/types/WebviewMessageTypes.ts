@@ -1371,22 +1371,6 @@ export interface RecentWorkflowEntry {
   /** Primary run's pause-aware run time, once its clock has stopped (`frozenActiveExecutionMs`). */
   activeExecutionMs?: number;
   worktree?: Pick<WorktreeRunProjection, "branchName" | "worktreePath">;
-  /**
-   * Set on a child lineage launched from a parent's step, and only while that
-   * parent exists and links back to it. The dropdown nests such a row under
-   * its parent instead of listing it at the top level; a child whose parent
-   * is gone carries no link and so stays reachable at the top level.
-   */
-  parentLineage?: RecentWorkflowParentLink;
-}
-
-/** A child lineage's link to the parent lineage and step it was launched from. */
-export interface RecentWorkflowParentLink {
-  workflowKey: WorkflowKey;
-  /** `stepKeyOfParentLink` of the launching step. */
-  stepKey: string;
-  /** The launching step's name, or its position ("Step 3", "Final Step"). */
-  stepLabel: string;
 }
 
 export interface SetScheduleMessage {

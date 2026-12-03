@@ -123,20 +123,6 @@ beforeEach(() => {
     recentWorkflows: [
       recent(PARENT, "Parent flow"),
       recent(OTHER, "Other flow"),
-      {
-        ...recent(
-          {
-            workflowKey: "child" as never,
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-          },
-          "Child flow"
-        ),
-        parentLineage: {
-          workflowKey: "other" as never,
-          stepKey: "s1",
-          stepLabel: "Step 1",
-        },
-      },
     ],
     recentWorkflowsLoaded: true,
   });
@@ -153,7 +139,7 @@ describe("Copy from existing…", () => {
       .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
   });
 
-  it("lists the project's workflows without the lineage being edited or child lineages, and sends the copy request", () => {
+  it("lists the project's workflows without the lineage being edited, and sends the copy request", () => {
     render(<SubWorkflowStepFields disabled={false} />);
     fireEvent.click(
       document.getElementById(SUB_WORKFLOW_EDITOR_CONTROL_IDS.copyFromExisting)!
@@ -163,9 +149,6 @@ describe("Copy from existing…", () => {
     ).toBeTruthy();
     expect(
       within(screen.getByRole("listbox")).queryByText("Parent flow")
-    ).toBeNull();
-    expect(
-      within(screen.getByRole("listbox")).queryByText("Child flow")
     ).toBeNull();
 
     fireEvent.click(

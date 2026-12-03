@@ -8,12 +8,7 @@ export function copyWorkflowOptions(
   const seen = new Set<string>();
   return workflows.flatMap((workflow) => {
     const key = workflow.address.workflowKey;
-    if (
-      key === viewedKey ||
-      workflow.parentLineage !== undefined ||
-      seen.has(key)
-    )
-      return [];
+    if (key === viewedKey || seen.has(key)) return [];
     seen.add(key);
     return [{ value: key, label: workflow.workflowName || key }];
   });

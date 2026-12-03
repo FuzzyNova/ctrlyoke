@@ -33,7 +33,6 @@ import { useWorkflowStore } from "@store/workflowStore";
 import type { WorkflowSchedule } from "@root/types/CtrlYokeTypes";
 import { WORKFLOW_SCHEDULE_LABELS } from "@/constants";
 import { upcomingScheduleRunLabel } from "@utils/workflowScheduleDisplay";
-import { isSubWorkflowLineage } from "@utils/subWorkflowDisplay";
 
 export interface WorkflowContextMenuTarget {
   address: WorkflowViewAddress;
@@ -151,17 +150,6 @@ export function useWorkflowContextMenu({
         : hasOpenTerminal
           ? undefined
           : "This workflow has no open terminal";
-      // A sub-workflow lineage is deleted with its parent, never on its own;
-      // its single runs stay deletable from the run panel.
-      const isSubWorkflowTarget =
-        target.scope === WORKFLOW_DELETE_SCOPES.LINEAGE &&
-        useUiStore
-          .getState()
-          .recentWorkflows.some(
-            (workflow) =>
-              workflow.address.workflowKey === target.address.workflowKey &&
-              isSubWorkflowLineage(workflow)
-          );
       const deleteLabel =
         target.scope === WORKFLOW_DELETE_SCOPES.LINEAGE
           ? "Delete Workflow"
@@ -409,20 +397,16 @@ export function useWorkflowContextMenu({
             disabled: false,
             onClick: () => onToggleFavorite(target.address),
           },
-          ...(isSubWorkflowTarget
-            ? []
-            : [
-                {
-                  label: deleteLabel,
-                  icon: "codicon-trash",
-                  disabled: target.isExecuting || isDraftRun,
-                  disabledTitle: deleteDisabledTitle,
-                  onClick: () => {
-                    onCloseDropdown();
-                    onDelete(target);
-                  },
-                },
-              ]),
+          {
+            label: deleteLabel,
+            icon: "codicon-trash",
+            disabled: target.isExecuting || isDraftRun,
+            disabledTitle: deleteDisabledTitle,
+            onClick: () => {
+              onCloseDropdown();
+              onDelete(target);
+            },
+          },
         ],
       });
     },

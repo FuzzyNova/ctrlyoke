@@ -25,17 +25,6 @@ import {
   subWorkflowCreatesWorktree,
 } from "@root/utils/WorktreeConfigShape";
 
-/**
- * A sub-workflow (child) lineage that its parent still vouches for. It is
- * deleted with its parent, never on its own, so the switcher offers no
- * lineage-level Delete for it (the host refuses one too).
- */
-export function isSubWorkflowLineage(workflow: {
-  parentLineage?: unknown;
-}): boolean {
-  return workflow.parentLineage !== undefined;
-}
-
 /** A lane's merge that did not land cleanly (D4e): a badge label and its reason. */
 export interface SubWorkflowMergeWarning {
   label: string;

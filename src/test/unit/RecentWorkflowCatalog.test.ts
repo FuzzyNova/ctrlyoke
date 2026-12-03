@@ -439,7 +439,6 @@ suite("RecentWorkflowPublisher", () => {
         ).buildEntry(workspaceRoot, workflowKey);
 
         assert.ok(entry);
-        assert.ok(!("parentLineage" in entry));
       });
     });
   });

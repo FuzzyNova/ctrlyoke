@@ -489,54 +489,6 @@ describe("WorkflowList row action scoping", () => {
       kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
     });
   });
-
-  // A sub-workflow lineage goes with its parent; deleting it alone left the
-  // parent step's "Open run →" pointing at a run that no longer existed.
-  it("offers no remove action on a sub-workflow lineage row", () => {
-    render(
-      <WorkflowList
-        rows={[
-          {
-            kind: WORKFLOW_ROW_KINDS.RECENT,
-            key: "child",
-            workflow: {
-              address: {
-                workflowKey: "child" as never,
-                kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-              },
-              workflowName: "Child",
-              executionState: EXECUTION_STATES.COMPLETED,
-              isFavorite: false,
-              parentLineage: {
-                workflowKey: "parent" as never,
-                stepKey: "step-1",
-                stepLabel: "Step 1",
-              },
-            },
-          },
-        ]}
-        currentAddress={null}
-        activeWorkflowId={null}
-        runningHasActiveTerminal={() => false}
-        onSelectRecent={() => undefined}
-        onSwitchRunning={() => undefined}
-        onPauseRunning={() => undefined}
-        onCancelPauseRunning={() => undefined}
-        onResumeRunning={() => undefined}
-        onStopRunning={() => undefined}
-        onToggleFavorite={vi.fn()}
-        onRemove={vi.fn()}
-      />
-    );
-
-    const row = screen.getByRole("listitem", { name: /Child/ });
-    expect(
-      within(row).getByRole("button", { name: "Add to favorites" })
-    ).toBeInTheDocument();
-    expect(
-      within(row).queryByRole("button", { name: "Remove from history" })
-    ).toBeNull();
-  });
 });
 
 describe("WorkflowList recent row worktree", () => {
