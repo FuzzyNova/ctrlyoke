@@ -21,6 +21,9 @@ steps:
       $previous
 ```
 
+In the script step editor, choose an `any` condition preset as the Source to
+keep the step linked to that preset, or choose Custom script to write its check.
+
 ## Passing and failing
 
 A script step **passes when the script exits 0**, unless it states a

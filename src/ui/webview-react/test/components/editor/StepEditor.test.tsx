@@ -18,6 +18,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigation";
 import { EditorView } from "@codemirror/view";
 
 // Stub HarnessIcon so this test does not depend on `?raw` SVG asset
@@ -1663,10 +1664,12 @@ describe("StepEditor — script-step properties", () => {
     });
     render(<StepEditor />);
 
-    const block = screen.getByTestId("script-step-preset-reference");
-    expect(block).toHaveAttribute("id", "script-step-preset-reference");
-    expect(block).toHaveTextContent("typecheck");
-    expect(block).toHaveTextContent("TARGET");
+    expect(
+      screen.getByRole("button", { name: /Script source/ })
+    ).toHaveTextContent("typecheck");
+    expect(
+      screen.getByText(/isn.t defined in this workflow/)
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Script command")).not.toBeInTheDocument();
 
     await userEvent
@@ -1689,6 +1692,74 @@ describe("StepEditor — script-step properties", () => {
     for (const field of ["script", "env", "onFail", "operator", "expected"]) {
       expect(sent).not.toHaveProperty(field);
     }
+  });
+
+  it("switches sources, edits params, and customizes while preserving step fields", () => {
+    prepareScriptEditor({
+      secrets: ["TOKEN"],
+      color: "#123456",
+      errorBehavior: { onError: "continue" },
+    });
+    useEditorStore.setState({
+      promptName: "Check",
+      scriptExecutionMode: "headless",
+    });
+    useSettingsStore.setState((state) => ({
+      workflowProperties: {
+        ...state.workflowProperties,
+        conditions: {
+          check: {
+            usedAs: "any",
+            script: "check",
+            onFail: "stopWorkflow",
+            params: ["TARGET"],
+            env: { FIXED: "yes" },
+          },
+          end: { usedAs: "endCondition", script: "end" },
+        },
+      },
+    }));
+    render(<StepEditor />);
+    fireEvent.click(screen.getByRole("button", { name: /Script source/ }));
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `[${LISTBOX_OPTION_VALUE_ATTRIBUTE}]`
+      )
+    );
+    expect(
+      rows.map((row) => row.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE))
+    ).toEqual(["preset:check", "custom"]);
+    fireEvent.click(rows[0].querySelector("button")!);
+    expect(useEditorStore.getState().scriptUse).toBe("check");
+    const param = screen.getByLabelText("TARGET");
+    fireEvent.change(param, { target: { value: "src" } });
+    fireEvent.blur(param);
+    expect(useEditorStore.getState().scriptParams).toEqual({ TARGET: "src" });
+    fireEvent.click(screen.getByRole("button", { name: "Customize" }));
+    expect(useEditorStore.getState()).toMatchObject({
+      scriptUse: undefined,
+      scriptParams: undefined,
+      scriptCommand: "check",
+      scriptEnv: { FIXED: "yes", TARGET: "src" },
+      promptName: "Check",
+      scriptExecutionMode: "headless",
+      properties: {
+        secrets: ["TOKEN"],
+        color: "#123456",
+        errorBehavior: { onError: "continue" },
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Script source/ }));
+    const preset = document.querySelector<HTMLElement>(
+      `[${LISTBOX_OPTION_VALUE_ATTRIBUTE}="preset:check"]`
+    )!;
+    fireEvent.click(preset.querySelector("button")!);
+    fireEvent.click(screen.getByRole("button", { name: /Script source/ }));
+    const custom = document.querySelector<HTMLElement>(
+      `[${LISTBOX_OPTION_VALUE_ATTRIBUTE}="custom"]`
+    )!;
+    fireEvent.click(custom.querySelector("button")!);
+    expect(useEditorStore.getState().scriptUse).toBeUndefined();
   });
 
   it("writes script-step color through the shared property path", async () => {

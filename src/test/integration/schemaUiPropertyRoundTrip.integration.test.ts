@@ -683,7 +683,7 @@ const CONTENT_CONTROLS: ReadonlyMap<
   [
     "use",
     {
-      ids: ["script-step-preset-reference"],
+      ids: ["script-step-source"],
       renderSuite: "components/editor/StepEditor.test.tsx",
     },
   ],

@@ -1,5 +1,4 @@
 import React, {
-  Fragment,
   useCallback,
   useRef,
   useEffect,
@@ -43,6 +42,9 @@ import { StepColorField } from "./StepColorField";
 import { EditorFooter } from "./EditorFooter";
 import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import { ScriptConditionEditor } from "../shared/ScriptConditionEditor";
+import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
+import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
+import { CONDITION_SOURCE_KINDS } from "@utils/conditionPresetUi";
 import {
   getStepDraftContent,
   isPromptEditorStepType,
@@ -70,6 +72,7 @@ import {
   PROMPT_FILE_CONVERSION_TIMEOUT_MS,
 } from "../../types/messages";
 import {
+  CONDITION_USE_SITES,
   KEYBOARD_KEYS,
   STEP_TYPES,
   PROMPT_PROPERTIES,
@@ -1607,30 +1610,71 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       {/* Script step fields (script mode only) */}
       {isScriptMode && (
         <div className="flex flex-col flex-1 min-h-0 overflow-auto px-3 py-3 bg-editor-bg">
-          {!isBulkMode && scriptUse !== undefined && (
-            <div
-              className="space-y-2 rounded-sm border border-panel-border p-3 text-sm"
-              id="script-step-preset-reference"
-              data-testid="script-step-preset-reference"
-            >
-              <div className="text-xs font-semibold uppercase text-description-fg">
-                Preset
-              </div>
-              <div className="font-mono">{scriptUse}</div>
-              {scriptParams && Object.keys(scriptParams).length > 0 && (
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-xs">
-                  {Object.entries(scriptParams).map(([name, value]) => (
-                    <Fragment key={name}>
-                      <dt className="text-description-fg">{name}</dt>
-                      <dd className="break-all">{value}</dd>
-                    </Fragment>
-                  ))}
-                </dl>
+          {!isBulkMode && (
+            <div className="mb-4 space-y-2">
+              <label
+                htmlFor="script-step-source"
+                className="text-xs font-semibold uppercase text-description-fg"
+              >
+                Source
+              </label>
+              <ConditionSourceSelect
+                id="script-step-source"
+                schemaPath="steps[]"
+                triggerAriaLabel="Script source"
+                site={CONDITION_USE_SITES.SCRIPT_STEP}
+                conditions={workflowProperties.conditions}
+                value={
+                  scriptUse === undefined
+                    ? { kind: CONDITION_SOURCE_KINDS.CUSTOM }
+                    : { kind: CONDITION_SOURCE_KINDS.PRESET, name: scriptUse }
+                }
+                allowNone={false}
+                customLabel="Custom script"
+                disabled={isExternallyManaged}
+                onChange={(source) => {
+                  if (source.kind === CONDITION_SOURCE_KINDS.PRESET) {
+                    handleScriptChange({
+                      script: "",
+                      executionMode: scriptExecutionMode,
+                    });
+                    useEditorStore.setState({
+                      scriptUse: source.name,
+                      scriptParams: undefined,
+                      scriptMcpLiteralEnvKeys: undefined,
+                    });
+                  } else if (source.kind === CONDITION_SOURCE_KINDS.CUSTOM) {
+                    useEditorStore.setState({
+                      scriptUse: undefined,
+                      scriptParams: undefined,
+                      scriptMcpLiteralEnvKeys: undefined,
+                    });
+                  }
+                }}
+              />
+              {scriptUse !== undefined && (
+                <PresetReferenceSummary
+                  reference={{ use: scriptUse, params: scriptParams }}
+                  conditions={workflowProperties.conditions}
+                  site={CONDITION_USE_SITES.SCRIPT_STEP}
+                  idPrefix="script-step"
+                  disabled={isExternallyManaged}
+                  onChange={(reference) =>
+                    useEditorStore.setState({ scriptParams: reference.params })
+                  }
+                  onCustomize={(condition) => {
+                    handleScriptChange({
+                      ...condition,
+                      executionMode: scriptExecutionMode,
+                    } as ScriptConditionValue);
+                    useEditorStore.setState({
+                      scriptUse: undefined,
+                      scriptParams: undefined,
+                      scriptMcpLiteralEnvKeys: undefined,
+                    });
+                  }}
+                />
               )}
-              <p className="text-xs text-description-fg">
-                The script and its check come from this preset in the workflow's
-                conditions.
-              </p>
             </div>
           )}
           {!isBulkMode && scriptUse === undefined && (

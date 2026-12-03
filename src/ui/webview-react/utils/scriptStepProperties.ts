@@ -66,6 +66,17 @@ function getScriptStepReferenceUpdate(
     ...stepEnabledPatch(editor.enabled),
   };
   const clearProperties = [
+    "script",
+    "env",
+    "compareSource",
+    "operator",
+    "expected",
+    "ignoreCase",
+    "timeoutSec",
+    "shell",
+    "onPass",
+    "onFail",
+    ...(!editor.mcpLiteralEnvKeys?.length ? ["mcpLiteralEnvKeys"] : []),
     ...(!editor.params || Object.keys(editor.params).length === 0
       ? ["params"]
       : []),
@@ -129,6 +140,9 @@ export function getScriptStepPropertyUpdate(
   };
 
   const clearProperties = [
+    "use",
+    "params",
+    "mcpLiteralEnvKeys",
     ...(!editor.env || Object.keys(editor.env).length === 0 ? ["env"] : []),
     ...(editor.secrets === undefined ||
     (Array.isArray(editor.secrets) && editor.secrets.length === 0)
