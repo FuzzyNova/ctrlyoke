@@ -627,27 +627,40 @@ define them in the file.
     `utils/conditionPresetUi.ts`; drawer with multi-step preset selection
     (`be103bf79`); properties panel None / presets / Custom (`c4615f978`);
     `StepEditor` Source select (`02b48a7dc`).
-  - **Review findings, queued as round 4 step 1:** Customize resolves without
-    the settings retry default and its fallback drops the reference's
-    overrides; Customize is live on a non-fitting preset and copies end-only
-    fields into a pre-condition/script step; Customize on a script step drops
-    `mcpLiteralEnvKeys` for the param values it moves into `env`; script step
-    source/param edits don't set `isDirty`; a multi-step selection whose steps
-    share an identical custom condition shows an empty select; Extract writes
-    the "unresolved in parent" marker into the new file.
+  - Round 3 review findings: all six fixed in round 4.
+- **Round 4** (reviewed 2026-12-03, `npm test` green: extension 10125, UI
+  5610, packaging):
+  - Round 3 review fixes: Customize uses the settings retry default and keeps
+    the reference's overrides in its fallback, is disabled on a non-fitting
+    preset, keeps `mcpLiteralEnvKeys` for literal params; script source/param
+    edits mark the editor dirty; a bulk selection sharing a custom condition
+    shows a disabled Custom entry; Extract writes the original reference, not
+    the marker, unless the new file defines a different preset of that name
+    (`860aee973`). Review fix: dropped its CHANGELOG entry (fixes to
+    unreleased work).
+  - Stage 4a: `ConditionPresetsEditor` (single column, Used as, params,
+    add/delete/rename-when-unused, read-only rows with Duplicate,
+    `renderLeading` seam for stage 6) and `countPresetReferences` in
+    `src/types/ConditionPresetUsage.ts` (`f54158e72`).
+  - Stage 4b: `conditions` is a writable workflow property
+    (`WORKFLOW_PROPERTY_KEYS`, undo/redo); "Condition presets (N)" section on
+    the panel's Validation page; Edit preset and the no-presets hint reveal it
+    through `uiStore.revealConditionPresets`; reset still leaves
+    `conditions` alone (`bf0077e4a`).
 
 ### Next
 
-- **Round 4 (queued):**
-  1. Round 3 review fixes (above).
-  2. Stage 4a: `ConditionPresetsEditor` (shared, single column) and a pure
-     reference-count util.
-  3. Stage 4b: the "Condition presets (N)" section in
-     `WorkflowPropertiesPanel`, `conditions` writable through the properties
-     payload, Edit preset and the no-presets hint pointing at it.
-- **Round 5:** stage 5 (settings library and `defaults.conditions`, seeding,
-  reset keeping referenced presets) and the settings-page variant of the
-  editor (list beside editor when wide).
+- **Round 5 (queued):**
+  1. Round 4 cleanups: single-source the end-only fields and per-`usedAs`
+     actions; drop the `as unknown as` casts around `countPresetReferences`.
+  2. Stage 5 backend: settings schema, types, config plumbing, sensitivity,
+     reserved built-in names, seeding in `populateSettingsDefaults`, the
+     library and `defaults.conditions` reaching the webview settings store.
+  3. Stage 5 settings page: "Condition presets" card on
+     `DefaultsValidationPage` (built-ins first, read-only; checkbox = default
+     for new workflows; wide list-beside-editor layout; unknown-name badge).
+  4. Stage 5 reset: "Reset all to default" in the panel replaces
+     `conditions` with the seeded defaults, keeping referenced presets.
 - **Round 6:** stage 6 (library in the panel, differs badge, Save to library),
   then the whole-spec check.
 
@@ -697,6 +710,16 @@ define them in the file.
   while no step, member, final step or root references it; otherwise it is
   read-only with a tooltip giving the use count. References are never
   rewritten, so a rename can't silently change other steps.
+- **Seeding is per run, like the other defaults** (decision 9, round 5): a
+  source file with no `conditions` key gets the checked defaults in its
+  working file when a run or draft is created; nothing rewrites the source
+  file. `PromptFileParser` still warns about a reference the source file
+  can't resolve (the file isn't portable), while the run resolves it against
+  the seeded working file. Authors who want a portable file save
+  `conditions` into it (the panel writes it on the first preset edit).
+- **Library presets are validated like workflow presets** (round 5): the
+  settings schema references the workflow schema's `$defs/conditionPreset`,
+  and a library name equal to a built-in is a settings validation error.
 - **Deferred, low value:** "Did you mean" suggestions for a mistyped
   reference key (`PromptFileParser.getValidKeysAtPointer` only knows
   `$defs/endCondition` keys).

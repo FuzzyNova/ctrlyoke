@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Condition preset customization preserves reference overrides and literal script parameters, disables incompatible presets, and tracks script source edits. Bulk selection shows shared custom conditions, and extracting an unresolved inherited reference preserves its original name when possible.
-
 ### Fixed
 
 - An end condition with a `retryPrompt` and `maxRetries` but no `onFail` retries when it fails, and the step editor and execution preview now say so: On Fail shows Retry with the retry prompt and max retries, instead of Stop Workflow.
@@ -32,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add and edit workflow condition presets in the properties panel.
+- Workflow Properties has a **Condition presets** section (on the Validation page) to add, edit, rename and remove the workflow's presets; **Edit preset** on a reference opens its row there.
 
 - The script step editor's Source select and the workflow and step properties editors' Pre-Condition and End Condition selects list the workflow's condition presets that fit the field. Choosing one writes a `{ use: name }` reference and shows the preset read-only with its params and, for an end condition, retry overrides; **Customize** turns it into a custom condition, and a missing or non-fitting preset shows a warning. A multi-step selection can be given a preset too.
 
