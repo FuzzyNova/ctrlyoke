@@ -111,6 +111,14 @@ export interface RunViewLoadRollback {
   } | null;
   isViewingHistory: boolean;
   viewedLineageIsSystemGenerated: boolean;
+  /**
+   * Per-shown-run data `requestRunViewLoad` drops when the address changes (it
+   * belongs to the run being left), so a rollback that restores the address
+   * restores these with it.
+   */
+  childRunRows: ChildRunRowData[];
+  shownRunSummary: RunSummary | null;
+  shownRunBoundLive: boolean;
 }
 
 export interface ToastItem {
@@ -2817,7 +2825,18 @@ export const useUiStore = create<UiState & UiActions>()(
           isViewingHistory: previous.isViewingHistory,
           viewedLineageIsSystemGenerated:
             previous.viewedLineageIsSystemGenerated,
+          childRunRows: previous.childRunRows,
+          shownRunSummary: previous.shownRunSummary,
+          shownRunBoundLive: previous.shownRunBoundLive,
         };
+        // Child rows and the shown child summary describe the run on screen and
+        // are matched to steps by stepId, so they must not outlive the address
+        // they were read for: until the new snapshot arrives they would attach
+        // to the new run's steps.
+        const addressChanged = !areWorkflowAddressesEqual(
+          previous.displayedViewAddress,
+          address
+        );
         get().setDisplayedRunView(
           address,
           sameLineage ? summaries : [],
@@ -2829,6 +2848,13 @@ export const useUiStore = create<UiState & UiActions>()(
           pendingRunViewAddress: address,
           runViewLoadRetrying: false,
           runViewLoadRollback: rollback,
+          ...(addressChanged
+            ? {
+                childRunRows: [],
+                shownRunSummary: null,
+                shownRunBoundLive: false,
+              }
+            : {}),
           // A cross-lineage request is a workflow switch: until its snapshot
           // arrives the panels still render the previous workflow, so record
           // the target for instant header feedback and the switch overlay.

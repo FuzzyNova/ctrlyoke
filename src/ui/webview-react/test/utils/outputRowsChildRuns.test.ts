@@ -1,4 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@utils/logger", () => ({
+  WebviewLog: {
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+import { WebviewLog } from "@utils/logger";
 import {
   buildOutputRows,
   type OutputRenderRow,
@@ -222,5 +233,55 @@ describe("child summary rows in buildOutputRows", () => {
     const rows = build([settlement(1, QUEUE_1)], [childRow()]);
 
     expect(childRows(rows)[0]?.estimateSize).toBeGreaterThan(0);
+  });
+});
+
+describe("child rows: keys, attempt label and unmatched rows", () => {
+  const statusMessage = (target: { kind: "queue"; stepIndex: number }) =>
+    ({
+      kind: OUTPUT_HISTORY_KINDS.STATUS,
+      target,
+      timestampMs: 7000,
+      sequence: 1,
+      statusMessage: { message: "note", severity: "info", timestamp: 7000 },
+    }) as unknown as OrderedHistoryEntry;
+  const statusKeys = (rows: OutputRenderRow[]) =>
+    rows
+      .filter((row) => row.rowKind === OUTPUT_ROW_KINDS.STATUS)
+      .map((row) => row.key);
+
+  it("keeps status-row keys when a child placeholder drops out", () => {
+    const entries = [statusMessage({ kind: "queue", stepIndex: 0 })];
+    // Step 1 has only a running child, so it gets a placeholder message that
+    // sorts before step 0's status message and shifts its array position.
+    const withPlaceholder = build(entries, [
+      childRow({
+        executionState: EXECUTION_STATES.RUNNING,
+        startedAt: 0,
+      }),
+    ]);
+    const withoutPlaceholder = build(entries, []);
+
+    expect(statusKeys(withPlaceholder)).toEqual(statusKeys(withoutPlaceholder));
+    expect(statusKeys(withoutPlaceholder).length).toBeGreaterThan(0);
+  });
+
+  it("names the attempt of a lone row that is not the first", () => {
+    const rows = build(
+      [settlement(3, QUEUE_1)],
+      [childRow({ child: { segment: "lane", attempt: 3 } })]
+    );
+    expect(childRows(rows)).toHaveLength(1);
+    expect(childRows(rows)[0]?.showAttempt).toBe(true);
+  });
+
+  it("logs a running row whose step is not in the run", () => {
+    build(
+      [],
+      [childRow({ stepId: "gone", executionState: EXECUTION_STATES.RUNNING })]
+    );
+    expect(WebviewLog.debug).toHaveBeenCalledWith(
+      expect.stringContaining("gone")
+    );
   });
 });

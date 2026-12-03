@@ -5844,6 +5844,14 @@ export class WorkflowOrchestrator
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
       runRef,
     } as const;
+    const inlineAddress = {
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: targetBase,
+      inlinePath: plan.inlinePath,
+    } as const;
+    const openedAddress: WorkflowViewAddress =
+      plan.inlinePath.length === 0 ? targetBase : inlineAddress;
     if (plan.inlinePath.length === 0) {
       // Nothing to project: land on the new run's own view.
       const send = reply ?? this.requireViewSink(clientId);
@@ -5854,23 +5862,15 @@ export class WorkflowOrchestrator
         await this.loadRunViewForClient(targetBase, send, clientId);
       }
     } else {
-      await this.openInlineAddress(
-        clientId,
-        {
-          address: {
-            workflowKey: base.workflowKey,
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-            base: targetBase,
-            inlinePath: plan.inlinePath,
-          },
-        },
-        reply
-      );
+      await this.openInlineAddress(clientId, { address: inlineAddress }, reply);
     }
     if (plan.selectStepIndex !== undefined) {
       (reply ?? this.requireViewSink(clientId))({
         type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
         index: plan.selectStepIndex,
+        // The view the index belongs to: the client drops the message if it is
+        // not showing it (its RUN_VIEW_LOADED was superseded or dropped).
+        viewAddress: openedAddress,
       });
     }
   }

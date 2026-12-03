@@ -1682,3 +1682,54 @@ describe("observedRunningWorkflowIds", () => {
     expect([...store().observedRunningWorkflowIds]).toEqual([]);
   });
 });
+
+describe("requestRunViewLoad and the shown run's child data", () => {
+  const address = (runRef: string) =>
+    ({
+      workflowKey: "wf-1",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef,
+    }) as never;
+  const rows = [{ name: "child" }] as never;
+  const shownSummary = { runId: 9 } as never;
+
+  function showRunWithChildData() {
+    store().setDisplayedRunView(address("run-a"), [], undefined);
+    useUiStore.setState({
+      childRunRows: rows,
+      shownRunSummary: shownSummary,
+      shownRunBoundLive: true,
+    });
+  }
+
+  it("clears child rows and the shown summary when the address changes", () => {
+    showRunWithChildData();
+
+    store().requestRunViewLoad(address("run-b"), [], undefined);
+
+    expect(store().childRunRows).toEqual([]);
+    expect(store().shownRunSummary).toBeNull();
+    expect(store().shownRunBoundLive).toBe(false);
+  });
+
+  it("keeps them for a reload of the same address", () => {
+    showRunWithChildData();
+
+    store().requestRunViewLoad(address("run-a"), [], undefined);
+
+    expect(store().childRunRows).toBe(rows);
+    expect(store().shownRunSummary).toBe(shownSummary);
+  });
+
+  it("restores them with the address when the load is rolled back", () => {
+    showRunWithChildData();
+    store().requestRunViewLoad(address("run-b"), [], undefined);
+
+    store().rollbackRunViewLoad();
+
+    expect(store().displayedViewAddress).toEqual(address("run-a"));
+    expect(store().childRunRows).toBe(rows);
+    expect(store().shownRunSummary).toBe(shownSummary);
+    expect(store().shownRunBoundLive).toBe(true);
+  });
+});

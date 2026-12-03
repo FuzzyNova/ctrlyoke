@@ -293,6 +293,31 @@ const OutputSectionInner: React.FC = () => {
       : shownRunBoundLive &&
         liveWorkflowSummary !== undefined &&
         isWorkflowActive(executionState);
+    // A bound child that has just settled: the load-time summary still reads
+    // running with the tokens and duration it had then, but the live summary
+    // this client is bound to holds the final ones. The state itself comes from
+    // the view's own execution state, which tracks the shown child.
+    const settledBoundChild =
+      !bannerAddress &&
+      shownRunBoundLive &&
+      liveWorkflowSummary !== undefined &&
+      !isDisplayedExecutionRun;
+    if (settledBoundChild) {
+      return {
+        runId: displayedRunSummary.runId,
+        address: bannerAddress,
+        startedAt:
+          liveWorkflowSummary.startedAt ?? displayedRunSummary.startedAt,
+        executionState,
+        stopReason: stopReason ?? displayedRunSummary.stopReason,
+        pauseReason,
+        tokenTotals:
+          liveWorkflowSummary.tokenTotals ?? displayedRunSummary.tokenTotals,
+        duration: liveRunDuration({ ...liveWorkflowSummary, executionState }),
+        worktree: displayedRunSummary.worktree,
+        importedFrom: displayedRunSummary.importedFrom,
+      };
+    }
     if (!isDisplayedExecutionRun) {
       const matchingHistoryMetadata =
         historyRunMetadata?.runId === displayedRunSummary.runId

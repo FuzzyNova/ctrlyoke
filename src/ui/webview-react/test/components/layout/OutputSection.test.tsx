@@ -838,6 +838,35 @@ describe("OutputSection", () => {
       expect(banner).toHaveAttribute("data-execution-state", "completed");
     });
 
+    it("takes the final tokens and state from the live summary when a bound child settles", () => {
+      const live = {
+        ...parentLive,
+        tokenTotals: { total: 4242 },
+        executionTimeMs: 9000,
+        executionTimeUpdatedAt: 1,
+      };
+      showChild(true, "running", "running");
+      useUiStore.setState({ loadedWorkflows: [live as never] });
+      render(<OutputSection />);
+      expect(screen.getByTestId("run-banner")).toHaveAttribute(
+        "data-execution-state",
+        "running"
+      );
+
+      act(() => {
+        useWorkflowStore.setState({ executionState: "completed" as never });
+        useUiStore.setState({
+          loadedWorkflows: [
+            { ...live, executionState: "completed" as never } as never,
+          ],
+        });
+      });
+
+      const banner = screen.getByTestId("run-banner");
+      expect(banner).toHaveAttribute("data-execution-state", "completed");
+      expect(banner).toHaveTextContent("4242");
+    });
+
     it("shows the child's own summary for a stored attempt this window does not run", () => {
       showChild(false, "completed", "stopped");
       render(<OutputSection />);

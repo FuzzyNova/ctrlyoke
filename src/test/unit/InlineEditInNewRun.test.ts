@@ -223,6 +223,13 @@ suite("Edit in a new run (design §2.6)", () => {
       selected.map((message) => message.index),
       [2]
     );
+    // The select names the view it belongs to, so a client that never loaded
+    // that view can drop it.
+    assert.deepStrictEqual(selected[0].viewAddress, {
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: view.runRef,
+    });
     await fs.access(
       WorkflowPaths.runFilePath(workspace, workflowKey, view.runRef)
     );

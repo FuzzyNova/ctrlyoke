@@ -988,10 +988,21 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   // SELECT_PROMPT_FOR_EDIT - The host asks to select a step once its view is
   // loaded (Edit in a new run on a file-backed step). It follows that view's
-  // RUN_VIEW_LOADED in order, so the step list it indexes is already applied.
+  // RUN_VIEW_LOADED in order, so the step list it indexes is already applied
+  // when that load landed. It names the view the index belongs to and is dropped
+  // unless that view is on screen: a load that was superseded or dropped would
+  // otherwise select that index in whatever view is loaded instead.
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT] = (message) => {
     const index = message.index;
+    if (
+      !areWorkflowAddressesEqual(
+        message.viewAddress,
+        useUiStore.getState().displayedViewAddress
+      )
+    ) {
+      return;
+    }
     const step =
       typeof index === "number" && Number.isInteger(index)
         ? useWorkflowStore.getState().steps[index]

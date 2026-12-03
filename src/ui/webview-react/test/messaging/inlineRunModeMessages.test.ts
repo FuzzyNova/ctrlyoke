@@ -312,7 +312,12 @@ describe("SELECT_PROMPT_FOR_EDIT from the host", () => {
         descriptorRevision: 2,
       })
     );
-    act(() => dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, { index: 1 }));
+    act(() =>
+      dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, {
+        index: 1,
+        viewAddress: BASE,
+      })
+    );
 
     expect(selected()).toMatchObject({
       kind: FINAL_STEP_PHASES.QUEUE,
@@ -320,9 +325,57 @@ describe("SELECT_PROMPT_FOR_EDIT from the host", () => {
     });
   });
 
+  it("is dropped when the view it names never loaded", () => {
+    const other = { ...BASE, runRef: "run-new" } as never;
+    // The client is still on the old view: the new run's RUN_VIEW_LOADED was dropped.
+    act(() =>
+      dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+        address: BASE,
+        workingFile: {
+          steps: [{ prompt: "first" }, { prompt: "second" }],
+          definitionRevision: 5,
+        },
+        runSummaries: [],
+        workflowProperties: {},
+        descriptorRevision: 2,
+      })
+    );
+    const before = selected();
+    act(() =>
+      dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, {
+        index: 1,
+        viewAddress: other,
+      })
+    );
+    expect(selected()).toEqual(before);
+  });
+
+  it("is dropped without a view address", () => {
+    act(() =>
+      dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+        address: BASE,
+        workingFile: {
+          steps: [{ prompt: "a" }, { prompt: "b" }],
+          definitionRevision: 5,
+        },
+        runSummaries: [],
+        workflowProperties: {},
+        descriptorRevision: 2,
+      })
+    );
+    const before = selected();
+    act(() => dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, { index: 1 }));
+    expect(selected()).toEqual(before);
+  });
+
   it("ignores an index the loaded steps do not have", () => {
     const before = selected();
-    act(() => dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, { index: 7 }));
+    act(() =>
+      dispatch(MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, {
+        index: 7,
+        viewAddress: BASE,
+      })
+    );
     expect(selected()).toEqual(before);
   });
 });

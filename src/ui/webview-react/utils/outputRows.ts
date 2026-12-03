@@ -56,6 +56,8 @@ import {
 } from "@root/utils/ChildRunSelector";
 import { settlementChildKey } from "@root/utils/ChildRunIdentity";
 import { buildChildRunRowDisplay } from "./subWorkflowDisplay";
+import { isExecutionBusy } from "./status";
+import { WebviewLog } from "@utils/logger";
 import {
   normalizeTextForLayout,
   sanitizeTerminalOutput,
@@ -1993,7 +1995,14 @@ function groupChildRunRows(
   const groups = new Map<string, ChildRunRowGroup>();
   for (const row of childRunRows ?? []) {
     const target = childRunRowTarget(row, steps);
-    if (!target) continue;
+    if (!target) {
+      if (isExecutionBusy(row.executionState)) {
+        WebviewLog.debug(
+          `[outputRows] running child row matches no step: stepId=${row.stepId} segment=${row.child.segment}`
+        );
+      }
+      continue;
+    }
     const key = getTargetKey(target);
     const group = groups.get(key);
     if (group) group.rows.push(row);
@@ -2616,6 +2625,9 @@ export function buildOutputRows(
     input.allMessages,
     childRowGroups
   );
+  const originalMessageIndex = new Map<OutputMessage, number>(
+    input.allMessages.map((message, index) => [message, index])
+  );
   // A settlement is replaced only when its child's row arrived; one without a
   // row (the host could not read it) keeps its status line rather than vanish.
   const replacedSettlementKeys = new Set(
@@ -2637,7 +2649,9 @@ export function buildOutputRows(
         target,
         child,
         stepLabel,
-        showAttempt: group.rows.length > 1,
+        // A lone row of a later attempt (earlier ones omitted or gone) still
+        // names its attempt, or it reads as the step's first run.
+        showAttempt: group.rows.length > 1 || child.child.attempt !== 1,
         estimateSize: 0,
       });
     }
@@ -3026,7 +3040,9 @@ export function buildOutputRows(
       if (message.isActivity) previousActivityTargetKey = targetKey;
       previousRowTargetKey = targetKey;
       rows.push({
-        key: `${targetKey}:status:${messageIndex}`,
+        // Positional in the caller's messages, not in the placeholder-augmented
+        // array, so a placeholder appearing or leaving never re-keys later rows.
+        key: `${targetKey}:status:${originalMessageIndex.get(message) ?? messageIndex}`,
         rowKind: OUTPUT_ROW_KINDS.STATUS,
         target,
         status: message.data as OutputStatusMessage,
