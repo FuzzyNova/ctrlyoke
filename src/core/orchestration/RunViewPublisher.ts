@@ -260,6 +260,7 @@ const CHILD_ROWS_THROTTLE_MS = 500;
 /** Owns addressed run-view reads, fan-out, identity publication, and refreshes. */
 export class RunViewPublisher implements RunLifecycleViewPort {
   private readonly childRunRowReader = new ChildRunRowReader();
+  private disposed = false;
   private readonly childRowTimers = new Map<
     string,
     ReturnType<typeof setTimeout>
@@ -319,6 +320,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const root = this.host.workspaceRoot;
     if (!root) return;
     const stillShown = (): boolean => {
+      // A dispose() while a read is in flight must not arm the retry or push.
+      if (this.disposed) return false;
       const shown = this.shownRunOfClient(clientId);
       return !!shown && WorkflowPaths.isSameRunAddress(shown, child);
     };
@@ -338,7 +341,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         }, CHILD_ROWS_THROTTLE_MS);
         this.childRowTimers.set(timerKey, timer);
       });
-      if (!this.childRowTimers.has(timerKey) && !stillShown()) return;
       if (!stillShown()) return;
       summary = await history.getRunSummaryAtAddress(child);
     }
@@ -454,6 +456,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const timer of this.childRowTimers.values()) clearTimeout(timer);
     this.childRowTimers.clear();
     this.rowRuns.clear();
