@@ -1,8 +1,10 @@
 # Antigravity Step-Database Diffs Plan
 
-**Status:** Backlog. Not started.
-**Priority:** P2. Antigravity edits render today, but only as a
-`Target`→`Replacement` fragment diff with no line numbers, and per-edit Undo is
+**Status:** Implemented 2026-12-02 (`AntigravityStepDatabase`,
+`AntigravityFileEditPayload`, wired through `AntigravityLogParser.readFileEditPatch`).
+See "Implementation notes" at the end for what the agy 1.5.22 probes changed.
+**Priority:** P2. Antigravity edits rendered only as a
+`Target`→`Replacement` fragment diff with no line numbers, and per-edit Undo was
 unavailable for them. This restores real diffs and per-edit Undo for agy 1.5+.
 
 ## Why this exists
@@ -221,3 +223,44 @@ All of this is provider-local to `src/core/harness/antigravity/`.
   details). The transcript stays the source of truth for content and pairing.
 - A general protobuf decoder or `.proto` definitions for agy's schema.
 - Replacing the `Showing lines X-Y of N` parsing with the `ReadFile` message.
+
+## Implementation notes (agy 1.5.22, macOS, 2026-12-02)
+
+Probed headless with `Claude Sonnet 5.5 (Low)` (agy 1.5.22 rejects the
+`gemini-3.8-flash-low` ID it listed earlier; use a label from its error output).
+
+- **Diff field 2 is the old file's line count**, not the number of entries
+  (counting the trailing empty entry; absent for a create). The reader ignores it.
+- **CRLF:** each line's text keeps its `\r`. The patch builder strips it, so
+  hunks are LF like `WorkspaceSnapshotService`'s and match the LF-normalized
+  content the reverse-patch undo applies to.
+- **BOM:** agy strips the UTF-8 BOM from line 1, so for a BOM file a hunk
+  touching line 1 has context without it. Reverse-patching such an edit then
+  fails cleanly ("Patch did not apply cleanly"); the whole-prompt undo still works.
+- **Trailing newline:** a file without one has no trailing empty entry, and
+  `structuredPatch` emits `\ No newline at end of file` as expected. One quirk:
+  an `Overwrite` of a no-newline file with content ending in `\n` also had no
+  trailing entry. Overwrites stay `FILE_WRITE`, so this is unused today, but
+  don't trust the marker for kind 2 overwrites if that changes.
+- **Failed edits** (`status` 7 in the DB, `ERROR` in the transcript) have no
+  `FileEdit`; the parser only looks up `DONE` results anyway.
+- **Subagents:** confirmed `<childId>.db` uses the same layout and its `idx`
+  matches the child transcript's `step_index`.
+- **`node:sqlite`** loads without a warning on Node 24.22 and 26. The loader
+  still filters the SQLite `ExperimentalWarning` Node 22.13–23 print. esbuild
+  leaves `require("node:sqlite")` external in `out/extension.js` and `out/cli.js`.
+
+Decisions on the open questions:
+
+- **Gating:** the lookup runs only for `edit_file` and `write_file` with
+  `Append: true` (`AntigravityToolEventBuilder.stepDatabasePatchPath`). Pre-1.5
+  tools keep their result diff block; 1.4.x DB layout was not checked.
+- **Overwrite rendering:** unchanged, still `FILE_WRITE` with snapshot undo.
+- **Wrong-row guard:** the `FileEdit` path must match the call's `Path`
+  (`sameCliFilePath`), or the transcript fallback is used.
+- **`replaceAll`** comes from the result text ("Made N replacements"), which is
+  exact and works without the database, rather than from counting patch changes.
+- **Size cap:** payloads over 20 MB are skipped in SQL (`length(step_payload)`),
+  never loaded.
+- **Not verified:** Windows (DB path, read-only opens against agy's WAL
+  checkpointing on NTFS), binary files, and very large files beyond the 20k-line case.

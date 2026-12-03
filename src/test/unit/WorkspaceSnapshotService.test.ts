@@ -496,6 +496,49 @@ suite("WorkspaceSnapshotService", function () {
       "deleted before\n"
     );
   });
+
+  test("per-edit reverse patch keeps a CRLF file's line endings", async () => {
+    // A per-edit undo instruction is built from the harness's own FILE_EDIT
+    // patch, so it has no lineEnding. Claude Code and agy both report LF hunk
+    // lines for a CRLF file (probed: Claude Code Edit, agy 1.5.22 edit_file).
+    await writeWorkspaceFile("crlf.txt", "alpha\r\nBETA\r\ngamma\r\n");
+    await writeWorkspaceFile("lf.txt", "alpha\nBETA\ngamma\n");
+    const edit = [
+      {
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 3,
+        lines: [" alpha", "-beta", "+BETA", " gamma"],
+      },
+    ];
+
+    const result = await snapshotService.undoFiles(
+      [
+        {
+          path: "crlf.txt",
+          action: UNDO_FILE_ACTIONS.REVERSE_PATCH,
+          structuredPatch: edit,
+        },
+        {
+          path: "lf.txt",
+          action: UNDO_FILE_ACTIONS.REVERSE_PATCH,
+          structuredPatch: edit,
+        },
+      ],
+      workspaceRoot
+    );
+
+    assert.deepStrictEqual(result.failedFiles, []);
+    assert.strictEqual(
+      await fs.readFile(path.join(workspaceRoot, "crlf.txt"), "utf8"),
+      "alpha\r\nbeta\r\ngamma\r\n"
+    );
+    assert.strictEqual(
+      await fs.readFile(path.join(workspaceRoot, "lf.txt"), "utf8"),
+      "alpha\nbeta\ngamma\n"
+    );
+  });
 });
 
 // ── Multi-root (multiple repos) ─────────────────────────────────────────────

@@ -25,6 +25,7 @@ import {
   SNAPSHOT_UNAVAILABLE_REASONS,
   UNDO_FILE_ACTIONS,
   MAX_CONTENT_SIZE,
+  LINE_ENDINGS,
   type SnapshotStrategy,
   type SnapshotUnavailableReason,
   NODE_ERROR_CODES,
@@ -51,6 +52,12 @@ const execFileAsync = promisify(execFile);
 /** Normalize Windows line endings to LF before diff computation. */
 function normalizeLf(content: string): string {
   return content.replace(/\r\n/g, "\n");
+}
+
+/** Whether every line break in `content` is CRLF (and there is at least one). */
+function usesCrlfThroughout(content: string): boolean {
+  const lineBreaks = content.match(/\n/g)?.length ?? 0;
+  return lineBreaks > 0 && content.match(/\r\n/g)?.length === lineBreaks;
 }
 const BINARY_CHECK_SIZE = 8 * 1024; // 8 KB
 
@@ -1701,11 +1708,17 @@ export class WorkspaceSnapshotService {
             });
             continue;
           }
-          // Re-apply the original line endings if the file was CRLF before the prompt ran.
-          const restoredContent =
-            instruction.lineEnding === "crlf"
-              ? patched.replace(/\r?\n/g, "\r\n")
-              : patched;
+          // Re-apply CRLF when the prompt's snapshot recorded it, or when the file
+          // is still CRLF throughout. A per-edit undo instruction is built from the
+          // harness's own FILE_EDIT patch (Claude, agy) and carries no lineEnding,
+          // so without the second check undoing one edit rewrote the file as LF.
+          // A mixed-ending file stays LF-normalized, as before.
+          const restoreCrlf =
+            instruction.lineEnding === LINE_ENDINGS.CRLF ||
+            usesCrlfThroughout(currentContent);
+          const restoredContent = restoreCrlf
+            ? patched.replace(/\r?\n/g, "\r\n")
+            : patched;
           await fs.promises.writeFile(absPath, restoredContent, "utf8");
           restoredFiles.push(instruction.path);
           // Redo: restore the pre-undo state (what was in the file before we reversed the patch).

@@ -22,7 +22,14 @@ import {
   TokenUsage,
   UniversalCliOutput,
   BackgroundWorkHoldSnapshot,
+  UnifiedDiffHunk,
 } from "../../../types/CliOutputTypes";
+import { sameCliFilePath } from "../../../utils/CliEventVisibility";
+import { AntigravityStepDatabase } from "./AntigravityStepDatabase";
+import {
+  buildAntigravityFileEditPatch,
+  readAntigravityFileEdit,
+} from "./AntigravityFileEditPayload";
 import { getAntigravityContextWindowSize } from "../../../utils/ModelConstants";
 import {
   AntigravityTranscriptEntry,
@@ -98,6 +105,8 @@ interface AntigravityLogEvent extends BaseCliEvent {
   toolCallId?: string;
   resultEntry?: AntigravityTranscriptEntry;
   taskId?: string;
+  /** Step-database hunks for an agy 1.5+ file edit (hunks only, never whole files). */
+  fileEditPatch?: UnifiedDiffHunk[];
   model?: string;
   contextWindowUsedTokens?: number;
   contextWindowSize?: number;
@@ -157,6 +166,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
   private cachedSessionId?: string;
   private cachedLastConversationsSessionId?: string;
   private readonly transcriptReader = new AntigravityTranscriptReader();
+  private readonly stepDatabase = new AntigravityStepDatabase();
   private readonly subagentFollower = new SubagentSourceFollower();
   getSubagentFollower(): SubagentSourceFollower {
     return this.subagentFollower;
@@ -524,6 +534,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
         eventId: antigravityEvent.eventId,
         toolCallId: antigravityEvent.toolCallId,
         taskId: antigravityEvent.taskId,
+        fileEditPatch: antigravityEvent.fileEditPatch,
       });
       return [...mapped, ...completionUpdates];
     }
@@ -751,6 +762,7 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
           toolCallId: pendingCall?.toolCallId,
           resultEntry: entry,
           taskId: this.extractTaskId(entry),
+          fileEditPatch: this.readFileEditPatch(call, entry, sessionId),
           ...base,
         },
       ];
@@ -904,6 +916,12 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
             toolCallId: pending
               ? `${record.eventId}:tool-${pending.index}`
               : record.eventId,
+            // A subagent's steps live in its own `<childId>.db`.
+            fileEditPatch: this.readFileEditPatch(
+              pending?.call,
+              entry,
+              childId
+            ),
           });
         },
         usage: ({ record }) => {
@@ -918,6 +936,39 @@ export class AntigravityLogParser extends BaseLogParser implements ILogParser {
         isComplete: () => false,
       });
     }
+  }
+
+  /**
+   * agy 1.5's `edit_file` result has no diff, but the conversation's step
+   * database holds the whole-file line diff under the same `step_index`
+   * (`AntigravityStepDatabase`). Agy commits that row no later than the
+   * transcript line, so it is readable by the time the line is mapped.
+   * Returns `undefined` (the transcript-only fallback) whenever the call does
+   * not need it, the step failed, or the row is missing, unreadable or for a
+   * different file.
+   */
+  private readFileEditPatch(
+    call: AntigravityPlannerToolCall | undefined,
+    result: AntigravityTranscriptEntry,
+    conversationId: string
+  ): UnifiedDiffHunk[] | undefined {
+    const expectedPath =
+      AntigravityToolEventBuilder.stepDatabasePatchPath(call);
+    if (
+      !expectedPath ||
+      result.status !== ANTIGRAVITY_WIRE_VALUES.DONE ||
+      typeof result.step_index !== "number"
+    ) {
+      return undefined;
+    }
+    const payload = this.stepDatabase.readStepPayload(
+      conversationId,
+      result.step_index
+    );
+    const edit = payload && readAntigravityFileEdit(payload);
+    if (!edit || !sameCliFilePath(edit.path, expectedPath)) return undefined;
+    const hunks = buildAntigravityFileEditPatch(edit);
+    return hunks.length > 0 ? hunks : undefined;
   }
 
   private isToolResultEntry(entry: AntigravityTranscriptEntry): boolean {

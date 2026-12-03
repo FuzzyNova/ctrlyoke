@@ -6,6 +6,7 @@ import {
   FileWriteData,
   McpToolCallData,
   ToolCall,
+  UnifiedDiffHunk,
   WebSearchData,
   AskUserQuestionData,
   AskUserQuestionEntry,
@@ -39,6 +40,12 @@ export interface AntigravityToolMapping {
   eventId?: string;
   toolCallId?: string;
   taskId?: string;
+  /**
+   * Hunks rebuilt from agy's step database for this result (see
+   * `stepDatabasePatchPath`). Absent when the database was unreadable; the
+   * builder then falls back to the call's arguments.
+   */
+  fileEditPatch?: UnifiedDiffHunk[];
 }
 
 /**
@@ -49,6 +56,25 @@ export interface AntigravityToolMapping {
 export class AntigravityToolEventBuilder {
   static isAskUserQuestionTool(toolName: string | undefined): boolean {
     return toolName?.toLowerCase() === ANTIGRAVITY_TOOL_NAMES.ASK_QUESTION;
+  }
+
+  /**
+   * The file path whose step-database diff this call's `FILE_EDIT` would use,
+   * or `undefined` when the call does not need one. Only agy 1.5+ edits that
+   * render as `FILE_EDIT` need it: `edit_file`, whose result has no diff, and
+   * `write_file` with `Append`. Pre-1.5 tools carry a diff block in their
+   * result, and a create or overwrite stays a snapshot-undone `FILE_WRITE`.
+   */
+  static stepDatabasePatchPath(
+    call: AntigravityPlannerToolCall | undefined
+  ): string | undefined {
+    if (!call) return undefined;
+    const args = call.args ?? {};
+    const name = call.name.toLowerCase();
+    const needsPatch =
+      name === ANTIGRAVITY_TOOL_NAMES.EDIT_FILE ||
+      (name === ANTIGRAVITY_TOOL_NAMES.WRITE_FILE && this.isAppend(args));
+    return needsPatch ? this.pathArg(args) : undefined;
   }
 
   static build(mapping: AntigravityToolMapping): CliEvent[] {
@@ -163,7 +189,14 @@ export class AntigravityToolEventBuilder {
       result.type === ANTIGRAVITY_ENTRY_TYPES.CODE_ACTION ||
       ANTIGRAVITY_FILE_WRITE_TOOL_NAMES.has(normalizedName)
     ) {
-      return this.buildCodeAction(call, result, timestamp, success, error);
+      return this.buildCodeAction(
+        call,
+        result,
+        timestamp,
+        success,
+        error,
+        mapping.fileEditPatch
+      );
     }
 
     if (
@@ -468,7 +501,8 @@ export class AntigravityToolEventBuilder {
     result: AntigravityTranscriptEntry,
     timestamp: number,
     success: boolean,
-    error: string | undefined
+    error: string | undefined,
+    fileEditPatch: UnifiedDiffHunk[] | undefined
   ): CliEvent[] {
     const args = call?.args ?? {};
     const toolName = call?.name.toLowerCase() ?? "";
@@ -488,14 +522,16 @@ export class AntigravityToolEventBuilder {
 
     // agy 1.5 `write_file` with `Append: true` adds `Content` to the end of
     // the file, yet still reports "Created file.": show the added text as an
-    // edit rather than as a write that replaced the file.
-    if (args.Append === true) {
+    // edit rather than as a write that replaced the file. The step-database
+    // patch places it at its real line numbers.
+    if (this.isAppend(args)) {
       return [
         {
           type: CLI_EVENT_TYPES.FILE_EDIT,
           timestamp,
           data: {
             path,
+            structuredPatch: fileEditPatch,
             oldContent: "",
             newContent: content,
             status,
@@ -527,10 +563,12 @@ export class AntigravityToolEventBuilder {
     }
 
     // agy 1.5 `edit_file` reports only "Made N replacement(s) in <path>
-    // starting at line L (+a/-b lines)." with no diff block, so the
-    // Target/Replacement arguments are the only diff source.
-    const diff = this.diffBlock(resultText) ?? resultText;
-    const structuredPatch = CliParseUtils.parseUnifiedDiff(diff);
+    // starting at line L (+a/-b lines)." with no diff block. Its real diff
+    // comes from the step database; Target/Replacement remain the fallback.
+    const structuredPatch =
+      fileEditPatch ??
+      CliParseUtils.parseUnifiedDiff(this.diffBlock(resultText) ?? resultText);
+    const replacements = this.replacementCount(resultText);
     return [
       {
         type: CLI_EVENT_TYPES.FILE_EDIT,
@@ -538,6 +576,8 @@ export class AntigravityToolEventBuilder {
         data: {
           path,
           structuredPatch,
+          // `edit_file` replaces every occurrence of Target.
+          replaceAll: replacements === undefined ? undefined : replacements > 1,
           oldContent: this.stringArg(args, [
             "TargetContent",
             "Target",
@@ -732,6 +772,17 @@ export class AntigravityToolEventBuilder {
     const isSegmentRead =
       lineStart > 1 || (totalLines !== undefined && lineEnd < totalLines);
     return isSegmentRead ? { lineStart, lineEnd } : {};
+  }
+
+  /** agy 1.5 `write_file` appends `Content` instead of replacing the file. */
+  private static isAppend(args: Record<string, unknown>): boolean {
+    return args.Append === true;
+  }
+
+  /** N from agy 1.5 `edit_file`'s "Made N replacement(s) in …" result. */
+  private static replacementCount(text: string): number | undefined {
+    const match = text.match(/\bMade (\d+) replacements? in\b/);
+    return match ? Number(match[1]) : undefined;
   }
 
   private static diffBlock(text: string): string | undefined {

@@ -9,8 +9,16 @@ import { AntigravityToolEventBuilder } from "../../core/harness/antigravity/Anti
 import { ANTIGRAVITY_TOOL_NAMES } from "../../core/harness/antigravity/AntigravityProtocolConstants";
 import {
   ANTIGRAVITY_ENTRY_TYPES,
+  ANTIGRAVITY_FILE_EDIT_KINDS,
+  ANTIGRAVITY_FILE_EDIT_LINE_OPS,
   ANTIGRAVITY_WIRE_VALUES,
 } from "../../core/harness/antigravity/AntigravityProtocolConstants";
+import type { AntigravityTranscriptRecord } from "../../core/harness/antigravity/AntigravityTranscriptReader";
+import {
+  editLines,
+  encodeFileEditPayload,
+  writeAntigravityStepDatabase,
+} from "../helpers/antigravityStepDatabase";
 import {
   CLI_EVENT_TYPES,
   HARNESS_IDS,
@@ -1596,8 +1604,14 @@ suite("AntigravityLogParser", () => {
             /^target content not found/
           );
 
+          // No step database exists in this home, so the transcript's
+          // Target/Replacement stay the only diff source.
+          assert.strictEqual((edit as FileEditData).structuredPatch, undefined);
+          assert.strictEqual((edit as FileEditData).replaceAll, false);
+
           assert.strictEqual((deletion as FileEditData).oldContent, "x");
           assert.strictEqual((deletion as FileEditData).newContent, "");
+          assert.strictEqual((deletion as FileEditData).replaceAll, true);
 
           assert.strictEqual(
             (failedRead as FileReadData).path,
@@ -1619,8 +1633,284 @@ suite("AntigravityLogParser", () => {
           assert.strictEqual((append as FileEditData).path, created);
           assert.strictEqual((append as FileEditData).oldContent, "");
           assert.strictEqual((append as FileEditData).newContent, "second");
+          assert.strictEqual(
+            (append as FileEditData).structuredPatch,
+            undefined
+          );
         }
       );
+    });
+
+    suite("step-database diffs (agy 1.5+)", () => {
+      const sessionId = "99999999-9999-4999-8999-999999999999";
+      const file = "/workspace/sample.txt";
+      const { ADDED, UNCHANGED } = ANTIGRAVITY_FILE_EDIT_LINE_OPS;
+      const sampleLines = Array.from(
+        { length: 40 },
+        (_value, index) => `line ${index + 1}`
+      );
+
+      const record = (
+        entry: Record<string, unknown>,
+        lineNumber: number
+      ): AntigravityTranscriptRecord => ({
+        entry: {
+          source: "MODEL",
+          status: "DONE",
+          created_at: "2026-11-30T16:42:10Z",
+          ...entry,
+        } as AntigravityTranscriptRecord["entry"],
+        eventId: `event-${lineNumber}`,
+        lineNumber,
+      });
+      /** A planner call plus its result at `stepIndex`, as agy writes them. */
+      const callAndResult = (
+        stepIndex: number,
+        name: string,
+        args: Record<string, unknown>,
+        content: string,
+        status = "DONE"
+      ): AntigravityTranscriptRecord[] => [
+        record(
+          {
+            type: "PLANNER_RESPONSE",
+            step_index: stepIndex - 1,
+            tool_calls: [{ name, args }],
+          },
+          stepIndex * 2
+        ),
+        record(
+          { type: "GENERIC", status, step_index: stepIndex, content },
+          stepIndex * 2 + 1
+        ),
+      ];
+      const editPayload = (
+        changes: ReadonlyMap<number, string>,
+        filePath = file
+      ) =>
+        encodeFileEditPayload({
+          kind: ANTIGRAVITY_FILE_EDIT_KINDS.EDIT,
+          path: filePath,
+          lines: editLines(sampleLines, changes),
+        });
+      const fileEvents = (
+        parser: AntigravityLogParser,
+        records: AntigravityTranscriptRecord[]
+      ) =>
+        parser
+          .parseTranscriptRecords(records, sessionId)
+          .flatMap((event) => parser.extractStructuredEventsFromEvent(event))
+          .filter(
+            (event) =>
+              event.type === CLI_EVENT_TYPES.FILE_EDIT ||
+              event.type === CLI_EVENT_TYPES.FILE_WRITE
+          );
+
+      test("edit_file and an append get real hunks from the step database", async () => {
+        await withTemporaryHome((homeDir) => {
+          writeAntigravityStepDatabase(homeDir, sessionId, [
+            {
+              idx: 2,
+              payload: editPayload(
+                new Map([
+                  [11, "line twelve"],
+                  [29, "line twelve"],
+                ])
+              ),
+            },
+            {
+              idx: 4,
+              payload: encodeFileEditPayload({
+                kind: ANTIGRAVITY_FILE_EDIT_KINDS.WRITE,
+                path: file,
+                lines: [
+                  ...sampleLines.map((line) => [line, UNCHANGED] as const),
+                  ["second", ADDED],
+                  ["", UNCHANGED],
+                ],
+              }),
+            },
+          ]);
+          const parser = new AntigravityLogParser();
+          const [edit, append] = fileEvents(parser, [
+            ...callAndResult(
+              2,
+              "edit_file",
+              { Path: file, Target: "line 12", Replacement: "line twelve" },
+              `Made 2 replacements in ${file} starting at line 12 (+2/-2 lines).`
+            ),
+            ...callAndResult(
+              4,
+              "write_file",
+              { Path: file, Content: "second\n", Append: true },
+              "Created file."
+            ),
+          ]);
+
+          assert.strictEqual(edit.type, CLI_EVENT_TYPES.FILE_EDIT);
+          const editData = edit.data as FileEditData;
+          assert.deepStrictEqual(
+            editData.structuredPatch?.map((hunk) => [
+              hunk.oldStart,
+              hunk.newStart,
+              hunk.lines.filter((line) => /^[+-]/.test(line)),
+            ]),
+            [
+              [9, 9, ["-line 12", "+line twelve"]],
+              [27, 27, ["-line 30", "+line twelve"]],
+            ]
+          );
+          assert.strictEqual(editData.replaceAll, true);
+          assert.strictEqual(editData.oldContent, "line 12");
+          assert.strictEqual(editData.newContent, "line twelve");
+
+          assert.strictEqual(append.type, CLI_EVENT_TYPES.FILE_EDIT);
+          assert.deepStrictEqual(
+            (append.data as FileEditData).structuredPatch,
+            [
+              {
+                oldStart: 38,
+                oldLines: 3,
+                newStart: 38,
+                newLines: 4,
+                lines: [" line 38", " line 39", " line 40", "+second"],
+              },
+            ]
+          );
+        });
+      });
+
+      test("falls back to the transcript for a missing row, corrupt blob, other file or failed step", async () => {
+        await withTemporaryHome((homeDir) => {
+          writeAntigravityStepDatabase(homeDir, sessionId, [
+            { idx: 2, payload: Uint8Array.from([0xff, 0xff, 0xff]) },
+            {
+              idx: 4,
+              payload: editPayload(
+                new Map([[0, "changed"]]),
+                "/workspace/other.txt"
+              ),
+            },
+            // agy writes no FileEdit for a failed step, but a stale row must
+            // not be used either.
+            { idx: 8, payload: editPayload(new Map([[0, "changed"]])) },
+          ]);
+          const parser = new AntigravityLogParser();
+          const editArgs = { Path: file, Target: "line 1", Replacement: "x" };
+          const made = `Made 1 replacement in ${file} starting at line 1 (+1/-1 lines).`;
+          const events = fileEvents(parser, [
+            ...callAndResult(2, "edit_file", editArgs, made),
+            ...callAndResult(4, "edit_file", editArgs, made),
+            ...callAndResult(6, "edit_file", editArgs, made),
+            ...callAndResult(8, "edit_file", editArgs, "error", "ERROR"),
+          ]);
+
+          assert.strictEqual(events.length, 4);
+          for (const event of events) {
+            const data = event.data as FileEditData;
+            assert.strictEqual(event.type, CLI_EVENT_TYPES.FILE_EDIT);
+            assert.strictEqual(data.structuredPatch, undefined);
+            assert.strictEqual(data.oldContent, "line 1");
+            assert.strictEqual(data.newContent, "x");
+          }
+        });
+      });
+
+      test("create and overwrite stay FILE_WRITE without reading the database", async () => {
+        await withTemporaryHome((homeDir) => {
+          writeAntigravityStepDatabase(homeDir, sessionId, [
+            { idx: 2, payload: editPayload(new Map([[0, "changed"]])) },
+          ]);
+          const parser = new AntigravityLogParser();
+          const [overwrite] = fileEvents(
+            parser,
+            callAndResult(
+              2,
+              "write_file",
+              { Path: file, Content: "replaced", Overwrite: true },
+              "Created file."
+            )
+          );
+          assert.strictEqual(overwrite.type, CLI_EVENT_TYPES.FILE_WRITE);
+          assert.strictEqual(
+            (overwrite.data as FileWriteData).content,
+            "replaced"
+          );
+        });
+      });
+
+      test("a subagent's edit reads the child's own database", async () => {
+        await withTemporaryHome(async (homeDir) => {
+          const childId = "11111111-1111-4111-8111-111111111111";
+          const childDir = path.join(homeDir, "child");
+          fs.mkdirSync(childDir, { recursive: true });
+          fs.writeFileSync(
+            path.join(childDir, "transcript_full.jsonl"),
+            callAndResult(
+              2,
+              "edit_file",
+              { Path: file, Target: "line 5", Replacement: "line five" },
+              `Made 1 replacement in ${file} starting at line 5 (+1/-1 lines).`
+            )
+              .map(({ entry }) => JSON.stringify(entry))
+              .join("\n") + "\n"
+          );
+          writeAntigravityStepDatabase(homeDir, childId, [
+            { idx: 2, payload: editPayload(new Map([[4, "line five"]])) },
+          ]);
+          const parser = new AntigravityLogParser();
+          parser.parseTranscriptRecords(
+            [
+              record(
+                {
+                  type: "PLANNER_RESPONSE",
+                  tool_calls: [
+                    {
+                      name: "invoke_subagent",
+                      args: {
+                        Subagents: JSON.stringify([
+                          { Role: "Editor", Model: "inherit" },
+                        ]),
+                      },
+                    },
+                  ],
+                },
+                1
+              ),
+              record(
+                {
+                  type: "GENERIC",
+                  content: JSON.stringify({
+                    conversationId: childId,
+                    logAbsoluteUri: `file://${path.join(childDir, "transcript.jsonl")}`,
+                  }),
+                },
+                2
+              ),
+            ],
+            sessionId
+          );
+
+          const drain = await parser.getSubagentFollower().drainToEof(100);
+          const edit = drain.events.find(
+            (event) => event.type === CLI_EVENT_TYPES.FILE_EDIT
+          );
+          assert.ok(edit, "the child's edit is mapped");
+          assert.deepStrictEqual(
+            (edit.data as FileEditData).structuredPatch?.[0]?.lines,
+            [
+              " line 2",
+              " line 3",
+              " line 4",
+              "-line 5",
+              "+line five",
+              " line 6",
+              " line 7",
+              " line 8",
+            ]
+          );
+        });
+      });
     });
   });
 

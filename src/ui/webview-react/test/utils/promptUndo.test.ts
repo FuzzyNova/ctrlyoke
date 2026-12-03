@@ -934,6 +934,64 @@ describe("buildUndoDialogInputForSpecificEvent", () => {
     );
   });
 
+  it("agy edit_file with a step-database patch → reverse-patch instruction", () => {
+    // Shape AntigravityToolEventBuilder emits for agy 1.5+ edit_file: the
+    // Target/Replacement fragments plus hunks rebuilt from agy's step
+    // database, one per replaced occurrence.
+    const agyPatch: UnifiedDiffHunk[] = [
+      {
+        oldStart: 9,
+        oldLines: 7,
+        newStart: 9,
+        newLines: 7,
+        lines: [
+          " line 9",
+          " line 10",
+          " line 11",
+          "-line 12",
+          "+line twelve",
+          " line 13",
+          " line 14",
+          " line 15",
+        ],
+      },
+      {
+        oldStart: 27,
+        oldLines: 7,
+        newStart: 27,
+        newLines: 7,
+        lines: [
+          " line 27",
+          " line 28",
+          " line 29",
+          "-line 12",
+          "+line twelve",
+          " line 31",
+          " line 32",
+          " line 33",
+        ],
+      },
+    ];
+    const event = makeFileEditEvent("/workspace/src/a.txt", {
+      oldContent: "line 12",
+      newContent: "line twelve",
+      structuredPatch: agyPatch,
+    });
+    const result = buildUndoDialogInputForSpecificEvent(
+      TARGET,
+      0,
+      "/workspace/src/a.txt",
+      { ...event, data: { ...event.data, replaceAll: true } } as never,
+      undefined,
+      "/workspace"
+    );
+    expect(result.eventAttributedFiles[0].instruction).toEqual({
+      path: "/workspace/src/a.txt",
+      action: UNDO_FILE_ACTIONS.REVERSE_PATCH,
+      structuredPatch: agyPatch,
+    });
+  });
+
   it("FILE_EDIT without structuredPatch → null instruction (can't undo specific edit)", () => {
     const event = makeFileEditEvent("src/a.ts", { structuredPatch: [] });
     const result = buildUndoDialogInputForSpecificEvent(
