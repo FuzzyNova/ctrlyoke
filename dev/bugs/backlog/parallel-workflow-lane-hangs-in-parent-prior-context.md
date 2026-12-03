@@ -57,3 +57,42 @@ Ran `subWorkflowHost.integration` once while `npm run test:ui` ran beside it: th
 (exit 0) and the UI suite passed (5527 tests). Not reproduced, and no cause is proven, so the bug
 stays open. The next failure in a full `npm test` run should now show which traced await is the last
 one started.
+
+## Second occurrence analysed (2026-12-03, round 6e)
+
+`Sub-workflow host end to end > a parallel member reads only the steps before its group` timed out
+at 30 s in a full `npm test` (log kept at `/tmp/lane-hang-npm-test-2026-12-03.log`, shard 1/2, run
+`ctrlyoke-parent-read-group-*`, starting `02:30:21`).
+
+What the log shows:
+
+- The parent ran step 1, then launched three parallel members: lane `inst:0bbb052c`
+  (`READS-ALL $parent:all`), lane `inst:e490e796` (`READS-SIBLING $parent:step:2`) and the plain
+  `sibling-gamma` prompt.
+- `e490e796` failed at once with the expected "Parent step 2 is not visible" error thrown from
+  `AddressedPriorContextResolver.resolveParent`, and `sibling-gamma` completed. The parent recorded
+  both settlements.
+- `0bbb052c` logged `Step 1/1 started`, `selecting spawn identity` and `Executing prompt 1/1`
+  (`02:30:21.392`) and then nothing. The parent kept waiting for it until the test timed out.
+  Same shape as the first occurrence: one lane stalls after its start while a sibling settles.
+
+What the log cannot show: **no `[AddressedPriorContextResolver]` or `[SubWorkflowStepRunner]` trace
+line exists for this test, not even for the lane that failed in `resolveParent`.** `tracedAwait`
+logs at debug level, the log level was INFO while this test ran (debug lines appear only later,
+from a test that raised it), so the instrumentation was filtered out. The stalled await is
+therefore still unnamed. Reading the path found no lock to cycle on: `getManifest`,
+`readVerifiedLaunchContext`, `assertAuthorizedRun` and the cut-off event stream
+(`streamEvents` → `applyReadCutoff`) are all lock-free reads, and the settlement write is the only
+one taking file locks. No cause is proven, so nothing was fix-guessed.
+
+Instrumentation added (round 6e) so the next failure names the await regardless of log level:
+
+- `tracedAwait` now also logs a **warn** line when an await is still pending after 10 s
+  (`TRACED_AWAIT_STALL_MS`, well under the 30 s test timeout), and another when it settles.
+- The production prior-context callback (`createPriorContextResolver`) is traced as a whole
+  (`resolve prior context`) and its same-run read separately (`resolve same-run prior context`), so
+  a stall before `resolveParent` is named too.
+
+Next failure: grep the log for `still pending after` in `[AddressedPriorContextResolver]` and
+`[SubWorkflowStepRunner]`. No pending line for the stalled lane would mean the stall is before the
+resolver is called (in `WorkflowExecutor` between `Executing prompt` and `prepareSentPrompt`).

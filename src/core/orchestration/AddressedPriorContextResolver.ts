@@ -74,22 +74,28 @@ export function createPriorContextResolver({
     if (!workspaceRoot || !historyFilePath) {
       return [];
     }
-    return new AddressedPriorContextResolver(
-      workspaceRoot,
-      outputResolver,
-      {
+    // Traced as a whole so a hang anywhere before or inside the `$parent:`
+    // read is named even when it never reaches resolveParent's own lines.
+    return tracedAwait(TRACE_SCOPE, "resolve prior context", () =>
+      new AddressedPriorContextResolver(
         workspaceRoot,
-        ...projectionOptions,
-      },
-      undefined,
-      historyFilePath
-    ).resolve(contexts, (sameRunContexts) =>
-      outputResolver.resolvePriorContextItems(
-        historyFilePath,
-        sameRunContexts,
-        allPrompts,
-        groupStartBoundary,
-        { workspaceRoot, ...projectionOptions }
+        outputResolver,
+        {
+          workspaceRoot,
+          ...projectionOptions,
+        },
+        undefined,
+        historyFilePath
+      ).resolve(contexts, (sameRunContexts) =>
+        tracedAwait(TRACE_SCOPE, "resolve same-run prior context", () =>
+          outputResolver.resolvePriorContextItems(
+            historyFilePath,
+            sameRunContexts,
+            allPrompts,
+            groupStartBoundary,
+            { workspaceRoot, ...projectionOptions }
+          )
+        )
       )
     );
   };
