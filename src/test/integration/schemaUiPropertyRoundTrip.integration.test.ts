@@ -601,7 +601,7 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["agent", ["settings-agent"]],
   ["compareSource", ["${idPrefix}-compare-source"]],
   ["color", ["${idPrefix}-color"]],
-  ["endCondition", ["settings-end-condition-enabled"]],
+  ["endCondition", ["settings-end-condition-mode"]],
   ["env", ["${idPrefix}-env"]],
   ["errorBehavior", ["settings-error"]],
   ["executionMode", ["settings-execution-mode"]],
@@ -613,7 +613,7 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["model", ["settings-model"]],
   ["onFail", ["${idPrefix}-on-fail", "sub-workflow-step-on-fail"]],
   ["onPass", ["${idPrefix}-on-pass"]],
-  ["preCondition", ["settings-pre-condition-enabled"]],
+  ["preCondition", ["settings-pre-condition-mode"]],
   ["priorContext", ["settings-prior-context"]],
   [
     "priorContextDetail",

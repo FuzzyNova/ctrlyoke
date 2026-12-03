@@ -443,7 +443,26 @@ const VALIDATION_CASES: UndoCase[] = [
       useSettingsStore.getState().updateWorkflowProperty("preCondition", null);
     },
     run: () => {
-      fireEvent.click(screen.getByLabelText("Enable Pre-Condition"));
+      fireEvent.click(
+        screen.getByRole("button", { name: /Pre-Condition, property/ })
+      );
+      chooseOption("Custom");
+    },
+  },
+  {
+    name: "end-condition preset reference",
+    tab: "Validation",
+    setup: () => {
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        verify: { usedAs: "endCondition", script: "npm test" },
+      });
+      useSettingsStore.getState().updateWorkflowProperty("endCondition", null);
+    },
+    run: () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /End Condition, property/ })
+      );
+      chooseOption("verify");
     },
   },
   {
@@ -575,7 +594,10 @@ const VALIDATION_CASES: UndoCase[] = [
       useSettingsStore.getState().updateWorkflowProperty("endCondition", null);
     },
     run: () => {
-      fireEvent.click(screen.getByLabelText("Enable End Condition"));
+      fireEvent.click(
+        screen.getByRole("button", { name: /End Condition, property/ })
+      );
+      chooseOption("Custom");
     },
   },
   {

@@ -46,6 +46,17 @@ import {
 
 const postMessage = vi.fn();
 
+function chooseCondition(label: string, option: string): void {
+  fireEvent.click(
+    screen.getByRole("button", { name: new RegExp(`^${label}, property`) })
+  );
+  const row = within(screen.getByRole("listbox"))
+    .getAllByRole("button")
+    .find((button) => button.textContent?.trim().startsWith(option));
+  if (!row) throw new Error(`Missing option ${option}`);
+  fireEvent.click(row);
+}
+
 function resetStores(): void {
   useWorkflowStore.getState().resetWorkflow();
   useWorkflowStore.temporal.getState().clear();
@@ -858,8 +869,12 @@ describe("WorkflowPropertiesPanel inherited defaults", () => {
     expect(screen.getByText("npm run format")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
-    expect(screen.getByLabelText("Enable Pre-Condition")).toBeChecked();
-    expect(screen.getByLabelText("Enable End Condition")).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: /Pre-Condition, property/ })
+    ).toHaveTextContent("Custom");
+    expect(
+      screen.getByRole("button", { name: /End Condition, property/ })
+    ).toHaveTextContent("Custom");
     expect(document.getElementById("settings-pre-script")).toHaveTextContent(
       "test -f package.json"
     );
@@ -887,12 +902,46 @@ describe("WorkflowPropertiesPanel inherited defaults", () => {
     ).toBeInTheDocument();
   });
 
+  it("selects presets, retains dangling references and seeds custom conditions from defaults", () => {
+    useSettingsStore.getState().updateWorkflowProperty("conditions", {
+      verify: { usedAs: "endCondition", script: "npm test" },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    chooseCondition("End Condition", "verify");
+    expect(useSettingsStore.getState().workflowProperties.endCondition).toEqual(
+      { use: "verify" }
+    );
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        property: "endCondition",
+        value: { use: "verify" },
+      })
+    );
+    expect(screen.queryByText("Set as Default")).not.toBeInTheDocument();
+    act(() =>
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("endCondition", { use: "missing" })
+    );
+    expect(
+      screen.getByText(/Preset 'missing' isn't defined in this workflow/i)
+    ).toBeInTheDocument();
+    expect(useSettingsStore.getState().workflowProperties.endCondition).toEqual(
+      { use: "missing" }
+    );
+    chooseCondition("End Condition", "Custom");
+    expect(useSettingsStore.getState().workflowProperties.endCondition).toEqual(
+      useSettingsStore.getState().globalSettings.defaultEndCondition
+    );
+  });
+
   it("persists null to explicitly disable inherited conditions", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
 
-    fireEvent.click(screen.getByLabelText("Enable Pre-Condition"));
-    fireEvent.click(screen.getByLabelText("Enable End Condition"));
+    chooseCondition("Pre-Condition", "None");
+    chooseCondition("End Condition", "None");
 
     expect(useSettingsStore.getState().workflowProperties).toMatchObject({
       preCondition: null,

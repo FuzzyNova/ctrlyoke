@@ -16,6 +16,7 @@ import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
 import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
 import {
+  CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   TRUST_DECISIONS,
   WORKFLOW_PROPERTY_KEYS,
@@ -94,6 +95,14 @@ import {
   filterExplicitSecretGrants,
   useSecretGrantOptions,
 } from "../shared";
+import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
+import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
+import {
+  CONDITION_SOURCE_KINDS,
+  conditionSourceOf,
+  isConditionReference,
+  type ConditionSource,
+} from "@utils/conditionPresetUi";
 import { HooksEditor } from "../shared/HooksEditor";
 import { PermissionListEditor } from "../shared/PermissionListEditor";
 import {
@@ -376,11 +385,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
     setActivePage(WORKFLOW_PICKER_SHORTCUT_PAGES[request.target]);
   });
 
-  // End condition enabled state
-  const [endConditionEnabled, setEndConditionEnabled] = useState(
-    effectiveEndCondition !== null && effectiveEndCondition !== undefined
-  );
-
   // Session ID input state
   const [sessionIdInput, setSessionIdInput] = useState("");
 
@@ -389,13 +393,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
     const sessionId = workflowProperties.sessionId;
     setSessionIdInput(sessionId !== undefined ? String(sessionId) : "");
   }, [workflowProperties.sessionId]);
-
-  // Update end condition state when workflow properties change
-  useEffect(() => {
-    setEndConditionEnabled(
-      effectiveEndCondition !== null && effectiveEndCondition !== undefined
-    );
-  }, [effectiveEndCondition]);
 
   // Single breakpoint for all three layout zones (body rows, tab labels, footer toggles)
   const [panelRef, isNarrow] = useElementNarrow<HTMLDivElement>(
@@ -1191,134 +1188,44 @@ const WorkflowPropertiesPanelInner: React.FC<{
     [syncWorkflowPropertiesForUndo, vscode]
   );
 
-  const handleEndConditionToggle = useCallback(
-    (enabled: boolean) => {
-      setEndConditionEnabled(enabled);
-
-      // Optimistic update
-      const settingsStore = useSettingsStore.getState();
-      if (!enabled) {
-        // null is an explicit workflow-level disable. Using undefined would
-        // inherit the global default again for a newly-created workflow.
-        settingsStore.updateWorkflowProperty(
-          PROMPT_PROPERTIES.END_CONDITION,
-          null
-        );
-        syncWorkflowPropertiesForUndo();
-        postWorkflowDefinitionMutation(vscode, {
-          type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-          property: PROMPT_PROPERTIES.END_CONDITION,
-          value: null,
-        });
-      } else {
-        // Initialize from global default if set, otherwise use hardcoded defaults
-        const globalDefault =
-          useSettingsStore.getState().globalSettings.defaultEndCondition;
-        // No comparison fields: an end condition with no `expected` passes when
-        // the script exits 0, which is what the old `returns: "true"` meant.
-        const defaultEndCondition = globalDefault ?? { script: "" };
-        settingsStore.updateWorkflowProperty(
-          PROMPT_PROPERTIES.END_CONDITION,
-          defaultEndCondition
-        );
-        syncWorkflowPropertiesForUndo();
-        postWorkflowDefinitionMutation(vscode, {
-          type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-          property: PROMPT_PROPERTIES.END_CONDITION,
-          value: defaultEndCondition,
-        });
-      }
-    },
-    [syncWorkflowPropertiesForUndo, vscode]
-  );
-
-  const handleEndConditionChange = useCallback(
-    (updated: ScriptConditionValue) => {
-      const settingsStore = useSettingsStore.getState();
-      settingsStore.updateWorkflowProperty(
-        PROMPT_PROPERTIES.END_CONDITION,
-        updated as WorkflowProperties["endCondition"]
-      );
+  const updateCondition = useCallback(
+    (
+      key: "endCondition" | "preCondition",
+      value:
+        WorkflowProperties["endCondition"] | WorkflowProperties["preCondition"]
+    ) => {
+      useSettingsStore.getState().updateWorkflowProperty(key, value);
       syncWorkflowPropertiesForUndo();
       postWorkflowDefinitionMutation(vscode, {
         type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.END_CONDITION,
-        value: updated,
+        property: key,
+        value,
       });
     },
     [syncWorkflowPropertiesForUndo, vscode]
   );
 
-  // Pre-condition state
-  const [preConditionEnabled, setPreConditionEnabled] = useState(
-    effectivePreCondition !== null && effectivePreCondition !== undefined
-  );
-
-  // Sync preConditionEnabled with store
-  useEffect(() => {
-    setPreConditionEnabled(
-      effectivePreCondition !== null && effectivePreCondition !== undefined
-    );
-  }, [effectivePreCondition]);
-
-  const handlePreConditionToggle = useCallback(
-    (enabled: boolean) => {
-      setPreConditionEnabled(enabled);
-      const settingsStore = useSettingsStore.getState();
-      if (!enabled) {
-        // null is an explicit workflow-level disable. Using undefined would
-        // inherit the global default again for a newly-created workflow.
-        settingsStore.updateWorkflowProperty(
-          PROMPT_PROPERTIES.PRE_CONDITION,
-          null
+  const changeConditionSource =
+    (key: "endCondition" | "preCondition") => (source: ConditionSource) => {
+      if (source.kind === CONDITION_SOURCE_KINDS.NONE)
+        updateCondition(key, null);
+      if (source.kind === CONDITION_SOURCE_KINDS.PRESET)
+        updateCondition(key, { use: source.name });
+      if (source.kind === CONDITION_SOURCE_KINDS.CUSTOM) {
+        const settings = useSettingsStore.getState().globalSettings;
+        updateCondition(
+          key,
+          key === PROMPT_PROPERTIES.END_CONDITION
+            ? (settings.defaultEndCondition ?? { script: "" })
+            : (settings.defaultPreCondition ?? {
+                script: "",
+                onFail: CONDITION_ACTIONS.SKIP_PROMPT,
+              })
         );
-        syncWorkflowPropertiesForUndo();
-        postWorkflowDefinitionMutation(vscode, {
-          type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-          property: PROMPT_PROPERTIES.PRE_CONDITION,
-          value: null,
-        });
-      } else {
-        // Initialize from global default if set, otherwise use hardcoded defaults
-        const globalDefault =
-          useSettingsStore.getState().globalSettings.defaultPreCondition;
-        const defaultPreCondition: import("@root/types/CtrlYokeTypes").PreCondition =
-          globalDefault ?? {
-            script: "",
-            onFail: CONDITION_ACTIONS.SKIP_PROMPT,
-          };
-        settingsStore.updateWorkflowProperty(
-          PROMPT_PROPERTIES.PRE_CONDITION,
-          defaultPreCondition
-        );
-        syncWorkflowPropertiesForUndo();
-        postWorkflowDefinitionMutation(vscode, {
-          type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-          property: PROMPT_PROPERTIES.PRE_CONDITION,
-          value: defaultPreCondition,
-        });
       }
-    },
-    [syncWorkflowPropertiesForUndo, vscode]
-  );
-
-  const handlePreConditionChange = useCallback(
-    (updated: ScriptConditionValue) => {
-      useSettingsStore
-        .getState()
-        .updateWorkflowProperty(
-          PROMPT_PROPERTIES.PRE_CONDITION,
-          updated as import("@root/types/CtrlYokeTypes").PreCondition
-        );
-      syncWorkflowPropertiesForUndo();
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
-        property: PROMPT_PROPERTIES.PRE_CONDITION,
-        value: updated,
-      });
-    },
-    [syncWorkflowPropertiesForUndo, vscode]
-  );
+    };
+  const preConditionSource = conditionSourceOf(effectivePreCondition ?? null);
+  const endConditionSource = conditionSourceOf(effectiveEndCondition ?? null);
 
   const handleErrorBehaviorChange = useCallback(
     (updated: ErrorBehavior) => {
@@ -1447,14 +1354,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
     const { conditions: unchangedConditions, ...updates } = resetValues;
     void unchangedConditions;
     setSessionIdInput("");
-    setEndConditionEnabled(
-      globalSettings.defaultEndCondition !== null &&
-        globalSettings.defaultEndCondition !== undefined
-    );
-    setPreConditionEnabled(
-      globalSettings.defaultPreCondition !== null &&
-        globalSettings.defaultPreCondition !== undefined
-    );
     postWorkflowPropertiesUpdate(updates);
   }, [globalSettings, isInlineProjection, postWorkflowPropertiesUpdate]);
 
@@ -2182,120 +2081,156 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
           {activePage === DRAWER_PAGES.VALIDATION && (
             <div className="space-y-4">
-              {/* Pre-Condition Section */}
               <PropertyGroup>
                 <div className="flex items-center justify-between">
                   <label
-                    htmlFor="settings-pre-condition-enabled"
-                    className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg cursor-pointer"
+                    htmlFor="settings-pre-condition-mode"
+                    className="text-xs font-semibold uppercase text-description-fg"
                   >
-                    <input
-                      type="checkbox"
-                      id="settings-pre-condition-enabled"
-                      aria-label="Enable Pre-Condition"
-                      checked={preConditionEnabled}
-                      onChange={(e) =>
-                        handlePreConditionToggle(e.target.checked)
-                      }
-                      className="w-4 h-4 accent-focus-border cursor-pointer mt-1"
-                    />
                     Pre-Condition
                   </label>
-                  {preConditionEnabled &&
-                    !(
-                      effectivePreCondition && "use" in effectivePreCondition
-                    ) && (
-                      <SetAsDefaultButton
-                        property={PROMPT_PROPERTIES.PRE_CONDITION}
-                        show={isDifferentFromGlobal(
-                          PROMPT_PROPERTIES.PRE_CONDITION
-                        )}
-                        onSetDefault={() =>
-                          handleSetAsDefault(
-                            PROMPT_PROPERTIES.PRE_CONDITION,
-                            workflowProperties.preCondition
-                          )
-                        }
-                      />
-                    )}
+                  {preConditionSource.kind ===
+                    CONDITION_SOURCE_KINDS.CUSTOM && (
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.PRE_CONDITION}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.PRE_CONDITION
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.PRE_CONDITION,
+                          workflowProperties.preCondition
+                        )
+                      }
+                    />
+                  )}
                 </div>
-                <p className="text-xs text-description-fg">
-                  Runs a script before each prompt. Use to gate execution based
-                  on a condition.
-                </p>
-
-                {/* Pre-condition fields — animated slide-down on show/hide */}
-                <AnimatedSection visible={preConditionEnabled}>
+                <ConditionSourceSelect
+                  id="settings-pre-condition-mode"
+                  schemaPath="preCondition"
+                  triggerAriaLabel="Pre-Condition"
+                  site={CONDITION_USE_SITES.PRE_CONDITION}
+                  conditions={workflowProperties.conditions}
+                  value={preConditionSource}
+                  onChange={changeConditionSource(
+                    PROMPT_PROPERTIES.PRE_CONDITION
+                  )}
+                />
+                <AnimatedSection
+                  visible={
+                    preConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
+                  }
+                >
                   <div className="space-y-3">
                     <ScriptConditionEditor
                       variant={PROMPT_PROPERTIES.PRE_CONDITION}
                       schemaPath="preCondition"
                       value={effectivePreCondition}
-                      onChange={handlePreConditionChange}
+                      onChange={(updated: ScriptConditionValue) =>
+                        updateCondition(
+                          PROMPT_PROPERTIES.PRE_CONDITION,
+                          updated as WorkflowProperties["preCondition"]
+                        )
+                      }
                       narrow={isNarrow}
-                      disabled={!preConditionEnabled}
                       idPrefix="settings-pre"
                     />
                   </div>
                 </AnimatedSection>
+                {preConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
+                  isConditionReference(effectivePreCondition) && (
+                    <PresetReferenceSummary
+                      reference={effectivePreCondition}
+                      conditions={workflowProperties.conditions}
+                      site={CONDITION_USE_SITES.PRE_CONDITION}
+                      onChange={(next) =>
+                        updateCondition(PROMPT_PROPERTIES.PRE_CONDITION, next)
+                      }
+                      onCustomize={(condition) =>
+                        updateCondition(
+                          PROMPT_PROPERTIES.PRE_CONDITION,
+                          condition as unknown as WorkflowProperties["preCondition"]
+                        )
+                      }
+                      idPrefix="settings-pre"
+                    />
+                  )}
               </PropertyGroup>
 
-              {/* End Condition Section */}
               <PropertyGroup>
                 <div className="flex items-center justify-between">
                   <label
-                    htmlFor="settings-end-condition-enabled"
-                    className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg cursor-pointer"
+                    htmlFor="settings-end-condition-mode"
+                    className="text-xs font-semibold uppercase text-description-fg"
                   >
-                    <input
-                      type="checkbox"
-                      id="settings-end-condition-enabled"
-                      aria-label="Enable End Condition"
-                      checked={endConditionEnabled}
-                      onChange={(e) =>
-                        handleEndConditionToggle(e.target.checked)
-                      }
-                      className="w-4 h-4 accent-focus-border cursor-pointer mt-1"
-                    />
                     End Condition
                   </label>
-                  {endConditionEnabled &&
-                    !(
-                      effectiveEndCondition && "use" in effectiveEndCondition
-                    ) && (
-                      <SetAsDefaultButton
-                        property={PROMPT_PROPERTIES.END_CONDITION}
-                        show={isDifferentFromGlobal(
-                          PROMPT_PROPERTIES.END_CONDITION
-                        )}
-                        onSetDefault={() =>
-                          handleSetAsDefault(
-                            PROMPT_PROPERTIES.END_CONDITION,
-                            workflowProperties.endCondition
-                          )
-                        }
-                      />
-                    )}
+                  {endConditionSource.kind ===
+                    CONDITION_SOURCE_KINDS.CUSTOM && (
+                    <SetAsDefaultButton
+                      property={PROMPT_PROPERTIES.END_CONDITION}
+                      show={isDifferentFromGlobal(
+                        PROMPT_PROPERTIES.END_CONDITION
+                      )}
+                      onSetDefault={() =>
+                        handleSetAsDefault(
+                          PROMPT_PROPERTIES.END_CONDITION,
+                          workflowProperties.endCondition
+                        )
+                      }
+                    />
+                  )}
                 </div>
-                <p className="text-xs text-description-fg">
-                  Use to validate the prompt&apos;s work and determine whether
-                  it should be re-run.
-                </p>
-
-                {/* End condition fields — animated slide-down on show/hide */}
-                <AnimatedSection visible={endConditionEnabled}>
+                <ConditionSourceSelect
+                  id="settings-end-condition-mode"
+                  schemaPath="endCondition"
+                  triggerAriaLabel="End Condition"
+                  site={CONDITION_USE_SITES.END_CONDITION}
+                  conditions={workflowProperties.conditions}
+                  value={endConditionSource}
+                  onChange={changeConditionSource(
+                    PROMPT_PROPERTIES.END_CONDITION
+                  )}
+                />
+                <AnimatedSection
+                  visible={
+                    endConditionSource.kind === CONDITION_SOURCE_KINDS.CUSTOM
+                  }
+                >
                   <div className="space-y-3">
                     <ScriptConditionEditor
                       variant={PROMPT_PROPERTIES.END_CONDITION}
                       schemaPath="endCondition"
                       value={effectiveEndCondition}
-                      onChange={handleEndConditionChange}
+                      onChange={(updated: ScriptConditionValue) =>
+                        updateCondition(
+                          PROMPT_PROPERTIES.END_CONDITION,
+                          updated as WorkflowProperties["endCondition"]
+                        )
+                      }
                       narrow={isNarrow}
-                      disabled={!endConditionEnabled}
                       idPrefix="settings-end"
                     />
                   </div>
                 </AnimatedSection>
+                {endConditionSource.kind === CONDITION_SOURCE_KINDS.PRESET &&
+                  isConditionReference(effectiveEndCondition) && (
+                    <PresetReferenceSummary
+                      reference={effectiveEndCondition}
+                      conditions={workflowProperties.conditions}
+                      site={CONDITION_USE_SITES.END_CONDITION}
+                      onChange={(next) =>
+                        updateCondition(PROMPT_PROPERTIES.END_CONDITION, next)
+                      }
+                      onCustomize={(condition) =>
+                        updateCondition(
+                          PROMPT_PROPERTIES.END_CONDITION,
+                          condition as unknown as WorkflowProperties["endCondition"]
+                        )
+                      }
+                      idPrefix="settings-end"
+                    />
+                  )}
               </PropertyGroup>
 
               {/* Error Behavior Section */}

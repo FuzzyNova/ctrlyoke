@@ -96,6 +96,8 @@ as a failed comparison and does not trigger `onFail: retry`.
 in the `defaults` settings) and are inherited by every prompt step. Set either to
 `null` on a step to switch an inherited condition off.
 
+In Workflow Properties, the Pre-Condition and End Condition pickers offer None, fitting workflow presets, and Custom. Selecting a preset keeps a reference; Customize makes an independent condition. Settings defaults remain plain conditions.
+
 Workflows can also define named [condition presets](#condition-presets) for
 MCP agents to attach to queued steps. Presets keep condition scripts under the
 workflow author's control while letting an agent choose a gate per step.
