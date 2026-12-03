@@ -282,6 +282,10 @@ const OFF_QUEUE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT,
   MESSAGE_TYPES.REQUEST_FILE_PREVIEW_URI,
   MESSAGE_TYPES.REQUEST_SECRET_REGISTRY,
+  // Read-only: a step's snapshot is looked up from run storage, and the first
+  // request on a large run streams its timeline for about a second. Queued, it
+  // held every other client's messages (the page requests included) behind it.
+  MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
   MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_SEARCH,
   MESSAGE_TYPES.REQUEST_SKILLS_REGISTRY_AUDITS,
   MESSAGE_TYPES.REQUEST_REGISTRY_SKILL_LOCATION,

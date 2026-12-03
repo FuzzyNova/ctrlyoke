@@ -3340,6 +3340,40 @@ suite("DashboardMessageRouter — workspace snapshot content", () => {
     });
   });
 
+  test("does not hold other messages behind a slow content lookup", async () => {
+    const slow = deferred<undefined>();
+    const panelMessages: unknown[] = [];
+    const router = buildRouter(
+      {
+        getWorkspaceSnapshotFileContent: () => slow.promise,
+        getWorkspaceStatsService: () => ({
+          getSnapshot: async () => ({ workflowCount: 1 }),
+        }),
+        refreshWorkspaceStats: async () => undefined,
+      },
+      (message) => panelMessages.push(message)
+    );
+
+    const contentRoute = router.route({
+      type: MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
+      requestId: "snapshot-slow",
+      address: {
+        workflowKey: "workflow-a",
+        runRef: "run-2026-01-01T00-00-00-000Z",
+      },
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      path: "src/example.ts",
+    });
+    await router.route({ type: MESSAGE_TYPES.REQUEST_WORKSPACE_STATS });
+
+    assert.strictEqual(
+      (panelMessages[0] as { type?: string }).type,
+      MESSAGE_TYPES.WORKSPACE_STATS_UPDATED
+    );
+    slow.resolve(undefined);
+    await contentRoute;
+  });
+
   test("answers with request-correlated missing content", async () => {
     const emitted: any[] = [];
     let called = false;

@@ -3565,6 +3565,40 @@ suite("OutputHistoryManager narrow bookkeeping reads", () => {
     );
   });
 
+  test("saving a snapshot per step streams the timeline at most once", async () => {
+    const { filePath } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-snap-many"
+    );
+    const saver = new OutputHistoryManager(tempWorkspace);
+    const scanner = (saver as any).runMetadataScanner.recorder;
+    const originalStream = scanner.streamEvents.bind(scanner);
+    let streams = 0;
+    scanner.streamEvents = (manifestPath: string) => {
+      streams += 1;
+      return originalStream(manifestPath);
+    };
+
+    for (let stepIndex = 0; stepIndex < 4; stepIndex++) {
+      await saver.saveSnapshotForTarget(
+        filePath,
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+        {
+          capturedAt: 100 + stepIndex,
+          strategy: SNAPSHOT_STRATEGIES.FILESYSTEM,
+          changedFiles: [],
+        }
+      );
+    }
+
+    assert.ok(streams <= 1, `expected at most one stream, got ${streams}`);
+    const captured = (await recorder.readEvents(filePath)).filter(
+      (e) => e.eventType === TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED
+    );
+    assert.strictEqual(captured.length, 4);
+  });
+
   test("saveUndoRecord skips a redundant append when the undo record is unchanged", async () => {
     const { filePath } = await initTestRun(manager, tempWorkspace, "wf-undo");
     const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;

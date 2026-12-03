@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-02 by the run-view payload follow-ups review (session log `ctrlyoke-1796183425146.log`)
 - **Area:** `src/core/orchestration/RunMetadataScanner.ts`, `src/core/orchestration/OutputHistoryManager.ts`, `src/ui/DashboardMessageRouter.ts`
-- **Resolution:** fixed in this commit. `OutputHistoryManager` now makes one `RunMetadataScanner.scanLatestWorkspaceSnapshots` pass per run (keyed by the `events.jsonl` size/mtime stamp), caches every target's snapshot from it, and answers a target the pass did not find without rescanning. Not done: answering snapshot-content requests outside the serialized route queue; with one scan per run the stall is a single ~1 s hit instead of one per step.
+- **Resolution:** fixed in this commit. `OutputHistoryManager` now makes one `RunMetadataScanner.scanLatestWorkspaceSnapshots` pass per run (keyed by the `events.jsonl` size/mtime stamp), caches every target's snapshot from it, and answers a target the pass did not find without rescanning. `REQUEST_WORKSPACE_SNAPSHOT_CONTENT` also joined `OFF_QUEUE_MESSAGE_TYPES`, so the first scan no longer holds other clients' messages, and `saveSnapshotForTarget` now dedupes against this process's cache and per-run target record instead of streaming the timeline once per step.
 
 ## Symptom
 

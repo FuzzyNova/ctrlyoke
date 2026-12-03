@@ -1066,11 +1066,10 @@ export class OutputHistoryManager {
       snapshot
     );
     try {
-      const existingSnapshot =
-        await this.runMetadataScanner.findLatestWorkspaceSnapshot(
-          historyFilePath,
-          target
-        );
+      const existingSnapshot = await this.findPersistedSnapshot(
+        historyFilePath,
+        target
+      );
       if (
         existingSnapshot &&
         JSON.stringify(existingSnapshot) === JSON.stringify(snapshot)
@@ -1096,6 +1095,7 @@ export class OutputHistoryManager {
         this.getSnapshotCacheKey(historyFilePath, target),
         snapshot
       );
+      this.recordPersistedSnapshotTarget(historyFilePath, target);
       this.refreshSearchIndex();
     } catch (error) {
       Log.warn(
@@ -1151,6 +1151,42 @@ export class OutputHistoryManager {
         ? { contentCaptureSkipped: enrichedChange.contentCaptureSkipped }
         : {}),
     };
+  }
+
+  /**
+   * The snapshot already persisted for `target`, for the save path's
+   * "unchanged, skip the append" check. Every snapshot event is written by
+   * `saveSnapshotForTarget` and a run has one executor, so this process's
+   * cache and its record of which targets the run holds are authoritative;
+   * they spare each step's save a full timeline pass. Only a run this process
+   * has not scanned yet (a resumed run) pays one.
+   */
+  private async findPersistedSnapshot(
+    historyFilePath: string,
+    target: OutputExecutionTarget
+  ): Promise<WorkspaceSnapshot | undefined> {
+    const cached = readCachedSnapshot(
+      this.getSnapshotCacheKey(historyFilePath, target)
+    );
+    if (cached.hit) return cached.snapshot;
+    const known = runSnapshotScans.get(historyFilePath);
+    if (known && !known.targetKeys.has(outputTargetKey(target))) {
+      return undefined;
+    }
+    return this.loadLatestSnapshot(historyFilePath, target);
+  }
+
+  /** Keeps the per-run target record current after this process appends one. */
+  private recordPersistedSnapshotTarget(
+    historyFilePath: string,
+    target: OutputExecutionTarget
+  ): void {
+    const known = runSnapshotScans.get(historyFilePath);
+    if (!known) return;
+    runSnapshotScans.set(historyFilePath, {
+      stamp: known.stamp,
+      targetKeys: new Set([...known.targetKeys, outputTargetKey(target)]),
+    });
   }
 
   /**
