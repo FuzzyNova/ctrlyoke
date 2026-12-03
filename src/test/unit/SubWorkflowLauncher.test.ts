@@ -18,7 +18,6 @@ import type {
   SubWorkflowLaunchRequest,
 } from "../../types/SubWorkflowTypes";
 import {
-  isSameSubWorkflowParentLink,
   readSubWorkflowRanWith,
   SUB_WORKFLOW_SOURCE_KINDS,
 } from "../../types/SubWorkflowTypes";
@@ -400,24 +399,6 @@ suite("SubWorkflowLauncher", () => {
       worktree: undefined,
     });
     assert.strictEqual(factory.child.executeCalls, 0);
-  });
-
-  test("compares parent links by fields regardless of key order", () => {
-    const expected = request().parent;
-    const reordered = {
-      stepId: "step-1",
-      phase: "queue",
-      runRef: "run-parent" as RunRef,
-      workflowKey: "parent-key" as WorkflowKey,
-    } as const;
-    assert.strictEqual(isSameSubWorkflowParentLink(reordered, expected), true);
-    assert.strictEqual(
-      isSameSubWorkflowParentLink(
-        { ...expected, runRef: "other-run" as RunRef },
-        expected
-      ),
-      false
-    );
   });
 
   test("maps a completed child and projects its worktree", async () => {

@@ -276,13 +276,13 @@ export function recordSettingsDefaultedKeys(
   else delete runtime.settingsDefaultedKeys;
 }
 
+/** Attempts a child run publish makes before giving up on a contended segment. */
+const MAX_CHILD_ATTEMPT_PUBLISH_TRIES = 25;
+
 /**
  * The settings-defaulted keys a new run inherits from the file it is built
  * from, minus keys the new run sets explicitly.
  */
-/** Attempts a child run publish makes before giving up on a contended segment. */
-const MAX_CHILD_ATTEMPT_PUBLISH_TRIES = 25;
-
 function carriedSettingsDefaultedKeys(
   source: Pick<WorkingFile, "_runtime"> | undefined,
   explicitKeys: readonly string[] = []

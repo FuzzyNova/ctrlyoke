@@ -275,23 +275,6 @@ export type SubWorkflowParentLink = {
   | { phase: typeof FINAL_STEP_PHASES.FINAL_STEP; loopIndex: number }
 );
 
-export function isSameSubWorkflowParentLink(
-  left: SubWorkflowParentLink | undefined,
-  right: SubWorkflowParentLink
-): boolean {
-  if (
-    !left ||
-    left.workflowKey !== right.workflowKey ||
-    left.runRef !== right.runRef ||
-    left.phase !== right.phase
-  )
-    return false;
-  return left.phase === FINAL_STEP_PHASES.QUEUE
-    ? right.phase === FINAL_STEP_PHASES.QUEUE && left.stepId === right.stepId
-    : right.phase === FINAL_STEP_PHASES.FINAL_STEP &&
-        left.loopIndex === right.loopIndex;
-}
-
 /** The stop/pause controls a parent forwards to the child its step runs. */
 export interface SubWorkflowControl {
   /** The child run this control reaches, once it exists. */
