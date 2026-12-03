@@ -865,24 +865,79 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       with a running child, paused child under a non-live root, `listActiveDescendants`
       itself, collision, MCP nested final-step pass.
 
+- **Round 11 (reviewed 2026-12-03): round 10 fixes, child changes and undo.** All five steps
+  landed. `npm test` green (extension 10137, ui 5583). 11a and 11e each saw one full-suite
+  timeout of the known lane hang (see round 12g).
+  - `f82872d51` (11a): incremental settlements (offset, restart on shrink, carried partial
+    line), shared byte-level `scanTimelineLines` with `Buffer.includes` prefilter,
+    `settlementKey(segment, attempt)`, streamed `readChildSummaryLine`, `clearRun(runDir)`,
+    and the tests the carry list named.
+  - `f20dea412` (11b): per-run row-cache eviction, first-child discovery by watching
+    `children/`, shared per-client load token (`beginLoad`/`isCurrentLoad`/`endLoad`),
+    `voidClientLoad` before unwatching, bind after the token check, tests, comment nit.
+  - `cd1b4ff10` (11c): one `scanDescendants` generator (first-hit for the guards), the
+    round 10 liveness rule with the lock's `executingChildren` union, one lock read per
+    workflow, collision fallback, `parseChildRunSegment(...).pass`, MCP depth bound
+    (`MAX_LIVE_CHILD_STATUS_DEPTH`) and final-pass `completedAt` skip; docs.
+  - `df8723997` (11d): rows/summary cleared on optimistic navigation and restored on
+    rollback, `SELECT_PROMPT_FOR_EDIT.viewAddress`, stable status-row keys, lone attempt
+    label, debug log for an unmatched running row. The banner fix does not work (below).
+  - `325d2e193` (11e): `child?` on undo/redo messages, `UndoRedoCoordinator` on `RunAddress`
+    (root in-flight refusal, worktree walk-up, child history), `LOAD_CHILD_RUN_CHANGES`,
+    **View N changes** on the row (`ChildRunChangesDialog`), run-mode step buttons send
+    `child`, `REQUEST_WORKSPACE_SNAPSHOT_CONTENT.address.child`; docs, CHANGELOG. Path
+    validation and the frame gate checked clean.
+  - Review fix (this pass): `688a385d3` the router's `SELECT_PROMPT_FOR_EDIT` echo now
+    forwards `viewAddress` (11d's webview guard dropped every echo).
+  - Carried into round 12 (verified by reading the code):
+    - **Banner on settle (11d, broken).** `OutputSection`'s `settledBoundChild` reads the live
+      summary from `loadedWorkflows`, but `WORKFLOW_SUMMARY_UPDATED` removes terminal
+      summaries from it, so a settled bound child still shows the stale load-time summary;
+      the branch fires only while `activeWorkflowId` is the still-running parent, and then
+      shows the parent's tokens and start. The test passes on a store state the app never
+      produces. Fix on the host: push a fresh `shownRunSummary` when the bound child settles.
+    - **Row cache eviction (11b).** `loadRunViewForClient` → `releaseShownRun` →
+      `evictRowCaches` runs before the new view is read, so reloading the run a client
+      already shows (mutation reloads, `RunLifecycleService`, `leaveShownRunView`) re-reads
+      every child timeline from byte 0. The keep-check covers runs inside the evicted one
+      but not its ancestors, so a client leaving child C evicts the caches parent P's rows
+      share. `scanTimelineLines` has no line-length cap (`streamFileLines` has one) and lives
+      in orchestration though `SubWorkflowStepRunner` imports it. An existing but empty
+      `children/` is watched without its attempt dirs appearing.
+    - **Status (11c).** A lock-listed child whose run file is terminal is forced to
+      `RUNNING`; only a missing or idle file should be. The liveness rule is written twice
+      (`GlobalWorkflowStatusService`, `mcp-server.ts`); one helper. No byte-for-byte test of a
+      childless root's status JSON.
+    - **Child changes UI (11e).** `childChangesDialog`/`childChangeHistories` survive
+      navigation (the dialog stays open over the next view); **View N changes** does nothing
+      when the history has no CLI-backed entries; an imported root offers Undo that the host
+      then refuses (pre-disable it). DRY: `as unknown as` in `childRunChanges.ts`,
+      `childAttemptAddress` duplicating `ChildRunRowView`'s open address,
+      `isSameChildRunAddress` duplicating `WorkflowPaths.isSameRunAddress` (move both and
+      `isRunAddressWithin` to a browser-safe module), `ChangesRunAddress` restating
+      `RunAddress`, child-path validation written three times (`changesMessageRunAddress`,
+      `parseClientChildPath`, `UndoRedoCoordinator.addressOfMessage`). Tests missing: the
+      inbound `CHILD_RUN_CHANGES` and child `UNDO_RECORD_UPDATED` branches,
+      `buildChildRunChangeData`, the snapshot-content cache key, an unmocked
+      `ChildRunChangesDialog`, the row count refreshing after undo.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 11 (queued 2026-12-03): round 10 fixes, changes and undo for a child attempt.**
-   - 11a. Row reader: incremental settlements, buffer handling, summary-line streaming, tests.
-   - 11b. Publisher lifecycle: per-client cache eviction, cross-process first-child
-     discovery, load/disconnect races, tests.
-   - 11c. CLI/MCP status fixes (round 10 carry list).
-   - 11d. Dashboard fixes (banner on settle, rows cleared on navigation, addressed
-     `SELECT_PROMPT_FOR_EDIT`, stable row keys).
-   - 11e. Changes and undo for a child attempt (note §4.2, §8 round 9 step 3).
-2. **Round 12: runs-of-this-step and child deletion, attention badge** (note §4.3, §4.4,
-   §8 round 9 steps 4–5), then a phase 3 audit against the note.
-3. **Rounds 13–14: one definition (phase 4)**, opening with the remaining spike scope, plus
-   "+N follow-ups" and child follow-ups in the merged view.
-4. **Round 15: file snapshots (phase 5).**
-5. **Round 16: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 12 (queued 2026-12-03): round 11 fixes, runs of this step, child deletion,
+   attention badge, lane hang.**
+   - 12a. Host row-reader and status fixes (round 11 carry: eviction, scanner, status).
+   - 12b. Banner on settle and child-changes UI fixes (round 11 carry).
+   - 12c. Runs of this step and child deletion (note §4.3, §8 round 9 step 4).
+   - 12d. Attention badge (note §4.4, §8 round 9 step 5).
+   - 12e. Lane hang investigation (`dev/bugs/backlog/parallel-workflow-lane-hangs-in-parent-prior-context.md`).
+2. **Round 13: phase 3 audit against the note** (deletions §6 included), its fixes, then
+   finalizing the phase 4 design (the remaining spike scope).
+3. **Rounds 14–15: one definition (phase 4)**, plus "+N follow-ups" and child follow-ups in
+   the merged view.
+4. **Round 16: file snapshots (phase 5).**
+5. **Round 17: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1022,3 +1077,12 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   an outcome never disappears when the row is missing (deleted attempt, unreadable child).
 - **Orchestration: codex quota (round 11).** When codex-cli's 5-hour window is past the
   warning level, GPT steps run on copilot-cli with the same model.
+- **Child undo and changes, accepted deviations (round 11, 11e).** Undo, redo,
+  `LOAD_CHILD_RUN_CHANGES` and snapshot content are served in a run-mode frame for the shown
+  run and any descendant of it (grandchild rows need it; the root and siblings stay refused).
+  When the root run was imported, every child attempt's changes are read-only: a child's
+  timeline sequence can't be compared with the root's import boundary. Conservative; the UI
+  pre-disables it in round 12.
+- **Row eviction scope (round 11, 11b).** A run's row caches are kept while any client shows
+  that run, a run inside it, or (from round 12) a run containing it; a client reloading the
+  run it already shows keeps them.
