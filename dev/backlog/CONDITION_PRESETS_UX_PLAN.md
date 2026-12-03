@@ -101,8 +101,9 @@ the steps it queues. Today:
 - **The loops' gate.** The built-in loops are `bug-drain-loop`,
   `bug-hunt-loop`, `large-spec-loop` (gate on `finalStep` only),
   `feature-driven-loop` and `spec-driven-loop` (gate on the `plan` step and on
-  `finalStep`). The workspace loops in `.ctrlyoke/templates/` are `bug-drain`,
-  `bug-hunt`, `smell-hunt` and `yoke-driven`, all gating `finalStep`. Every one
+  `finalStep`). The workspace loops in `.ctrlyoke/templates/` are
+  `bug-drain-loop`, `bug-hunt-loop`, `smell-hunt-loop` and `yoke-driven-loop`
+  (each `<name>.ctrlyoke.yaml`), all gating `finalStep`. Every one
   defines the gate inline with `&committed`, reuses it in `conditions`, and has
   a retry prompt that names the test command: `{testCommand}` in the built-in
   templates, a literal `npm test` in the workspace ones. Every loop also repeats
@@ -549,3 +550,41 @@ define them in the file.
    tweakable copy (decision 5).
 5. **Script steps from MCP** go through `append_step`, not a new tool
    (decision 6).
+
+## Progress
+
+### Done
+
+Nothing yet. Pass 1 (2026-12-02) checked "Today's state" against the code and
+fixed the workspace loop filenames.
+
+### Next
+
+- **Round 1 (queued):** stage 0, plus stage 1 items 1–5, split as:
+  1. Stage 0: carry `conditions` through the dashboard.
+  2. Schema bump, `usedAs` with its `if`/`then` rules, the `1 → 2` migration
+     and fixtures, `usedAs` added to every in-repo `conditions` map.
+  3. Shared webview-safe `ConditionPresetResolver` with the `usedAs` check;
+     MCP `append_step`/`edit_step` enforce it.
+  4. Authored condition references: schema, `resolveExecutionProperties`
+     resolution against `conditions` (every caller, webview included), load
+     and dry-run warning, run-time internal error, `VarSubstitutionPolicy`.
+  5. Script step references (decision 3): schema, runner, dry run.
+- **Round 2:** the rest of stage 1: copy presets on extraction (item 6),
+  built-ins, `_templateMeta.conditions` and dialog order (item 7), convert the
+  nine loops (item 8), any test gaps from round 1 (item 9), docs and CHANGELOG
+  catch-up (item 10). Stage 2 (agents append script steps) if it fits.
+- **Round 3:** stage 2 if it didn't fit, then stage 3 (preset pickers in the
+  three editors).
+- **Round 4:** stage 4 (`ConditionPresetsEditor` in the properties panel).
+- **Round 5:** stages 5 and 6 (settings library, defaults, library in the
+  panel).
+
+### Decisions
+
+- **One bump, edited in place.** Round 1's schema step runs `schema:bump`
+  once. The later steps that add the condition and script step references
+  edit the v2 schema in place rather than bumping again. v2 isn't published
+  until this lands on `main`, so this is still "the schema changes once".
+- **Each step updates the docs and CHANGELOG for its own piece**, instead of
+  leaving all of it to stage 1 item 10. Item 10 becomes a consistency check.
