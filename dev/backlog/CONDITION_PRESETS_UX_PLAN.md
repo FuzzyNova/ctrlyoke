@@ -1,6 +1,6 @@
 # Condition presets UX plan
 
-**Status:** proposal, not started. Builds on stage 2 of
+**Status:** implemented through stage 6; final cleanup round queued. Builds on stage 2 of
 `dev/implemented/MCP_STEP_EXECUTION_CONTROLS_PLAN.md`, which added the workflow
 `conditions` map and MCP `{ use: "<name>" }` attachment.
 
@@ -667,18 +667,37 @@ define them in the file.
     active scope, copying one scope's presets into the other; a rename can
     write a duplicate into `defaults.conditions`; inline child runs are seeded.
 
+- **Round 6** (reviewed 2026-12-03, `npm test` green: extension 10140, UI
+  5644, packaging):
+  - Round 5 review fixes: the settings card edits only the active scope's
+    library and defaults (`conditionPresetsByScope`/`defaultConditionsByScope`
+    payload), other-scope presets read-only and labelled; rename dedupes
+    `defaults.conditions`; an inline definition's child run isn't seeded;
+    `PresetReferenceSummary.onCustomize` typed by use site, casts removed
+    (`78c48eea0`).
+  - Stage 6a: the panel's presets section lists built-in, library and
+    workflow presets with an "included" checkbox and a "Workflow only" label
+    (`buildPresetRows`, `togglePresetRow`, `workflowConditionsFromRows` in
+    `utils/conditionPresetUi.ts`) (`32b5474a3`).
+  - Stage 6b: "Differs from built-in/library" badge with undoable Reset;
+    Save to library with a User/Workspace scope choice, writing only that
+    scope's map (`73812e887`).
+  - Review fix: scope constants instead of string literals in the settings
+    card (`bde08b280`).
+  - Whole-spec audit against the code (decisions 1–12, settings shape,
+    stages 0–6): no functional gaps. Remaining: the panel's presets-row
+    leading JSX (~140 lines inline in `WorkflowPropertiesPanel.tsx`) should be
+    its own component, and two tests are thin (root "Reset all to default"
+    keeping a referenced preset; Set as default hidden for a preset source).
+
 ### Next
 
-- **Round 6 (queued):**
-  1. Round 5 review fixes: per-scope library and defaults (`*ByScope`
-     payload, like `modelPricingByScope`), rename dedupe, no seeding for an
-     inline definition's child run; drop the `onCustomize` `as unknown as`
-     casts in `WorkflowPropertiesPanel`.
-  2. Stage 6a: the panel's presets section lists built-in, library and
-     workflow presets; checkbox copies in / removes; workflow-only label.
-  3. Stage 6b: "differs from library/built-in" badge with reset, and Save to
-     library.
-- **Round 7:** the whole-spec check against the code, then close out.
+- **Round 7 (queued):** extract the presets-row leading controls (checkbox,
+  differs badge/Reset, Workflow only/Save to library) from
+  `WorkflowPropertiesPanel.tsx` into a shared component; add the two missing
+  panel tests.
+- **Then:** review round 7, mark the spec complete and `git mv` it to
+  `dev/implemented/`.
 
 ### Decisions
 
@@ -758,3 +777,11 @@ define them in the file.
 - **A root-only reference survives a root reset** (round 5): use counts are
   taken before the reset replaces the root conditions, so a preset only the
   old root referenced is kept. Harmless; not worth a second pass.
+- **Save to library reloads settings first** (round 6): the panel requests a
+  fresh global settings payload and enables Save only once it arrives, so the
+  write never spreads a stale per-scope map. It goes through
+  `UPDATE_GLOBAL_SETTING`, the same path (and workspace trust handling) as
+  the settings card.
+- **Panel edits keep the file's `conditions` key order** (round 6): rows are
+  shown built-ins first, but `workflowConditionsFromRows` writes existing
+  names in their original order, with a rename in its old slot.
