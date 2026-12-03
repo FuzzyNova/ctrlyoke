@@ -1635,6 +1635,45 @@ suite("RunViewPublisher run-history cache", () => {
       );
     }
 
+    test("opens a child with an ambiguous shortened segment", async () => {
+      const { root, publisher } = await createPublisher({
+        executionRunRef: runRef,
+      });
+      try {
+        await seedTree(root);
+        await writeTrustedRunFile(
+          WorkflowPaths.runFilePath(root, workflowKey, runRef),
+          {
+            workflowName: "Parent",
+            definitionRevision: 1,
+            steps: [
+              {
+                prompt: "one",
+                _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000001" },
+              },
+              {
+                prompt: "two",
+                _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000002" },
+              },
+            ],
+          }
+        );
+        const sent: any[] = [];
+        await publisher.loadRunViewForClient(
+          childAddress,
+          (message) => sent.push(message),
+          "client-a"
+        );
+        const snapshot = sent.find(
+          (message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED
+        );
+        assert.strictEqual(snapshot.childCrumbs[0].label, childPath[0].segment);
+        assert.deepStrictEqual(snapshot.address, childAddress);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
     test("reads the child's own run file and keeps the address", async () => {
       const { root, publisher } = await createPublisher({
         executionRunRef: runRef,

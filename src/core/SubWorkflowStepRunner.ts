@@ -1105,7 +1105,7 @@ export class SubWorkflowStepRunner {
     const address = childRunAddressOf(runtime, parentAddress, pass);
     if (!address?.child) return undefined;
     const stateRoot = context.executionWorkspace.stateRoot;
-    const label = `${describeChild(address)}`;
+    const label = describeChild(address);
     const recordedPath = record.resolvedWorkflowPath;
     // An inline launch records no file, so a recorded file under a step that
     // is now inline means the step was edited from a file into an inline one.

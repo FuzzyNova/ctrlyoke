@@ -30,6 +30,11 @@ suite("ChildRunAddress", () => {
       address.ChildRunSegmentCollisionError
     );
   });
+  test("unformattable step IDs never match a segment", () => {
+    for (const stepId of ["final", "finalStep", "bad#id", "bad/id"]) {
+      assert.strictEqual(address.stepMatchesChildSegment(stepId, "p1"), false);
+    }
+  });
   test("round trips segments, selectors, and inline selections", () => {
     assert.deepStrictEqual(
       address.parseChildRunSegment(
@@ -42,10 +47,11 @@ suite("ChildRunAddress", () => {
       address.formatChildRunSelector(selector),
       "final-2#1/p3.2#2/p4"
     );
-    const inline = address.childRunSelectorToInlinePath(selector);
-    assert.deepStrictEqual(inline.inlinePath, ["finalStep", "p3.2", "p4"]);
     assert.deepStrictEqual(
-      address.inlinePathToChildRunSelector(inline.inlinePath, inline.levels),
+      address.inlinePathToChildRunSelector(
+        ["finalStep", "p3.2", "p4"],
+        [{ pass: 2, attempt: 1 }, { attempt: 2 }, {}]
+      ),
       selector
     );
     assert.strictEqual(

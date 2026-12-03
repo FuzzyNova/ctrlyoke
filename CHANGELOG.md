@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Child-run history and breadcrumbs remain available when shortened step IDs collide, and child publication reports permission errors.
+
 - Child history JSON identifies its selector, and direct CLI actions on a child selector are refused.
 
 - Child-run selectors use the first 12 hexadecimal digits of a UUID step ID, keeping nested paths shorter on Windows.

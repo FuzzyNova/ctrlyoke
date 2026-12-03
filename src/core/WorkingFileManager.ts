@@ -1453,8 +1453,7 @@ export class WorkingFileManager {
         } catch (error) {
           if (
             hasErrnoCode(error, NODE_ERROR_CODES.EEXIST) ||
-            hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY) ||
-            hasErrnoCode(error, NODE_ERROR_CODES.EPERM)
+            hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
           ) {
             continue;
           }

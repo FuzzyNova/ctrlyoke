@@ -46,7 +46,6 @@ import { OutputHistoryManager } from "./OutputHistoryManager";
 import { RunUnavailableError } from "./RunUnavailableError";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import {
-  ChildRunSegmentCollisionError,
   parseChildRunSegment,
   resolveChildSegmentStep,
 } from "../../utils/ChildRunSelector";
@@ -678,7 +677,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           ).length
         );
       } catch (error) {
-        if (error instanceof ChildRunSegmentCollisionError) throw error;
         Log.debug(
           `[RunViewPublisher] child crumb unreadable for ${segment}: ${getErrorMessage(error)}`
         );

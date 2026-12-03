@@ -63,7 +63,11 @@ export function stepMatchesChildSegment(
   stepId: string,
   segment: string
 ): boolean {
-  return childRunSegmentOfStep(stepId) === segment;
+  try {
+    return childRunSegmentOfStep(stepId) === segment;
+  } catch {
+    return false;
+  }
 }
 
 export class ChildRunSegmentCollisionError extends Error {
@@ -163,24 +167,4 @@ export function inlinePathToChildRunSelector(
   }));
   formatChildRunSelector(selector);
   return selector;
-}
-
-export function childRunSelectorToInlinePath(selector: ChildRunSelector): {
-  inlinePath: InlinePath;
-  levels: readonly ChildRunLevelSelection[];
-} {
-  formatChildRunSelector(selector);
-  const inlinePath: string[] = [];
-  const levels: ChildRunLevelSelection[] = [];
-  for (const entry of selector) {
-    const parsed = parseChildRunSegment(entry.segment)!;
-    inlinePath.push(
-      parsed.pass === undefined ? entry.segment : STEP_KEY_FORMAT.FINAL_STEP
-    );
-    levels.push({
-      ...(parsed.pass === undefined ? {} : { pass: parsed.pass }),
-      ...(entry.attempt === undefined ? {} : { attempt: entry.attempt }),
-    });
-  }
-  return { inlinePath, levels };
 }

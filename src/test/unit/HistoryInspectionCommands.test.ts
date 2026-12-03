@@ -1,3 +1,4 @@
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as assert from "assert";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -585,6 +586,51 @@ suite("CLI history inspection command parser", () => {
 });
 
 suite("CLI history inspection command handlers", () => {
+  test("lists a child even when its short segment is ambiguous", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-collision-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    const segment = "3f9c2a1b7d4e";
+    try {
+      await writeTrustedRunFile(WorkflowPaths.runFilePath(root, key, runRef), {
+        steps: [
+          {
+            prompt: "one",
+            _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000001" },
+          },
+          {
+            prompt: "two",
+            _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000002" },
+          },
+        ],
+      });
+      await fs.mkdir(
+        WorkflowPaths.childRunDir(root, key, runRef, [{ segment, attempt: 1 }]),
+        { recursive: true }
+      );
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const io = new TestIo();
+      await stepsHistoryCommand({ workflow: key, run: "3" }, io, deps);
+      assert.ok(
+        io.output.some((line) => line.includes(`--child ${segment}#1`))
+      );
+      assert.ok(
+        io.errors.some((line) =>
+          line.includes(`Multiple steps map to child run segment "${segment}"`)
+        )
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
   test("child history JSON identifies the child and uses its definition", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-history-child-")

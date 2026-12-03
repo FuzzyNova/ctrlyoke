@@ -1,5 +1,6 @@
 import type { RunAddress } from "../types/SubWorkflowTypes";
 import {
+  ChildRunSegmentCollisionError,
   formatChildRunSelector,
   parseChildRunSegment,
   resolveChildSegmentStep,
@@ -1456,7 +1457,12 @@ export async function stepsHistoryCommand(
     if (child.path.length === 1) {
       const segment = child.path[0].segment;
       if (parseChildRunSegment(segment)?.pass === undefined) {
-        resolveChildSegmentStep(definition.steps, segment);
+        try {
+          resolveChildSegmentStep(definition.steps, segment);
+        } catch (error) {
+          if (!(error instanceof ChildRunSegmentCollisionError)) throw error;
+          io.writeErr(`Warning: ${error.message}`);
+        }
       }
       io.writeOut(
         `  --child ${formatChildRunSelector([...(address.child ?? []), ...child.path])}`
