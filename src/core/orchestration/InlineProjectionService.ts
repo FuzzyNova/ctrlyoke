@@ -191,6 +191,12 @@ export interface InlineProjectionServicePort {
     options: { reloadBase: boolean },
     reply?: (message: unknown) => void
   ): Promise<void>;
+  /**
+   * The client is switching to another workflow: stop watching its shown child
+   * run and forget what it was shown (its history pin included), without
+   * rebinding or replaying anything for the base it is leaving.
+   */
+  forgetRunMode(clientId: string): void;
 }
 
 /** Which bases a re-resolution covers: a lineage, optionally narrowed to its draft or one run. */
@@ -759,16 +765,11 @@ export class InlineProjectionService {
    * client's own channel just before the new workflow's state, so that state
    * applies normally and the base is never reloaded in between.
    */
-  async leaveForSwitch(
-    clientId: string,
-    send: (message: unknown) => void
-  ): Promise<void> {
+  leaveForSwitch(clientId: string, send: (message: unknown) => void): void {
     if (!this.registry.top(clientId)) return;
     const base = this.registry.frames(clientId)[0]?.base ?? null;
     this.registry.clear(clientId);
-    if (base && this.shownRuns.delete(clientId)) {
-      await this.port.leaveRunMode(clientId, base, { reloadBase: false }, send);
-    }
+    if (this.shownRuns.delete(clientId)) this.port.forgetRunMode(clientId);
     const left: InlineProjectionViewMessage = {
       ...emptyView(base),
       address: null,

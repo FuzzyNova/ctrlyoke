@@ -124,6 +124,13 @@ suite("InlineChildRunResolver", () => {
       (await resolve(root, { ...final, levels: [{ pass: 3 }] })).runAddress,
       undefined
     );
+    // A recorded attempt that was deleted is not replaced by an older one.
+    await write([], {
+      finalStep: { _runtime: { childRunsByPass: { 2: { attempt: 3 } } } },
+    });
+    const deleted = await resolve(root, { ...final, levels: [{ pass: 2 }] });
+    assert.strictEqual(deleted.runAddress, undefined);
+    assert.strictEqual(deleted.notice, INLINE_CHILD_RUN_NOTICES.RUN_DELETED);
     await write([], { finalStep: { _runtime: {} } });
     const explicit = await resolve(root, {
       ...final,

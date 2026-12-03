@@ -783,9 +783,10 @@ suite("WorkflowOrchestrator run-view pin wiring", () => {
     const orchestrator = createTestOrchestrator();
     const internal = orchestrator as any;
     const dropped: string[] = [];
+    const forgotten: string[] = [];
     internal.runViewPublisherInstance = {
       dropClientPin: (id: string) => dropped.push(id),
-      forgetClient: (id: string) => dropped.push(id),
+      forgetClient: (id: string) => forgotten.push(id),
     };
     internal.workflowInstanceRegistry.setViewAddress("client-a", {
       workflowKey: "lineage-a",
@@ -796,7 +797,10 @@ suite("WorkflowOrchestrator run-view pin wiring", () => {
       kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
     });
     orchestrator.unregisterClient("client-a");
-    assert.deepStrictEqual(dropped, ["client-a", "client-a", "client-a"]);
+    // Navigation drops the pin; disconnecting forgets the client (which drops
+    // the pin itself in the real publisher).
+    assert.deepStrictEqual(dropped, ["client-a", "client-a"]);
+    assert.deepStrictEqual(forgotten, ["client-a"]);
   });
 });
 

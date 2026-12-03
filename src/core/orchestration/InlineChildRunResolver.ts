@@ -135,7 +135,9 @@ export async function resolve(
         level.attempts.includes(selection.attempt)
           ? selection.attempt
           : (fallback ??
-            (selection?.pass !== undefined && selection.attempt === undefined
+            (!record &&
+            selection?.pass !== undefined &&
+            selection.attempt === undefined
               ? level.attempts.at(-1)
               : undefined));
       if (level.selected === undefined) {

@@ -587,13 +587,18 @@ export class WorkflowOrchestrator
               )
             ) as PromptFile,
           publishRunModeView: async (clientId, address, runAddress, reply) => {
-            await this.runViewPublisher.loadShownRunViewForClient(
+            const shown = await this.runViewPublisher.loadShownRunViewForClient(
               address,
               runAddress,
               reply ?? this.requireViewSink(clientId),
               clientId
             );
-            this.watchShownChildRun(clientId, runAddress);
+            // A client forgotten meanwhile (disconnect, switch) gets no watch.
+            if (shown) this.watchShownChildRun(clientId, runAddress);
+          },
+          forgetRunMode: (clientId) => {
+            this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
+            this.runViewPublisher.forgetClient(clientId);
           },
           leaveRunMode: async (clientId, base, options, reply) => {
             this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
@@ -3101,7 +3106,7 @@ export class WorkflowOrchestrator
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<void> {
-    await this.leaveInlineProjectionForSwitch(clientId, send);
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
   }
@@ -3118,7 +3123,7 @@ export class WorkflowOrchestrator
     send: (msg: unknown) => void,
     clientId: string
   ): Promise<WorkflowInstance> {
-    await this.leaveInlineProjectionForSwitch(clientId, send);
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadFromTemplate(promptFile, displayName);
     await this.replayWorkflowStateTo(instance.id, send, clientId);
@@ -3141,7 +3146,7 @@ export class WorkflowOrchestrator
     clientId: string,
     interactionPort?: UserInteractionPort
   ): Promise<WorkflowInstance> {
-    await this.leaveInlineProjectionForSwitch(clientId, send);
+    this.leaveInlineProjectionForSwitch(clientId, send);
     const instance = this.registerNewInstance(clientId);
     await instance.loadPromptFile(filePath);
     const pendingRoots =
@@ -4158,10 +4163,10 @@ export class WorkflowOrchestrator
     // Loading a draft or run view is switching workflows: any inline
     // projection this client had open is left (design §1). Its edits are
     // already committed, so nothing is lost.
-    const leavingChildRun =
-      !!this.inlineProjectionService.shownRunAddress(clientId);
+    // A refused navigation (a deleted run) leaves the client's view, its
+    // frames and the publisher's record of what it shows untouched.
+    await this.runViewPublisher.assertAddressAvailable(address);
     this.inlineProjectionService.clear(clientId);
-    this.runViewPublisher.forgetClient(clientId);
     this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,
@@ -4169,7 +4174,7 @@ export class WorkflowOrchestrator
       clientId,
       requestId,
       definitionRollback,
-      announceReplayBoundary || leavingChildRun,
+      announceReplayBoundary,
       skipTerminalReplay
     );
   }
@@ -5932,11 +5937,11 @@ export class WorkflowOrchestrator
    * it has open, without reloading the projection's parent first. Run views
    * do the same in {@link loadRunViewForClient}.
    */
-  async leaveInlineProjectionForSwitch(
+  leaveInlineProjectionForSwitch(
     clientId: string,
     send: (message: unknown) => void
-  ): Promise<void> {
-    await this.inlineProjectionService.leaveForSwitch(clientId, send);
+  ): void {
+    this.inlineProjectionService.leaveForSwitch(clientId, send);
   }
 
   /** The lineage the client's open inline projection belongs to, if any. */

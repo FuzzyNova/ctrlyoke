@@ -4329,7 +4329,7 @@ export class DashboardMessageRouter {
         // client is the controller. The TERMINAL_STARTED handler is idempotent:
         // if the session is already registered it updates controller state only,
         // avoiding the old "briefly see scrollback then blank" flicker.
-        await orchestrator.leaveInlineProjectionForSwitch(
+        orchestrator.leaveInlineProjectionForSwitch(
           ctx.clientId,
           ctx.postMessage
         );

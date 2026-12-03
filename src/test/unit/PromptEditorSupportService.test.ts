@@ -39,7 +39,7 @@ import { encode } from "gpt-tokenizer";
 import { pathsEqual } from "../../utils/PathCasing";
 import { CompletionCore } from "../../completions/CompletionCore";
 import { writeChildRunFixture } from "../helpers/childRunTree";
-import type { RunAddress } from "../../types/SubWorkflowTypes";
+import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { InMemoryWorkspaceFileQueries } from "../helpers/InMemoryWorkspaceFileQueries";
 import {
   symbolCompletionGolden,
@@ -121,11 +121,12 @@ suite("PromptEditorSupportService", () => {
     const originalReadFile = mutableFs.readFile;
     mutableFs.stat = (async (target: string, ...args: unknown[]) => {
       if (path.resolve(String(target)) === filePath) {
-        return { size: MAX_CONTENT_SIZE + 1, mtimeMs: 0 } as import("fs").Stats;
+        return { size: MAX_CONTENT_SIZE + 1, mtimeMs: 0 } as nodeFs.Stats;
       }
-      return (
-        originalStat as (...values: unknown[]) => Promise<import("fs").Stats>
-      )(target, ...args);
+      return (originalStat as (...values: unknown[]) => Promise<nodeFs.Stats>)(
+        target,
+        ...args
+      );
     }) as typeof fs.stat;
     mutableFs.readFile = (async (target: string, ...args: unknown[]) => {
       if (path.resolve(String(target)) === filePath)
@@ -885,9 +886,15 @@ suite("PromptEditorSupportService", () => {
   suite("parent prior-context preview and token counts", () => {
     const parentKey = "parent-2026-07-22T00-00-00" as WorkflowKey;
     const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
-    const scopedChild = [{ segment: "000000000001", attempt: 1 }];
-    const unscopedChild = [{ segment: "000000000002", attempt: 1 }];
-    const missingChild = [{ segment: "000000000009", attempt: 1 }];
+    const scopedChild: ChildRunAddress["child"] = [
+      { segment: "000000000001", attempt: 1 },
+    ];
+    const unscopedChild: ChildRunAddress["child"] = [
+      { segment: "000000000002", attempt: 1 },
+    ];
+    const missingChild: ChildRunAddress["child"] = [
+      { segment: "000000000009", attempt: 1 },
+    ];
 
     class FakeOutputHistory implements PromptEditorOutputHistoryPort {
       constructor(
@@ -904,7 +911,7 @@ suite("PromptEditorSupportService", () => {
 
     class FakeOrchestrator implements PromptEditorOrchestratorPort {
       viewAddress: WorkflowViewAddress | null = null;
-      shownChild?: import("../../types/SubWorkflowTypes").ChildRunAddress;
+      shownChild?: ChildRunAddress;
       getShownChildRunAddress() {
         return this.shownChild;
       }
@@ -1226,8 +1233,7 @@ suite("PromptEditorSupportService", () => {
         {
           workflowKey: parentKey,
           runRef: parentRunRef,
-          child:
-            scopedChild as unknown as import("../../types/SubWorkflowTypes").ChildRunAddress["child"],
+          child: scopedChild,
         }
       );
       await recorder.appendEvents(childManifest, [
@@ -1266,8 +1272,7 @@ suite("PromptEditorSupportService", () => {
       orchestrator.shownChild = {
         workflowKey: parentKey,
         runRef: parentRunRef,
-        child:
-          scopedChild as unknown as import("../../types/SubWorkflowTypes").ChildRunAddress["child"],
+        child: scopedChild,
       };
       assert.match(await previewFor(), /parent architectural plan/);
       const childPreview = await service.buildPriorContextContent(

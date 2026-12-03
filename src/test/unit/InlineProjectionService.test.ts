@@ -1093,7 +1093,7 @@ suite("InlineProjectionService", () => {
     await bindDraftInstance(orchestrator, draftPath);
     viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
     const sent: any[] = [];
-    await orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
       sent.push(message)
     );
     assert.deepStrictEqual(sent, []);

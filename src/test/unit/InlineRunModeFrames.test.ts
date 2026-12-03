@@ -334,7 +334,7 @@ suite("InlineProjectionService run-mode frames", () => {
     const coordinator = internal.externalRunWatchCoordinator;
     assert.ok(publisher.shownRuns.has(CLIENT));
     assert.ok(coordinator.shownChildRunWatches.has(CLIENT));
-    await orchestrator.leaveInlineProjectionForSwitch(CLIENT, () => {});
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT, () => {});
     assert.ok(!publisher.shownRuns.has(CLIENT));
     assert.ok(!publisher.childViewClients.has(CLIENT));
     assert.ok(!coordinator.shownChildRunWatches.has(CLIENT));
@@ -344,6 +344,90 @@ suite("InlineProjectionService run-mode frames", () => {
     assert.ok(!publisher.shownRuns.has(CLIENT));
     assert.ok(!publisher.childViewClients.has(CLIENT));
     assert.ok(!coordinator.shownChildRunWatches.has(CLIENT));
+  });
+
+  /** Leaves the client in a run-mode frame whose child no live instance serves. */
+  async function showPlaceholderChild(): Promise<void> {
+    await orchestrator.loadRunViewForClient(runAddress, () => {}, CLIENT);
+    await markLaunched();
+    await writeChild();
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.RUN
+    );
+  }
+
+  test("leaving a placeholder-bound child for a run replays the root's terminals", async () => {
+    await showPlaceholderChild();
+    const replayed: string[] = [];
+    const publisher = (orchestrator as any).runViewPublisher;
+    publisher.host.replayTerminalSessionsTo = (workflowId: string) =>
+      replayed.push(workflowId);
+    await orchestrator.loadRunViewForClient(runAddress, () => {}, CLIENT);
+    assert.strictEqual(replayed.length, 1);
+    assert.ok(!publisher.childViewClients.has(CLIENT));
+    assert.ok(!publisher.shownRuns.has(CLIENT));
+  });
+
+  test("a refused navigation leaves the child view and its state in place", async () => {
+    await showPlaceholderChild();
+    const internal = orchestrator as any;
+    const publisher = internal.runViewPublisher;
+    await assert.rejects(
+      orchestrator.loadRunViewForClient(
+        {
+          ...runAddress,
+          runRef: "run-2000-01-01T00-00-00-000Z" as typeof runRef,
+        },
+        () => {},
+        CLIENT
+      )
+    );
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CLIENT),
+      INLINE_FRAME_MODES.RUN
+    );
+    assert.ok(publisher.shownRuns.has(CLIENT));
+    assert.ok(publisher.childViewClients.has(CLIENT));
+    assert.ok(
+      internal.externalRunWatchCoordinator.shownChildRunWatches.has(CLIENT)
+    );
+  });
+
+  test("switching workflows forgets the child view without rebinding the base", async () => {
+    await showPlaceholderChild();
+    const publisher = (orchestrator as any).runViewPublisher;
+    const touched: string[] = [];
+    publisher.leaveShownRunView = async () => touched.push("leaveShownRunView");
+    publisher.host.replayTerminalSessionsTo = () => touched.push("replay");
+    publisher.host.loadFreshInstanceAndReplay = async () =>
+      touched.push("loadFresh");
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT, () => {});
+    assert.deepStrictEqual(touched, []);
+    assert.ok(!publisher.shownRuns.has(CLIENT));
+    assert.ok(!publisher.childViewClients.has(CLIENT));
+  });
+
+  test("a client that disconnects while its child view loads keeps no state or watch", async () => {
+    await markLaunched();
+    await writeChild();
+    const internal = orchestrator as any;
+    const publisher = internal.runViewPublisher;
+    const read = publisher.readAddressedRunView.bind(publisher);
+    publisher.readAddressedRunView = async (...args: unknown[]) => {
+      const view = await read(...args);
+      orchestrator.unregisterClient(CLIENT);
+      return view;
+    };
+    await orchestrator
+      .openInlineProjection(CLIENT, runAddress, wrapperId)
+      .catch(() => undefined);
+    assert.ok(!publisher.shownRuns.has(CLIENT));
+    assert.ok(!publisher.childViewClients.has(CLIENT));
+    assert.ok(
+      !internal.externalRunWatchCoordinator.shownChildRunWatches.has(CLIENT)
+    );
   });
 
   test("a watch refresh with a missing sink does not throw", async () => {

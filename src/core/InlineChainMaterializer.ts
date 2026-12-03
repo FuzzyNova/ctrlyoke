@@ -1,7 +1,6 @@
 import type {
   InlinePath,
   PromptFile,
-  SubWorkflowStep,
   AuthoredInlineWorkflowDefinition,
 } from "../types/CtrlYokeTypes";
 import { STEP_KEY_FORMAT } from "../types/DashboardConstants";
@@ -16,13 +15,11 @@ import {
   resolveInlineWrapper,
 } from "./InlineProjection";
 
-/** A materialized inline definition, with the level-1 wrapper it came from. */
+/** A materialized inline definition and the layers it was built over. */
 export interface MaterializedInlineChain {
   /** The self-contained definition a real launch of the innermost wrapper would load. */
   definition: PromptFile;
   displayName: string;
-  /** The wrapper step in `base` that the first path segment names. */
-  levelOneWrapper: SubWorkflowStep;
   /**
    * The definitions the chain was layered over, outermost first: the
    * top-level parent's authored root, then each materialized level above the
@@ -57,12 +54,10 @@ export function materializeInlineChain(
   let parent: PromptFile = authoredWorkingRoot(base);
   let name = parentName;
   let materialized: { definition: PromptFile; displayName: string } | undefined;
-  let levelOneWrapper: SubWorkflowStep | undefined;
   const ancestors: PromptFile[] = [];
   for (const segment of path) {
     const wrapper = resolveInlineWrapper(level, segment);
     if (!wrapper) throw new InlineChainSegmentMissingError(segment);
-    levelOneWrapper ??= wrapper;
     ancestors.push(parent);
     const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
     const stepIndex = isFinalStep
@@ -87,8 +82,8 @@ export function materializeInlineChain(
       wrapper.workflow as AuthoredInlineWorkflowDefinition
     );
   }
-  if (!materialized || !levelOneWrapper) {
+  if (!materialized) {
     throw new Error("An inline path names at least one wrapper");
   }
-  return { ...materialized, levelOneWrapper, ancestors };
+  return { ...materialized, ancestors };
 }

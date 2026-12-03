@@ -343,6 +343,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   private readonly runHistoryCache: RunHistoryCache;
   /** Clients whose current view is an interim child-run view. */
   private readonly childViewClients = new Set<string>();
+  /** The in-flight run-mode load per client; forgetting the client voids it. */
+  private readonly shownLoadTokens = new Map<string, symbol>();
   /** The child run each run-mode client was last shown, so paging need not re-resolve its address. */
   private readonly shownRuns = new Map<
     string,
@@ -577,7 +579,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
    */
   async bindClientToShownRun(
     target: ChildRunAddress,
-    _send: (message: unknown) => void,
     clientId: string
   ): Promise<string | null> {
     this.childViewClients.add(clientId);
@@ -592,7 +593,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   /**
    * Show a run-mode INLINE frame's child run: bind the client to it and send
    * `RUN_VIEW_LOADED` under the INLINE `address`, with the child's own working
-   * file and history. `runSummaries` stay the root lineage's.
+   * file and history. `runSummaries` stay the root lineage's. Resolves to false
+   * (and delivers nothing) when the client was forgotten while the view was
+   * being read, so a disconnect cannot leave state behind.
    */
   async loadShownRunViewForClient(
     address: InlineViewAddress,
@@ -600,32 +603,41 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     send: (message: unknown) => void,
     clientId: string,
     requestId?: string
-  ): Promise<void> {
+  ): Promise<boolean> {
     const workspaceRoot = this.requireWorkspaceRoot();
-    const boundWorkflowId = await this.bindClientToShownRun(
-      runAddress,
-      send,
-      clientId
-    );
-    const view = await this.readAddressedRunView(
-      workspaceRoot,
-      address,
-      `request=${requestId ?? "none"}`,
-      runAddress
-    );
-    this.shownRuns.set(clientId, { address, runAddress });
-    this.deliverRunView(
-      address,
-      view,
-      send,
-      clientId,
-      boundWorkflowId,
-      requestId,
-      undefined,
-      false,
-      false,
-      runAddress
-    );
+    const token = Symbol(clientId);
+    this.shownLoadTokens.set(clientId, token);
+    try {
+      const boundWorkflowId = await this.bindClientToShownRun(
+        runAddress,
+        clientId
+      );
+      const view = await this.readAddressedRunView(
+        workspaceRoot,
+        address,
+        `request=${requestId ?? "none"}`,
+        runAddress
+      );
+      if (this.shownLoadTokens.get(clientId) !== token) return false;
+      this.shownRuns.set(clientId, { address, runAddress });
+      this.deliverRunView(
+        address,
+        view,
+        send,
+        clientId,
+        boundWorkflowId,
+        requestId,
+        undefined,
+        false,
+        false,
+        runAddress
+      );
+      return true;
+    } finally {
+      if (this.shownLoadTokens.get(clientId) === token) {
+        this.shownLoadTokens.delete(clientId);
+      }
+    }
   }
 
   /**
@@ -657,6 +669,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   /** Release state retained for a disconnected or navigating client. */
   forgetClient(clientId: string): void {
+    this.shownLoadTokens.delete(clientId);
     this.childViewClients.delete(clientId);
     this.shownRuns.delete(clientId);
     this.dropClientPin(clientId);
@@ -738,6 +751,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     // A deleted run is refused before anything is bound, so the client keeps
     // the view it had instead of being bound to a lineage it never shows.
     await this.assertRunAvailable(workspaceRoot, address);
+    // Only now is the client really leaving a child view, so its shown run and
+    // pin go. `childViewClients` stays for the bind below to consume: it is
+    // what makes a placeholder-bound child re-announce its binding and replay.
+    this.releaseShownRun(clientId);
     // This must remain first: binding is lineage-scoped and controls terminals,
     // live-message filtering, prompt execution, and every edit.
     const boundWorkflowId = await this.bindClientToAddressedLineage(
@@ -761,6 +778,18 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       announceReplayBoundary,
       skipTerminalReplay
     );
+  }
+
+  /** The client's shown child run and history pin, released; its binding is left to the next bind. */
+  private releaseShownRun(clientId: string): void {
+    this.shownLoadTokens.delete(clientId);
+    this.shownRuns.delete(clientId);
+    this.dropClientPin(clientId);
+  }
+
+  /** Refuses (see {@link assertRunAvailable}) before a caller tears down state that the navigation would replace. */
+  async assertAddressAvailable(address: WorkflowViewAddress): Promise<void> {
+    await this.assertRunAvailable(this.requireWorkspaceRoot(), address);
   }
 
   /**

@@ -1196,6 +1196,5 @@ suite("materializeInlineChain", () => {
     assert.strictEqual("maxSteps" in definition, false);
     assert.deepStrictEqual(chain.definition.vars, { a: "1", b: "2" });
     assert.strictEqual(chain.displayName, "Outer · step 2");
-    assert.strictEqual(chain.levelOneWrapper.name, "Outer");
   });
 });

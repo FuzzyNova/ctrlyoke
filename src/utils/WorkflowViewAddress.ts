@@ -220,17 +220,24 @@ export function parseClientViewAddress(
       )
     )
       return undefined;
-    const raw = candidate.levels as { pass?: unknown; attempt?: unknown }[];
-    if (
-      !raw.every(
-        ({ pass, attempt }) =>
-          (pass === undefined || typeof pass === "number") &&
-          (attempt === undefined || typeof attempt === "number")
+    const selections: ChildRunLevelSelection[] = [];
+    for (const level of candidate.levels as {
+      pass?: unknown;
+      attempt?: unknown;
+    }[]) {
+      const { pass, attempt } = level;
+      if (
+        (pass !== undefined && typeof pass !== "number") ||
+        (attempt !== undefined && typeof attempt !== "number")
       )
-    )
-      return undefined;
+        return undefined;
+      selections.push({
+        ...(pass === undefined ? {} : { pass }),
+        ...(attempt === undefined ? {} : { attempt }),
+      });
+    }
     levels = parseChildRunLevels(
-      (raw as ChildRunLevelSelection[]).map(formatChildRunLevel).join("/"),
+      selections.map(formatChildRunLevel).join("/"),
       candidate.inlinePath as string[]
     );
     if (!levels) return undefined;
