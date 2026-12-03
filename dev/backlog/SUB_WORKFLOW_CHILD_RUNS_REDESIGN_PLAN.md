@@ -232,7 +232,7 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
   - from phase 4, a "+N follow-ups" note when steps were appended in the child after it
     settled (the count needs phase 4's runtime-only `run.json`).
 
-  The row is live while the child runs (current step and its activity line), from the child's
+  The row is live while the child runs (its current step; see Decisions, round 10), from the child's
   own runtime, which the parent's view publisher can read directly because the child lives in
   the parent run's directory. Nested children appear only as a count on their parent's row;
   drill down to see them. A step that failed before a child existed keeps the failure message
@@ -796,22 +796,93 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       on `bindClientToShownRun`; a `WorkflowOrchestrator.test.ts` mock that no longer proves
       the pin is dropped; `levelOneWrapper` with no production caller.
 
+- **Round 10 (reviewed 2026-12-03): round 9 fixes, rows on screen, CLI/MCP.** All five steps
+  landed; 10c was partial on tests. `npm test` green (extension 10098, ui 5568).
+  - `b1d3df7b4` (10a): leaving a child view no longer forgets the client before the load
+    (terminal replay and `activeStepIndices` restored, `leavingChildRun` gone,
+    `assertAddressAvailable` before clearing frames); `leaveForSwitch` uses a new
+    `forgetRunMode` port (no rebind); per-client token on `loadShownRunViewForClient`;
+    explicit `{pass}` with a deleted recorded attempt → `RUN_DELETED`; the round 9 nits.
+  - `49288511e` (10b): webview handles `SELECT_PROMPT_FOR_EDIT`; run-mode
+    `REQUEST_ATTACHMENT_TOKEN_COUNTS` admitted (host already read the shown child); banner
+    uses `shownRunBoundLive`; `PREPARE_NEW_RUN_EXECUTING_ERROR`; `topInlineFrame(s)`;
+    `useEditInNewRun` tests. The `stopShownChildRun` tests already existed.
+  - `4ba6e6752` (10c, partial tests): no row read or watch without `children/`; streamed
+    settlements; incremental per-file change counts; streamed `readChildSummaryLine` with a
+    one-line ≤200-char fallback; `currentStep` for any non-terminal child; rows sorted step →
+    pass → attempt; `attemptsTruncated`; row timers/watches released; `shownRunOfClient`.
+  - `5747a58a8` (10d): `uiStore.childRunRows`, `SUB_WORKFLOW_CHILD` row kind,
+    `ChildRunRowView` (**Open →**, nested count, worktree/merge parts shared with the status
+    row via `getSubWorkflowWorktreeParts`), placement incl. finalStep passes and parallel
+    members, inert placeholder message so a running child's section opens; docs, CHANGELOG.
+  - `66374fad6` (10e): `listActiveDescendants`, `GlobalWorkflowStatusRow.children`,
+    `ctrlyoke status` nesting, `McpLiveChildRun.activeChildren`; docs, CHANGELOG.
+  - Review fix (this pass): `11525bcd5` reattached a JSDoc that 10b split from its constant.
+  - Carried into round 11 (verified by reading the code):
+    - **Row reader (10c).** `ChildRunRowReader.readSettlements` re-streams the whole parent
+      `events.jsonl` from byte 0 whenever its `mtime:size` stamp changes, which for a running
+      parent is every publish; make it incremental like `readChanges` (offset, restart on
+      shrink). `readChanges` concatenates a `Buffer` per 64 KB chunk (quadratic on a long
+      line) and decodes every line before filtering; keep chunk arrays and prefilter with
+      `Buffer.includes`. `settlementChildKey({ child: … })!` non-null assertion.
+      `readChildSummaryLine` still parses every CLI-output line from the start.
+      Tests missing: sort order, truncation, the incremental offset (append, shrink, partial
+      last line), undo/redo counts, malformed lines, `currentStep` for PAUSED, `summaryLine`
+      extraction and fallback in `SubWorkflowStepRunner`.
+    - **Publisher lifecycle (10a/10c).** `RunViewPublisher.dropClientPin` (~:400) calls
+      `childRunRowReader.clear()`, wiping every client's caches when one client navigates;
+      `dispose` clears twice. Cross-process first-child discovery doesn't work: with no
+      `children/` only the parent run file is watched, which is written when the wrapper step
+      starts (before the child exists), so rows appear only when it ends.
+      `loadRunViewForClient`/`deliverRunView` has no alive check, so a load racing a
+      disconnect re-pins and calls `watchChildRows` for a forgotten client. In
+      `WorkflowOrchestrator.loadRunViewForClient` an in-flight `publishRunModeView` that lands
+      between `unwatchShownChildRun` and `releaseShownRun` installs a watcher nothing removes.
+      `bindClientToShownRun` binds before the token check, so a voided load leaves the bind.
+      Tests missing: `RUN_VIEW_LOADED.childRunRows`, release on forget/dispose, cross-process
+      discovery, `ExternalRunWatchCoordinator` generation supersede. Nit: the
+      `refreshInlineProjections` comment in `WorkflowInstanceRegistry.ts` now sits above the
+      wrong member.
+    - **Dashboard (10b/10d).** The run banner freezes at "running" when a bound child settles
+      (`OutputSection` reads the load-time `shownRunSummary` once `executionState` goes
+      terminal). `requestRunViewLoad` moves the address optimistically but keeps
+      `childRunRows`/`shownRunSummary`, so Back or a run switch briefly attaches the old rows
+      to the new run's steps by `stepId` (and keeps them on rollback). `SELECT_PROMPT_FOR_EDIT`
+      selects by bare index on whatever view is loaded, even when its `RUN_VIEW_LOADED` was
+      dropped. Status-row keys index the placeholder-augmented array, so adding/removing a
+      placeholder re-keys later rows. A truncated single remaining attempt shows no attempt
+      label; a running row whose `stepId` matches no step vanishes silently (log it).
+    - **CLI/MCP status (10e).** `findActiveDescendant` walks the whole tree (lost its early
+      exit) on the trash/retention guards. Paused descendants are listed with no liveness
+      rule, so a crashed root's stale paused child shows. Children the lock lists in
+      `executingChildren` whose run file is not yet active are missing (the design asked for
+      the union). Each status poll re-reads and re-parses every active child's run file and
+      the lock per row, and the scanner reads manifests status doesn't need. A
+      `ChildRunSegmentCollisionError` inside the row's `try` drops the child and its subtree;
+      `segment.startsWith("final-")` hardcodes the prefix; `currentStep` can be `NaN` when a
+      child's `currentIndex` is missing. MCP `readLiveChildRun` has no liveness check, no depth
+      guard, and doesn't check the final-step pass's `completedAt`. Tests missing: dead lock
+      with a running child, paused child under a non-live root, `listActiveDescendants`
+      itself, collision, MCP nested final-step pass.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 10 (queued 2026-12-03): round 9 fixes, rows on screen, CLI/MCP.**
-   - 10a. Host view-lifecycle fixes and nits (round 9 carry list, first item).
-   - 10b. Dashboard fixes (file-child selection, run-mode token counts, banner, tests, DRY).
-   - 10c. Row-data hardening: streaming, no watch without children, activity line, order.
-   - 10d. Summary-row UI (note §8 round 9 step 2), after 10c.
-   - 10e. CLI and MCP nesting (note §8 round 9 step 6).
-2. **Round 11: changes and undo for a child attempt, runs-of-this-step and child deletion,
-   attention badge** (note §8 round 9 steps 3–5).
-3. **Rounds 12–13: one definition (phase 4)**, opening with the remaining spike scope, plus
+1. **Round 11 (queued 2026-12-03): round 10 fixes, changes and undo for a child attempt.**
+   - 11a. Row reader: incremental settlements, buffer handling, summary-line streaming, tests.
+   - 11b. Publisher lifecycle: per-client cache eviction, cross-process first-child
+     discovery, load/disconnect races, tests.
+   - 11c. CLI/MCP status fixes (round 10 carry list).
+   - 11d. Dashboard fixes (banner on settle, rows cleared on navigation, addressed
+     `SELECT_PROMPT_FOR_EDIT`, stable row keys).
+   - 11e. Changes and undo for a child attempt (note §4.2, §8 round 9 step 3).
+2. **Round 12: runs-of-this-step and child deletion, attention badge** (note §4.3, §4.4,
+   §8 round 9 steps 4–5), then a phase 3 audit against the note.
+3. **Rounds 13–14: one definition (phase 4)**, opening with the remaining spike scope, plus
    "+N follow-ups" and child follow-ups in the merged view.
-4. **Round 14: file snapshots (phase 5).**
-5. **Round 15: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+4. **Round 15: file snapshots (phase 5).**
+5. **Round 16: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -936,3 +1007,18 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   `children/` gets no row watch and no timeline read; settlements are streamed, never read
   whole, because a parent's `events.jsonl` can be hundreds of MB. The UI must allow
   `worktree`, `failureMessage` and `summaryLine` to be absent while a child runs.
+- **No activity line on child rows (round 10).** The step headers' live activity comes from
+  the in-process output stream (`liveActivityEntries`); nothing persists it, so a row would
+  have to tail the child's `events.jsonl` on every publish. A running row shows the current
+  step's label and status instead; **Open →** shows the live activity. "Dashboard" above
+  (once "current step and its activity line") now says the current step only.
+- **Child status rows need a live root (round 10).** In `ctrlyoke status` / `global_status`,
+  descendants are reported only under a root row that is itself reported. A running or
+  pausing descendant needs the root's live runner lock to cover it (the union of the lock's
+  `executingChildren` and the walk); a paused descendant is reported when the root is paused
+  or its lock is live. A crashed root's leftovers are not reported as active.
+- **Settlement status row kept when no child row came (round 10).** The parent's
+  `SUB_WORKFLOW_SETTLED` line is replaced only by a child row that actually arrived for it, so
+  an outcome never disappears when the row is missing (deleted attempt, unreadable child).
+- **Orchestration: codex quota (round 11).** When codex-cli's 5-hour window is past the
+  warning level, GPT steps run on copilot-cli with the same model.
