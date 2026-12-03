@@ -1,3 +1,4 @@
+import { preserveReferences } from "./structuralSharing";
 import type { ResolvedConditionByUseSite } from "@root/types/ConditionPresetResolver";
 /**
  * Dashboard helpers for choosing a condition source: inherit, none, a
@@ -362,6 +363,7 @@ export interface PresetRow {
   preset: ConditionPreset;
   /** The built-in or library entry to copy in; absent for a workflow-only row. */
   sourcePreset?: ConditionPreset;
+  differs: boolean;
 }
 
 /**
@@ -389,6 +391,10 @@ export function buildPresetRows(
       source,
       included,
       preset: included ? own[name] : (sourcePreset as ConditionPreset),
+      differs:
+        included &&
+        sourcePreset !== undefined &&
+        preserveReferences(sourcePreset, own[name]) !== sourcePreset,
       ...(sourcePreset === undefined ? {} : { sourcePreset }),
     });
   };

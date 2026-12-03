@@ -431,6 +431,25 @@ function seedEndConditionOnly(
 
 const VALIDATION_CASES: UndoCase[] = [
   {
+    name: "reset a differing condition preset",
+    tab: "Validation",
+    setup: () => {
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        committed: { usedAs: "endCondition", script: "edited" },
+      });
+    },
+    run: () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /Condition presets/ })
+      );
+      fireEvent.click(
+        within(
+          screen.getByText("Differs from built-in").parentElement!
+        ).getByRole("button", { name: "Reset" })
+      );
+    },
+  },
+  {
     name: "condition preset creation",
     tab: "Validation",
     run: () => {

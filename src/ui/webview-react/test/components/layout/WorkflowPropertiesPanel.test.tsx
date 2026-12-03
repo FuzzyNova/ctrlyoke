@@ -1,3 +1,4 @@
+import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import userEvent from "@testing-library/user-event";
 import {
   act,
@@ -40,6 +41,7 @@ import {
   PRIOR_CONTEXT_DETAILS,
   PRIOR_CONTEXT_KEYWORDS,
   PROMPT_PROPERTIES,
+  SETTING_SCOPES,
   WORKTREE_MODES,
   type PickerShortcutTarget,
 } from "@root/types/DashboardConstants";
@@ -62,6 +64,7 @@ function resetStores(): void {
   useWorkflowStore.temporal.getState().clear();
   useEditorStore.getState().resetEditor();
   useSettingsStore.getState().resetSettings();
+  useSettingsStore.setState({ fullGlobalSettings: null });
   useUiStore.getState().resetUi();
   useUiStore.setState({
     settingsCollapsed: false,
@@ -207,6 +210,85 @@ describe("WorkflowPropertiesPanel permissions", () => {
         screen.queryByRole("button", { name: "Duplicate preset committed" })
       ).not.toBeInTheDocument();
     });
+
+    it("shows differences and resets the workflow copy, ignoring key order", () => {
+      useSettingsStore.getState().updateGlobalSetting("conditionPresets", {
+        equal: { usedAs: "endCondition", script: "same" },
+        changed: { usedAs: "endCondition", script: "source" },
+      });
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        equal: { script: "same", usedAs: "endCondition" },
+        changed: { usedAs: "endCondition", script: "edited" },
+        committed: { usedAs: "endCondition", script: "edited" },
+      });
+      render(<WorkflowPropertiesPanel />);
+      openPresets();
+      expect(screen.getAllByText("Differs from library")).toHaveLength(1);
+      expect(screen.getByText("Differs from built-in")).toBeInTheDocument();
+      fireEvent.click(
+        within(
+          screen.getByText("Differs from library").parentElement!
+        ).getByRole("button", { name: "Reset" })
+      );
+      expect(conditions()?.changed?.script).toBe("source");
+      expect(
+        screen.queryByText("Differs from library")
+      ).not.toBeInTheDocument();
+    });
+
+    it.each([SETTING_SCOPES.USER, SETTING_SCOPES.WORKSPACE] as const)(
+      "saves only the %s library",
+      (scope) => {
+        const mine = { usedAs: "endCondition" as const, script: "mine" };
+        useSettingsStore.setState({
+          fullGlobalSettings: {
+            settings: CTRLYOKE_SETTINGS_DEFAULTS,
+            sources: {},
+            isMultiRoot: false,
+            conditionPresetsByScope: {
+              user: { userExisting: mine },
+              workspace: { workspaceExisting: mine },
+            },
+          } as unknown as NonNullable<
+            ReturnType<typeof useSettingsStore.getState>["fullGlobalSettings"]
+          >,
+        });
+        useSettingsStore
+          .getState()
+          .updateWorkflowProperty("conditions", { mine });
+        render(<WorkflowPropertiesPanel />);
+        openPresets();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Save to library" })
+        );
+        act(() => {
+          const current = useSettingsStore.getState().fullGlobalSettings!;
+          useSettingsStore.setState({ fullGlobalSettings: { ...current } });
+        });
+        if (scope === SETTING_SCOPES.WORKSPACE) {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Library scope for mine" })
+          );
+          fireEvent.click(
+            within(screen.getByRole("listbox")).getByRole("button", {
+              name: "Workspace",
+            })
+          );
+        }
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        expect(postMessage).toHaveBeenCalledWith({
+          type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+          path: "conditionPresets",
+          scope,
+          value: {
+            [scope === SETTING_SCOPES.USER
+              ? "userExisting"
+              : "workspaceExisting"]: mine,
+            mine,
+          },
+        });
+      }
+    );
 
     it("offers Duplicate, not Delete, on a preview row", () => {
       render(<WorkflowPropertiesPanel />);

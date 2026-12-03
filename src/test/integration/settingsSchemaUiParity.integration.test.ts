@@ -421,6 +421,8 @@ const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
   "editor/SubWorkflowStepFields.tsx#0":
     "Picks an existing workflow to copy into the step (an action list, not a schema enum).",
   "layout/WorkflowPropertiesPanel.tsx#0":
+    "Selects the scope for saving a condition preset, not a schema enum.",
+  "layout/WorkflowPropertiesPanel.tsx#1":
     "Selects the tri-state boolean sandbox override (inherit/on/off).",
   "settings/SecretsSection.tsx#0":
     "Selects the scope for a secret editor, not a schema enum.",

@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeAll,
@@ -276,6 +282,28 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
         useSettingsStore.getState().workflowProperties.conditions ?? {}
       )
     ).toEqual(["lib"]);
+  });
+
+  it("resets a differing preset within the inline workflow", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { committed: { usedAs: "endCondition", script: "edited" } },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Condition presets/ }));
+    fireEvent.click(
+      within(
+        screen.getByText("Differs from built-in").parentElement!
+      ).getByRole("button", { name: "Reset" })
+    );
+    expect(
+      useSettingsStore.getState().workflowProperties.conditions?.committed
+        .script
+    ).toBe("git status --porcelain 2>&1");
+    expect(lastPropertiesUpdate()).toMatchObject({
+      type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
+    });
   });
 
   it("does not create an empty conditions key on reset", () => {
