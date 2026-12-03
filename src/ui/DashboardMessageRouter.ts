@@ -151,6 +151,7 @@ import type {
   RequestAttachmentTokenCountsMessage,
   ExitIdleTerminalsMessage,
   OpenInlineAddressMessage,
+  EditInlineInNewRunMessage,
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
@@ -2618,6 +2619,37 @@ export class DashboardMessageRouter {
           await this.mutationCoordinator.reportActionFailure(
             ctx,
             "open inline address",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
+      MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN,
+      async (message: EditInlineInNewRunMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+            throw new Error("That inline address is not valid");
+          }
+          await orchestrator.editInlineInNewRun(
+            ctx.clientId,
+            address,
+            (reply) => ctx.emit(reply)
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "edit in a new run",
             error,
             message.requestId
           );

@@ -66,6 +66,8 @@ export interface InlineProjectionFrame {
   levels?: ResolvedLevel[];
   /** The child run a run-mode frame shows. */
   runAddress?: ChildRunAddress;
+  /** The level is a `workflow: <path>` step, which has no definition to edit or test (phase 5). */
+  fileChild?: true;
   /** Whether the wrapper exists in the parent. */
   committed: boolean;
   /** The step-editor wrapper an uncommitted frame will be written as. */

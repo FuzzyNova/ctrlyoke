@@ -28,7 +28,6 @@ import { inlinePathKey } from "../../utils/InlinePath";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
 import { findParentOutputReads } from "../../utils/ParentOutputReads";
-import { hasStarted } from "../../utils/StepStatusDerivation";
 import {
   InlineChainSegmentMissingError,
   materializeInlineChain,
@@ -197,12 +196,6 @@ export class InlineTestRunLauncher {
         error.message
       );
     }
-    if (hasStarted(chain.levelOneWrapper)) {
-      throw refusal(
-        INLINE_TEST_RUN_REFUSAL_REASONS.READ_ONLY,
-        "This inline workflow's step has already started in its parent run, so it is read-only and cannot be test-run from here."
-      );
-    }
     const referenceParent = await this.readReferenceParent(
       base,
       inlinePath,
@@ -293,7 +286,7 @@ export class InlineTestRunLauncher {
    * for Dry Run: the same chain and the same resolution as {@link launch}, but
    * it only reads (the parent, git) and creates nothing. Undefined when no
    * Test run could be planned: the path is not committed, or the parent, the
-   * wrapper or its descriptor cannot be read, or the step has started.
+   * wrapper or its descriptor cannot be read.
    */
   async planTestRunPlacement(
     address: Extract<WorkflowViewAddress, { kind: "inline" }>
@@ -312,7 +305,6 @@ export class InlineTestRunLauncher {
         inlinePath,
         descriptor.workflowName
       );
-      if (hasStarted(chain.levelOneWrapper)) return undefined;
       return await this.planPlacement(
         chain,
         base,

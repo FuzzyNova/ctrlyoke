@@ -254,6 +254,44 @@ suite("InlineProjectionService run-mode frames", () => {
     );
   });
 
+  test("a file-backed step that has run opens in run mode and is flagged as a file child", async () => {
+    const run = await readWorkingFile(runPath);
+    const fileStep = run.steps![2] as any;
+    fileStep._runtime = { ...fileStep._runtime, childRun: { attempt: 1 } };
+    await writeTrustedRunFile(runPath, run);
+    await writeChildRunFixture({
+      stateRoot: workspace,
+      workflowKey,
+      runRef,
+      child: [
+        {
+          segment: childSegmentOfInlineSegment(fileStep._runtime.stepId),
+          attempt: 1,
+        },
+      ],
+      commands: ["file child command"],
+    });
+
+    await orchestrator.openInlineProjection(
+      CLIENT,
+      runAddress,
+      fileStep._runtime.stepId
+    );
+
+    const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
+    assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
+    assert.strictEqual(frame.fileChild, true);
+  });
+
+  test("an inline wrapper's run-mode frame is not a file child", async () => {
+    await markLaunched();
+    await writeChild();
+    await orchestrator.openInlineProjection(CLIENT, runAddress, wrapperId);
+    const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
+    assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
+    assert.strictEqual(frame.fileChild, undefined);
+  });
+
   test("OPEN_INLINE_ADDRESS with a child run opens the chain in run mode", async () => {
     await markLaunched();
     await writeChild();

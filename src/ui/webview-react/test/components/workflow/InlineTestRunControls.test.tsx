@@ -11,6 +11,7 @@ import { useInlineTestRunStore } from "@store/inlineTestRunStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { MESSAGE_TYPES } from "@/types/messages";
 import {
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
@@ -63,7 +64,10 @@ function SlotsHarness() {
   const controls = useInlineTestRunControls();
   return (
     <>
-      {[controls.slot1, controls.slot2, controls.slot3].map((slot) => (
+      {(controls.slot1Hidden
+        ? [controls.slot2, controls.slot3]
+        : [controls.slot1, controls.slot2, controls.slot3]
+      ).map((slot) => (
         <button
           key={slot.label}
           type="button"
@@ -176,7 +180,7 @@ describe("Test run controls inside an inline workflow", () => {
     );
   });
 
-  it("is disabled while the projection is read-only", () => {
+  it("stays enabled while the projection is read-only: a Test run never touches the parent run", () => {
     openFrame();
     useUiStore.setState({
       inlineProjectionReadOnly: {
@@ -186,11 +190,35 @@ describe("Test run controls inside an inline workflow", () => {
     });
     render(<SlotsHarness />);
 
-    expect(button()).toBeDisabled();
-    expect(button()).toHaveAttribute(
-      "title",
-      INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_READ_ONLY
+    expect(button()).toBeEnabled();
+    fireEvent.click(button());
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.RUN_INLINE_TEST })
     );
+  });
+
+  it("is enabled in a run-mode frame on a run base", () => {
+    openFrame({ mode: INLINE_FRAME_MODES.RUN });
+    useUiStore.setState({
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message: "started",
+      },
+    });
+    render(<SlotsHarness />);
+
+    expect(button()).toBeEnabled();
+  });
+
+  it("is hidden on a file child shown from its run", () => {
+    openFrame({ mode: INLINE_FRAME_MODES.RUN, fileChild: true });
+    render(<SlotsHarness />);
+
+    expect(
+      screen.queryByRole("button", {
+        name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
+      })
+    ).not.toBeInTheDocument();
   });
 
   it("is disabled while a commit has failed and the reload is pending", () => {

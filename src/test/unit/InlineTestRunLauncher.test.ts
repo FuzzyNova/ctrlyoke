@@ -340,7 +340,7 @@ suite("InlineTestRunLauncher (I4)", () => {
     assert.notStrictEqual(again.runRef, handle.runRef);
   });
 
-  test("a pending, started, stale or vanished frame is refused and nothing is allocated", async () => {
+  test("a pending, stale or vanished frame is refused and nothing is allocated", async () => {
     const parent = await draftParent([
       {
         type: "workflow",
@@ -357,13 +357,9 @@ suite("InlineTestRunLauncher (I4)", () => {
         },
       } as WorkflowStep,
     ]);
-    const [first, second] = parent.stepIds;
+    const [first] = parent.stepIds;
     const draft = parent.workingFilePath;
     const working = await readWorkingFile(draft);
-    working.steps![1]._runtime = {
-      ...working.steps![1]._runtime,
-      startedAt: Date.now(),
-    };
     await fs.writeFile(draft, JSON.stringify(working));
 
     await assertRefused(
@@ -375,14 +371,6 @@ suite("InlineTestRunLauncher (I4)", () => {
           expectedDefinitionRevision: 1,
         }),
       INLINE_TEST_RUN_REFUSAL_REASONS.UNCOMMITTED
-    );
-    await assertRefused(
-      () =>
-        launcher.launch({
-          address: inlineAddress(parent.base, [second]),
-          expectedDefinitionRevision: 1,
-        }),
-      INLINE_TEST_RUN_REFUSAL_REASONS.READ_ONLY
     );
     await assertRefused(
       () =>
@@ -838,6 +826,47 @@ suite("InlineTestRunLauncher (I4)", () => {
     );
     assert.strictEqual(descriptorAfter.nextRunId, descriptorBefore.nextRunId);
     assert.notStrictEqual(handle.workflowKey, parent.workflowKey);
+  });
+
+  test("a started wrapper is test-run in its own lineage and the parent run file is untouched", async () => {
+    const parent = await createRunParent(
+      workspace,
+      [
+        {
+          type: "workflow",
+          workflow: {
+            worktree: MANAGED,
+            steps: [{ type: "script", script: "node -e 0" }],
+          },
+        } as WorkflowStep,
+      ],
+      0
+    );
+    const started = await readWorkingFile(parent.runPath);
+    started.steps![0]._runtime = {
+      ...started.steps![0]._runtime,
+      startedAt: Date.now(),
+    };
+    await fs.writeFile(parent.runPath, JSON.stringify(started));
+    const runBefore = await fs.readFile(parent.runPath, "utf8");
+
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.runAddress, [parent.wrapperId]),
+      expectedDefinitionRevision: started.definitionRevision ?? 1,
+    });
+    await handle.done;
+
+    assert.strictEqual(await fs.readFile(parent.runPath, "utf8"), runBefore);
+    assert.notStrictEqual(handle.workflowKey, parent.workflowKey);
+    const testLineage = await lineages.readDescriptor(
+      workspace,
+      handle.workflowKey
+    );
+    assert.strictEqual(testLineage.testRunOf?.workflowKey, parent.workflowKey);
+    const planned = await launcher.planTestRunPlacement(
+      inlineAddress(parent.runAddress, [parent.wrapperId])
+    );
+    assert.ok(planned, "Dry Run plans a started wrapper's Test run too");
   });
 
   suite("reference parent scope (I9 on I4)", () => {

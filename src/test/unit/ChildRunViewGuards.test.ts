@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import {
+  isInlineProjectionAllowedRequest,
   isInlineRunViewAllowedRequest,
   MESSAGE_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -35,6 +36,12 @@ suite("child run view guards", () => {
       false
     );
     assert.strictEqual(isInlineRunViewAllowedRequest({ type: "bogus" }), false);
+  });
+
+  test("Edit in a new run is allowed in both frame modes", () => {
+    const message = { type: MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN };
+    assert.strictEqual(isInlineRunViewAllowedRequest(message), true);
+    assert.strictEqual(isInlineProjectionAllowedRequest(message), true);
   });
 
   test("a run-mode frame allows record reads always and live controls only when bound to the live child", () => {

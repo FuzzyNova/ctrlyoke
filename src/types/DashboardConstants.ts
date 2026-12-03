@@ -919,6 +919,7 @@ export const MESSAGE_TYPES = {
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content
   WORKFLOW_VIEW_IDENTITY: "workflowViewIdentity", // Extension -> Webview: Authoritative address + revisions after a definition write
   WORKFLOW_ACTION_FAILED: "workflowActionFailed", // Extension -> Webview: { action, error, requestId? } an addressed view/mutation/run action was rejected
+  EDIT_INLINE_IN_NEW_RUN: "editInlineInNewRun", // Webview -> Extension: { address: InlineViewAddress } reopen this inline path editable in an unstarted run (reused when it holds the same definition, else seeded from the viewed run)
   OPEN_INLINE_ADDRESS: "openInlineAddress", // Webview -> Extension: { address?: InlineViewAddress; child?: ChildRunAddress } close this client's stack and restore the chain an INLINE address (or a child run) names
   OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
   CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
@@ -3349,8 +3350,6 @@ export type InlineProjectionCommitFailureReason =
 export const INLINE_TEST_RUN_REFUSAL_REASONS = {
   /** The frame's wrapper is not in the parent yet (its path holds a pending segment). */
   UNCOMMITTED: "uncommitted",
-  /** The level-1 wrapper has started in its parent run, so the frame is read-only. */
-  READ_ONLY: "readOnly",
   /** The caller's revision is not the base's current one: a commit failed or is in flight. */
   STALE_REVISION: "staleRevision",
   /** The path no longer names an inline workflow step in the parent. */
@@ -3460,6 +3459,10 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
   ACTION_REFUSED:
     "That action is not available inside an inline workflow. Go back to its parent workflow to use it.",
+  /** Reopens a started inline workflow's path editable in a new parent run. */
+  EDIT_IN_NEW_RUN_LABEL: "Edit in a new run",
+  EDIT_IN_NEW_RUN_TITLE:
+    "Prepares a new run of the parent workflow and opens this inline workflow in it, editable. This run stays as it is.",
   /** The Run control's replacement inside a projection. */
   TEST_RUN_LABEL: "Test run",
   /** The Test run control's tooltip while it can start a run. */
@@ -3468,8 +3471,6 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Why Test run is disabled, by cause. */
   TEST_RUN_DISABLED_UNCOMMITTED:
     "Make an edit first: this inline workflow is not part of the parent yet, and Test run runs what the parent has saved.",
-  TEST_RUN_DISABLED_READ_ONLY:
-    "This inline workflow's step has already started, so it can no longer be tested here. Open its child run instead.",
   TEST_RUN_DISABLED_IN_FLIGHT:
     "Waiting for the parent to finish saving the latest edit. Test run runs what the parent has saved.",
   TEST_RUN_DISABLED_STARTING: "Starting the Test run…",
@@ -3631,6 +3632,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
 
   // ── Navigation and the projection itself ─────────────────────────────────
   [MESSAGE_TYPES.OPEN_INLINE_PROJECTION]: IP.SERVED,
+  [MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN]: IP.SWITCHES, // prepares a run and reopens the path in it; offered in run mode and on a started wrapper
   [MESSAGE_TYPES.OPEN_INLINE_ADDRESS]: IP.SWITCHES, // closes this client's stack and restores the chain the address names
   [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
   [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent

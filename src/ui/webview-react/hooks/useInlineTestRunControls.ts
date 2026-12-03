@@ -36,10 +36,12 @@ import {
  * Why Test run cannot start now, or null when it can. The host re-checks every
  * one of these (it tests only what the parent has committed, at the revision
  * sent), so this only keeps the dashboard from offering what would be refused.
+ * A read-only frame (its wrapper has started, or it shows a child run) does
+ * not disable it: a Test run runs in its own lineage and never touches the
+ * parent run.
  */
 export function useTestRunDisabledReason(): string | null {
   const top = useUiStore((s) => s.inlineFrames[s.inlineFrames.length - 1]);
-  const readOnly = useUiStore((s) => s.inlineProjectionReadOnly);
   const commitFailed = useUiStore((s) => s.inlineCommitFailure !== null);
   const switching = useUiStore((s) => s.pendingRunViewRequestId !== null);
   const revision = useUiStore((s) => s.displayedDefinitionRevision);
@@ -50,7 +52,6 @@ export function useTestRunDisabledReason(): string | null {
   if (!top || !top.committed || !top.address || revision === null) {
     return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_UNCOMMITTED;
   }
-  if (readOnly) return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_READ_ONLY;
   // A refused commit leaves the parent behind the editor until the host's reload lands.
   if (commitFailed || switching) {
     return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_IN_FLIGHT;
@@ -79,6 +80,8 @@ export interface InlineTestRunControls extends Pick<
   WorkflowExecutionControlsState,
   "slot1" | "slot2" | "slot3" | "isPausing"
 > {
+  /** Test run has nothing to test here (a file child shown from its run, until phase 5). */
+  slot1Hidden?: boolean;
   onAction: (action: WorkflowExecutionControlAction) => void;
 }
 
@@ -136,6 +139,14 @@ export function useInlineTestRunControls(): InlineTestRunControls {
       ? top.address
       : null;
   });
+  // A file-backed step has no definition to run as a test until phase 5.
+  const fileChildRun = useUiStore((s) => {
+    const top = s.inlineFrames[s.inlineFrames.length - 1];
+    return (
+      top?.fileChild === true &&
+      topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN
+    );
+  });
   const childExecutionState = useWorkflowStore((s) => s.executionState);
   const childLive =
     childStopAddress !== null && isWorkflowActive(childExecutionState);
@@ -190,9 +201,10 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     });
     return {
       slot1: testRunSlot(
-        false,
+        disabledReason === null && !fileChildRun,
         disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
       ),
+      slot1Hidden: fileChildRun,
       slot2: {
         ...controls.slot2,
         action: WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
@@ -237,9 +249,10 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   const none = INLINE_PROJECTION_UI_TEXT.TEST_RUN_NONE_ACTIVE;
   return {
     slot1: testRunSlot(
-      disabledReason === null,
+      disabledReason === null && !fileChildRun,
       disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
     ),
+    slot1Hidden: fileChildRun,
     slot2: { ...idle.slot2, title: none },
     slot3: { ...idle.slot3, title: none },
     isPausing: false,

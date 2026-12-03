@@ -2576,6 +2576,19 @@ export interface OpenInlineAddressMessage {
   requestId?: string;
 }
 
+/**
+ * "Edit in a new run": reopen the inline path `address` names editable in an
+ * unstarted run of the same lineage. The host reuses the newest unstarted run
+ * when its wrapper holds the definition on screen, otherwise it seeds a new run
+ * from `address.base` (which must be a run), then opens the path there without
+ * `levels`. Refused while the lineage executes.
+ */
+export interface EditInlineInNewRunMessage {
+  type: typeof MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  requestId?: string;
+}
+
 /** Pop this client's inline-projection frames down to `toDepth` (0 returns to the base). */
 export interface CloseInlineProjectionMessage {
   type: typeof MESSAGE_TYPES.CLOSE_INLINE_PROJECTION;
@@ -2932,6 +2945,8 @@ export interface InlineProjectionViewFrame {
    * (additive within the current message version).
    */
   mode?: InlineFrameMode;
+  /** The level is a file-backed (`workflow: <path>`) step shown from its run: it has no definition to edit or test. */
+  fileChild?: true;
   /** The pass/attempt the frame effectively shows (absent while it shows a definition). */
   selection?: { pass?: number; attempt?: number };
   /** Every attempt of this level's step on disk, ascending; present when the level resolved against a run. */

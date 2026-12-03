@@ -579,8 +579,9 @@ export class InlineProjectionService {
         : [segment];
     const selections = levelSelectionsFor(from, base, selection);
     const resolved = await this.resolveFrameRun(base, inlinePath, selections);
+    const definitionLoaded = await this.loadSession(base, inlinePath);
     const loaded =
-      (await this.loadSession(base, inlinePath)) ??
+      definitionLoaded ??
       (await this.loadRunSession(base, inlinePath, resolved));
     if (!loaded) {
       throw new Error(
@@ -597,6 +598,7 @@ export class InlineProjectionService {
       label: loaded.label,
       ...(selections ? { selection: selections } : {}),
       ...frameResolutionFields(resolved),
+      ...(definitionLoaded ? {} : { fileChild: true as const }),
     };
     this.registry.push(clientId, frame);
     Log.debug(
@@ -1360,6 +1362,7 @@ export class InlineProjectionService {
         label: frame.label ?? frame.inlinePath[frame.inlinePath.length - 1],
         summary: summarizeAuthoredInline(frame.session.authoredBase),
         mode: frameMode(frame),
+        ...(frame.fileChild ? { fileChild: true as const } : {}),
         ...frameLevelFields(frame),
       })),
       base,
@@ -1598,6 +1601,7 @@ export class InlineProjectionService {
       if (wrapper) {
         const authored = wrapper.workflow as AuthoredInlineWorkflowDefinition;
         frame.label = wrapperLabel(parent, segment);
+        delete frame.fileChild;
         if (isDeepStrictEqual(authored, frame.session.authoredBase)) {
           // Unchanged here, but the base moved on: later commits must be based
           // on the revision this content was confirmed at.
@@ -1617,6 +1621,7 @@ export class InlineProjectionService {
         const childFile = await this.port.readRunFile(resolved.runAddress);
         frame.label = wrapperLabel(parent, segment);
         frame.session = runFileSession(childFile, definitionRevision);
+        frame.fileChild = true;
         parent = childFile;
       } else {
         notice = INLINE_PROJECTION_NOTICES.WRAPPER_REMOVED;

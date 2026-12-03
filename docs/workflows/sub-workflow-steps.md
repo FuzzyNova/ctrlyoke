@@ -629,10 +629,15 @@ inline workflow on its own, isolated from the parent run, without changing it.
 It runs the version the parent has saved, which is every edit you have made, so
 it needs no Save. Hover the button for the reminder.
 
+It works the same after the step has run: opening the inline workflow from a
+started step, or looking at its child run, still offers **Test run**, which
+tests the definition the parent holds in its own Test run lineage and never
+changes the parent run or the child run on screen.
+
 It is turned off, with a tooltip saying why, when the inline workflow has not
-been added to its parent yet (make a change first), when its step has already
-started (open its child run instead), while a rejected edit is being reloaded or
-a Test run is starting, or while one of its Test runs is active. **Pause**,
+been added to its parent yet (make a change first), while a rejected edit is
+being reloaded or a Test run is starting, or while one of its Test runs is
+active. **Pause**,
 **Resume** and **Stop** beside it control that active Test run without leaving
 the inline workflow.
 
@@ -690,7 +695,8 @@ the inline workflow.
   parent run, the inline workflow is read-only and a banner says so. Once its
   child run exists, the same step opens that child run instead; see
   [Viewing a child run](#viewing-a-child-run). If the step ended before its child
-  run started, the banner says that.
+  run started, the banner says that. The banner has **Edit in a new run**; see
+  [Editing after a run](#editing-after-a-run).
 - **Edit not saved.** If the parent workflow changed since you opened the inline
   workflow, or the step has started, your edit is not saved. A banner says so,
   and your input stays in the field so you can apply it again. Dismiss the banner
@@ -778,10 +784,25 @@ opens it read-only, and **Open run →** on a step opens the run that step start
 Stop, steer and approvals appear only while the child is running in this
 ctrlyoke window, and **Stop** stops that child only, not its parent.
 
+### Editing after a run {#editing-after-a-run}
+
+A started step and its child run are history, so they cannot be edited. Choose
+**Edit in a new run**, in the breadcrumb bar of a child run or in the read-only
+banner of a started step's definition, to change that inline workflow for the
+next run. ctrlyoke prepares an unstarted run of the parent and reopens the same
+inline path in it, editable. The run you were looking at is left as it was.
+
+It reuses the newest unstarted run of the workflow when the inline workflow there
+is identical to the one on screen. Otherwise it makes a new run from the one you
+were viewing, so you never land on a different definition than the one you saw.
+It is refused while the workflow is running, like any new run. A step that runs a
+workflow file has no definition to edit here: the new run opens with that step
+selected so you can open its file.
+
 A child workflow only runs as a step of its parent, so the header never offers
 **Re-run** on it. To run an inline child on its own, open it inline from its
-parent and use [Test run](#test-run) there. Test run is off once the step has
-started in its parent run, and a child run on screen has none. A child that
+parent and use [Test run](#test-run) there, whether or not the step has started
+in its parent run. A child that
 runs a workflow file has no Test run: open that file to run it on its own. You
 can still [continue a stopped child run](#continuing-a-child-run-directly) from
 the command line.

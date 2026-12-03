@@ -306,7 +306,12 @@ While you view a child run, the prompt box is disabled, with a note that
 follow-ups in a sub-workflow arrive in a later version. Re-run, Resume,
 Schedule, Save and step editing are hidden or off, because they would act on the
 parent. Selecting a step opens it read-only, and **Open run →** on a step opens
-the run that step started. **Test run** is off while a child run is on screen.
+the run that step started. **Test run** still works while a child run is on
+screen: it tests the definition in its own Test run lineage and leaves the child
+run alone. A child that runs a workflow file has no Test run. **Edit in a new
+run** in the breadcrumb bar prepares an unstarted run of the parent and reopens
+the same inline workflow in it, editable; see
+[Editing after a run](/workflows/sub-workflow-steps#editing-after-a-run).
 Stop, steer and approvals appear only while the child is running in this
 ctrlyoke window, and **Stop** stops that child only, not its parent.
 

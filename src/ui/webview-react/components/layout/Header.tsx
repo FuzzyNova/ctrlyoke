@@ -553,6 +553,9 @@ export const Header: React.FC<{
           : isSystemGeneratedWorkflow
             ? "Managed automatically by commit message generation"
             : slotTitle;
+  // Test run has nothing to test on a file child shown from its run.
+  const slot1Hidden =
+    isInlineProjectionOpen && testRunControls.slot1Hidden === true;
   const slot1NarrowVisible = slot1Enabled || (!slot2Enabled && !slot3Enabled);
   const runSlotFit = isStandalone
     ? HEADER_RUN_SLOT_FIT_CLASSES.standalone
@@ -568,30 +571,34 @@ export const Header: React.FC<{
         role="group"
         aria-label="Workflow execution controls"
       >
-        <button
-          className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slots.slot1.emphasized ? "font-bold" : ""
-          } ${
-            slot1Enabled
-              ? "flex bg-btn-bg text-btn-fg hover:bg-btn-hover"
-              : `${slot1NarrowVisible ? "flex" : HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
-          }`}
-          onClick={() => {
-            if (!slot1Enabled) return;
-            slots.onAction(slots.slot1.action);
-          }}
-          aria-disabled={!slot1Enabled}
-          title={parentTitle(
-            parentGated && workflowExternalRootsApprovalRequired
-              ? "Approve requested external file roots before running"
-              : slots.slot1.title
-          )}
-          aria-label={slots.slot1.label}
-        >
-          <Icon name={slots.slot1.icon} className={btnSize.icon} />
-        </button>
+        {!slot1Hidden && (
+          <>
+            <button
+              className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+                slots.slot1.emphasized ? "font-bold" : ""
+              } ${
+                slot1Enabled
+                  ? "flex bg-btn-bg text-btn-fg hover:bg-btn-hover"
+                  : `${slot1NarrowVisible ? "flex" : HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
+              }`}
+              onClick={() => {
+                if (!slot1Enabled) return;
+                slots.onAction(slots.slot1.action);
+              }}
+              aria-disabled={!slot1Enabled}
+              title={parentTitle(
+                parentGated && workflowExternalRootsApprovalRequired
+                  ? "Approve requested external file roots before running"
+                  : slots.slot1.title
+              )}
+              aria-label={slots.slot1.label}
+            >
+              <Icon name={slots.slot1.icon} className={btnSize.icon} />
+            </button>
 
-        <div className={dividerClass(slot1NarrowVisible && slot2Enabled)} />
+            <div className={dividerClass(slot1NarrowVisible && slot2Enabled)} />
+          </>
+        )}
 
         <button
           className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${

@@ -41,6 +41,7 @@ import {
   type InlineWrapperCommit,
 } from "./orchestration/InlineProjectionService";
 import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
+import { planEditInNewRun } from "./orchestration/InlineEditInNewRun";
 import {
   inlineAddressOf as inlineAddressOfChildRun,
   resolve as resolveInlineChildRuns,
@@ -5783,6 +5784,83 @@ export class WorkflowOrchestrator
       throw new Error(
         "That inline workflow can no longer be opened: its step is gone or has not run"
       );
+    }
+  }
+
+  /**
+   * "Edit in a new run" (design §2.6): reopen the inline path an address names
+   * editable in an unstarted run of the same lineage. The newest unstarted run
+   * is reused only when the wrapper there holds what is on screen, otherwise
+   * a new run is seeded from the viewed one. A path through a file-backed step
+   * opens the levels above it and selects the step instead. Refused while the
+   * lineage executes, like any new run.
+   */
+  async editInlineInNewRun(
+    clientId: string,
+    address: Extract<
+      WorkflowViewAddress,
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+    >,
+    reply?: (message: unknown) => void
+  ): Promise<void> {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    const plan = await planEditInNewRun(
+      {
+        isLineageExecuting: (key) => this.isLineageExecuting(key),
+        readRunFile: async (runAddress) =>
+          JSON.parse(
+            await fs.promises.readFile(
+              WorkflowPaths.runAddressFilePath(workspaceRoot, runAddress),
+              "utf8"
+            )
+          ) as PromptFile,
+        listRunSummaries: (key) =>
+          new OutputHistoryManager(workspaceRoot).getRunSummaries(key),
+      },
+      address
+    );
+    const base = address.base;
+    if (base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return;
+    let runRef = plan.reuseRunRef;
+    if (!runRef) {
+      ({ runRef } = await this.prepareNewRun(
+        { workflowKey: base.workflowKey, runRef: base.runRef },
+        clientId
+      ));
+    }
+    const targetBase = {
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef,
+    } as const;
+    if (plan.inlinePath.length === 0) {
+      // Nothing to project: land on the new run's own view.
+      const send = reply ?? this.requireViewSink(clientId);
+      if (this.inlineProjectionService.hasFrames(clientId)) {
+        await this.inlineProjectionService.close(clientId, 0, send);
+      }
+      if (!sameViewAddress(this.getViewAddress(clientId), targetBase)) {
+        await this.loadRunViewForClient(targetBase, send, clientId);
+      }
+    } else {
+      await this.openInlineAddress(
+        clientId,
+        {
+          address: {
+            workflowKey: base.workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+            base: targetBase,
+            inlinePath: plan.inlinePath,
+          },
+        },
+        reply
+      );
+    }
+    if (plan.selectStepIndex !== undefined) {
+      (reply ?? this.requireViewSink(clientId))({
+        type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
+        index: plan.selectStepIndex,
+      });
     }
   }
 

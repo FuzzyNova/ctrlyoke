@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InlineProjectionBanners } from "@components/layout/InlineProjectionBanners";
 import { useUiStore } from "@store/uiStore";
 import {
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
+  MESSAGE_TYPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 
 const postMessage = vi.fn();
@@ -23,6 +26,36 @@ function openProjection(): void {
         summary: "Inline workflow",
       },
     ],
+  });
+}
+
+const RUN_FRAME_ADDRESS = {
+  workflowKey: "wf" as never,
+  kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+  base: {
+    workflowKey: "wf" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+    runRef: "run-1" as never,
+  },
+  inlinePath: ["step-1"],
+} as never;
+
+function openFrameOnRun(mode: "definition" | "run"): void {
+  useUiStore.setState({
+    inlineFrames: [
+      {
+        depth: 1,
+        address: RUN_FRAME_ADDRESS,
+        committed: true,
+        label: "Step 1",
+        summary: "Inline workflow",
+        mode,
+      },
+    ],
+    inlineProjectionReadOnly: {
+      reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+      message: "started",
+    },
   });
 }
 
@@ -163,5 +196,43 @@ describe("InlineProjectionBanners", () => {
       })
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers Edit in a new run on a started wrapper's definition frame", () => {
+    openFrameOnRun(INLINE_FRAME_MODES.DEFINITION);
+    render(<InlineProjectionBanners />);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: INLINE_PROJECTION_UI_TEXT.EDIT_IN_NEW_RUN_LABEL,
+      })
+    );
+
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN,
+        address: RUN_FRAME_ADDRESS,
+      })
+    );
+  });
+
+  it("leaves Edit in a new run to the breadcrumb bar in a run-mode frame", () => {
+    openFrameOnRun(INLINE_FRAME_MODES.RUN);
+    render(<InlineProjectionBanners />);
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers no Edit in a new run on a draft base, which is already editable", () => {
+    openProjection();
+    useUiStore.setState({
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message: "started",
+      },
+    });
+    render(<InlineProjectionBanners />);
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });
