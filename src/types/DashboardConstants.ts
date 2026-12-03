@@ -4195,7 +4195,7 @@ export type WorkflowDeleteScope =
 export const WORKFLOW_ACTION_FAILURE_REASONS = {
   /**
    * The addressed run (or its whole workflow) was deleted. A link into it,
-   * such as a sub-workflow step's "Open run →", is stale, not broken.
+   * such as a sub-workflow step's link to its child run, is stale, not broken.
    */
   RUN_UNAVAILABLE: "runUnavailable",
 } as const;

@@ -47,7 +47,7 @@ export function openInlineAddress(
   vscode.postMessage({ type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS, address });
 }
 
-/** Open the child run a directory address names; the host finds its inline address. */
+/** Navigate to the child run a directory address names; the host finds its inline address. */
 export function openChildRunAddress(
   vscode: VsCodeLike,
   link: { workflowKey: WorkflowKey; runRef: RunRef; child?: ChildRunPath }

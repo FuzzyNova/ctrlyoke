@@ -1,6 +1,6 @@
 /**
  * The step list inside a run-mode inline frame (phase 3 design §2.4): the frame
- * is read-only, but selecting a step, **Open run →** and scrolling must work.
+ * is read-only, but selecting a step, its **Runs** menu and scrolling must work.
  * A started definition-mode wrapper (and a deleted or system lineage) still
  * dims and blocks the whole list.
  */

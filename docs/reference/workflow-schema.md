@@ -661,7 +661,7 @@ Optional authored identity colour for this step. Not substituted: This structura
 
 ## Sub-workflow step {#sub-workflow-step}
 
-Runs another ctrlyoke workflow, a file or an inline definition, to completion as its own child run, with its own lineage and run history. A file child keeps its own harness, vars, and finalStep; an inline child inherits the parent's workflow-level settings and variables. If the child has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.
+Runs another ctrlyoke workflow, a file or an inline definition, to completion as its own child run, stored inside the parent run. A file child keeps its own harness, vars, and finalStep; an inline child inherits the parent's workflow-level settings and variables. If the child has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.
 
 ### `type` {#sub-workflow-step-type}
 

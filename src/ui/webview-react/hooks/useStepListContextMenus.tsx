@@ -59,7 +59,7 @@ export function useStepListContextMenus() {
     isSystemGeneratedWorkflow ||
     isInlineProjectionReadOnly;
   // A run-mode frame shows a child run: read-only (no edit affordance) but
-  // still navigable. Selecting a step, **Open run →** and scrolling must work,
+  // still navigable. Selecting a step, the step's **Runs** menu and scrolling must work,
   // so only a deleted/system lineage or a started definition-mode wrapper
   // dims and blocks the whole list.
   const isRunModeFrame = useIsViewingRunModeFrame();

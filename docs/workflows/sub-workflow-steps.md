@@ -2,28 +2,30 @@
 
 A sub-workflow step runs another workflow as a child run and waits for it to
 finish. The workflow is either a file or an [inline definition](#inline-definitions)
-written inside the step. The child has its own run history and workflow settings, while the parent
-continues with the next step after the child completes.
+written inside the step. The child has its own workflow settings and its own
+output, kept inside the parent run, while the parent continues with the next step
+after the child completes.
 
-Each step keeps one child history. When you run the parent again (Run, Re-run or
-Continue), the step's next child run is added to the same child workflow and
-numbered in that history, whether the step runs a file or an inline definition.
-Each member of a parallel group, and the final step, has a history of its own.
-If an earlier child run of the step is still running or paused, the new child
-cannot start, and the step fails under its `onFail` without touching that run.
+A child run is stored inside the parent run that started it. It has no workflow
+of its own and no row in the workflow dropdown, so you reach it from its step.
+When you run the parent again (Run, Re-run or Continue), the step's child run is
+recorded in that parent run, whether the step runs a file or an inline definition.
+A step that runs more than once in the same parent run, such as after **Continue
+from step**, keeps each of its child runs as a numbered attempt; the parent step
+records which attempt it is showing. Each member of a parallel group, and each
+pass of the final step, has its own child runs. If an earlier child run of the
+step is still running or paused, the new child cannot start, and the step fails
+under its `onFail` without touching that run.
 
-A step's child history belongs to its parent workflow. Deleting the parent
-workflow, or using Clear all history, moves its child workflows to Recently
-deleted with it, at every depth, as one entry that Undo restores whole. The
-delete is refused, and nothing moves, while any child workflow is running or
-paused. Deleting one parent run does not touch child history, since that
-history also serves the parent's other runs. A child workflow cannot be deleted
-on its own: the workflow dropdown offers no delete for it, and ctrlyoke refuses
-one with a message naming the parent. An entry in a step's **Runs** list or a
-**View run →** that leads to a deleted child run shows a short notice and leaves
-you where you were. When `runs.maxRuns` prunes a child
-workflow's runs, it keeps any child run that a paused, stopped or interrupted
-parent run would reattach to when you continue it.
+A child run goes wherever its parent run goes. Moving a run to Recently deleted,
+deleting its workflow, Clear all history, pruning under `runs.maxRuns`, and
+exporting the run all include its child runs, at every depth. Restoring the run
+brings them back. A run with a child that is running or paused cannot be moved to
+Recently deleted or pruned, so the count can briefly exceed `runs.maxRuns`. To
+remove one attempt without touching the rest of the run, use **Delete** in the
+step's **Runs** list; see [Deleting a child run](#deleting-a-child-run). A step's
+**View run →** that leads to a child run which has since been deleted shows a
+short notice and returns you to the step's current attempt, or to its definition.
 
 ```yaml
 steps:
@@ -736,11 +738,11 @@ resuming a child directly does not pause or resume the parent.
 
 Workflow steps appear with a Workflow badge, the referenced workflow file, and a
 live child state when that child is tracked. Once the child run is created, use
-**Runs** to list its attempts and open one to view its own output and history. The parent's output shows a
-[summary row](#child-summary-rows) for each child run.
+**Runs** to list its attempts and open one to view its own output and steps. The
+parent's output shows a [summary row](#child-summary-rows) for each child run.
 
-A step's child workflow has no row of its own in the workflow dropdown. Reach it
-from the step: [Viewing a child run](#viewing-a-child-run) shows how.
+A child run has no row of its own in the workflow dropdown. Reach it from the
+step: [Viewing a child run](#viewing-a-child-run) shows how.
 
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model
@@ -794,9 +796,10 @@ failure message stays in the output as a status line instead of a row.
 **View N changes** on a summary row opens the same workflow-level changes dialog
 a top-level run has, listing the files that attempt changed, step by step. Its
 steps are numbered by position (`Step 1`, `Step 2`, `Pass 1`). Undo and redo from
-it restore the child's files only. A workflow the child started in turn has its
-own row, with its own button, one level down; open the child to reach it. The
-steps of a child you have opened offer the same change buttons.
+it restore the child's files only. A workflow the child started in turn is not
+listed on this row; its count is shown as `N nested`, and you open the child to
+reach it and its own changes. The steps of a child you have opened offer the same
+change buttons.
 
 The files are restored in the checkout the child ran in: its own worktree, or
 when it has none the nearest parent's worktree, or the main checkout. Undo is
@@ -851,8 +854,8 @@ The step's definition, the parent's record of the step and the step's other
 attempts are untouched. If the deleted attempt was the one the step recorded, the
 step shows its definition until it runs again; a view open on a deleted attempt
 returns to the step's current attempt, or to its definition, with a short notice.
-The delete is refused while the parent workflow is running, and for an attempt
-that is itself paused (stop it first). Any other viewer of the run is refreshed.
+The delete is refused while the parent workflow is running, and for an attempt,
+or any child run inside it, that is running or paused (stop it first). Any other viewer of the run is refreshed.
 
 ### Editing after a run {#editing-after-a-run}
 
@@ -922,7 +925,7 @@ refused, and the run is left unchanged, while:
 - its parent's step is reconnecting to it, or a newer parent run is starting
   the step's next child run (that launch is refused in turn while the child
   runs);
-- another run of the same child history is running or paused;
+- another run of the same workflow is running or paused;
 - another run works in the checkout the child runs in, for example the parent
   itself in its managed worktree;
 - that checkout no longer exists.

@@ -41,7 +41,7 @@ const isActive = (state: ExecutionState): boolean =>
 
 /**
  * "Runs of this step": the button on a workflow step's row (and the final-step
- * card) that lists the step's child runs, replacing **Open run →**. "This run"
+ * card) that lists the step's child runs. "This run"
  * holds every attempt (and pass) under the run on screen; "Other runs" the
  * lineage's other runs, for a level-1 step. Choosing one opens the merged view
  * at that address; **Delete** removes an attempt permanently, after a
