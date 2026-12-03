@@ -154,6 +154,27 @@ describe("INLINE_PROJECTION_VIEW", () => {
     expect(settings.getEffectiveModel()).toBe("parent-model");
   });
 
+  it("carries the inline workflow's own conditions, not the parent's", () => {
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { parentGate: { script: "exit 1" } },
+    });
+    publishView({
+      frames: [frame(1, LEVEL_1, "Outer")],
+      base: BASE,
+      address: LEVEL_1,
+      definition: {
+        conditions: { inlineGate: { script: "exit 0" } },
+        steps: [{ prompt: "inner one" }],
+      },
+      definitionRevision: 4,
+      descriptorRevision: 2,
+    });
+
+    expect(useSettingsStore.getState().workflowProperties.conditions).toEqual({
+      inlineGate: { script: "exit 0" },
+    });
+  });
+
   it("keeps the undo history for a re-publish of the same frame", () => {
     openLevel1();
     recordUndoEntry();

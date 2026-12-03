@@ -81,6 +81,7 @@ export {
   mimeTypeToImageExtension,
   isImageRefPath,
   type WorkflowPropertyKey,
+  type WorkflowPayloadPropertyKey,
   type ConditionAction,
   type CompareSource,
   type ScriptOperator,

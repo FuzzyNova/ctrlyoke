@@ -5902,6 +5902,29 @@ export const WORKFLOW_PROPERTY_KEYS = [
 
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];
 
+/**
+ * Workflow properties the dashboard receives but does not edit yet. `conditions`
+ * (the preset map) is carried so editors can resolve `{ use }` references
+ * against it. They are deliberately not in `WORKFLOW_PROPERTY_KEYS`: that list
+ * also drives undo/redo writes and the inline-projection reset, which would
+ * otherwise overwrite or clear the map.
+ */
+export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [
+  PROMPT_PROPERTIES.CONDITIONS,
+] as const;
+
+export type WorkflowReadOnlyPropertyKey =
+  (typeof WORKFLOW_READ_ONLY_PROPERTY_KEYS)[number];
+
+/** Every key of the `workflowProperties` wire payload, editable or not. */
+export const WORKFLOW_PAYLOAD_PROPERTY_KEYS = [
+  ...WORKFLOW_PROPERTY_KEYS,
+  ...WORKFLOW_READ_ONLY_PROPERTY_KEYS,
+] as const;
+
+export type WorkflowPayloadPropertyKey =
+  (typeof WORKFLOW_PAYLOAD_PROPERTY_KEYS)[number];
+
 // End condition property names
 export const END_CONDITION_PROPERTIES = {
   SCRIPT: "script",

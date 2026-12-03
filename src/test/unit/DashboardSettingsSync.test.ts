@@ -1591,6 +1591,62 @@ suite("DashboardSettingsSync", () => {
       );
     });
 
+    test("should carry the working file's conditions in the properties payload", async () => {
+      const conditions = {
+        committed: { usedAs: "endCondition", script: "git status --porcelain" },
+      };
+      const filePath = tempFile("with-conditions");
+      await fs.writeFile(
+        filePath,
+        JSON.stringify({
+          workflowName: "with-conditions",
+          conditions,
+          steps: [{ prompt: "step one" }],
+        }),
+        "utf-8"
+      );
+
+      const messages: any[] = [];
+      const postMessage = (msg: any) => messages.push(msg);
+      const sync = new DashboardSettingsSync(postMessage, () =>
+        makeOrchestrator(filePath)
+      );
+      await sync.sendWorkflowPropertiesToSettings(postMessage, "panel");
+
+      const propsMsg = messages.find(
+        (m) => m.type === MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE
+      );
+      assert.deepStrictEqual(
+        propsMsg.workflowProperties.conditions,
+        conditions
+      );
+    });
+
+    test("an inline projection's payload carries the inline workflow's own conditions", async () => {
+      const inlineConditions = { inlineGate: { script: "exit 0" } };
+      const orchestrator = makeOrchestrator(undefined);
+      orchestrator.viewsInlineProjection = () => true;
+      orchestrator.getViewDefinition = async () => ({
+        definition: {
+          conditions: inlineConditions,
+          steps: [{ prompt: "inner" }],
+        },
+      });
+
+      const messages: any[] = [];
+      const postMessage = (msg: any) => messages.push(msg);
+      const sync = new DashboardSettingsSync(postMessage, () => orchestrator);
+      await sync.sendWorkflowPropertiesToSettings(postMessage, "panel");
+
+      const propsMsg = messages.find(
+        (m) => m.type === MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE
+      );
+      assert.deepStrictEqual(
+        propsMsg.workflowProperties.conditions,
+        inlineConditions
+      );
+    });
+
     test("should send WORKFLOW_PROPERTIES_UPDATE with undefined optional fields for a minimal working file", async () => {
       const workingFile = {
         workflowName: "minimal-workflow",

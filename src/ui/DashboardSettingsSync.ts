@@ -14,7 +14,7 @@ import {
   MODEL_OPTION_VALUES,
   PANEL_CLIENT_ID,
   PROMPT_PROPERTIES,
-  WORKFLOW_PROPERTY_KEYS,
+  WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   STATUS_LINE_HARNESS_IDS,
   type HarnessId,
   type SettingWriteScope,
@@ -507,7 +507,10 @@ export class DashboardSettingsSync {
           type: MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE,
           workflowProperties: definition
             ? Object.fromEntries(
-                WORKFLOW_PROPERTY_KEYS.map((key) => [key, definition[key]])
+                WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [
+                  key,
+                  definition[key],
+                ])
               )
             : {},
           // The middle layer between the projection's own root and settings.
@@ -551,7 +554,7 @@ export class DashboardSettingsSync {
       }
 
       const workflowProperties = Object.fromEntries(
-        WORKFLOW_PROPERTY_KEYS.map((key) => [key, workingFile[key]])
+        WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [key, workingFile[key]])
       );
 
       this.emitMessage(

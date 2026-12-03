@@ -1365,6 +1365,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       sandboxMode: "read-only",
       worktree: { mode: WORKTREE_MODES.NAMED, branch: "custom" },
       trustedExternalRoots: ["/custom/root"],
+      conditions: { committed: { script: "git status --porcelain" } },
     };
     const global = useSettingsStore.getState().globalSettings;
     const expected: Record<keyof WorkflowProperties, unknown> = {
@@ -1392,6 +1393,8 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       sandboxMode: undefined,
       worktree: global.worktree,
       trustedExternalRoots: undefined,
+      // Read-only: a reset never touches the preset map (stage 5 decides).
+      conditions: overrides.conditions,
     };
     useSettingsStore.getState().setWorkflowProperties({ ...overrides });
     render(<WorkflowPropertiesPanel />);

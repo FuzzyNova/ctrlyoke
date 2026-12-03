@@ -190,6 +190,36 @@ describe("WORKSPACE_STATS_UPDATED", () => {
   });
 });
 
+describe("WORKFLOW_PROPERTIES_UPDATE conditions", () => {
+  it("stores the workflow's condition presets alongside its other properties", () => {
+    const conditions = {
+      committed: { usedAs: "endCondition", script: "git status --porcelain" },
+    };
+
+    createMessageHandlers(false)[MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE]({
+      workflowProperties: { harness: "codex-cli", conditions },
+    } as never);
+
+    const properties = useSettingsStore.getState().workflowProperties;
+    expect(properties.conditions).toEqual(conditions);
+    expect(properties.harness).toBe("codex-cli");
+  });
+
+  it("drops the presets when a later payload has none", () => {
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { gate: { script: "exit 0" } },
+    });
+
+    createMessageHandlers(false)[MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE]({
+      workflowProperties: { harness: "codex-cli" },
+    } as never);
+
+    expect(
+      useSettingsStore.getState().workflowProperties.conditions
+    ).toBeUndefined();
+  });
+});
+
 describe("SUB_WORKFLOW_STEP_FILE_SELECTED", () => {
   const handle = (path: unknown, targetKey: string = "newPrompt") =>
     createMessageHandlers(false)[MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_SELECTED](

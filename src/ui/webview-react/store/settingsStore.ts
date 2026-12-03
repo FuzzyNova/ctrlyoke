@@ -29,7 +29,7 @@ import {
   TOAST_LEVEL_MODES,
   SETTING_SCOPES,
   PROMPT_PROPERTIES,
-  WORKFLOW_PROPERTY_KEYS,
+  WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   WORKTREE_MODE_SELECTIONS,
   type EditorFontSize,
   type SettingWriteScope,
@@ -52,6 +52,7 @@ import type {
   WorktreeManagementState,
 } from "@root/types/WebviewMessageTypes";
 import type {
+  ConditionPreset,
   EndCondition,
   ErrorBehavior,
   UserHookConfig,
@@ -210,6 +211,13 @@ export interface WorkflowProperties {
   // at the call sites that write them.
   endCondition?: EndCondition | null;
   preCondition?: PreCondition | null;
+  /**
+   * The workflow's condition presets. Read-only in the dashboard for now: it is
+   * carried so `{ use }` references can be resolved, and is not part of
+   * `WORKFLOW_PROPERTY_KEYS` (undo/redo and resets never write it). Inside an
+   * inline projection it is the inline workflow's own map.
+   */
+  conditions?: Record<string, ConditionPreset>;
   priorContext?: PriorContext;
   priorContextDetail?: PriorContextDetail;
   additionalArgs?: string | null;
@@ -638,7 +646,10 @@ export function normalizeWorkflowProperties(
   workflowProperties?: Partial<WorkflowProperties>
 ): WorkflowProperties {
   return Object.fromEntries(
-    WORKFLOW_PROPERTY_KEYS.map((key) => [key, workflowProperties?.[key]])
+    WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [
+      key,
+      workflowProperties?.[key],
+    ])
   ) as WorkflowProperties;
 }
 

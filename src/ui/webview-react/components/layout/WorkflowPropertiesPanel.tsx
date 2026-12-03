@@ -1408,7 +1408,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     const globalHarness = globalSettings.harness as string;
     // `satisfies` keeps this an inventory of every WorkflowProperties key, so
     // a new workflow property cannot be left out of the reset.
-    const updates: Partial<WorkflowProperties> = {
+    const resetValues = {
       maxSteps: undefined,
       usageGuard: undefined,
       harness: globalHarness,
@@ -1439,7 +1439,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       sandboxMode: undefined,
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
+      // Named so the inventory stays complete, but never posted below: the
+      // preset map is read-only here. Stage 5 of CONDITION_PRESETS_UX_PLAN
+      // decides how a reset treats it.
+      conditions: undefined,
     } satisfies Record<keyof WorkflowProperties, unknown>;
+    const { conditions: unchangedConditions, ...updates } = resetValues;
+    void unchangedConditions;
     setSessionIdInput("");
     setEndConditionEnabled(
       globalSettings.defaultEndCondition !== null &&

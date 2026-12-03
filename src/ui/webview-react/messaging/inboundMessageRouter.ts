@@ -41,7 +41,7 @@ import {
   FINAL_STEP_PHASES,
   OUTPUT_HISTORY_KINDS,
   getExecutionPhaseForScriptOutputSource,
-  type WorkflowPropertyKey,
+  type WorkflowPayloadPropertyKey,
   type ExecutionState,
   type StepStatus,
   type WorkflowSummary,
@@ -229,10 +229,10 @@ const RUN_VIEW_INDEPENDENT_MESSAGE_TYPES = new Set<string>([
  */
 type AssertNoKeyDrift<T extends never> = T;
 export type WorkflowPropertyKeysAreComplete = AssertNoKeyDrift<
-  Exclude<keyof WorkflowProperties, WorkflowPropertyKey>
+  Exclude<keyof WorkflowProperties, WorkflowPayloadPropertyKey>
 >;
 export type WorkflowPropertyKeysAreReal = AssertNoKeyDrift<
-  Exclude<WorkflowPropertyKey, keyof WorkflowProperties>
+  Exclude<WorkflowPayloadPropertyKey, keyof WorkflowProperties>
 >;
 
 function applyWorkflowPropertiesFromMessage(message: {

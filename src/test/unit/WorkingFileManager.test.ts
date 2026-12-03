@@ -1020,6 +1020,35 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(persisted.definitionRevision, 4);
     });
 
+    test("saving an edited workflow property leaves the file's conditions untouched", async () => {
+      // The dashboard carries `conditions` read-only; a property save posts
+      // only the changed keys, so the preset map must come through verbatim.
+      const workingFilePath = tempFile("conditions-untouched");
+      const conditions = {
+        committed: {
+          usedAs: "endCondition",
+          script: "git status --porcelain",
+          operator: "isEmpty",
+        },
+      };
+      await writeTempJson(workingFilePath, {
+        ...makeMinimalWorkingFile(),
+        conditions,
+      });
+
+      const manager = new WorkingFileManager(makeMockAccess(workingFilePath));
+      const result = await manager.updateWorkingFileProperties({
+        harness: "codex-cli",
+      });
+
+      assert.deepStrictEqual(result?.appliedKeys, ["harness"]);
+      const persisted = JSON.parse(
+        await fs.readFile(workingFilePath, "utf-8")
+      ) as WorkingFile & { conditions?: unknown };
+      assert.strictEqual(persisted.harness, "codex-cli");
+      assert.deepStrictEqual(persisted.conditions, conditions);
+    });
+
     test("rejects a stale expected definition revision without writing", async () => {
       tmpWorkspace = await makeTmpWorkspace();
       const { workingFilePath } = await new WorkingFileManager(
