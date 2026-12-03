@@ -1,4 +1,11 @@
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import {
+  assertNoDerivedCopy,
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as assert from "assert";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -684,6 +691,65 @@ suite("CLI history inspection command handlers", () => {
         /Invalid --step/
       );
     } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  test("history steps and show --child read a joined child with no workflow file of its own", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-joined-")
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const wrapper = inlineWrapperStep(
+        "p1",
+        [
+          { stepId: "c1", prompt: "joined child one" },
+          { stepId: "c2", prompt: "joined child two" },
+        ],
+        { startedAt: 1, completedAt: 2, childRun: { attempt: 1 } }
+      );
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        steps: [wrapper],
+      });
+      const { dir } = await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }],
+        wrapper,
+      });
+      await assertNoDerivedCopy(dir);
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const steps = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", child: "p1", json: true },
+        steps,
+        deps
+      );
+      assert.strictEqual(JSON.parse(steps.output[0]).child, "p1");
+      assert.ok(steps.output.join("\n").includes("joined child two"));
+      const show = new TestIo();
+      await showHistoryCommand(
+        { workflow: key, run: "3", child: "p1", step: "1", json: true },
+        show,
+        deps
+      );
+      assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
       await fs.rm(root, { recursive: true, force: true });
     }
   });
@@ -4141,6 +4207,47 @@ suite("CLI history search command", () => {
       exhaustive: false,
       filters: { workflowKeys: ["release"] },
     });
+  });
+
+  test("derives --this-workflow from a step of a sub-workflow child, by either file it may name", async () => {
+    const child = path.join(
+      "/workspace",
+      "release",
+      "run-2026-09-20T12-00-00-000Z",
+      "children",
+      "p1",
+      "1"
+    );
+    for (const name of ["run.json", "workflow.ctrlyoke.json"]) {
+      const service = new TestHistorySearchService(searchResponse());
+      const originalWorkingFile = process.env.CTRLYOKE_WORKING_FILE;
+      process.env.CTRLYOKE_WORKING_FILE = path.join(child, name);
+      try {
+        await searchHistoryCommand(
+          "EPERM",
+          { thisWorkflow: true },
+          new TestIo(),
+          dependencies(
+            new TestLineageRepository([], new Map(), new Map()),
+            new TestHistoryManager(new Map(), new Map()),
+            undefined,
+            service
+          )
+        );
+      } finally {
+        if (originalWorkingFile === undefined) {
+          delete process.env.CTRLYOKE_WORKING_FILE;
+        } else {
+          process.env.CTRLYOKE_WORKING_FILE = originalWorkingFile;
+        }
+      }
+      assert.deepStrictEqual(
+        (service.request as { filters?: unknown }).filters,
+        {
+          workflowKeys: ["release"],
+        }
+      );
+    }
   });
 
   test("rejects invalid taxonomy values and missing --this-workflow context", async () => {

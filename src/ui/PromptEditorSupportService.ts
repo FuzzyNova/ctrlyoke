@@ -108,6 +108,7 @@ import { PromptFileParser } from "../core/PromptFileParser";
 import type { ChildRunAddress, RunAddress } from "../types/SubWorkflowTypes";
 import type { WorkflowFileKind } from "../types/DashboardConstants";
 import type { WorkflowStep, WorkflowViewAddress } from "../types/CtrlYokeTypes";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import type { ViewDefinitionSource } from "../core/orchestration/ViewDefinitionSource";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { SecretRegistryService } from "./SecretRegistryService";
@@ -1609,11 +1610,24 @@ export class PromptEditorSupportService {
     );
     if (workingFilePath && orchestrator) {
       try {
-        const raw = fs.readFileSync(workingFilePath, "utf-8");
-        const workingFile = JSON.parse(raw) as { steps?: unknown[] };
-        const steps = (workingFile.steps ?? []) as WorkflowStep[];
         const parsed =
           WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
+        // A joined child has no definition file of its own: its steps are the
+        // join of its parent's wrapper and its `run.json` (design §5.2).
+        const workingFile =
+          parsed?.runRef && parsed.childPath?.length
+            ? await ChildRunStore.readRunFileForDisplay(
+                this.getWorkspaceRoot(),
+                {
+                  workflowKey: parsed.workflowKey,
+                  runRef: parsed.runRef,
+                  child: parsed.childPath as ChildRunAddress["child"],
+                }
+              )
+            : (JSON.parse(fs.readFileSync(workingFilePath, "utf-8")) as {
+                steps?: unknown[];
+              });
+        const steps = (workingFile.steps ?? []) as WorkflowStep[];
         if (!parsed?.runRef) {
           return isParentRef
             ? parentNote

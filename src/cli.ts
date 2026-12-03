@@ -2260,6 +2260,7 @@ async function resolveCliJsonOutputProjection(
       projectionOptions
     ),
     subWorkflowLevels: await resolveCliSubWorkflowLevels(
+      workspaceRoot,
       manifestPath,
       resolver,
       projectionOptions,

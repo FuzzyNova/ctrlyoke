@@ -14,6 +14,13 @@ import { CtrlYokeMCPServer } from "../../mcp-server";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
+  assertNoDerivedCopy,
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import {
   initializeRunHistoryLocation,
   isRunHistoryLocationInitialized,
 } from "../../utils/RunHistoryStoragePolicy";
@@ -310,6 +317,130 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     );
     assert.strictEqual(output.child, "step-a#1");
     assert.strictEqual(output.outputs[0].responseText, "output-a1");
+  });
+
+  /** Root `p1` + inline wrapper `p2` (joined child `p2#1`): `run.json` and no derived copy. */
+  async function createJoinedTree(
+    options: { wrapperCompleted?: boolean } = {}
+  ) {
+    const workflowKey = "mcpc-joined-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const wrapper = inlineWrapperStep(
+      "p2",
+      [
+        { stepId: "c1", prompt: "joined one" },
+        { stepId: "c2", prompt: "joined two" },
+      ],
+      {
+        startedAt: 1,
+        ...(options.wrapperCompleted === false ? {} : { completedAt: 2 }),
+        childRun: { attempt: 1 },
+      }
+    );
+    await writeRootRunFixture({
+      stateRoot: workspaceRoot,
+      workflowKey,
+      runRef,
+      steps: [promptStep("root prompt", "p1"), wrapper],
+    });
+    const child = [{ segment: childSegmentOfInlineSegment("p2"), attempt: 1 }];
+    const written = await writeJoinedChildRunFixture({
+      stateRoot: workspaceRoot,
+      workflowKey,
+      runRef,
+      child,
+      wrapper,
+    });
+    await assertNoDerivedCopy(written.dir);
+    await new TimelineRecorder().appendEvents(written.manifestPath, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+        timestampMs: 2,
+        target: { kind: "queue", stepIndex: 0 },
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+        responseKind: "ai",
+        payload: {
+          cliOutput: {
+            structured: {
+              events: [{ type: "text", data: { text: "joined output" } }],
+              metadata: {},
+            },
+            elapsed: 1,
+            isStreaming: false,
+          },
+        },
+      },
+    ]);
+    return {
+      workflowKey,
+      runRef,
+      statePath: written.statePath,
+      rootFilePath: WorkflowPaths.runFilePath(
+        workspaceRoot,
+        workflowKey,
+        runRef
+      ),
+    };
+  }
+
+  test("an agent inside a joined child is attached through its run.json", async () => {
+    const tree = await createJoinedTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.statePath;
+    const server = newServer();
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.strictEqual(status.workflowKey, tree.workflowKey);
+    assert.strictEqual(status.runRef, tree.runRef);
+    assert.strictEqual(status.metadata.child, "p2#1");
+    assert.strictEqual(status.metadata.totalSteps, 2);
+    assert.strictEqual(status.metadata.workingFile, tree.statePath);
+
+    const output = responseJson(
+      await server.invokeTool("read_output", { indices: [0] })
+    );
+    assert.strictEqual(output.child, "p2#1");
+    assert.strictEqual(output.outputs[0].responseText, "joined output");
+  });
+
+  test("a root agent reads a joined descendant, and its status lists the child's live state", async () => {
+    const tree = await createJoinedTree({ wrapperCompleted: false });
+    process.env.CTRLYOKE_WORKING_FILE = tree.rootFilePath;
+    const server = newServer();
+
+    const output = responseJson(
+      await server.invokeTool("read_output", {
+        run: {
+          workflowKey: tree.workflowKey,
+          runRef: tree.runRef,
+          child: "p2",
+        },
+        indices: [0],
+      })
+    );
+    assert.strictEqual(output.child, "p2#1");
+    assert.strictEqual(output.outputs[0].responseText, "joined output");
+
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.deepStrictEqual(status.steps[1].childRun, {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "p2#1",
+      executionState: EXECUTION_STATES.COMPLETED,
+    });
+  });
+
+  test("a joined child's run.json from a newer ctrlyoke is refused, not read", async () => {
+    const tree = await createJoinedTree();
+    const state = JSON.parse(await fs.readFile(tree.statePath, "utf8"));
+    state.schemaVersion = 999;
+    await fs.writeFile(tree.statePath, JSON.stringify(state), "utf8");
+    process.env.CTRLYOKE_WORKING_FILE = tree.statePath;
+    await assert.rejects(
+      () => newServer().invokeTool("workflow_status", {}),
+      /newer|version|schema/i
+    );
   });
 
   test("a top-level working file still resolves exactly as before", async () => {

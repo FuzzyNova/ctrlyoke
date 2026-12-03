@@ -5,7 +5,14 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, afterEach } from "mocha";
 import { deleteChildRunAttempt } from "../../core/orchestration/ChildRunDeleter";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  assertNoDerivedCopy,
+  inlineWrapperStep,
+  writeChildRunFixture,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
@@ -148,6 +155,64 @@ suite("WorkingFileManager", () => {
       } catch {
         // best-effort cleanup
       }
+    }
+  });
+
+  test("child publication under a joined parent allocates its attempt from the parent's run.json records", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-joined-parent-"));
+    const originalHome = process.env.CTRLYOKE_HOME;
+    process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    try {
+      const workflowKey = "joined-parent" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const inner = inlineWrapperStep(
+        "c2",
+        [{ stepId: "g1", prompt: "grand" }],
+        { startedAt: 2, childRun: { attempt: 4 } }
+      );
+      const wrapper = inlineWrapperStep("p2", [inner], {
+        startedAt: 1,
+        childRun: { attempt: 1 },
+      });
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey,
+        runRef,
+        steps: [wrapper],
+        state: EXECUTION_STATES.RUNNING,
+      });
+      const first = [
+        { segment: childSegmentOfInlineSegment("p2"), attempt: 1 },
+      ];
+      const written = await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey,
+        runRef,
+        child: first,
+        wrapper,
+        state: EXECUTION_STATES.RUNNING,
+        currentIndex: 0,
+        runtimeById: { c2: { startedAt: 2, childRun: { attempt: 4 } } },
+      });
+      await assertNoDerivedCopy(written.dir);
+      const parent = WorkflowPaths.childAddressOf(
+        { workflowKey, runRef },
+        first
+      );
+      const target = { parent, segment: childSegmentOfInlineSegment("c2") };
+      const file = await new WorkingFileManager(
+        makeMockAccess()
+      ).createChildRunDraft([], root, target);
+      const published = await new WorkingFileManager(
+        makeMockAccess(file)
+      ).promoteChildRun(root, target, Date.now());
+      // No attempt directory exists; the parent's recorded `childRun` (4) says
+      // the next one is 5, and that record lives only in the parent's run.json.
+      assert.strictEqual(published.address.child[1].attempt, 5);
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 

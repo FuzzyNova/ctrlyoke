@@ -19,6 +19,7 @@ import {
   type InteractiveTerminalMode,
 } from "../../../types/DashboardConstants";
 import { HARNESS_REPORTED_ERROR } from "./interfaces/INotificationMonitor";
+import * as WorkflowPaths from "../../../utils/WorkflowPaths";
 import { ConfigurationUtils } from "../../../utils/ConfigurationUtils";
 import { getErrorMessage } from "../../../utils/ErrorUtils";
 import { Log } from "../../../utils/Log";
@@ -742,7 +743,9 @@ export class CliExecutionRunner {
     };
     const workingFilePath = session.workflowContext?.workingFilePath;
     if (workingFilePath) {
-      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = workingFilePath.replace(/\\/g, "/");
+      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
+        workingFilePath
+      ).replace(/\\/g, "/");
     }
     if (ConfigurationUtils.isDiagnosticLogsEnabled()) {
       env.CTRLYOKE_DIAGNOSTIC_LOGS = "true";

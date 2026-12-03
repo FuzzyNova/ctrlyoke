@@ -1,6 +1,5 @@
 import type {
   InlinePathSegment,
-  PromptFile,
   SubWorkflowRuntimeMetadata,
   InlineViewAddress,
 } from "../../types/CtrlYokeTypes";
@@ -21,7 +20,7 @@ import {
   inlineSegmentOfChildSegment,
 } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { ChildRunStore } from "./ChildRunStore";
+import { ChildRunStore, type ParentStepRecords } from "./ChildRunStore";
 
 export interface ResolvedLevel {
   segment: InlinePathSegment;
@@ -38,11 +37,12 @@ export interface InlineChildRunResolution {
   notice?: InlineChildRunNotice;
 }
 
-async function readRun(
+/** The parent's step records (ids and runtime), read through the store. */
+function readParent(
   stateRoot: string,
   address: RunAddress
-): Promise<PromptFile> {
-  return ChildRunStore.readCopyOrRunFile(stateRoot, address);
+): Promise<ParentStepRecords> {
+  return ChildRunStore.readParentStepRecords(stateRoot, address);
 }
 
 export async function resolve(
@@ -61,7 +61,7 @@ export async function resolve(
       const parent = entries.length
         ? WorkflowPaths.childAddressOf(root, entries)
         : root;
-      const file = await readRun(stateRoot, parent);
+      const file = await readParent(stateRoot, parent);
       const isFinal = segment === STEP_KEY_FORMAT.FINAL_STEP;
       const matches = isFinal
         ? []
@@ -144,7 +144,9 @@ export async function resolve(
     }
     if (entries.length === address.inlinePath.length && entries.length) {
       const selected = WorkflowPaths.childAddressOf(root, entries);
-      await readRun(stateRoot, selected);
+      // The leaf must exist: its `run.json` when joined, its file otherwise.
+      if (!(await ChildRunStore.runExists(stateRoot, selected)))
+        throw new Error(`Child run is missing: ${selected.runRef}`);
       result.runAddress = selected;
     }
   } catch {
@@ -165,7 +167,7 @@ export async function inlineAddressOf(
       const parent = index
         ? WorkflowPaths.childAddressOf(root, child.child.slice(0, index))
         : root;
-      const file = await readRun(stateRoot, parent);
+      const file = await readParent(stateRoot, parent);
       const converted = inlineSegmentOfChildSegment(
         entry.segment,
         file.steps ?? []

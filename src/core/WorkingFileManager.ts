@@ -1654,19 +1654,14 @@ export class WorkingFileManager {
           parentDir,
           target.segment
         );
-        const parentFile = JSON.parse(
-          await fs.readFile(
-            WorkflowPaths.runAddressFilePath(
-              workspaceFolderPath,
-              target.parent
-            ),
-            "utf8"
-          )
-        ) as WorkingFile;
+        const parentFile = await ChildRunStore.readParentStepRecords(
+          workspaceFolderPath,
+          target.parent
+        );
         const parsed = parseChildRunSegment(target.segment);
         const records =
           parsed?.pass === undefined
-            ? (parentFile.steps ?? [])
+            ? parentFile.steps
                 .filter(
                   (step) =>
                     step._runtime?.stepId &&

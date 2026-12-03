@@ -27,6 +27,7 @@ import {
   ConfigurationUtils,
   PATH_CONSTANTS,
 } from "../utils/ConfigurationUtils";
+import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { isPathWithinDirectory } from "../utils/PathSecurity";
 import {
   createNoWorktreeExecutionWorkspace,
@@ -1009,7 +1010,9 @@ export class EndConditionEvaluator {
       ) ?? {}),
     };
     if (workingFilePath) {
-      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = workingFilePath.replace(/\\/g, "/");
+      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
+        workingFilePath
+      ).replace(/\\/g, "/");
     }
     const ownsRunner = !processRunner;
     const runner =

@@ -1,12 +1,23 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { joinChildRun } from "../../core/ChildDefinitionBuilder";
-import { rebuildChildChain } from "../../core/orchestration/ChildRunStore";
+import {
+  buildChildDefinitionSnapshot,
+  joinChildRun,
+  splitChildRun,
+} from "../../core/ChildDefinitionBuilder";
+import {
+  buildChildLaunch,
+  ChildRunStore,
+  rebuildChildChain,
+} from "../../core/orchestration/ChildRunStore";
+import { withInlineDefinitionIdentities } from "../../core/InlineIdentity";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
   isSubWorkflowStep,
   type PromptFile,
+  type SubWorkflowStep,
+  type WorkflowStep,
   type RunRef,
   type WorkflowKey,
   type WorkingFile,
@@ -373,4 +384,218 @@ export async function assertChildJoinMatchesLegacy(dir: string): Promise<{
     }
   }
   return { checked };
+}
+
+/** One inline step of a joined child's body: its stable id, prompt and recorded runtime. */
+export interface JoinedBodyStep {
+  stepId: string;
+  prompt: string;
+  /** Extra `_runtime` (timings, a nested child's `childRun`, ...). */
+  runtime?: Record<string, unknown>;
+}
+
+/**
+ * An inline `type: workflow` wrapper whose body holds `body`, with a stable id
+ * on the wrapper and on each body step, as a started run stores it. Put it in
+ * the container's `steps` before writing the children. A body entry may itself
+ * be a nested wrapper.
+ */
+export function inlineWrapperStep(
+  stepId: string,
+  body: readonly (
+    Pick<JoinedBodyStep, "stepId" | "prompt"> | SubWorkflowStep
+  )[],
+  runtime: Record<string, unknown> = {}
+): SubWorkflowStep {
+  return {
+    type: "workflow",
+    workflow: {
+      steps: body.map((entry) =>
+        "prompt" in entry
+          ? ({
+              prompt: entry.prompt,
+              _runtime: { stepId: entry.stepId },
+            } as WorkflowStep)
+          : entry
+      ),
+    },
+    _runtime: { stepId, ...runtime },
+  } as SubWorkflowStep;
+}
+
+export interface JoinedChildFixture {
+  stateRoot: string;
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+  /** The child to write; every ancestor level must already be written. */
+  child: ChildRunPath;
+  /** The wrapper as its container holds it (see {@link inlineWrapperStep}). */
+  wrapper: SubWorkflowStep;
+  /** Recorded runtime by body step id (default: finished at queue position). */
+  runtimeById?: Record<string, Record<string, unknown>>;
+  state?: ExecutionState;
+  currentIndex?: number;
+  /** One recorded CLI output event per command, at queue step 0. */
+  commands?: readonly string[];
+  /** Launch record fields besides `definitionInputs` (`parentScope`, ...). */
+  launchExtra?: Partial<ChildRunLaunchContext>;
+}
+
+/**
+ * Writes a joined child (design §3) the way phase 4 stores it and the way
+ * 17b will leave it: `run.json`, a manifest whose launch record carries
+ * `definitionInputs` (vouched for by the child's anchor), and **no**
+ * `workflow.ctrlyoke.json`. Its definition is the root run file's wrapper, so
+ * a reader that opens `workflow.ctrlyoke.json` finds nothing. The root run
+ * and any ancestor level must already exist.
+ */
+export async function writeJoinedChildRunFixture(
+  fixture: JoinedChildFixture
+): Promise<{ dir: string; statePath: string; manifestPath: string }> {
+  const { stateRoot, workflowKey, runRef, child } = fixture;
+  const state = fixture.state ?? EXECUTION_STATES.COMPLETED;
+  const copyPath = WorkflowPaths.childRunFilePath(
+    stateRoot,
+    workflowKey,
+    runRef,
+    child
+  );
+  const dir = path.dirname(copyPath);
+  const statePath = path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME);
+  const { inputs, definition } = buildChildLaunch(
+    {
+      wrapper: {
+        ...fixture.wrapper,
+        workflow: withInlineDefinitionIdentities(fixture.wrapper.workflow),
+      },
+      inherited: {},
+      displayName: `child ${child.length}`,
+    },
+    {},
+    () => ({})
+  );
+  const launchContext: ChildRunLaunchContext = {
+    ...fixture.launchExtra,
+    definitionInputs: inputs,
+  };
+  const currentIndex = fixture.currentIndex ?? (definition.steps ?? []).length;
+  const steps = (definition.steps ?? []).map((step, index) => {
+    const stepId = step._runtime?.stepId;
+    const recorded = stepId ? fixture.runtimeById?.[stepId] : undefined;
+    return {
+      ...step,
+      _runtime: {
+        stepId,
+        ...(recorded ??
+          (index < currentIndex ? { startedAt: 110, completedAt: 120 } : {})),
+      },
+    } as WorkflowStep;
+  });
+  const file: WorkingFile = {
+    ...definition,
+    startedAt: 100,
+    definitionRevision: 1,
+    steps,
+    _runtime: { currentIndex, executionState: state },
+  };
+  // The anchor vouches for the launch record; the file it was written
+  // beside is then removed, so the child holds only what 17b leaves.
+  await writeTrustedRunFile(copyPath, file, { launchContext });
+  await fs.rm(copyPath);
+  await ChildRunStore.writeState(
+    stateRoot,
+    childAddressOf({ workflowKey, runRef }, child) as ChildRunAddress,
+    splitChildRun(file, inputs.builtDefinitionHash)
+  );
+  const recorder = new TimelineRecorder();
+  const rootManifest = await recorder.readManifest(
+    WorkflowPaths.manifestPath(stateRoot, workflowKey, runRef)
+  );
+  const manifestPath = await recorder.initializeRunAt(
+    dir,
+    workflowKey,
+    rootManifest.runId,
+    100,
+    state,
+    1,
+    buildChildDefinitionSnapshot("child", file),
+    launchContext
+  );
+  await recorder.appendEvents(
+    manifestPath,
+    (fixture.commands ?? []).map((cliCommand, index) => ({
+      eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+      timestampMs: 150 + index,
+      target: { kind: "queue" as const, stepIndex: 0 },
+      attemptIndex: index,
+      definitionRevision: 1,
+      payload: {
+        cliOutput: { cliCommand, elapsed: 1, isStreaming: false },
+      },
+    }))
+  );
+  await recorder.updateManifest(manifestPath, (manifest) => ({
+    ...manifest,
+    completedAt: 200,
+    executionState: state,
+    stepCount: steps.length,
+  }));
+  return { dir, statePath, manifestPath };
+}
+
+/** Asserts a child directory holds no `workflow.ctrlyoke.json`. */
+export async function assertNoDerivedCopy(dir: string): Promise<void> {
+  await assert.rejects(
+    () => fs.access(path.join(dir, WorkflowPaths.WORKING_FILE_NAME)),
+    { code: "ENOENT" },
+    `${dir} must hold no derived workflow.ctrlyoke.json`
+  );
+}
+
+/**
+ * A root run for a joined tree: its anchored run file, a manifest (`runId` 1)
+ * and the lineage descriptor, so a reader can resolve the lineage. `steps`
+ * holds the inline wrappers the children are joined from.
+ */
+export async function writeRootRunFixture(options: {
+  stateRoot: string;
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+  steps: WorkflowStep[];
+  state?: ExecutionState;
+}): Promise<{ runFilePath: string; manifestPath: string }> {
+  const { stateRoot, workflowKey, runRef, steps } = options;
+  const state = options.state ?? EXECUTION_STATES.COMPLETED;
+  const runFilePath = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
+  await writeTrustedRunFile(runFilePath, {
+    steps,
+    startedAt: 1,
+    definitionRevision: 1,
+    _runtime: { currentIndex: steps.length, executionState: state },
+  });
+  await fs.writeFile(
+    WorkflowPaths.descriptorPath(stateRoot, workflowKey),
+    JSON.stringify({
+      schemaVersion: 1,
+      workflowKey,
+      workflowName: "Tree",
+      isFavorite: false,
+      createdAt: 1,
+      lastModifiedAt: 1,
+      latestRunRef: runRef,
+      nextRunId: 2,
+      revision: 1,
+    }),
+    "utf8"
+  );
+  const manifestPath = await new TimelineRecorder().initializeRunAt(
+    path.dirname(runFilePath),
+    workflowKey,
+    1,
+    1,
+    state,
+    1,
+    { workflowName: "tree", steps }
+  );
+  return { runFilePath, manifestPath };
 }

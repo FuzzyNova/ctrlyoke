@@ -1678,7 +1678,10 @@ function buildHistorySearchQuery(
         `--this-workflow requires ${CTRLYOKE_ENV_VARS.WORKING_FILE} to be set.`
       );
     }
-    const address = WorkflowPaths.parseWorkingFileAddressFromPath(workingFile);
+    // The tree-aware parser: a step of a sub-workflow child names its own
+    // `workflow.ctrlyoke.json` or `run.json`, and only the root key is used.
+    const address =
+      WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFile);
     if (!address) {
       throw new Error(
         `${CTRLYOKE_ENV_VARS.WORKING_FILE} does not identify a ctrlyoke workflow file: ${workingFile}`
@@ -2313,7 +2316,7 @@ async function readRunWorkingDefinition(
   address: RunAddress
 ): Promise<RunWorkingDefinition | undefined> {
   try {
-    const raw: unknown = await ChildRunStore.readCopyOrRunFile(
+    const raw: unknown = await ChildRunStore.readRunFileForDisplay(
       workspaceRoot,
       address
     );

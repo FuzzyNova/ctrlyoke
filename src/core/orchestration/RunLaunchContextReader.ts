@@ -98,6 +98,9 @@ export async function readVerifiedLaunchContext(
 ): Promise<VerifiedLaunchContext> {
   const claimed = manifest?.launchContext;
   if (!claimed && !options.child) return { rejected: false };
+  // The anchor is keyed by where the run's working file is (or was) beside
+  // the manifest. That is a lexical key (`childDefinitionAnchorLayout`), never
+  // opened here: a joined child has no working file of its own to read.
   const runFilePath = path.join(
     path.dirname(manifestFilePath),
     WORKING_FILE_NAME

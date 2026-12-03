@@ -384,7 +384,9 @@ export class CliMcpConfigGenerator {
       CTRLYOKE_EXECUTION_ROOT: workspaceRoot.replace(/\\/g, "/"),
     };
     if (workingFilePath) {
-      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = workingFilePath.replace(/\\/g, "/");
+      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
+        workingFilePath
+      ).replace(/\\/g, "/");
     }
     if (additionalEnv) {
       Object.assign(env, additionalEnv);

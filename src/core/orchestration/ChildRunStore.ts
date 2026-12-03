@@ -3,6 +3,7 @@ import * as crypto from "crypto";
 import type {
   PromptFile,
   SubWorkflowStep,
+  WorkflowStep,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import { isSubWorkflowStep } from "../../types/CtrlYokeTypes";
@@ -88,6 +89,12 @@ export interface JoinedChildRun {
   timelineRevision?: number;
 }
 
+/** What a parent run records of its steps (see {@link ChildRunStore.readParentStepRecords}). */
+export interface ParentStepRecords {
+  readonly steps: readonly { readonly _runtime?: WorkflowStep["_runtime"] }[];
+  readonly finalStep?: { readonly _runtime?: WorkflowStep["_runtime"] };
+}
+
 /** One level of a joined child's chain, outermost first. */
 export interface ChildChainLevel {
   readonly address: ChildRunAddress;
@@ -112,6 +119,13 @@ export interface ChildLaunchChain {
     readonly rejection?: string;
   }[];
 }
+
+/**
+ * A level's manifest could not be read, so the chain cannot be classified as
+ * joined or self-contained (design §5.1). Execution fails closed on it; a
+ * display read may still show a self-contained child's own file.
+ */
+export class ChildManifestUnreadableError extends Error {}
 
 const ORPHANED_REASON = "its wrapper is missing from the parent run";
 const ORPHANED = {
@@ -145,12 +159,15 @@ function remember<K, V>(cache: Map<K, V>, key: K, value: V): void {
   cache.set(key, value);
 }
 
+/** What {@link statStamp} reports for a file that is not there. */
+const MISSING_STAMP = "missing";
+
 async function statStamp(filePath: string): Promise<string> {
   try {
     const stat = await fs.stat(filePath);
     return `${stat.mtimeMs}:${stat.size}`;
   } catch (error) {
-    if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return "missing";
+    if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return MISSING_STAMP;
     throw error;
   }
 }
@@ -349,7 +366,7 @@ export class ChildRunStore {
       } catch (error) {
         // An unreadable level cannot prove this chain is self-contained.
         // Do not cache I/O failures: the same stamp may succeed on retry.
-        throw new Error(
+        throw new ChildManifestUnreadableError(
           `Cannot read child run: its manifest is unreadable (${manifestPath}): ${getErrorMessage(error)}`
         );
       }
@@ -613,6 +630,96 @@ export class ChildRunStore {
       );
     return (await this.readJoined(stateRoot, address as ChildRunAddress))
       .workingFile;
+  }
+
+  /**
+   * A run file for a reader that shows or reports it: a root run exactly as it
+   * is on disk (no schema gate or normalization, so an older or newer run
+   * still lists), a child through the store, which joins a joined one and
+   * never opens its derived copy. A joined child that fails its trust checks
+   * still reads (the join reports `trusted: false`; display is not execution).
+   */
+  static async readRunFileForDisplay(
+    stateRoot: string,
+    address: RunAddress
+  ): Promise<WorkingFile> {
+    if (address.child) {
+      try {
+        return (await this.readJoined(stateRoot, address as ChildRunAddress))
+          .workingFile;
+      } catch (error) {
+        // A child with no readable manifest (a half-written or hand-built
+        // tree) cannot be joined, but one that holds its own file is still
+        // shown from it. A joined child always has its manifest.
+        if (!(error instanceof ChildManifestUnreadableError)) throw error;
+      }
+    }
+    return JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runAddressFilePath(stateRoot, address),
+        "utf8"
+      )
+    ) as WorkingFile;
+  }
+
+  /**
+   * The step records a parent run holds for the sub-workflow steps it
+   * launched: every step's stable id with its runtime (`childRun`,
+   * `childRunsByPass`, timings) and the `finalStep`'s runtime, nothing of the
+   * definition. A root parent is its run file; a joined child parent is the
+   * join (its definition supplies the ids, `run.json` the records), so a step
+   * that has not started is still listed, and nothing reads the child's
+   * derived `workflow.ctrlyoke.json` (design §5.2).
+   */
+  static async readParentStepRecords(
+    stateRoot: string,
+    parent: RunAddress
+  ): Promise<ParentStepRecords> {
+    const file = await this.readRunFileForDisplay(stateRoot, parent);
+    return {
+      steps: (file.steps ?? []).map((step) => ({ _runtime: step._runtime })),
+      ...(file.finalStep
+        ? { finalStep: { _runtime: file.finalStep._runtime } }
+        : {}),
+    };
+  }
+
+  /**
+   * Whether a child run is there to open: its `run.json` when it is joined
+   * (design §5.2: a joined leaf exists when its state does), its working file
+   * parsing as JSON otherwise (a corrupt file child is not there to open). A
+   * level whose manifest cannot be read cannot be classified, so it is asked
+   * of the working file, as it always was.
+   */
+  static async runExists(
+    stateRoot: string,
+    address: RunAddress
+  ): Promise<boolean> {
+    let joined = false;
+    if (address.child) {
+      try {
+        joined = await this.isJoined(stateRoot, address as ChildRunAddress);
+      } catch {
+        joined = false;
+      }
+    }
+    if (joined)
+      return (
+        (await statStamp(
+          WorkflowPaths.childRunStatePath(stateRoot, address as ChildRunAddress)
+        )) !== MISSING_STAMP
+      );
+    try {
+      JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runAddressFilePath(stateRoot, address),
+          "utf8"
+        )
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**

@@ -38,7 +38,14 @@ import { formatMergedPriorContextBody } from "../../utils/PriorContextMerge";
 import { encode } from "gpt-tokenizer";
 import { pathsEqual } from "../../utils/PathCasing";
 import { CompletionCore } from "../../completions/CompletionCore";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  assertNoDerivedCopy,
+  inlineWrapperStep,
+  writeChildRunFixture,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { InMemoryWorkspaceFileQueries } from "../helpers/InMemoryWorkspaceFileQueries";
 import {
@@ -1291,6 +1298,95 @@ suite("PromptEditorSupportService", () => {
       orchestrator.projection = null;
       assert.match(await localRef(), /Could not read workflow state/);
       assert.strictEqual(await countFor(), 0);
+    });
+
+    test("previews a shown joined child's own prior context from the join, with no derived copy", async () => {
+      const key = "joined-prior-2026-07-22T00-00-00" as WorkflowKey;
+      const wrapper = inlineWrapperStep(
+        "p2",
+        [{ stepId: "c1", prompt: "joined step" }],
+        { startedAt: 1, completedAt: 2, childRun: { attempt: 1 } }
+      );
+      await writeRootRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey: key,
+        runRef: parentRunRef,
+        steps: [wrapper],
+      });
+      const child: ChildRunAddress["child"] = [
+        { segment: childSegmentOfInlineSegment("p2"), attempt: 1 },
+      ];
+      const written = await writeJoinedChildRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey: key,
+        runRef: parentRunRef,
+        child,
+        wrapper,
+      });
+      await assertNoDerivedCopy(written.dir);
+      const recorder = new TimelineRecorder();
+      await recorder.appendEvents(written.manifestPath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: 210,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          payload: {
+            kind: "ai",
+            startReason: "initial",
+            prompt: "joined step",
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: 211,
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: "ai",
+          payload: {
+            cliOutput: {
+              structured: {
+                events: [
+                  { type: "text", data: { text: "joined execution result" } },
+                ],
+                metadata: {},
+              },
+              elapsed: 1,
+              isStreaming: false,
+            },
+          },
+        },
+      ]);
+      const orchestrator = new FakeOrchestrator(
+        workspaceRoot,
+        new FakeOutputHistory(workspaceRoot, new RunOutputResolver(recorder))
+      );
+      const service = new PromptEditorSupportService(
+        () => workspaceRoot,
+        () => orchestrator,
+        () => undefined
+      );
+      orchestrator.framesOpen = true;
+      orchestrator.viewAddress = {
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        workflowKey: key,
+        runRef: parentRunRef,
+      };
+      orchestrator.shownChild = {
+        workflowKey: key,
+        runRef: parentRunRef,
+        child,
+      };
+      const preview = await service.buildPriorContextContent(
+        createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
+        "previous",
+        1
+      );
+      assert.match(preview, /joined execution result/);
     });
   });
 });

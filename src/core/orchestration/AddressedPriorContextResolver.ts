@@ -215,9 +215,10 @@ export class AddressedPriorContextResolver {
     // The manifest is writable by the harness, so the scope is read only
     // through the verified launch context: a forged one is no scope.
     const ownManifestPath = this.ownManifestPath;
-    const ownAddress = WorkflowPaths.parseRunAddressFromWorkingFile(
+    // From the manifest's path: a joined child has no workflow file to name.
+    const ownAddress = WorkflowPaths.parseRunAddressFromManifestPath(
       this.workspaceRoot,
-      path.join(path.dirname(ownManifestPath), WorkflowPaths.WORKING_FILE_NAME)
+      ownManifestPath
     );
     const { context: launchContext } = await tracedAwait(
       TRACE_SCOPE,

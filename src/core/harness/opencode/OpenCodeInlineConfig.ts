@@ -9,6 +9,7 @@ import {
   transformMcpSecretMap,
   type McpSecretConfigOptions,
 } from "../shared/CliMcpConfigGenerator";
+import * as WorkflowPaths from "../../../utils/WorkflowPaths";
 import { Log } from "../../../utils/Log";
 import { getOpenCodeGlobalConfigDir } from "../../../utils/HarnessHome";
 import {
@@ -350,7 +351,10 @@ function buildMcpEntries(
     );
     const workingFileValue = workingFilePath
       ? sanitizeMcpString(
-          workingFilePath.replace(/\\/g, "/"),
+          WorkflowPaths.agentWorkingFilePath(workingFilePath).replace(
+            /\\/g,
+            "/"
+          ),
           "ctrlyoke MCP working file"
         )
       : undefined;

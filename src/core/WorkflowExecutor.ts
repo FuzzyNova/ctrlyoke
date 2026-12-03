@@ -101,6 +101,7 @@ import {
   type TimelineAttemptStartReason,
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
+import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { assertContextResolutionDiagnosticsAllowed } from "../utils/ContextResolutionPolicy";
 import { getErrorMessage } from "../utils/ErrorUtils";
@@ -4965,10 +4966,9 @@ export class WorkflowExecutor {
       ) ?? {}),
     };
     if (context.workingFilePath) {
-      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = context.workingFilePath.replace(
-        /\\/g,
-        "/"
-      );
+      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
+        context.workingFilePath
+      ).replace(/\\/g, "/");
     }
     return env;
   }

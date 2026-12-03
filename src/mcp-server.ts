@@ -132,6 +132,7 @@ import {
 } from "./types/CtrlYokeSettings";
 import { resolveStepHarnessAndModel } from "./types/ExecutionPropertyResolver";
 import type {
+  ChildRunAddress,
   RunAddress,
   SubWorkflowParentLink,
 } from "./types/SubWorkflowTypes";
@@ -142,6 +143,7 @@ import {
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
 import { ownExecutionOf } from "./core/orchestration/ChildRunDirectAction";
+import { ChildRunStore } from "./core/orchestration/ChildRunStore";
 import { isLiveDescendant } from "./core/orchestration/ActiveDescendantScanner";
 import {
   isActiveLock,
@@ -1086,9 +1088,16 @@ export class CtrlYokeMCPServer {
     const workingFilePath = process.env[CTRLYOKE_ENV_VARS.WORKING_FILE];
     if (workingFilePath) {
       try {
-        const workingFile = JSON.parse(
-          await fs.readFile(workingFilePath, "utf8")
-        ) as WorkingFile;
+        const address = this.parsePinnedRunAddress(workingFilePath);
+        // A joined child's `run.json` is not a run file; read the run's join.
+        const workingFile = address
+          ? await ChildRunStore.readRunFileForDisplay(
+              this.workspaceRoot,
+              address
+            )
+          : (JSON.parse(
+              await fs.readFile(workingFilePath, "utf8")
+            ) as WorkingFile);
         const runtimeRoot = workingFile._runtime?.worktree?.executionRoot;
         if (runtimeRoot) return path.resolve(runtimeRoot);
       } catch {
@@ -1122,9 +1131,10 @@ export class CtrlYokeMCPServer {
     let workingFile: WorkingFile;
     try {
       selected = await this.resolveRun("tool availability");
-      workingFile = JSON.parse(
-        await fs.readFile(selected.filePath, "utf8")
-      ) as WorkingFile;
+      workingFile = await ChildRunStore.readRunFileForDisplay(
+        this.workspaceRoot,
+        selected.address
+      );
     } catch (error) {
       const detail = getErrorMessage(error);
       if (cliMode) {
@@ -1583,12 +1593,10 @@ export class CtrlYokeMCPServer {
     const childRun = childRunIdentity(address);
     let child: WorkingFile;
     try {
-      child = JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runAddressFilePath(this.workspaceRoot, address),
-          "utf8"
-        )
-      ) as WorkingFile;
+      child = await ChildRunStore.readRunFileForDisplay(
+        this.workspaceRoot,
+        address
+      );
     } catch {
       return !requireLive || (lock && lockCovers(lock, address))
         ? childRun
@@ -1726,7 +1734,7 @@ export class CtrlYokeMCPServer {
 
     const queueData = await this.readAttachedRun(
       MCP_WORKFLOW_STATUS_TOOL_NAME,
-      workingFile
+      selected.address
     );
 
     const runtime = queueData._runtime || {
@@ -2118,7 +2126,7 @@ export class CtrlYokeMCPServer {
     }
     const attachedRun = await this.readAttachedRun(
       MCP_APPEND_STEP_TOOL_NAME,
-      selected.filePath
+      selected.address
     );
     const materializedItems: ResolvedParallelItem[] = resolvedItems.map(
       (item) =>
@@ -2363,7 +2371,7 @@ export class CtrlYokeMCPServer {
     );
     const workingFile = await this.readAttachedRun(
       MCP_EDIT_STEP_TOOL_NAME,
-      selected.filePath
+      selected.address
     );
     const existingStep = workingFile.steps?.[index];
     if (existingStep) {
@@ -2760,11 +2768,9 @@ export class CtrlYokeMCPServer {
       args.run,
       context
     );
-    const workingFile = selected.filePath;
-
     const queueData = await this.readAttachedRun(
       MCP_READ_OUTPUT_TOOL_NAME,
-      workingFile
+      selected.address
     );
     const allSteps = (queueData.steps || []) as WorkflowStep[];
 
@@ -3066,20 +3072,9 @@ export class CtrlYokeMCPServer {
    */
   private requireRunAddress(operation: string): RunAddress {
     const pinnedPath = process.env[CTRLYOKE_ENV_VARS.WORKING_FILE];
-    // A top-level run file is read by directory shape alone, as it always was.
-    // Only a nested path (a run relocated under its parent's `children/`) takes
-    // the containment-checked tree parser.
-    const topLevel = pinnedPath
-      ? WorkflowPaths.parseWorkingFileAddressFromPath(pinnedPath)
+    const address = pinnedPath
+      ? this.parsePinnedRunAddress(pinnedPath)
       : undefined;
-    const address: RunAddress | undefined = topLevel?.runRef
-      ? { workflowKey: topLevel.workflowKey, runRef: topLevel.runRef }
-      : pinnedPath
-        ? WorkflowPaths.parseRunAddressFromWorkingFile(
-            this.workspaceRoot,
-            pinnedPath
-          )
-        : undefined;
     if (!address) {
       throw new Error(
         `${operation}: no ctrlyoke workflow run is attached to this MCP server. It is launched by ctrlyoke for one run; to drive ctrlyoke from outside a workflow, use the ctrlyoke CLI.`
@@ -3087,6 +3082,48 @@ export class CtrlYokeMCPServer {
     }
     // The attached run is the one child run allowed to extend its own queue.
     return address.child ? ownExecutionOf(address) : address;
+  }
+
+  /**
+   * The run `CTRLYOKE_WORKING_FILE` names. A top-level run file is read by
+   * directory shape alone, as it always was. Only a nested path (a run
+   * relocated under its parent's `children/`) takes the containment-checked
+   * tree parser, which accepts a child's `workflow.ctrlyoke.json` and a joined
+   * inline child's `run.json` alike.
+   */
+  private parsePinnedRunAddress(pinnedPath: string): RunAddress | undefined {
+    const topLevel = WorkflowPaths.parseWorkingFileAddressFromPath(pinnedPath);
+    return topLevel?.runRef
+      ? { workflowKey: topLevel.workflowKey, runRef: topLevel.runRef }
+      : WorkflowPaths.parseRunAddressFromWorkingFile(
+          this.workspaceRoot,
+          pinnedPath
+        );
+  }
+
+  /**
+   * The file that names a run to its agent: a joined inline child's `run.json`
+   * (it may have no workflow file of its own), any other run's working file.
+   * What a tool reports as `workingFile`.
+   */
+  private async runFilePathOf(address: RunAddress): Promise<string> {
+    if (address.child) {
+      try {
+        if (
+          await ChildRunStore.isJoined(
+            this.workspaceRoot,
+            address as ChildRunAddress
+          )
+        )
+          return WorkflowPaths.childRunStatePath(
+            this.workspaceRoot,
+            address as ChildRunAddress
+          );
+      } catch {
+        // An unreadable level is classified as self-contained, as the store does.
+      }
+    }
+    return WorkflowPaths.runAddressFilePath(this.workspaceRoot, address);
   }
 
   /**
@@ -3192,10 +3229,7 @@ export class CtrlYokeMCPServer {
       }
       throw new Error(scopeMessage);
     }
-    const filePath = WorkflowPaths.runAddressFilePath(
-      this.workspaceRoot,
-      address
-    );
+    const filePath = await this.runFilePathOf(address);
     try {
       await fs.access(filePath);
     } catch {
@@ -3204,7 +3238,7 @@ export class CtrlYokeMCPServer {
     if (context?.groupStartBoundary !== undefined) {
       await this.assertGroupMemberMayReadDescendant(
         operation,
-        attached.filePath,
+        attached.address,
         WorkflowPaths.parentLinkOf(
           WorkflowPaths.childAddressOf(
             attached,
@@ -3225,17 +3259,14 @@ export class CtrlYokeMCPServer {
    */
   private async assertGroupMemberMayReadDescendant(
     operation: string,
-    attachedFilePath: string,
+    attached: RunAddress,
     topLevelLink: SubWorkflowParentLink | undefined,
     context: McpToolCallingContext
   ): Promise<void> {
     const boundary = context.groupStartBoundary;
     let startingIndex = -1;
     if (topLevelLink?.phase === FINAL_STEP_PHASES.QUEUE) {
-      const attachedRun = await this.readAttachedRun(
-        operation,
-        attachedFilePath
-      );
+      const attachedRun = await this.readAttachedRun(operation, attached);
       const steps = attachedRun.steps ?? [];
       const step = resolveChildSegmentStep(steps, topLevelLink.stepId);
       startingIndex = step ? steps.indexOf(step) : -1;
@@ -3255,10 +3286,7 @@ export class CtrlYokeMCPServer {
   private async resolveRun(operation: string): Promise<McpResolvedRun> {
     const address = this.requireRunAddress(operation);
     const { workflowKey, runRef } = address;
-    const filePath = WorkflowPaths.runAddressFilePath(
-      this.workspaceRoot,
-      address
-    );
+    const filePath = await this.runFilePathOf(address);
     try {
       await fs.access(filePath);
     } catch (error) {
@@ -3268,7 +3296,7 @@ export class CtrlYokeMCPServer {
     }
     // Mutations resolve here before reaching the shared continuation service;
     // refuse a newer definition root at the MCP boundary as well as on reads.
-    await this.readAttachedRun(operation, filePath);
+    await this.readAttachedRun(operation, address);
     // A child run has no descriptor of its own; its root lineage's descriptor
     // is the mutex and revision source.
     let descriptorRevision: number;
@@ -3297,23 +3325,46 @@ export class CtrlYokeMCPServer {
    */
   private async readAttachedRun(
     operation: string,
-    filePath: string
+    address: RunAddress
   ): Promise<WorkingFile> {
-    let content: string;
+    const filePath = await this.runFilePathOf(address);
+    let workingFile: WorkingFile;
     try {
-      content = await fs.readFile(filePath, "utf8");
+      workingFile = await ChildRunStore.readRunFileForDisplay(
+        this.workspaceRoot,
+        address
+      );
     } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw new Error(
+          `${operation}: the attached ctrlyoke run file ${filePath} is not valid JSON, so nothing was done (${getErrorMessage(error)}).`
+        );
+      }
       throw new Error(
         `${operation}: could not read the attached ctrlyoke run file ${filePath}, so nothing was done (${getErrorMessage(error)}).`
       );
     }
     try {
-      const workingFile = JSON.parse(content) as WorkingFile;
-      assertWritableSchema(
-        PERSISTED_STORES.WORKFLOW_DEFINITION,
-        workingFile,
-        `${path.basename(filePath)} (JSON)`
-      );
+      // A joined child's state belongs to its own store; its definition is
+      // the root's, which carries the definition schema.
+      if (
+        address.child &&
+        filePath.endsWith(WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+      )
+        assertWritableSchema(
+          PERSISTED_STORES.CHILD_RUN_STATE,
+          await ChildRunStore.readState(
+            this.workspaceRoot,
+            address as ChildRunAddress
+          ),
+          `${path.basename(filePath)} (JSON)`
+        );
+      else
+        assertWritableSchema(
+          PERSISTED_STORES.WORKFLOW_DEFINITION,
+          workingFile,
+          `${path.basename(filePath)} (JSON)`
+        );
       return workingFile;
     } catch (error) {
       if (isNewerSchemaError(error)) throw error;

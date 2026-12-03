@@ -114,16 +114,23 @@ on Windows. Other harnesses use their default shell. OpenCode runs hooks from
 its plugin using the system default shell. When a timeout ends a launched hook,
 ctrlyoke terminates its child process tree as well.
 
-| Variable                     | Value                                                       |
-| ---------------------------- | ----------------------------------------------------------- |
-| `CTRLYOKE_WORKFLOW_NAME`     | The workflow's name.                                        |
-| `CTRLYOKE_PROMPT_NAME`       | The step's `name`, when it has one.                         |
-| `CTRLYOKE_PROMPT_INDEX`      | The step's position, counting from 0.                       |
-| `CTRLYOKE_STEP_TARGET`       | The queue step ID or `final:<passNumber>` for a final pass. |
-| `CTRLYOKE_PARALLEL_GROUP_ID` | The parallel group's ID, for a step in a parallel group.    |
-| `CTRLYOKE_HARNESS_ID`        | The harness, for example `claude-cli`.                      |
-| `CTRLYOKE_WORKSPACE_ROOT`    | The workspace root.                                         |
-| `CTRLYOKE_WORKING_FILE`      | The run's working copy of the workflow.                     |
+| Variable                     | Value                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CTRLYOKE_WORKFLOW_NAME`     | The workflow's name.                                                                                                                        |
+| `CTRLYOKE_PROMPT_NAME`       | The step's `name`, when it has one.                                                                                                         |
+| `CTRLYOKE_PROMPT_INDEX`      | The step's position, counting from 0.                                                                                                       |
+| `CTRLYOKE_STEP_TARGET`       | The queue step ID or `final:<passNumber>` for a final pass.                                                                                 |
+| `CTRLYOKE_PARALLEL_GROUP_ID` | The parallel group's ID, for a step in a parallel group.                                                                                    |
+| `CTRLYOKE_HARNESS_ID`        | The harness, for example `claude-cli`.                                                                                                      |
+| `CTRLYOKE_WORKSPACE_ROOT`    | The workspace root.                                                                                                                         |
+| `CTRLYOKE_WORKING_FILE`      | The run's working copy of the workflow. Inside an inline sub-workflow, the child's `run.json`, which holds execution state, not a workflow. |
+
+For a step in an inline sub-workflow (a `workflow:` step whose body is written in
+the parent file), `CTRLYOKE_WORKING_FILE` names the child run's `run.json`
+instead. The child has no workflow file of its own: its steps are part of the
+parent run's file. A step in a sub-workflow that runs a workflow file still
+gets that child's `workflow.ctrlyoke.json`. Read the run's state through
+`ctrlyoke history` rather than by opening either file.
 
 **Output.** What a hook's exit code or output does is up to the harness. Some
 harnesses let a `preToolUse` hook block the tool call, for example. ctrlyoke

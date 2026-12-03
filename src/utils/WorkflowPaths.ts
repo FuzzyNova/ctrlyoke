@@ -793,7 +793,11 @@ export function parseTreeWorkingFileAddressFromPath(
 ): (ParsedWorkingFileAddress & { childPath?: ChildRunPath }) | undefined {
   const direct = parseWorkingFileAddressFromPath(filePath);
   if (direct) return direct;
-  if (path.basename(filePath) !== WORKING_FILE_NAME) return undefined;
+  const fileName = path.basename(filePath);
+  // A joined child's `run.json` names its run as its working file does, but
+  // only a child has one: `run-<ts>/run.json` is no run's address.
+  if (fileName !== WORKING_FILE_NAME && fileName !== CHILD_RUN_STATE_FILE_NAME)
+    return undefined;
   let dir = path.dirname(filePath);
   const reversed: string[][] = [];
   while (
@@ -977,12 +981,38 @@ export function parseRunAddressFromWorkingFile(
         child: parsed.childPath as ChildRunAddress["child"],
       }
     : { workflowKey: parsed.workflowKey, runRef: parsed.runRef };
-  return pathsEqual(
-    path.resolve(filePath),
-    path.resolve(runAddressFilePath(root, address))
-  )
+  const expected =
+    address.child && path.basename(filePath) === CHILD_RUN_STATE_FILE_NAME
+      ? childRunStatePath(root, address as ChildRunAddress)
+      : runAddressFilePath(root, address);
+  return pathsEqual(path.resolve(filePath), path.resolve(expected))
     ? address
     : undefined;
+}
+/**
+ * The run a `manifest.json` belongs to, containment-checked against `root` the
+ * way {@link parseRunAddressFromWorkingFile} is. Lexical: the run's working
+ * file need not exist, which a joined child's does not once it stops writing
+ * the derived copy.
+ */
+export function parseRunAddressFromManifestPath(
+  root: string,
+  manifestFilePath: string
+): RunAddress | undefined {
+  return parseRunAddressFromWorkingFile(
+    root,
+    path.join(path.dirname(manifestFilePath), WORKING_FILE_NAME)
+  );
+}
+/**
+ * What `CTRLYOKE_WORKING_FILE` names for a run: its working file, or, for a
+ * joined inline child (the one that has a `run.json`), that `run.json`, which
+ * holds execution state rather than a workflow. A self-contained child, a root
+ * run and a draft keep naming their working file.
+ */
+export function agentWorkingFilePath(workingFilePath: string): string {
+  const statePath = childRunStatePathForWorkingFile(workingFilePath);
+  return statePath && fs.existsSync(statePath) ? statePath : workingFilePath;
 }
 /**
  * The run a `manifest.json` (or any file beside the run's working file) belongs

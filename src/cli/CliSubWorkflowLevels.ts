@@ -1,5 +1,5 @@
 import * as path from "path";
-import { WorkingFileManager } from "../core/WorkingFileManager";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import type {
   RunOutputProjectionOptions,
   RunOutputResolver,
@@ -9,7 +9,11 @@ import { isSubWorkflowStep } from "../types/CtrlYokeTypes";
 import { TIMELINE_STORAGE_FILES } from "../types/WorkflowTimelineTypes";
 import { Log } from "../utils/Log";
 import { getErrorMessage } from "../utils/ErrorUtils";
-import { listChildRunDirs, WORKING_FILE_NAME } from "../utils/WorkflowPaths";
+import {
+  childAddressOf,
+  listChildRunDirs,
+  runAddressOfManifestPath,
+} from "../utils/WorkflowPaths";
 import type { CliSubWorkflowLevel } from "./CliJsonResultBuilder";
 import type { ChildRunPath } from "../types/SubWorkflowTypes";
 
@@ -21,16 +25,21 @@ import type { ChildRunPath } from "../types/SubWorkflowTypes";
  * not listed) rather than failing the result.
  */
 export async function resolveCliSubWorkflowLevels(
+  stateRoot: string,
   rootManifestPath: string,
   resolver: RunOutputResolver,
   options: RunOutputProjectionOptions,
   ancestors: ChildRunPath = []
 ): Promise<Map<string, CliSubWorkflowLevel>> {
   const levels = new Map<string, CliSubWorkflowLevel>();
+  const base = runAddressOfManifestPath(rootManifestPath);
+  if (!base) return levels;
   for await (const child of listChildRunDirs(path.dirname(rootManifestPath))) {
     try {
-      const runFile = await WorkingFileManager.readWorkingFileFromDisk(
-        path.join(child.dir, WORKING_FILE_NAME)
+      // Through the store: a joined child has no definition file of its own.
+      const runFile = await ChildRunStore.readRunFile(
+        stateRoot,
+        childAddressOf(base, [...(base.child ?? []), ...child.path])
       );
       const steps = runFile.steps ?? [];
       const finalStep = runFile.finalStep;

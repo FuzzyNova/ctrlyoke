@@ -292,6 +292,30 @@ suite("AddressedPriorContextResolver", () => {
       );
     });
 
+    test("reads the parent of a joined child that has no workflow file beside its manifest", async () => {
+      // The anchor (not the file) vouches for the scope; remove the file.
+      await anchorChild(
+        ownManifest.launchContext as ChildRunLaunchContext | undefined
+      );
+      await fs.rm(
+        WorkflowPaths.childRunFilePath(
+          workspaceRoot,
+          workflowKey,
+          parentRunRef,
+          childPath
+        )
+      );
+      const items = await new AddressedPriorContextResolver(
+        workspaceRoot,
+        resolver(),
+        { workspaceRoot },
+        undefined,
+        childManifest()
+      ).resolve([{ parent: "previous" }], async () => []);
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(items[0].fromParent, true);
+    });
+
     test("a running parent is readable: only an imported run must be terminal", async () => {
       // The parent manifest above has no completedAt.
       await resolveParent([{ parent: "all" }]);

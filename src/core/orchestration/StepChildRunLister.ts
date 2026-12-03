@@ -1,5 +1,4 @@
 import * as fs from "fs/promises";
-import type { PromptFile } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   STEP_KEY_FORMAT,
@@ -14,6 +13,7 @@ import {
 } from "../../utils/ChildRunSelector";
 import { Log } from "../../utils/Log";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { ChildRunStore } from "./ChildRunStore";
 
 /**
  * The most runs of a lineage scanned for "Other runs" when retention is
@@ -108,14 +108,16 @@ async function recordedAttempt(
   stepKey: string
 ): Promise<{ attempt?: number; byPass: Map<number, number> }> {
   const byPass = new Map<number, number>();
-  const run = await readJson<PromptFile>(
-    WorkflowPaths.runAddressFilePath(stateRoot, parent)
-  );
-  if (!run) return { byPass };
+  let run;
+  try {
+    run = await ChildRunStore.readParentStepRecords(stateRoot, parent);
+  } catch {
+    return { byPass };
+  }
   const step =
     stepKey === STEP_KEY_FORMAT.FINAL_STEP
       ? run.finalStep
-      : run.steps?.find((candidate) => candidate._runtime?.stepId === stepKey);
+      : run.steps.find((candidate) => candidate._runtime?.stepId === stepKey);
   const runtime = step?._runtime as
     | {
         childRun?: { attempt: number };
