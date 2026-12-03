@@ -10,6 +10,10 @@ import type {
   ChildRunState,
 } from "../types/SubWorkflowTypes";
 import { layerInlineRoot } from "../utils/InlineSubWorkflowMaterializer";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../utils/PersistedSchemaGuard";
 import { isolateDescendantWorktree } from "../utils/TestRunPlacement";
 import { applyInlineIdentities, readInlineIdentities } from "./InlineIdentity";
 import { normalizeInlineWorkflowDefinition } from "./InlineWorkflowNormalizer";
@@ -80,7 +84,7 @@ export function splitChildRun(
       stepRuntime[state.stepId] = state;
   }
   return {
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.CHILD_RUN_STATE],
     startedAt: file.startedAt,
     runtime,
     stepRuntime,

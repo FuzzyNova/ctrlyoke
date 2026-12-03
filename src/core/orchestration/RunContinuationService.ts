@@ -267,7 +267,7 @@ export class RunContinuationService {
       readWorkflowLockOwnershipInspection(workspaceRoot, workflowKey, observer),
       lineageRepository.readDescriptor(workspaceRoot, workflowKey),
     ]);
-    const target = await this.readRun(workspaceRoot, address);
+    const target = await this.readContinuationTarget(workspaceRoot, address);
     const executionState =
       target._runtime?.executionState ?? EXECUTION_STATES.IDLE;
     const activeLock =
@@ -460,7 +460,7 @@ export class RunContinuationService {
             allowInterruptedRun,
             ids
           ),
-        { action: "append", lineageRepository }
+        { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
       );
       return { ...commitResultOf(commit), ...result };
     }
@@ -564,7 +564,7 @@ export class RunContinuationService {
             },
             ids
           ),
-        { action: "join", lineageRepository }
+        { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
       );
       return { ...commitResultOf(commit), ...result };
     }
@@ -742,7 +742,7 @@ export class RunContinuationService {
               executionRoot,
             });
           },
-          { action: "edit", lineageRepository }
+          { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
         );
       void _none;
       return commitResultOf(commit);
@@ -773,71 +773,30 @@ export class RunContinuationService {
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
+    assertChildRunActionAllowed(address);
+    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    if (joinedChild) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joinedChild,
+        expectedDefinitionRevision,
+        (joined) => {
+          assertEditableState(joined, allowInterruptedRun);
+          return transformRemove(joined, indices);
+        },
+        { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
+      );
+      return { ...commitResultOf(commit), ...withWarning(result.warning) };
+    }
     let warning: string | undefined;
     const written = await this.mutateRunDefinition(
       workspaceRoot,
       address,
       expectedDefinitionRevision,
       (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const unique = [...new Set(indices)];
-        if (unique.length !== indices.length || unique.length === 0) {
-          throw new Error(
-            "Remove indices must be a non-empty set of unique indices"
-          );
-        }
-        for (const index of unique) {
-          assertStepIndex(topology.steps.length, index, "remove");
-          assertRemovableTerminalFailure(source, topology.steps, index);
-          rewindTargetedFailure(source, topology.steps, index);
-          assertEditableDuringExecution(
-            source,
-            topology.steps,
-            index,
-            "remove"
-          );
-        }
-        const nextTopology = deleteParallelGroupSteps(topology, unique);
-        const shiftedReferences = findShiftedStepReferences(
-          topology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-
-        if (isExecutionActiveState(source._runtime?.executionState)) {
-          assertStartedStepPositionsPreserved(
-            topology.steps,
-            nextTopology.steps,
-            "remove"
-          );
-        }
-        warning = describeShiftedStepReferences(
-          describeStepRemoval(unique),
-          shiftedReferences
-        );
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-            _runtime: source._runtime
-              ? {
-                  ...source._runtime,
-                  currentIndex:
-                    currentIndex -
-                    unique.filter((index) => index < currentIndex).length,
-                }
-              : source._runtime,
-          },
-          result: undefined,
-        };
+        const { workingFile, result } = transformRemove(source, indices);
+        warning = result.warning;
+        return { workingFile, result: undefined };
       },
       { lineageRepository, allowInterruptedRun }
     );
@@ -854,168 +813,34 @@ export class RunContinuationService {
     pendingGroups?: PendingParallelGroupRange[],
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
-    return this.reorderStepsWithOrder(
-      workspaceRoot,
-      address,
-      expectedDefinitionRevision,
-      (source, topology, currentIndex) => {
-        const protectedFailure = protectedTerminalFailureOf(
-          source,
-          topology.steps,
-          currentIndex
-        );
-        const reordered = protectedFailure.indices.filter((index) =>
-          absoluteOrder.includes(index)
-        );
-        if (
-          reorderMovesProtectedFailure(
-            protectedFailure.indices,
-            Math.min(...absoluteOrder),
-            absoluteOrder
-          )
-        ) {
-          throw new Error(
-            terminalFailureMutationMessage(
-              "reorder",
-              protectedFailure.inParallelGroup
-            )
-          );
-        }
-        if (reordered.length > 0) {
-          rewindTargetedFailure(source, topology.steps, reordered[0]);
-          currentIndex = source._runtime?.currentIndex ?? currentIndex;
-        }
-        if (absoluteOrder.some((index) => !Number.isInteger(index))) {
-          throw new Error("Reorder indices must be integers");
-        }
-        const fixedIndices = new Set<number>();
-        const movableIndices = getReorderableStepIndices(
-          source,
-          topology.steps
-        );
-        const executionIsInFlight = hasInFlightStep(
-          source._runtime?.executionState,
-          source._runtime?.finalStep?.phase
-        );
-        for (let index = currentIndex; index < topology.steps.length; index++) {
-          const isRunningHead = executionIsInFlight && index === currentIndex;
-          if (isRunningHead || hasStarted(topology.steps[index])) {
-            fixedIndices.add(index);
-          }
-        }
-
-        if (movableIndices.length === 0) {
-          throw new Error(
-            "No steps are pending, so there is nothing to reorder"
-          );
-        }
-
-        if (
-          absoluteOrder.length !== movableIndices.length ||
-          absoluteOrder.some(
-            (index) =>
-              !Number.isInteger(index) || !movableIndices.includes(index)
-          ) ||
-          new Set(absoluteOrder).size !== absoluteOrder.length
-        ) {
-          throw new Error(
-            `Reorder indices must contain exactly ${movableIndices.length} not-yet-started step indices (${movableIndices.join(", ")})`
-          );
-        }
-
-        let nextMovable = 0;
-        return Array.from(
-          { length: topology.steps.length - currentIndex },
-          (_, offset) => {
-            const absoluteIndex = currentIndex + offset;
-            const sourceIndex = fixedIndices.has(absoluteIndex)
-              ? absoluteIndex
-              : absoluteOrder[nextMovable++];
-            return sourceIndex - currentIndex;
-          }
-        );
-      },
-      lineageRepository,
-      pendingGroups,
-      allowInterruptedRun
-    );
-  }
-
-  private static async reorderStepsWithOrder(
-    workspaceRoot: string,
-    address: RunAddress,
-    expectedDefinitionRevision: number,
-    resolvePendingOrder: (
-      source: WorkingFile,
-      topology: ReturnType<typeof normalizeParallelGroupTopology>,
-      currentIndex: number
-    ) => number[],
-    lineageRepository: WorkflowLineageRepository,
-    pendingGroups: PendingParallelGroupRange[] | undefined,
-    allowInterruptedRun: boolean
-  ): Promise<RunContinuationMutationResult> {
+    assertChildRunActionAllowed(address);
+    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    if (joinedChild) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joinedChild,
+        expectedDefinitionRevision,
+        (joined) => {
+          assertEditableState(joined, allowInterruptedRun);
+          return transformReorder(joined, absoluteOrder, pendingGroups);
+        },
+        { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
+      );
+      return { ...commitResultOf(commit), ...withWarning(result.warning) };
+    }
     let warning: string | undefined;
     const written = await this.mutateRunDefinition(
       workspaceRoot,
       address,
       expectedDefinitionRevision,
       (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const newPendingOrder = resolvePendingOrder(
+        const { workingFile, result } = transformReorder(
           source,
-          topology,
-          source._runtime?.currentIndex ?? 0
+          absoluteOrder,
+          pendingGroups
         );
-        // Read the head after resolving: a resolver that moves the terminal
-        // failure rewinds the head to it, and the order is relative to that.
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        assertPendingReorderIsSafe(source, topology.steps, newPendingOrder);
-        const nextTopology = reorderParallelGroupPendingSteps(
-          topology,
-          currentIndex,
-          newPendingOrder,
-          pendingGroups,
-          hasInFlightStep(
-            source._runtime?.executionState,
-            source._runtime?.finalStep?.phase
-          )
-        );
-        assertStartedStepPositionsPreserved(
-          topology.steps,
-          nextTopology.steps,
-          "reorder"
-        );
-        const shiftedReferences = findShiftedStepReferences(
-          topology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-
-        assertNoParallelSiblingReferences(
-          {
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          source
-        );
-        warning = describeShiftedStepReferences(
-          STEP_REFERENCE_CHANGES.REORDER,
-          shiftedReferences
-        );
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          result: undefined,
-        };
+        warning = result.warning;
+        return { workingFile, result: undefined };
       },
       { lineageRepository, allowInterruptedRun }
     );
@@ -1107,6 +932,28 @@ export class RunContinuationService {
   ): Promise<number> {
     const run = await this.readRun(workspaceRoot, address);
     return run.definitionRevision ?? 1;
+  }
+
+  /**
+   * The run a continuation is validated against. A joined child's definition
+   * lives in its root run file, so its revision is the join's (the root's),
+   * the one `ChildDefinitionTransaction` checks. Its derived copy can lag the
+   * root (a root edit to another step, or a commit that failed after the root
+   * write), and echoing the copy's revision would refuse every later change.
+   */
+  private static async readContinuationTarget(
+    workspaceRoot: string,
+    address: RunAddress
+  ): Promise<WorkingFile> {
+    if (isChildRunAddress(address)) {
+      const joined = await ChildRunStore.readJoined(
+        workspaceRoot,
+        address
+      ).catch(() => undefined);
+      if (joined && !joined.selfContained && joined.trusted)
+        return joined.workingFile;
+    }
+    return this.readRun(workspaceRoot, address);
   }
 
   private static async readRun(
@@ -2018,4 +1865,230 @@ export function transformEdit(
     },
     result: undefined,
   };
+}
+
+/** What {@link transformRemove} and {@link transformReorder} report besides the new file. */
+export interface RunTopologyEditTransformResult {
+  /** Steps whose positional references now resolve differently. */
+  warning?: string;
+}
+
+/**
+ * Remove steps by index: the pure half of
+ * {@link RunContinuationService.removeStepsAtRun}, with every guard (protected
+ * terminal failures, the executed prefix and running head, started positions
+ * while executing). A joined child's transaction runs it on its joined view
+ * (design §6.2). The caller bumps `definitionRevision`.
+ */
+export function transformRemove(
+  source: WorkingFile,
+  indices: number[]
+): { workingFile: WorkingFile; result: RunTopologyEditTransformResult } {
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const unique = [...new Set(indices)];
+  if (unique.length !== indices.length || unique.length === 0) {
+    throw new Error("Remove indices must be a non-empty set of unique indices");
+  }
+  for (const index of unique) {
+    assertStepIndex(topology.steps.length, index, "remove");
+    assertRemovableTerminalFailure(source, topology.steps, index);
+    rewindTargetedFailure(source, topology.steps, index);
+    assertEditableDuringExecution(source, topology.steps, index, "remove");
+  }
+  const nextTopology = deleteParallelGroupSteps(topology, unique);
+  const shiftedReferences = findShiftedStepReferences(
+    topology.steps,
+    nextTopology.steps,
+    {
+      finalStep: source.finalStep,
+      workflowDefaults: source,
+    }
+  );
+
+  if (isExecutionActiveState(source._runtime?.executionState)) {
+    assertStartedStepPositionsPreserved(
+      topology.steps,
+      nextTopology.steps,
+      "remove"
+    );
+  }
+  const warning = describeShiftedStepReferences(
+    describeStepRemoval(unique),
+    shiftedReferences
+  );
+  const currentIndex = source._runtime?.currentIndex ?? 0;
+  return {
+    workingFile: {
+      ...source,
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+      _runtime: source._runtime
+        ? {
+            ...source._runtime,
+            currentIndex:
+              currentIndex -
+              unique.filter((index) => index < currentIndex).length,
+          }
+        : source._runtime,
+    },
+    result: { warning },
+  };
+}
+
+/**
+ * Reorder the pending suffix by absolute step indices: the pure half of
+ * {@link RunContinuationService.reorderStepsAtRun}. Started steps and the
+ * running head stay fixed, a protected terminal failure may not move, and a
+ * running parallel group refuses a reorder that splits it
+ * (`assertPendingReorderIsSafe`). A joined child's transaction runs it on its
+ * joined view (design §6.2). The caller bumps `definitionRevision`.
+ */
+export function transformReorder(
+  source: WorkingFile,
+  absoluteOrder: number[],
+  pendingGroups?: PendingParallelGroupRange[]
+): { workingFile: WorkingFile; result: RunTopologyEditTransformResult } {
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const newPendingOrder = resolvePendingReorder(
+    source,
+    topology,
+    source._runtime?.currentIndex ?? 0,
+    absoluteOrder
+  );
+  // Read the head after resolving: a resolver that moves the terminal
+  // failure rewinds the head to it, and the order is relative to that.
+  const currentIndex = source._runtime?.currentIndex ?? 0;
+  assertPendingReorderIsSafe(source, topology.steps, newPendingOrder);
+  const nextTopology = reorderParallelGroupPendingSteps(
+    topology,
+    currentIndex,
+    newPendingOrder,
+    pendingGroups,
+    hasInFlightStep(
+      source._runtime?.executionState,
+      source._runtime?.finalStep?.phase
+    )
+  );
+  assertStartedStepPositionsPreserved(
+    topology.steps,
+    nextTopology.steps,
+    "reorder"
+  );
+  const shiftedReferences = findShiftedStepReferences(
+    topology.steps,
+    nextTopology.steps,
+    {
+      finalStep: source.finalStep,
+      workflowDefaults: source,
+    }
+  );
+
+  assertNoParallelSiblingReferences(
+    {
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    source
+  );
+  return {
+    workingFile: {
+      ...source,
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    result: {
+      warning: describeShiftedStepReferences(
+        STEP_REFERENCE_CHANGES.REORDER,
+        shiftedReferences
+      ),
+    },
+  };
+}
+
+/**
+ * The new order of the pending suffix, relative to the head, for an absolute
+ * reorder request. Rewinds a targeted terminal failure first, which moves the
+ * head (`source._runtime.currentIndex`) to it.
+ */
+function resolvePendingReorder(
+  source: WorkingFile,
+  topology: ReturnType<typeof normalizeParallelGroupTopology>,
+  currentIndex: number,
+  absoluteOrder: number[]
+): number[] {
+  const protectedFailure = protectedTerminalFailureOf(
+    source,
+    topology.steps,
+    currentIndex
+  );
+  const reordered = protectedFailure.indices.filter((index) =>
+    absoluteOrder.includes(index)
+  );
+  if (
+    reorderMovesProtectedFailure(
+      protectedFailure.indices,
+      Math.min(...absoluteOrder),
+      absoluteOrder
+    )
+  ) {
+    throw new Error(
+      terminalFailureMutationMessage(
+        "reorder",
+        protectedFailure.inParallelGroup
+      )
+    );
+  }
+  if (reordered.length > 0) {
+    rewindTargetedFailure(source, topology.steps, reordered[0]);
+    currentIndex = source._runtime?.currentIndex ?? currentIndex;
+  }
+  if (absoluteOrder.some((index) => !Number.isInteger(index))) {
+    throw new Error("Reorder indices must be integers");
+  }
+  const fixedIndices = new Set<number>();
+  const movableIndices = getReorderableStepIndices(source, topology.steps);
+  const executionIsInFlight = hasInFlightStep(
+    source._runtime?.executionState,
+    source._runtime?.finalStep?.phase
+  );
+  for (let index = currentIndex; index < topology.steps.length; index++) {
+    const isRunningHead = executionIsInFlight && index === currentIndex;
+    if (isRunningHead || hasStarted(topology.steps[index])) {
+      fixedIndices.add(index);
+    }
+  }
+
+  if (movableIndices.length === 0) {
+    throw new Error("No steps are pending, so there is nothing to reorder");
+  }
+
+  if (
+    absoluteOrder.length !== movableIndices.length ||
+    absoluteOrder.some(
+      (index) => !Number.isInteger(index) || !movableIndices.includes(index)
+    ) ||
+    new Set(absoluteOrder).size !== absoluteOrder.length
+  ) {
+    throw new Error(
+      `Reorder indices must contain exactly ${movableIndices.length} not-yet-started step indices (${movableIndices.join(", ")})`
+    );
+  }
+
+  let nextMovable = 0;
+  return Array.from(
+    { length: topology.steps.length - currentIndex },
+    (_, offset) => {
+      const absoluteIndex = currentIndex + offset;
+      const sourceIndex = fixedIndices.has(absoluteIndex)
+        ? absoluteIndex
+        : absoluteOrder[nextMovable++];
+      return sourceIndex - currentIndex;
+    }
+  );
 }

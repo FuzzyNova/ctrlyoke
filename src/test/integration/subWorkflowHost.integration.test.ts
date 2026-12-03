@@ -79,7 +79,10 @@ import {
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import { formatChildRunSegment } from "../../utils/ChildRunAddress";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
+import {
+  RunContinuationService,
+  getReorderableStepIndices,
+} from "../../core/orchestration/RunContinuationService";
 import {
   ChildRunDirectActionError,
   ownExecutionOf,
@@ -103,6 +106,7 @@ import { inlinePriorContextRefToSelection } from "../../utils/PriorContextMerge"
 import {
   PARENT_OUTPUT_PARENTLESS_MESSAGE,
   PARENT_OUTPUT_UNAVAILABLE_MESSAGE,
+  RUN_CONTINUATION_ACTIONS,
 } from "../../types/DashboardConstants";
 import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
@@ -110,6 +114,8 @@ import { CtrlYokeMCPServer } from "../../mcp-server";
 import {
   MCP_APPEND_STEP_TOOL_NAME,
   MCP_EDIT_STEP_TOOL_NAME,
+  MCP_REMOVE_STEP_TOOL_NAME,
+  MCP_REORDER_STEPS_TOOL_NAME,
 } from "../../utils/McpToolDefinitions";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import type {
@@ -1583,6 +1589,7 @@ suite("Sub-workflow host end to end", () => {
       ]) {
         instance.dispose();
       }
+      registry.dispose();
     };
     return { registry, host, parent, residents, disposeHost };
   }
@@ -4743,6 +4750,7 @@ suite("Sub-workflow host end to end", () => {
       const revision =
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
       const rootBefore = await runFileAndManifestBytes(workspace, rootAddress);
+      const childBefore = await childFileBytes(workspace, address);
 
       await assert.rejects(
         RunContinuationService.editStepAtRun(
@@ -4772,6 +4780,10 @@ suite("Sub-workflow host end to end", () => {
         await runFileAndManifestBytes(workspace, rootAddress),
         rootBefore
       );
+      assert.deepStrictEqual(
+        await childFileBytes(workspace, address),
+        childBefore
+      );
 
       await fs.writeFile(path.join(workspace, "sentinel"), "go");
       await execution;
@@ -4788,6 +4800,7 @@ suite("Sub-workflow host end to end", () => {
         JSON.stringify({ ...JSON.parse(stateBytes), schemaVersion: 999 })
       );
       const settled = await runFileAndManifestBytes(workspace, rootAddress);
+      const childSettled = await childFileBytes(workspace, address);
       try {
         await assert.rejects(
           RunContinuationService.appendStepsToRun(
@@ -4804,6 +4817,10 @@ suite("Sub-workflow host end to end", () => {
         assert.deepStrictEqual(
           await runFileAndManifestBytes(workspace, rootAddress),
           settled
+        );
+        assert.deepStrictEqual(
+          await childFileBytes(workspace, address),
+          childSettled
         );
       } finally {
         await fs.writeFile(statePath, stateBytes);
@@ -4913,10 +4930,11 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a final-step child's own append lands in the root's finalStep wrapper and persists after the run", async () => {
+  test("a final-step child's own append lands in the root's finalStep wrapper and runs again in the final step's second pass", async () => {
     const workspace = makeTempDir("ctrlyoke-child-transaction-final-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     const nudges = nudgeOnCommit(instances);
+    const appendTail = `node -e "require('fs').appendFileSync('final-tail.txt','x')"`;
     try {
       const { parent, execution, address } = await startHeldInlineChild(
         workspace,
@@ -4938,20 +4956,28 @@ suite("Sub-workflow host end to end", () => {
       await RunContinuationService.appendStepsToRun(
         workspace,
         ownExecutionOf(address),
-        [{ type: "script", script: touchScript("final-tail.txt") }],
+        [{ type: "script", script: appendTail }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100,
         undefined,
         true
       );
-      const expected = [
-        startFinishScript("sentinel"),
-        touchScript("final-tail.txt"),
-      ];
+      const expected = [startFinishScript("sentinel"), appendTail];
       const committed = await readRunFileAt(workspace, rootOf(address));
       assert.deepStrictEqual(
         scriptsOf(wrapperBodyItems(committed.finalStep)),
         expected
+      );
+      // Queue work appended to the root during pass 1 makes the final step
+      // run a second pass, launched from the root's committed wrapper.
+      await RunContinuationService.appendStepsToRun(
+        workspace,
+        rootOf(address),
+        [{ type: "script", script: touchScript("queue-extra.txt") }],
+        committed.definitionRevision ?? 1,
+        100,
+        undefined,
+        true
       );
 
       await fs.writeFile(path.join(workspace, "sentinel"), "go");
@@ -4961,9 +4987,24 @@ suite("Sub-workflow host end to end", () => {
         EXECUTION_STATES.COMPLETED,
         JSON.stringify(parent.promptQueue.getState().results)
       );
-      await fs.access(path.join(workspace, "final-tail.txt"));
-      // Q5: the root's final-step flushes adopted the committed body (§7.4),
-      // so a later pass would run the appended step too.
+      await fs.access(path.join(workspace, "queue-extra.txt"));
+      assert.strictEqual(
+        parent.promptQueue.getFinalStepRuntime()?.loopCount,
+        1,
+        "the final step ran a second pass"
+      );
+      // Pass 1 ran the appended step in the live child and pass 2 ran it
+      // again from the committed wrapper (Q5, §7.4).
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "final-tail.txt"), "utf8"),
+        "xx"
+      );
+      assert.strictEqual(
+        (await fs.readFile(path.join(workspace, "marker"), "utf8"))
+          .split("\n")
+          .filter((line) => line === "start").length,
+        2
+      );
       assert.deepStrictEqual(
         scriptsOf(
           wrapperBodyItems(
@@ -5052,6 +5093,643 @@ suite("Sub-workflow host end to end", () => {
       assert.deepStrictEqual(recordedChildAddress(parent, 0), address);
       await fs.access(path.join(workspace, "idle-tail.txt"));
     } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  /** The bytes of a joined child's derived copy and its `run.json`. */
+  async function childFileBytes(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<string[]> {
+    return Promise.all([
+      fs.readFile(WorkflowPaths.runAddressFilePath(workspace, address), "utf8"),
+      fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
+    ]);
+  }
+
+  /** The definition revisions a run's timeline has committed, in order. */
+  async function committedTimelineRevisions(
+    workspace: string,
+    address: RunAddress
+  ): Promise<number[]> {
+    const events = await new TimelineRecorder().readEvents(
+      WorkflowPaths.runAddressEventsPath(workspace, address)
+    );
+    return events.flatMap((event) =>
+      event.eventType === TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED
+        ? [event.payload.definitionRevision]
+        : []
+    );
+  }
+
+  /** A joined child's `run.json`. */
+  async function readChildRunState(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<{ timelineRevision?: number; definitionHash?: string }> {
+    return JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.childRunStatePath(workspace, address),
+        "utf8"
+      )
+    );
+  }
+
+  test("a running joined child's own remove and reorder land in the root's wrapper and the live child", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-topology-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    try {
+      const { parent, execution, address, child } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { type: "script", script: touchScript("a.txt") },
+                  { type: "script", script: touchScript("b.txt") },
+                  { type: "script", script: touchScript("c.txt") },
+                ],
+              },
+            },
+            { type: "script", script: touchScript("sibling.txt") },
+          ],
+        }
+      );
+      const rootAddress = rootOf(address);
+      const siblingBefore = (await readRunFileAt(workspace, rootAddress))
+        .steps?.[1];
+      const timelineBefore = await committedTimelineRevisions(
+        workspace,
+        address
+      );
+
+      const removed = await RunContinuationService.removeStepsAtRun(
+        workspace,
+        ownExecutionOf(address),
+        [1],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        undefined,
+        true
+      );
+      const reordered = await RunContinuationService.reorderStepsAtRun(
+        workspace,
+        ownExecutionOf(address),
+        [2, 1],
+        removed.definitionRevision,
+        undefined,
+        undefined,
+        true
+      );
+      assert.strictEqual(
+        reordered.definitionRevision,
+        removed.definitionRevision + 1
+      );
+      const expected = [
+        startFinishScript("sentinel"),
+        touchScript("c.txt"),
+        touchScript("b.txt"),
+      ];
+      const root = await readRunFileAt(workspace, rootAddress);
+      assert.strictEqual(root.definitionRevision, reordered.definitionRevision);
+      assert.deepStrictEqual(
+        scriptsOf(wrapperBodyItems(root.steps?.[0])),
+        expected
+      );
+      assert.deepStrictEqual(root.steps?.[1], siblingBefore);
+      const copy = await readRunFileAt(workspace, address);
+      assert.deepStrictEqual(scriptsOf(copy.steps), expected);
+      assert.strictEqual(copy.definitionRevision, root.definitionRevision);
+      // Exactly one child timeline revision per change: the steady state
+      // never looks like a lagging child to the transaction.
+      const timeline = await committedTimelineRevisions(workspace, address);
+      assert.strictEqual(timeline.length, timelineBefore.length + 2);
+      assert.strictEqual(
+        (await readChildRunState(workspace, address)).timelineRevision,
+        timeline.at(-1)
+      );
+      const live = child.promptQueue.getState();
+      assert.deepStrictEqual(scriptsOf(live.steps), expected);
+      assert.strictEqual(live.steps[0]._runtime?.stepId, "p1");
+      assert.ok(live.steps[0]._runtime?.startedAt);
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      for (const file of ["b.txt", "c.txt", "sibling.txt"])
+        await fs.access(path.join(workspace, file));
+      await assert.rejects(fs.access(path.join(workspace, "a.txt")));
+      assert.deepStrictEqual(
+        scriptsOf(
+          wrapperBodyItems(
+            (await readRunFileAt(workspace, rootAddress)).steps?.[0]
+          )
+        ),
+        expected,
+        "the root's runtime flushes kept the committed body"
+      );
+    } finally {
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a stopped joined child's remove and reorder commit with its parent idle and run when the parent continues", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-topology-idle-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { type: "script", script: touchScript("a.txt") },
+                  { type: "script", script: touchScript("b.txt") },
+                  { type: "script", script: touchScript("c.txt") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      await withoutStopFallback(async () => {
+        await parent.stop();
+        await execution;
+      });
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.STOPPED
+      );
+      const rootAddress = rootOf(address);
+      const rootRevision =
+        (await readRunFileAt(workspace, rootAddress)).definitionRevision ?? 1;
+
+      const removed = await RunContinuationService.removeStepsAtRun(
+        workspace,
+        ownExecutionOf(address),
+        [2],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1
+      );
+      assert.strictEqual(removed.definitionRevision, rootRevision + 1);
+      const copy = await readRunFileAt(workspace, address);
+      const order = getReorderableStepIndices(copy).reverse();
+      assert.deepStrictEqual(order, [2, 1]);
+      await RunContinuationService.reorderStepsAtRun(
+        workspace,
+        ownExecutionOf(address),
+        order,
+        removed.definitionRevision
+      );
+      const expected = [
+        startFinishScript("sentinel"),
+        touchScript("c.txt"),
+        touchScript("a.txt"),
+      ];
+      const root = await readRunFileAt(workspace, rootAddress);
+      assert.strictEqual(root.definitionRevision, rootRevision + 2);
+      assert.deepStrictEqual(
+        scriptsOf(wrapperBodyItems(root.steps?.[0])),
+        expected
+      );
+      assert.deepStrictEqual(
+        scriptsOf((await readRunFileAt(workspace, address)).steps),
+        expected
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await parent.adoptDiskDefinition();
+      const state = parent.promptQueue.getState();
+      await parent.executeContinuationAtRun(
+        state.workflowKey!,
+        state.runRef!,
+        state.definitionRevision
+      );
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), address);
+      for (const file of ["a.txt", "c.txt"])
+        await fs.access(path.join(workspace, file));
+      await assert.rejects(fs.access(path.join(workspace, "b.txt")));
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined child's own MCP remove_step and reorder_steps commit to its root's wrapper and the live child runs them", async () => {
+    const environment = {
+      CTRLYOKE_WORKING_FILE: process.env.CTRLYOKE_WORKING_FILE,
+      CTRLYOKE_EXECUTION_ROOT: process.env.CTRLYOKE_EXECUTION_ROOT,
+    };
+    const workspace = makeTempDir("ctrlyoke-child-transaction-mcp-topology-");
+    const integration = new MockHarnessIntegration(undefined, false);
+    const { createInstance, instances } = makeInstanceFactory(
+      workspace,
+      perInstance(
+        integration,
+        () => new MockHarnessIntegration(undefined, false)
+      )
+    );
+    const nudges = nudgeOnCommit(instances);
+    let parent: WorkflowInstance | undefined;
+    let mcpError: unknown;
+    const sent: string[] = [];
+    integration.onSend = async (prompt) => {
+      sent.push(prompt.prompt);
+      if (prompt.prompt === "child-first") {
+        try {
+          const address = recordedChildAddress(parent!, 0);
+          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.runAddressFilePath(
+            workspace,
+            address
+          );
+          process.env.CTRLYOKE_EXECUTION_ROOT = workspace;
+          const server = new CtrlYokeMCPServer({ workspaceRoot: workspace });
+          await server.invokeTool(MCP_REMOVE_STEP_TOOL_NAME, { index: 1 });
+          await server.invokeTool(MCP_REORDER_STEPS_TOOL_NAME, {
+            indices: [2, 1],
+          });
+        } catch (error) {
+          mcpError = error;
+        }
+      }
+      return { responseText: "ok:" + prompt.prompt };
+    };
+    try {
+      await ensureMcpStorageInitialized(workspace);
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                { prompt: "child-first" },
+                { prompt: "child-second" },
+                { prompt: "child-third" },
+                { prompt: "child-fourth" },
+              ],
+            },
+          },
+          { prompt: "root-after" },
+        ],
+      });
+      parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+
+      assert.ifError(mcpError);
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.deepStrictEqual(sent, [
+        "child-first",
+        "child-fourth",
+        "child-third",
+        "root-after",
+      ]);
+      const root = await readRunFileAt(workspace, parentRootOf(parent));
+      const body = wrapperBodyItems(root.steps?.[0]);
+      assert.deepStrictEqual(
+        body.map((step) => step.prompt),
+        ["child-first", "child-fourth", "child-third"]
+      );
+      assert.deepStrictEqual(
+        body.map((step) => step._runtime?.stepId),
+        ["p1", "p4", "p3"]
+      );
+      const copy = await readRunFileAt(
+        workspace,
+        recordedChildAddress(parent, 0)
+      );
+      assert.deepStrictEqual(
+        copy.steps?.map((step) => step._runtime?.stepId),
+        ["p1", "p4", "p3"]
+      );
+    } finally {
+      nudges.dispose();
+      restoreEnvironmentValues(environment);
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a running joined child refuses a reorder that moves a running group's member or splits a pending group, as a top-level run does, writing nothing", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-group-reorder-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const nudges = nudgeOnCommit(instances);
+    try {
+      const { parent, execution, address, child } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  {
+                    parallel: [
+                      { type: "script", script: startFinishScript("sentinel") },
+                      { type: "script", script: touchScript("lane.txt") },
+                    ],
+                  },
+                  {
+                    parallel: [
+                      { type: "script", script: touchScript("p1.txt") },
+                      { type: "script", script: touchScript("p2.txt") },
+                    ],
+                  },
+                  { type: "script", script: touchScript("tail.txt") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      const rootAddress = rootOf(address);
+      // Let the quick lane settle, so no runtime flush races the byte checks.
+      const deadline = Date.now() + 10000;
+      let copy = await readRunFileAt(workspace, address);
+      while (!copy.steps?.[1]?._runtime?.terminalStatus) {
+        assert.ok(Date.now() < deadline, "the quick lane settled");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        copy = await readRunFileAt(workspace, address);
+      }
+      const revision = copy.definitionRevision ?? 1;
+      const [running, pending] = copy.parallelGroups ?? [];
+      assert.deepStrictEqual(
+        [running?.startIndex, running?.endIndex],
+        [0, 1],
+        JSON.stringify(copy.parallelGroups)
+      );
+      assert.deepStrictEqual([pending?.startIndex, pending?.endIndex], [2, 3]);
+      const rootBefore = await runFileAndManifestBytes(workspace, rootAddress);
+      const childBefore = await childFileBytes(workspace, address);
+      const reorder = (order: number[]) =>
+        RunContinuationService.reorderStepsAtRun(
+          workspace,
+          ownExecutionOf(address),
+          order,
+          revision,
+          undefined,
+          undefined,
+          true
+        );
+
+      // The running group's started member cannot move.
+      await assert.rejects(reorder([2, 1, 3, 4]), /started/i);
+      // An order-only reorder that splits the pending group is refused with
+      // the top-level message.
+      await assert.rejects(
+        reorder([2, 4, 3]),
+        new RegExp(`parallel group ${pending!.id} .*indices 2, 3`, "i")
+      );
+      assert.deepStrictEqual(
+        await runFileAndManifestBytes(workspace, rootAddress),
+        rootBefore
+      );
+      assert.deepStrictEqual(
+        await childFileBytes(workspace, address),
+        childBefore
+      );
+
+      // A whole-group move around the running group lands.
+      await reorder([4, 2, 3]);
+      const expected = [
+        touchScript("tail.txt"),
+        touchScript("p1.txt"),
+        touchScript("p2.txt"),
+      ];
+      const body = wrapperBodyItems(
+        (await readRunFileAt(workspace, rootAddress)).steps?.[0]
+      );
+      assert.strictEqual(body[1]?.script, expected[0]);
+      assert.deepStrictEqual(scriptsOf(body[2]?.parallel), expected.slice(1));
+      assert.strictEqual(body[0]?._runtime?.groupId, running!.id);
+      assert.strictEqual(body[2]?._runtime?.groupId, pending!.id);
+      assert.deepStrictEqual(
+        scriptsOf(child.promptQueue.getState().steps).slice(2),
+        expected
+      );
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      for (const file of ["lane.txt", "p1.txt", "p2.txt", "tail.txt"])
+        await fs.access(path.join(workspace, file));
+    } finally {
+      nudges.dispose();
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a child transaction whose copy write fails after the root commit is recovered by the next change and by the child's next load", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-transaction-recover-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const originalWrite = WorkingFileManager.writeWorkingFileAtomic;
+    try {
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                  { type: "script", script: touchScript("a.txt") },
+                  { type: "script", script: touchScript("b.txt") },
+                  { type: "script", script: touchScript("c.txt") },
+                  { type: "script", script: touchScript("d.txt") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      await withoutStopFallback(async () => {
+        await parent.stop();
+        await execution;
+      });
+      const rootAddress = rootOf(address);
+      const own = ownExecutionOf(address);
+      const copyPath = path.resolve(
+        WorkflowPaths.runAddressFilePath(workspace, address)
+      );
+      let failCopyWrite = false;
+      WorkingFileManager.writeWorkingFileAtomic = async (
+        filePath,
+        file,
+        options
+      ) => {
+        if (failCopyWrite && path.resolve(filePath) === copyPath) {
+          failCopyWrite = false;
+          throw new Error("injected copy write failure");
+        }
+        return originalWrite.call(WorkingFileManager, filePath, file, options);
+      };
+      const revisionOf = async () =>
+        (
+          await RunContinuationService.validateContinuationTarget(
+            workspace,
+            own,
+            undefined,
+            RUN_CONTINUATION_ACTIONS.EDIT,
+            true
+          )
+        ).definitionRevision;
+      const rootBody = async () =>
+        scriptsOf(
+          wrapperBodyItems(
+            (await readRunFileAt(workspace, rootAddress)).steps?.[0]
+          )
+        );
+
+      // 1. The root commits; the child's own files are left behind.
+      const childBefore = await childFileBytes(workspace, address);
+      const timelineBefore = await committedTimelineRevisions(
+        workspace,
+        address
+      );
+      failCopyWrite = true;
+      await assert.rejects(
+        RunContinuationService.removeStepsAtRun(
+          workspace,
+          own,
+          [1],
+          await revisionOf()
+        ),
+        /committed to the parent run.*injected copy write failure/s
+      );
+      assert.strictEqual(failCopyWrite, false, "the copy write was attempted");
+      const removedA = [
+        startFinishScript("sentinel"),
+        touchScript("b.txt"),
+        touchScript("c.txt"),
+        touchScript("d.txt"),
+      ];
+      assert.deepStrictEqual(await rootBody(), removedA);
+      assert.deepStrictEqual(
+        await childFileBytes(workspace, address),
+        childBefore
+      );
+
+      // 2. The next change reads the root's revision, brings the copy,
+      // run.json and timeline up to date, and commits on top.
+      const rootRevision = (await readRunFileAt(workspace, rootAddress))
+        .definitionRevision;
+      assert.strictEqual(await revisionOf(), rootRevision);
+      const reordered = await RunContinuationService.reorderStepsAtRun(
+        workspace,
+        own,
+        [3, 1, 2],
+        rootRevision ?? 1
+      );
+      const reorderedBody = [
+        startFinishScript("sentinel"),
+        touchScript("d.txt"),
+        touchScript("b.txt"),
+        touchScript("c.txt"),
+      ];
+      assert.deepStrictEqual(await rootBody(), reorderedBody);
+      const copy = await readRunFileAt(workspace, address);
+      assert.deepStrictEqual(scriptsOf(copy.steps), reorderedBody);
+      assert.strictEqual(copy.definitionRevision, reordered.definitionRevision);
+      const timeline = await committedTimelineRevisions(workspace, address);
+      assert.strictEqual(
+        timeline.length,
+        timelineBefore.length + 2,
+        "the missed revision and the new one"
+      );
+      assert.strictEqual(
+        (await readChildRunState(workspace, address)).timelineRevision,
+        timeline.at(-1)
+      );
+
+      // 3. Another failed copy write; the child's next load runs the
+      // committed definition.
+      failCopyWrite = true;
+      await assert.rejects(
+        RunContinuationService.removeStepsAtRun(
+          workspace,
+          own,
+          [2],
+          await revisionOf()
+        ),
+        /injected copy write failure/
+      );
+      assert.strictEqual(failCopyWrite, false);
+      WorkingFileManager.writeWorkingFileAtomic = originalWrite;
+
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await parent.adoptDiskDefinition();
+      const state = parent.promptQueue.getState();
+      await parent.executeContinuationAtRun(
+        state.workflowKey!,
+        state.runRef!,
+        state.definitionRevision
+      );
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), address);
+      for (const file of ["c.txt", "d.txt"])
+        await fs.access(path.join(workspace, file));
+      for (const file of ["a.txt", "b.txt"])
+        await assert.rejects(fs.access(path.join(workspace, file)));
+      assert.deepStrictEqual(
+        scriptsOf((await readRunFileAt(workspace, address)).steps),
+        [
+          startFinishScript("sentinel"),
+          touchScript("d.txt"),
+          touchScript("c.txt"),
+        ]
+      );
+    } finally {
+      WorkingFileManager.writeWorkingFileAtomic = originalWrite;
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
         .catch(() => {});

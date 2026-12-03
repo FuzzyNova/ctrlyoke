@@ -8,16 +8,23 @@ import type {
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
+  FINAL_STEP_PHASES,
   INLINE_ID_FORMAT,
   NODE_ERROR_CODES,
+  STEP_KEY_FORMAT,
+  type RunContinuationAction,
 } from "../../types/DashboardConstants";
-import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunState,
+  RunAddress,
+} from "../../types/SubWorkflowTypes";
 import {
   parseChildRunSegment,
   resolveChildSegmentStep,
   stepMatchesChildSegment,
 } from "../../utils/ChildRunSelector";
-import { hasErrnoCode } from "../../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { Log } from "../../utils/Log";
 import {
@@ -33,10 +40,15 @@ import {
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { joinChildRun } from "../ChildDefinitionBuilder";
-import { inlineIdAllocator, type InlineIdAllocator } from "../InlineIdentity";
+import {
+  inlineIdAllocator,
+  withInlineIdentities,
+  type InlineIdAllocator,
+} from "../InlineIdentity";
 import {
   projectInlineDefinition,
   replaceInlineWrapper,
+  resolveInlineWrapper,
   toRunInlineDefinition,
 } from "../InlineProjection";
 import { inlineWorkflowIssues } from "../PromptFileParser";
@@ -81,8 +93,11 @@ export interface ChildDefinitionCommit<T> {
 }
 
 export interface ChildDefinitionMutationOptions {
-  /** The action, for refusal messages (`append`, `edit`, …). */
-  readonly action: string;
+  /**
+   * The validated action, for refusal messages: `append` (an append or a
+   * parallel join) or `edit` (an edit, removal or reorder).
+   */
+  readonly action: RunContinuationAction;
   readonly lineageRepository?: WorkflowLineageRepository;
 }
 
@@ -129,10 +144,10 @@ function hasRuntimeContent(step: WorkflowStep): boolean {
  * The step definitions a child's run may not lose: a started or terminal step
  * keeps its definition, and so does a started `finalStep` (design §6.3).
  */
-function assertExecutedChildStepsUnchanged(
+export function assertExecutedChildStepsUnchanged(
   before: WorkingFile,
   after: WorkingFile,
-  action: string
+  action: RunContinuationAction
 ): void {
   const afterById = new Map(
     (after.steps ?? []).map((step) => [idOf(step), step])
@@ -147,10 +162,12 @@ function assertExecutedChildStepsUnchanged(
       );
     }
   });
+  // `phase` alone is not evidence: the executor records `queue` at run start,
+  // long before any final-step pass.
   const finalStarted =
     hasStarted(before.finalStep) ||
     (before._runtime?.finalStep?.loopCount ?? 0) > 0 ||
-    before._runtime?.finalStep?.phase !== undefined;
+    before._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP;
   if (
     before.finalStep &&
     finalStarted &&
@@ -165,10 +182,26 @@ function assertExecutedChildStepsUnchanged(
   }
 }
 
+/** The step ids a group covers, in order. */
+function groupMemberIds(
+  file: WorkingFile,
+  group: { startIndex: number; endIndex: number }
+): (string | undefined)[] {
+  return (file.steps ?? [])
+    .slice(group.startIndex, group.endIndex + 1)
+    .map(idOf);
+}
+
 /**
  * Ids are the keys `run.json`, `activeParallelGroup` and `children/<id>/`
- * use, so a commit may not drop one that holds state, reuse one for another
- * step, or leave the active group's id naming nothing (design §6.3).
+ * use, so a commit may not give an existing step or group another id, drop
+ * one that holds state, reuse one for another step or group, or leave the
+ * active group's id naming nothing (design §6.3).
+ *
+ * A step that keeps its definition but appears under a new id while its old
+ * id vanishes has been renamed; no single action both removes a step and adds
+ * an identical one. A group is the same group while some group of the new
+ * definition still holds all its members, and that group must keep its id.
  */
 export function assertInlineIdsPreserved(
   before: WorkingFile,
@@ -184,10 +217,41 @@ export function assertInlineIdsPreserved(
   const afterGroups = new Set(
     (after.parallelGroups ?? []).map((group) => group.id)
   );
+  const beforeIds = new Set((before.steps ?? []).map(idOf));
+  const added = afterSteps.filter((step) => !beforeIds.has(idOf(step)));
   for (const step of before.steps ?? []) {
-    if (hasRuntimeContent(step) && !afterIds.includes(idOf(step)))
+    if (afterIds.includes(idOf(step))) continue;
+    if (hasRuntimeContent(step))
       throw new Error(
         `Step ${idOf(step)} of the child run holds runtime and cannot be removed`
+      );
+    const renamed = added.find((next) =>
+      isDeepStrictEqual(definitionOf(next), definitionOf(step))
+    );
+    if (renamed)
+      throw new Error(
+        `Step ${idOf(step)} of the child run cannot change its id to ${idOf(renamed)}`
+      );
+  }
+  for (const group of before.parallelGroups ?? []) {
+    const members = groupMemberIds(before, group);
+    const holder = (after.parallelGroups ?? []).find((candidate) => {
+      const held = groupMemberIds(after, candidate);
+      return members.every((id) => held.includes(id));
+    });
+    if (holder && holder.id !== group.id)
+      throw new Error(
+        `Parallel group ${group.id} of the child run cannot change its id to ${holder.id}`
+      );
+    const sameId = (after.parallelGroups ?? []).find(
+      (candidate) => candidate.id === group.id
+    );
+    if (
+      sameId &&
+      !groupMemberIds(after, sameId).some((id) => members.includes(id))
+    )
+      throw new Error(
+        `Parallel group id ${group.id} of the child run cannot name a different group`
       );
   }
   const active = after._runtime?.activeParallelGroup?.groupId;
@@ -233,6 +297,16 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * root's, and regenerates the derived copy (which mirrors into `run.json`)
  * from the new join. The copy exists only for readers not yet converted
  * (until 17b) and is never read here.
+ *
+ * Recovery. Everything that can refuse (guards, validation, the rebuild of
+ * the new chain) runs before the first write. The root write is then the
+ * commit point, and the child's copy, `run.json` and timeline follow it,
+ * derived from the root. A failure (or a crash) between them leaves the child
+ * lagging its root, never ahead of it: the engine already loads the join, and
+ * the next transaction regenerates the child's files before it does anything
+ * else (`reconcileLaggingChild`). Writing the child first instead could leave
+ * its runtime naming steps or groups a root that failed to write never had.
+ * The locks are taken in the same order either way (root, then child).
  */
 export class ChildDefinitionTransaction {
   /**
@@ -322,15 +396,20 @@ export class ChildDefinitionTransaction {
             // The child as the engine sees it: the rebuilt definition with its
             // `run.json` runtime (design §5.1). The derived copy is never read.
             const level = levels[levels.length - 1];
-            const currentState = await ChildRunStore.readState(
-              stateRoot,
-              address
-            );
             const rootRevision = rootFile.definitionRevision ?? 1;
             const copy = joinChildRun(
               level.definition,
-              currentState,
+              await ChildRunStore.readState(stateRoot, address),
               rootRevision
+            );
+            // 3b. Recovery: bring a child whose files lag its root up to date
+            // before anything else (see the class comment).
+            const currentState = await reconcileLaggingChild(
+              stateRoot,
+              address,
+              copyPath,
+              copy,
+              await ChildRunStore.readState(stateRoot, address)
             );
             // The joined revision is the root's, and so is the check.
             assertDefinitionRevision(expectedRevision, rootRevision);
@@ -384,7 +463,7 @@ export class ChildDefinitionTransaction {
             if (unchangedDefinition) {
               return {
                 result,
-                workingFile: copy,
+                workingFile: withoutName(copy),
                 definitionRevision: rootRevision,
                 rootDefinitionRevision: rootRevision,
                 descriptorRevision: descriptor.revision,
@@ -418,48 +497,35 @@ export class ChildDefinitionTransaction {
                 `Cannot ${action}: ${issues.map((issue) => issue.message).join("; ")}`
               );
 
-            // 7. Commit into the root: replace the level-1 wrapper's body,
-            // keeping the root step's own `_runtime` and every other step.
+            // 7. Prepare every write before the first one: the new root (only
+            // the addressed body may differ, §6.3 check 1), the child's
+            // definition rebuilt from it, its regenerated copy and the
+            // timeline snapshot. Anything that can refuse refuses here.
             const newRoot = replaceWrapperChain(rootFile, levels, newBody);
-            await writeRunFileAtomic(rootPath, newRoot);
-
-            // 8. Regenerate the derived copy from the new join (until 17b),
-            // keeping its runtime; its write mirrors into `run.json`, whose
-            // timeline revision moves because the built definition did.
+            assertOnlyAddressedBodyChanged(
+              rootFile,
+              newRoot,
+              levels.map((entry) => entry.pathSegment),
+              action
+            );
             const rebuilt = rebuildChildChain(newRoot, address, launches);
             if (!rebuilt)
               throw new Error(
                 `Cannot ${action}: the committed wrapper does not rebuild`
               );
+            const rebuiltDefinition = rebuilt[rebuilt.length - 1].definition;
             const newCopy = rewriteCopy(
               copy,
               joined,
               next,
-              rebuilt[rebuilt.length - 1].definition,
+              rebuiltDefinition,
               newRoot.definitionRevision ?? 1
             );
-            await WorkingFileManager.writeWorkingFileAtomic(copyPath, newCopy, {
-              skipLock: true,
-            });
-            // The child's timeline records the new revision now, not at its
-            // next output: a stopped child is reattached at the revision its
-            // manifest records, and it may never write output again first.
-            await new OutputHistoryManager(stateRoot).commitDefinitionRevision(
-              WorkflowPaths.runAddressManifestPath(stateRoot, address),
-              {
-                definitionRevision: childRunStateOf(newCopy, currentState)
-                  .timelineRevision,
-                definition: buildDefinitionSnapshot(
-                  rebuilt[rebuilt.length - 1].definition.name ?? "",
-                  newCopy.steps ?? [],
-                  undefined,
-                  newCopy.finalStep,
-                  newCopy.worktree,
-                  newCopy.parallelGroups
-                ),
-              }
-            );
-            return {
+            const nextState = childRunStateOf(newCopy, currentState);
+
+            // 8. Commit: the root write is the commit point.
+            await writeRunFileAtomic(rootPath, newRoot);
+            const commit = {
               result,
               workingFile: newCopy,
               definitionRevision: newRoot.definitionRevision ?? 1,
@@ -467,6 +533,36 @@ export class ChildDefinitionTransaction {
               descriptorRevision: descriptor.revision,
               changed: true,
             } satisfies ChildDefinitionCommit<T>;
+
+            // 9. The child's own files, derived from the committed root: the
+            // copy (until 17b), whose write mirrors `run.json`, and the
+            // timeline, which records the new revision now rather than at the
+            // child's next output (a stopped child is reattached at the
+            // revision its manifest records, and may never write output
+            // first). A failure here leaves the child lagging its root, which
+            // the next transaction repairs; the change itself has landed.
+            try {
+              await WorkingFileManager.writeWorkingFileAtomic(
+                copyPath,
+                newCopy,
+                { skipLock: true }
+              );
+              await commitChildTimeline(
+                stateRoot,
+                address,
+                nextState.timelineRevision,
+                newCopy,
+                rebuiltDefinition.name
+              );
+            } catch (error) {
+              return {
+                ...commit,
+                childError: new Error(
+                  `The change was committed to the parent run, but the child run's own files could not be updated (${getErrorMessage(error)}); they are brought up to date on its next change or load`
+                ),
+              };
+            }
+            return commit;
           })
         )
     );
@@ -481,8 +577,150 @@ export class ChildDefinitionTransaction {
         }
       }
     }
+    if ("childError" in committed) throw committed.childError;
     return committed;
   }
+}
+
+/** A child's copy shape: a run file never holds `name` (the manifest names a child). */
+function withoutName(file: WorkingFile): WorkingFile {
+  const { name: _displayName, ...rest } = file;
+  void _displayName;
+  return rest;
+}
+
+/** Record `timelineRevision` on the child's timeline; a no-op once it is there. */
+async function commitChildTimeline(
+  stateRoot: string,
+  address: ChildRunAddress,
+  timelineRevision: number,
+  file: WorkingFile,
+  name: string | undefined
+): Promise<void> {
+  await new OutputHistoryManager(stateRoot).commitDefinitionRevision(
+    WorkflowPaths.runAddressManifestPath(stateRoot, address),
+    {
+      definitionRevision: timelineRevision,
+      definition: buildDefinitionSnapshot(
+        name ?? "",
+        file.steps ?? [],
+        undefined,
+        file.finalStep,
+        file.worktree,
+        file.parallelGroups
+      ),
+    }
+  );
+}
+
+/**
+ * Bring a joined child whose own files lag its root up to date, and return
+ * its `run.json` state as it now stands.
+ *
+ * The root write is a transaction's commit point; the child's copy,
+ * `run.json` and timeline are derived from it afterwards (under the same
+ * locks, which are never taken in the other order). If one of those writes
+ * failed, or the process died between them, `run.json`'s `definitionHash`
+ * no longer matches the definition the root builds for the child. The copy
+ * is then regenerated from the join (its write mirrors `run.json`, which
+ * moves the child's timeline revision), and the timeline records that
+ * revision. Only definition state is recovered: runtime the interrupted
+ * transform would have written (a promoted group's admission) was never
+ * persisted and is not replayed. The engine needs no repair of its own: it
+ * loads the join, and its next write regenerates the same files.
+ */
+async function reconcileLaggingChild(
+  stateRoot: string,
+  address: ChildRunAddress,
+  copyPath: string,
+  joined: WorkingFile,
+  state: ChildRunState
+): Promise<ChildRunState> {
+  const shape = withoutName(joined);
+  const expected = childRunStateOf(shape, state);
+  const lagging = expected.definitionHash !== state.definitionHash;
+  if (lagging) {
+    Log.warn(
+      `[ChildDefinitionTransaction] Child run ${copyPath} lags its parent run's definition; bringing it up to date`
+    );
+    await WorkingFileManager.writeWorkingFileAtomic(copyPath, shape, {
+      skipLock: true,
+    });
+  }
+  const settled = lagging ? expected : state;
+  await commitChildTimeline(
+    stateRoot,
+    address,
+    settled.timelineRevision,
+    shape,
+    joined.name
+  );
+  return settled;
+}
+
+/**
+ * §6.3 check 1: a commit changes only the addressed child's definition. Along
+ * `path` (the level-1 wrapper's step id or `finalStep`, then each deeper
+ * wrapper's inline id), every container must be unchanged apart from the
+ * wrapper the path continues through, and that wrapper apart from its
+ * `workflow`. The innermost body, the child's own definition, is the one
+ * thing that may change; the other guards check it. Bodies are compared with
+ * their ids filled, since a run-file write fills them.
+ */
+export function assertOnlyAddressedBodyChanged(
+  before: PromptFile,
+  after: PromptFile,
+  path: readonly string[],
+  action: RunContinuationAction
+): void {
+  const refuse = () =>
+    new Error(
+      `Cannot ${action} child run: the change reaches outside its own definition`
+    );
+  let oldContainer: PromptFile = withInlineIdentities(before);
+  let newContainer: PromptFile = withInlineIdentities(after);
+  for (const segment of path) {
+    if (
+      !isDeepStrictEqual(
+        outsideOf(oldContainer, segment),
+        outsideOf(newContainer, segment)
+      )
+    )
+      throw refuse();
+    const oldWrapper = resolveInlineWrapper(oldContainer, segment);
+    const newWrapper = resolveInlineWrapper(newContainer, segment);
+    if (!oldWrapper || !newWrapper) throw refuse();
+    const { workflow: oldBody, ...oldKeys } = oldWrapper;
+    const { workflow: newBody, ...newKeys } = newWrapper;
+    if (!isDeepStrictEqual(oldKeys, newKeys)) throw refuse();
+    oldContainer = projectInlineDefinition(
+      oldBody as AuthoredInlineWorkflowDefinition
+    );
+    newContainer = projectInlineDefinition(
+      newBody as AuthoredInlineWorkflowDefinition
+    );
+  }
+}
+
+const ADDRESSED_WRAPPER = "<addressed wrapper>";
+
+/** A container with the wrapper `segment` names blanked out (and its revision). */
+function outsideOf(container: PromptFile, segment: string): unknown {
+  const {
+    steps,
+    finalStep,
+    definitionRevision: _revision,
+    ...rest
+  } = container as PromptFile & { definitionRevision?: number };
+  void _revision;
+  return {
+    ...rest,
+    steps: (steps ?? []).map((step) =>
+      step._runtime?.stepId === segment ? ADDRESSED_WRAPPER : step
+    ),
+    finalStep:
+      segment === STEP_KEY_FORMAT.FINAL_STEP ? ADDRESSED_WRAPPER : finalStep,
+  };
 }
 
 /** The body's projection without its steps, groups and final step: its root keys. */

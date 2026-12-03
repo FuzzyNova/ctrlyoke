@@ -912,9 +912,11 @@ parent run instead: it reconnects to a stopped child and re-runs the step its
 stop interrupted, then the rest of the child, as described above. The child
 keeps what its launch recorded rather than what its parent or its workflow file
 says now. The exception is the agent running inside the child: it can still
-append and edit its own run's steps over MCP. For an inline child, those
-changes are saved in the parent run's inline workflow too, so a `finalStep`
-child's additions also run in every later pass. The launch record covers:
+append, edit, remove and reorder its own run's pending steps over MCP. For an
+inline child, those changes are saved in the parent run's inline workflow too,
+so a `finalStep` child's changes also apply to every later pass. A reorder that
+would split a parallel group or move a step that already started is refused, as
+it is for a top-level run. The launch record covers:
 
 - `./` and `../` references resolve from the same folder as when it launched,
   and trust approvals come from the same workflow file.

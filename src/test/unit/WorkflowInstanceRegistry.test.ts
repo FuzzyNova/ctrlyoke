@@ -1,4 +1,4 @@
-import { suite, test } from "mocha";
+import { suite, teardown, test } from "mocha";
 import * as assert from "assert";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
@@ -54,11 +54,28 @@ function fakeInstance(
   return instance;
 }
 
+/**
+ * Every registry a case builds subscribes to `ChildDefinitionTransaction`
+ * commits, a process-wide listener set, so each is disposed after its case.
+ */
+const builtRegistries: WorkflowInstanceRegistry[] = [];
+
+class DisposedRegistry extends WorkflowInstanceRegistry {
+  constructor(...args: ConstructorParameters<typeof WorkflowInstanceRegistry>) {
+    super(...args);
+    builtRegistries.push(this);
+  }
+}
+
 suite("WorkflowInstanceRegistry", () => {
+  teardown(() => {
+    for (const registry of builtRegistries.splice(0)) registry.dispose();
+  });
+
   test("reports changed view addresses once per navigation", () => {
     const host = new TestWorkflowInstanceRegistryHost();
     const changed: string[] = [];
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       Object.assign(host, {
         viewAddressChanged: (clientId: string) => changed.push(clientId),
       })
@@ -79,7 +96,7 @@ suite("WorkflowInstanceRegistry", () => {
 
   test("passes its launcher to externally created instances without viewing them", () => {
     let hasLauncher = false;
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       new TestWorkflowInstanceRegistryHost(),
       (...args) => {
         hasLauncher = !!args[18]?.subWorkflowHost;
@@ -94,7 +111,7 @@ suite("WorkflowInstanceRegistry", () => {
   });
 
   test("keeps a client's viewer and address registries synchronized", () => {
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       new TestWorkflowInstanceRegistryHost()
     );
     const instance = fakeInstance(
@@ -121,7 +138,7 @@ suite("WorkflowInstanceRegistry", () => {
   });
 
   test("keeps a cancelling instance registered after its last client leaves", () => {
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       new TestWorkflowInstanceRegistryHost()
     );
     const instance = fakeInstance(
@@ -145,7 +162,7 @@ suite("WorkflowInstanceRegistry", () => {
 
   test("reuses a cancelling instance when creating its workflow again", async () => {
     const host = new TestWorkflowInstanceRegistryHost();
-    const registry = new WorkflowInstanceRegistry(host);
+    const registry = new DisposedRegistry(host);
     const instance = fakeInstance(
       "cancelling-instance",
       "lineage-a",
@@ -166,7 +183,7 @@ suite("WorkflowInstanceRegistry", () => {
   });
 
   test("adopts the instance's new lineage identity for its bound clients", () => {
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       new TestWorkflowInstanceRegistryHost()
     );
     const instance = fakeInstance(
@@ -202,7 +219,7 @@ suite("WorkflowInstanceRegistry", () => {
   });
 
   test("chooses an executing resident over an idle or retired duplicate", () => {
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       new TestWorkflowInstanceRegistryHost()
     );
     const live = fakeInstance(
@@ -225,7 +242,7 @@ suite("WorkflowInstanceRegistry", () => {
   });
 
   test("retiring and promoting an instance keep the registries disjoint", () => {
-    const registry = new WorkflowInstanceRegistry(
+    const registry = new DisposedRegistry(
       new TestWorkflowInstanceRegistryHost()
     );
     const instance = fakeInstance(
@@ -241,7 +258,7 @@ suite("WorkflowInstanceRegistry", () => {
   });
   test("reports a client's navigation, not a re-bind to the same view, for status bar acknowledgement", () => {
     const host = new TestWorkflowInstanceRegistryHost();
-    const registry = new WorkflowInstanceRegistry(host);
+    const registry = new DisposedRegistry(host);
     const instance = fakeInstance(
       "instance-a",
       "lineage-a",
@@ -287,7 +304,7 @@ suite("WorkflowInstanceRegistry", () => {
       host.acknowledged.push({ workflowId, address });
       tracker.acknowledgeView(workflowId, address);
     };
-    const registry = new WorkflowInstanceRegistry(host);
+    const registry = new DisposedRegistry(host);
     const failedAddress = {
       workflowKey: "failed-lineage" as WorkflowKey,
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
@@ -407,7 +424,7 @@ suite("WorkflowInstanceRegistry", () => {
     }
 
     test("finds the lineage's instance for its own top-level address only", () => {
-      const registry = new WorkflowInstanceRegistry(
+      const registry = new DisposedRegistry(
         new TestWorkflowInstanceRegistryHost()
       );
       const root = rootInstance();
@@ -431,7 +448,7 @@ suite("WorkflowInstanceRegistry", () => {
     });
 
     test("finds a child instance by its child address, never by its root's", () => {
-      const registry = new WorkflowInstanceRegistry(
+      const registry = new DisposedRegistry(
         new TestWorkflowInstanceRegistryHost()
       );
       const root = rootInstance();
@@ -462,7 +479,7 @@ suite("WorkflowInstanceRegistry", () => {
     });
 
     test("a child instance does not claim its root's top-level address", () => {
-      const registry = new WorkflowInstanceRegistry(
+      const registry = new DisposedRegistry(
         new TestWorkflowInstanceRegistryHost()
       );
       const child = childInstance(childAddress);
@@ -498,7 +515,7 @@ suite("WorkflowInstanceRegistry", () => {
         updated.push(summary);
       };
       const created: TestWorkflowInstance[] = [];
-      const registry = new WorkflowInstanceRegistry(host, (...args) => {
+      const registry = new DisposedRegistry(host, (...args) => {
         const instance = new TestWorkflowInstance(...args);
         created.push(instance);
         return instance;

@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Child history JSON identifies its selector.
 
-- A step an inline child's agent appends or edits through MCP is saved in its parent run's inline workflow too. For a `finalStep` child, every later final-step pass therefore runs it again. The parent run's definition revision now advances with each such change.
+- A step an inline child's agent appends, edits, removes or reorders through MCP is saved in its parent run's inline workflow too. For a `finalStep` child, every later final-step pass therefore runs the changed steps. The parent run's definition revision now advances with each such change. If the child's own files cannot be written after the parent run is saved, the call reports it, and the child is brought up to date on its next change or load.
 
 - Child-run selectors use the first 12 hexadecimal digits of a UUID step ID, keeping nested paths shorter on Windows.
 - History show and steps accept a read-only child selector under a specified run, and history search prints copyable child selectors.

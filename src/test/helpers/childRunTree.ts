@@ -4,11 +4,18 @@ import * as path from "path";
 import { joinChildRun } from "../../core/ChildDefinitionBuilder";
 import { rebuildChildChain } from "../../core/orchestration/ChildRunStore";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import type {
-  RunRef,
-  WorkflowKey,
-  WorkingFile,
+import {
+  isSubWorkflowStep,
+  type PromptFile,
+  type RunRef,
+  type WorkflowKey,
+  type WorkingFile,
 } from "../../types/CtrlYokeTypes";
+import { childAddressOf } from "../../utils/ChildRunIdentity";
+import {
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../../utils/ChildRunSelector";
 import {
   EXECUTION_STATES,
   type ExecutionState,
@@ -229,6 +236,46 @@ function comparable(
 }
 
 /**
+ * Whether a child's wrapper chain breaks because a wrapper left its parent
+ * (removed, or replaced by a non-inline step): the one way a joined child
+ * legitimately stops rebuilding (design §4.2).
+ */
+function wrapperLeftParent(
+  rootFile: WorkingFile,
+  address: ChildRunAddress,
+  launches: readonly ChildRunLaunchContext[]
+): boolean {
+  let container: PromptFile = rootFile;
+  for (let depth = 0; depth < address.child.length; depth++) {
+    const levels = rebuildChildChain(
+      rootFile,
+      childAddressOf(address, address.child.slice(0, depth + 1)),
+      launches.slice(0, depth + 1)
+    );
+    if (levels) {
+      container = levels[depth].definition;
+      continue;
+    }
+    const segment = address.child[depth].segment;
+    let wrapper;
+    try {
+      wrapper =
+        parseChildRunSegment(segment)?.pass !== undefined
+          ? container.finalStep
+          : resolveChildSegmentStep(container.steps ?? [], segment);
+    } catch {
+      return false;
+    }
+    return (
+      !wrapper ||
+      !isSubWorkflowStep(wrapper) ||
+      typeof wrapper.workflow === "string"
+    );
+  }
+  return false;
+}
+
+/**
  * Shadow equality (design §11, 15b): every joined child under `dir` (a child
  * whose launch context has `definitionInputs`) rebuilds, from its root run
  * file's wrapper, its launch record and its `run.json`, to exactly the
@@ -256,6 +303,14 @@ export async function assertChildJoinMatchesLegacy(dir: string): Promise<{
           path.join(runDir, WorkflowPaths.WORKING_FILE_NAME)
         );
         if (!rootFile) continue;
+        const parsedRoot = WorkflowPaths.parseWorkingFileAddressFromPath(
+          path.join(runDir, WorkflowPaths.WORKING_FILE_NAME)
+        );
+        if (!parsedRoot?.runRef) continue;
+        const rootAddress = {
+          workflowKey: parsedRoot.workflowKey,
+          runRef: parsedRoot.runRef,
+        };
         const launchesByDir = new Map<string, ChildRunLaunchContext>();
         for await (const child of WorkflowPaths.listChildRunDirs(runDir)) {
           const manifest = await readJson<WorkflowRunManifest>(
@@ -288,16 +343,19 @@ export async function assertChildJoinMatchesLegacy(dir: string): Promise<{
             const launch = launchesByDir.get(levelDir);
             if (launch) launches.push(launch);
           }
-          const address = {
-            workflowKey: lineage,
-            runRef,
-            child: child.path,
-          } as unknown as ChildRunAddress;
+          const address = childAddressOf(rootAddress, child.path);
           const levels = rebuildChildChain(rootFile, address, launches);
-          // Orphaned (design §4.2): its wrapper is gone or no longer inline.
-          // A stopped parent may replace a started, non-terminal wrapper, so
-          // ctrlyoke's own guards can produce one; it is read-only.
-          if (!levels) continue;
+          if (!levels) {
+            // Orphaned (design §4.2): its wrapper is gone or no longer inline.
+            // A stopped parent may replace a started, non-terminal wrapper, so
+            // ctrlyoke's own guards can produce one; it is read-only. Any other
+            // child that does not rebuild is a bug.
+            assert.ok(
+              wrapperLeftParent(rootFile, address, launches),
+              `${label}: the child does not rebuild from its parent run, though its wrapper is still there`
+            );
+            continue;
+          }
           const joined = joinChildRun(
             levels[levels.length - 1].definition,
             state,
