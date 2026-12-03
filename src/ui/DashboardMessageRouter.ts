@@ -1929,6 +1929,8 @@ export class DashboardMessageRouter {
       ctx.emit({
         type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
         index: message.index,
+        // The webview drops a select that does not name the view on screen.
+        viewAddress: message.viewAddress,
       });
     });
 

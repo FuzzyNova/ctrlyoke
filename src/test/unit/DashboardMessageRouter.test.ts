@@ -977,6 +977,25 @@ suite("DashboardMessageRouter — dashboard host actions", () => {
     router.disposeClient("test:lsp");
   });
 
+  test("echoes a step selection with the view address it names", async () => {
+    const sent: unknown[] = [];
+    const router = buildRouter(undefined, (message) => sent.push(message));
+    const viewAddress = {
+      workflowKey: "wf",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1",
+    };
+    await router.route(
+      { type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, index: 2, viewAddress },
+      { postMessage: (message) => sent.push(message), clientTag: "test:select" }
+    );
+    // The webview drops a select without the address of the view on screen.
+    assert.deepStrictEqual(sent, [
+      { type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT, index: 2, viewAddress },
+    ]);
+    router.disposeClient("test:select");
+  });
+
   test("routes run controls directly to the orchestrator", async () => {
     const calls: string[] = [];
     const orchestrator = {
