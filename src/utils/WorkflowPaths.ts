@@ -1,15 +1,22 @@
-import { childRunRelativeDir, parseChildRunSegment } from "./ChildRunAddress";
+import {
+  childPathKey,
+  childRunRelativeDir,
+  formatChildRunSegment,
+  parseChildRunSegment,
+} from "./ChildRunAddress";
 import type {
   ChildRunPath,
   ChildRunPathEntry,
   ChildRunSelector,
   ChildRunAddress,
+  ChildRunLaunchTarget,
   RunAddress,
   SubWorkflowParentLink,
 } from "../types/SubWorkflowTypes";
 import {
   CHILD_RUN_LAYOUT,
   FINAL_STEP_PHASES,
+  STEP_KEY_FORMAT,
 } from "../types/DashboardConstants";
 import { isSafeSegment } from "./SafePathSegment";
 import * as fs from "fs";
@@ -51,6 +58,7 @@ export const RUNNER_LOCK_FILE_NAME = "runner.json";
 const STOP_REQUEST_FILE_PREFIX = "stop-request-";
 const DRAFT_DIR_NAME = "draft";
 const CREATING_PREFIX = ".creating-";
+const CHILD_STAGING_PREFIX = ".staging-";
 const DEFINITION_ANCHORS_DIR_NAME = ".definition-anchors";
 const DEFINITION_BASELINE_FILE_NAME = "baseline.json";
 
@@ -990,6 +998,96 @@ export function parentLinkOf(address: ChildRunAddress): SubWorkflowParentLink {
       };
 }
 
+/**
+ * Where a parent step publishes its children: the parent run (root or child)
+ * and the step's segment. The parent link is the step that launches; its
+ * address is the parent's own run.
+ */
+export function childLaunchTargetOf(
+  link: SubWorkflowParentLink
+): ChildRunLaunchTarget {
+  const root = { workflowKey: link.workflowKey, runRef: link.runRef };
+  const parent: RunAddress = link.child?.length
+    ? childAddressOf(root, link.child)
+    : root;
+  const segment =
+    link.phase === FINAL_STEP_PHASES.QUEUE
+      ? formatChildRunSegment(link.stepId)
+      : formatChildRunSegment(STEP_KEY_FORMAT.FINAL_STEP, link.loopIndex + 1);
+  return { parent, segment };
+}
+
+/** The `children/<segment>/` directory a launch target allocates attempts in. */
+export function childSegmentDir(
+  stateRoot: string,
+  target: ChildRunLaunchTarget
+): string {
+  if (!parseChildRunSegment(target.segment)) {
+    throw new WorkflowPathError(`Invalid child run segment: "${target.segment}"`);
+  }
+  const dir = path.join(
+    childRunsDir(runAddressDir(stateRoot, target.parent)),
+    target.segment
+  );
+  assertContained(stateRoot, dir);
+  return dir;
+}
+
+/**
+ * A child launch's staging directory, `children/<segment>/.staging-<token>/`:
+ * the child's draft lives here until its execution starts and the directory
+ * is renamed onto its attempt number. Scanners skip it (not a number).
+ */
+export function childStagingRunDir(
+  stateRoot: string,
+  target: ChildRunLaunchTarget,
+  token: string
+): string {
+  if (!/^[A-Za-z0-9-]+$/.test(token)) {
+    throw new WorkflowPathError(`Invalid staging id: "${token}"`);
+  }
+  const dir = path.join(
+    childSegmentDir(stateRoot, target),
+    `${CHILD_STAGING_PREFIX}${token}`
+  );
+  assertContained(stateRoot, dir);
+  return dir;
+}
+
+/** Whether a directory is a child launch's staging directory. */
+export function isChildStagingRunDir(dirPath: string): boolean {
+  return (
+    path.basename(dirPath).startsWith(CHILD_STAGING_PREFIX) &&
+    path.basename(path.dirname(path.dirname(dirPath))) ===
+      CHILD_RUN_LAYOUT.CHILDREN_DIR
+  );
+}
+
+/**
+ * The identity a run's execution lease and managed worktree are recorded
+ * under. A top-level run is its own address. A child run has no lineage of
+ * its own, so it takes its root's key and a ref derived from the root run and
+ * its child path (design note Q4): unique per attempt, and still a valid
+ * branch-name component.
+ */
+export function runExecutionIdentity(address: RunAddress): {
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+} {
+  if (!address.child) {
+    return { workflowKey: address.workflowKey, runRef: address.runRef };
+  }
+  const hash = crypto
+    .createHash("sha256")
+    .update(childPathKey(address.child))
+    .digest("hex")
+    .slice(0, 12);
+  return {
+    workflowKey: address.workflowKey,
+    runRef: `${address.runRef}-c${hash}` as RunRef,
+  };
+}
+
 /** The attempt numbers on disk under `children/<segment>/` of a run directory, ascending. */
 export async function listChildAttempts(
   runDirPath: string,
@@ -1048,6 +1146,21 @@ export async function resolveChildRunSelector(
     entries.push({ segment: entry.segment, attempt });
   }
   return childAddressOf(root, entries);
+}
+
+/**
+ * The run a queue is bound to: a child run's address (Q1: its key and ref
+ * stay undefined), else its top-level run; undefined for a draft.
+ */
+export function queueRunAddress(state: {
+  readonly workflowKey?: WorkflowKey;
+  readonly runRef?: RunRef;
+  readonly childRun?: ChildRunAddress;
+}): RunAddress | undefined {
+  if (state.childRun) return state.childRun;
+  return state.workflowKey && state.runRef
+    ? { workflowKey: state.workflowKey, runRef: state.runRef }
+    : undefined;
 }
 
 /** Whether two run addresses name the same run (same root and same child path). */

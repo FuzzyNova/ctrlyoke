@@ -6,9 +6,9 @@ import {
   mapSourceDefinitionPathToExecution,
 } from "../platform/WorkspaceRootResolver";
 import type {
-  RunRef,
+  ChildRunRecord,
   SubWorkflowOutput,
-  WorkflowKey,
+  SubWorkflowRuntimeMetadata,
 } from "../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
@@ -25,19 +25,23 @@ import {
   type SubWorkflowCancellationSource,
 } from "../types/DashboardConstants";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
+  ChildRunPathEntry,
   PreparedSubWorkflowLaunch,
+  RunAddress,
   SubWorkflowHandle,
   SubWorkflowHost,
-  SubWorkflowParentLink,
   SubWorkflowResult,
   SubWorkflowWorktreePlan,
 } from "../types/SubWorkflowTypes";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
+import { childRunAddressOf } from "../utils/ChildRunIdentity";
 import {
-  isSameSubWorkflowParentLink,
-  SUB_WORKFLOW_SOURCE_KINDS,
-} from "../types/SubWorkflowTypes";
-import type { WorkflowRunManifest } from "../types/WorkflowTimelineTypes";
+  queueRunAddress,
+  runAddressFilePath,
+} from "../utils/WorkflowPaths";
+import { WorkingFileManager } from "./WorkingFileManager";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
@@ -332,13 +336,18 @@ export class SubWorkflowStepRunner {
 
     const queueState = this.deps.promptQueue.getState();
     const stepId = authoredStep._runtime?.stepId;
+    // This run is the child's parent: a root run, or itself a child run.
+    const parentAddress = queueRunAddress(queueState);
     if (
-      !queueState.workflowKey ||
-      !queueState.runRef ||
+      !parentAddress ||
       (target.kind === FINAL_STEP_PHASES.QUEUE && !stepId)
     ) {
       return settleFailure("Sub-workflow parent run identity is unavailable");
     }
+    const pass =
+      target.kind === FINAL_STEP_PHASES.FINAL_STEP
+        ? target.loopIndex + 1
+        : undefined;
 
     let handle: SubWorkflowHandle | undefined;
     let completedChild = false;
@@ -346,8 +355,9 @@ export class SubWorkflowStepRunner {
     try {
       try {
         const parent = {
-          workflowKey: queueState.workflowKey,
-          runRef: queueState.runRef,
+          workflowKey: parentAddress.workflowKey,
+          runRef: parentAddress.runRef,
+          ...(parentAddress.child ? { child: parentAddress.child } : {}),
           ...(target.kind === FINAL_STEP_PHASES.QUEUE
             ? { phase: FINAL_STEP_PHASES.QUEUE, stepId: stepId! }
             : {
@@ -357,7 +367,8 @@ export class SubWorkflowStepRunner {
         } as const;
         const recorded = await this.resolveRecordedChildRun(
           authoredStep,
-          parent,
+          parentAddress,
+          pass,
           context,
           filePath
         );
@@ -383,13 +394,11 @@ export class SubWorkflowStepRunner {
             host.readCompletedChild
               ? host.readCompletedChild({
                   stateRoot: context.executionWorkspace.stateRoot,
-                  workflowKey: recorded.run.workflowKey,
-                  runRef: recorded.run.runRef,
+                  address: recorded.run,
                 })
               : Promise.resolve({ status: PROMPT_TERMINAL_STATUS.COMPLETED });
           handle = {
-            workflowKey: recorded.run.workflowKey,
-            runRef: recorded.run.runRef,
+            address: recorded.run,
             done: completedResult,
             pause: async () => undefined,
             cancelPause: async () => undefined,
@@ -446,30 +455,39 @@ export class SubWorkflowStepRunner {
         );
       }
       await control.attach(handle);
+      const launched = handle;
+      const childEntry = relativeChildEntry(launched.address, parentAddress);
       const runtimeIndex =
         target.kind === FINAL_STEP_PHASES.QUEUE
           ? target.stepIndex
           : queueState.steps.length;
+      const record = this.childRunRecordFor(
+        runtimeIndex,
+        childEntry,
+        pass,
+        filePath
+      );
       await this.deps.promptQueue.persistRuntimeMetadata(runtimeIndex, {
-        childWorkflowKey: handle.workflowKey,
-        childRunRef: handle.runRef,
+        ...record,
         // Runtime metadata merges, so an inline launch clears the file an
         // earlier file launch of this step recorded (D6 matches on it).
         resolvedWorkflowPath: filePath,
+        // A record supersedes a legacy child lineage link on this step.
+        childWorkflowKey: undefined,
+        childRunRef: undefined,
       });
       announceSubWorkflowChildLaunch(
         context.dashboardProvider,
         target,
-        { childWorkflowKey: handle.workflowKey, childRunRef: handle.runRef },
+        record,
         this.deps.promptQueue.getFinalStepRuntime()
       );
-      const result = this.asStepOutcome(await handle.done, control);
+      const result = this.asStepOutcome(await launched.done, control);
       const settlementAlreadyRecorded =
-        completedChild && context.historyFilePath
+        completedChild && context.historyFilePath && childEntry
           ? await context.outputHistoryManager?.hasSubWorkflowSettlement(
               context.historyFilePath,
-              handle.workflowKey,
-              handle.runRef
+              childEntry
             )
           : false;
       if (!settlementAlreadyRecorded) {
@@ -482,8 +500,7 @@ export class SubWorkflowStepRunner {
             ...(filePath !== undefined
               ? { resolvedWorkflowPath: filePath }
               : {}),
-            childWorkflowKey: handle.workflowKey,
-            childRunRef: handle.runRef,
+            ...settlementChildIdentity(launched.address, childEntry),
             outcome: {
               status: result.status,
               ...(result.failedToStart !== undefined
@@ -538,8 +555,10 @@ export class SubWorkflowStepRunner {
             ...(filePath !== undefined
               ? { resolvedWorkflowPath: filePath }
               : {}),
-            childWorkflowKey: handle.workflowKey,
-            childRunRef: handle.runRef,
+            ...settlementChildIdentity(
+              handle.address,
+              relativeChildEntry(handle.address, parentAddress)
+            ),
             outcome: {
               status: PROMPT_TERMINAL_STATUS.FAILED,
               failureMessage: message,
@@ -606,16 +625,13 @@ export class SubWorkflowStepRunner {
       const shared = this.groupParentScopes.get(groupStart);
       if (shared) return { parentScope: shared };
     }
-    if (!queueState.workflowKey || !queueState.runRef) return {};
+    const ownAddress = queueRunAddress(queueState);
+    if (!ownAddress) return {};
     let nextSequence: number;
     try {
       nextSequence =
-        (
-          await context.outputHistoryManager?.readRunManifest(
-            queueState.workflowKey,
-            queueState.runRef
-          )
-        )?.nextSequence ?? Number.NaN;
+        (await context.outputHistoryManager?.readRunManifest(ownAddress))
+          ?.nextSequence ?? Number.NaN;
     } catch {
       return {};
     }
@@ -1066,28 +1082,31 @@ export class SubWorkflowStepRunner {
   }
 
   /**
-   * D6: the child run this step recorded on an earlier attempt, when it still
-   * belongs to this exact parent step (run, phase and step or pass). A
-   * completed child settles the step without a launch; any other state is
-   * continued. A missing, unreadable or foreign child launches fresh, and so
-   * does a file child recorded for a different file than the step now names
-   * (its `workflow` path was edited since the stop), or for a file when the
-   * step is now an inline definition.
+   * D6: the child run attempt this step's record names, under this parent
+   * run's own directory for this step (or finalStep pass), so its path is the
+   * parent link. A completed attempt settles the step without a launch; any
+   * other state is continued. No record, a missing or unreadable attempt, or
+   * a file child recorded for a different file than the step now names (its
+   * `workflow` path was edited since the stop), or for a file when the step
+   * is now an inline definition, launches a new attempt. A legacy child
+   * lineage link is never reattached: it launches a new attempt too.
    */
   private async resolveRecordedChildRun(
     authoredStep: SubWorkflowStep,
-    parent: SubWorkflowParentLink,
+    parentAddress: RunAddress,
+    pass: number | undefined,
     context: WorkflowExecutionContext,
     currentResolvedPath: string | undefined
-  ): Promise<
-    | { completed: boolean; run: { workflowKey: WorkflowKey; runRef: RunRef } }
-    | undefined
-  > {
-    const workflowKey = authoredStep._runtime?.childWorkflowKey;
-    const runRef = authoredStep._runtime?.childRunRef;
-    const history = context.outputHistoryManager;
-    if (!workflowKey || !runRef || !history) return undefined;
-    const recordedPath = authoredStep._runtime?.resolvedWorkflowPath;
+  ): Promise<{ completed: boolean; run: ChildRunAddress } | undefined> {
+    const runtime = this.recordedRuntime(authoredStep, pass);
+    const record =
+      pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
+    if (!record) return undefined;
+    const address = childRunAddressOf(runtime, parentAddress, pass);
+    if (!address?.child) return undefined;
+    const stateRoot = context.executionWorkspace.stateRoot;
+    const label = `${describeChild(address)}`;
+    const recordedPath = record.resolvedWorkflowPath;
     // An inline launch records no file, so a recorded file under a step that
     // is now inline means the step was edited from a file into an inline one.
     if (
@@ -1100,29 +1119,70 @@ export class SubWorkflowStepRunner {
           )
     ) {
       Log.warn(
-        `[WorkflowExecutor] Recorded sub-workflow ${workflowKey}/${runRef} ran ${recordedPath ?? "no recorded file"}, not ${currentResolvedPath ?? "an inline definition"}; launching fresh`
+        `[WorkflowExecutor] Recorded sub-workflow ${label} ran ${recordedPath ?? "no recorded file"}, not ${currentResolvedPath ?? "an inline definition"}; launching a new attempt`
       );
       return undefined;
     }
-    let manifest: WorkflowRunManifest;
+    let executionState: string | undefined;
     try {
-      manifest = await history.readRunManifest(workflowKey, runRef);
+      executionState = (
+        await WorkingFileManager.readWorkingFileFromDisk(
+          runAddressFilePath(stateRoot, address)
+        )
+      )._runtime?.executionState;
     } catch {
       Log.warn(
-        `[WorkflowExecutor] Recorded sub-workflow ${workflowKey}/${runRef} is missing or unreadable; launching fresh`
-      );
-      return undefined;
-    }
-    if (!isSameSubWorkflowParentLink(manifest.parentRun, parent)) {
-      Log.warn(
-        `[WorkflowExecutor] Recorded sub-workflow ${workflowKey}/${runRef} has a different parent link; launching fresh`
+        `[WorkflowExecutor] Recorded sub-workflow ${label} is missing or unreadable; launching a new attempt`
       );
       return undefined;
     }
     return {
-      completed: manifest.executionState === EXECUTION_STATES.COMPLETED,
-      run: { workflowKey, runRef },
+      completed: executionState === EXECUTION_STATES.COMPLETED,
+      run: address as ChildRunAddress,
     };
+  }
+
+  /**
+   * The runtime a step's child record lives on: the queue step's own, or for
+   * a finalStep pass the final step's slot, which holds every pass's record.
+   */
+  private recordedRuntime(
+    authoredStep: SubWorkflowStep,
+    pass: number | undefined
+  ): SubWorkflowRuntimeMetadata | undefined {
+    if (pass === undefined) return authoredStep._runtime;
+    const slot = this.deps.promptQueue.getState().steps.length;
+    return (
+      (this.deps.promptQueue.getRuntimeStepRuntime(slot) as
+        | SubWorkflowRuntimeMetadata
+        | undefined) ?? authoredStep._runtime
+    );
+  }
+
+  /**
+   * The parent-step record of a launched child (design note §3): `childRun`
+   * on a queue step or member, or this pass's entry of the finalStep slot's
+   * `childRunsByPass`, merged over the passes already recorded so pass N+1
+   * never overwrites pass N.
+   */
+  private childRunRecordFor(
+    runtimeIndex: number,
+    entry: ChildRunPathEntry | undefined,
+    pass: number | undefined,
+    filePath: string | undefined
+  ): Pick<SubWorkflowRuntimeMetadata, "childRun" | "childRunsByPass"> {
+    if (!entry) return {};
+    const record: ChildRunRecord = {
+      attempt: entry.attempt,
+      ...(filePath !== undefined ? { resolvedWorkflowPath: filePath } : {}),
+    };
+    if (pass === undefined) return { childRun: record };
+    const existing = (
+      this.deps.promptQueue.getRuntimeStepRuntime(runtimeIndex) as
+        | SubWorkflowRuntimeMetadata
+        | undefined
+    )?.childRunsByPass;
+    return { childRunsByPass: { ...existing, [pass]: record } };
   }
 
   private inlineParentReferenceBase(
@@ -1148,4 +1208,50 @@ export class SubWorkflowStepRunner {
           sourceCheckoutRoot,
         };
   }
+}
+
+/**
+ * A launched child's last path entry, relative to the parent run that
+ * records it; undefined for a run that is not this parent's child (a legacy
+ * child lineage, or a fake host's top-level run).
+ */
+function relativeChildEntry(
+  child: RunAddress,
+  parent: RunAddress
+): ChildRunPathEntry | undefined {
+  const childPath = child.child;
+  const parentPath = parent.child ?? [];
+  if (
+    !childPath ||
+    child.workflowKey !== parent.workflowKey ||
+    child.runRef !== parent.runRef ||
+    childPath.length !== parentPath.length + 1 ||
+    parentPath.some(
+      (entry, index) =>
+        entry.segment !== childPath[index].segment ||
+        entry.attempt !== childPath[index].attempt
+    )
+  ) {
+    return undefined;
+  }
+  return childPath[childPath.length - 1];
+}
+
+/** A settlement's child identity: the relative entry, else a lineage link. */
+function settlementChildIdentity(
+  address: RunAddress,
+  entry: ChildRunPathEntry | undefined
+): Pick<SubWorkflowOutput, "child" | "childWorkflowKey" | "childRunRef"> {
+  if (entry) return { child: entry };
+  return address.child
+    ? {}
+    : { childWorkflowKey: address.workflowKey, childRunRef: address.runRef };
+}
+
+function describeChild(address: RunAddress): string {
+  return `${address.workflowKey}/${address.runRef}${
+    address.child
+      ? `/${address.child.map((entry) => `${entry.segment}#${entry.attempt}`).join("/")}`
+      : ""
+  }`;
 }

@@ -1,6 +1,8 @@
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import * as path from "path";
+import * as crypto from "crypto";
+import { childPathKey } from "../utils/ChildRunSelector";
 import type {
   RunRef,
   WorkflowKey,
@@ -18,7 +20,9 @@ import type {
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
+  ChildRunLaunchTarget,
   SubWorkflowParentLink,
 } from "../types/SubWorkflowTypes";
 import {
@@ -46,7 +50,10 @@ import { Log } from "../utils/Log";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { withFileLock } from "../utils/FileLockUtils";
-import { writeFileAtomic } from "../utils/AtomicFileUtils";
+import {
+  renameWithTransientRetry,
+  writeFileAtomic,
+} from "../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../utils/RunStateWrites";
 import {
   anchorRunDefinitionOnDisk,
@@ -273,6 +280,9 @@ export function recordSettingsDefaultedKeys(
  * The settings-defaulted keys a new run inherits from the file it is built
  * from, minus keys the new run sets explicitly.
  */
+/** Attempts a child run publish makes before giving up on a contended segment. */
+const MAX_CHILD_ATTEMPT_PUBLISH_TRIES = 25;
+
 function carriedSettingsDefaultedKeys(
   source: Pick<WorkingFile, "_runtime"> | undefined,
   explicitKeys: readonly string[] = []
@@ -1002,11 +1012,9 @@ export class WorkingFileManager {
     options?: WorkflowLineageCreationOptions,
     parallelGroups: ParallelGroupDefinition[] = []
   ): Promise<{ workingFilePath: string; workflowKey: WorkflowKey }> {
-    const topology = normalizeParallelGroupTopology({
-      steps,
-      parallelGroups,
-    });
-    const identifiedSteps = ensureStepIds(topology.steps);
+    if (options?.childRun) {
+      throw new Error("A child run launch is staged by createChildRunDraft");
+    }
     const { workflowKey, draftFilePath } = options?.childLineage
       ? await this.createChildLineageDraftTarget(
           workspaceFolderPath,
@@ -1025,6 +1033,41 @@ export class WorkingFileManager {
           options
         );
 
+    await this.writeNewDraft(draftFilePath, steps, parallelGroups);
+    return { workingFilePath: draftFilePath, workflowKey };
+  }
+
+  /**
+   * Stage a parent step's child run launch: its draft goes into a fresh
+   * staging directory under the parent run (`children/<segment>/.staging-*`)
+   * and is published as the step's next attempt by {@link promoteChildRun}.
+   * No lineage is created.
+   */
+  public async createChildRunDraft(
+    steps: WorkflowStep[],
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    parallelGroups: ParallelGroupDefinition[] = []
+  ): Promise<string> {
+    const { draftFilePath } = await this.createChildRunDraftTarget(
+      workspaceFolderPath,
+      target
+    );
+    await this.writeNewDraft(draftFilePath, steps, parallelGroups);
+    return draftFilePath;
+  }
+
+  /** Write a new, never-executed draft working file. */
+  private async writeNewDraft(
+    draftFilePath: string,
+    steps: WorkflowStep[],
+    parallelGroups: ParallelGroupDefinition[]
+  ): Promise<void> {
+    const topology = normalizeParallelGroupTopology({
+      steps,
+      parallelGroups,
+    });
+    const identifiedSteps = ensureStepIds(topology.steps);
     const workingFile: WorkingFile = {
       startedAt: Date.now(),
       definitionRevision: 1,
@@ -1045,7 +1088,27 @@ export class WorkingFileManager {
     Log.info(
       `[WorkingFileManager] Created draft working file: ${draftFilePath}`
     );
-    return { workingFilePath: draftFilePath, workflowKey };
+  }
+
+  /**
+   * The draft target of a parent step's child run launch: a fresh staging
+   * directory under the parent run (`children/<segment>/.staging-<token>/`).
+   * Nothing in it is published until {@link promoteChildRun} renames it onto
+   * the next attempt; a launch that never starts removes it.
+   */
+  private async createChildRunDraftTarget(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget
+  ): Promise<{ draftFilePath: string }> {
+    const stagingDir = WorkflowPaths.childStagingRunDir(
+      workspaceFolderPath,
+      target,
+      crypto.randomUUID()
+    );
+    await fs.mkdir(stagingDir, { recursive: true });
+    return {
+      draftFilePath: path.join(stagingDir, WorkflowPaths.WORKING_FILE_NAME),
+    };
   }
 
   /**
@@ -1197,28 +1260,7 @@ export class WorkingFileManager {
     // dropped all of it, so a workflow's first execution ran with global
     // defaults and every later view of that run showed no saved settings.
     // Mirrors `seedNewRun`, which already carries its source forward.
-    const finalStepRuntime = this.queueAccess.getFinalStepRuntime();
-    const workingFile: WorkingFile = {
-      ...head,
-      startedAt,
-      definitionRevision: 1,
-      steps: ensureStepIds(this.queueAccess.getSteps()).map(
-        stripViewOnlyWorkflowStepFields
-      ),
-      parallelGroups: normalizeParallelGroupTopology({
-        steps: this.queueAccess.getSteps(),
-        parallelGroups:
-          this.queueAccess.getParallelGroups?.() ?? head?.parallelGroups,
-      }).parallelGroups,
-      _runtime: {
-        currentIndex: this.queueAccess.getCurrentIndex(),
-        executionState: this.queueAccess.getStatus(),
-        ...this.getPersistedExecutionTiming(),
-        ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
-        ...carriedSettingsDefaultedKeys(head),
-        ...carriedCliVarNames(head),
-      },
-    };
+    const workingFile = this.buildPromotedRunFile(head, startedAt);
 
     await this.writeWorkingFileAtomic(
       allocation.stagingRunFilePath,
@@ -1266,6 +1308,176 @@ export class WorkingFileManager {
       stagingRunDir: allocation.stagingRunDir,
       stagingWorkingFilePath: allocation.stagingRunFilePath,
       allocation,
+    };
+  }
+
+  /**
+   * A new run's starting file: the current head's settings with the queue's
+   * in-memory steps and runtime (see {@link promoteToNewRun}).
+   */
+  private buildPromotedRunFile(
+    head: WorkingFile | undefined,
+    startedAt: number
+  ): WorkingFile {
+    const finalStepRuntime = this.queueAccess.getFinalStepRuntime();
+    return {
+      ...head,
+      startedAt,
+      definitionRevision: 1,
+      steps: ensureStepIds(this.queueAccess.getSteps()).map(
+        stripViewOnlyWorkflowStepFields
+      ),
+      parallelGroups: normalizeParallelGroupTopology({
+        steps: this.queueAccess.getSteps(),
+        parallelGroups:
+          this.queueAccess.getParallelGroups?.() ?? head?.parallelGroups,
+      }).parallelGroups,
+      _runtime: {
+        currentIndex: this.queueAccess.getCurrentIndex(),
+        executionState: this.queueAccess.getStatus(),
+        ...this.getPersistedExecutionTiming(),
+        ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
+        ...carriedSettingsDefaultedKeys(head),
+        ...carriedCliVarNames(head),
+      },
+    };
+  }
+
+  /**
+   * Publishes a child run launch's staged draft as the next attempt under its
+   * parent run (`children/<segment>/<attempt>/`). The run file and timeline
+   * are written in the staging directory first; the timeline names the root
+   * lineage and run (`workflowId`, `runId`) and records no `parentRun`, since
+   * the path is the parent link. The attempt is `1 + max(existing)`, decided
+   * under the segment's file lock, and never read from the parent's record,
+   * so a deleted or unrecorded attempt is never reused. No lineage is touched.
+   */
+  public async promoteChildRun(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    startedAt: number,
+    launchContext?: ChildRunLaunchContext
+  ): Promise<{
+    workingFilePath: string;
+    address: ChildRunAddress;
+    runDir: string;
+    runId: number;
+  }> {
+    const stagingFilePath = this.queueAccess.getWorkingFilePath();
+    if (
+      !stagingFilePath ||
+      !WorkflowPaths.isChildStagingRunDir(path.dirname(stagingFilePath))
+    ) {
+      throw new Error("Child run launch has no staged draft to publish");
+    }
+    const stagingDir = path.dirname(stagingFilePath);
+    const head = await this.readCurrentDefinitionHead();
+    if (head && isNewerRunFile(head)) {
+      refuseNewerSchema(
+        PERSISTED_STORES.RUN_FILE,
+        head._runtime?.schemaVersion as number,
+        stagingFilePath
+      );
+    }
+    const root = {
+      workflowKey: target.parent.workflowKey,
+      runRef: target.parent.runRef,
+    };
+    const rootManifest = await new TimelineRecorder().readManifest(
+      WorkflowPaths.manifestPath(
+        workspaceFolderPath,
+        root.workflowKey,
+        root.runRef
+      )
+    );
+    const workingFile = this.buildPromotedRunFile(head, startedAt);
+    await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
+    await new TimelineRecorder().initializeRunAt(
+      stagingDir,
+      root.workflowKey,
+      rootManifest.runId,
+      startedAt,
+      EXECUTION_STATES.RUNNING,
+      workingFile.definitionRevision ?? 1,
+      buildDefinitionSnapshot(
+        this.queueAccess.getWorkflowName() ?? "",
+        workingFile.steps ?? [],
+        undefined,
+        workingFile.finalStep,
+        workingFile.worktree,
+        workingFile.parallelGroups
+      ),
+      undefined,
+      launchContext
+    );
+    const segmentDir = WorkflowPaths.childSegmentDir(
+      workspaceFolderPath,
+      target
+    );
+    const address = await withFileLock(segmentDir, async () => {
+      for (let tries = 0; tries < MAX_CHILD_ATTEMPT_PUBLISH_TRIES; tries++) {
+        const parentDir = WorkflowPaths.runAddressDir(
+          workspaceFolderPath,
+          target.parent
+        );
+        const attempts = await WorkflowPaths.listChildAttempts(
+          parentDir,
+          target.segment
+        );
+        const attempt = (attempts[attempts.length - 1] ?? 0) + 1;
+        const candidate = WorkflowPaths.childAddressOf(root, [
+          ...(target.parent.child ?? []),
+          { segment: target.segment, attempt },
+        ]);
+        const attemptDir = WorkflowPaths.runAddressDir(
+          workspaceFolderPath,
+          candidate
+        );
+        try {
+          await fs.lstat(attemptDir);
+          continue;
+        } catch (error) {
+          if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+        }
+        try {
+          await writeAnchoredRunDefinition(
+            WorkflowPaths.runAddressFilePath(workspaceFolderPath, candidate),
+            workingFile,
+            () => renameWithTransientRetry(stagingDir, attemptDir),
+            {
+              overwriteChangedDefinition: true,
+              launchContextHash: launchContextHashFor(launchContext),
+            }
+          );
+          return candidate;
+        } catch (error) {
+          if (
+            hasErrnoCode(error, NODE_ERROR_CODES.EEXIST) ||
+            hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY) ||
+            hasErrnoCode(error, NODE_ERROR_CODES.EPERM)
+          ) {
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw new Error(
+        `Failed to publish a child run attempt for segment "${target.segment}"`
+      );
+    });
+    const workingFilePath = WorkflowPaths.runAddressFilePath(
+      workspaceFolderPath,
+      address
+    );
+    this.trustedDefinitionPath = workingFilePath;
+    Log.info(
+      `[WorkingFileManager] Published child run ${address.workflowKey}/${address.runRef}/${childPathKey(address.child)}`
+    );
+    return {
+      workingFilePath,
+      address,
+      runDir: WorkflowPaths.runAddressDir(workspaceFolderPath, address),
+      runId: rootManifest.runId,
     };
   }
 

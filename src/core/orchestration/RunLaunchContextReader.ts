@@ -1,13 +1,18 @@
 import * as path from "path";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import type {
   ChildRunLaunchContext,
+  RunAddress,
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import type { WorkflowRunManifest } from "../../types/WorkflowTimelineTypes";
 import { Log } from "../../utils/Log";
 import { verifyLaunchContextAnchor } from "../../utils/RunDefinitionAnchor";
-import { manifestPath, WORKING_FILE_NAME } from "../../utils/WorkflowPaths";
+import {
+  parentLinkOf,
+  runAddressManifestPath,
+  WORKING_FILE_NAME,
+} from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
@@ -175,7 +180,7 @@ export async function isRestoredTestIsolation(
  */
 export async function readRunLaunch(
   stateRoot: string,
-  address: { workflowKey: WorkflowKey; runRef: RunRef },
+  address: RunAddress,
   options: LaunchContextReadOptions = {}
 ): Promise<{
   launchContext?: ChildRunLaunchContext;
@@ -183,22 +188,20 @@ export async function readRunLaunch(
   rejected: boolean;
 }> {
   try {
-    const recorded = manifestPath(
-      stateRoot,
-      address.workflowKey,
-      address.runRef
-    );
+    const recorded = runAddressManifestPath(stateRoot, address);
     const manifest = await new TimelineRecorder().readManifest(recorded);
+    // A relocated child records no `parentRun`: its path is the link.
+    const parentRun = address.child
+      ? parentLinkOf(address)
+      : manifest.parentRun;
     const { context, rejected } = await readVerifiedLaunchContext(
       recorded,
-      manifest,
+      { ...manifest, ...(parentRun ? { parentRun } : {}) },
       options
     );
     return {
       ...(context ? { launchContext: context } : {}),
-      ...(context && manifest.parentRun
-        ? { parentRun: manifest.parentRun }
-        : {}),
+      ...(context && parentRun ? { parentRun } : {}),
       rejected,
     };
   } catch {
@@ -217,7 +220,7 @@ export async function readRunLaunch(
  */
 export async function readRunLaunchContext(
   stateRoot: string,
-  address: { workflowKey: WorkflowKey; runRef: RunRef },
+  address: RunAddress,
   options: LaunchContextReadOptions = {}
 ): Promise<ChildRunLaunchContext | undefined> {
   return (await readRunLaunch(stateRoot, address, options)).launchContext;
@@ -231,7 +234,7 @@ export async function readRunLaunchContext(
  */
 export async function readRunChildLaunch(
   stateRoot: string,
-  address: { workflowKey: WorkflowKey; runRef: RunRef },
+  address: RunAddress,
   options: LaunchContextReadOptions = {}
 ): Promise<
   | { parentRun: SubWorkflowParentLink; launchContext: ChildRunLaunchContext }

@@ -14,6 +14,7 @@ import {
 import type {
   ChildRunLaunchContext,
   ParentLaunchScope,
+  RunAddress,
 } from "../../types/SubWorkflowTypes";
 import type { PriorContextItem } from "../HarnessIntegration";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
@@ -179,8 +180,10 @@ export class AddressedPriorContextResolver {
   }
 
   /**
-   * Read the immediate parent as the launching step saw it. The parent is the
-   * run this run's own manifest names in `parentRun`, and what is visible is
+   * Read the immediate parent as the launching step saw it. The parent of a
+   * child published under its parent run is the run its own path sits under;
+   * a legacy child lineage's is the run its manifest names in `parentRun`.
+   * What is visible is
    * the `launchContext.parentScope` recorded when the launch happened, so a
    * continuation after the parent grew or was rewound sees the launch-time
    * view. A run with no verifiable scope fails; it never reads the parent's
@@ -207,23 +210,38 @@ export class AddressedPriorContextResolver {
     // The manifest is writable by the harness, so the scope is read only
     // through the verified launch context: a forged one is no scope.
     const ownManifestPath = this.ownManifestPath;
+    const ownAddress = WorkflowPaths.parseRunAddressFromWorkingFile(
+      this.workspaceRoot,
+      path.join(path.dirname(ownManifestPath), WorkflowPaths.WORKING_FILE_NAME)
+    );
+    // The path is the link: a relocated child records no `parentRun`.
+    const pathParent = ownAddress?.child
+      ? WorkflowPaths.parentLinkOf(ownAddress)
+      : undefined;
     const { context: launchContext } = await tracedAwait(
       TRACE_SCOPE,
       "read verified launch context",
-      () => readVerifiedLaunchContext(ownManifestPath, ownManifest)
+      () =>
+        readVerifiedLaunchContext(
+          ownManifestPath,
+          pathParent ? { ...ownManifest, parentRun: pathParent } : ownManifest
+        )
     );
-    if (ownManifest.parentRun?.child) {
-      throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+    let parentRun: RunAddress | undefined;
+    if (ownAddress?.child) {
+      parentRun = WorkflowPaths.parentAddressOf(ownAddress);
+    } else if (ownManifest.parentRun) {
+      // A legacy child lineage never had a child run for a parent.
+      if (ownManifest.parentRun.child) {
+        throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
+      }
+      parentRun = {
+        workflowKey: ownManifest.parentRun.workflowKey,
+        runRef: ownManifest.parentRun.runRef,
+      };
     }
-    const parentRun = ownManifest.parentRun;
     const source = await tracedAwait(TRACE_SCOPE, "resolve parent source", () =>
-      this.resolveParentSource(
-        parentRun && {
-          workflowKey: parentRun.workflowKey,
-          runRef: parentRun.runRef,
-        },
-        launchContext
-      )
+      this.resolveParentSource(parentRun, launchContext)
     );
     const { address, scope } = source;
 
@@ -246,10 +264,9 @@ export class AddressedPriorContextResolver {
       );
     }
 
-    const parentManifestPath = WorkflowPaths.manifestPath(
+    const parentManifestPath = WorkflowPaths.runAddressManifestPath(
       this.workspaceRoot,
-      address.workflowKey,
-      address.runRef
+      address
     );
     try {
       await tracedAwait(TRACE_SCOPE, "authorize parent run", () =>
@@ -307,19 +324,13 @@ export class AddressedPriorContextResolver {
    * is unavailable.
    */
   private async resolveParentSource(
-    parentRun: WorkflowRunAddress | undefined,
+    parentRun: RunAddress | undefined,
     launchContext: ChildRunLaunchContext | undefined
-  ): Promise<{ address: WorkflowRunAddress; scope: ParentLaunchScope }> {
+  ): Promise<{ address: RunAddress; scope: ParentLaunchScope }> {
     if (parentRun) {
       const scope = launchContext?.parentScope;
       if (!scope) throw new Error(PARENT_OUTPUT_UNAVAILABLE_MESSAGE);
-      return {
-        address: {
-          workflowKey: parentRun.workflowKey,
-          runRef: parentRun.runRef,
-        },
-        scope,
-      };
+      return { address: parentRun, scope };
     }
     const reference = launchContext?.referenceParent;
     if (!reference || !(await this.ownLineageIsTestRun())) {
@@ -433,7 +444,7 @@ export class AddressedPriorContextResolver {
    * (launch-authorized, bounded by its recorded cutoff) may be live.
    */
   private async assertAuthorizedRun(
-    address: WorkflowRunAddress,
+    address: RunAddress,
     requireTerminal: boolean
   ): Promise<void> {
     try {
@@ -442,20 +453,12 @@ export class AddressedPriorContextResolver {
       const root = await fs.promises.realpath(
         WorkflowPaths.runsRoot(this.workspaceRoot)
       );
-      const runDir = WorkflowPaths.runDir(
-        this.workspaceRoot,
-        address.workflowKey,
-        address.runRef
-      );
+      const runDir = WorkflowPaths.runAddressDir(this.workspaceRoot, address);
       const [runStat, realRunDir, manifest] = await Promise.all([
         fs.promises.lstat(runDir),
         fs.promises.realpath(runDir),
         this.outputResolver.getManifest(
-          WorkflowPaths.manifestPath(
-            this.workspaceRoot,
-            address.workflowKey,
-            address.runRef
-          )
+          WorkflowPaths.runAddressManifestPath(this.workspaceRoot, address)
         ),
       ]);
       if (

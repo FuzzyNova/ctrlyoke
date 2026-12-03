@@ -35,6 +35,7 @@ import type {
   TemplateScope,
 } from "../core/TemplateManager";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
+import { requireTopLevelRunView } from "../core/orchestration/ChildRunDirectAction";
 import { OutputHistoryManager } from "../core/orchestration/OutputHistoryManager";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import {
@@ -1770,7 +1771,13 @@ export class WorkflowLibraryHandlers {
     const pm = postMessage ?? this.postMessage;
     const manager = this.getManager();
     if (!manager) return;
-    await manager.deleteRunAtAddress(address, pm, clientId);
+    // Deleting a child run is not a direct action yet; refuse it rather
+    // than delete the root run its address hangs from.
+    await manager.deleteRunAtAddress(
+      requireTopLevelRunView(address, "delete"),
+      pm,
+      clientId
+    );
   }
 
   /** Deletes every non-executing run of an explicit lineage (run-navigation panel). */

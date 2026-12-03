@@ -12,6 +12,7 @@ import {
 } from "../../core/orchestration/SubWorkflowLauncher";
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import type {
+  RunAddress,
   SubWorkflowInstance,
   SubWorkflowInstanceOptions,
   SubWorkflowLaunchRequest,
@@ -210,12 +211,14 @@ class FakeChild implements SubWorkflowInstance {
 
   continuationError?: Error;
   continuationOptions?: Parameters<
-    SubWorkflowInstance["executeContinuationAtRun"]
-  >[4];
-  async executeContinuationAtRun(
-    ...args: Parameters<SubWorkflowInstance["executeContinuationAtRun"]>
+    SubWorkflowInstance["executeContinuationAtAddress"]
+  >[3];
+  continuationAddress?: RunAddress;
+  async executeContinuationAtAddress(
+    ...args: Parameters<SubWorkflowInstance["executeContinuationAtAddress"]>
   ): Promise<void> {
-    this.continuationOptions = args[4];
+    this.continuationAddress = args[0];
+    this.continuationOptions = args[3];
     this.executeCalls += 1;
     this.status = EXECUTION_STATES.RUNNING;
     await this.startCycle();
@@ -442,7 +445,7 @@ suite("SubWorkflowLauncher", () => {
     };
     const launcher = new SubWorkflowLauncher(factory.create);
     const handle = await launcher.launch(request());
-    assert.equal(handle.workflowKey, "child-key");
+    assert.equal(handle.address.workflowKey, "child-key");
     assert.deepEqual(await handle.done, {
       status: PROMPT_TERMINAL_STATUS.COMPLETED,
       worktree: {
@@ -677,8 +680,10 @@ suite("SubWorkflowLauncher", () => {
       assert.deepStrictEqual(
         await launcher.readCompletedChild({
           stateRoot,
-          workflowKey: "child-key" as WorkflowKey,
-          runRef: "../escape" as RunRef,
+          address: {
+            workflowKey: "child-key" as WorkflowKey,
+            runRef: "../escape" as RunRef,
+          },
         }),
         { status: PROMPT_TERMINAL_STATUS.COMPLETED }
       );
@@ -707,9 +712,13 @@ suite("SubWorkflowLauncher", () => {
   test("reads a reattached COMPLETED child's worktree and ran-with from its run file", async () => {
     const stateRoot = makeTempDir("ctrlyoke-launcher-completed-");
     try {
-      const workflowKey = "child-key" as WorkflowKey;
+      const workflowKey = "parent-key" as WorkflowKey;
       const runRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27, 12));
-      const runFile = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
+      const segment = "0123456789ab";
+      const address = WorkflowPaths.childAddressOf({ workflowKey, runRef }, [
+        { segment, attempt: 1 },
+      ]);
+      const runFile = WorkflowPaths.runAddressFilePath(stateRoot, address);
       await fs.mkdir(path.dirname(runFile), { recursive: true });
       await fs.writeFile(
         runFile,
@@ -748,11 +757,7 @@ suite("SubWorkflowLauncher", () => {
       const factory = new FakeFactory();
       const launcher = new SubWorkflowLauncher(factory.create);
 
-      const result = await launcher.readCompletedChild({
-        stateRoot,
-        workflowKey,
-        runRef,
-      });
+      const result = await launcher.readCompletedChild({ stateRoot, address });
 
       assert.deepStrictEqual(result, {
         status: PROMPT_TERMINAL_STATUS.COMPLETED,
@@ -775,8 +780,9 @@ suite("SubWorkflowLauncher", () => {
       assert.deepStrictEqual(
         await launcher.readCompletedChild({
           stateRoot,
-          workflowKey,
-          runRef: WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27, 13)),
+          address: WorkflowPaths.childAddressOf({ workflowKey, runRef }, [
+            { segment, attempt: 2 },
+          ]),
         }),
         { status: PROMPT_TERMINAL_STATUS.COMPLETED }
       );

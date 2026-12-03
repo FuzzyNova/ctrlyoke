@@ -11,6 +11,7 @@ import {
   QUEUE_POSITION,
   RUNNER_IDS,
   STEP_TYPES,
+  WORKTREE_EDIT_KINDS,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import {
@@ -2899,6 +2900,67 @@ suite("RunContinuationService child run addresses", () => {
       )
     ) as WorkingFile;
     assert.strictEqual(parentFile.steps?.length, 1);
+  });
+
+  test("a root run's pending rewind does not admit an edit through a child address", async () => {
+    const descriptorPath = WorkflowPaths.descriptorPath(
+      workspaceRoot,
+      workflowKey
+    );
+    const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+    await fs.writeFile(
+      descriptorPath,
+      JSON.stringify({
+        ...descriptor,
+        pendingEdit: {
+          kind: WORKTREE_EDIT_KINDS.REWIND,
+          runRef,
+          fromStepIndex: 0,
+          baseDefinitionRevision: 1,
+        },
+      }),
+      "utf8"
+    );
+    const childFile = WorkflowPaths.childRunFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef,
+      [...childPath]
+    );
+    const before = await fs.readFile(childFile, "utf8");
+    // The child shares its root's key and runRef, but the rewind is the
+    // root run's, not the child's own: even the attached child is refused.
+    const vouched = vouchForAttachedChildRun(childAddress());
+    await assert.rejects(
+      () =>
+        RunContinuationService.editStepAtRun(
+          workspaceRoot,
+          vouched,
+          0,
+          { updates: { prompt: "edited" } },
+          1
+        ),
+      /draft or pending continuation/
+    );
+    await assert.rejects(
+      () =>
+        RunContinuationService.validateContinuationTarget(
+          workspaceRoot,
+          vouched,
+          new WorkflowLineageRepository(),
+          "edit"
+        ),
+      /draft or pending continuation/
+    );
+    assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
+    // The root run itself may still be edited under its own rewind.
+    const target = await RunContinuationService.validateContinuationTarget(
+      workspaceRoot,
+      { workflowKey, runRef },
+      new WorkflowLineageRepository(),
+      "edit"
+    );
+    assert.strictEqual(target.definitionRevision, 1);
   });
 
   test("a top-level address is unaffected by the child refusal", async () => {

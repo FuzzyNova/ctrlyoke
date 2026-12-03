@@ -255,6 +255,7 @@ import {
 } from "./orchestration/WorkflowInstanceRegistry";
 import {
   RunViewPublisher,
+  runAddressOfView,
   type DefinitionRollbackInvalidation,
   type StepColorInvalidation,
 } from "./orchestration/RunViewPublisher";
@@ -2517,7 +2518,7 @@ export class WorkflowOrchestrator
         })
       : parsed.steps;
     await this.appendAndContinueAtRun(
-      mutation.address,
+      requireTopLevelRunView(mutation.address, "append to"),
       steps,
       mutation.expectedDefinitionRevision,
       mutation.expectedDescriptorRevision,
@@ -2739,7 +2740,7 @@ export class WorkflowOrchestrator
    * child beside an editing member up front, as it does for a lane.
    */
   private async runSubWorkflowAlongsideCurrentStep(
-    runAddress: { workflowKey: WorkflowKey; runRef: RunRef } | undefined,
+    runAddress: WorkflowRunAddress | undefined,
     source: SubWorkflowAppendSource,
     clientId: string
   ): Promise<void> {
@@ -3541,7 +3542,7 @@ export class WorkflowOrchestrator
     descriptor: Pick<WorkflowLineageDescriptor, "importedFrom">
   ): Promise<ChildRunLaunchContext | undefined> {
     if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
-    return readRunLaunchContext(workspaceRoot, address, {
+    return readRunLaunchContext(workspaceRoot, runAddressOfView(address), {
       imported: Boolean(descriptor.importedFrom),
     });
   }
@@ -6537,7 +6538,7 @@ export class WorkflowOrchestrator
         "A same-run completed-step continuation requires a nonzero run step"
       );
     }
-    const runAddress = mutation.address;
+    const runAddress = requireTopLevelRunView(mutation.address, "rewind");
     const rewind = await this.setStartPositionAtRun(
       runAddress,
       index,
@@ -6904,7 +6905,7 @@ export class WorkflowOrchestrator
    * agree. UI/message contracts will call this once they carry that context.
    */
   async setStartPositionAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     toIndex: number,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -7132,7 +7133,7 @@ export class WorkflowOrchestrator
    * before the instance is allowed to bind this run for execution.
    */
   async appendAndContinueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     tail: WorkflowStep[],
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -7174,7 +7175,7 @@ export class WorkflowOrchestrator
 
   /** Continue an unchanged addressed run; no target is inferred from recency. */
   async continueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     clientId: string = this.PANEL_CLIENT_ID
@@ -7206,7 +7207,7 @@ export class WorkflowOrchestrator
 
   /** One lifecycle operation shared by dashboard actions and startup recovery. */
   async discardContinuationAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     confirmEditedSuffix: boolean = false,
@@ -7315,7 +7316,7 @@ export class WorkflowOrchestrator
   }
 
   async deleteRunAtAddress(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     send: (message: unknown) => void,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {

@@ -821,7 +821,7 @@ suite("WorkflowStartupPipeline", () => {
     const workflowKey = "workflow-key" as WorkflowKey;
     const runRef = WorkflowPaths.formatRunRef(Date.now()) as RunRef;
     (port.queue as any).state.workflowKey = workflowKey;
-    (pipeline as any).promotedRunRef = runRef;
+    (pipeline as any).promotedRunAddress = { workflowKey, runRef };
     const finalizedPaths: string[] = [];
     (port.history as any).finalizeRun = async (filePath: string) => {
       finalizedPaths.push(filePath);

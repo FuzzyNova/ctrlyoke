@@ -228,7 +228,7 @@ export class RunLifecycleService {
   }
 
   async setStartPositionAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     toIndex: number,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -492,7 +492,7 @@ export class RunLifecycleService {
 
   private async readRunFile(
     workspaceRoot: string,
-    address: { workflowKey: WorkflowKey; runRef: RunRef }
+    address: WorkflowRunAddress
   ): Promise<WorkingFile> {
     return JSON.parse(
       await fs.readFile(
@@ -752,7 +752,7 @@ export class RunLifecycleService {
   }
 
   async appendAndContinueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     tail: WorkflowStep[],
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -811,7 +811,7 @@ export class RunLifecycleService {
   }
 
   async continueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     clientId: string = this.host.panelClientId
@@ -862,7 +862,7 @@ export class RunLifecycleService {
    */
   private async assertChildRunClaimable(
     workspaceRoot: string,
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     resident: RunLifecycleInstancePort | undefined
   ): Promise<void> {
     if (resident?.ownsRunnerLock()) return;
@@ -894,7 +894,7 @@ export class RunLifecycleService {
    */
   private async settlePendingRewindForContinuation(
     workspaceRoot: string,
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     pendingRewindOnThisRun: boolean,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number
@@ -925,7 +925,7 @@ export class RunLifecycleService {
   }
 
   async validateExplicitContinuationTarget(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     clientId: string
@@ -1050,7 +1050,7 @@ export class RunLifecycleService {
   }
 
   async discardContinuationAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     confirmEditedSuffix: boolean = false,
@@ -1161,7 +1161,7 @@ export class RunLifecycleService {
   }
 
   async deleteRunAtAddress(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     send: (message: unknown) => void,
     clientId: string = this.host.panelClientId
   ): Promise<void> {

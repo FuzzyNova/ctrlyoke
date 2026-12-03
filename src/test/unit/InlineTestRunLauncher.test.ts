@@ -20,6 +20,7 @@ import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { inlinePathKey } from "../../utils/InlinePath";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import type {
   PromptFile,
   RunRef,
@@ -730,16 +731,18 @@ suite("InlineTestRunLauncher (I4)", () => {
     assert.strictEqual(steps.length, 4);
     const grandchildren: WorkingFile[] = [];
     for (const step of steps) {
-      const { childWorkflowKey, childRunRef } = (step._runtime ??
-        {}) as SubWorkflowRuntimeMetadata;
-      assert.ok(childWorkflowKey && childRunRef, "each step launched a child");
+      const child = childRunAddressOf(
+        step._runtime as SubWorkflowRuntimeMetadata | undefined,
+        { workflowKey: handle.workflowKey, runRef: handle.runRef }
+      );
+      assert.ok(child?.child, "each step published a child under the test run");
       const manifest = await new TimelineRecorder().readManifest(
-        WorkflowPaths.manifestPath(workspace, childWorkflowKey, childRunRef)
+        WorkflowPaths.runAddressManifestPath(workspace, child)
       );
       assert.strictEqual(manifest.launchContext?.testIsolation, true);
       grandchildren.push(
         await readWorkingFile(
-          WorkflowPaths.runFilePath(workspace, childWorkflowKey, childRunRef)
+          WorkflowPaths.runAddressFilePath(workspace, child)
         )
       );
     }

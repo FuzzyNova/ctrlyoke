@@ -223,7 +223,7 @@ interface HistoryCacheStamp {
  * The run a RUN view address names: the root run, or, for the interim child
  * view, the relocated child under it.
  */
-function runAddressOfView(
+export function runAddressOfView(
   address: Extract<WorkflowViewAddress, { kind: "run" }>
 ): RunAddress {
   return address.child?.length

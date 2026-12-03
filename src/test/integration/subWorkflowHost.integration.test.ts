@@ -8,7 +8,11 @@ import {
   WorkflowInstance,
 } from "../../core/WorkflowInstance";
 import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
-import type { SubWorkflowInstanceOptions } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  RunAddress,
+  SubWorkflowInstanceOptions,
+} from "../../types/SubWorkflowTypes";
 import { buildSubWorkflowReferenceStep } from "../../core/SubWorkflowReferenceStep";
 import {
   STOPPED_WAITING_FOR_SETTLEMENT_MESSAGE,
@@ -31,6 +35,7 @@ import {
   WORKTREE_MERGE_OUTCOMES,
   FINAL_STEP_PHASES,
   PROMPT_TERMINAL_STATUS,
+  STEP_CLAIM_OUTCOMES,
   STEP_STATUS,
   SUB_WORKFLOW_CANCELLATION_SOURCES,
   TERMINAL_END_REASONS,
@@ -47,15 +52,18 @@ import {
   isSubWorkflowStep,
   type AuthoredInlineWorkflowDefinition,
   type SubWorkflowOutput,
+  type SubWorkflowRuntimeMetadata,
   type SubWorkflowStep,
   type WorkingFile,
   type WorkingFileWorktreeRuntime,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import { childRunAddressOf } from "../../utils/ChildRunIdentity";
+import { formatChildRunSegment } from "../../utils/ChildRunAddress";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
+import { ChildRunDirectActionError } from "../../core/orchestration/ChildRunDirectAction";
 import { readRunLaunchContext } from "../../core/orchestration/RunLaunchContextReader";
-import { RUN_IMPORT_SOURCE_KINDS } from "../../types/RunBundleTypes";
 import {
   gitCommonDir,
   setGitTimeoutOverridesForTests,
@@ -86,11 +94,6 @@ import type {
 import type { WorkflowArtifactCleanupResult } from "../../core/HarnessIntegration";
 import { ExecutionRootLeaseManager } from "../../core/orchestration/ExecutionRootLeaseManager";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
-import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
-import {
-  CURRENT_SCHEMA_VERSIONS,
-  PERSISTED_STORES,
-} from "../../utils/PersistedSchemaGuard";
 import { STEP_KEY_FORMAT } from "../../types/DashboardConstants";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 
@@ -566,14 +569,68 @@ suite("Sub-workflow host end to end", () => {
   async function readExecutionState(
     instance: WorkflowInstance
   ): Promise<string | undefined> {
-    const state = instance.promptQueue.getState();
+    const address = instance.getRunAddress();
+    assert.ok(address, "the instance has a run");
     const manifest = await new TimelineRecorder().readManifest(
-      instance.outputHistoryManager.getHistoryFilePath(
-        state.workflowKey!,
-        state.runRef!
-      )
+      instance.outputHistoryManager.getHistoryFilePath(address)
     );
     return manifest.executionState;
+  }
+
+  /**
+   * The child run a parent's step (or a finalStep pass, 1-based) recorded:
+   * attempt `childRun.attempt` (or `childRunsByPass[pass]`) under the parent
+   * run's own directory.
+   */
+  function recordedChildAddress(
+    parent: WorkflowInstance,
+    stepIndex: number | "final",
+    pass = 1
+  ): ChildRunAddress {
+    const step =
+      stepIndex === "final"
+        ? parent.promptQueue.getWorkflowFile().finalStep
+        : parent.promptQueue.getState().steps[stepIndex];
+    const parentAddress = parent.getRunAddress();
+    assert.ok(parentAddress, "the parent has a run");
+    const address = childRunAddressOf(
+      step?._runtime as SubWorkflowRuntimeMetadata | undefined,
+      parentAddress,
+      stepIndex === "final" ? pass : undefined
+    );
+    assert.ok(address?.child, `step ${stepIndex} recorded its child run`);
+    return address as ChildRunAddress;
+  }
+
+  function addressKey(address: RunAddress): string {
+    return JSON.stringify({
+      workflowKey: address.workflowKey,
+      runRef: address.runRef,
+      child: address.child ?? [],
+    });
+  }
+
+  /** The child run a step recorded, or undefined before it launched one. */
+  function childRecordOf(step: WorkflowStep | undefined) {
+    return step && isSubWorkflowStep(step) ? step._runtime?.childRun : undefined;
+  }
+
+  /** An instance's run as a key comparable with `childRunKeyOf`. */
+  function runKeyOf(instance: WorkflowInstance): string | undefined {
+    const address = instance.getRunAddress();
+    return address ? addressKey(address) : undefined;
+  }
+
+  /** The newest live instance whose run is `address`. */
+  function instanceAt(
+    instances: readonly WorkflowInstance[],
+    address: RunAddress | undefined
+  ): WorkflowInstance | undefined {
+    if (!address) return undefined;
+    return [...instances].reverse().find((instance) => {
+      const own = instance.getRunAddress();
+      return own !== undefined && WorkflowPaths.isSameRunAddress(own, address);
+    });
   }
 
   async function disposeAll(
@@ -1046,15 +1103,15 @@ suite("Sub-workflow host end to end", () => {
   });
 
   /**
-   * Holds a child continued by D6 inside `executeContinuationAtRun` once its
+   * Holds a child continued by D6 inside `executeContinuationAtAddress` once its
    * run identity is bound (so the launcher has returned its handle), before
    * its execution cycle starts. Pass `install` as `onChildCreated`.
    */
   function makeContinuationGate() {
     const gate = makeLoadGate();
     const install = (child: WorkflowInstance) => {
-      const continueAtRun = child.executeContinuationAtRun.bind(child);
-      child.executeContinuationAtRun = async (...args) => {
+      const continueAtAddress = child.executeContinuationAtAddress.bind(child);
+      child.executeContinuationAtAddress = async (...args) => {
         const history = child.outputHistoryManager;
         const commit = history.commitDefinitionRevision.bind(history);
         history.commitDefinitionRevision = async (...commitArgs) => {
@@ -1062,7 +1119,7 @@ suite("Sub-workflow host end to end", () => {
           await gate.beforeChildLoad();
           return commit(...commitArgs);
         };
-        return continueAtRun(...args);
+        return continueAtAddress(...args);
       };
     };
     return { reached: gate.reached, release: gate.release, install };
@@ -1244,12 +1301,9 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(await readExecutionState(child), "paused");
 
-      // A restarted host reclaims the shut-down process's runner lock. This
-      // process is still alive, so remove it the way that reclaim would.
-      const childKey = child.promptQueue.getState().workflowKey!;
-      await fs.rm(WorkflowPaths.runnerLockPath(workspace, childKey), {
-        force: true,
-      });
+      // A child published under its parent's run takes no runner lock of its
+      // own (it relies on the root's), so nothing is left to reclaim.
+      assert.strictEqual(child.promptQueue.getState().workflowKey, undefined);
 
       const continuation = continueParent(parent);
       await gate.reached;
@@ -1550,10 +1604,7 @@ suite("Sub-workflow host end to end", () => {
       const continued = built[built.length - 1];
       assert.notStrictEqual(continued, failed);
       assert.strictEqual(continued.promptQueue.getState().status, "completed");
-      assert.strictEqual(
-        continued.promptQueue.getState().runRef,
-        failed.promptQueue.getState().runRef
-      );
+      assert.deepStrictEqual(continued.getRunAddress(), failed.getRunAddress());
       assert.strictEqual(await countLines(path.join(workspace, "marker")), 2);
       assert.strictEqual(await countLines(path.join(workspace, "after")), 1);
     } finally {
@@ -1561,18 +1612,26 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  /** Every lineage directory under the workspace's `.runs` root. */
+  async function lineageKeys(workspace: string): Promise<string[]> {
+    const entries = await fs.readdir(WorkflowPaths.runsRoot(workspace), {
+      withFileTypes: true,
+    });
+    return entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  }
+
   /** The manifest of the child run `parent`'s workflow step at `step` launched. */
   async function childManifestOf(
     parent: WorkflowInstance,
-    step: unknown
+    stepIndex: number | "final",
+    pass = 1
   ): Promise<WorkflowRunManifest> {
-    assert.ok(isSubWorkflowStep(step as never));
-    const runtime = (step as { _runtime?: Record<string, string> })._runtime;
-    assert.ok(runtime?.childWorkflowKey && runtime.childRunRef);
     return new TimelineRecorder().readManifest(
       parent.outputHistoryManager.getHistoryFilePath(
-        runtime.childWorkflowKey as never,
-        runtime.childRunRef as never
+        recordedChildAddress(parent, stepIndex, pass)
       )
     );
   }
@@ -1606,10 +1665,7 @@ suite("Sub-workflow host end to end", () => {
       await parent.executeLoadedPromptFile();
       assert.strictEqual(parent.promptQueue.getState().status, "error");
 
-      const launched = await childManifestOf(
-        parent,
-        parent.promptQueue.getState().steps[2]
-      );
+      const launched = await childManifestOf(parent, 2);
       const realChildPath = await fs.realpath(childPath);
       const context = launched.launchContext;
       assert.ok(context, "the child's first manifest write records it");
@@ -1646,18 +1702,11 @@ suite("Sub-workflow host end to end", () => {
         parentState.definitionRevision
       );
 
-      // The child lineage's latest source is now a different file (its slot
-      // switched files between runs): the continued run must still resolve
-      // against the file its own launch recorded, not the descriptor's.
-      const childKey = (
-        parent.promptQueue.getState().steps[2]._runtime as {
-          childWorkflowKey: WorkflowKey;
-        }
-      ).childWorkflowKey;
-      const descriptorFile = WorkflowPaths.descriptorPath(workspace, childKey);
-      const descriptor = JSON.parse(await fs.readFile(descriptorFile, "utf8"));
-      descriptor.originalFile = path.join(workspace, "other.ctrlyoke.json");
-      await fs.writeFile(descriptorFile, JSON.stringify(descriptor));
+      // A child published under its parent's run has no lineage of its own.
+      const childAddress = recordedChildAddress(parent, 2);
+      assert.deepStrictEqual(await lineageKeys(workspace), [
+        parent.promptQueue.getState().workflowKey,
+      ]);
 
       // Continue the parent after it moved on: the same child run is
       // continued, and its manifest keeps the value its launch recorded.
@@ -1668,9 +1717,12 @@ suite("Sub-workflow host end to end", () => {
         "completed",
         JSON.stringify(parent.promptQueue.getState().results)
       );
-      const reattached = built.filter(
-        (instance) => instance.promptQueue.getState().workflowKey === childKey
-      );
+      const reattached = built.filter((instance) => {
+        const own = instance.getRunAddress();
+        return (
+          own !== undefined && WorkflowPaths.isSameRunAddress(own, childAddress)
+        );
+      });
       assert.ok(reattached.length > 0, "the child was reattached");
       for (const instance of reattached) {
         assert.strictEqual(
@@ -1678,10 +1730,7 @@ suite("Sub-workflow host end to end", () => {
           realChildPath
         );
       }
-      const continued = await childManifestOf(
-        parent,
-        parent.promptQueue.getState().steps[2]
-      );
+      const continued = await childManifestOf(parent, 2);
       assert.strictEqual(continued.runId, launched.runId);
       assert.strictEqual(continued.executionState, "completed");
       assert.deepStrictEqual(continued.launchContext, launched.launchContext);
@@ -1716,10 +1765,7 @@ suite("Sub-workflow host end to end", () => {
         "completed",
         JSON.stringify(parent.promptQueue.getState().results)
       );
-      const manifest = await childManifestOf(
-        parent,
-        parent.promptQueue.getWorkflowFile().finalStep
-      );
+      const manifest = await childManifestOf(parent, "final");
       assert.strictEqual(manifest.launchContext?.parentScope?.queueBoundary, 3);
       assert.strictEqual(
         manifest.launchContext?.parentScope?.finalStepPassesVisible,
@@ -1913,8 +1959,9 @@ suite("Sub-workflow host end to end", () => {
       );
 
       const steps = parent.promptQueue.getState().steps;
-      const laneA = await childManifestOf(parent, steps[2]);
-      const laneB = await childManifestOf(parent, steps[3]);
+      const laneA = await childManifestOf(parent, 2);
+      const laneB = await childManifestOf(parent, 3);
+      assert.strictEqual(steps.length, 4);
       const scopeA = laneA.launchContext?.parentScope;
       const scopeB = laneB.launchContext?.parentScope;
       assert.ok(scopeA && scopeB, "both lanes record a parent scope");
@@ -2110,9 +2157,11 @@ suite("Sub-workflow host end to end", () => {
         reads[1].includes("ok:<priorContext>"),
         `pass 1's child output reaches pass 2: ${reads[1]}`
       );
-      const pass2 = await childManifestOf(
-        parent,
-        parent.promptQueue.getWorkflowFile().finalStep
+      const pass2 = await childManifestOf(parent, "final", 2);
+      // Pass 2 recorded its own child beside pass 1's.
+      assert.notDeepStrictEqual(
+        recordedChildAddress(parent, "final", 1),
+        recordedChildAddress(parent, "final", 2)
       );
       assert.deepStrictEqual(
         [
@@ -2479,7 +2528,8 @@ suite("Sub-workflow host end to end", () => {
         () => child.promptQueue.getState().status === EXECUTION_STATES.PAUSED
       );
       await child.whenExecutionSettled();
-      const { workflowKey, runRef } = child.promptQueue.getState();
+      const childAddress = child.getRunAddress();
+      assert.ok(childAddress?.child, "the child runs under its parent's run");
 
       // Cancelling the parent's pause resumes the child; that resume fails,
       // so the launcher releases the child still PAUSED.
@@ -2499,23 +2549,25 @@ suite("Sub-workflow host end to end", () => {
       );
       await assert.rejects(fs.access(path.join(workspace, "after")));
 
-      // A fresh instance continues the paused run to completion.
+      // A child run is continued only through its parent: a fresh instance's
+      // direct continue is refused and leaves the pause on disk.
       const fresh = registry.buildWorkflowInstanceForHost();
       const childFile = JSON.parse(
         await fs.readFile(child.promptQueue.getState().workingFilePath!, "utf8")
       ) as { definitionRevision: number };
-      const revision = childFile.definitionRevision;
-      await withoutStopFallback(() =>
-        fresh.executeContinuationAtRun(workflowKey!, runRef!, revision)
+      await assert.rejects(
+        fresh.executeContinuationAtAddress(
+          childAddress,
+          childFile.definitionRevision
+        ),
+        ChildRunDirectActionError
       );
       assert.strictEqual(
-        fresh.promptQueue.getState().status,
-        EXECUTION_STATES.COMPLETED,
-        JSON.stringify(fresh.promptQueue.getState().results)
+        await readWorkingFileExecutionState(child),
+        EXECUTION_STATES.PAUSED
       );
-      assert.strictEqual(fresh.promptQueue.getState().runRef, runRef);
       assert.strictEqual(await countLines(path.join(workspace, "marker")), 1);
-      assert.strictEqual(await countLines(path.join(workspace, "after")), 1);
+      await assert.rejects(fs.access(path.join(workspace, "after")));
     } finally {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
@@ -2637,9 +2689,9 @@ suite("Sub-workflow host end to end", () => {
         JSON.stringify(parent.promptQueue.getState().results)
       );
       const continued = childAt(1, 1);
-      assert.strictEqual(
-        continued.promptQueue.getState().runRef,
-        stoppedChild.promptQueue.getState().runRef
+      assert.deepStrictEqual(
+        continued.getRunAddress(),
+        stoppedChild.getRunAddress()
       );
       assert.strictEqual(continued.promptQueue.getState().status, "completed");
       assert.strictEqual(
@@ -2689,12 +2741,10 @@ suite("Sub-workflow host end to end", () => {
       });
       assert.strictEqual(parent.promptQueue.getState().status, "stopped");
       const stoppedChild = childAt(1);
-      const firstChildKey = stoppedChild.promptQueue.getState().workflowKey!;
-      const firstChildRunRef = stoppedChild.promptQueue.getState().runRef!;
+      const firstChild = stoppedChild.getRunAddress()!;
       assert.strictEqual(stoppedChild.promptQueue.getState().status, "stopped");
-      const stoppedStep = parent.promptQueue.getState().steps[0];
-      assert.ok(isSubWorkflowStep(stoppedStep));
-      assert.strictEqual(stoppedStep._runtime?.childRunRef, firstChildRunRef);
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), firstChild);
+      assert.strictEqual(firstChild.child?.[0]?.attempt, 1);
 
       // The run-addressed edit keeps the step's recorded `_runtime`, so only
       // the executor's file comparison can stop a reattach to the first child.
@@ -2711,8 +2761,8 @@ suite("Sub-workflow host end to end", () => {
       assert.ok(onDisk && isSubWorkflowStep(onDisk));
       assert.strictEqual(onDisk.workflow, "second.ctrlyoke.json");
       assert.strictEqual(
-        onDisk._runtime?.childRunRef,
-        firstChildRunRef,
+        onDisk._runtime?.childRun?.attempt,
+        1,
         "the edit kept the recorded child run, so the test reaches the rule"
       );
 
@@ -2729,10 +2779,11 @@ suite("Sub-workflow host end to end", () => {
       );
       const secondChild = childAt(1, 1);
       assert.notStrictEqual(secondChild, stoppedChild);
-      assert.notStrictEqual(
-        secondChild.promptQueue.getState().runRef,
-        firstChildRunRef
-      );
+      // The new file is a new attempt beside the first, under the same step.
+      const second = secondChild.getRunAddress()!;
+      assert.deepStrictEqual(second.child, [
+        { segment: firstChild.child![0].segment, attempt: 2 },
+      ]);
       assert.strictEqual(
         secondChild.promptQueue.getState().status,
         "completed"
@@ -2749,19 +2800,13 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(instances.length, 3, "no third child instance");
       const completedStep = parent.promptQueue.getState().steps[0];
       assert.ok(isSubWorkflowStep(completedStep));
-      assert.strictEqual(
-        completedStep._runtime?.childRunRef,
-        secondChild.promptQueue.getState().runRef
-      );
+      assert.strictEqual(completedStep._runtime?.childRun?.attempt, 2);
       assert.strictEqual(
         path.basename(completedStep._runtime?.resolvedWorkflowPath ?? ""),
         "second.ctrlyoke.json"
       );
       const firstManifest = await new TimelineRecorder().readManifest(
-        parent.outputHistoryManager.getHistoryFilePath(
-          firstChildKey,
-          firstChildRunRef
-        )
+        parent.outputHistoryManager.getHistoryFilePath(firstChild)
       );
       assert.strictEqual(firstManifest.executionState, "stopped");
     } finally {
@@ -2800,7 +2845,10 @@ suite("Sub-workflow host end to end", () => {
       });
       assert.strictEqual(parent.promptQueue.getState().status, "stopped");
       const stoppedChild = childAt(1);
-      const childRunRef = stoppedChild.promptQueue.getState().runRef;
+      const stoppedAddress = stoppedChild.getRunAddress()!;
+      assert.deepStrictEqual(stoppedAddress.child, [
+        { segment: "final-1", attempt: 1 },
+      ]);
       assert.strictEqual(stoppedChild.promptQueue.getState().status, "stopped");
 
       await fs.writeFile(path.join(workspace, "sentinel"), "go");
@@ -2820,15 +2868,13 @@ suite("Sub-workflow host end to end", () => {
       // child (D8: reattach only within one pass) instead of launching anew.
       assert.strictEqual(await countLines(path.join(workspace, "queue")), 1);
       const continued = childAt(1, 1);
-      assert.strictEqual(continued.promptQueue.getState().runRef, childRunRef);
+      assert.deepStrictEqual(continued.getRunAddress(), stoppedAddress);
       assert.strictEqual(continued.promptQueue.getState().status, "completed");
       assert.strictEqual(instances.length, 3, "no third child instance");
-      const finalRuntime = (
-        parent.promptQueue.getWorkflowFile().finalStep as {
-          _runtime?: { childRunRef?: string };
-        }
-      )._runtime;
-      assert.strictEqual(finalRuntime?.childRunRef, childRunRef);
+      assert.deepStrictEqual(
+        recordedChildAddress(parent, "final", 1),
+        stoppedAddress
+      );
       assert.strictEqual(
         await fs.readFile(marker, "utf8"),
         "start\nstart\ndone\n"
@@ -2883,28 +2929,18 @@ suite("Sub-workflow host end to end", () => {
       assert.notStrictEqual(child, parent);
       assert.strictEqual(parent.promptQueue.getState().status, "stopped");
       assert.strictEqual(child.promptQueue.getState().status, "stopped");
-      const stoppedStep = parent.promptQueue.getState().steps[0];
-      assert.ok(isSubWorkflowStep(stoppedStep));
-      const childWorkflowKey = stoppedStep._runtime?.childWorkflowKey;
-      const childRunRef = stoppedStep._runtime?.childRunRef;
-      assert.ok(childWorkflowKey && childRunRef);
+      const childAddress = recordedChildAddress(parent, 0);
+      assert.deepStrictEqual(child.getRunAddress(), childAddress);
       const parentState = parent.promptQueue.getState();
-      const childLineageDir = path.dirname(
-        path.dirname(
-          parent.outputHistoryManager.getHistoryFilePath(
-            childWorkflowKey,
-            childRunRef
-          )
-        )
+      // The child is attempt 1 under the parent run's `children/<segment>/`.
+      const segmentDir = path.dirname(
+        WorkflowPaths.runAddressDir(workspace, childAddress)
       );
-      const runsRoot = path.dirname(childLineageDir);
-      const listRuns = async () =>
-        (await fs.readdir(childLineageDir)).filter((entry) =>
-          entry.startsWith("run-")
-        );
-      const lineagesBefore = (await fs.readdir(runsRoot)).sort();
-      const childRunsBefore = await listRuns();
-      assert.deepStrictEqual(childRunsBefore, [childRunRef]);
+      const listAttempts = async () =>
+        (await fs.readdir(segmentDir)).filter((entry) => /^\d+$/.test(entry));
+      const lineagesBefore = await lineageKeys(workspace);
+      assert.deepStrictEqual(lineagesBefore, [parentState.workflowKey]);
+      assert.deepStrictEqual(await listAttempts(), ["1"]);
 
       await fs.writeFile(sentinel, "go");
       await parent.executeContinuationAtRun(
@@ -2919,18 +2955,10 @@ suite("Sub-workflow host end to end", () => {
         "completed",
         JSON.stringify(resumedState.results)
       );
-      const resumedStep = resumedState.steps[0];
-      assert.ok(isSubWorkflowStep(resumedStep));
-      assert.strictEqual(
-        resumedStep._runtime?.childWorkflowKey,
-        childWorkflowKey
-      );
-      assert.strictEqual(resumedStep._runtime?.childRunRef, childRunRef);
-      assert.deepStrictEqual(await listRuns(), childRunsBefore);
-      assert.deepStrictEqual(
-        (await fs.readdir(runsRoot)).sort(),
-        lineagesBefore
-      );
+      // D6 continued the same attempt: no attempt 2, no new lineage.
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), childAddress);
+      assert.deepStrictEqual(await listAttempts(), ["1"]);
+      assert.deepStrictEqual(await lineageKeys(workspace), lineagesBefore);
       assert.strictEqual(await fs.readFile(marker, "utf8"), "ran\n");
       const continuedChild = instances[instances.length - 1];
       assert.notStrictEqual(continuedChild, child);
@@ -2938,10 +2966,7 @@ suite("Sub-workflow host end to end", () => {
         continuedChild.promptQueue.getState().status,
         "completed"
       );
-      assert.strictEqual(
-        continuedChild.promptQueue.getState().runRef,
-        childRunRef
-      );
+      assert.deepStrictEqual(continuedChild.getRunAddress(), childAddress);
       // A child continued by D6 re-runs the step its stop interrupted; the
       // sentinel lets that second run finish.
       assert.strictEqual(
@@ -2949,10 +2974,7 @@ suite("Sub-workflow host end to end", () => {
         STEP_STATUS.COMPLETED
       );
       const childManifest = await new TimelineRecorder().readManifest(
-        parent.outputHistoryManager.getHistoryFilePath(
-          childWorkflowKey,
-          childRunRef
-        )
+        parent.outputHistoryManager.getHistoryFilePath(childAddress)
       );
       assert.strictEqual(childManifest.executionState, "completed");
 
@@ -2975,24 +2997,19 @@ suite("Sub-workflow host end to end", () => {
         "completed",
         JSON.stringify(rerunState.results)
       );
-      const rerunStep = rerunState.steps[0];
-      assert.ok(isSubWorkflowStep(rerunStep));
-      const rerunChildKey = rerunStep._runtime?.childWorkflowKey;
-      const rerunChildRunRef = rerunStep._runtime?.childRunRef;
-      assert.ok(rerunChildKey && rerunChildRunRef);
-      assert.notStrictEqual(rerunChildRunRef, childRunRef);
-      const rerunChildManifest = await new TimelineRecorder().readManifest(
-        parent.outputHistoryManager.getHistoryFilePath(
-          rerunChildKey,
-          rerunChildRunRef
-        )
+      // The new parent run publishes its own child under its own directory.
+      const rerunChild = recordedChildAddress(parent, 0);
+      assert.deepStrictEqual(
+        { workflowKey: rerunChild.workflowKey, runRef: rerunChild.runRef },
+        { workflowKey: parentState.workflowKey, runRef: seeded.runRef }
       );
-      assert.deepStrictEqual(rerunChildManifest.parentRun, {
-        workflowKey: parentState.workflowKey,
-        runRef: seeded.runRef,
-        phase: FINAL_STEP_PHASES.QUEUE,
-        stepId: rerunStep._runtime?.stepId,
-      });
+      assert.strictEqual(rerunChild.child[0].attempt, 1);
+      const rerunChildManifest = await new TimelineRecorder().readManifest(
+        parent.outputHistoryManager.getHistoryFilePath(rerunChild)
+      );
+      // The path is the link: a relocated child records no `parentRun`.
+      assert.strictEqual(rerunChildManifest.parentRun, undefined);
+      assert.strictEqual(rerunChildManifest.executionState, "completed");
       assert.strictEqual(await fs.readFile(marker, "utf8"), "ran\nran\n");
     } finally {
       for (const instance of instances) {
@@ -3259,28 +3276,22 @@ suite("Sub-workflow host end to end", () => {
       const childStep = parent.promptQueue.getState().steps[0];
       assert.ok(isSubWorkflowStep(childStep));
       const childRuntime = childStep._runtime;
-      assert.ok(childRuntime?.childWorkflowKey);
-      assert.ok(childRuntime?.childRunRef);
-      const childManifest = await new TimelineRecorder().readManifest(
-        instances[0].outputHistoryManager.getHistoryFilePath(
-          childRuntime!.childWorkflowKey!,
-          childRuntime!.childRunRef!
-        )
-      );
-      assert.strictEqual(
-        childManifest.parentRun?.workflowKey,
-        parent.promptQueue.getState().workflowKey
-      );
-      assert.strictEqual(
-        childManifest.parentRun?.runRef,
-        parent.getExecutionRunRef()
-      );
-      assert.deepStrictEqual(childManifest.parentRun, {
+      assert.strictEqual(childRuntime?.childRun?.attempt, 1);
+      assert.strictEqual(childRuntime?.childWorkflowKey, undefined);
+      assert.strictEqual(childRuntime?.childRunRef, undefined);
+      // The child's path under the parent run is its link to the step.
+      const childAddress = recordedChildAddress(parent, 0);
+      assert.deepStrictEqual(WorkflowPaths.parentLinkOf(childAddress), {
         workflowKey: parent.promptQueue.getState().workflowKey,
         runRef: parent.getExecutionRunRef(),
         phase: FINAL_STEP_PHASES.QUEUE,
-        stepId: childRuntime?.stepId,
+        stepId: formatChildRunSegment(childRuntime!.stepId!),
       });
+      const childManifest = await new TimelineRecorder().readManifest(
+        instances[0].outputHistoryManager.getHistoryFilePath(childAddress)
+      );
+      assert.strictEqual(childManifest.parentRun, undefined);
+      assert.strictEqual(childManifest.executionState, "completed");
 
       await writeWorkflow(child, [
         { type: "script", script: 'node -e "process.exit(0)"' },
@@ -3304,24 +3315,19 @@ suite("Sub-workflow host end to end", () => {
         "completed",
         JSON.stringify(finalStepParent.promptQueue.getState().results)
       );
-      const finalRuntime = finalStepParent.promptQueue.getWorkflowFile()
-        .finalStep as {
-        _runtime?: { childWorkflowKey?: string; childRunRef?: string };
-      };
-      assert.ok(finalRuntime._runtime?.childWorkflowKey);
-      assert.ok(finalRuntime._runtime?.childRunRef);
-      const finalChildManifest = await new TimelineRecorder().readManifest(
-        instances[instances.length - 1].outputHistoryManager.getHistoryFilePath(
-          finalRuntime._runtime!.childWorkflowKey! as never,
-          finalRuntime._runtime!.childRunRef! as never
-        )
-      );
-      assert.deepStrictEqual(finalChildManifest.parentRun, {
+      const finalChild = recordedChildAddress(finalStepParent, "final", 1);
+      assert.deepStrictEqual(WorkflowPaths.parentLinkOf(finalChild), {
         workflowKey: finalStepParent.promptQueue.getState().workflowKey,
         runRef: finalStepParent.getExecutionRunRef(),
         phase: FINAL_STEP_PHASES.FINAL_STEP,
         loopIndex: 0,
       });
+      const finalChildManifest = await new TimelineRecorder().readManifest(
+        instances[instances.length - 1].outputHistoryManager.getHistoryFilePath(
+          finalChild
+        )
+      );
+      assert.strictEqual(finalChildManifest.executionState, "completed");
       await writeWorkflow(root, [
         { type: "workflow", workflow: "child.ctrlyoke.json" },
       ]);
@@ -3435,9 +3441,11 @@ suite("Sub-workflow host end to end", () => {
         EXECUTION_STATES.COMPLETED
       );
       assert.strictEqual(await fs.readFile(childMarker, "utf8"), "yes");
-      const childRef = childRunRefOf(state.steps[1]);
-      assert.ok(childRef, "the workflow step records its child run");
-      assert.strictEqual(childRef, childAt(1).promptQueue.getState().runRef);
+      assert.deepStrictEqual(
+        childAt(1).getRunAddress(),
+        recordedChildAddress(parent, 1),
+        "the workflow step records its child run"
+      );
     } finally {
       await disposeAll(instances, workspace);
     }
@@ -3658,10 +3666,7 @@ suite("Sub-workflow host end to end", () => {
       const expected = ["p1", "p2.1", "p2.2", "p3"];
       const first = launchedChild(instances, parent, 0);
       const second = launchedChild(instances, parent, 1);
-      assert.notStrictEqual(
-        first.promptQueue.getState().runRef,
-        second.promptQueue.getState().runRef
-      );
+      assert.notDeepStrictEqual(first.getRunAddress(), second.getRunAddress());
       assert.deepStrictEqual(stepIdsOf(first), expected);
       assert.deepStrictEqual(stepIdsOf(second), expected);
       // The run file on disk carries them, not just the live queue.
@@ -3773,7 +3778,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a re-run of a launched child's own lineage carries its positional IDs", async () => {
+  test("a launched child is never re-run in place, and its run keeps its positional IDs", async () => {
     const workspace = makeTempDir("ctrlyoke-positional-ids-rerun-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     const write = (file: string) => ({
@@ -3795,9 +3800,18 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(await parent.loadPromptFile(parentPath), true);
       await parent.executeLoadedPromptFile();
       const child = launchedChild(instances, parent);
-      const firstRun = child.promptQueue.getState().runRef;
-      await child.executeLoadedPromptFile();
-      assert.notStrictEqual(child.promptQueue.getState().runRef, firstRun);
+      const address = child.getRunAddress();
+      // A child has no lineage of its own to re-run: only its parent step
+      // starts it again, as a new attempt.
+      await assert.rejects(
+        child.executeLoadedPromptFile(),
+        ChildRunDirectActionError
+      );
+      assert.deepStrictEqual(child.getRunAddress(), address);
+      assert.strictEqual(
+        child.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
       assert.deepStrictEqual(stepIdsOf(child), ["p1", "p2"]);
     } finally {
       await disposeAll(instances, workspace);
@@ -3835,43 +3849,18 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  // ── I5: one child lineage per parent step ─────────────────────────────
+  // ── Child runs are published under their parent run (design note §2) ──
 
-  /** The child lineage and run the parent's step (or final step) recorded. */
-  function childRunOf(
-    parent: WorkflowInstance,
-    stepIndex: number | "final"
-  ): { workflowKey: WorkflowKey; runRef: RunRef } {
-    const step =
-      stepIndex === "final"
-        ? parent.promptQueue.getWorkflowFile().finalStep
-        : parent.promptQueue.getState().steps[stepIndex];
-    const runtime = step?._runtime as
-      { childWorkflowKey?: string; childRunRef?: string } | undefined;
-    assert.ok(
-      runtime?.childWorkflowKey && runtime.childRunRef,
-      `step ${stepIndex} recorded its child run`
-    );
-    return {
-      workflowKey: runtime.childWorkflowKey as WorkflowKey,
-      runRef: runtime.childRunRef as RunRef,
-    };
-  }
-
-  async function runIdsOf(
+  /** The entries of the `children/<segment>/` directory `address` sits in. */
+  async function attemptsBeside(
     workspace: string,
-    workflowKey: WorkflowKey
-  ): Promise<number[]> {
-    const lineages = new WorkflowLineageRepository();
-    const runRefs = await lineages.listRunRefs(workspace, workflowKey);
-    const ids: number[] = [];
-    for (const runRef of runRefs) {
-      const manifest = await new TimelineRecorder().readManifest(
-        WorkflowPaths.manifestPath(workspace, workflowKey, runRef)
-      );
-      ids.push(manifest.runId);
-    }
-    return ids.sort((a, b) => a - b);
+    address: ChildRunAddress
+  ): Promise<string[]> {
+    return (
+      await fs.readdir(
+        path.dirname(WorkflowPaths.runAddressDir(workspace, address))
+      )
+    ).sort();
   }
 
   async function rerunParent(parent: WorkflowInstance): Promise<void> {
@@ -3883,10 +3872,27 @@ suite("Sub-workflow host end to end", () => {
     );
   }
 
-  test("re-running the parent adds file and inline child runs to one child lineage per step", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-lineage-reuse-");
+  /** The parent's own run, as the root its children are published under. */
+  function parentRootOf(parent: WorkflowInstance): {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  } {
+    const address = parent.getRunAddress();
+    assert.ok(address && !address.child, "the parent is a root run");
+    return { workflowKey: address.workflowKey, runRef: address.runRef };
+  }
+
+  /** The root part of a child address. */
+  function rootOf(address: ChildRunAddress): {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  } {
+    return { workflowKey: address.workflowKey, runRef: address.runRef };
+  }
+
+  test("each parent run publishes its file and inline children under its own run, with no child lineage", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-run-publish-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const lineages = new WorkflowLineageRepository();
     try {
       const childPath = path.join(workspace, "child.ctrlyoke.json");
       await writeJson(childPath, {
@@ -3913,12 +3919,11 @@ suite("Sub-workflow host end to end", () => {
       instances.push(parent);
       assert.strictEqual(await parent.loadPromptFile(parentPath), true);
       await rerunParent(parent);
-      const firstFile = childRunOf(parent, 0);
-      const firstInline = childRunOf(parent, 1);
-      const parentKey = parent.promptQueue.getState().workflowKey!;
-      const stepIds = parent.promptQueue
-        .getState()
-        .steps.map((step) => step._runtime?.stepId);
+      const firstRoot = parentRootOf(parent);
+      const first = [
+        recordedChildAddress(parent, 0),
+        recordedChildAddress(parent, 1),
+      ];
 
       // The child's definition changes between the parent's runs.
       await writeJson(childPath, {
@@ -3928,67 +3933,60 @@ suite("Sub-workflow host end to end", () => {
         ],
       });
       await rerunParent(parent);
-      const secondFile = childRunOf(parent, 0);
-      const secondInline = childRunOf(parent, 1);
+      const secondRoot = parentRootOf(parent);
+      const second = [
+        recordedChildAddress(parent, 0),
+        recordedChildAddress(parent, 1),
+      ];
+      assert.notStrictEqual(secondRoot.runRef, firstRoot.runRef);
 
-      assert.strictEqual(secondFile.workflowKey, firstFile.workflowKey);
-      assert.strictEqual(secondInline.workflowKey, firstInline.workflowKey);
-      assert.notStrictEqual(firstFile.workflowKey, firstInline.workflowKey);
-      assert.notStrictEqual(secondFile.runRef, firstFile.runRef);
-      assert.notStrictEqual(secondInline.runRef, firstInline.runRef);
-      // Child run numbers are the child lineage's own.
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, firstFile.workflowKey),
-        [1, 2]
-      );
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, firstInline.workflowKey),
-        [1, 2]
-      );
-
-      const parentDescriptor = await lineages.readDescriptor(
-        workspace,
-        parentKey
-      );
-      assert.deepStrictEqual(parentDescriptor.childLineages, {
-        [stepIds[0]!]: firstFile.workflowKey,
-        [stepIds[1]!]: firstInline.workflowKey,
-      });
-      const fileDescriptor = await lineages.readDescriptor(
-        workspace,
-        firstFile.workflowKey
-      );
-      assert.deepStrictEqual(fileDescriptor.parentLineage, {
-        workflowKey: parentKey,
-        stepKey: stepIds[0],
-      });
-      // The name follows the latest definition; the head is the newest run.
-      assert.strictEqual(fileDescriptor.workflowName, "Child v2");
-      assert.strictEqual(fileDescriptor.latestRunRef, secondFile.runRef);
-      // Each run's own parent link names its own parent run.
-      const manifests = await Promise.all(
-        [firstFile, secondFile].map((run) =>
-          new TimelineRecorder().readManifest(
-            WorkflowPaths.manifestPath(workspace, run.workflowKey, run.runRef)
+      for (const [root, runs] of [
+        [firstRoot, first],
+        [secondRoot, second],
+      ] as const) {
+        // Each child is attempt 1 of its own step's segment, under the run
+        // that launched it, and the two steps never share a segment.
+        assert.notStrictEqual(runs[0].child[0].segment, runs[1].child[0].segment);
+        for (const run of runs) {
+          assert.deepStrictEqual(rootOf(run), root);
+          assert.strictEqual(run.child.length, 1);
+          assert.strictEqual(run.child[0].attempt, 1);
+          // Publishing renamed the staging directory onto the attempt and
+          // left neither it nor the allocation lock behind.
+          assert.deepStrictEqual(await attemptsBeside(workspace, run), ["1"]);
+          const manifest = await new TimelineRecorder().readManifest(
+            WorkflowPaths.runAddressManifestPath(workspace, run)
+          );
+          assert.strictEqual(manifest.executionState, "completed");
+          // The path is the link: a relocated child records no `parentRun`.
+          assert.strictEqual(manifest.parentRun, undefined);
+          const runFile = await WorkingFileManager.readWorkingFileFromDisk(
+            WorkflowPaths.runAddressFilePath(workspace, run)
+          );
+          assert.strictEqual(runFile._runtime?.executionState, "completed");
+        }
+        const childrenDir = path.dirname(
+          path.dirname(WorkflowPaths.runAddressDir(workspace, runs[0]))
+        );
+        assert.deepStrictEqual(
+          (await fs.readdir(childrenDir)).sort(),
+          runs.map((run) => run.child[0].segment).sort()
+        );
+      }
+      // No `.runs/<key>` directory, descriptor, draft or runner lock for
+      // any child: the parent's lineage is the only one.
+      assert.deepStrictEqual(await lineageKeys(workspace), [
+        firstRoot.workflowKey,
+      ]);
+      assert.strictEqual(
+        (
+          await new WorkflowLineageRepository().readDescriptor(
+            workspace,
+            firstRoot.workflowKey
           )
-        )
+        ).childLineages,
+        undefined
       );
-      assert.notStrictEqual(
-        manifests[0].parentRun?.runRef,
-        manifests[1].parentRun?.runRef
-      );
-      // A reused lineage's promoted draft is removed like a first run's.
-      for (const key of [firstFile.workflowKey, firstInline.workflowKey]) {
-        await assert.rejects(
-          fs.access(WorkflowPaths.draftFilePath(workspace, key))
-        );
-      }
-      // No launch leaves the child lineage's runner lock behind.
-      for (const key of [firstFile.workflowKey, firstInline.workflowKey]) {
-        await assert.rejects(
-          fs.access(WorkflowPaths.runnerLockPath(workspace, key))
-        );
-      }
     } finally {
       await disposeAll(instances, workspace);
     }
@@ -3998,10 +3996,9 @@ suite("Sub-workflow host end to end", () => {
     { from: "file", to: "inline" },
     { from: "inline", to: "file" },
   ] as const) {
-    test(`a stopped ${direction.from} child keeps its own source and parent identity after its step switches to ${direction.to} and relaunches`, async () => {
+    test(`a stopped ${direction.from} child keeps its own source as attempt 1 after its step switches to ${direction.to} and relaunches as attempt 2`, async () => {
       const workspace = makeTempDir("ctrlyoke-child-switch-identity-");
       const { createInstance, instances } = makeInstanceFactory(workspace);
-      const lineages = new WorkflowLineageRepository();
       try {
         // The first child waits for a sentinel that never appears, so the
         // parent is stopped mid-child and its step can be edited.
@@ -4056,7 +4053,7 @@ suite("Sub-workflow host end to end", () => {
         });
         const state = parent.promptQueue.getState();
         assert.strictEqual(state.status, "stopped");
-        const oldRun = childRunOf(parent, 0);
+        const oldRun = recordedChildAddress(parent, 0);
         const stepId = state.steps[0]!._runtime?.stepId;
         assert.ok(stepId);
 
@@ -4078,14 +4075,20 @@ suite("Sub-workflow host end to end", () => {
           "completed",
           JSON.stringify(parent.promptQueue.getState().results)
         );
-        const newRun = childRunOf(parent, 0);
-        assert.notStrictEqual(newRun.runRef, oldRun.runRef);
-        // One step, one child lineage: the switch adds a run, it does not move one.
-        assert.strictEqual(newRun.workflowKey, oldRun.workflowKey);
-        assert.deepStrictEqual(
-          await runIdsOf(workspace, oldRun.workflowKey),
-          [1, 2]
-        );
+        const newRun = recordedChildAddress(parent, 0);
+        // One step, one segment: the switch publishes attempt 2 beside
+        // attempt 1 under the same parent run.
+        assert.deepStrictEqual(rootOf(newRun), rootOf(oldRun));
+        assert.deepStrictEqual(oldRun.child, [
+          { segment: formatChildRunSegment(stepId), attempt: 1 },
+        ]);
+        assert.deepStrictEqual(newRun.child, [
+          { segment: formatChildRunSegment(stepId), attempt: 2 },
+        ]);
+        assert.deepStrictEqual(await attemptsBeside(workspace, newRun), [
+          "1",
+          "2",
+        ]);
 
         // Source identity: a file child names its own file; an inline child
         // names its parent's file, where its references and trust come from.
@@ -4107,14 +4110,14 @@ suite("Sub-workflow host end to end", () => {
           workflowKey: state.workflowKey,
           runRef: state.runRef,
           phase: FINAL_STEP_PHASES.QUEUE,
-          stepId,
+          stepId: formatChildRunSegment(stepId),
         };
         for (const [label, run, expected] of [
           ["old", oldRun, expectedOld],
           ["new", newRun, expectedNew],
         ] as const) {
           const manifest = await new TimelineRecorder().readManifest(
-            WorkflowPaths.manifestPath(workspace, run.workflowKey, run.runRef)
+            WorkflowPaths.runAddressManifestPath(workspace, run)
           );
           const context = await readRunLaunchContext(workspace, run);
           assert.ok(context, `the ${label} run keeps its launch context`);
@@ -4129,39 +4132,34 @@ suite("Sub-workflow host end to end", () => {
             expected,
             `${label} trust identity`
           );
-          // Parent identity: the link still names the parent run and step
-          // that launched it, with no rewrite by the later launch.
-          assert.deepStrictEqual(manifest.parentRun, expectedLink, label);
+          // Parent identity: the path names the parent run and step that
+          // launched it, and the later launch rewrites neither attempt.
+          assert.deepStrictEqual(
+            WorkflowPaths.parentLinkOf(run),
+            expectedLink,
+            label
+          );
         }
-        // The old run stayed stopped; it was neither continued nor rewritten.
+        // The old attempt stayed stopped; it was neither continued nor rewritten.
         const oldManifest = await new TimelineRecorder().readManifest(
-          WorkflowPaths.manifestPath(
-            workspace,
-            oldRun.workflowKey,
-            oldRun.runRef
-          )
+          WorkflowPaths.runAddressManifestPath(workspace, oldRun)
         );
         assert.strictEqual(oldManifest.executionState, "stopped");
-        const descriptor = await lineages.readDescriptor(
-          workspace,
-          state.workflowKey!
-        );
-        assert.strictEqual(
-          descriptor.childLineages?.[stepId],
-          oldRun.workflowKey
-        );
+        assert.deepStrictEqual(await lineageKeys(workspace), [
+          state.workflowKey,
+        ]);
       } finally {
         await disposeAll(instances, workspace);
       }
     });
   }
 
-  test("a final-step child keyed finalStep reuses one lineage across passes and parent runs", async () => {
+  test("each finalStep pass publishes its own final-<pass> child, and pass 2 keeps pass 1's record", async () => {
     const environment = {
       CTRLYOKE_WORKING_FILE: process.env.CTRLYOKE_WORKING_FILE,
       CTRLYOKE_EXECUTION_ROOT: process.env.CTRLYOKE_EXECUTION_ROOT,
     };
-    const workspace = makeTempDir("ctrlyoke-child-lineage-final-");
+    const workspace = makeTempDir("ctrlyoke-child-run-final-");
     const harness = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
@@ -4206,43 +4204,48 @@ suite("Sub-workflow host end to end", () => {
       await rerunParent(parent);
       assert.ifError(appendError);
       assert.ok(appended, "pass 1 appended a step");
-      const finalChild = childRunOf(parent, "final");
-      await rerunParent(parent);
-      assert.strictEqual(
-        childRunOf(parent, "final").workflowKey,
-        finalChild.workflowKey
-      );
-
-      // Every final-step child, every pass, every parent run: one lineage.
-      const childKeys = new Set(
-        instances
-          .filter((instance) => instance !== parent)
-          .map((instance) => instance.promptQueue.getState().workflowKey)
-      );
-      assert.deepStrictEqual([...childKeys], [finalChild.workflowKey]);
-      // Two passes in the first parent run, at least one in the second.
-      const runIds = await runIdsOf(workspace, finalChild.workflowKey);
-      assert.ok(runIds.length >= 3, JSON.stringify(runIds));
+      const root = parentRootOf(parent);
+      const pass1 = recordedChildAddress(parent, "final", 1);
+      const pass2 = recordedChildAddress(parent, "final", 2);
+      // Pass 2's launch merged its record beside pass 1's.
       assert.deepStrictEqual(
-        runIds,
-        runIds.map((_, index) => index + 1)
+        Object.keys(
+          (
+            parent.promptQueue.getWorkflowFile().finalStep?._runtime as
+              | SubWorkflowRuntimeMetadata
+              | undefined
+          )?.childRunsByPass ?? {}
+        ),
+        ["1", "2"]
       );
-      const parentDescriptor =
-        await new WorkflowLineageRepository().readDescriptor(
-          workspace,
-          parent.promptQueue.getState().workflowKey!
+      for (const [pass, run] of [
+        [1, pass1],
+        [2, pass2],
+      ] as const) {
+        assert.deepStrictEqual(rootOf(run), root);
+        assert.deepStrictEqual(run.child, [
+          { segment: formatChildRunSegment(STEP_KEY_FORMAT.FINAL_STEP, pass), attempt: 1 },
+        ]);
+        const manifest = await new TimelineRecorder().readManifest(
+          WorkflowPaths.runAddressManifestPath(workspace, run)
         );
-      assert.deepStrictEqual(parentDescriptor.childLineages, {
-        [STEP_KEY_FORMAT.FINAL_STEP]: finalChild.workflowKey,
-      });
+        assert.strictEqual(manifest.executionState, "completed");
+      }
+
+      await rerunParent(parent);
+      const rerun = recordedChildAddress(parent, "final", 1);
+      assert.notStrictEqual(rerun.runRef, root.runRef);
+      assert.strictEqual(rerun.child[0].attempt, 1);
+      // Every final-step child, every pass, every parent run: no lineage.
+      assert.deepStrictEqual(await lineageKeys(workspace), [root.workflowKey]);
     } finally {
       restoreEnvironmentValues(environment);
       await disposeAll(instances, workspace);
     }
   });
 
-  test("two parallel members keep two child lineages across parent runs", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-lineage-parallel-");
+  test("parallel members each publish their own segment under the parent run", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-run-parallel-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     const lane = (text: string) => ({
       type: "workflow",
@@ -4260,27 +4263,45 @@ suite("Sub-workflow host end to end", () => {
       instances.push(parent);
       assert.strictEqual(await parent.loadPromptFile(parentPath), true);
       await rerunParent(parent);
-      const first = [childRunOf(parent, 0), childRunOf(parent, 1)];
-      await rerunParent(parent);
-      const second = [childRunOf(parent, 0), childRunOf(parent, 1)];
-      assert.notStrictEqual(first[0].workflowKey, first[1].workflowKey);
-      assert.deepStrictEqual(
-        second.map((run) => run.workflowKey),
-        first.map((run) => run.workflowKey)
+      const root = parentRootOf(parent);
+      const members = [
+        recordedChildAddress(parent, 0),
+        recordedChildAddress(parent, 1),
+      ];
+      const stepIds = parent.promptQueue
+        .getState()
+        .steps.map((step) => step._runtime?.stepId);
+      members.forEach((member, index) => {
+        assert.deepStrictEqual(rootOf(member), root);
+        assert.deepStrictEqual(member.child, [
+          { segment: formatChildRunSegment(stepIds[index]!), attempt: 1 },
+        ]);
+      });
+      assert.notStrictEqual(
+        members[0].child[0].segment,
+        members[1].child[0].segment
       );
-      for (const run of first) {
-        assert.deepStrictEqual(
-          await runIdsOf(workspace, run.workflowKey),
-          [1, 2]
-        );
+      for (const member of members) {
+        assert.ok(instanceAt(instances, member), "the member ran as a child");
+        assert.deepStrictEqual(await attemptsBeside(workspace, member), ["1"]);
       }
+      await rerunParent(parent);
+      const rerun = [
+        recordedChildAddress(parent, 0),
+        recordedChildAddress(parent, 1),
+      ];
+      for (const member of rerun) {
+        assert.notStrictEqual(member.runRef, root.runRef);
+        assert.strictEqual(member.child[0].attempt, 1);
+      }
+      assert.deepStrictEqual(await lineageKeys(workspace), [root.workflowKey]);
     } finally {
       await disposeAll(instances, workspace);
     }
   });
 
-  test("a two-level inline chain reuses the child and grandchild lineages", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-lineage-chain-");
+  test("a two-level inline chain publishes the grandchild under the child's attempt", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-run-chain-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     const write = (text: string) => ({
       type: "script",
@@ -4309,391 +4330,113 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(await parent.loadPromptFile(parentPath), true);
       await rerunParent(parent);
       const child1 = launchedChild(instances, parent);
-      const grandchild1 = childRunOf(child1, 1);
+      const childAddress = recordedChildAddress(parent, 0);
+      const grandchild1 = recordedChildAddress(child1, 1);
+      // The grandchild is addressed by the child's path plus its own entry,
+      // under the child's positional step ID.
+      assert.deepStrictEqual(grandchild1.child, [
+        ...childAddress.child,
+        { segment: formatChildRunSegment("p2"), attempt: 1 },
+      ]);
+      assert.ok(
+        WorkflowPaths.runAddressDir(workspace, grandchild1).startsWith(
+          WorkflowPaths.runAddressDir(workspace, childAddress) + path.sep
+        )
+      );
+      const grandchildManifest = await new TimelineRecorder().readManifest(
+        WorkflowPaths.runAddressManifestPath(workspace, grandchild1)
+      );
+      assert.strictEqual(grandchildManifest.executionState, "completed");
+
       await rerunParent(parent);
       const child2 = launchedChild(instances, parent);
       assert.notStrictEqual(child2, child1);
-      const grandchild2 = childRunOf(child2, 1);
-
-      const childKey = child1.promptQueue.getState().workflowKey!;
-      assert.strictEqual(child2.promptQueue.getState().workflowKey, childKey);
-      assert.strictEqual(grandchild2.workflowKey, grandchild1.workflowKey);
-      assert.deepStrictEqual(await runIdsOf(workspace, childKey), [1, 2]);
+      const grandchild2 = recordedChildAddress(child2, 1);
+      assert.notStrictEqual(grandchild2.runRef, grandchild1.runRef);
       assert.deepStrictEqual(
-        await runIdsOf(workspace, grandchild1.workflowKey),
-        [1, 2]
+        grandchild2.child.map((entry) => entry.attempt),
+        [1, 1]
       );
-      // The grandchild is indexed under the child's positional step key.
-      const childDescriptor =
-        await new WorkflowLineageRepository().readDescriptor(
-          workspace,
-          childKey
-        );
-      assert.deepStrictEqual(childDescriptor.childLineages, {
-        p2: grandchild1.workflowKey,
-      });
+      assert.deepStrictEqual(await lineageKeys(workspace), [
+        parentRootOf(parent).workflowKey,
+      ]);
     } finally {
       await disposeAll(instances, workspace);
     }
   });
 
-  test("reordering or replacing steps inside a child definition remaps history only within that parent step's child lineage (I10)", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-lineage-remap-");
+  test("a rewind that clears a finished child step's runtime publishes attempt 2 beside attempt 1", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-run-rewind-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const lineages = new WorkflowLineageRepository();
-    const write = (text: string) => ({
-      type: "script",
-      script: `node -e "process.stdout.write('${text}')"`,
-    });
-    const lane = (name: string, text: string) => ({
-      type: "workflow",
-      name,
-      workflow: write(text),
-    });
     try {
-      const childPath = path.join(workspace, "child.ctrlyoke.json");
-      const otherPath = path.join(workspace, "other.ctrlyoke.json");
-      await writeJson(childPath, { steps: [write("s")] });
-      await writeJson(otherPath, {
-        steps: [lane("Other lane", "o"), write("o2")],
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        steps: [
+          {
+            type: "script",
+            script:
+              "node -e \"require('fs').appendFileSync('child-ran','x\\n')\"",
+          },
+        ],
       });
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
       await writeJson(parentPath, {
         steps: [
+          { type: "script", script: 'node -e "process.exit(0)"' },
           { type: "workflow", workflow: "child.ctrlyoke.json" },
-          { type: "workflow", workflow: "other.ctrlyoke.json" },
-        ],
-      });
-      const parent = createInstance();
-      instances.push(parent);
-      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
-
-      /** Runs the parent once and reads the two nested lineages of step 0. */
-      const runWith = async (
-        childSteps: unknown[]
-      ): Promise<{
-        childKey: WorkflowKey;
-        otherKey: WorkflowKey;
-        otherLaneKey: WorkflowKey;
-        atP2: WorkflowKey;
-        atP3: WorkflowKey;
-      }> => {
-        await writeJson(childPath, { steps: childSteps });
-        await rerunParent(parent);
-        const child = launchedChild(instances, parent, 0);
-        const other = launchedChild(instances, parent, 1);
-        return {
-          childKey: childRunOf(parent, 0).workflowKey,
-          otherKey: childRunOf(parent, 1).workflowKey,
-          otherLaneKey: childRunOf(other, 0).workflowKey,
-          atP2: childRunOf(child, 1).workflowKey,
-          atP3: childRunOf(child, 2).workflowKey,
-        };
-      };
-      const nameOf = async (key: WorkflowKey) =>
-        (await lineages.readDescriptor(workspace, key)).workflowName;
-      /** Every run of `key` names `parentKey` as its parent lineage. */
-      const assertRunsBelongTo = async (
-        key: WorkflowKey,
-        parentKey: WorkflowKey
-      ) => {
-        for (const runRef of await lineages.listRunRefs(workspace, key)) {
-          const manifest = await new TimelineRecorder().readManifest(
-            WorkflowPaths.manifestPath(workspace, key, runRef)
-          );
-          assert.strictEqual(manifest.parentRun?.workflowKey, parentKey);
-        }
-      };
-
-      const first = await runWith([
-        write("s"),
-        lane("Alpha", "a"),
-        lane("Beta", "b"),
-      ]);
-      assert.deepStrictEqual(
-        (await lineages.readDescriptor(workspace, first.childKey))
-          .childLineages,
-        { p2: first.atP2, p3: first.atP3 }
-      );
-      assert.strictEqual(await nameOf(first.atP2), "Alpha");
-      assert.strictEqual(await nameOf(first.atP3), "Beta");
-      const lineageKeys = await lineages.listLineageKeys(workspace);
-
-      // Move: the two lanes swap places.
-      const moved = await runWith([
-        write("s"),
-        lane("Beta", "b"),
-        lane("Alpha", "a"),
-      ]);
-      // Same parent step, same child lineage; the positions keep their
-      // lineages, so history follows the position and not the lane.
-      assert.strictEqual(moved.childKey, first.childKey);
-      assert.strictEqual(moved.otherKey, first.otherKey);
-      assert.strictEqual(moved.atP2, first.atP2);
-      assert.strictEqual(moved.atP3, first.atP3);
-      assert.strictEqual(moved.otherLaneKey, first.otherLaneKey);
-      // The lineage name follows the latest definition, so the remap shows.
-      assert.strictEqual(await nameOf(moved.atP2), "Beta");
-      assert.strictEqual(await nameOf(moved.atP3), "Alpha");
-      assert.deepStrictEqual(await runIdsOf(workspace, moved.atP2), [1, 2]);
-      assert.deepStrictEqual(await runIdsOf(workspace, moved.atP3), [1, 2]);
-
-      // Replace: the lane at p3 is swapped for a different one in place.
-      const replaced = await runWith([
-        write("s"),
-        lane("Beta", "b"),
-        lane("Gamma", "g"),
-      ]);
-      assert.strictEqual(replaced.childKey, first.childKey);
-      assert.strictEqual(replaced.atP2, first.atP2);
-      assert.strictEqual(replaced.atP3, first.atP3);
-      assert.strictEqual(await nameOf(replaced.atP3), "Gamma");
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, replaced.atP2),
-        [1, 2, 3]
-      );
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, replaced.atP3),
-        [1, 2, 3]
-      );
-
-      // Nothing was created or attached elsewhere: no new lineage, each
-      // history stays with its own parent step's lineage, and the other
-      // step's lineages did not change identity or name.
-      assert.deepStrictEqual(
-        await lineages.listLineageKeys(workspace),
-        lineageKeys
-      );
-      assert.deepStrictEqual(
-        (await lineages.readDescriptor(workspace, first.childKey))
-          .childLineages,
-        { p2: first.atP2, p3: first.atP3 }
-      );
-      for (const key of [first.atP2, first.atP3]) {
-        await assertRunsBelongTo(key, first.childKey);
-        assert.deepStrictEqual(
-          (await lineages.readDescriptor(workspace, key)).parentLineage
-            ?.workflowKey,
-          first.childKey
-        );
-      }
-      await assertRunsBelongTo(first.otherLaneKey, first.otherKey);
-      assert.strictEqual(await nameOf(first.otherLaneKey), "Other lane");
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, first.otherLaneKey),
-        [1, 2, 3]
-      );
-    } finally {
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  /**
-   * Run a parent whose first step launches an inline child, then make
-   * `occupy` hold that child lineage before the parent's second run reaches
-   * the step. The step has `onFail: continue`, so the parent completes.
-   */
-  async function launchIntoOccupiedChildLineage(
-    prefix: string,
-    occupy: (
-      workspace: string,
-      child: { workflowKey: WorkflowKey; runRef: RunRef }
-    ) => Promise<() => Promise<void>>
-  ): Promise<void> {
-    const workspace = makeTempDir(prefix);
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    const lineages = new WorkflowLineageRepository();
-    let vacate: (() => Promise<void>) | undefined;
-    try {
-      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
-      await writeJson(parentPath, {
-        steps: [
-          {
-            type: "workflow",
-            onFail: "continue",
-            workflow: {
-              type: "script",
-              script: "node -e \"process.stdout.write('x')\"",
-            },
-          },
-          { type: "script", script: "node -e \"process.stdout.write('y')\"" },
         ],
       });
       const parent = createInstance();
       instances.push(parent);
       assert.strictEqual(await parent.loadPromptFile(parentPath), true);
       await rerunParent(parent);
-      const older = childRunOf(parent, 0);
-      vacate = await occupy(workspace, older);
-      const olderRunFile = WorkflowPaths.runFilePath(
-        workspace,
-        older.workflowKey,
-        older.runRef
-      );
-      const olderBytes = await fs.readFile(olderRunFile, "utf8");
-      const launchesBefore = instances.length;
+      const first = recordedChildAddress(parent, 1);
+      assert.strictEqual(first.child[0].attempt, 1);
 
-      await rerunParent(parent);
-
+      // Rewind the parent to its workflow step: the step's `_runtime`
+      // (and with it the child record) is cleared, so the step runs again
+      // as a new attempt rather than settling from attempt 1.
       const state = parent.promptQueue.getState();
-      // onFail: continue records the start failure and goes on.
-      const failure = state.steps[0]?._runtime?.failureMessage ?? "";
-      assert.ok(
-        failure.startsWith("Sub-workflow could not start: ") &&
-          failure.includes("cannot start a new run") &&
-          failure.includes(older.runRef),
-        JSON.stringify({ runtime: state.steps[0]?._runtime, older })
-      );
-      assert.strictEqual(state.results[1]?.status, STEP_STATUS.COMPLETED);
-      // The older run, its working file and the head are untouched, and the
-      // refused launch left nothing in the lineage.
-      assert.strictEqual(await fs.readFile(olderRunFile, "utf8"), olderBytes);
-      const descriptor = await lineages.readDescriptor(
+      const rewind = await WorkingFileManager.beginPendingRewind(
         workspace,
-        older.workflowKey
-      );
-      assert.strictEqual(descriptor.latestRunRef, older.runRef);
-      assert.strictEqual(descriptor.nextRunId, 2);
-      assert.deepStrictEqual(
-        await lineages.listRunRefs(workspace, older.workflowKey),
-        [older.runRef]
-      );
-      await assert.rejects(
-        fs.access(WorkflowPaths.draftFilePath(workspace, older.workflowKey))
-      );
-      assert.ok(instances.length > launchesBefore, "a launch was attempted");
-      await vacate();
-      vacate = undefined;
-
-      // Once the older run lets go, the next parent run reuses the lineage.
-      await rerunParent(parent);
-      const next = childRunOf(parent, 0);
-      assert.strictEqual(next.workflowKey, older.workflowKey);
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, older.workflowKey),
-        [1, 2]
-      );
-    } finally {
-      await vacate?.();
-      await disposeAll(instances, workspace);
-    }
-  }
-
-  test("an older child run that still holds the lineage's runner lock fails a newer parent's launch through onFail", async () => {
-    await launchIntoOccupiedChildLineage(
-      "ctrlyoke-child-lineage-locked-",
-      async (workspace, child) => {
-        // A live owner: an executing older child, or a spent one retaining
-        // its lock for a terminal.
-        const ownerToken = WorkflowLockManager.generateOwnerToken();
-        await WorkflowLockManager.acquireLock(workspace, child.workflowKey, {
-          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
-          workflowKey: child.workflowKey,
-          runRef: child.runRef,
-          runner: "vscode",
-          pid: process.pid,
-          hostInstanceId: "older-child-host",
-          executionInstanceId: "older-child-execution",
-          ownerToken,
-          startedAt: Date.now(),
-          lastHeartbeat: Date.now(),
-        });
-        const lockPath = WorkflowPaths.runnerLockPath(
-          workspace,
-          child.workflowKey
-        );
-        const lockBytes = await fs.readFile(lockPath, "utf8");
-        return async () => {
-          // The refused launch never touched the holder's lock.
-          assert.strictEqual(await fs.readFile(lockPath, "utf8"), lockBytes);
-          await WorkflowLockManager.releaseLock(
+        state.workflowKey!,
+        state.runRef!,
+        1,
+        state.definitionRevision,
+        (
+          await new WorkflowLineageRepository().readDescriptor(
             workspace,
-            child.workflowKey,
-            ownerToken
-          );
-        };
-      }
-    );
-  });
-
-  test("an older paused child run fails a newer parent's launch through onFail", async () => {
-    await launchIntoOccupiedChildLineage(
-      "ctrlyoke-child-lineage-paused-",
-      async (workspace, child) => {
-        // A paused run holds no lock; its run file says who owns the lineage.
-        const runFile = WorkflowPaths.runFilePath(
-          workspace,
-          child.workflowKey,
-          child.runRef
-        );
-        const original = await fs.readFile(runFile, "utf8");
-        const paused = JSON.parse(original) as WorkingFile;
-        paused._runtime = {
-          ...paused._runtime!,
-          executionState: EXECUTION_STATES.PAUSED,
-        };
-        await fs.writeFile(runFile, JSON.stringify(paused, null, 2));
-        return async () => {
-          await fs.writeFile(runFile, original);
-        };
-      }
-    );
-  });
-
-  test("a child lineage whose back-link names another step is not reused", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-lineage-mismatch-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    const lineages = new WorkflowLineageRepository();
-    try {
-      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
-      await writeJson(parentPath, {
-        steps: [
-          {
-            type: "workflow",
-            workflow: {
-              type: "script",
-              script: "node -e \"process.stdout.write('x')\"",
-            },
-          },
-        ],
-      });
-      const parent = createInstance();
-      instances.push(parent);
-      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
-      await rerunParent(parent);
-      const first = childRunOf(parent, 0);
-      const descriptorPath = WorkflowPaths.descriptorPath(
-        workspace,
-        first.workflowKey
+            state.workflowKey!
+          )
+        ).revision
       );
-      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
-      descriptor.parentLineage = {
-        ...descriptor.parentLineage,
-        stepKey: "another-step",
-      };
-      const mismatched = JSON.stringify(descriptor, null, 2);
-      await fs.writeFile(descriptorPath, mismatched);
-
-      await rerunParent(parent);
-      const second = childRunOf(parent, 0);
-      assert.notStrictEqual(second.workflowKey, first.workflowKey);
-      assert.deepStrictEqual(
-        await runIdsOf(workspace, second.workflowKey),
-        [1]
+      const rewound = rewind.workingFile.steps?.[1];
+      assert.ok(rewound && isSubWorkflowStep(rewound));
+      assert.strictEqual(rewound._runtime?.childRun, undefined);
+      await withoutStopFallback(() =>
+        parent.executeContinuationAtRun(
+          state.workflowKey!,
+          state.runRef!,
+          rewind.definitionRevision
+        )
       );
-      // The lineage it declined is left exactly as it was.
-      assert.strictEqual(await fs.readFile(descriptorPath, "utf8"), mismatched);
-      assert.deepStrictEqual(
-        await lineages.listRunRefs(workspace, first.workflowKey),
-        [first.runRef]
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
       );
-      const parentDescriptor = await lineages.readDescriptor(
-        workspace,
-        parent.promptQueue.getState().workflowKey!
-      );
-      assert.deepStrictEqual(Object.values(parentDescriptor.childLineages!), [
-        second.workflowKey,
+      const second = recordedChildAddress(parent, 1);
+      assert.deepStrictEqual(rootOf(second), rootOf(first));
+      assert.deepStrictEqual(second.child, [
+        { segment: first.child[0].segment, attempt: 2 },
       ]);
+      assert.deepStrictEqual(await attemptsBeside(workspace, second), [
+        "1",
+        "2",
+      ]);
+      assert.strictEqual(
+        await countLines(path.join(workspace, "child-ran")),
+        2
+      );
     } finally {
       await disposeAll(instances, workspace);
     }
@@ -4896,7 +4639,8 @@ suite("Sub-workflow host end to end", () => {
       const execution = parent.executeLoadedPromptFile();
       await waitForFile(waiting);
       const child = instances[instances.length - 1]!;
-      const identity = child.promptQueue.getState();
+      const identity = child.getRunAddress();
+      assert.ok(identity?.child, "the inline child runs under its parent");
       await parent.stop();
       await execution;
       await fs.writeFile(sentinel, "go");
@@ -4908,28 +4652,9 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(parent.promptQueue.getState().status, "completed");
       const reattached = instances[instances.length - 1]!;
       assert.notStrictEqual(reattached, child);
-      assert.strictEqual(
-        reattached.promptQueue.getState().workflowKey,
-        identity.workflowKey
-      );
-      assert.strictEqual(
-        reattached.promptQueue.getState().runRef,
-        identity.runRef
-      );
-      const childRunsDirectory = path.dirname(
-        path.dirname(
-          parent.outputHistoryManager.getHistoryFilePath(
-            identity.workflowKey!,
-            identity.runRef!
-          )
-        )
-      );
-      assert.strictEqual(
-        (await fs.readdir(childRunsDirectory)).filter((entry) =>
-          entry.startsWith("run-")
-        ).length,
-        1
-      );
+      assert.deepStrictEqual(reattached.getRunAddress(), identity);
+      // D6 continued attempt 1; it published no attempt 2.
+      assert.deepStrictEqual(await attemptsBeside(workspace, identity), ["1"]);
     } finally {
       for (const instance of instances) {
         await instance.outputHistoryManager.flushPendingIndexRefresh();
@@ -4966,13 +4691,13 @@ suite("Sub-workflow host end to end", () => {
   ): WorkflowInstance {
     const step = parent.promptQueue.getState().steps[stepIndex];
     assert.ok(isSubWorkflowStep(step));
-    // Concurrent lanes can share a run timestamp, so match the lineage too.
+    const address = recordedChildAddress(parent, stepIndex);
     const child = instances.find((instance) => {
-      const { workflowKey, runRef } = instance.promptQueue.getState();
+      const own = instance.getRunAddress();
       return (
         instance !== parent &&
-        workflowKey === step._runtime?.childWorkflowKey &&
-        runRef === step._runtime?.childRunRef
+        own !== undefined &&
+        WorkflowPaths.isSameRunAddress(own, address)
       );
     });
     assert.ok(child, "the step's child instance");
@@ -5288,7 +5013,7 @@ suite("Sub-workflow host end to end", () => {
       });
       assert.strictEqual(parent.promptQueue.getState().status, "stopped");
       const stoppedChild = launchedChild(instances, parent);
-      const childRunRef = stoppedChild.promptQueue.getState().runRef;
+      const childRun = runKeyOf(stoppedChild);
 
       await fs.writeFile(path.join(probe, "sentinel"), "go");
       const state = parent.promptQueue.getState();
@@ -5305,14 +5030,10 @@ suite("Sub-workflow host end to end", () => {
 
       // The step still names the stopped child's run, and a second instance
       // continued that run rather than launching a new lineage.
-      assert.strictEqual(
-        launchedChild(instances, parent).promptQueue.getState().runRef,
-        childRunRef
-      );
+      assert.strictEqual(runKeyOf(launchedChild(instances, parent)), childRun);
       const continued = instances.filter(
         (instance) =>
-          instance !== stoppedChild &&
-          instance.promptQueue.getState().runRef === childRunRef
+          instance !== stoppedChild && runKeyOf(instance) === childRun
       );
       assert.strictEqual(
         continued.length,
@@ -5387,7 +5108,7 @@ suite("Sub-workflow host end to end", () => {
       assert.notStrictEqual(parent.promptQueue.getState().status, "completed");
       const failedChild = launchedChild(instances, parent);
       assert.strictEqual(failedChild.promptQueue.getState().status, "error");
-      const childRunRef = failedChild.promptQueue.getState().runRef;
+      const childRun = runKeyOf(failedChild);
 
       const state = parent.promptQueue.getState();
       await parent.executeContinuationAtRun(
@@ -5405,7 +5126,7 @@ suite("Sub-workflow host end to end", () => {
         (instance) =>
           instance !== parent &&
           instance !== failedChild &&
-          instance.promptQueue.getState().runRef === childRunRef
+          runKeyOf(instance) === childRun
       );
       assert.strictEqual(continued.length, 1, "the failed child is continued");
       const child = continued[0];
@@ -5427,7 +5148,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  // ── I7: continuing a child run directly ─────────────────────────────────
+  // ── I7: a child run is continued only through its parent ──────────────
 
   const SECOND_STEP_SCRIPT =
     "node -e \"require('fs').appendFileSync('marker','second\\n')\"";
@@ -5439,12 +5160,8 @@ suite("Sub-workflow host end to end", () => {
   async function stopParentMidTwoStepChild(
     workspace: string,
     createInstance: () => WorkflowInstance,
-    instances: WorkflowInstance[],
-    onFail?: "continue"
-  ): Promise<{
-    parent: WorkflowInstance;
-    child: { workflowKey: WorkflowKey; runRef: RunRef };
-  }> {
+    instances: WorkflowInstance[]
+  ): Promise<{ parent: WorkflowInstance; child: ChildRunAddress }> {
     await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
       steps: [
         { type: "script", script: startFinishScript("sentinel") },
@@ -5453,13 +5170,7 @@ suite("Sub-workflow host end to end", () => {
     });
     const parentPath = path.join(workspace, "parent.ctrlyoke.json");
     await writeJson(parentPath, {
-      steps: [
-        {
-          type: "workflow",
-          workflow: "child.ctrlyoke.json",
-          ...(onFail ? { onFail } : {}),
-        },
-      ],
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
     });
     const parent = createInstance();
     instances.push(parent);
@@ -5476,763 +5187,129 @@ suite("Sub-workflow host end to end", () => {
       stopped.promptQueue.getState().results[0].status,
       STEP_STATUS.CANCELLED
     );
-    return { parent, child: childRunOf(parent, 0) };
-  }
-
-  /** Continues `child` from a fresh instance, as the CLI or its own row does. */
-  async function continueChildDirectly(
-    workspace: string,
-    createInstance: () => WorkflowInstance,
-    instances: WorkflowInstance[],
-    child: { workflowKey: WorkflowKey; runRef: RunRef }
-  ): Promise<WorkflowInstance> {
-    const target = await RunContinuationService.validateContinuationTarget(
-      workspace,
-      { workflowKey: child.workflowKey, runRef: child.runRef }
-    );
-    const direct = createInstance();
-    instances.push(direct);
-    await direct.executeContinuationAtRun(
-      child.workflowKey,
-      child.runRef,
-      target.definitionRevision
-    );
-    return direct;
+    return { parent, child: recordedChildAddress(parent, 0) };
   }
 
   async function runFileAndManifestBytes(
     workspace: string,
-    run: { workflowKey: WorkflowKey; runRef: RunRef }
+    run: RunAddress
   ): Promise<string[]> {
     return Promise.all([
-      fs.readFile(
-        WorkflowPaths.runFilePath(workspace, run.workflowKey, run.runRef),
-        "utf8"
-      ),
-      fs.readFile(
-        WorkflowPaths.manifestPath(workspace, run.workflowKey, run.runRef),
-        "utf8"
-      ),
+      fs.readFile(WorkflowPaths.runAddressFilePath(workspace, run), "utf8"),
+      fs.readFile(WorkflowPaths.runAddressManifestPath(workspace, run), "utf8"),
     ]);
   }
 
-  test("a stopped child run continued directly re-runs the step its stop interrupted (I7)", async () => {
+  test("a stopped child run refuses a direct continue or resume, unchanged, and its parent's continue re-runs the interrupted step (I7)", async () => {
     const workspace = makeTempDir("ctrlyoke-child-direct-continue-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    try {
-      const { child } = await stopParentMidTwoStepChild(
-        workspace,
-        createInstance,
-        instances
-      );
-      await fs.writeFile(path.join(workspace, "sentinel"), "go");
-
-      const direct = await continueChildDirectly(
-        workspace,
-        createInstance,
-        instances,
-        child
-      );
-
-      assert.strictEqual(direct.promptQueue.getState().runRef, child.runRef);
-      assert.strictEqual(direct.promptQueue.getState().status, "completed");
-      // The interrupted step ran again, then the run went on.
-      assert.strictEqual(
-        await fs.readFile(path.join(workspace, "marker"), "utf8"),
-        "start\nstart\ndone\nsecond\n"
-      );
-      // The continue took and gave back the child lineage's runner lock.
-      await assert.rejects(
-        fs.access(WorkflowPaths.runnerLockPath(workspace, child.workflowKey))
-      );
-    } finally {
-      await fs
-        .writeFile(path.join(workspace, "sentinel"), "go")
-        .catch(() => {});
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  test("a stopped child run resumed on its loaded instance re-runs the step its stop interrupted (I7)", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-resident-resume-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    try {
-      const { child } = await stopParentMidTwoStepChild(
-        workspace,
-        createInstance,
-        instances
-      );
-      await fs.writeFile(path.join(workspace, "sentinel"), "go");
-      // The dashboard's Continue on a loaded run: load it, then resume it.
-      const resident = createInstance();
-      instances.push(resident);
-      await resident.loadWorkingFile(
-        WorkflowPaths.runFilePath(workspace, child.workflowKey, child.runRef)
-      );
-      assert.strictEqual(resident.promptQueue.getState().status, "stopped");
-
-      await resident.resume();
-
-      assert.strictEqual(resident.promptQueue.getState().status, "completed");
-      assert.strictEqual(
-        await fs.readFile(path.join(workspace, "marker"), "utf8"),
-        "start\nstart\ndone\nsecond\n"
-      );
-      await assert.rejects(
-        fs.access(WorkflowPaths.runnerLockPath(workspace, child.workflowKey))
-      );
-    } finally {
-      await fs
-        .writeFile(path.join(workspace, "sentinel"), "go")
-        .catch(() => {});
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  test("an imported child run continued directly keeps the top-level rule and moves past its interrupted step", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-direct-imported-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    try {
-      const { child } = await stopParentMidTwoStepChild(
-        workspace,
-        createInstance,
-        instances
-      );
-      // A bundle's parent hints are not authority on this machine.
-      await new WorkflowLineageRepository().updateDescriptor(
-        workspace,
-        child.workflowKey,
-        (descriptor) => ({
-          ...descriptor,
-          importedFrom: {
-            kind: RUN_IMPORT_SOURCE_KINDS.RUN_BUNDLE,
-            provenance: {
-              workflowKey: child.workflowKey,
-              runRef: child.runRef,
-              runId: 1,
-              steps: [],
-            },
-            sourceRoot: path.join(workspace, "elsewhere"),
-            exportedAt: new Date(0).toISOString(),
-            exportedByVersion: "0.0.0",
-            bundleName: "child.ctrlyoke-run.zip",
-          },
-        })
-      );
-      await fs.writeFile(path.join(workspace, "sentinel"), "go");
-
-      const direct = await continueChildDirectly(
-        workspace,
-        createInstance,
-        instances,
-        child
-      );
-
-      assert.strictEqual(direct.promptQueue.getState().status, "completed");
-      assert.strictEqual(
-        direct.promptQueue.getState().results[0].status,
-        STEP_STATUS.CANCELLED
-      );
-      assert.strictEqual(
-        await fs.readFile(path.join(workspace, "marker"), "utf8"),
-        "start\nsecond\n"
-      );
-    } finally {
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  test("a child run held by another owner refuses a direct continue and stays unchanged", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-direct-locked-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    let ownerToken: string | undefined;
-    let held: { workflowKey: WorkflowKey } | undefined;
-    try {
-      const { child } = await stopParentMidTwoStepChild(
-        workspace,
-        createInstance,
-        instances
-      );
-      const target = await RunContinuationService.validateContinuationTarget(
-        workspace,
-        { workflowKey: child.workflowKey, runRef: child.runRef }
-      );
-      // Another owner (a parent's reattach or a newer launch, in another
-      // process) took the lineage between validation and the continue.
-      ownerToken = WorkflowLockManager.generateOwnerToken();
-      await WorkflowLockManager.acquireLock(workspace, child.workflowKey, {
-        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
-        workflowKey: child.workflowKey,
-        runRef: child.runRef,
-        runner: "cli",
-        pid: process.pid,
-        hostInstanceId: "other-host",
-        executionInstanceId: "other-execution",
-        ownerToken,
-        startedAt: Date.now(),
-        lastHeartbeat: Date.now(),
-      });
-      held = child;
-      const lockPath = WorkflowPaths.runnerLockPath(
-        workspace,
-        child.workflowKey
-      );
-      const lockBytes = await fs.readFile(lockPath, "utf8");
-      const before = await runFileAndManifestBytes(workspace, child);
-
-      const direct = createInstance();
-      instances.push(direct);
-      await assert.rejects(
-        direct.executeContinuationAtRun(
-          child.workflowKey,
-          child.runRef,
-          target.definitionRevision
-        ),
-        (error: unknown) =>
-          error instanceof Error &&
-          error.message.includes(`cannot continue run ${child.runRef}`)
-      );
-
-      assert.deepStrictEqual(
-        await runFileAndManifestBytes(workspace, child),
-        before
-      );
-      assert.strictEqual(await fs.readFile(lockPath, "utf8"), lockBytes);
-      assert.strictEqual(
-        await fs.readFile(path.join(workspace, "marker"), "utf8"),
-        "start\n"
-      );
-    } finally {
-      if (held && ownerToken) {
-        await WorkflowLockManager.releaseLock(
-          workspace,
-          held.workflowKey,
-          ownerToken
-        );
-      }
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  test("a direct continue holding a child run refuses the parent's reattach and a newer parent's launch, and keeps head and draft", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-direct-race-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    const lineages = new WorkflowLineageRepository();
-    let continuation: Promise<WorkflowInstance> | undefined;
     try {
       const { parent, child } = await stopParentMidTwoStepChild(
         workspace,
         createInstance,
-        instances,
-        "continue"
-      );
-      const stoppedParentRun = parent.promptQueue.getState();
-      const marker = path.join(workspace, "marker");
-
-      continuation = continueChildDirectly(
-        workspace,
-        createInstance,
-        instances,
-        child
-      );
-      // The direct continue re-runs the interrupted step and waits in it.
-      let markerText = "";
-      await waitFor(
-        "the direct continue to re-run the interrupted step",
-        () => {
-          void fs.readFile(marker, "utf8").then((text) => {
-            markerText = text;
-          });
-          return markerText === "start\nstart\n";
-        },
-        10000,
-        () => JSON.stringify(markerText)
-      );
-
-      const draftPath = WorkflowPaths.draftFilePath(
-        workspace,
-        child.workflowKey
-      );
-      const draftBytes = JSON.stringify({
-        steps: [{ prompt: "retained draft" }],
-      });
-      await fs.mkdir(path.dirname(draftPath), { recursive: true });
-      await fs.writeFile(draftPath, draftBytes);
-
-      const assertLineageUnchanged = async () => {
-        const descriptor = await lineages.readDescriptor(
-          workspace,
-          child.workflowKey
-        );
-        assert.strictEqual(descriptor.latestRunRef, child.runRef);
-        assert.deepStrictEqual(
-          await lineages.listRunRefs(workspace, child.workflowKey),
-          [child.runRef]
-        );
-        assert.strictEqual(await fs.readFile(draftPath, "utf8"), draftBytes);
-      };
-      const stepFailure = () =>
-        parent.promptQueue.getState().steps[0]?._runtime?.failureMessage ?? "";
-
-      // The stopped parent continues and tries to reattach (D6).
-      await parent.executeContinuationAtRun(
-        stoppedParentRun.workflowKey!,
-        stoppedParentRun.runRef!,
-        stoppedParentRun.definitionRevision
-      );
-      assert.ok(
-        stepFailure().includes(`cannot continue run ${child.runRef}`),
-        stepFailure()
-      );
-      await assertLineageUnchanged();
-
-      // A newer parent run reaches the same step.
-      await parent.executeLoadedPromptFile();
-      assert.notStrictEqual(
-        parent.promptQueue.getState().runRef,
-        stoppedParentRun.runRef
-      );
-      assert.ok(
-        stepFailure().includes("cannot start a new run") &&
-          stepFailure().includes(child.runRef),
-        stepFailure()
-      );
-      await assertLineageUnchanged();
-
-      await fs.writeFile(path.join(workspace, "sentinel"), "go");
-      const direct = await continuation;
-      continuation = undefined;
-      assert.strictEqual(direct.promptQueue.getState().status, "completed");
-      assert.strictEqual(
-        await fs.readFile(marker, "utf8"),
-        "start\nstart\ndone\nsecond\n"
-      );
-      await assertLineageUnchanged();
-    } finally {
-      await fs
-        .writeFile(path.join(workspace, "sentinel"), "go")
-        .catch(() => {});
-      await continuation?.catch(() => undefined);
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  test("a direct continue of an older child run refuses the parent's reattach and a newer launch, and never replaces the newer head", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-direct-race-head-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    const lineages = new WorkflowLineageRepository();
-    let continuation: Promise<WorkflowInstance> | undefined;
-    try {
-      const { parent, child: older } = await stopParentMidTwoStepChild(
-        workspace,
-        createInstance,
-        instances,
-        "continue"
-      );
-      const stoppedParentRun = parent.promptQueue.getState();
-      const marker = path.join(workspace, "marker");
-
-      // A newer parent run launches the step into the same lineage and
-      // finishes it: the lineage's head is now a newer child run.
-      await fs.writeFile(path.join(workspace, "sentinel"), "go");
-      await parent.executeLoadedPromptFile();
-      const newer = childRunOf(parent, 0);
-      assert.strictEqual(newer.workflowKey, older.workflowKey);
-      assert.notStrictEqual(newer.runRef, older.runRef);
-      assert.strictEqual(parent.promptQueue.getState().status, "completed");
-      await fs.rm(path.join(workspace, "sentinel"));
-      const runRefsBefore = await lineages.listRunRefs(
-        workspace,
-        older.workflowKey
-      );
-      // Newest first.
-      assert.deepStrictEqual(runRefsBefore, [newer.runRef, older.runRef]);
-      const newerBytes = await runFileAndManifestBytes(workspace, newer);
-      const markerAtStart = await fs.readFile(marker, "utf8");
-
-      // The older run continues on its own and waits in its interrupted step.
-      continuation = continueChildDirectly(
-        workspace,
-        createInstance,
-        instances,
-        older
-      );
-      let markerText = markerAtStart;
-      await waitFor(
-        "the direct continue of the older run to re-run its interrupted step",
-        () => {
-          void fs.readFile(marker, "utf8").then((text) => {
-            markerText = text;
-          });
-          return markerText === `${markerAtStart}start\n`;
-        },
-        10000,
-        () => JSON.stringify(markerText)
-      );
-
-      const assertHeadUnchanged = async () => {
-        const descriptor = await lineages.readDescriptor(
-          workspace,
-          older.workflowKey
-        );
-        assert.strictEqual(descriptor.latestRunRef, newer.runRef);
-        assert.deepStrictEqual(
-          await lineages.listRunRefs(workspace, older.workflowKey),
-          runRefsBefore
-        );
-        assert.deepStrictEqual(
-          await runFileAndManifestBytes(workspace, newer),
-          newerBytes
-        );
-      };
-      const stepFailure = () =>
-        parent.promptQueue.getState().steps[0]?._runtime?.failureMessage ?? "";
-      await assertHeadUnchanged();
-
-      // The stopped parent run continues and tries to reattach (D6).
-      await parent.executeContinuationAtRun(
-        stoppedParentRun.workflowKey!,
-        stoppedParentRun.runRef!,
-        stoppedParentRun.definitionRevision
-      );
-      // The older run still holds the lineage, so the parent's step is
-      // refused (it reports a start, not a continue, with a newer head).
-      assert.ok(
-        stepFailure().includes("cannot start a new run") &&
-          stepFailure().includes(older.runRef),
-        stepFailure()
-      );
-      await assertHeadUnchanged();
-
-      // Yet another parent run reaches the step.
-      await parent.executeLoadedPromptFile();
-      assert.ok(
-        stepFailure().includes("cannot start a new run") &&
-          stepFailure().includes(older.runRef),
-        stepFailure()
-      );
-      await assertHeadUnchanged();
-
-      await fs.writeFile(path.join(workspace, "sentinel"), "go");
-      const direct = await continuation;
-      continuation = undefined;
-      assert.strictEqual(direct.promptQueue.getState().status, "completed");
-      assert.strictEqual(direct.promptQueue.getState().runRef, older.runRef);
-      await assertHeadUnchanged();
-    } finally {
-      await fs
-        .writeFile(path.join(workspace, "sentinel"), "go")
-        .catch(() => {});
-      await continuation?.catch(() => undefined);
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  /**
-   * A managed parent (`keep: true`) in `flows/`, whose inline child runs in
-   * the parent's worktree: its first step records its cwd and waits on
-   * `sentinel` in `probe`, its second sends `./notes.prompt.md`. Returns once
-   * the parent is stopped inside that first step.
-   */
-  async function stopManagedParentMidInlineChild(
-    workspace: string,
-    probe: string,
-    createInstance: () => WorkflowInstance,
-    instances: WorkflowInstance[]
-  ): Promise<{
-    parentPath: string;
-    child: { workflowKey: WorkflowKey; runRef: RunRef };
-  }> {
-    initGitRepository(workspace);
-    const flows = path.join(workspace, "flows");
-    await fs.mkdir(flows, { recursive: true });
-    await fs.writeFile(path.join(flows, "notes.prompt.md"), "FROM-FLOWS");
-    // A root decoy: losing the parent's folder as the base finds it.
-    await fs.writeFile(path.join(workspace, "notes.prompt.md"), "WRONG");
-    const probeDir = probe.replace(/\\/g, "\\\\");
-    const waitScript =
-      "node -e \"const fs=require('fs');fs.appendFileSync('" +
-      probeDir +
-      "/cwd',process.cwd()+'\\n');const t=setInterval(()=>{if(fs.existsSync('" +
-      probeDir +
-      "/sentinel')){clearInterval(t);process.exit(0)}},50)\"";
-    const parentPath = path.join(flows, "parent.ctrlyoke.json");
-    await writeJson(parentPath, {
-      worktree: { mode: "managed", keep: true },
-      steps: [
-        {
-          type: "workflow",
-          workflow: {
-            steps: [
-              { type: "script", script: waitScript },
-              { prompt: "./notes.prompt.md" },
-            ],
-          },
-        },
-      ],
-    });
-    commitAll(workspace, "add parent");
-
-    const parent = createInstance();
-    instances.push(parent);
-    assert.strictEqual(await parent.loadPromptFile(parentPath), true);
-    const execution = parent.executeLoadedPromptFile();
-    await waitForFile(path.join(probe, "cwd"));
-    await withoutStopFallback(async () => {
-      await parent.stop();
-      await execution;
-    });
-    assert.strictEqual(parent.promptQueue.getState().status, "stopped");
-    return { parentPath, child: childRunOf(parent, 0) };
-  }
-
-  test("a child continued directly runs in its parent's recorded worktree and resolves from its recorded base", async function () {
-    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
-    this.timeout(120_000);
-    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
-      shortTimeoutMs: 60_000,
-      mutationTimeoutMs: 120_000,
-    });
-    const workspace = makeTempDir("ctrlyoke-child-direct-worktree-");
-    // Outside the repository, so probing never dirties either checkout.
-    const probe = makeTempDir("ctrlyoke-child-direct-worktree-probe-");
-    const recorder = new MockHarnessIntegration(undefined, false);
-    const { createInstance, instances } = makeInstanceFactory(
-      workspace,
-      recorder
-    );
-    try {
-      const { parentPath, child } = await stopManagedParentMidInlineChild(
-        workspace,
-        probe,
-        createInstance,
         instances
       );
-      const recorded = await readRunLaunchContext(workspace, child);
-      assert.ok(recorded?.executionRoot, "the launch recorded its root");
-      assert.notStrictEqual(
-        path.resolve(recorded.executionRoot),
-        path.resolve(workspace),
-        "the parent ran in its own worktree"
-      );
-      await fs.writeFile(path.join(probe, "sentinel"), "go");
-
-      const direct = await continueChildDirectly(
-        workspace,
-        createInstance,
-        instances,
-        child
-      );
-
-      assert.strictEqual(
-        direct.promptQueue.getState().status,
-        "completed",
-        JSON.stringify(direct.promptQueue.getState().results)
-      );
-      const cwds = (await fs.readFile(path.join(probe, "cwd"), "utf8"))
-        .split("\n")
-        .filter(Boolean);
-      assert.strictEqual(cwds.length, 2, "ran once, then once more continued");
-      for (const cwd of cwds) {
-        assert.strictEqual(
-          await fs.realpath(cwd),
-          await fs.realpath(recorded.executionRoot)
-        );
-      }
-      // `./` resolved beside the parent's file, its recorded base.
-      assert.deepStrictEqual(recorder.sentPrompts, ["FROM-FLOWS"]);
-      assert.strictEqual(direct.getSourceDefinitionPath(), parentPath);
-    } finally {
-      restoreGitTimeouts();
-      await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
-      await disposeAll(instances, workspace);
-      removeTempDir(probe);
-    }
-  });
-
-  test("a child continued directly refuses, unchanged, while another run holds its root's lease or once the root is gone", async function () {
-    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
-    this.timeout(120_000);
-    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
-      shortTimeoutMs: 60_000,
-      mutationTimeoutMs: 120_000,
-    });
-    const workspace = makeTempDir("ctrlyoke-child-direct-lease-");
-    const probe = makeTempDir("ctrlyoke-child-direct-lease-probe-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    let lease: { release(): Promise<void> } | undefined;
-    try {
-      const { child } = await stopManagedParentMidInlineChild(
-        workspace,
-        probe,
-        createInstance,
-        instances
-      );
-      const recorded = await readRunLaunchContext(workspace, child);
-      assert.ok(recorded?.executionRoot);
-      const executionRoot = recorded.executionRoot;
-      const target = await RunContinuationService.validateContinuationTarget(
-        workspace,
-        { workflowKey: child.workflowKey, runRef: child.runRef }
-      );
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
       const before = await runFileAndManifestBytes(workspace, child);
-      const continueDirectly = () => {
-        const direct = createInstance();
-        instances.push(direct);
-        return direct.executeContinuationAtRun(
-          child.workflowKey,
-          child.runRef,
-          target.definitionRevision
-        );
-      };
-      const assertUnchanged = async () => {
-        assert.deepStrictEqual(
-          await runFileAndManifestBytes(workspace, child),
-          before
-        );
-        await assert.rejects(
-          fs.access(WorkflowPaths.runnerLockPath(workspace, child.workflowKey))
-        );
-        const cwds = (await fs.readFile(path.join(probe, "cwd"), "utf8"))
-          .split("\n")
-          .filter(Boolean);
-        assert.strictEqual(cwds.length, 1, "nothing ran again");
-      };
 
-      // Another run works in the parent's worktree, as the parent would.
-      lease = await ExecutionRootLeaseManager.acquireLease({
-        mode: "exclusive-worktree",
-        stateRoot: workspace,
-        executionRoot,
-        workflowKey: "other-workflow",
-        runRef: "run-other",
-        runner: "cli",
-        instanceId: "other-instance",
-      });
-      await assert.rejects(continueDirectly(), /Execution root is in use/);
-      await assertUnchanged();
-      await lease.release();
-      lease = undefined;
-
-      // The parent's worktree has since been removed.
-      execFileSync("git", [
-        "-C",
-        workspace,
-        "worktree",
-        "remove",
-        "--force",
-        executionRoot,
-      ]);
+      // The CLI's or a row's Continue: refused before anything is written.
       await assert.rejects(
-        continueDirectly(),
-        (error: unknown) =>
-          error instanceof Error &&
-          error.message.includes(executionRoot) &&
-          error.message.includes("no longer exists")
-      );
-      await assertUnchanged();
-    } finally {
-      restoreGitTimeouts();
-      await lease?.release().catch(() => undefined);
-      await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
-      await disposeAll(instances, workspace);
-      removeTempDir(probe);
-    }
-  });
-
-  test("a paused child continued directly whose root is gone refuses, leaves no lock, and claims again on the next attempt", async function () {
-    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
-    this.timeout(120_000);
-    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
-      shortTimeoutMs: 60_000,
-      mutationTimeoutMs: 120_000,
-    });
-    const workspace = makeTempDir("ctrlyoke-child-direct-paused-");
-    const probe = makeTempDir("ctrlyoke-child-direct-paused-probe-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    let ownerToken: string | undefined;
-    let held: WorkflowKey | undefined;
-    try {
-      const { child } = await stopManagedParentMidInlineChild(
-        workspace,
-        probe,
-        createInstance,
-        instances
-      );
-      const recorded = await readRunLaunchContext(workspace, child);
-      assert.ok(recorded?.executionRoot);
-      const executionRoot = recorded.executionRoot;
-      // A loaded paused run restores PAUSED, which is an active state.
-      const runFilePath = WorkflowPaths.runFilePath(
-        workspace,
-        child.workflowKey,
-        child.runRef
-      );
-      const runFile = JSON.parse(await fs.readFile(runFilePath, "utf8"));
-      runFile._runtime = { ...runFile._runtime, executionState: "paused" };
-      await fs.writeFile(runFilePath, JSON.stringify(runFile, null, 2));
-      const target = await RunContinuationService.validateContinuationTarget(
-        workspace,
-        { workflowKey: child.workflowKey, runRef: child.runRef }
-      );
-      execFileSync("git", [
-        "-C",
-        workspace,
-        "worktree",
-        "remove",
-        "--force",
-        executionRoot,
-      ]);
-      const lockPath = WorkflowPaths.runnerLockPath(
-        workspace,
-        child.workflowKey
+        RunContinuationService.validateContinuationTarget(workspace, child),
+        ChildRunDirectActionError
       );
       const direct = createInstance();
       instances.push(direct);
-      const continueDirectly = () =>
-        direct.executeContinuationAtRun(
-          child.workflowKey,
-          child.runRef,
-          target.definitionRevision
-        );
-
+      const revision = (
+        await WorkingFileManager.readWorkingFileFromDisk(
+          WorkflowPaths.runAddressFilePath(workspace, child)
+        )
+      ).definitionRevision!;
       await assert.rejects(
-        continueDirectly(),
-        (error: unknown) =>
-          error instanceof Error && error.message.includes("no longer exists")
+        direct.executeContinuationAtAddress(child, revision),
+        ChildRunDirectActionError
       );
-      await assert.rejects(fs.access(lockPath));
+      // The dashboard's Continue on a loaded child run: load it, then resume.
+      const resident = createInstance();
+      instances.push(resident);
+      await resident.loadWorkingFile(
+        WorkflowPaths.runAddressFilePath(workspace, child)
+      );
+      assert.deepStrictEqual(resident.getRunAddress(), child);
+      assert.strictEqual(resident.promptQueue.getState().status, "stopped");
+      await assert.rejects(resident.resume(), ChildRunDirectActionError);
+      assert.deepStrictEqual(
+        await runFileAndManifestBytes(workspace, child),
+        before
+      );
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "marker"), "utf8"),
+        "start\n"
+      );
 
-      // The refusal left nothing owned, so the next attempt claims again: it
-      // meets another owner's lock instead of skipping the claim.
-      ownerToken = WorkflowLockManager.generateOwnerToken();
-      await WorkflowLockManager.acquireLock(workspace, child.workflowKey, {
-        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
-        workflowKey: child.workflowKey,
-        runRef: child.runRef,
-        runner: "cli",
-        pid: process.pid,
-        hostInstanceId: "other-host",
-        executionInstanceId: "other-execution",
-        ownerToken,
-        startedAt: Date.now(),
-        lastHeartbeat: Date.now(),
-      });
-      held = child.workflowKey;
-      await assert.rejects(
-        continueDirectly(),
-        (error: unknown) =>
-          error instanceof Error &&
-          error.message.includes(`cannot continue run ${child.runRef}`)
+      // D6 re-entry from the parent still continues the same attempt.
+      await withoutStopFallback(() => continueParent(parent));
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        "completed",
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.deepStrictEqual(recordedChildAddress(parent, 0), child);
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "marker"), "utf8"),
+        "start\nstart\ndone\nsecond\n"
+      );
+      // A child takes no runner lock of its own: there is no child lineage.
+      assert.deepStrictEqual(await lineageKeys(workspace), [
+        child.workflowKey,
+      ]);
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a child run's own claimStepAtRun writes the child's run file, not its root's", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-claim-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances
+      );
+      const rootAddress = parentRootOf(parent);
+      const rootBefore = await runFileAndManifestBytes(workspace, rootAddress);
+      const childFile = await WorkingFileManager.readWorkingFileFromDisk(
+        WorkflowPaths.runAddressFilePath(workspace, child)
+      );
+      // The interrupted first step is settled CANCELLED; the second is pending.
+      const stepId = childFile.steps?.[1]?._runtime?.stepId;
+      assert.ok(stepId);
+
+      const claimed = await RunContinuationService.claimStepAtRun(
+        workspace,
+        child,
+        stepId,
+        Date.now()
+      );
+
+      assert.strictEqual(claimed.status, STEP_CLAIM_OUTCOMES.CLAIMED);
+      const after = await WorkingFileManager.readWorkingFileFromDisk(
+        WorkflowPaths.runAddressFilePath(workspace, child)
+      );
+      assert.ok(after.steps?.[1]?._runtime?.startedAt);
+      assert.deepStrictEqual(
+        await runFileAndManifestBytes(workspace, rootAddress),
+        rootBefore,
+        "the root run is untouched"
       );
     } finally {
-      restoreGitTimeouts();
-      if (held && ownerToken) {
-        await WorkflowLockManager.releaseLock(workspace, held, ownerToken);
-      }
-      await fs.writeFile(path.join(probe, "sentinel"), "go").catch(() => {});
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
       await disposeAll(instances, workspace);
-      removeTempDir(probe);
     }
   });
 
@@ -6240,12 +5317,10 @@ suite("Sub-workflow host end to end", () => {
     const workspace = makeTempDir("ctrlyoke-inline-assets-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     const missingAssetWarnings = async (child: WorkflowInstance) => {
-      const state = child.promptQueue.getState();
+      const address = child.getRunAddress();
+      assert.ok(address, "the child has a run");
       const events = await new TimelineRecorder().readEvents(
-        child.outputHistoryManager.getHistoryFilePath(
-          state.workflowKey!,
-          state.runRef!
-        )
+        child.outputHistoryManager.getHistoryFilePath(address)
       );
       return events
         .filter(
@@ -6369,14 +5444,9 @@ suite("Sub-workflow host end to end", () => {
         launchedChild(instances, parent, 1).promptQueue.getState().workflowName,
         "Vars parent · step 2"
       );
-      const finalRuntime = (
-        parent.promptQueue.getWorkflowFile().finalStep as {
-          _runtime?: { childRunRef?: string };
-        }
-      )._runtime;
-      const finalChild = instances.find(
-        (instance) =>
-          instance.promptQueue.getState().runRef === finalRuntime?.childRunRef
+      const finalChild = instanceAt(
+        instances,
+        recordedChildAddress(parent, "final", 1)
       );
       assert.strictEqual(
         finalChild?.promptQueue.getState().workflowName,
@@ -6385,7 +5455,7 @@ suite("Sub-workflow host end to end", () => {
 
       for (const step of state.steps) {
         assert.ok(isSubWorkflowStep(step));
-        assert.ok(step._runtime?.childRunRef);
+        assert.ok(step._runtime?.childRun);
         // Cleared to undefined (dropped on write), never a path.
         assert.strictEqual(step._runtime?.resolvedWorkflowPath, undefined);
       }
@@ -6479,10 +5549,21 @@ suite("Sub-workflow host end to end", () => {
     );
   }
 
-  function childRunRefOf(step: WorkflowStep | undefined): string | undefined {
-    return step && isSubWorkflowStep(step)
-      ? step._runtime?.childRunRef
-      : undefined;
+  /**
+   * The run a parent's queue step recorded, as a comparable key (see
+   * `runKeyOf`), or undefined before the step launched a child. `state`
+   * defaults to the parent's live queue; pass a snapshot to read an earlier one.
+   */
+  function childRunKeyOf(
+    parent: WorkflowInstance,
+    stepIndex: number,
+    state = parent.promptQueue.getState()
+  ): string | undefined {
+    const step = state.steps[stepIndex];
+    const parentAddress = parent.getRunAddress();
+    if (!step || !isSubWorkflowStep(step) || !parentAddress) return undefined;
+    const address = childRunAddressOf(step._runtime, parentAddress);
+    return address?.child ? addressKey(address) : undefined;
   }
 
   /** Each `subWorkflowSettled` payload the parent recorded, in step order. */
@@ -6583,8 +5664,7 @@ suite("Sub-workflow host end to end", () => {
         settled
           .map((event) => ({
             target: event.target,
-            childRunRef: (event.payload as { childRunRef?: string })
-              .childRunRef,
+            child: (event.payload as SubWorkflowOutput).child,
           }))
           .sort(
             (left, right) =>
@@ -6593,7 +5673,8 @@ suite("Sub-workflow host end to end", () => {
           ),
         [0, 1].map((stepIndex) => ({
           target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
-          childRunRef: childRunRefOf(state.steps[stepIndex]),
+          // Each member's settlement names its own segment and attempt.
+          child: recordedChildAddress(parent, stepIndex).child[0],
         }))
       );
     } finally {
@@ -6629,14 +5710,12 @@ suite("Sub-workflow host end to end", () => {
       // both children (their handles are attached) and both are RUNNING.
       await waitFor("both lanes attached and running", () =>
         [0, 1].every((stepIndex) => {
-          const childRunRef = childRunRefOf(
-            parent.promptQueue.getState().steps[stepIndex]
-          );
+          const childRun = childRunKeyOf(parent, stepIndex);
           return instances.some(
             (instance) =>
               instance !== parent &&
-              childRunRef !== undefined &&
-              instance.promptQueue.getState().runRef === childRunRef &&
+              childRun !== undefined &&
+              runKeyOf(instance) === childRun &&
               instance.promptQueue.getState().status ===
                 EXECUTION_STATES.RUNNING
           );
@@ -6764,24 +5843,14 @@ suite("Sub-workflow host end to end", () => {
     parent: WorkflowInstance,
     stepIndex: number
   ): WorkflowInstance | undefined {
-    const step = parent.promptQueue.getState().steps[stepIndex];
-    const childRunRef = childRunRefOf(step);
-    // Run refs are timestamps, so two lanes launched in the same millisecond
-    // share one in their own lineages: match the lineage too.
-    const childWorkflowKey =
-      step && isSubWorkflowStep(step)
-        ? step._runtime?.childWorkflowKey
-        : undefined;
-    return [...instances].reverse().find((instance) => {
-      const state = instance.promptQueue.getState();
-      return (
+    // Each member has its own segment, so the address tells lanes apart.
+    const childRun = childRunKeyOf(parent, stepIndex);
+    return [...instances].reverse().find(
+      (instance) =>
         instance !== parent &&
-        childRunRef !== undefined &&
-        state.runRef === childRunRef &&
-        (childWorkflowKey === undefined ||
-          state.workflowKey === childWorkflowKey)
-      );
-    });
+        childRun !== undefined &&
+        runKeyOf(instance) === childRun
+    );
   }
 
   /**
@@ -7491,7 +6560,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const stoppedChild = childOf(0)!;
       const siblingChild = childOf(1)!;
-      const stoppedChildRunRef = stoppedChild.promptQueue.getState().runRef;
+      const stoppedChildRun = runKeyOf(stoppedChild);
 
       await withoutStopFallback(() => stoppedChild.stop());
       await waitFor(
@@ -7565,17 +6634,14 @@ suite("Sub-workflow host end to end", () => {
         resumed.results.slice(0, 3).map((result) => result.status),
         [STEP_STATUS.COMPLETED, STEP_STATUS.COMPLETED, STEP_STATUS.COMPLETED]
       );
-      assert.strictEqual(childRunRefOf(resumed.steps[0]), stoppedChildRunRef);
+      assert.strictEqual(childRunKeyOf(parent, 0, resumed), stoppedChildRun);
       assert.strictEqual(
         instances.length,
         launchesBefore + 1,
         "only the stopped lane launched again"
       );
       const continuedChild = instances[instances.length - 1];
-      assert.strictEqual(
-        continuedChild.promptQueue.getState().runRef,
-        stoppedChildRunRef
-      );
+      assert.strictEqual(runKeyOf(continuedChild), stoppedChildRun);
       assert.strictEqual(
         continuedChild.promptQueue.getState().status,
         EXECUTION_STATES.COMPLETED
@@ -7621,7 +6687,7 @@ suite("Sub-workflow host end to end", () => {
         1: "a",
       });
       const laneRunRefs = [0, 1].map((stepIndex) =>
-        childRunRefOf(parent.promptQueue.getState().steps[stepIndex])
+        childRunKeyOf(parent, stepIndex)
       );
 
       await withoutStopFallback(() =>
@@ -7696,7 +6762,9 @@ suite("Sub-workflow host end to end", () => {
       // Both lanes reattached to their recorded child runs (D6) and re-ran
       // the step the stop or the restart interrupted.
       assert.deepStrictEqual(
-        [0, 1].map((stepIndex) => childRunRefOf(resumed.steps[stepIndex])),
+        [0, 1].map((stepIndex) =>
+          childRunKeyOf(restarted, stepIndex, resumed)
+        ),
         laneRunRefs
       );
       for (const stepIndex of [0, 1]) {
@@ -7753,7 +6821,7 @@ suite("Sub-workflow host end to end", () => {
       });
       const anchorChild = laneChildOf(instances, parent, 0)!;
       const siblingChild = laneChildOf(instances, parent, 1)!;
-      const anchorRunRef = anchorChild.promptQueue.getState().runRef;
+      const anchorRunRef = runKeyOf(anchorChild);
 
       await withoutStopFallback(() => anchorChild.stop());
       await waitFor(
@@ -7803,7 +6871,7 @@ suite("Sub-workflow host end to end", () => {
         EXECUTION_STATES.COMPLETED,
         JSON.stringify(resumed.results)
       );
-      assert.strictEqual(childRunRefOf(resumed.steps[0]), anchorRunRef);
+      assert.strictEqual(childRunKeyOf(parent, 0, resumed), anchorRunRef);
       assert.strictEqual(
         await fs.readFile(path.join(workspace, "a-runs"), "utf8"),
         "ran\nran\n"
@@ -8222,7 +7290,7 @@ suite("Sub-workflow host end to end", () => {
         state.steps[0]?._runtime?.failureMessage ?? "",
         /Commit or stash the parent's changes before starting worktree sub-workflows/
       );
-      assert.strictEqual(childRunRefOf(state.steps[0]), undefined);
+      assert.strictEqual(childRecordOf(state.steps[0]), undefined);
       assert.strictEqual(
         await fs.readFile(path.join(workspace, "shared.txt"), "utf8"),
         "ran"
@@ -8961,13 +8029,14 @@ suite("Sub-workflow host end to end", () => {
         1: "b",
       });
       const laneRunRefs = [0, 1].map((stepIndex) =>
-        childRunRefOf(parent.promptQueue.getState().steps[stepIndex])
+        childRunKeyOf(parent, stepIndex)
       );
       assert.ok(laneRunRefs.every(Boolean), "both lanes recorded a child run");
       const laneStates = [0, 1].map((stepIndex) =>
         laneChildOf(instances, parent, stepIndex)!.promptQueue.getState()
       );
-      const laneKeys = laneStates.map((state) => state.workflowKey!);
+      // Lanes are published under the parent run: no lane lineage or lock.
+      assert.ok(laneStates.every((state) => state.workflowKey === undefined));
       const worktreesBefore = gitWorktreePaths(workspace);
       assert.strictEqual(worktreesBefore.length, 3, worktreesBefore.join("\n"));
       const { workflowKey, runRef, workingFilePath } =
@@ -9010,13 +8079,11 @@ suite("Sub-workflow host end to end", () => {
           });
         }
       }
-      // A reloaded host reclaims the shut-down process's runner locks. This
-      // process is still alive, so remove them the way that reclaim would.
-      for (const key of [workflowKey!, ...laneKeys]) {
-        await fs.rm(WorkflowPaths.runnerLockPath(workspace, key), {
-          force: true,
-        });
-      }
+      // A reloaded host reclaims the shut-down process's runner lock. This
+      // process is still alive, so remove it the way that reclaim would.
+      await fs.rm(WorkflowPaths.runnerLockPath(workspace, workflowKey!), {
+        force: true,
+      });
       const reloadedFile = JSON.parse(
         await fs.readFile(workingFilePath!, "utf8")
       ) as { definitionRevision?: number; steps: WorkflowStep[] };
@@ -9057,7 +8124,7 @@ suite("Sub-workflow host end to end", () => {
         JSON.stringify(resumed.results)
       );
       assert.deepStrictEqual(
-        [0, 1].map((stepIndex) => childRunRefOf(resumed.steps[stepIndex])),
+        [0, 1].map((stepIndex) => childRunKeyOf(reloaded, stepIndex, resumed)),
         laneRunRefs,
         "each lane reattached to its recorded child run"
       );
@@ -9169,7 +8236,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a merge lane of a managed parent continued directly from its own run merges into the parent's worktree branch, not main", async function () {
+  test("a merge lane of a managed parent stopped from its own row merges into the parent's worktree branch, not main, when the parent continues", async function () {
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -9233,37 +8300,43 @@ suite("Sub-workflow host end to end", () => {
         parent.promptQueue.getState().status,
         EXECUTION_STATES.STOPPED
       );
-      const { workflowKey, runRef, workingFilePath } =
-        lane.promptQueue.getState();
+      const laneAddress = lane.getRunAddress();
+      assert.ok(laneAddress?.child, "the lane runs under its parent");
+      const {
+        workflowKey: parentKey,
+        runRef: parentRef,
+        workingFilePath: parentFilePath,
+      } = parent.promptQueue.getState();
       for (const instance of instances) {
         await instance.whenExecutionSettled();
         await instance.outputHistoryManager.flushPendingIndexRefresh();
         instance.dispose();
       }
-      for (const key of [
-        workflowKey!,
-        parent.promptQueue.getState().workflowKey!,
-      ]) {
-        await fs.rm(WorkflowPaths.runnerLockPath(workspace, key), {
-          force: true,
-        });
-      }
-      const laneFile = JSON.parse(
-        await fs.readFile(workingFilePath!, "utf8")
+      // A restarted host reclaims the parent's runner lock; the lane has
+      // none of its own.
+      await fs.rm(WorkflowPaths.runnerLockPath(workspace, parentKey!), {
+        force: true,
+      });
+      const parentFile = JSON.parse(
+        await fs.readFile(parentFilePath!, "utf8")
       ) as { definitionRevision?: number };
 
-      // Continued directly: a fresh instance with no parent link.
-      const continued = createInstance();
-      instances.push(continued);
+      // A lane is continued only through its parent (I7); D6 reattaches it.
+      const resumedParent = createInstance();
+      instances.push(resumedParent);
       await fs.writeFile(path.join(recordDir, "lane-go"), "");
       await withoutStopFallback(() =>
-        continued.executeContinuationAtRun(
-          workflowKey!,
-          runRef!,
-          laneFile.definitionRevision ?? 1
+        resumedParent.executeContinuationAtRun(
+          parentKey!,
+          parentRef!,
+          parentFile.definitionRevision ?? 1
         )
       );
 
+      // The newest instance on the lane's address is the reattached one.
+      const continued = instanceAt(instances, laneAddress);
+      assert.ok(continued && continued !== lane, "the lane was reattached");
+      assert.deepStrictEqual(recordedChildAddress(resumedParent, 0), laneAddress);
       assert.strictEqual(
         continued.promptQueue.getState().status,
         EXECUTION_STATES.COMPLETED,
@@ -9607,13 +8680,16 @@ suite("Sub-workflow host end to end", () => {
         1: "b",
       });
       const memberRunRefs = [0, 1].map((stepIndex) =>
-        childRunRefOf(parent.promptQueue.getState().steps[stepIndex])
+        childRunKeyOf(parent, stepIndex)
       );
       assert.ok(memberRunRefs.every(Boolean), "both members recorded a run");
-      const memberKeys = [0, 1].map(
-        (stepIndex) =>
-          laneChildOf(instances, parent, stepIndex)!.promptQueue.getState()
-            .workflowKey!
+      assert.ok(
+        [0, 1].every(
+          (stepIndex) =>
+            laneChildOf(instances, parent, stepIndex)!.promptQueue.getState()
+              .workflowKey === undefined
+        ),
+        "members are published under the parent run"
       );
       const parentWorktree = await realWorktreePathOf(parent);
       const worktreesBefore = gitWorktreePaths(workspace);
@@ -9629,11 +8705,9 @@ suite("Sub-workflow host end to end", () => {
         await instance.whenExecutionSettled();
         instance.dispose();
       }
-      for (const key of [workflowKey!, ...memberKeys]) {
-        await fs.rm(WorkflowPaths.runnerLockPath(workspace, key), {
-          force: true,
-        });
-      }
+      await fs.rm(WorkflowPaths.runnerLockPath(workspace, workflowKey!), {
+        force: true,
+      });
       const reloadedFile = JSON.parse(
         await fs.readFile(workingFilePath!, "utf8")
       ) as { definitionRevision?: number };
@@ -9657,7 +8731,7 @@ suite("Sub-workflow host end to end", () => {
         JSON.stringify(resumed.results)
       );
       assert.deepStrictEqual(
-        [0, 1].map((stepIndex) => childRunRefOf(resumed.steps[stepIndex])),
+        [0, 1].map((stepIndex) => childRunKeyOf(reloaded, stepIndex, resumed)),
         memberRunRefs,
         "each member reattached to its recorded child run"
       );
@@ -10358,7 +9432,7 @@ suite("Sub-workflow host end to end", () => {
         const execution = parent.executeLoadedPromptFile();
         await waitForFile(path.join(gates, "holder-runs"));
         // The holder's script is already running here, so this wait is only
-        // for the parent to record the lane's childRunRef. It once timed out
+        // for the parent to record the lane's child run. It once timed out
         // under a full `npm test` and passed alone; a longer budget and the
         // observed state below are what the next failure needs.
         await waitFor(
@@ -10368,14 +9442,13 @@ suite("Sub-workflow host end to end", () => {
             EXECUTION_STATES.RUNNING,
           25000,
           () => {
-            const holderStep = parent.promptQueue.getState().steps[0];
             return JSON.stringify({
               parentStatus: parent.promptQueue.getState().status,
-              childRunRef: childRunRefOf(holderStep) ?? null,
-              childRunRefs: instances
+              childRun: childRunKeyOf(parent, 0) ?? null,
+              childRuns: instances
                 .filter((instance) => instance !== parent)
                 .map((instance) => ({
-                  runRef: instance.promptQueue.getState().runRef ?? null,
+                  run: runKeyOf(instance) ?? null,
                   status: instance.promptQueue.getState().status,
                 })),
             });
@@ -10443,7 +9516,7 @@ suite("Sub-workflow host end to end", () => {
           /use the same named worktree "lane\/shared" in one parallel group/
         );
         assert.strictEqual(
-          childRunRefOf(state.steps[2]),
+          childRecordOf(state.steps[2]),
           undefined,
           "the joiner never launched a child"
         );
@@ -10605,7 +9678,7 @@ suite("Sub-workflow host end to end", () => {
         /use the same named worktree "lane\/shared" in one parallel group/
       );
       assert.strictEqual(
-        childRunRefOf(state.steps[2]),
+        childRecordOf(state.steps[2]),
         undefined,
         "the late member never launched a child"
       );
@@ -10829,7 +9902,7 @@ suite("Sub-workflow host end to end", () => {
           state.steps[index]?._runtime?.failureMessage ?? "",
           /Commit or stash the parent's changes before starting worktree sub-workflows \(dirty: 1 file/
         );
-        assert.strictEqual(childRunRefOf(state.steps[index]), undefined);
+        assert.strictEqual(childRecordOf(state.steps[index]), undefined);
       }
       // The lanes settle in either order, so the merge step's last commit
       // merges whichever lane's branch it read second.

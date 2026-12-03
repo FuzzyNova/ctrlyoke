@@ -20,10 +20,12 @@ import {
   WORKFLOW_VALIDATION_WARNING_CODES,
   GUARDRAIL_STOP_CODES,
   PROMPT_TERMINAL_STATUS,
+  STEP_KEY_FORMAT,
   WORKTREE_LANDING_OUTCOMES,
   WORKTREE_MERGE_OUTCOMES,
   WORKTREE_MODES,
 } from "../../types/DashboardConstants";
+import { formatChildRunSegment } from "../../utils/ChildRunAddress";
 import type {
   ConditionEvaluationSummary,
   FinalStepRuntimeState,
@@ -1239,6 +1241,70 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
       }),
       [{ pass: 1, workflowKey: childKey, runRef: "child-1", status: null }]
     );
+  });
+
+  test("names a child published under the run by its segment and attempt, settled or in flight", async () => {
+    const lane: SubWorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "lane.ctrlyoke.yaml",
+      _runtime: { stepId: "lane-a", childRun: { attempt: 2 } },
+    };
+    const finalStep: SubWorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "final.ctrlyoke.yaml",
+      _runtime: {
+        childRunsByPass: { 1: { attempt: 1 }, 2: { attempt: 1 } },
+      },
+    };
+    await startRun([lane], finalStep);
+    const laneSegment = formatChildRunSegment("lane-a");
+    const settleChild = async (
+      target: OutputExecutionTarget,
+      child: { segment: string; attempt: number },
+      stepId?: string
+    ) =>
+      recorder.appendEvents(manifestPath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+          timestampMs: timestampMs++,
+          target,
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          ...(stepId !== undefined ? { stepId } : {}),
+          payload: {
+            child,
+            outcome: { status: PROMPT_TERMINAL_STATUS.COMPLETED },
+          },
+        },
+      ]);
+    const finalSegment = (passNumber: number) =>
+      formatChildRunSegment(STEP_KEY_FORMAT.FINAL_STEP, passNumber);
+    await settleChild(queue(0), { segment: laneSegment, attempt: 2 }, "lane-a");
+    await settleChild(pass(0), { segment: finalSegment(1), attempt: 1 });
+
+    // Pass 2 is running and has not settled yet.
+    const runs = await subWorkflowRuns([lane], {
+      finalStep,
+      finalStepRuntime: {
+        phase: FINAL_STEP_PHASES.FINAL_STEP,
+        loopCount: 1,
+        startedAt: 100,
+      },
+    });
+    const byKey = (entry: object) => JSON.stringify(entry);
+    assert.deepStrictEqual(
+      runs?.map(byKey).sort(),
+      [
+        { stepId: "lane-a", child: laneSegment, attempt: 2, status: "completed" },
+        { pass: 1, child: finalSegment(1), attempt: 1, status: "completed" },
+        { pass: 2, child: finalSegment(2), attempt: 1, status: null },
+      ]
+        .map(byKey)
+        .sort()
+    );
+    // No legacy lineage fields on a relocated child.
+    assert.ok(runs?.every((run) => run.workflowKey === undefined));
   });
 
   test("drops an event recorded before stepId whose index no longer holds a workflow step", async () => {

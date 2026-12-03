@@ -32,6 +32,8 @@ import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
 import type {
   ChildRunLaunchContext,
   SubWorkflowParentLink,
+  ChildRunAddress,
+  ChildRunLaunchTarget,
 } from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
@@ -91,6 +93,7 @@ export interface ParallelGroupReconcileResult {
 import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
 import { reportPromptCompleted } from "../utils/TelemetryEvents";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { hasRecordedChildRun } from "../utils/ChildRunIdentity";
 import { WorkingFileManager } from "./WorkingFileManager";
 import { isNewerRunFile } from "../utils/PersistedSchemaGuard";
 import type {
@@ -159,6 +162,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   private workflowFile?: PromptFile; // Store complete workflow file with workflow-level properties
   private workingFileWorkspaceRoot?: string;
   private finalStepRuntime?: FinalStepRuntimeState;
+  /** Set between a child run launch's load and its publish (`promoteChildRun`). */
+  private pendingChildRunLaunch?: ChildRunLaunchTarget;
   private onStateChanged = new TypedEmitter<QueueState>();
   private readonly workingFileManager: WorkingFileManager;
   private readonly stateMachine: WorkflowStateMachine;
@@ -278,6 +283,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workingFilePath: undefined,
       workflowName: undefined,
     };
+    this.pendingChildRunLaunch = undefined;
 
     this.workflowFile = undefined; // Clear workflow file reference
     this.finalStepRuntime = undefined;
@@ -448,6 +454,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // would silently keep writing to the draft forever instead of promoting a run.
       workflowKey: this.state.workflowKey,
       runRef: this.state.runRef,
+      ...(this.state.childRun ? { childRun: this.state.childRun } : {}),
       definitionRevision: this.state.definitionRevision, // Preserve across reloads (restoreFromWorkingFile sets the authoritative value)
       pendingRewind: this.state.pendingRewind,
       tokenTotals: undefined,
@@ -572,8 +579,22 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         }
       }
 
-      const lineageAddress =
-        WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
+      // A child run's file is addressed by its path under the root run; it
+      // has no lineage of its own (Q1), so key and ref stay undefined.
+      const treeAddress =
+        WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
+      const childRun =
+        treeAddress?.runRef && treeAddress.childPath?.length
+          ? WorkflowPaths.childAddressOf(
+              {
+                workflowKey: treeAddress.workflowKey,
+                runRef: treeAddress.runRef,
+              },
+              treeAddress.childPath
+            )
+          : undefined;
+      const lineageAddress = childRun ? undefined : treeAddress;
+      this.pendingChildRunLaunch = undefined;
 
       const currentIndex =
         pendingRewind?.fromStepIndex ?? runtime?.currentIndex ?? 0;
@@ -627,6 +648,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         workingFilePath,
         workflowKey: lineageAddress?.workflowKey,
         runRef: lineageAddress?.runRef,
+        ...(childRun ? { childRun } : {}),
         definitionRevision: workingFile.definitionRevision ?? 1,
         pendingRewind,
         tokenTotals: runtime?.tokenTotals,
@@ -748,7 +770,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * attempt counters the way a genuine mid-run skip does.
    */
   public async setStartPosition(toIndex: number): Promise<void> {
-    if (this.state.runRef !== undefined) {
+    if (WorkflowPaths.queueRunAddress(this.state) !== undefined) {
       throw new Error(
         "Only a draft's start position can be set in place; a promoted run rewinds instead"
       );
@@ -1042,7 +1064,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     return (
       step !== undefined &&
       isSubWorkflowStep(step) &&
-      !!step._runtime?.childRunRef &&
+      hasRecordedChildRun(step._runtime) &&
       this.state.results[index]?.status === STEP_STATUS.CANCELLED
     );
   }
@@ -1802,12 +1824,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
 
     await this.workingFileManager.runInQueue(async () => {
       const state = this.state;
-      if (
-        !workspaceRoot ||
-        !state.workflowKey ||
-        !state.runRef ||
-        !state.workingFilePath
-      ) {
+      // A child run claims in its own run file (its address), never the root's.
+      const runAddress = WorkflowPaths.queueRunAddress(state);
+      if (!workspaceRoot || !runAddress || !state.workingFilePath) {
         const stepIndex = findStepIndexById(state.steps, stepId);
         if (stepIndex < 0) {
           result = {
@@ -1860,7 +1879,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       await this.workingFileManager.restoreRejectedDefinition();
       result = await RunContinuationService.claimStepAtRun(
         workspaceRoot,
-        { workflowKey: state.workflowKey, runRef: state.runRef },
+        runAddress,
         stepId,
         startedAt
       );
@@ -1912,6 +1931,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       return;
     }
     await this.persistRuntimeMetadata(promptIndex, { sessionId });
+  }
+
+  /** The `_runtime` of a queue step, or of the finalStep at `steps.length`. */
+  public getRuntimeStepRuntime(
+    promptIndex: number
+  ): WorkflowStep["_runtime"] | undefined {
+    return this.getRuntimeStep(promptIndex)?._runtime;
   }
 
   private getRuntimeStep(promptIndex: number): WorkflowStep | undefined {
@@ -2655,21 +2681,34 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     const identifiedPrompts = ensureStepIds(prompts);
     prompts.splice(0, prompts.length, ...identifiedPrompts);
 
-    const { workingFilePath, workflowKey } =
-      await this.workingFileManager.createWorkingFile(
-        nameForFile,
-        prompts,
-        workspaceFolderPath,
-        computedWorkflowName,
-        originalFilePath,
-        options,
-        parallelGroups
-      );
+    const { workingFilePath, workflowKey } = options?.childRun
+      ? {
+          workingFilePath: await this.workingFileManager.createChildRunDraft(
+            prompts,
+            workspaceFolderPath,
+            options.childRun,
+            parallelGroups
+          ),
+          workflowKey: undefined,
+        }
+      : await this.workingFileManager.createWorkingFile(
+          nameForFile,
+          prompts,
+          workspaceFolderPath,
+          computedWorkflowName,
+          originalFilePath,
+          options,
+          parallelGroups
+        );
 
-    // Update queue state with working file path and lineage identity
+    // Update queue state with working file path and lineage identity. A
+    // child run launch has none: it is published under its parent run when
+    // it starts (see `promoteChildRun`).
     this.state.workingFilePath = workingFilePath;
     this.state.workflowKey = workflowKey;
     this.state.runRef = undefined;
+    this.state.childRun = undefined;
+    this.pendingChildRunLaunch = options?.childRun;
     this.state.definitionRevision = 1;
     this.emitStateChange();
 
@@ -2736,6 +2775,53 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       stagingWorkingFilePath: result.stagingWorkingFilePath,
       allocation: result.allocation,
     };
+  }
+
+  /** The parent run and segment a loaded, not yet started child run publishes under. */
+  public getPendingChildRunLaunch(): ChildRunLaunchTarget | undefined {
+    return this.pendingChildRunLaunch;
+  }
+
+  /**
+   * Publishes a loaded child run launch (see {@link getPendingChildRunLaunch})
+   * as the next attempt under its parent run. The queue's identity becomes
+   * the child address; `workflowKey`/`runRef` stay undefined (Q1).
+   */
+  public async promoteChildRun(
+    workspaceFolderPath: string,
+    startedAt: number,
+    launchContext?: ChildRunLaunchContext
+  ): Promise<{
+    workingFilePath: string;
+    address: ChildRunAddress;
+    runDir: string;
+    runId: number;
+  }> {
+    const target = this.pendingChildRunLaunch;
+    if (!target) {
+      throw new Error("This queue has no child run launch to publish");
+    }
+    this.workingFileWorkspaceRoot = workspaceFolderPath;
+    const identifiedSteps = ensureStepIds(this.state.steps);
+    this.state.steps = identifiedSteps;
+    if (this.workflowFile) {
+      this.workflowFile = { ...this.workflowFile, steps: [...identifiedSteps] };
+    }
+    const result = await this.workingFileManager.promoteChildRun(
+      workspaceFolderPath,
+      target,
+      startedAt,
+      launchContext
+    );
+    this.pendingChildRunLaunch = undefined;
+    this.state.workingFilePath = result.workingFilePath;
+    this.state.workflowKey = undefined;
+    this.state.runRef = undefined;
+    this.state.childRun = result.address;
+    this.state.definitionRevision = 1;
+    this.state.tokenTotals = undefined;
+    this.emitStateChange();
+    return result;
   }
 
   /**

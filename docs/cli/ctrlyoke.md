@@ -230,7 +230,9 @@ with the overall `success`, `status`, `workflowKey`, `runRef`, `harness`,
 session ID, pre/end-condition results, files changed, script output, error),
 the `finalStep` result, `subWorkflowRuns` for direct child runs, and a top-level
 `error`. Queue children use `stepId`; a final-step child uses its 1-based
-`pass`. This field is additive within schema version 1. The `workflowKey` and `runRef`
+`pass`. Each child names its `child` segment and `attempt` beneath the parent
+run, which `--child <child>#<attempt>` selects. This field is additive within
+schema version 1. The `workflowKey` and `runRef`
 feed directly into `history show`, `rerun`, `append`, `continue`, and the
 `step` commands. Diagnostics go to `.ctrlyoke/logs/ctrlyoke-cli-<timestamp>.log`,
 never to stdout.

@@ -37,6 +37,17 @@ export function childRunAddressOf(
   return undefined;
 }
 
+/** Whether a step's runtime records a child run (relocated or legacy). */
+export function hasRecordedChildRun(
+  runtime: SubWorkflowRuntimeMetadata | undefined
+): boolean {
+  return (
+    runtime?.childRun !== undefined ||
+    Object.keys(runtime?.childRunsByPass ?? {}).length > 0 ||
+    runtime?.childRunRef !== undefined
+  );
+}
+
 /** The highest pass a finalStep slot recorded a child for. */
 export function latestChildPass(
   runtime: SubWorkflowRuntimeMetadata | undefined

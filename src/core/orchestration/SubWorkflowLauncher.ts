@@ -1,4 +1,5 @@
 import type {
+  RunAddress,
   SubWorkflowCompletedChildRequest,
   SubWorkflowHandle,
   SubWorkflowHost,
@@ -9,7 +10,6 @@ import type {
   SubWorkflowResult,
 } from "../../types/SubWorkflowTypes";
 import {
-  isSameSubWorkflowParentLink,
   readSubWorkflowRanWith,
   SUB_WORKFLOW_SOURCE_KINDS,
 } from "../../types/SubWorkflowTypes";
@@ -19,7 +19,11 @@ import {
   PROMPT_TERMINAL_STATUS,
   SUB_WORKFLOW_CANCELLATION_SOURCES,
 } from "../../types/DashboardConstants";
-import { manifestPath, runFilePath } from "../../utils/WorkflowPaths";
+import {
+  queueRunAddress,
+  runAddressFilePath,
+  runAddressManifestPath,
+} from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
 import { Log } from "../../utils/Log";
@@ -32,6 +36,7 @@ import {
   type WorkingFileWorktreeRuntime,
 } from "../../types/CtrlYokeTypes";
 import { forwardSubWorkflowControl } from "./SubWorkflowControlRelay";
+import { childPathKey } from "../../utils/ChildRunSelector";
 
 const LOG_SOURCE = "SubWorkflowLauncher";
 
@@ -94,25 +99,25 @@ class LaunchedChildWatch {
 }
 
 /**
- * Resolve once the instance's queue names a run identity (its draft is
- * promoted when execution starts), or `undefined` if execution settles first.
+ * Resolve once the instance's queue names a run (its draft is published when
+ * execution starts; a child run is then addressed under its parent run), or
+ * `undefined` if execution settles first.
  */
 export async function waitForRunIdentity(
   instance: Pick<SubWorkflowInstance, "promptQueue">,
   execution: Promise<void>
-): Promise<
-  ReturnType<SubWorkflowInstance["promptQueue"]["getState"]> | undefined
-> {
-  const current = instance.promptQueue.getState();
-  if (current.workflowKey && current.runRef) return current;
+): Promise<RunAddress | undefined> {
+  const current = queueRunAddress(instance.promptQueue.getState());
+  if (current) return current;
 
   return new Promise((resolve, reject) => {
     let settled = false;
     const subscription = instance.promptQueue.onDidChangeState((state) => {
-      if (state.workflowKey && state.runRef) {
+      const address = queueRunAddress(state);
+      if (address) {
         settled = true;
         subscription.dispose();
-        resolve(state);
+        resolve(address);
       }
     });
     execution.then(
@@ -129,8 +134,8 @@ export async function waitForRunIdentity(
         reject(error);
       }
     );
-    const afterSubscribe = instance.promptQueue.getState();
-    if (!settled && afterSubscribe.workflowKey && afterSubscribe.runRef) {
+    const afterSubscribe = queueRunAddress(instance.promptQueue.getState());
+    if (!settled && afterSubscribe) {
       settled = true;
       subscription.dispose();
       resolve(afterSubscribe);
@@ -168,11 +173,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     let workingFilePath: string;
     try {
       // A recorded identity is read from disk, so its path may not build.
-      workingFilePath = runFilePath(
-        request.stateRoot,
-        request.workflowKey,
-        request.runRef
-      );
+      workingFilePath = runAddressFilePath(request.stateRoot, request.address);
     } catch (error) {
       Log.warn(
         `[${LOG_SOURCE}] Could not locate the completed child's run file: ${errorMessage(error)}`
@@ -229,7 +230,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     | {
         ok: true;
         execution: Promise<void>;
-        identity: { workflowKey: string; runRef: string };
+        identity: RunAddress;
       }
     | { ok: false; message: string }
   > {
@@ -241,23 +242,14 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     let loaded: boolean;
     try {
       if (request.resumeChildRun) {
+        // The recorded attempt lives under this parent step's own segment,
+        // so its path is the parent link: no manifest check is needed.
         const target = request.resumeChildRun;
         const recordedManifest = await new TimelineRecorder().readManifest(
-          manifestPath(request.stateRoot, target.workflowKey, target.runRef)
+          runAddressManifestPath(request.stateRoot, target)
         );
-        if (
-          !isSameSubWorkflowParentLink(
-            recordedManifest.parentRun,
-            request.parent
-          )
-        ) {
-          throw new Error(
-            "Recorded child run does not belong to this parent step"
-          );
-        }
-        const execution = instance.executeContinuationAtRun(
-          target.workflowKey,
-          target.runRef,
+        const execution = instance.executeContinuationAtAddress(
+          target,
           recordedManifest.definitionRevision,
           undefined,
           {
@@ -271,20 +263,13 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
           }
         );
         const identity = await waitForRunIdentity(instance, execution);
-        if (!identity?.workflowKey || !identity.runRef) {
+        if (!identity) {
           return {
             ok: false,
             message: "Sub-workflow continuation did not bind to a run identity",
           };
         }
-        return {
-          ok: true,
-          execution,
-          identity: {
-            workflowKey: identity.workflowKey,
-            runRef: identity.runRef,
-          },
-        };
+        return { ok: true, execution, identity };
       }
       if (request.source.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
         loaded = await instance.loadPromptFile(
@@ -331,27 +316,20 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     // A real instance promotes its loaded draft when execution starts, so the
     // runRef may not exist until executeLoadedPromptFile has begun.
     const execution = instance.executeLoadedPromptFile();
-    const initialState = await waitForRunIdentity(instance, execution);
-    if (!initialState?.workflowKey || !initialState.runRef) {
+    const identity = await waitForRunIdentity(instance, execution);
+    if (!identity) {
       return {
         ok: false,
         message: "Sub-workflow did not create a run identity after starting",
       };
     }
-    return {
-      ok: true,
-      execution,
-      identity: {
-        workflowKey: initialState.workflowKey,
-        runRef: initialState.runRef,
-      },
-    };
+    return { ok: true, execution, identity };
   }
 
   private executionHandle(
     instance: SubWorkflowInstance,
     execution: Promise<void>,
-    identity: { workflowKey: string; runRef: string },
+    identity: RunAddress,
     watch: LaunchedChildWatch
   ): SubWorkflowHandle {
     let parentStopped = false;
@@ -418,8 +396,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         this.releaseInstance?.(instance);
       });
     return {
-      workflowKey: identity.workflowKey as SubWorkflowHandle["workflowKey"],
-      runRef: identity.runRef as SubWorkflowHandle["runRef"],
+      address: identity,
       done,
       pause: async () => {
         if (settled) return;
@@ -448,7 +425,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         }
         instance.resume().catch((error: unknown) => {
           Log.warn(
-            `[${LOG_SOURCE}] Resuming sub-workflow ${identity.workflowKey}/${identity.runRef} failed: ${errorMessage(error)}`
+            `[${LOG_SOURCE}] Resuming sub-workflow ${describeRunAddress(identity)} failed: ${errorMessage(error)}`
           );
           rejectResume(error);
         });
@@ -640,18 +617,15 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     instance: SubWorkflowInstance,
     message: string
   ): SubWorkflowHandle {
-    const state = instance.promptQueue.getState();
-    const workflowKey = state.workflowKey;
-    const runRef = state.runRef;
-    if (!workflowKey || !runRef) {
-      // WorkflowInstance allocates its identities during ordinary file loading.
-      // A failed load before allocation still needs a usable handle identity;
-      // preserve any known state and reject only if the host violated that API.
+    const address = queueRunAddress(instance.promptQueue.getState());
+    if (!address) {
+      // A child run is published only when its execution starts, so a launch
+      // that fails before then has no run: the step settles as a start
+      // failure with no child, which the caller reports from this throw.
       throw new Error(message);
     }
     return {
-      workflowKey,
-      runRef,
+      address,
       done: Promise.resolve({
         status: PROMPT_TERMINAL_STATUS.FAILED,
         failedToStart: true,
@@ -812,6 +786,12 @@ function projectWorktree(
     mergeOutcome,
     conflictFiles,
   };
+}
+
+function describeRunAddress(address: RunAddress): string {
+  return `${address.workflowKey}/${address.runRef}${
+    address.child ? `/${childPathKey(address.child)}` : ""
+  }`;
 }
 
 function errorMessage(error: unknown): string {

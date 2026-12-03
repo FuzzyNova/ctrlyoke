@@ -974,6 +974,13 @@ export interface WorkflowLineageCreationOptions {
    * lineage the parent's index names for this step, allocated on first use.
    */
   childLineage?: ChildLineageLaunch;
+  /**
+   * A parent step's launch of a child run: the draft is written into a
+   * staging directory under the parent run (`children/<segment>/.staging-*`)
+   * and published as the next attempt when the child starts. No lineage is
+   * created. Test runs still use `childLineage`.
+   */
+  childRun?: import("./SubWorkflowTypes").ChildRunLaunchTarget;
 }
 
 /** Where a launched child's lineage comes from, and how its launch reserves it. */

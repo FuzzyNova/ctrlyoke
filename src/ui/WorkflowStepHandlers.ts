@@ -745,7 +745,7 @@ export class WorkflowStepHandlers {
     if (!this.mutationCoordinator.canStartRun(ctx, "continue run")) return;
     try {
       await this.getOrchestrator()?.continueAtRun(
-        message.address,
+        requireTopLevelRunView(message.address, "continue"),
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
         ctx.clientId
@@ -764,7 +764,7 @@ export class WorkflowStepHandlers {
     }
     try {
       await this.getOrchestrator()?.appendAndContinueAtRun(
-        message.address,
+        requireTopLevelRunView(message.address, "append to"),
         message.tail,
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,

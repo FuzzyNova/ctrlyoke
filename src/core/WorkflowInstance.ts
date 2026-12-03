@@ -9,7 +9,7 @@ import { PromptFileParser } from "./PromptFileParser";
 import type { PromptFileResolutionInput } from "./PromptFileResolutionOptions";
 import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import { PromptQueue, type ParallelGroupMemberInsertion } from "./PromptQueue";
-import { stepKeyOfParentLink, withPositionalStepIds } from "./StepIdentity";
+import { withPositionalStepIds } from "./StepIdentity";
 import {
   childRunExecutionRootMissingMessage,
   claimChildRunForContinuation,
@@ -87,6 +87,7 @@ import type {
   InlineParentDefinition,
 } from "../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { ChildRunDirectActionError } from "./orchestration/ChildRunDirectAction";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   isRestoredTestIsolation,
@@ -309,6 +310,14 @@ export type {
  * Phase 1: WorkflowOrchestrator holds exactly one instance.
  * Phase 2: Multiple instances run in parallel (one per open workflow).
  */
+
+/** What a launching parent hands a continued child run (D6). */
+interface ContinuationSubWorkflowOptions {
+  parentRun: SubWorkflowParentLink;
+  parentExecution: { executionRoot: string; executionCheckoutRoot: string };
+  delegationChain: readonly string[];
+  parentDefinition?: InlineParentDefinition;
+}
 
 interface ActiveTargetResources {
   target: WorkflowAttemptTarget;
@@ -1720,10 +1729,7 @@ export class WorkflowInstance
   }
 
   getRunAddress(): RunAddress | undefined {
-    const { childRun, workflowKey, runRef } = this.promptQueue.getState();
-    return (
-      childRun ?? (workflowKey && runRef ? { workflowKey, runRef } : undefined)
-    );
+    return WorkflowPaths.queueRunAddress(this.promptQueue.getState());
   }
 
   /** Write pending history/working-file state for this instance. */
@@ -2122,29 +2128,28 @@ export class WorkflowInstance
   }
 
   /**
-   * A parent's launch loads its child into the child lineage the parent keeps
-   * for that step (I5), so the step's runs accumulate in one history across
-   * the parent's runs. Only a fresh launch comes through here; a continued
-   * child run is addressed exactly by `executeContinuationAtRun`.
+   * A parent's launch stages its child under the parent run, to be published
+   * as the step's next attempt when it starts; a Test run loads into its
+   * hidden test lineage (I4). Only a fresh launch comes through here; a
+   * continued child run is addressed exactly by `executeContinuationAtAddress`.
    */
   private childLineageOptions(
     options: SubWorkflowLoadOptions | undefined
   ): WorkflowLineageCreationOptions | undefined {
     const parentRun = options?.parentRun;
     const testRun = options?.testRun;
-    if (!parentRun && !testRun) return undefined;
+    if (parentRun) {
+      // A child run lives under its parent run, staged until it starts. It
+      // takes no lineage lock: the root run's lock covers its tree. TODO(4e):
+      // register on the root's lock in member mode (`RunnerLockCoordinator`).
+      return { childRun: WorkflowPaths.childLaunchTargetOf(parentRun) };
+    }
+    if (!testRun) return undefined;
     return {
       childLineage: {
-        ...(parentRun
-          ? {
-              parentWorkflowKey: parentRun.workflowKey,
-              stepKey: stepKeyOfParentLink(parentRun),
-            }
-          : {
-              parentWorkflowKey: testRun!.rootWorkflowKey,
-              stepKey: testRun!.inlinePathKey,
-              testRun: true as const,
-            }),
+        parentWorkflowKey: testRun.rootWorkflowKey,
+        stepKey: testRun.inlinePathKey,
+        testRun: true,
         reserve: async (workspaceRoot, workflowKey) => {
           this.reservedChildRunRef = await reserveChildLineage(
             workspaceRoot,
@@ -2185,6 +2190,7 @@ export class WorkflowInstance
    * run's own and is released by its execution.
    */
   async releaseLaunchReservation(): Promise<void> {
+    await this.discardUnpublishedChildRun();
     if (this.reservedChildRunRef === undefined) return;
     this.reservedChildRunRef = undefined;
     this.stopRunnerLockHeartbeat();
@@ -2194,6 +2200,27 @@ export class WorkflowInstance
         error
       )
     );
+  }
+
+  /**
+   * Remove a child launch's staged draft that never started, so a failed
+   * launch leaves nothing under its parent run. A published child has moved
+   * out of its staging directory, so this is a no-op once it starts.
+   */
+  private async discardUnpublishedChildRun(): Promise<void> {
+    if (!this.promptQueue.getPendingChildRunLaunch()) return;
+    const stagedFile = this.promptQueue.getState().workingFilePath;
+    if (!stagedFile) return;
+    const stagingDir = path.dirname(stagedFile);
+    if (!WorkflowPaths.isChildStagingRunDir(stagingDir)) return;
+    await fs.promises
+      .rm(stagingDir, { recursive: true, force: true })
+      .catch((error) =>
+        Log.warn(
+          `[inst:${this.id.slice(0, 8)}] Failed to remove an unstarted child run's staging directory:`,
+          error
+        )
+      );
   }
 
   /**
@@ -2376,13 +2403,10 @@ export class WorkflowInstance
       this.workspaceFolderPath,
       loadOptions
     );
-    const restoredState = this.promptQueue.getState();
-    if (restoredState.workflowKey && restoredState.runRef) {
+    const restoredAddress = this.getRunAddress();
+    if (restoredAddress) {
       await this.outputHistoryManager.hydrateTokenTotals(
-        this.outputHistoryManager.getHistoryFilePath(
-          restoredState.workflowKey,
-          restoredState.runRef
-        )
+        this.outputHistoryManager.getHistoryFilePath(restoredAddress)
       );
     }
     this.setupPromptFileWatcher(workingFilePath);
@@ -2446,13 +2470,10 @@ export class WorkflowInstance
       true,
       this.workspaceFolderPath
     );
-    const autoLoadedState = this.promptQueue.getState();
-    if (autoLoadedState.workflowKey && autoLoadedState.runRef) {
+    const autoLoadedAddress = this.getRunAddress();
+    if (autoLoadedAddress) {
       await this.outputHistoryManager.hydrateTokenTotals(
-        this.outputHistoryManager.getHistoryFilePath(
-          autoLoadedState.workflowKey,
-          autoLoadedState.runRef
-        )
+        this.outputHistoryManager.getHistoryFilePath(autoLoadedAddress)
       );
     }
     this.setupPromptFileWatcher(workingFilePath);
@@ -2984,9 +3005,15 @@ export class WorkflowInstance
       getRunIdentity: () => {
         const state = this.promptQueue.getState();
         this.executionRunRef = state.runRef;
+        // A child run has no lineage (Q1): its lease and heartbeat use its
+        // execution identity, while its lock is the root's (it owns none).
+        const address = this.getRunAddress();
+        const identity = address?.child
+          ? WorkflowPaths.runExecutionIdentity(address)
+          : undefined;
         return {
-          workflowKey: state.workflowKey,
-          runRef: state.runRef,
+          workflowKey: identity?.workflowKey ?? state.workflowKey,
+          runRef: identity?.runRef ?? state.runRef,
           lockWorkspaceRoot: this.getStateRoot(),
         };
       },
@@ -3099,13 +3126,31 @@ export class WorkflowInstance
     runRef: RunRef,
     expectedDefinitionRevision: number,
     onPrepared?: () => Promise<void>,
-    subWorkflowOptions?: {
-      parentRun: SubWorkflowParentLink;
-      parentExecution: { executionRoot: string; executionCheckoutRoot: string };
-      delegationChain: readonly string[];
-      parentDefinition?: InlineParentDefinition;
-    }
+    subWorkflowOptions?: ContinuationSubWorkflowOptions
   ): Promise<void> {
+    await this.executeContinuationAtAddress(
+      { workflowKey, runRef },
+      expectedDefinitionRevision,
+      onPrepared,
+      subWorkflowOptions
+    );
+  }
+
+  /**
+   * {@link executeContinuationAtRun} for any run address. A child run is
+   * continued only by its parent's step (D6, with `subWorkflowOptions`);
+   * anything else is refused until a child's definition moves into its
+   * parent run (Q2).
+   */
+  async executeContinuationAtAddress(
+    address: RunAddress,
+    expectedDefinitionRevision: number,
+    onPrepared?: () => Promise<void>,
+    subWorkflowOptions?: ContinuationSubWorkflowOptions
+  ): Promise<void> {
+    if (address.child && !subWorkflowOptions) {
+      throw new ChildRunDirectActionError("continue");
+    }
     // A continuation without a launching parent carries no parent hand-off:
     // a resident instance a parent once launched must not keep that
     // launch's delegation chain or parent execution for a direct continue.
@@ -3114,10 +3159,10 @@ export class WorkflowInstance
     if (!workspaceRoot) {
       throw new Error("No workspace folder is open");
     }
-    const workingFilePath = WorkflowPaths.runFilePath(
+    const { workflowKey, runRef } = address;
+    const workingFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
-      workflowKey,
-      runRef
+      address
     );
 
     // Binding is intentionally done only here, as part of an explicit action.
@@ -3144,7 +3189,8 @@ export class WorkflowInstance
       this.inheritParentExecutionRoot(this.promptQueue.getWorkflowFile());
     }
     const state = this.promptQueue.getState();
-    if (state.workflowKey !== workflowKey || state.runRef !== runRef) {
+    const bound = this.getRunAddress();
+    if (!bound || !WorkflowPaths.isSameRunAddress(bound, address)) {
       throw new Error("Continuation target did not bind to the requested run");
     }
     assertDefinitionRevision(
@@ -3155,9 +3201,13 @@ export class WorkflowInstance
     // A child run is continued by one owner: its parent's step (D6), a
     // direct continue (I7) or nobody, while a newer parent's launch into the
     // same lineage waits on the same lock. Take it before the run changes.
+    // A relocated child takes no lock of its own: its root run's lock covers
+    // it (TODO(4e): register on that lock in member mode).
     const claimsChildRun = Boolean(subWorkflowOptions) || directChild;
     const claimedLock =
-      claimsChildRun && !this.runnerLockCoordinator.ownsLock();
+      claimsChildRun &&
+      !address.child &&
+      !this.runnerLockCoordinator.ownsLock();
     if (claimedLock) {
       await claimChildRunForContinuation(
         workspaceRoot,
@@ -3183,10 +3233,8 @@ export class WorkflowInstance
         anyStepKind: claimsChildRun,
       });
 
-      const historyFilePath = this.outputHistoryManager.getHistoryFilePath(
-        workflowKey,
-        runRef
-      );
+      const historyFilePath =
+        this.outputHistoryManager.getHistoryFilePath(address);
       await this.prepareFinalStepContinuation(historyFilePath);
       // Commit before reopening: a newer definition must have its immutable
       // snapshot in events.jsonl before any continuation output can be written.
@@ -3630,15 +3678,14 @@ export class WorkflowInstance
       // rewind as `executeContinuationAtRun`, which it is routed through.
       // Imported and top-level runs restored no launch and keep this path.
       const queued = this.promptQueue.getState();
+      const queuedAddress = this.getRunAddress();
       if (
         this.restoredLaunchContext &&
         this.restoredParentRun &&
-        queued.workflowKey &&
-        queued.runRef
+        queuedAddress
       ) {
-        await this.executeContinuationAtRun(
-          queued.workflowKey,
-          queued.runRef,
+        await this.executeContinuationAtAddress(
+          queuedAddress,
           queued.definitionRevision
         );
         return;
@@ -6494,7 +6541,6 @@ export class WorkflowInstance
       return;
     }
 
-    const state = this.promptQueue.getState();
     const workspaceCheckoutRoot = this.getStateRoot();
     // D4b: a sub-workflow child's worktree branches from, and merges into,
     // its parent's execution checkout. History stays under the state root.
@@ -6502,11 +6548,15 @@ export class WorkflowInstance
       ? this.inheritedParentExecution?.executionCheckoutRoot
       : undefined;
     const sourceCheckoutRoot = parentCheckoutRoot ?? workspaceCheckoutRoot;
-    if (!sourceCheckoutRoot || !state.workflowKey || !state.runRef) {
+    const runAddress = this.getRunAddress();
+    if (!sourceCheckoutRoot || !runAddress) {
       throw new Error(
         "Named worktree execution requires a promoted workflow run and Git workspace."
       );
     }
+    // A child run records its worktree under its execution identity (the
+    // root's key and a ref derived from its child path).
+    const runIdentity = WorkflowPaths.runExecutionIdentity(runAddress);
 
     const setupAttemptIndex = config.setup?.trim()
       ? await this.getNextWorktreeSetupAttemptIndex(historyFilePath)
@@ -6521,8 +6571,8 @@ export class WorkflowInstance
       workspaceRoots: this.platform.getWorkspaceRoots(),
       namedWorkspaceRoots: this.platform.getNamedWorkspaceRoots(),
       approvedExternalRoots: this.executionWorkspace.approvedExternalRoots,
-      workflowKey: state.workflowKey,
-      runRef: state.runRef,
+      workflowKey: runIdentity.workflowKey,
+      runRef: runIdentity.runRef,
       runner: isCli() ? RUNNER_IDS.CLI : RUNNER_IDS.VSCODE,
       instanceId: this.id,
       worktree: this.worktreeResolution,
@@ -7417,9 +7467,36 @@ export class WorkflowInstance
   ): Promise<{ sourceDefinitionPath?: string; trustIdentityPath?: string }> {
     this.restoredLaunchContext = undefined;
     this.restoredParentRun = undefined;
+    const workspaceRoot = this.getStateRoot();
+    const childAddress = workspaceRoot
+      ? WorkflowPaths.parseRunAddressFromWorkingFile(
+          workspaceRoot,
+          workingFilePath
+        )
+      : undefined;
+    if (childAddress?.child && workspaceRoot) {
+      // A relocated child: its launch is read by its own address, and its
+      // parent is the run its path names. It has no descriptor of its own.
+      const launch = await readRunLaunch(workspaceRoot, childAddress);
+      this.restoredLaunchContext = launch.parentRun
+        ? launch.launchContext
+        : undefined;
+      this.restoredTestIsolation = await isRestoredTestIsolation(
+        launch,
+        this.lineageRepository,
+        workspaceRoot,
+        childAddress.workflowKey
+      );
+      this.restoredParentRun = launch.parentRun;
+      return launch.launchContext
+        ? {
+            sourceDefinitionPath: launch.launchContext.sourceDefinitionPath,
+            trustIdentityPath: launch.launchContext.trustIdentityPath,
+          }
+        : {};
+    }
     const address =
       WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
-    const workspaceRoot = this.getStateRoot();
     if (!address || !workspaceRoot) return {};
     const descriptor = await this.lineageRepository.tryReadDescriptor(
       workspaceRoot,

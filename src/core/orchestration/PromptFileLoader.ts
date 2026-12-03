@@ -32,6 +32,7 @@ import { StatusMessageReporter } from "./StatusMessageReporter";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
+import { TimelineRecorder } from "./TimelineRecorder";
 
 /** How a working file is being loaded. */
 export interface WorkingFileLoadOptions {
@@ -317,7 +318,9 @@ export class PromptFileLoader {
       } catch (error) {
         // A child launch without its lineage has no run to report on, so its
         // failure must reach the launching step rather than fall back.
-        if (lineageOptions?.childLineage) throw error;
+        if (lineageOptions?.childLineage || lineageOptions?.childRun) {
+          throw error;
+        }
         Log.error("[PromptFileLoader] Failed to create working file:", error);
         // Continue without working file (fallback to in-memory queue)
       }
@@ -395,18 +398,39 @@ export class PromptFileLoader {
       if (descriptor) {
         this.promptQueue.syncWorkflowName(descriptor.workflowName);
       }
+      // A relocated child run has no descriptor: it is addressed by its path
+      // under the root run, and its name is the one its timeline recorded.
+      const childAddress = workspaceFolderPath
+        ? WorkflowPaths.parseRunAddressFromWorkingFile(
+            workspaceFolderPath,
+            workingFilePath
+          )
+        : undefined;
+      const runAddress = childAddress?.child
+        ? childAddress
+        : address?.runRef
+          ? { workflowKey: address.workflowKey, runRef: address.runRef }
+          : undefined;
+      if (childAddress?.child && workspaceFolderPath) {
+        const childName = await new TimelineRecorder()
+          .readManifest(
+            WorkflowPaths.runAddressManifestPath(
+              workspaceFolderPath,
+              childAddress
+            )
+          )
+          .then((manifest) => manifest.initialDefinition?.workflowName)
+          .catch(() => undefined);
+        if (childName) this.promptQueue.syncWorkflowName(childName);
+      }
       // A child run's own recorded base, not the lineage's latest file.
       const runLaunchContext =
-        address?.runRef && workspaceFolderPath
-          ? await readRunLaunchContext(
-              workspaceFolderPath,
-              { workflowKey: address.workflowKey, runRef: address.runRef },
-              {
-                imported: Boolean(
-                  descriptor?.importedFrom || workingFile._runtime?.importedFrom
-                ),
-              }
-            )
+        runAddress && workspaceFolderPath
+          ? await readRunLaunchContext(workspaceFolderPath, runAddress, {
+              imported: Boolean(
+                descriptor?.importedFrom || workingFile._runtime?.importedFrom
+              ),
+            })
           : undefined;
       const originalFilePath = runLaunchContext
         ? runLaunchContext.sourceDefinitionPath

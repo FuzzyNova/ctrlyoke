@@ -3,7 +3,6 @@ import { suite, test } from "mocha";
 import { announceSubWorkflowChildLaunch } from "../../core/SubWorkflowChildLaunchNotice";
 import { PostMessageDashboardSink } from "../../ui/PostMessageDashboardSink";
 import type { IDashboardSink } from "../../types/IDashboardSink";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import {
   FINAL_STEP_PHASES,
   MESSAGE_TYPES,
@@ -11,8 +10,7 @@ import {
 } from "../../types/DashboardConstants";
 
 const IDENTITY = {
-  childWorkflowKey: "child-key" as WorkflowKey,
-  childRunRef: "run-1" as RunRef,
+  childRun: { attempt: 1, resolvedWorkflowPath: "/w/child.ctrlyoke.yaml" },
 };
 
 /** Records the two sink calls a child launch may make. */

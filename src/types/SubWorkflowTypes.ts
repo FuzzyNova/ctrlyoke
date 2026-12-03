@@ -39,8 +39,18 @@ export interface SubWorkflowHost {
 /** The recorded child run a reattaching parent step settles on. */
 export interface SubWorkflowCompletedChildRequest {
   stateRoot: string;
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
+  address: RunAddress;
+}
+
+/**
+ * Where a launched child run is published: under its parent run's directory,
+ * at `children/<segment>/<attempt>/` (the attempt is allocated when the child
+ * starts executing). The parent is the launching step's own run, a root run
+ * or another child.
+ */
+export interface ChildRunLaunchTarget {
+  readonly parent: RunAddress;
+  readonly segment: ChildRunSegment;
 }
 
 /** Input needed to create or resume a child workflow run. */
@@ -80,8 +90,8 @@ export interface SubWorkflowLaunchRequest {
     prepareWorktreeChild?: () => Promise<void>;
   };
   delegationChain: readonly string[];
-  /** Continue this exact child run instead of creating a new lineage. */
-  resumeChildRun?: { workflowKey: WorkflowKey; runRef: RunRef };
+  /** Continue this exact child run (attempt) instead of launching a new attempt. */
+  resumeChildRun?: RunAddress;
   stateRoot: string;
   /**
    * The workflow files already active above the child, root first (D10), in
@@ -280,8 +290,8 @@ export interface SubWorkflowControl {
 
 /** Control surface and run identity for a launched child. */
 export interface SubWorkflowHandle extends SubWorkflowControl {
-  readonly workflowKey: WorkflowKey;
-  readonly runRef: RunRef;
+  /** The child run: under its parent run's directory once relocated. */
+  readonly address: RunAddress;
   readonly done: Promise<SubWorkflowResult>;
 }
 
@@ -368,9 +378,8 @@ export interface SubWorkflowInstance {
    * fails before a run consumes it. A no-op once a run was promoted.
    */
   releaseLaunchReservation?(): Promise<void>;
-  executeContinuationAtRun(
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+  executeContinuationAtAddress(
+    address: RunAddress,
     expectedDefinitionRevision: number,
     onPrepared?: () => Promise<void>,
     options?: {

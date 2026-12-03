@@ -26,7 +26,7 @@ suite("CLI sub-workflow runs", () => {
     }
   });
 
-  test("rerun of a child workflow is refused and seeds nothing", async function () {
+  test("a child run is published under its parent run, with no lineage of its own to rerun", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-rerun-");
     const stateHome = path.join(root, "state");
@@ -47,21 +47,39 @@ suite("CLI sub-workflow runs", () => {
       env
     );
     assert.strictEqual(initial.code, 0, initial.stderr);
-    const child = (JSON.parse(initial.stdout) as CliJsonWithChildren)
-      .subWorkflowRuns[0];
+    const initialResult = JSON.parse(initial.stdout) as CliJsonWithChildren & {
+      workflowKey: string;
+      runRef: string;
+    };
+    const child = initialResult.subWorkflowRuns[0];
+    assert.strictEqual(child.workflowKey, undefined);
+    assert.strictEqual(child.attempt, 1);
+    assert.ok(child.child);
     const stateRoot = path.join(stateHome, "projects", projectKey(root));
-    const lineageRoot = path.join(
-      WorkflowPaths.runsRootForProjectState(stateRoot),
-      child.workflowKey
+    const runsRoot = WorkflowPaths.runsRootForProjectState(stateRoot);
+    // Child and grandchild live under the parent run: the parent's lineage
+    // is the only one, so there is no child lineage to rerun or seed.
+    assert.deepStrictEqual(await fs.readdir(runsRoot), [
+      initialResult.workflowKey,
+    ]);
+    await fs.access(
+      path.join(
+        runsRoot,
+        initialResult.workflowKey,
+        initialResult.runRef,
+        "children",
+        child.child!,
+        String(child.attempt),
+        WorkflowPaths.WORKING_FILE_NAME
+      )
     );
-    const runsBefore = (await fs.readdir(lineageRoot)).sort();
     const rerun = await runCli(
       [
         "rerun",
         "--workflow",
-        child.workflowKey,
+        initialResult.workflowKey,
         "--from",
-        child.runRef,
+        initialResult.runRef,
         "--headless",
         "--json",
         "--cwd",
@@ -70,9 +88,19 @@ suite("CLI sub-workflow runs", () => {
       root,
       env
     );
-    assert.notStrictEqual(rerun.code, 0, rerun.stdout);
-    assert.match(rerun.stdout + rerun.stderr, /is a sub-workflow/);
-    assert.deepStrictEqual((await fs.readdir(lineageRoot)).sort(), runsBefore);
+    assert.strictEqual(rerun.code, 0, rerun.stderr);
+    const rerunResult = JSON.parse(rerun.stdout) as CliJsonWithChildren & {
+      runRef: string;
+    };
+    // The parent's rerun publishes its own child, attempt 1 of its own run.
+    assert.notStrictEqual(rerunResult.runRef, initialResult.runRef);
+    assert.deepStrictEqual(
+      rerunResult.subWorkflowRuns.map((entry) => [entry.child, entry.attempt]),
+      [[child.child, 1]]
+    );
+    assert.deepStrictEqual(await fs.readdir(runsRoot), [
+      initialResult.workflowKey,
+    ]);
   });
 
   test("keeps the root run's progress output unprefixed", async function () {
@@ -215,8 +243,10 @@ suite("CLI sub-workflow runs", () => {
     const result = JSON.parse(json.stdout) as CliJsonWithChildren;
     assert.strictEqual(result.subWorkflowRuns.length, 1);
     assert.strictEqual(result.subWorkflowRuns[0]?.status, "completed");
-    assert.ok(result.subWorkflowRuns[0]?.workflowKey);
-    assert.ok(result.subWorkflowRuns[0]?.runRef);
+    // A child published under the run is named by its segment and attempt.
+    assert.ok(result.subWorkflowRuns[0]?.child);
+    assert.strictEqual(result.subWorkflowRuns[0]?.attempt, 1);
+    assert.strictEqual(result.subWorkflowRuns[0]?.workflowKey, undefined);
     assert.ok(result.subWorkflowRuns[0]?.stepId);
   });
 
@@ -529,17 +559,17 @@ suite("CLI sub-workflow runs", () => {
       ["completed", "completed"]
     );
     assert.strictEqual(
-      new Set(result.subWorkflowRuns.map((child) => child.runRef)).size,
+      new Set(result.subWorkflowRuns.map((child) => child.child)).size,
       2,
-      "each lane has its own child run"
+      "each lane has its own segment"
     );
     for (const child of result.subWorkflowRuns) {
-      assert.ok(child.workflowKey);
+      assert.strictEqual(child.attempt, 1);
       assert.ok(child.stepId);
     }
   });
 
-  test("continuing an interrupted child run directly re-runs the step its stop interrupted (I7)", async function () {
+  test("continuing an interrupted parent re-runs its child's interrupted step in the same attempt (D6)", async function () {
     // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
     if (process.platform === "win32") this.skip();
     this.timeout(CLI_RUN_TIMEOUT_MS);
@@ -584,16 +614,17 @@ suite("CLI sub-workflow runs", () => {
     assert.strictEqual(interrupted.code, 5, interrupted.stderr);
     assert.strictEqual(await fs.readFile(marker, "utf8"), "start\n");
 
-    const childKey = await findChildLineageKey(path.join(root, "state"));
+    const parentKey = await findOnlyLineageKey(path.join(root, "state"));
     await fs.writeFile(sentinel, "go");
     const continued = await runCli(
       [
         "continue",
         "--workflow",
-        childKey,
+        parentKey,
         "--run",
         "1",
         "--headless",
+        "--json",
         "--cwd",
         root,
       ],
@@ -602,6 +633,12 @@ suite("CLI sub-workflow runs", () => {
     );
 
     assert.strictEqual(continued.code, 0, continued.stderr);
+    const result = JSON.parse(continued.stdout) as CliJsonWithChildren;
+    assert.deepStrictEqual(
+      result.subWorkflowRuns.map((child) => [child.attempt, child.status]),
+      [[1, "completed"]],
+      "the continue reattached attempt 1 rather than publishing attempt 2"
+    );
     // The old rule moved past the interrupted step: "start\nsecond\n".
     assert.strictEqual(
       await fs.readFile(marker, "utf8"),
@@ -655,8 +692,10 @@ suite("CLI sub-workflow runs", () => {
 interface CliJsonWithChildren {
   subWorkflowRuns: Array<{
     stepId?: string;
-    workflowKey: string;
-    runRef: string;
+    child?: string;
+    attempt?: number;
+    workflowKey?: string;
+    runRef?: string;
     status: string | null;
   }>;
 }
@@ -756,22 +795,18 @@ async function runCliUntilFileThenInterrupt(
   return { code: await closed, stderr };
 }
 
-/** The one lineage under `stateHome` that a parent step launched. */
-async function findChildLineageKey(stateHome: string): Promise<string> {
+/**
+ * The one lineage under `stateHome`: a parent's children are published under
+ * its run, so they add none.
+ */
+async function findOnlyLineageKey(stateHome: string): Promise<string> {
   const keys: string[] = [];
   const projects = path.join(stateHome, "projects");
   for (const project of await fs.readdir(projects)) {
     const runs = path.join(projects, project, ".runs");
-    const lineages = await fs.readdir(runs).catch(() => [] as string[]);
-    for (const key of lineages) {
-      const descriptor = await fs
-        .readFile(path.join(runs, key, "workflow.json"), "utf8")
-        .then((text) => JSON.parse(text) as { parentLineage?: unknown })
-        .catch(() => undefined);
-      if (descriptor?.parentLineage) keys.push(key);
-    }
+    keys.push(...(await fs.readdir(runs).catch(() => [] as string[])));
   }
-  assert.strictEqual(keys.length, 1, `child lineages: ${keys.join(", ")}`);
+  assert.strictEqual(keys.length, 1, `lineages: ${keys.join(", ")}`);
   return keys[0];
 }
 

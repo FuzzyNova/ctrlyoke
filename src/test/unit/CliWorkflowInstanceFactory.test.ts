@@ -29,6 +29,8 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import type { WorkflowInstance } from "../../core/WorkflowInstance";
 import { isScriptStep, type RunRef } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 
 class UnusedSubWorkflowHost implements SubWorkflowHost {
   async launch(): Promise<SubWorkflowHandle> {
@@ -148,13 +150,24 @@ suite("createCliSubWorkflowInstance", () => {
     const children: WorkflowInstance[] = [];
     try {
       const dependencies = makeDependencies(workspace);
-      // A launch files its child under the parent's lineage, so it needs one.
+      // A launch publishes its child under the parent's run, so it needs one.
       const { workflowKey: parentKey } =
         await new WorkflowLineageRepository().createLineage(
           workspace,
           "parent",
           "Parent"
         );
+      const parentStartedAt = Date.UTC(2026, 10, 27);
+      const parentRunRef = WorkflowPaths.formatRunRef(
+        parentStartedAt
+      ) as RunRef;
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(workspace, parentKey, parentRunRef),
+        parentKey,
+        1,
+        parentStartedAt,
+        EXECUTION_STATES.RUNNING
+      );
       let launcher: SubWorkflowLauncher;
       launcher = new SubWorkflowLauncher((options) => {
         const child = createCliSubWorkflowInstance(
@@ -182,7 +195,7 @@ suite("createCliSubWorkflowInstance", () => {
         },
         parent: {
           workflowKey: parentKey,
-          runRef: "run-parent" as RunRef,
+          runRef: parentRunRef,
           phase: FINAL_STEP_PHASES.QUEUE,
           stepId: "lane",
         },

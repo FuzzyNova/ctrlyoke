@@ -5,6 +5,7 @@ import { relativePathEscapes } from "../utils/PathSecurity";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
+  STEP_KEY_FORMAT,
   STEP_STATUS,
   STEP_TYPES,
   CLI_VALIDATE_ERROR_CODES,
@@ -30,11 +31,14 @@ import type {
   QueueState,
   RunRef,
   SubWorkflowOutput,
+  SubWorkflowRuntimeMetadata,
   WorkflowKey,
   WorkflowStep,
   WorkflowStopReason,
   WorkflowValidationWarning,
 } from "../types/CtrlYokeTypes";
+import type { ChildRunSegment } from "../types/SubWorkflowTypes";
+import { formatChildRunSegment } from "../utils/ChildRunAddress";
 import {
   assertNever,
   getFinalStepPassCount,
@@ -264,14 +268,32 @@ export interface CliJsonSubWorkflowWorktree {
 }
 
 /**
+ * Which child run an entry is. A child published under this run is its
+ * step's segment and attempt there (`children/<child>/<attempt>/`); a child
+ * recorded before children moved under their parent run names its own
+ * lineage and run.
+ */
+export type CliJsonSubWorkflowRunIdentity =
+  | {
+      child: ChildRunSegment;
+      attempt: number;
+      workflowKey?: never;
+      runRef?: never;
+    }
+  | {
+      workflowKey: WorkflowKey;
+      runRef: RunRef;
+      child?: never;
+      attempt?: never;
+    };
+
+/**
  * Direct child runs launched by this workflow. Final-step links use pass.
  * `worktree` is the settled child's worktree metadata (branch, base, tip,
  * files changed, landing and merge result), present only once a child that
  * ran in a worktree has settled.
  */
-export type CliJsonSubWorkflowRun = {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
+export type CliJsonSubWorkflowRun = CliJsonSubWorkflowRunIdentity & {
   status: string | null;
   worktree?: CliJsonSubWorkflowWorktree;
 } & ({ stepId: string; pass?: never } | { pass: number; stepId?: never });
@@ -408,18 +430,11 @@ function buildSubWorkflowRuns(
     const { output } = entry.settlement;
     // This list addresses child runs; a step that failed before one existed
     // has none to address (its failure is in the step's own result).
-    if (
-      output.childWorkflowKey === undefined ||
-      output.childRunRef === undefined
-    )
-      continue;
-    const child = subWorkflowChildKey({
-      childWorkflowKey: output.childWorkflowKey,
-      childRunRef: output.childRunRef,
-    });
+    const identity = settledChildIdentity(output);
+    if (!identity) continue;
+    const child = subWorkflowChildKey(output);
     const address = {
-      workflowKey: output.childWorkflowKey,
-      runRef: output.childRunRef,
+      ...identity,
       status: output.outcome.status,
       ...(output.worktree
         ? { worktree: toCliJsonSubWorkflowWorktree(output.worktree) }
@@ -444,45 +459,80 @@ function buildSubWorkflowRuns(
   for (const step of steps) {
     if (!isSubWorkflowStep(step)) continue;
     const runtime = step._runtime;
-    if (!runtime?.childWorkflowKey || !runtime.childRunRef || !runtime.stepId)
-      continue;
-    const child = subWorkflowChildKey({
-      childWorkflowKey: runtime.childWorkflowKey,
-      childRunRef: runtime.childRunRef,
-    });
-    const key = `queue:${runtime.stepId}:${child}`;
-    if (!children.has(key) && !settledChildren.has(child))
+    if (!runtime?.stepId) continue;
+    const recorded = recordedChildIdentity(runtime);
+    if (!recorded) continue;
+    const key = `queue:${runtime.stepId}:${recorded.key}`;
+    if (!children.has(key) && !settledChildren.has(recorded.key))
       children.set(key, {
         stepId: runtime.stepId,
-        workflowKey: runtime.childWorkflowKey,
-        runRef: runtime.childRunRef,
+        ...recorded.identity,
         status: null,
       });
   }
-  // The final step's `_runtime` holds only the latest pass's child. It is in
-  // flight only while a pass is running and it has no current settlement; a
-  // child from an earlier pass is never reported under the current one.
+  // A child from an earlier pass is never reported under the current one:
+  // the final step's child is in flight only while its pass is running and
+  // it has no current settlement.
   const finalRuntime =
     finalStep && isSubWorkflowStep(finalStep) ? finalStep._runtime : undefined;
-  if (
-    finalRuntime?.childWorkflowKey &&
-    finalRuntime.childRunRef &&
-    finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP
-  ) {
-    const child = subWorkflowChildKey({
-      childWorkflowKey: finalRuntime.childWorkflowKey,
-      childRunRef: finalRuntime.childRunRef,
-    });
+  if (finalRuntime && finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP) {
     const pass = getFinalStepPassCount(finalStepRuntime);
-    if (!settledChildren.has(child))
-      children.set(`final:${pass}:${child}`, {
+    const recorded = recordedChildIdentity(finalRuntime, pass);
+    if (recorded && !settledChildren.has(recorded.key))
+      children.set(`final:${pass}:${recorded.key}`, {
         pass,
-        workflowKey: finalRuntime.childWorkflowKey,
-        runRef: finalRuntime.childRunRef,
+        ...recorded.identity,
         status: null,
       });
   }
   return [...children.values()];
+}
+
+/** The child a settlement names, or none when it failed before one existed. */
+function settledChildIdentity(
+  output: SubWorkflowOutput
+): CliJsonSubWorkflowRunIdentity | undefined {
+  if (output.child)
+    return { child: output.child.segment, attempt: output.child.attempt };
+  if (output.childWorkflowKey !== undefined && output.childRunRef !== undefined)
+    return { workflowKey: output.childWorkflowKey, runRef: output.childRunRef };
+  return undefined;
+}
+
+/**
+ * The child a step's runtime records: a queue step's `childRun`, the given
+ * final-step pass's `childRunsByPass` entry, or a legacy lineage link. `key`
+ * matches `subWorkflowChildKey` of the settlement that child would record.
+ */
+function recordedChildIdentity(
+  runtime: SubWorkflowRuntimeMetadata,
+  pass?: number
+):
+  | { key: string; identity: CliJsonSubWorkflowRunIdentity }
+  | undefined {
+  const record =
+    pass === undefined ? runtime.childRun : runtime.childRunsByPass?.[pass];
+  const stepId = pass === undefined ? runtime.stepId : STEP_KEY_FORMAT.FINAL_STEP;
+  if (record && stepId) {
+    const entry = {
+      segment: formatChildRunSegment(stepId, pass),
+      attempt: record.attempt,
+    };
+    return {
+      key: subWorkflowChildKey({ child: entry }),
+      identity: { child: entry.segment, attempt: entry.attempt },
+    };
+  }
+  // Only the latest pass's legacy link was ever kept, so it is that pass's.
+  if (runtime.childWorkflowKey && runtime.childRunRef)
+    return {
+      key: subWorkflowChildKey(runtime),
+      identity: {
+        workflowKey: runtime.childWorkflowKey,
+        runRef: runtime.childRunRef,
+      },
+    };
+  return undefined;
 }
 
 function toCliJsonSubWorkflowWorktree(

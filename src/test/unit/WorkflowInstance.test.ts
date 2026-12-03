@@ -3814,8 +3814,10 @@ suite("WorkflowInstance append-and-continue", () => {
     const history = (instance as any).outputHistoryManager;
     // The published run exists; only its timeline init fails.
     history.initializeRunAt = async () => ({ filePath: "" });
-    history.getHistoryFilePath = (key: string, ref: string) =>
-      `${key}/${ref}/manifest.json`;
+    history.getHistoryFilePath = (address: {
+      workflowKey: string;
+      runRef: string;
+    }) => `${address.workflowKey}/${address.runRef}/manifest.json`;
     const finalized: Array<{ path: string; state: string }> = [];
     history.finalizeRun = async (filePath: string, state: string) => {
       finalized.push({ path: filePath, state });
