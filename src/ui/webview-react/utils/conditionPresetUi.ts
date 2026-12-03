@@ -7,6 +7,8 @@
  * "which presets fit" rule and the dangling-reference warnings are written once.
  */
 import {
+  CONDITION_PRESET_NAME_PATTERN,
+  CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
   USE_SITE_LABELS,
   presetAllowsUseSite,
@@ -17,8 +19,12 @@ import type {
   ConditionPresetReference,
 } from "@root/types/CtrlYokeTypes";
 import {
+  CONDITION_ACTIONS,
+  CONDITION_PRESET_USED_AS,
+  CONDITION_USE_SITES,
   NONE_OPTION,
   PROPERTY_EDITOR_MODES,
+  type ConditionPresetUsedAs,
   type ConditionUseSite,
 } from "@root/types/DashboardConstants";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
@@ -189,4 +195,160 @@ export function customizeReference<T extends ConditionUseSite>(
       : { maxRetries: reference.maxRetries }),
     env: { ...(preset.env ?? {}), ...(reference.params ?? {}) },
   };
+}
+
+/** The one place that labels a preset's `usedAs`. */
+export const CONDITION_PRESET_USED_AS_LABELS: Record<
+  ConditionPresetUsedAs,
+  string
+> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: "End condition",
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: "Pre-condition",
+  [CONDITION_PRESET_USED_AS.ANY]: "Any (pre, end or script step)",
+};
+
+/** Short chip text for a preset's `usedAs`. */
+export const CONDITION_PRESET_USED_AS_CHIP_LABELS: Record<
+  ConditionPresetUsedAs,
+  string
+> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: "end",
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: "pre",
+  [CONDITION_PRESET_USED_AS.ANY]: "any",
+};
+
+/** The `ScriptConditionEditor` variant that edits a preset of this `usedAs`. */
+export const CONDITION_PRESET_EDITOR_VARIANTS = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: CONDITION_USE_SITES.END_CONDITION,
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: CONDITION_USE_SITES.PRE_CONDITION,
+  [CONDITION_PRESET_USED_AS.ANY]: CONDITION_USE_SITES.SCRIPT_STEP,
+} as const satisfies Record<ConditionPresetUsedAs, ConditionUseSite>;
+
+/** Actions `onPass`/`onFail` may take for each `usedAs` (the schema's `if`/`then`). */
+const ALLOWED_ACTIONS: Record<ConditionPresetUsedAs, readonly string[]> = {
+  [CONDITION_PRESET_USED_AS.END_CONDITION]: [
+    CONDITION_ACTIONS.CONTINUE,
+    CONDITION_ACTIONS.RETRY,
+    CONDITION_ACTIONS.STOP_WORKFLOW,
+  ],
+  [CONDITION_PRESET_USED_AS.PRE_CONDITION]: [
+    CONDITION_ACTIONS.CONTINUE,
+    CONDITION_ACTIONS.SKIP_PROMPT,
+    CONDITION_ACTIONS.STOP_WORKFLOW,
+  ],
+  [CONDITION_PRESET_USED_AS.ANY]: [
+    CONDITION_ACTIONS.CONTINUE,
+    CONDITION_ACTIONS.STOP_WORKFLOW,
+  ],
+};
+
+/** Fields only an end condition may carry. */
+const END_ONLY_FIELDS = [
+  "maxRetries",
+  "retryPrompt",
+  "passRetryPrompt",
+  "resumeSessionOnRetry",
+] as const;
+
+/**
+ * The preset made valid for its own `usedAs`: end-only fields dropped unless it
+ * is an end condition, actions the kind doesn't allow dropped, and an `any`
+ * preset given the `onFail` it requires.
+ */
+export function normalizePresetForUsedAs(
+  preset: ConditionPreset
+): ConditionPreset {
+  const next: ConditionPreset = { ...preset };
+  const allowed = ALLOWED_ACTIONS[next.usedAs] ?? [];
+  if (next.onPass !== undefined && !allowed.includes(next.onPass)) {
+    delete next.onPass;
+  }
+  if (next.onFail !== undefined && !allowed.includes(next.onFail)) {
+    delete next.onFail;
+  }
+  if (next.usedAs !== CONDITION_PRESET_USED_AS.END_CONDITION) {
+    for (const field of END_ONLY_FIELDS) delete next[field];
+  }
+  if (
+    next.usedAs === CONDITION_PRESET_USED_AS.ANY &&
+    next.onFail === undefined
+  ) {
+    next.onFail = CONDITION_ACTIONS.STOP_WORKFLOW;
+  }
+  return next;
+}
+
+/** The preset changed to `usedAs`, with the fields the new kind forbids removed. */
+export function changePresetUsedAs(
+  preset: ConditionPreset,
+  usedAs: ConditionPresetUsedAs
+): ConditionPreset {
+  return normalizePresetForUsedAs({ ...preset, usedAs });
+}
+
+/** A blank preset to start editing from. */
+export function blankPreset(): ConditionPreset {
+  return { usedAs: CONDITION_PRESET_USED_AS.END_CONDITION, script: "" };
+}
+
+/**
+ * Why `name` can't be a preset name, or `undefined` when it can. `existing` is
+ * every name already in the map; `ignore` is the name being renamed.
+ */
+export function presetNameError(
+  name: string,
+  existing: readonly string[],
+  ignore?: string
+): string | undefined {
+  if (name === "") return "Enter a preset name.";
+  if (!CONDITION_PRESET_NAME_PATTERN.test(name)) {
+    return "Use letters, digits, '-' and '_', starting with a letter.";
+  }
+  if (name !== ignore && existing.includes(name)) {
+    return `A preset named '${name}' already exists.`;
+  }
+  return undefined;
+}
+
+/**
+ * Why `param` can't be added to `preset`, or `undefined` when it can. A param
+ * is an environment-variable name and may not collide with the preset's `env`.
+ */
+export function presetParamError(
+  param: string,
+  preset: ConditionPreset
+): string | undefined {
+  if (!CONDITION_PRESET_PARAM_PATTERN.test(param)) {
+    return "Use letters, digits and '_', starting with a letter or '_'.";
+  }
+  if (preset.env && Object.prototype.hasOwnProperty.call(preset.env, param)) {
+    return `'${param}' is already set in this preset's env.`;
+  }
+  return undefined;
+}
+
+/** A name for a copy of `name` that no entry of `existing` uses. */
+export function uniqueCopyName(
+  name: string,
+  existing: readonly string[]
+): string {
+  const base = `${name}Copy`;
+  if (!existing.includes(base)) return base;
+  let n = 2;
+  while (existing.includes(`${base}${n}`)) n += 1;
+  return `${base}${n}`;
+}
+
+/** `value` with `from` renamed to `to`, keeping map order. */
+export function renamePreset(
+  value: ConditionPresets,
+  from: string,
+  to: string
+): Record<string, ConditionPreset> {
+  return Object.fromEntries(
+    Object.entries(value).map(([name, preset]) => [
+      name === from ? to : name,
+      preset,
+    ])
+  );
 }

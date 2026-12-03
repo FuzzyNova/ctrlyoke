@@ -24,6 +24,12 @@ import type {
 import { resolveRetryBudgetMaxRetries } from "../utils/RetryBudget";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 
+/** Valid `conditions` keys (the workflow schema's `propertyNames` pattern). */
+export const CONDITION_PRESET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+/** Valid names in a preset's `params` (an environment-variable name). */
+export const CONDITION_PRESET_PARAM_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /** Maximum size of one caller-provided environment value for a preset. */
 export const CONDITION_PARAM_MAX_LENGTH = 4096;
 

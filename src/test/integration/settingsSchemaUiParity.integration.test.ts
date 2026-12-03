@@ -426,6 +426,8 @@ const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
     "Selects the scope for a secret editor, not a schema enum.",
   "settings/ServerSection.tsx#0":
     "Selects the display address from detected network interfaces.",
+  "shared/ConditionPresetsEditor.tsx#0":
+    "Selects a workflow condition preset's usedAs; a workflow-schema enum, not a global setting.",
   "shared/CreateScriptModal.tsx#0":
     "Selects the script creation mode in a UI-only modal.",
   "shared/DryRunModal.tsx#0":
