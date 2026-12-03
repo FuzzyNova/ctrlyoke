@@ -884,9 +884,13 @@ export class CopilotLogParser extends BaseLogParser {
       if (event.type === "session.error" && event.data) {
         const errorCode = event.data.errorType || "UNKNOWN";
         const errorMessage = event.data.message || "Unknown error";
-        if (typeof event.data.message === "string")
+        // A subagent's failure (its events carry an envelope `agentId`) is
+        // the spawn call's problem: the parent session carries on and can
+        // finish normally, so it must not fail the step. The text still shows.
+        const fromSubagent = typeof event.agentId === "string";
+        if (!fromSubagent && typeof event.data.message === "string")
           reportedError = event.data.message;
-        if (typeof event.data.errorType === "string")
+        if (!fromSubagent && typeof event.data.errorType === "string")
           reportedErrorType = event.data.errorType;
         outputEvents.push({
           type: CLI_EVENT_TYPES.TEXT,

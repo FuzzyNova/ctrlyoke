@@ -55,6 +55,31 @@ suite("CopilotLogParser", () => {
     );
   });
 
+  test("does not report a subagent's session.error as the session error", () => {
+    const output = new CopilotLogParser().extractResponse([
+      {
+        type: "session.error",
+        timestamp: "2026-12-03T21:21:23.202Z",
+        agentId: "toolu_subagent",
+        data: {
+          errorType: "query",
+          message: "400 reasoning_effort was provided",
+        },
+      },
+    ] as never);
+    assert.strictEqual(output.metadata.error, undefined);
+    assert.strictEqual(output.metadata.errorType, undefined);
+    assert.ok(
+      output.events.some(
+        (event) =>
+          event.type === CLI_EVENT_TYPES.TEXT &&
+          String((event.data as { text?: string }).text).includes(
+            "reasoning_effort"
+          )
+      )
+    );
+  });
+
   test("maps an applied session.compaction_complete to a COMPACTION event", () => {
     const events = new CopilotLogParser().extractStructuredEventsFromEvent({
       type: "session.compaction_complete",
