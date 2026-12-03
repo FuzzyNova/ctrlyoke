@@ -286,6 +286,131 @@ suite("InlineWorkflowExtract", () => {
     });
   });
 
+  suite("inherited condition references", () => {
+    const parentGate = {
+      usedAs: "endCondition",
+      script: "parent-gate",
+    };
+    const parentWorking = (extra: Record<string, unknown> = {}) =>
+      root({
+        conditions: { gate: parentGate },
+        endCondition: { use: "gate" },
+        _runtime: { settingsDefaultedKeys: [] },
+        ...extra,
+      });
+    const build = async (
+      inline: AuthoredInlineWorkflowDefinition,
+      working: WorkingFile
+    ) =>
+      expectBuilt(
+        await buildExtractedWorkflowFile(
+          inline,
+          parentOf(working),
+          target("parents/lane.ctrlyoke.yaml"),
+          environment
+        )
+      );
+
+    test("copies the parent's preset under its name and keeps the reference", async () => {
+      const { document, report } = await build(
+        { steps: [{ prompt: "x" }] } as AuthoredInlineWorkflowDefinition,
+        parentWorking()
+      );
+      assert.deepStrictEqual(document.conditions, { gate: parentGate });
+      assert.deepStrictEqual(document.endCondition, { use: "gate" });
+      assert.deepStrictEqual(report.addedKeys, ["endCondition", "conditions"]);
+    });
+
+    test("keeps the inline's own presets beside the copied one", async () => {
+      const own = { usedAs: "preCondition", script: "own" };
+      const { document } = await build(
+        {
+          conditions: { own },
+          steps: [{ prompt: "x" }],
+        } as unknown as AuthoredInlineWorkflowDefinition,
+        parentWorking()
+      );
+      assert.deepStrictEqual(document.conditions, {
+        own,
+        gate: parentGate,
+      });
+    });
+
+    test("bakes the resolved condition when the file defines a different preset of that name", async () => {
+      const childGate = { usedAs: "endCondition", script: "child-gate" };
+      const { document, report } = await build(
+        {
+          conditions: { gate: childGate },
+          steps: [{ prompt: "x" }],
+        } as unknown as AuthoredInlineWorkflowDefinition,
+        parentWorking()
+      );
+      assert.deepStrictEqual(document.conditions, { gate: childGate });
+      assert.strictEqual(
+        (document.endCondition as { script?: string }).script,
+        "parent-gate"
+      );
+      assert.strictEqual("use" in (document.endCondition as object), false);
+      assert.deepStrictEqual(report.addedKeys, ["endCondition"]);
+    });
+
+    test("keeps the reference when the file defines the same preset", async () => {
+      const { document, report } = await build(
+        {
+          conditions: { gate: { ...parentGate } },
+          steps: [{ prompt: "x" }],
+        } as unknown as AuthoredInlineWorkflowDefinition,
+        parentWorking()
+      );
+      assert.deepStrictEqual(document.endCondition, { use: "gate" });
+      assert.deepStrictEqual(report.addedKeys, ["endCondition"]);
+    });
+
+    test("a reference the parent cannot resolve is not satisfied by the file's preset", async () => {
+      const { document } = await build(
+        {
+          conditions: { missing: { usedAs: "endCondition", script: "mine" } },
+          steps: [{ prompt: "x" }],
+        } as unknown as AuthoredInlineWorkflowDefinition,
+        parentWorking({ endCondition: { use: "missing" } })
+      );
+      assert.notStrictEqual(
+        (document.endCondition as { use?: string }).use,
+        "missing"
+      );
+    });
+
+    test("a plain parent condition is baked as it is, with no presets copied", async () => {
+      const { document, report } = await build(
+        { steps: [{ prompt: "x" }] } as AuthoredInlineWorkflowDefinition,
+        parentWorking({ endCondition: { script: "plain" } })
+      );
+      assert.deepStrictEqual(document.endCondition, { script: "plain" });
+      assert.strictEqual("conditions" in document, false);
+      assert.deepStrictEqual(report.addedKeys, ["endCondition"]);
+    });
+
+    test("an enclosing inline level's reference resolves against that level's presets", async () => {
+      const enclosing = {
+        conditions: { gate: { usedAs: "endCondition", script: "enclosing" } },
+        endCondition: { use: "gate" },
+        steps: [{ type: "workflow", workflow: { prompt: "inner" } }],
+      } as unknown as AuthoredInlineWorkflowDefinition;
+      const { document } = expectBuilt(
+        await buildExtractedWorkflowFile(
+          { steps: [{ prompt: "inner" }] } as AuthoredInlineWorkflowDefinition,
+          parentOf(parentWorking(), { enclosing: [enclosing] }),
+          target("parents/inner.ctrlyoke.yaml"),
+          environment
+        )
+      );
+      assert.deepStrictEqual(document.conditions, {
+        gate: { usedAs: "endCondition", script: "enclosing" },
+      });
+      assert.deepStrictEqual(document.endCondition, { use: "gate" });
+    });
+  });
+
   suite("CLI --var values", () => {
     const inline = {
       steps: [{ prompt: "Use {{topic}} and {{audience}}" }],

@@ -1,5 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
+import { isDeepStrictEqual } from "util";
+import { isReferenceUnresolvedInParent } from "../types/ConditionPresetResolver";
+import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import {
   isMultiStepInlineDefinition,
   type AuthoredInlineWorkflowDefinition,
@@ -65,6 +68,72 @@ const BAKED_ROOT_KEYS: readonly string[] = [
   PROMPT_PROPERTIES.PRIOR_CONTEXT,
   PROMPT_PROPERTIES.MAX_STEPS,
 ];
+
+type ConditionKey =
+  | typeof PROMPT_PROPERTIES.END_CONDITION
+  | typeof PROMPT_PROPERTIES.PRE_CONDITION;
+
+function isConditionKey(key: string): key is ConditionKey {
+  return (
+    key === PROMPT_PROPERTIES.END_CONDITION ||
+    key === PROMPT_PROPERTIES.PRE_CONDITION
+  );
+}
+
+/**
+ * The value to write for an inherited `endCondition`/`preCondition`. The layer
+ * hands over the condition its reference resolved to, but the file should keep
+ * the reference where it can: when the writing scope (the parent) declares the
+ * preset, the preset is copied into the new file's `conditions` under its name
+ * and the reference is written as it was. When the file already defines a
+ * different preset of that name, the reference would resolve to the wrong
+ * check, so the resolved condition is written instead. A plain condition, and
+ * a reference the parent could not resolve (already an unresolved marker), are
+ * written as the layer supplied them.
+ */
+function bakeInheritedCondition(
+  key: ConditionKey,
+  supplied: { readonly value: unknown; readonly fromDepth: number },
+  writingRoot: (depth: number) => PromptFile,
+  projection: Record<string, unknown>,
+  copiedPresets: Set<string>
+): unknown {
+  const resolved = structuredClone(supplied.value);
+  const written = (writingRoot(supplied.fromDepth) as Record<string, unknown>)[
+    key
+  ];
+  if (
+    !isRecord(written) ||
+    typeof written.use !== "string" ||
+    (isRecord(resolved) &&
+      typeof resolved.use === "string" &&
+      isReferenceUnresolvedInParent({ use: resolved.use }))
+  ) {
+    return resolved;
+  }
+  const name = written.use;
+  const preset = getDeclaredPreset(
+    writingRoot(supplied.fromDepth).conditions,
+    name
+  );
+  if (!preset) return resolved;
+  const own = (projection[PROMPT_PROPERTIES.CONDITIONS] ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const existing = getDeclaredPreset(own, name);
+  if (existing === undefined) {
+    projection[PROMPT_PROPERTIES.CONDITIONS] = {
+      ...own,
+      [name]: structuredClone(preset),
+    };
+    copiedPresets.add(name);
+    return structuredClone(written);
+  }
+  return isDeepStrictEqual(existing, preset)
+    ? structuredClone(written)
+    : resolved;
+}
 
 /** The parent an inline workflow is extracted from. */
 export interface InlineExtractParent {
@@ -402,10 +471,14 @@ export async function buildExtractedWorkflowFile(
     );
   }
 
-  const inherited = computeInlineInheritedLayer(topLevelRoot, [
-    ...(parent.enclosing ?? []),
-    definition,
-  ]);
+  const levels = [...(parent.enclosing ?? []), definition];
+  const inherited = computeInlineInheritedLayer(topLevelRoot, levels);
+  // The root that wrote an inherited key: the top-level root (depth 0) or an
+  // enclosing inline definition (depth N is `levels[N - 1]`).
+  const writingRoot = (depth: number): PromptFile =>
+    depth === 0 ? topLevelRoot : projectInlineDefinition(levels[depth - 1]);
+  /** Names of parent presets copied into the new file's `conditions`. */
+  const copiedPresets = new Set<string>();
   const projection = projectInlineDefinition(definition) as Record<
     string,
     unknown
@@ -425,9 +498,18 @@ export async function buildExtractedWorkflowFile(
     ) {
       continue;
     }
-    projection[key] = structuredClone(supplied.value);
+    projection[key] = isConditionKey(key)
+      ? bakeInheritedCondition(
+          key,
+          supplied,
+          writingRoot,
+          projection,
+          copiedPresets
+        )
+      : structuredClone(supplied.value);
     addedKeys.push(key);
   }
+  if (copiedPresets.size > 0) addedKeys.push(PROMPT_PROPERTIES.CONDITIONS);
   const inheritedVars = (inherited.vars?.value ?? {}) as Record<string, string>;
   const ownVars = (projection[PROMPT_PROPERTIES.VARS] ?? {}) as Record<
     string,

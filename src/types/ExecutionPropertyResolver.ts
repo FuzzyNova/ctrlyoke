@@ -1,5 +1,7 @@
 import {
   CONDITION_PRESET_UNRESOLVED_REASONS,
+  isReferenceUnresolvedInParent,
+  markReferenceUnresolvedInParent,
   resolveConditionPreset,
   type ConditionPresetResolution,
   type ResolvedConditionByUseSite,
@@ -148,6 +150,42 @@ export function resolveAuthoredCondition<Site extends ConditionField>(
       message: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * An inherited root condition as an inline child receives it. A reference is
+ * written in the parent, so it resolves against the parent's `conditions`
+ * here and the child gets the resolved condition. A reference the parent
+ * cannot resolve becomes a marker, never the bare reference: the child's own
+ * preset of the same name must not satisfy it. Pure and never throws.
+ *
+ * No `{{var}}` substitution happens here: `params` become `env` values and
+ * override prompts stay authored text, which the child substitutes once, as
+ * resolved-property fields, when it dispatches.
+ */
+export function resolveInheritedCondition<Site extends ConditionField>(
+  parent: Pick<PromptFile, "conditions">,
+  value:
+    | ResolvedConditionByUseSite[Site]
+    | ConditionPresetReference
+    | null
+    | undefined,
+  site: Site,
+  defaultMaxRetries?: number
+):
+  | ResolvedConditionByUseSite[Site]
+  | ConditionPresetReference
+  | null
+  | undefined {
+  if (!value || !("use" in value) || isReferenceUnresolvedInParent(value)) {
+    return value;
+  }
+  const result = resolveAuthoredCondition(parent, value, site, {
+    defaultMaxRetries,
+  });
+  return result.resolved
+    ? result.value
+    : markReferenceUnresolvedInParent(value);
 }
 
 /**

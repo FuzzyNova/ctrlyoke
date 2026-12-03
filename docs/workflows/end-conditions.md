@@ -144,7 +144,13 @@ variables. Authored params and retry overrides support `{{var}}` substitution.
 
 Authored references are saved as written. They resolve against the current
 workflow's `conditions` map, including when a step inherits a root reference.
-An inline workflow uses its own map. Settings defaults accept full conditions.
+An inline workflow uses its own map for the references it writes. A root
+`endCondition` or `preCondition` reference that an inline workflow inherits is
+written in the parent, so it uses the parent's preset, even when the inline
+workflow declares no presets or declares a different preset of the same name.
+If the parent cannot resolve it, the inherited condition is reported as
+unresolved and the inline workflow's own presets never stand in for it.
+Settings defaults accept full conditions.
 
 Loading and dry runs warn when a preset is missing or the reference cannot
 be applied. At execution time the affected phase reports an internal error

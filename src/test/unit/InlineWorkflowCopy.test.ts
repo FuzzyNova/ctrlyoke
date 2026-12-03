@@ -180,6 +180,42 @@ suite("InlineWorkflowCopy", () => {
   }
 
   suite("source selection", () => {
+    test("a head copy keeps the working file's own conditions and their references", async () => {
+      const key = await createLineage();
+      await writeDraft(
+        key,
+        workingFile({
+          conditions: {
+            gate: { usedAs: "any", script: "npm test", onFail: "stopWorkflow" },
+          },
+          steps: [
+            { prompt: "Plan", preCondition: { use: "gate" } },
+            { prompt: "Build" },
+          ],
+          parallelGroups: undefined,
+          finalStep: undefined,
+        })
+      );
+
+      const { definition } = expectCopy(
+        await buildInlineCopy(
+          { stateRoot: ws, workflowKey: key },
+          null,
+          environment
+        )
+      );
+
+      const copied = definition as unknown as {
+        conditions: Record<string, unknown>;
+        steps: Array<{ preCondition?: unknown }>;
+      };
+      assert.deepStrictEqual(copied.conditions, {
+        gate: { usedAs: "any", script: "npm test", onFail: "stopWorkflow" },
+      });
+      assert.deepStrictEqual(copied.steps[0].preCondition, { use: "gate" });
+      assertValidInline(definition);
+    });
+
     test("copies a dashboard lineage's draft minus its recorded settings defaults", async () => {
       const key = await createLineage();
       await writeDraft(key, workingFile());
@@ -594,6 +630,44 @@ suite("InlineWorkflowCopy", () => {
       assert.deepStrictEqual(definition, {
         name: "File Flow",
         steps: [{ prompt: "Read @./notes.md" }, { prompt: "./prompt.md" }],
+      });
+      assertValidInline(definition);
+    });
+
+    test("carries the file's conditions with the steps that reference them", async () => {
+      const file = path.join(ws, "flows", "presets.ctrlyoke.yaml");
+      await fs.writeFile(
+        file,
+        [
+          "schemaVersion: 2",
+          "name: Preset Flow",
+          "conditions:",
+          "  committed:",
+          "    usedAs: endCondition",
+          "    script: git status --porcelain",
+          "    operator: isEmpty",
+          "steps:",
+          "  - prompt: Do it",
+          "    endCondition: { use: committed }",
+          "",
+        ].join("\n")
+      );
+
+      const { definition } = expectCopy(
+        await buildInlineCopyFromFile(file, path.join(ws, "flows"), environment)
+      );
+
+      const copied = definition as unknown as {
+        conditions: Record<string, unknown>;
+        steps: Array<{ endCondition: unknown }>;
+      };
+      assert.deepStrictEqual(copied.conditions.committed, {
+        usedAs: "endCondition",
+        script: "git status --porcelain",
+        operator: "isEmpty",
+      });
+      assert.deepStrictEqual(copied.steps[0].endCondition, {
+        use: "committed",
       });
       assertValidInline(definition);
     });

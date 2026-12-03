@@ -3,11 +3,18 @@ import {
   EXECUTION_PROPERTY_KEYS,
   isPriorContextRunSource,
   type AuthoredInlineWorkflowDefinition,
+  type EndCondition,
   type ExecutionProperties,
+  type PreCondition,
   type PromptFile,
   type SubWorkflowStep,
 } from "../types/CtrlYokeTypes";
-import { PROMPT_PROPERTIES } from "../types/DashboardConstants";
+import {
+  CONDITION_USE_SITES,
+  PROMPT_PROPERTIES,
+} from "../types/DashboardConstants";
+import { resolveInheritedCondition } from "../types/ExecutionPropertyResolver";
+import { ConfigurationUtils } from "./ConfigurationUtils";
 import {
   VarSubstitutionValidationError,
   VarSubstitutor,
@@ -162,6 +169,17 @@ export function materializeInlineSubWorkflow(
   return { definition, displayName };
 }
 
+function isConditionSite(
+  key: string
+): key is
+  | typeof CONDITION_USE_SITES.END_CONDITION
+  | typeof CONDITION_USE_SITES.PRE_CONDITION {
+  return (
+    key === CONDITION_USE_SITES.END_CONDITION ||
+    key === CONDITION_USE_SITES.PRE_CONDITION
+  );
+}
+
 /** Apply one inline inheritance boundary without changing either input. */
 export function layerInlineRoot(
   parent: PromptFile,
@@ -173,7 +191,17 @@ export function layerInlineRoot(
   const parentRoot = parent as Record<string, unknown>;
   for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
     if (childRoot[key] === undefined && parentRoot[key] !== undefined) {
-      childRoot[key] = parentRoot[key];
+      childRoot[key] = isConditionSite(key)
+        ? // A reference is written in the parent, so the parent's
+          // `conditions` resolve it; the child gets the condition, never a
+          // name to look up in its own map.
+          resolveInheritedCondition(
+            parent,
+            parentRoot[key] as EndCondition | PreCondition | null,
+            key,
+            ConfigurationUtils.getDefaultMaxRetries()
+          )
+        : parentRoot[key];
     }
   }
   if (

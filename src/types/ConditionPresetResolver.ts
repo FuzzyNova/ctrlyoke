@@ -40,7 +40,38 @@ export const CONDITION_PRESET_UNRESOLVED_REASONS = {
   SUBSTITUTION_FAILED: "substitutionFailed",
   MAX_RETRIES_NOT_INTEGER: "maxRetriesNotInteger",
   MAX_RETRIES_EXCEEDS_PRESET: "maxRetriesExceedsPreset",
+  UNRESOLVED_IN_PARENT: "unresolvedInParent",
 } as const;
+
+/**
+ * Marks a reference an inline child inherited but that did not resolve in the
+ * parent, the scope where it was written. The marker is the reference's `use`
+ * with this prefix: a space and parentheses can never appear in a `conditions`
+ * key (`^[A-Za-z][A-Za-z0-9_-]*$`), so no preset of the child can satisfy it,
+ * and the marker stays a schema-valid reference that survives the working
+ * file round trip.
+ */
+const UNRESOLVED_IN_PARENT_PREFIX = "(unresolved in parent) ";
+
+/** The marker an inherited reference becomes when the parent cannot resolve it. */
+export function markReferenceUnresolvedInParent(
+  reference: ConditionPresetReference
+): ConditionPresetReference {
+  return { use: `${UNRESOLVED_IN_PARENT_PREFIX}${reference.use}` };
+}
+
+function unresolvedInParentName(use: string): string | undefined {
+  return use.startsWith(UNRESOLVED_IN_PARENT_PREFIX)
+    ? use.slice(UNRESOLVED_IN_PARENT_PREFIX.length)
+    : undefined;
+}
+
+/** Whether `reference` is a marker from {@link markReferenceUnresolvedInParent}. */
+export function isReferenceUnresolvedInParent(
+  reference: ConditionPresetReference
+): boolean {
+  return unresolvedInParentName(reference.use) !== undefined;
+}
 
 export type ConditionPresetUnresolvedReason =
   (typeof CONDITION_PRESET_UNRESOLVED_REASONS)[keyof typeof CONDITION_PRESET_UNRESOLVED_REASONS];
@@ -193,6 +224,13 @@ export function resolveConditionPreset<Site extends ConditionUseSite>(
   defaultMaxRetries = 0
 ): ConditionPresetResolution<ResolvedConditionByUseSite[Site]> {
   type Resolved = ResolvedConditionByUseSite[Site];
+  const inheritedName = unresolvedInParentName(reference.use);
+  if (inheritedName !== undefined) {
+    return unresolved(
+      CONDITION_PRESET_UNRESOLVED_REASONS.UNRESOLVED_IN_PARENT,
+      `condition preset '${inheritedName}' is inherited from the parent workflow but does not resolve in the parent's conditions; a preset of that name in this workflow is not used.`
+    );
+  }
   const preset = getDeclaredPreset(conditions, reference.use);
   if (!preset) {
     return unresolved(

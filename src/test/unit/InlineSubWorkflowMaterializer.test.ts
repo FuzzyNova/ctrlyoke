@@ -1,16 +1,24 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
+import { resolveExecutionProperties } from "../../types/ExecutionPropertyResolver";
+import { VarSubstitutor } from "../../utils/VarSubstitutor";
 import {
   EXECUTION_PROPERTY_KEYS,
+  type ConditionPreset,
+  type PromptStep,
   type PromptFile,
   type SubWorkflowStep,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
-import { SUB_WORKFLOW_WORKTREE_PLACEMENTS } from "../../types/DashboardConstants";
+import {
+  HARNESS_IDS,
+  SUB_WORKFLOW_WORKTREE_PLACEMENTS,
+} from "../../types/DashboardConstants";
 import {
   INLINE_INHERITED_EXECUTION_KEYS,
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
+  layerInlineRoot,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../../utils/InlineSubWorkflowMaterializer";
@@ -521,6 +529,140 @@ suite("InlineSubWorkflowMaterializer", () => {
       const shorthand = named({ prompt: "x", name: "Solo" });
       assert.strictEqual(shorthand.displayName, "Solo");
       assert.strictEqual(shorthand.definition.steps?.[0].name, "Solo");
+    });
+  });
+
+  suite("inherited condition references", () => {
+    const parentGate: ConditionPreset = {
+      usedAs: "endCondition",
+      script: "parent-gate",
+      onFail: "stopWorkflow",
+    };
+    const childGate: ConditionPreset = {
+      usedAs: "endCondition",
+      script: "child-gate",
+      onFail: "stopWorkflow",
+    };
+    const parentWith = (overrides: Partial<PromptFile> = {}): PromptFile => ({
+      conditions: { gate: parentGate },
+      endCondition: { use: "gate" },
+      steps: [],
+      ...overrides,
+    });
+    const materialize = (parent: PromptFile, workflow: object) =>
+      materializeInlineSubWorkflow(
+        parent,
+        {},
+        inlineStep(workflow as SubWorkflowStep["workflow"]),
+        STEP_2
+      ).definition;
+    const resolveChild = (definition: PromptFile) =>
+      resolveExecutionProperties(
+        (definition.steps?.[0] ?? { prompt: "x" }) as PromptStep,
+        definition,
+        {
+          defaults: {
+            harness: HARNESS_IDS.CLAUDE_CLI,
+            modelsByHarness: {},
+            additionalArgsByHarness: {},
+            executionMode: "headless",
+            resumeSession: false,
+          },
+          hostCanProvidePty: false,
+        }
+      ).properties;
+
+    test("a multi-step inline with no presets gets the parent's gate", () => {
+      const definition = materialize(parentWith(), {
+        steps: [{ prompt: "one" }, { prompt: "two" }],
+      });
+      assert.strictEqual(
+        (definition.endCondition as { script?: string }).script,
+        "parent-gate"
+      );
+      const properties = resolveChild(definition);
+      assert.strictEqual(properties.endCondition?.script, "parent-gate");
+      assert.strictEqual(properties.unresolvedConditions, undefined);
+    });
+
+    test("a single-step inline, which cannot declare presets, gets the parent's gate", () => {
+      const definition = materialize(parentWith(), { prompt: "solo" });
+      const properties = resolveChild(definition);
+      assert.strictEqual(properties.endCondition?.script, "parent-gate");
+      assert.strictEqual(properties.unresolvedConditions, undefined);
+    });
+
+    test("an inline that defines a different preset of the same name still gets the parent's", () => {
+      const definition = materialize(parentWith(), {
+        conditions: { gate: childGate },
+        steps: [{ prompt: "one" }],
+      });
+      assert.strictEqual(
+        resolveChild(definition).endCondition?.script,
+        "parent-gate"
+      );
+    });
+
+    test("the inline's own reference still resolves against its own presets", () => {
+      const definition = materialize(parentWith(), {
+        conditions: { gate: childGate },
+        endCondition: { use: "gate" },
+        steps: [{ prompt: "one" }],
+      });
+      assert.strictEqual(
+        resolveChild(definition).endCondition?.script,
+        "child-gate"
+      );
+    });
+
+    test("an unresolvable parent reference is reported as the parent's and no child preset satisfies it", () => {
+      const parent = parentWith({ endCondition: { use: "missing" } });
+      const definition = materialize(parent, {
+        conditions: { missing: childGate },
+        steps: [{ prompt: "one" }],
+      });
+      const properties = resolveChild(definition);
+      assert.strictEqual(properties.endCondition, undefined);
+      const unresolved = properties.unresolvedConditions?.endCondition;
+      assert.match(unresolved?.message ?? "", /'missing'.*parent/);
+    });
+
+    test("the unresolved marker survives a second inline boundary", () => {
+      const parent = parentWith({ preCondition: { use: "missing" } });
+      const outer = materialize(parent, {
+        steps: [{ prompt: "one" }],
+      });
+      const inner = layerInlineRoot(outer, {
+        conditions: { missing: { ...childGate, usedAs: "preCondition" } },
+        steps: [],
+      });
+      const properties = resolveChild({
+        ...inner,
+        steps: [{ prompt: "x" }],
+      });
+      assert.match(
+        properties.unresolvedConditions?.preCondition?.message ?? "",
+        /'missing'.*parent/
+      );
+    });
+
+    test("a resolved reference substitutes its params once, in the child", () => {
+      const parent = parentWith({
+        conditions: {
+          gate: { ...parentGate, params: ["TARGET"] },
+        },
+        endCondition: { use: "gate", params: { TARGET: "{{v}}" } },
+        vars: { v: "{{w}}", w: "twice" },
+      });
+      const definition = materialize(parent, { prompt: "solo" });
+      const properties = resolveChild(definition);
+      assert.strictEqual(properties.endCondition?.env?.TARGET, "{{v}}");
+      const substituted = VarSubstitutor.applyToResolvedProperties(
+        properties,
+        definition.vars ?? {}
+      );
+      // A second pass would turn the substituted `{{w}}` into "twice".
+      assert.strictEqual(substituted.endCondition?.env?.TARGET, "{{w}}");
     });
   });
 

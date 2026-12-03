@@ -70,6 +70,10 @@ error behavior, and the workflow-level pre- and end conditions. It also gets
 the parent's effective variables, including host-provided `--var` values,
 substituted once in the child. Values on the inline definition and its steps take
 precedence, and host `--var` values still beat every authored default.
+A parent root `endCondition` or `preCondition` written as a preset reference
+(`{ use: committed }`) uses the parent's preset in the child: the reference is
+resolved against the parent's `conditions`, not the inline definition's, so the
+child gets the parent's check even when it declares no presets.
 
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
