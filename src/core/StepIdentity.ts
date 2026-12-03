@@ -99,7 +99,8 @@ export function validateUniqueStepIds(steps: readonly WorkflowStep[]): void {
 /** Ensure every queue step has an identity while preserving existing metadata. */
 export function ensureStepIds(
   steps: readonly WorkflowStep[],
-  fallbackSteps?: readonly WorkflowStep[]
+  fallbackSteps?: readonly WorkflowStep[],
+  allocator?: { stepId(): string }
 ): WorkflowStep[] {
   validateUniqueStepIds(steps);
   const usedIds = new Set<string>(
@@ -119,7 +120,7 @@ export function ensureStepIds(
     const stepId =
       fallbackId !== undefined && !usedIds.has(fallbackId)
         ? fallbackId
-        : generateStepId(usedIds);
+        : (allocator?.stepId() ?? generateStepId(usedIds));
     usedIds.add(stepId);
     return {
       ...step,

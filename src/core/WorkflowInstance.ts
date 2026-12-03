@@ -2372,7 +2372,10 @@ export class WorkflowInstance
         this.workspaceFolderPath,
         displayName,
         this.inheritedParentDefinition?.sourceDefinitionPath,
-        this.childLineageOptions(options)
+        this.childLineageOptions(options),
+        // The definition is a child's: a nested inline body in it keeps the
+        // stable ids the launching run file stores.
+        true
       )
     );
     if (workingFilePath) {

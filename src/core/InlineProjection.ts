@@ -8,11 +8,17 @@ import {
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
 import {
+  INLINE_ID_FORMAT,
   PROMPT_PROPERTIES,
   STEP_KEY_FORMAT,
   STEP_TYPES,
 } from "../types/DashboardConstants";
 import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
+import {
+  readInlineGroupId,
+  reduceInlineRuntimeToIdentities,
+  withInlineLevelIdentities,
+} from "./InlineIdentity";
 import { withPositionalStepIds } from "./StepIdentity";
 
 const SHORTHAND_ROOT_KEYS = [
@@ -26,7 +32,13 @@ const SHORTHAND_ROOT_KEYS = [
 export function projectInlineDefinition(
   authored: AuthoredInlineWorkflowDefinition
 ): PromptFile {
-  const source = structuredClone(authored) as Record<string, any>;
+  // A body written before ids were stored (or one edited since) gets the ids
+  // a run-file write would give it, so a projection never disagrees with the
+  // file about what a step or group is called.
+  const source = structuredClone(withInlineLevelIdentities(authored)) as Record<
+    string,
+    any
+  >;
   if (!isMultiStepInlineDefinition(authored)) {
     const step = { ...source };
     const root: Record<string, unknown> = {};
@@ -45,7 +57,9 @@ export function projectInlineDefinition(
       const startIndex = steps.length;
       steps.push(...item.parallel);
       parallelGroups.push({
-        id: `inline-${parallelGroups.length + 1}`,
+        id:
+          readInlineGroupId(item) ??
+          `${INLINE_ID_FORMAT.GROUP_PREFIX}${parallelGroups.length + 1}`,
         startIndex,
         endIndex: steps.length - 1,
         failFast: item.failFast ?? true,
@@ -62,6 +76,30 @@ export function toAuthoredInlineDefinition(
   projection: PromptFile,
   original: AuthoredInlineWorkflowDefinition
 ): AuthoredInlineWorkflowDefinition {
+  return restoreInlineTopology(projection, original, false);
+}
+
+/**
+ * Restore authored topology for a run file: like
+ * {@link toAuthoredInlineDefinition}, but each step keeps `_runtime.stepId`
+ * and each `parallel` item gets `_runtime.groupId`, at every depth. Everything
+ * else in `_runtime` is still removed.
+ */
+export function toRunInlineDefinition(
+  projection: PromptFile,
+  original: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  return restoreInlineTopology(projection, original, true);
+}
+
+function restoreInlineTopology(
+  projection: PromptFile,
+  original: AuthoredInlineWorkflowDefinition,
+  keepIdentities: boolean
+): AuthoredInlineWorkflowDefinition {
+  const finish = keepIdentities
+    ? reduceInlineRuntimeToIdentities
+    : stripInlineDefinitionRuntime;
   const root = structuredClone(projection) as Record<string, any>;
   const steps: WorkflowStep[] = root.steps ?? [];
   const groups: ParallelGroupDefinition[] = root.parallelGroups ?? [];
@@ -78,7 +116,7 @@ export function toAuthoredInlineDefinition(
     );
   if (shorthand) {
     delete root.steps;
-    return stripInlineDefinitionRuntime({
+    return finish({
       ...steps[0],
       ...root,
     }) as AuthoredInlineWorkflowDefinition;
@@ -101,13 +139,16 @@ export function toAuthoredInlineDefinition(
       ...(group.failFast !== true || hadFailFast
         ? { failFast: group.failFast }
         : {}),
+      ...(keepIdentities
+        ? { _runtime: { [INLINE_ID_FORMAT.GROUP_ID_KEY]: group.id } }
+        : {}),
     });
     i = group.endIndex + 1;
   }
   if (nested.length || PROMPT_PROPERTIES.STEPS in original || steps.length)
     root.steps = nested;
   else delete root.steps;
-  return stripInlineDefinitionRuntime(root) as AuthoredInlineWorkflowDefinition;
+  return finish(root) as AuthoredInlineWorkflowDefinition;
 }
 
 /** Resolve a wrapper in a flat definition, using carried or positional IDs. */
@@ -152,7 +193,8 @@ export function resolveInlinePath(
 export function replaceInlineWrapper(
   topLevelWrapper: SubWorkflowStep,
   path: InlinePath,
-  authored: AuthoredInlineWorkflowDefinition
+  authored: AuthoredInlineWorkflowDefinition,
+  options: { readonly keepIdentities?: boolean } = {}
 ): SubWorkflowStep {
   if (path.length === 0)
     return { ...topLevelWrapper, workflow: structuredClone(authored) };
@@ -162,7 +204,12 @@ export function replaceInlineWrapper(
   const projection = projectInlineDefinition(original);
   const child = resolveInlineWrapper(projection, path[0]);
   if (!child) throw new Error(`Inline wrapper not found: ${path[0]}`);
-  const replacement = replaceInlineWrapper(child, path.slice(1), authored);
+  const replacement = replaceInlineWrapper(
+    child,
+    path.slice(1),
+    authored,
+    options
+  );
   if (path[0] === STEP_KEY_FORMAT.FINAL_STEP)
     projection.finalStep = replacement;
   else
@@ -171,6 +218,8 @@ export function replaceInlineWrapper(
     );
   return {
     ...topLevelWrapper,
-    workflow: toAuthoredInlineDefinition(projection, original),
+    workflow: options.keepIdentities
+      ? toRunInlineDefinition(projection, original)
+      : toAuthoredInlineDefinition(projection, original),
   };
 }

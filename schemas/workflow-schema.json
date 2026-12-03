@@ -880,6 +880,18 @@
           "description": "Stop the remaining members as soon as one member fails. Default: true. Not substituted: This structural field or identity value stays as authored.",
           "type": "boolean",
           "default": true
+        },
+        "_runtime": {
+          "type": "object",
+          "description": "Written by ctrlyoke in run files only, inside an inline workflow definition: the group's stable id. An authored file cannot carry it. Not substituted: This structural field or identity value stays as authored.",
+          "properties": {
+            "groupId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The group's stable id within its inline workflow definition. Not substituted: This structural field or identity value stays as authored."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": ["parallel"],

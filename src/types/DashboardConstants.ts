@@ -1804,6 +1804,17 @@ export const STEP_KEY_FORMAT = {
   PENDING_PREFIX: "pending-",
 } as const;
 
+/**
+ * The stable ids a run file stores inside an inline sub-workflow body: a queue
+ * step or parallel member keeps `_runtime.stepId`, a `parallel` item keeps
+ * `_runtime.groupId`. A group's positional id is `inline-<k>`.
+ */
+export const INLINE_ID_FORMAT = {
+  STEP_ID_KEY: "stepId",
+  GROUP_ID_KEY: "groupId",
+  GROUP_PREFIX: "inline-",
+} as const;
+
 // ============================================================================
 // STATUS MESSAGE SEVERITY - Visual severity levels for status messages
 // ============================================================================

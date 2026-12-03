@@ -1,6 +1,7 @@
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
+import { stripInlineIdentities } from "../../core/InlineIdentity";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -130,11 +131,17 @@ async function bindDraftInstance(
   return queue;
 }
 
-function assertNoRuntimeInside(definition: unknown): void {
+/**
+ * The definition a run-storage write stored, as authored: it holds the stable
+ * ids (`stepId`/`groupId`) and no other `_runtime`.
+ */
+function authoredOf<T>(definition: T): T {
+  const authored = stripInlineIdentities(definition);
   assert.ok(
-    !JSON.stringify(definition).includes("_runtime"),
-    `inline definition carries _runtime: ${JSON.stringify(definition)}`
+    !JSON.stringify(authored).includes("_runtime"),
+    `inline definition carries _runtime beyond its ids: ${JSON.stringify(definition)}`
   );
+  return authored;
 }
 
 async function editPrompt(
@@ -246,14 +253,13 @@ suite("InlineProjectionService", () => {
     const wrapper = after.steps![1] as any;
     assert.strictEqual(wrapper._runtime.stepId, wrapperId);
     assert.strictEqual(wrapper.name, "Outer");
-    assert.deepStrictEqual(wrapper.workflow, {
+    assert.deepStrictEqual(authoredOf(wrapper.workflow), {
       name: "Outer definition",
       steps: [
         { prompt: "inner edited" },
         { type: "workflow", workflow: { steps: [{ prompt: "deep one" }] } },
       ],
     });
-    assertNoRuntimeInside(wrapper.workflow);
     assert.deepStrictEqual(after.steps![0], before.steps![0]);
     assert.deepStrictEqual(after.finalStep, before.finalStep);
   });
@@ -288,13 +294,12 @@ suite("InlineProjectionService", () => {
       after.definitionRevision,
       (before.definitionRevision ?? 1) + 1
     );
-    const outer = (after.steps![1] as any).workflow;
+    const outer = authoredOf((after.steps![1] as any).workflow);
     assert.deepStrictEqual(outer.steps[0], { prompt: "inner one" });
     assert.deepStrictEqual(outer.steps[1], {
       type: "workflow",
       workflow: { steps: [{ prompt: "deep edited" }] },
     });
-    assertNoRuntimeInside(outer);
   });
 
   test("an undo at depth 2 is one revision-bumped write that restores the nested definition in the parent", async () => {
@@ -336,12 +341,11 @@ suite("InlineProjectionService", () => {
 
     const after = await readJson(draftPath);
     assert.strictEqual(after.definitionRevision, revision + 2);
-    const outer = (after.steps![1] as any).workflow;
+    const outer = authoredOf((after.steps![1] as any).workflow);
     assert.deepStrictEqual(outer.steps[0], { prompt: "inner one" });
     assert.deepStrictEqual(outer.steps[1].workflow, {
       steps: [{ prompt: "deep one" }],
     });
-    assertNoRuntimeInside(outer);
     assert.deepStrictEqual(after.steps![0], before.steps![0]);
   });
 
@@ -386,9 +390,11 @@ suite("InlineProjectionService", () => {
       prompt: "inner one",
       _runtime: { stepId: "p1" },
     });
-    assert.deepStrictEqual(committed.ancestors[1].steps[1].workflow, {
-      steps: [{ prompt: "deep edited" }],
-    });
+    // The nested body is the stored one, so it carries its stable ids.
+    assert.deepStrictEqual(
+      authoredOf(committed.ancestors[1].steps[1].workflow),
+      { steps: [{ prompt: "deep edited" }] }
+    );
   });
 
   suite("READY restore", () => {
@@ -537,12 +543,11 @@ suite("InlineProjectionService", () => {
     );
     const afterSecond = await readJson(runPath);
     assert.strictEqual(afterSecond.definitionRevision, revision + 2);
-    const outer = (afterSecond.steps![1] as any).workflow;
+    const outer = authoredOf((afterSecond.steps![1] as any).workflow);
     assert.deepStrictEqual(outer.steps[0], { prompt: "run inner" });
     assert.deepStrictEqual(outer.steps[1].workflow, {
       steps: [{ prompt: "run deep" }],
     });
-    assertNoRuntimeInside(outer);
     assert.strictEqual(
       (afterSecond.steps![1] as any)._runtime.stepId,
       wrapperId
@@ -583,14 +588,13 @@ suite("InlineProjectionService", () => {
 
     const after = await readJson(runPath);
     assert.strictEqual(after.definitionRevision, revision + 3);
-    const definition = (after.steps![1] as any).workflow;
+    const definition = authoredOf((after.steps![1] as any).workflow);
     assert.strictEqual(definition.name, "Renamed inline");
     assert.strictEqual(definition.model, "inline-model");
     assert.deepStrictEqual(
       definition.steps.map((step: any) => step.prompt ?? step.type),
       ["inner one", "inserted", "workflow"]
     );
-    assertNoRuntimeInside(definition);
     // The parent's own root is untouched by the inline property.
     assert.strictEqual(after.model, undefined);
   });
@@ -814,7 +818,11 @@ suite("InlineProjectionService", () => {
         ...existing,
         workflow: {
           ...existing.workflow,
-          steps: [{ prompt: "from A" }, existing.workflow.steps[1]],
+          // A content edit keeps the step it edits, as every real writer does.
+          steps: [
+            { ...existing.workflow.steps[0], prompt: "from A" },
+            existing.workflow.steps[1],
+          ],
         },
       }),
       revision,

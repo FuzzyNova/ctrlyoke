@@ -33,6 +33,7 @@ import type {
 } from "../../types/WebviewMessageTypes";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import { stripInlineIdentities } from "../../core/InlineIdentity";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { RunDidNotPrepareError } from "../../core/orchestration/RunLifecycleService";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
@@ -7324,7 +7325,11 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         assert.strictEqual(written.steps.length, 2);
         assert.strictEqual(written.steps[1].type, STEP_TYPES.WORKFLOW);
         assert.strictEqual(written.steps[1].name, "Copied flow");
-        assert.deepStrictEqual(written.steps[1].workflow, definition());
+        // The run stores the body's stable ids; the definition is otherwise as given.
+        assert.deepStrictEqual(
+          stripInlineIdentities(written.steps[1].workflow),
+          definition()
+        );
         assert.deepStrictEqual(await sources(run.workflowKey), {
           [inlinePathKey([written.steps[1]._runtime.stepId])]:
             COPY_SOURCE.source,
@@ -7380,7 +7385,11 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         const written = await readRun(run.workingFilePath);
         assert.strictEqual(written.steps.length, 2);
         assert.strictEqual(written.steps[1].name, "Copied flow");
-        assert.deepStrictEqual(written.steps[1].workflow, definition());
+        // The run stores the body's stable ids; the definition is otherwise as given.
+        assert.deepStrictEqual(
+          stripInlineIdentities(written.steps[1].workflow),
+          definition()
+        );
         assert.deepStrictEqual(
           written.parallelGroups.map((group: any) => [
             group.startIndex,

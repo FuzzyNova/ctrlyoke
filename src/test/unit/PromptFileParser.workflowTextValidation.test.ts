@@ -2,7 +2,7 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import { PromptFileParser } from "../../core/PromptFileParser";
 import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -248,5 +248,151 @@ suite("PromptFileParser.validateWorkflowText", () => {
     assert.strictEqual(duplicates.length, 1);
     assert.ok(duplicates[0].message.includes("promtp"));
     assert.strictEqual(duplicates[0].severity, "warning");
+  });
+
+  suite("stable inline ids", () => {
+    const WORKFLOW_KEY = "inline-ids-2026-11-30T12-00-00Z" as WorkflowKey;
+    let directory: string;
+
+    setup(async () => {
+      directory = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-ids-"));
+    });
+
+    teardown(async () => {
+      await fs.rm(directory, { recursive: true, force: true });
+    });
+
+    /** A wrapper whose body holds ids, plus an arbitrary extra step runtime. */
+    function document(stepRuntime: object = { stepId: "p1" }): string {
+      return JSON.stringify({
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                { prompt: "a", _runtime: stepRuntime },
+                {
+                  parallel: [
+                    { prompt: "b", _runtime: { stepId: "p2.1" } },
+                    { prompt: "c", _runtime: { stepId: "p2.2" } },
+                  ],
+                  _runtime: { groupId: "inline-1" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+
+    async function parseAt(
+      filePath: string,
+      text: string,
+      options?: { refuseEmptyInlineWorkflows?: boolean }
+    ) {
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(filePath, text);
+      return parser.parsePromptFile(filePath, options);
+    }
+
+    test("a run file with exactly the two id shapes loads cleanly, also when loaded to run", async () => {
+      const filePath = WorkflowPaths.draftFilePath(directory, WORKFLOW_KEY);
+      for (const options of [undefined, { refuseEmptyInlineWorkflows: true }]) {
+        const parsed = await parseAt(filePath, document(), options);
+        assert.ok(parsed, parser.lastParseError?.message ?? "parse failed");
+        assert.deepStrictEqual(
+          (parsed.warnings ?? []).filter((warning) =>
+            warning.message.includes("_runtime")
+          ),
+          []
+        );
+      }
+    });
+
+    test("authored input with an id in a body is refused", async () => {
+      const filePath = path.join(directory, "authored.ctrlyoke.json");
+      assert.strictEqual(await parseAt(filePath, document()), null);
+      assert.match(parser.lastParseError?.message ?? "", /_runtime/);
+    });
+
+    test("a run file with any other runtime in a body is refused", async () => {
+      const filePath = WorkflowPaths.draftFilePath(directory, WORKFLOW_KEY);
+      for (const runtime of [
+        { stepId: "p1", sessionId: "s-1" },
+        { sessionId: "s-1" },
+        { stepId: "" },
+        { groupId: "inline-1" },
+      ]) {
+        assert.strictEqual(
+          await parseAt(filePath, document(runtime)),
+          null,
+          JSON.stringify(runtime)
+        );
+        assert.match(parser.lastParseError?.message ?? "", /_runtime/);
+      }
+    });
+
+    test("a step id on a parallel item or a group id on a step is refused", async () => {
+      const filePath = WorkflowPaths.draftFilePath(directory, WORKFLOW_KEY);
+      const swapped = JSON.stringify({
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                { prompt: "a", _runtime: { groupId: "inline-1" } },
+                { prompt: "b" },
+              ],
+            },
+          },
+        ],
+      });
+      assert.strictEqual(await parseAt(filePath, swapped), null);
+      const onItem = JSON.stringify({
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [
+                {
+                  parallel: [{ prompt: "b" }, { prompt: "c" }],
+                  _runtime: { stepId: "p1" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      assert.strictEqual(await parseAt(filePath, onItem), null);
+    });
+
+    test("a finalStep never carries an id", async () => {
+      const filePath = WorkflowPaths.draftFilePath(directory, WORKFLOW_KEY);
+      const text = JSON.stringify({
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ prompt: "a" }],
+              finalStep: { prompt: "z", _runtime: { stepId: "p9" } },
+            },
+          },
+        ],
+      });
+      assert.strictEqual(await parseAt(filePath, text), null);
+    });
+
+    test("only the run-file option lets validateWorkflowSteps accept ids", () => {
+      const steps = JSON.parse(document()).steps;
+      assert.strictEqual(
+        parser.validateWorkflowSteps(steps, { runFile: true }).valid,
+        true
+      );
+      assert.strictEqual(parser.validateWorkflowSteps(steps).valid, false);
+      assert.strictEqual(
+        parser.validateWorkflowSteps(steps, { workingFile: true }).valid,
+        false
+      );
+    });
   });
 });

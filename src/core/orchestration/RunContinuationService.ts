@@ -99,6 +99,7 @@ import {
   resetStepRuntimeForRewind,
   STEP_MUTATION_ERROR_MESSAGES,
 } from "../StepIdentity";
+import { withInlineIdentities } from "../InlineIdentity";
 import {
   getProtectedTerminalFailure,
   getTerminalFailureRetry,
@@ -1817,7 +1818,12 @@ async function writeWorkingFileAtomic(
   filePath: string,
   workingFile: WorkingFile
 ): Promise<void> {
-  const stamped = prepareRunFileForWrite(workingFile, filePath);
+  // No run-storage file is written with an inline body missing its ids
+  // (`withInlineIdentities`), so a step or group keeps its name from here on.
+  const stamped = prepareRunFileForWrite(
+    withInlineIdentities(workingFile),
+    filePath
+  );
   try {
     // Every transaction here builds its content from the file it read, so a
     // definition changed outside ctrlyoke is refused rather than anchored.

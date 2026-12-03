@@ -1,3 +1,8 @@
+import {
+  applyInlineIdentities,
+  readInlineIdentities,
+  withInlineDefinitionIdentities,
+} from "../core/InlineIdentity";
 import { normalizeInlineWorkflowDefinition } from "../core/InlineWorkflowNormalizer";
 import {
   EXECUTION_PROPERTY_KEYS,
@@ -136,9 +141,15 @@ export function materializeInlineSubWorkflow(
   if (typeof step.workflow === "string") {
     throw new Error("Cannot materialize a file-backed sub-workflow");
   }
-  const inline = step.workflow as AuthoredInlineWorkflowDefinition;
-  const { promptFile: normalized, name: inlineDefinitionName } =
+  // The child's step and group ids are the body's own, so they match what a
+  // projection of the same body calls them, however many times it is built.
+  // A body not yet written with ids gets the ones a run-file write would give.
+  const inline = withInlineDefinitionIdentities(
+    step.workflow as AuthoredInlineWorkflowDefinition
+  );
+  const { promptFile: flat, name: inlineDefinitionName } =
     normalizeInlineWorkflowDefinition(inline);
+  const normalized = applyInlineIdentities(flat, readInlineIdentities(inline));
   const definition = layerInlineRoot(parent, normalized, hostOverrides);
 
   const workflowName = parentName?.trim() || parent.name?.trim() || "Workflow";

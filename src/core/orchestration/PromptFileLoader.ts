@@ -178,6 +178,9 @@ export class PromptFileLoader {
    * @param lineageName The exact name for the new lineage. Without it the
    *   name is derived from `displayName` like a file name, which keeps only
    *   the text after its last slash.
+   * @param runFile The definition is a run's own (a child launched from a run
+   *   file's inline body), so a nested inline body may hold its stable ids.
+   *   Authored and template loads leave it off, which refuses them.
    */
   async loadFromMemoryOrThrow(
     promptFile: PromptFile,
@@ -185,7 +188,8 @@ export class PromptFileLoader {
     workspaceFolderPath?: string,
     lineageName?: string,
     sourceDefinitionPath?: string,
-    lineageOptions?: WorkflowLineageCreationOptions
+    lineageOptions?: WorkflowLineageCreationOptions,
+    runFile = false
   ): Promise<string | undefined> {
     return this.loadParsedPromptFile(
       promptFile,
@@ -196,7 +200,8 @@ export class PromptFileLoader {
       lineageName,
       true,
       sourceDefinitionPath,
-      lineageOptions
+      lineageOptions,
+      runFile
     );
   }
 
@@ -218,7 +223,8 @@ export class PromptFileLoader {
     authoredName?: string,
     throwOnFailure = false,
     assetSourceDefinitionPath?: string,
-    lineageOptions?: WorkflowLineageCreationOptions
+    lineageOptions?: WorkflowLineageCreationOptions,
+    runFile = false
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
     if (!promptFile.steps) {
@@ -241,6 +247,7 @@ export class PromptFileLoader {
         parallelGroups: promptFile.parallelGroups,
         workflowProperties: promptFile,
         outerTemplate: promptFile.outerTemplate,
+        runFile,
       }
     );
     if (!validation.valid) {
@@ -448,6 +455,9 @@ export class PromptFileLoader {
             // so far, so a view or restore load accepts it with a diagnostic.
             // Loading it to run it, and authored loads, still refuse it.
             workingFile: !loadOptions.refuseEmptyInlineWorkflows,
+            // Run storage is where an inline body keeps its stable ids; the
+            // flag above is off when loading to run, so it cannot carry this.
+            runFile: true,
           }
         );
         if (!validation.valid) {

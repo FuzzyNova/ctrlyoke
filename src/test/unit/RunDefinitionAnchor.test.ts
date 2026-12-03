@@ -358,6 +358,37 @@ suite("RunDefinitionAnchor", () => {
     assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
   });
 
+  test("an outside edit of a nested inline id is a definition change", async () => {
+    const wrapperWith = (stepId: string, groupId: string): WorkflowStep =>
+      ({
+        type: "workflow",
+        workflow: {
+          steps: [
+            { prompt: "a", _runtime: { stepId: "p1" } },
+            {
+              parallel: [
+                { prompt: "b", _runtime: { stepId } },
+                { prompt: "c", _runtime: { stepId: "p2.2" } },
+              ],
+              _runtime: { groupId },
+            },
+          ],
+        },
+      }) as unknown as WorkflowStep;
+    await writeAsCtrlyoke(runFile([wrapperWith("p2.1", "inline-1")]));
+    assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
+    for (const edited of [
+      wrapperWith("p9", "inline-1"),
+      wrapperWith("p2.1", "inline-9"),
+    ]) {
+      await writeOutside(runFile([edited]));
+      assert.strictEqual(
+        await statusOnDisk(),
+        RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      );
+    }
+  });
+
   test("reports an outside sandbox change", async () => {
     await writeAsCtrlyoke(runFile([{ prompt: "a", sandbox: true }]));
     await writeOutside(runFile([{ prompt: "a", sandbox: false }]));

@@ -114,6 +114,7 @@ import {
   findStepIndexById,
   resetStepRuntimeForRewind,
 } from "./StepIdentity";
+import { withInlineIdentities } from "./InlineIdentity";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
 import {
   assertWritableSchema,
@@ -592,7 +593,12 @@ async function writeWorkingFileAtomicTo(
   options: WorkingFileWriteOptions = {}
 ): Promise<void> {
   // Outside the try below so a NewerSchemaError keeps its type for callers.
-  const stamped = prepareRunFileForWrite(workingFile, workingFilePath);
+  // No run-storage file is written with an inline body missing its ids
+  // (`withInlineIdentities`), so a step or group keeps its name from here on.
+  const stamped = prepareRunFileForWrite(
+    withInlineIdentities(workingFile),
+    workingFilePath
+  );
   const writeAction = async () => {
     try {
       await logWorkingFileWriteDiagnostics(workingFilePath, stamped, options);

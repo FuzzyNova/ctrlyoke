@@ -1,7 +1,9 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
+import { projectInlineDefinition } from "../../core/InlineProjection";
 import {
   EXECUTION_PROPERTY_KEYS,
+  type AuthoredInlineWorkflowDefinition,
   type PromptFile,
   type SubWorkflowStep,
   type WorkflowStep,
@@ -578,6 +580,74 @@ suite("InlineSubWorkflowMaterializer", () => {
         SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED
       );
       assert.strictEqual(result.plan.namedBranch, "feature/x");
+    });
+  });
+
+  suite("stable inline ids", () => {
+    const body = {
+      steps: [
+        { prompt: "a" },
+        { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+        { prompt: "d" },
+        { parallel: [{ prompt: "e" }, { prompt: "f" }] },
+      ],
+    } as unknown as SubWorkflowStep["workflow"];
+
+    test("a child's step and group ids equal the projection's, built twice alike", () => {
+      const build = (workflow: SubWorkflowStep["workflow"]) =>
+        materializeInlineSubWorkflow(
+          { steps: [] },
+          {},
+          inlineStep(workflow),
+          STEP_2
+        ).definition;
+      const first = build(body);
+      const second = build(body);
+      const projection = projectInlineDefinition(
+        body as AuthoredInlineWorkflowDefinition
+      );
+      const ids = (file: PromptFile) => ({
+        steps: (file.steps ?? []).map((step) => step._runtime?.stepId),
+        groups: (file.parallelGroups ?? []).map((group) => group.id),
+      });
+      assert.deepStrictEqual(ids(first), ids(projection));
+      assert.deepStrictEqual(ids(second), ids(first));
+      assert.deepStrictEqual(ids(first).groups, ["inline-1", "inline-2"]);
+    });
+
+    test("ids the body holds are the child's ids", () => {
+      const held = {
+        steps: [
+          { prompt: "a", _runtime: { stepId: "p4" } },
+          {
+            parallel: [
+              { prompt: "b", _runtime: { stepId: "p5" } },
+              { prompt: "c", _runtime: { stepId: "p6" } },
+            ],
+            _runtime: { groupId: "inline-8" },
+          },
+        ],
+      } as unknown as SubWorkflowStep["workflow"];
+      const { definition } = materializeInlineSubWorkflow(
+        { steps: [] },
+        {},
+        inlineStep(held),
+        STEP_2
+      );
+      assert.deepStrictEqual(
+        definition.steps?.map((step) => step._runtime?.stepId),
+        ["p4", "p5", "p6"]
+      );
+      assert.deepStrictEqual(
+        definition.parallelGroups?.map((group) => group.id),
+        ["inline-8"]
+      );
+    });
+
+    test("does not change the body it was given", () => {
+      const snapshot = structuredClone(body);
+      materializeInlineSubWorkflow({ steps: [] }, {}, inlineStep(body), STEP_2);
+      assert.deepStrictEqual(body, snapshot);
     });
   });
 });

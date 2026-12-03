@@ -9,14 +9,21 @@ import { writeChildRunFixture } from "../helpers/childRunTree";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import {
+  readInlineIdentities,
+  stripInlineIdentities,
+} from "../../core/InlineIdentity";
+import { resolveInlinePath } from "../../core/InlineProjection";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
+  PromptFile,
   PromptRuntimeMetadata,
   PromptStep,
   RunRef,
+  SubWorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
   WorkflowKey,
@@ -1573,6 +1580,144 @@ suite("WorkingFileManager", () => {
         (content.steps![0] as PromptStep).prompt,
         "first step"
       );
+    });
+
+    suite("inline body ids", () => {
+      const wrapperBody = (): SubWorkflowStep =>
+        ({
+          type: "workflow",
+          workflow: {
+            steps: [
+              { prompt: "a", _runtime: { stepId: "p7" } },
+              {
+                parallel: [
+                  { prompt: "b", _runtime: { stepId: "p8" } },
+                  { prompt: "c", _runtime: { stepId: "p9" } },
+                ],
+                _runtime: { groupId: "inline-9" },
+              },
+            ],
+          },
+        }) as unknown as SubWorkflowStep;
+
+      /** Reads the ids of one wrapper's body, in flat order. */
+      async function bodyIds(filePath: string): Promise<{
+        steps: unknown[];
+        groups: unknown[];
+      }> {
+        const file = JSON.parse(await fs.readFile(filePath, "utf8")) as {
+          steps: SubWorkflowStep[];
+        };
+        const { stepIds, groupIds } = readInlineIdentities(
+          file.steps[0].workflow
+        );
+        return { steps: [...stepIds], groups: [...groupIds] };
+      }
+
+      test("seeding a re-run gives the body fresh positional ids and records none", async () => {
+        tmpWorkspace = await makeTmpWorkspace();
+        const { workflowKey, runRef } = await makeSourceRun(
+          tmpWorkspace,
+          [wrapperBody()],
+          EXECUTION_STATES.COMPLETED
+        );
+        const sourcePath = WorkflowPaths.runFilePath(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+        assert.deepStrictEqual((await bodyIds(sourcePath)).groups, [
+          "inline-9",
+        ]);
+
+        const seeded = await WorkingFileManager.seedNewRun(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+
+        assert.deepStrictEqual(await bodyIds(seeded.workingFilePath), {
+          steps: ["p1", "p2.1", "p2.2"],
+          groups: ["inline-1"],
+        });
+        const manifest = await fs.readFile(
+          WorkflowPaths.manifestPath(
+            tmpWorkspace,
+            workflowKey as WorkflowKey,
+            seeded.runRef
+          ),
+          "utf8"
+        );
+        assert.strictEqual(manifest.includes("inline-1"), false);
+        assert.strictEqual(manifest.includes('"p2.1"'), false);
+      });
+
+      test("an anchored write gives a body written without ids its positional ones", async () => {
+        tmpWorkspace = await makeTmpWorkspace();
+        const { workflowKey, runRef } = await makeSourceRun(
+          tmpWorkspace,
+          [],
+          EXECUTION_STATES.COMPLETED
+        );
+        const filePath = WorkflowPaths.runFilePath(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+        // A run written by phases 2-3: bodies hold no ids.
+        const inner = {
+          type: "workflow",
+          workflow: { steps: [{ prompt: "deep" }] },
+        };
+        const phase3 = {
+          ...(JSON.parse(await fs.readFile(filePath, "utf8")) as WorkingFile),
+          steps: [
+            {
+              type: "workflow",
+              _runtime: { stepId: "top" },
+              workflow: {
+                steps: [
+                  { prompt: "a" },
+                  inner,
+                  { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+                ],
+              },
+            },
+          ],
+        } as unknown as WorkingFile;
+        await writeTrustedRunFile(filePath, phase3);
+        assert.strictEqual(
+          readInlineIdentities(
+            (phase3.steps![0] as SubWorkflowStep).workflow
+          ).stepIds.every((id) => id === undefined),
+          true
+        );
+        const grandchildBefore = resolveInlinePath(
+          phase3 as unknown as PromptFile,
+          ["top", "p2"]
+        );
+        assert.ok(grandchildBefore);
+
+        await WorkingFileManager.writeWorkingFileAtomic(filePath, phase3);
+
+        assert.deepStrictEqual(await bodyIds(filePath), {
+          steps: ["p1", "p2", "p3.1", "p3.2"],
+          groups: ["inline-1"],
+        });
+        const after = JSON.parse(
+          await fs.readFile(filePath, "utf8")
+        ) as PromptFile;
+        const grandchildAfter = resolveInlinePath(after, ["top", "p2"]);
+        assert.ok(grandchildAfter);
+        assert.strictEqual(
+          grandchildAfter._runtime?.stepId,
+          grandchildBefore._runtime?.stepId
+        );
+        assert.deepStrictEqual(
+          stripInlineIdentities(grandchildAfter.workflow),
+          stripInlineIdentities(grandchildBefore.workflow)
+        );
+      });
     });
 
     test("promoting a draft retains its step identities", async () => {

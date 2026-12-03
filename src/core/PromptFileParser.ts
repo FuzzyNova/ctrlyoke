@@ -34,6 +34,7 @@ import { PATH_CONSTANTS } from "../utils/ConfigurationUtils";
 import { toError } from "../utils/ErrorUtils";
 import { isRecord as isObject } from "../utils/JsonTypeGuards";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { isStableIdRuntime } from "./InlineIdentity";
 import { stripLegacyWorkingFileLineageMetadata } from "../utils/WorkingFileMetadata";
 import { Log } from "../utils/Log";
 import { stripLeadingBom, truncateText } from "../utils/TextUtils";
@@ -183,11 +184,16 @@ export interface InlineForbiddenKeyIssue {
  *
  * @param stepPointer JSON pointer of the wrapper step; each issue points at
  *   the offending key beneath it.
+ * @param runFile The step comes from a draft or run file, which stores the
+ *   stable ids of an inline body (`_runtime.stepId` on a step or member,
+ *   `_runtime.groupId` on a `parallel` item) and nothing else in `_runtime`.
+ *   Authored input never sets it, so an authored file cannot carry an id.
  */
 export function inlineForbiddenKeyIssues(
   step: SubWorkflowStep,
   stepPointer = "",
-  outerTemplate = false
+  outerTemplate = false,
+  runFile = false
 ): InlineForbiddenKeyIssue[] {
   const issues: InlineForbiddenKeyIssue[] = [];
   if (typeof step.workflow === "string") return issues;
@@ -217,6 +223,15 @@ export function inlineForbiddenKeyIssues(
           : [PROMPT_PROPERTIES.RUNTIME];
       for (const key of keys) {
         if (!hasOwn(node, key)) continue;
+        if (
+          runFile &&
+          key === PROMPT_PROPERTIES.RUNTIME &&
+          isStableIdRuntime(
+            node,
+            pointer.endsWith(`/${PROMPT_PROPERTIES.FINAL_STEP}`)
+          )
+        )
+          continue;
         const prefix =
           key === PROMPT_PROPERTIES.RUNTIME
             ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
@@ -266,6 +281,8 @@ export interface InlineWorkflowValidationOptions {
    * Authored loads, `ctrlyoke validate` and launch never set this.
    */
   readonly allowEmptyDefinitions?: boolean;
+  /** The step is in a draft or run file, where an inline body may hold its stable ids. */
+  readonly runFile?: boolean;
 }
 
 /** Controls whether a working-file path may carry an empty inline draft. */
@@ -321,6 +338,11 @@ interface StepValidationOptions {
   workingFile?: boolean;
   /** Set only for a nested inline definition validated in a working file. */
   allowEmptyInline?: boolean;
+  /**
+   * The steps are read from run storage, so an inline body may hold its stable
+   * ids. Independent of `workingFile`, which a load-to-run turns off.
+   */
+  runFile?: boolean;
 }
 
 /** Where each flat step of an authored inline definition sits in its document. */
@@ -772,7 +794,8 @@ export class PromptFileParser {
       contentPath,
       path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML",
       false,
-      workingFile
+      workingFile,
+      WorkflowPaths.parseWorkingFileAddressFromPath(contentPath) !== undefined
     );
     const errors = validation.issues.filter(
       (issue) => issue.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
@@ -800,7 +823,8 @@ export class PromptFileParser {
     contentPath: string,
     format: string,
     markdownFrontmatter = false,
-    workingFile = false
+    workingFile = false,
+    runFile = false
   ): {
     parsed: unknown;
     issues: WorkflowTextValidationIssue[];
@@ -972,6 +996,7 @@ export class PromptFileParser {
             stepPointer: candidate.stepPointer,
             outerTemplate: hasOwn(parsed, "_templateMeta"),
             allowEmptyDefinitions: workingFile,
+            runFile,
             parentPosition:
               candidate.flatIndex !== undefined
                 ? inlineParentPositionAt(candidate.flatIndex, parallelRanges)
@@ -1946,7 +1971,8 @@ export class PromptFileParser {
     const forbiddenKeys = inlineForbiddenKeyIssues(
       step,
       stepPointer,
-      options.outerTemplate
+      options.outerTemplate,
+      options.runFile
     ).map(({ pointer, message }) => ({
       pointer,
       message: `${label}: ${message}`,
@@ -2153,6 +2179,7 @@ export class PromptFileParser {
               this.validateInlineWorkflow(item, `Step ${index + 1}`, {
                 outerTemplate: options?.outerTemplate,
                 allowEmptyDefinitions: options?.workingFile,
+                runFile: options?.runFile,
                 parentPosition: inlineParentPositionAt(
                   index,
                   options?.parallelGroups
@@ -2215,6 +2242,7 @@ export class PromptFileParser {
             this.validateInlineWorkflow(options.finalStep, "Final step", {
               outerTemplate: options.outerTemplate,
               allowEmptyDefinitions: options.workingFile,
+              runFile: options.runFile,
               parentPosition: inlineFinalParentPosition(items.length),
             })
           ).map((message) => ({ message }))

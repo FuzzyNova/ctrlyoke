@@ -751,6 +751,19 @@ The prompt, script or workflow steps that run concurrently. Groups cannot be nes
 
 Stop the remaining members as soon as one member fails. Default: true. Not substituted: This structural field or identity value stays as authored.
 
+### `_runtime` {#parallel-group-runtime}
+
+- **Type:** `{ groupId? }`
+
+Written by ctrlyoke in run files only, inside an inline workflow definition: the group's stable id. An authored file cannot carry it. Not substituted: This structural field or identity value stays as authored.
+
+### `_runtime.groupId` {#parallel-group-runtime-groupid}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s)
+
+The group's stable id within its inline workflow definition. Not substituted: This structural field or identity value stays as authored.
+
 ## Pre-condition {#pre-condition}
 
 Script gate that runs before the prompt. Determines whether to run the prompt, skip it, or stop the workflow.

@@ -1,9 +1,11 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
+import { stripInlineIdentities } from "../../core/InlineIdentity";
 import {
   projectInlineDefinition,
   toAuthoredInlineDefinition,
+  toRunInlineDefinition,
   resolveInlineWrapper,
   resolveInlinePath,
   replaceInlineWrapper,
@@ -22,6 +24,7 @@ import {
   type AuthoredInlineWorkflowDefinition,
   type SubWorkflowStep,
   type PromptFile,
+  type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
 
 suite("InlineProjection", () => {
@@ -175,5 +178,133 @@ suite("InlineProjection", () => {
       }),
       "Inline workflow: no steps"
     );
+  });
+
+  suite("stable inline ids", () => {
+    const runBody = (): AuthoredInlineWorkflowDefinition =>
+      ({
+        steps: [
+          { prompt: "a", _runtime: { stepId: "p1" } },
+          {
+            parallel: [
+              { prompt: "b", _runtime: { stepId: "p3" } },
+              { prompt: "c", _runtime: { stepId: "p4" } },
+            ],
+            _runtime: { groupId: "inline-7" },
+          },
+        ],
+      }) as unknown as AuthoredInlineWorkflowDefinition;
+
+    test("a projection takes group and step ids from the body", () => {
+      const projection = projectInlineDefinition(runBody());
+      assert.deepStrictEqual(
+        (projection.steps ?? []).map((step) => step._runtime?.stepId),
+        ["p1", "p3", "p4"]
+      );
+      assert.deepStrictEqual(
+        projection.parallelGroups?.map((group) => group.id),
+        ["inline-7"]
+      );
+    });
+
+    test("a projection of a body without ids is the positional one", () => {
+      const projection = projectInlineDefinition({
+        steps: [
+          { prompt: "a" },
+          { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+        ],
+      });
+      assert.deepStrictEqual(
+        (projection.steps ?? []).map((step) => step._runtime?.stepId),
+        ["p1", "p2.1", "p2.2"]
+      );
+      assert.strictEqual(projection.parallelGroups?.[0].id, "inline-1");
+    });
+
+    test("toRunInlineDefinition round trips a run body and toAuthored drops the ids", () => {
+      const original = runBody();
+      const projection = projectInlineDefinition(original);
+      assert.deepStrictEqual(
+        toRunInlineDefinition(projection, original),
+        original
+      );
+      assert.deepStrictEqual(
+        toAuthoredInlineDefinition(projection, original),
+        stripInlineIdentities(original)
+      );
+    });
+
+    test("toRunInlineDefinition keeps other runtime out of the body", () => {
+      const original = runBody();
+      const projection = projectInlineDefinition(original);
+      (projection.steps ?? [])[0]._runtime = {
+        stepId: "p1",
+        sessionId: "leak",
+      } as WorkflowStep["_runtime"];
+      const run = toRunInlineDefinition(projection, original) as unknown as {
+        steps: { _runtime: unknown }[];
+      };
+      assert.deepStrictEqual(run.steps[0]._runtime, { stepId: "p1" });
+    });
+
+    test("a shorthand has no ids in either form", () => {
+      const original: AuthoredInlineWorkflowDefinition = { prompt: "only" };
+      const projection = projectInlineDefinition(original);
+      assert.strictEqual((projection.steps ?? [])[0]._runtime?.stepId, "p1");
+      assert.deepStrictEqual(
+        toRunInlineDefinition(projection, original),
+        original
+      );
+    });
+
+    test("an append to a shorthand turns it into the steps form with ids", () => {
+      const original: AuthoredInlineWorkflowDefinition = { prompt: "first" };
+      const projection = projectInlineDefinition(original);
+      (projection.steps ??= []).push({
+        prompt: "second",
+        _runtime: { stepId: "p2" },
+      } as WorkflowStep);
+      assert.deepStrictEqual(toRunInlineDefinition(projection, original), {
+        steps: [
+          { prompt: "first", _runtime: { stepId: "p1" } },
+          { prompt: "second", _runtime: { stepId: "p2" } },
+        ],
+      });
+    });
+
+    test("replaceInlineWrapper keeps the ids of every level only on request", () => {
+      const nestedRun = {
+        steps: [{ prompt: "n", _runtime: { stepId: "p1" } }],
+      } as unknown as AuthoredInlineWorkflowDefinition;
+      const outer = {
+        type: "workflow",
+        workflow: {
+          steps: [
+            { prompt: "x", _runtime: { stepId: "p1" } },
+            {
+              type: "workflow",
+              workflow: {
+                steps: [{ prompt: "old", _runtime: { stepId: "p1" } }],
+              },
+              _runtime: { stepId: "p4" },
+            },
+          ],
+        },
+      } as unknown as SubWorkflowStep;
+      const kept = replaceInlineWrapper(outer, ["p4"], nestedRun, {
+        keepIdentities: true,
+      });
+      const steps = (kept.workflow as unknown as { steps: any[] }).steps;
+      assert.deepStrictEqual(steps[0]._runtime, { stepId: "p1" });
+      assert.deepStrictEqual(steps[1]._runtime, { stepId: "p4" });
+      assert.deepStrictEqual(steps[1].workflow, nestedRun);
+      const authored = replaceInlineWrapper(outer, ["p4"], {
+        steps: [{ prompt: "n" }],
+      });
+      assert.strictEqual(
+        JSON.stringify(authored.workflow).includes("stepId"),
+        false
+      );
+    });
   });
 });

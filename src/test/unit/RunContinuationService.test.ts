@@ -19,6 +19,11 @@ import {
   RUN_CONTINUATION_ACTIONS,
   RunContinuationService,
 } from "../../core/orchestration/RunContinuationService";
+import {
+  readInlineIdentities,
+  stripInlineIdentities,
+} from "../../core/InlineIdentity";
+import { resolveInlinePath } from "../../core/InlineProjection";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
 import type { ParallelGroupTopology } from "../../core/ParallelGroupTopology";
@@ -34,7 +39,9 @@ import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   RunRef,
   RunnerHostIdentity,
+  PromptFile,
   PromptStep,
+  SubWorkflowStep,
   WorkflowKey,
   WorkflowStep,
   WorkingFile,
@@ -541,6 +548,58 @@ suite("RunContinuationService topology append transaction", () => {
       stepId: insertedStep._runtime?.stepId,
     });
     assert.ok(appended.workingFile.steps?.[4]._runtime?.stepId);
+  });
+
+  test("an append gives inline bodies written without ids their positional ones, so a grandchild segment still resolves", async () => {
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-append-inline-ids-")
+    );
+    await seedRun([
+      {
+        type: "workflow",
+        _runtime: { stepId: "top" },
+        workflow: {
+          steps: [
+            { prompt: "a" },
+            { type: "workflow", workflow: { steps: [{ prompt: "deep" }] } },
+            { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+          ],
+        },
+      },
+    ]);
+    const filePath = WorkflowPaths.runFilePath(workspace, workflowKey, runRef);
+    const read = async (): Promise<PromptFile> =>
+      JSON.parse(await fs.readFile(filePath, "utf8")) as PromptFile;
+    const grandchildBefore = resolveInlinePath(await read(), ["top", "p2"]);
+    assert.ok(grandchildBefore);
+
+    await RunContinuationService.appendStepsToRun(
+      workspace,
+      { workflowKey, runRef },
+      [{ prompt: "later" }],
+      1,
+      100,
+      new WorkflowLineageRepository()
+    );
+
+    const after = await read();
+    const identities = readInlineIdentities(
+      (after.steps?.[0] as SubWorkflowStep).workflow
+    );
+    assert.deepStrictEqual(
+      { steps: [...identities.stepIds], groups: [...identities.groupIds] },
+      { steps: ["p1", "p2", "p3.1", "p3.2"], groups: ["inline-1"] }
+    );
+    const grandchildAfter = resolveInlinePath(after, ["top", "p2"]);
+    assert.ok(grandchildAfter);
+    assert.strictEqual(
+      grandchildAfter._runtime?.stepId,
+      grandchildBefore._runtime?.stepId
+    );
+    assert.deepStrictEqual(
+      stripInlineIdentities(grandchildAfter.workflow),
+      stripInlineIdentities(grandchildBefore.workflow)
+    );
   });
 
   test("rejects sibling references in appended groups but permits earlier steps", async () => {
