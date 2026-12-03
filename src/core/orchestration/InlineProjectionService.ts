@@ -1303,7 +1303,7 @@ export class InlineProjectionService {
     if (!this.shownRuns.delete(clientId)) return;
     const base = top?.base ?? options.closedBase ?? null;
     if (!base) return;
-    const stack = top ? [...this.registry.frames(clientId)] : [];
+    const stack = this.registry.snapshot(clientId);
     await this.port.leaveRunMode(
       clientId,
       base,

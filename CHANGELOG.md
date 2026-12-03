@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Child-run deletion now coordinates with new attempts, cleans up orphaned definition anchors, and preserves navigation and Runs menus when views change concurrently.
+
 - Show an attention badge when a sub-workflow needs input, is paused, or fails.
 - A workflow step's **Open run →** is replaced by **Runs**: a list of the step's child runs, with every attempt (and pass of a `finalStep`) in the run you are viewing, and for a top-level step the same step's attempts in the workflow's other runs. Choosing one opens it, and **Delete** permanently removes an attempt's folder after a confirmation (refused while the workflow runs; the step's definition and other attempts are untouched). A view open on a deleted attempt falls back to the step's current attempt or its definition.
 - A workflow step's output in the parent now shows a summary row for each child run it started, in place of the one-line outcome message: the child's name, state, steps run, duration, tokens and cost for that attempt (including its descendants), the current step while it runs or its failure or last response line afterwards, its worktree branch, merge result and conflicting files, an `N nested` count, and **Open →** to view that attempt. A step that failed before a child existed keeps its failure message as a status line.

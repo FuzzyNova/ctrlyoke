@@ -138,6 +138,7 @@ export interface InlineProjectionRegistryPort {
  * view that showed it.
  */
 export class InlineProjectionRegistry {
+  private readonly revisions = new Map<string, number>();
   private readonly stacks = new Map<string, InlineProjectionFrame[]>();
 
   constructor(private readonly port: InlineProjectionRegistryPort) {}
@@ -192,9 +193,24 @@ export class InlineProjectionRegistry {
     );
   }
 
+  snapshot(clientId: string): {
+    frames: readonly InlineProjectionFrame[];
+    revision: number;
+  } {
+    return {
+      frames: [...this.frames(clientId)],
+      revision: this.revisions.get(clientId) ?? 0,
+    };
+  }
+
+  private changed(clientId: string): void {
+    this.revisions.set(clientId, (this.revisions.get(clientId) ?? 0) + 1);
+  }
+
   /** Push one frame and point the client's view at it. */
   push(clientId: string, frame: InlineProjectionFrame): void {
     const stack = this.liveStack(clientId) ?? [];
+    this.changed(clientId);
     if (!frame.base) {
       frame.unaddressedViewerId =
         stack[0]?.unaddressedViewerId ??
@@ -214,6 +230,7 @@ export class InlineProjectionRegistry {
    * first write adopts its lineage), so the stack is set unconditionally.
    */
   reinstall(clientId: string, stack: InlineProjectionFrame[]): void {
+    this.changed(clientId);
     const top = stack[stack.length - 1];
     if (!top) {
       this.removeStack(clientId);
@@ -234,8 +251,17 @@ export class InlineProjectionRegistry {
    */
   restoreAfterRebind(
     clientId: string,
-    stack: readonly InlineProjectionFrame[]
+    snapshot: { frames: readonly InlineProjectionFrame[]; revision: number }
   ): void {
+    if ((this.revisions.get(clientId) ?? 0) !== snapshot.revision) return;
+    const stack = snapshot.frames;
+    const current = this.stacks.get(clientId);
+    if (
+      current &&
+      (current.length !== stack.length ||
+        current.some((frame, i) => frame !== stack[i]))
+    )
+      return;
     const top = stack[stack.length - 1];
     const address = top ? inlineFrameAddress(top) : null;
     if (!top || !address || !top.base) return;
@@ -251,6 +277,7 @@ export class InlineProjectionRegistry {
    */
   popTo(clientId: string, toDepth: number): WorkflowViewAddress | null {
     // Popping the last frame of an unaddressed chain leaves the address null.
+    this.changed(clientId);
     const stack = this.liveStack(clientId);
     if (!stack) return null;
     const base = stack[0].base;
@@ -267,11 +294,13 @@ export class InlineProjectionRegistry {
    * about to point the client somewhere else (switching workflows).
    */
   clear(clientId: string): void {
+    this.changed(clientId);
     this.removeStack(clientId);
   }
 
   /** The client disconnected: nothing it had open survives (§1). */
   dropClient(clientId: string): void {
+    this.changed(clientId);
     this.removeStack(clientId);
   }
 

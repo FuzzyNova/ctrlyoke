@@ -8,6 +8,8 @@ import {
 } from "../../types/WorkflowTimelineTypes";
 import { removeChildRunDefinitionAnchors } from "../../utils/RunDefinitionAnchor";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { withFileLock } from "../../utils/FileLockUtils";
+import { parentAddressOf } from "../../utils/WorkflowPaths";
 import { describeRunAddress } from "../../utils/ChildRunIdentity";
 
 /** Why a child attempt could not be deleted; the dashboard shows the message. */
@@ -54,36 +56,46 @@ export async function deleteChildRunAttempt(
   const { stateRoot } = deps;
   // Containment is asserted by the path builders (a bad key, ref or segment throws).
   const dir = WorkflowPaths.runAddressDir(stateRoot, run);
-  let stat;
-  try {
-    stat = await fs.lstat(dir);
-  } catch {
-    return false;
-  }
-  // Never follow a link: a recursive remove of a junction empties its target.
-  if (!stat.isDirectory()) {
-    throw new ChildRunDeleteRefusedError(
-      `${describeRunAddress(run)} is not a run directory`
-    );
-  }
-  const root = { workflowKey: run.workflowKey, runRef: run.runRef };
-  if (await deps.isTreeExecuting(root)) {
-    throw new ChildRunDeleteRefusedError(
-      "Cannot delete a child run while its workflow is executing"
-    );
-  }
-  const subtree = [dir];
-  for await (const child of WorkflowPaths.listChildRunDirs(dir)) {
-    subtree.push(child.dir);
-  }
-  for (const entry of subtree) {
-    if (await isActive(entry)) {
+  const parent = parentAddressOf(run);
+  const segment = run.child[run.child.length - 1].segment;
+  const segmentDir = WorkflowPaths.childSegmentDir(stateRoot, {
+    parent,
+    segment,
+  });
+  await fs.mkdir(path.dirname(segmentDir), { recursive: true });
+  return withFileLock(segmentDir, async () => {
+    let stat;
+    try {
+      stat = await fs.lstat(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      await removeChildRunDefinitionAnchors(stateRoot, run);
+      return false;
+    }
+    if (!stat.isDirectory()) {
       throw new ChildRunDeleteRefusedError(
-        "Cannot delete a child run that is paused or still running; stop it first"
+        `${describeRunAddress(run)} is not a run directory`
       );
     }
-  }
-  await fs.rm(dir, { recursive: true, force: true });
-  await removeChildRunDefinitionAnchors(stateRoot, run);
-  return true;
+    const root = { workflowKey: run.workflowKey, runRef: run.runRef };
+    if (await deps.isTreeExecuting(root)) {
+      throw new ChildRunDeleteRefusedError(
+        "Cannot delete a child run while its workflow is executing"
+      );
+    }
+    const subtree = [dir];
+    for await (const child of WorkflowPaths.listChildRunDirs(dir)) {
+      subtree.push(child.dir);
+    }
+    for (const entry of subtree) {
+      if (await isActive(entry)) {
+        throw new ChildRunDeleteRefusedError(
+          "Cannot delete a child run that is paused or still running; stop it first"
+        );
+      }
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+    await removeChildRunDefinitionAnchors(stateRoot, run);
+    return true;
+  });
 }

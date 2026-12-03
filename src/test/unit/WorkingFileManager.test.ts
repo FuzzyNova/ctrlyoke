@@ -4,6 +4,9 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, test, afterEach } from "mocha";
+import { deleteChildRunAttempt } from "../../core/orchestration/ChildRunDeleter";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import { removeTempDir } from "../helpers/tempWorkspace";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -200,6 +203,61 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(next.address.child[0].attempt, 3);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("allocates attempt 3 after deleting recorded attempt 2", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-child-delete-allocate-")
+    );
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const stepId = "12345678-1234-0000-0000-000000000001";
+      const target = { parent, segment: "123456781234" };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        WorkflowPaths.runAddressFilePath(root, parent),
+        JSON.stringify({
+          ...makeMinimalWorkingFile(),
+          steps: [
+            {
+              type: STEP_TYPES.WORKFLOW,
+              workflow: "child.yaml",
+              _runtime: { stepId, childRun: { attempt: 2 } },
+            },
+          ],
+        })
+      );
+      await new TimelineRecorder().initializeRunAt(
+        dir,
+        parent.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.COMPLETED
+      );
+      for (const attempt of [1, 2])
+        await writeChildRunFixture({
+          stateRoot: root,
+          ...parent,
+          child: [{ segment: target.segment, attempt }],
+        });
+      await deleteChildRunAttempt(
+        { stateRoot: root, isTreeExecuting: async () => false },
+        { ...parent, child: [{ segment: target.segment, attempt: 2 }] }
+      );
+      const file = await new WorkingFileManager(
+        makeMockAccess()
+      ).createChildRunDraft([], root, target);
+      const result = await new WorkingFileManager(
+        makeMockAccess(file)
+      ).promoteChildRun(root, target, Date.now());
+      assert.strictEqual(result.address.child[0].attempt, 3);
+    } finally {
+      await removeTempDir(root);
     }
   });
 

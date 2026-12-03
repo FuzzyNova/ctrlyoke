@@ -1,6 +1,8 @@
 import React from "react";
 import {
   ACTIVE_EXECUTION_STATES,
+  formatStepChildRunsButton,
+  joinStepChildRunLabel,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   type ExecutionState,
 } from "@root/types/DashboardConstants";
@@ -31,7 +33,7 @@ function entryLabel(entry: StepChildRunEntry): string {
   if (!entry.inThisRun) parts.push(`${LABELS.runsRunPrefix} ${entry.runId}`);
   if (entry.pass !== undefined) parts.push(formatFinalPassLabel(entry.pass));
   parts.push(`${LABELS.runsAttemptPrefix} ${entry.attempt}`);
-  return parts.join(" · ");
+  return joinStepChildRunLabel(parts);
 }
 
 const isActive = (state: ExecutionState): boolean =>
@@ -51,6 +53,8 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
   const [open, setOpen] = React.useState(false);
   const [pendingDelete, setPendingDelete] =
     React.useState<StepChildRunEntry | null>(null);
+  const requestRef = React.useRef<string | null>(null);
+  const identity = JSON.stringify([menu.parent, menu.stepKey]);
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const popupRef = React.useRef<HTMLDivElement>(null);
   const popupPos = useDropdownPortalPosition(buttonRef, open, "50vh");
@@ -59,7 +63,10 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
 
   const close = React.useCallback(() => {
     setOpen(false);
-    useUiStore.getState().clearStepChildRuns();
+    if (useUiStore.getState().stepChildRuns?.requestId === requestRef.current) {
+      useUiStore.getState().clearStepChildRuns();
+    }
+    requestRef.current = null;
   }, []);
   // The confirmation is a modal over the page: the click that confirms it
   // lands outside the popup, which must not close the menu behind it.
@@ -67,10 +74,23 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
   // The popup is fixed to the button; a page that moves under it would leave it dangling.
   React.useEffect(
     () => () => {
-      useUiStore.getState().clearStepChildRuns();
+      if (
+        useUiStore.getState().stepChildRuns?.requestId === requestRef.current
+      ) {
+        useUiStore.getState().clearStepChildRuns();
+      }
     },
     []
   );
+
+  const previousIdentity = React.useRef(identity);
+  React.useEffect(() => {
+    if (previousIdentity.current !== identity) {
+      previousIdentity.current = identity;
+      close();
+      setPendingDelete(null);
+    }
+  }, [identity, close]);
 
   const toggle = (event: React.MouseEvent) => {
     event.stopPropagation();
@@ -78,14 +98,15 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
       close();
       return;
     }
-    useUiStore.getState().beginStepChildRuns(requestStepChildRuns(menu));
+    requestRef.current = requestStepChildRuns(menu);
+    useUiStore.getState().beginStepChildRuns(requestRef.current);
     setOpen(true);
   };
 
   const thisRun = entries?.filter((entry) => entry.inThisRun) ?? [];
   const otherRuns = entries?.filter((entry) => !entry.inThisRun) ?? [];
   const count = entries ? thisRun.length : menu.thisRunCount;
-  const label = count ? `${LABELS.runsButton} (${count})` : LABELS.runsButton;
+  const label = formatStepChildRunsButton(count);
 
   const choose = (entry: StepChildRunEntry) => {
     openChildRunAddress(

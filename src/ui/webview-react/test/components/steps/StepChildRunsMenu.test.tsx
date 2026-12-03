@@ -232,4 +232,37 @@ describe("StepChildRunsMenu", () => {
       screen.getByRole("button", { name: `${LABELS.runsDelete} Attempt 1` })
     ).toBeDisabled();
   });
+  it("does not clear another menu's request when unmounted", () => {
+    const first = render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "first" }} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Runs/ }));
+    const second = render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "second" }} />
+    );
+    fireEvent.click(second.container.querySelector("button")!);
+    const request = useUiStore.getState().stepChildRuns;
+    first.unmount();
+    expect(useUiStore.getState().stepChildRuns).toEqual(request);
+  });
+
+  it("closes an open menu when its parent changes", () => {
+    const view = render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "step" }} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Runs/ }));
+    view.rerender(
+      <StepChildRunsMenu
+        menu={{
+          parent: { workflowKey: "wf", runRef: "run-3" } as never,
+          stepKey: "step",
+        }}
+      />
+    );
+    expect(screen.getByRole("button", { name: /^Runs/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    expect(useUiStore.getState().stepChildRuns).toBeNull();
+  });
 });

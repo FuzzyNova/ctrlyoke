@@ -6494,6 +6494,16 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "Earlier attempts are omitted. Open Runs to see them.",
 } as const;
 
+export function formatStepChildRunsButton(count?: number): string {
+  return count
+    ? `${SUB_WORKFLOW_DASHBOARD_LABELS.runsButton} (${count})`
+    : SUB_WORKFLOW_DASHBOARD_LABELS.runsButton;
+}
+
+export function joinStepChildRunLabel(parts: readonly string[]): string {
+  return parts.join(" · ");
+}
+
 /** "3 / 5 steps" for a child row: steps run over the child's step count. */
 export function formatChildRunStepsLabel(
   stepsRun: number,

@@ -9,6 +9,7 @@ import {
 import type { WorkflowStep } from "../../types/CtrlYokeTypes";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import { withFileLock } from "../../utils/FileLockUtils";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeChildRunFixture } from "../helpers/childRunTree";
@@ -144,5 +145,65 @@ suite("ChildRunDeleter", () => {
     );
     assert.ok(fs.existsSync(parent.runPath));
     assert.ok(fs.existsSync(path.dirname(parent.runPath)));
+  });
+  test("cleans orphaned anchors when the attempt is already missing", async () => {
+    const { first, address } = await tree();
+    const run = address(first);
+    const anchor = WorkflowPaths.definitionAnchorPath(
+      WorkflowPaths.runAddressFilePath(root, run)
+    )!;
+    await fs.promises.rm(WorkflowPaths.runAddressDir(root, run), {
+      recursive: true,
+    });
+    assert.strictEqual(
+      await deleteChildRunAttempt({ stateRoot: root, ...idle }, run),
+      false
+    );
+    assert.ok(!fs.existsSync(anchor));
+  });
+
+  test("refuses a symlink at the attempt and preserves its target", async () => {
+    const { first, address } = await tree();
+    const dir = WorkflowPaths.runAddressDir(root, address(first));
+    const target = path.join(root, "link-target");
+    await fs.promises.mkdir(target);
+    await fs.promises.writeFile(path.join(target, "keep"), "safe");
+    await fs.promises.rm(dir, { recursive: true });
+    await fs.promises.symlink(target, dir, "junction");
+    await assert.rejects(
+      deleteChildRunAttempt({ stateRoot: root, ...idle }, address(first)),
+      ChildRunDeleteRefusedError
+    );
+    assert.strictEqual(
+      await fs.promises.readFile(path.join(target, "keep"), "utf8"),
+      "safe"
+    );
+  });
+
+  test("waits for the launcher's segment lock before checking execution", async () => {
+    const { first, address } = await tree();
+    const run = address(first);
+    const segmentDir = WorkflowPaths.childSegmentDir(root, {
+      parent: WorkflowPaths.parentAddressOf(run),
+      segment: first[0].segment,
+    });
+    let checked = false;
+    let deletion: Promise<boolean> | undefined;
+    await withFileLock(segmentDir, async () => {
+      deletion = deleteChildRunAttempt(
+        {
+          stateRoot: root,
+          isTreeExecuting: async () => {
+            checked = true;
+            return false;
+          },
+        },
+        run
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.strictEqual(checked, false);
+    });
+    assert.strictEqual(await deletion, true);
+    assert.strictEqual(checked, true);
   });
 });
