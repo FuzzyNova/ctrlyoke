@@ -30,7 +30,7 @@ import {
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "./ChildRunDirectAction";
-import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockHost";
+import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockState";
 import {
   ChildDefinitionTransaction,
   type ChildDefinitionCommit,

@@ -1,10 +1,13 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
+  cliRunTreeLockHosts,
   createCliSubWorkflowInstance,
+  disposeCliRunTreeLockHosts,
   resolveCliSubWorkflowInstanceConfig,
   type CliWorkflowInstanceDependencies,
 } from "../../cli/CliWorkflowInstanceFactory";
+import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
 import { CompositeUserFeedbackSink } from "../../core/CompositeUserFeedbackSink";
 import {
   MockHarnessIntegration,
@@ -57,6 +60,50 @@ function makeDependencies(workspace?: string): CliWorkflowInstanceDependencies {
     workflowSessionIdFromOverride: true,
   };
 }
+
+suite("CLI run tree locks", () => {
+  test("a finished command releases the tree locks its process still holds", async () => {
+    const workspace = makeTempDir("ctrlyoke-cli-tree-locks-");
+    try {
+      const workflowKey = await WorkflowPaths.allocateWorkflowKey(
+        workspace,
+        "cli-tree"
+      );
+      const runRef = WorkflowPaths.formatRunRef(Date.now());
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspace, workflowKey, runRef),
+        {
+          steps: [],
+          _runtime: {
+            currentIndex: 0,
+            executionState: EXECUTION_STATES.COMPLETED,
+          },
+        }
+      );
+      const child = [{ segment: "step-a", attempt: 1 }] as const;
+      await cliRunTreeLockHosts.enter(
+        workspace,
+        { workflowKey, runRef, child: [...child] },
+        {
+          runnerHostIdentity: makeDependencies(workspace).runnerHostIdentity,
+          stop: async () => undefined,
+          stopChild: async () => false,
+        }
+      );
+      assert.ok(await readWorkflowLock(workspace, workflowKey));
+
+      await disposeCliRunTreeLockHosts();
+      assert.strictEqual(await readWorkflowLock(workspace, workflowKey), null);
+      assert.deepStrictEqual(
+        cliRunTreeLockHosts.memberPaths(workspace, { workflowKey, runRef }),
+        []
+      );
+    } finally {
+      await disposeCliRunTreeLockHosts();
+      removeTempDir(workspace);
+    }
+  });
+});
 
 suite("createCliSubWorkflowInstance", () => {
   test("disables PTY support for concurrent children only", () => {

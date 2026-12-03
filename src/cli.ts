@@ -7,6 +7,7 @@ import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
 import { ChildRunStore } from "./core/orchestration/ChildRunStore";
+import { subWorkflowHoldsLineageError } from "./core/orchestration/RunTreeLockState";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { formatChildRunSelector } from "./utils/ChildRunSelector";
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
@@ -30,6 +31,7 @@ import type { SubWorkflowInstance } from "./types/SubWorkflowTypes";
 import {
   createCliSubWorkflowInstance,
   createCliWorkflowInstance,
+  disposeCliRunTreeLockHosts,
 } from "./cli/CliWorkflowInstanceFactory";
 import { mergeCliVarsIntoWorkflow } from "./cli/CliVarOverrides";
 import { rebaseWorkflowStepPaths } from "./core/WorkflowStepPathRebaser";
@@ -1373,6 +1375,7 @@ async function runCommand(
     },
     dispose: async () => {
       await instance.shutdown();
+      await disposeCliRunTreeLockHosts();
       // Flush any pending retry aggregate so an interrupted run still reports
       // the attempts it made. Idempotent with normal/error exit paths.
       releaseLiveOutputState();
@@ -1524,6 +1527,7 @@ async function runCommand(
       },
     });
     releaseLiveOutputState();
+    await disposeCliRunTreeLockHosts();
 
     const state = instance.promptQueue.getState();
     const schemaRefusal = runStateRefusals.first();
@@ -1618,6 +1622,7 @@ async function runCommand(
     process.exit(exitCode);
   } catch (err) {
     releaseLiveOutputState();
+    await disposeCliRunTreeLockHosts();
     reportCliError(err, {
       json: options.json && emitJsonResult,
       ...(returnExitCode
@@ -2541,7 +2546,12 @@ async function assertLineageAvailableForCli(
     workflowKey
   );
   if (lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE) {
-    throw new Error("Another run in this workflow lineage is executing");
+    throw (
+      (await subWorkflowHoldsLineageError(
+        workspaceRoot,
+        lockInspection.lock
+      )) ?? new Error("Another run in this workflow lineage is executing")
+    );
   }
 }
 

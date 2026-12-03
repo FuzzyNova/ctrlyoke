@@ -300,7 +300,14 @@ export class WorkflowInstanceRegistry
   /** Stop listening for joined-child commits (host shutdown). */
   dispose(): void {
     this.childDefinitionCommits.dispose();
-    void this.runTreeLockHosts.dispose();
+    this.runTreeLockHosts
+      .dispose()
+      .catch((error) =>
+        Log.warn(
+          "[WorkflowInstanceRegistry] failed to release the run tree locks:",
+          error
+        )
+      );
   }
 
   /**

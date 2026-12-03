@@ -45,6 +45,10 @@ import type {
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
@@ -549,7 +553,7 @@ suite("WorkflowOrchestrator run in flight", () => {
 
       // The local instance was retired, so only the lock shows the owner.
       await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef,
         runner: RUNNER_IDS.CLI,
@@ -665,7 +669,7 @@ suite("WorkflowOrchestrator run in flight", () => {
 
       // Another process continues it: only its lock lists the child.
       await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef,
         runner: RUNNER_IDS.CLI,
@@ -2223,7 +2227,7 @@ suite("WorkflowOrchestrator triggerAutoLoad view-ownership", () => {
       await fs.writeFile(
         WorkflowLockManager.getLockPath(workspace, workflowKey),
         JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
           workflowKey,
           runRef,
           runner: RUNNER_IDS.VSCODE,
@@ -4335,7 +4339,7 @@ suite("WorkflowOrchestrator draft mutation preparation", () => {
         workflowKey
       );
       await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef: promoted.runRef,
         runner: RUNNER_IDS.VSCODE,
@@ -6791,7 +6795,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
       await fs.writeFile(
         WorkflowLockManager.getLockPath(workspace, run.workflowKey),
         JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
           workflowKey: run.workflowKey,
           runRef: run.runRef,
           runner: RUNNER_IDS.VSCODE,

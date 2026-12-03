@@ -921,6 +921,14 @@ The JSON result includes `child`, ready to paste into `--child`. A selector is
 The root must have stopped, and another process must not hold the tree lock.
 Continuing the child does not change its parent's settled step or resume the parent.
 
+While the child runs, the parent run cannot be continued, re-run or started
+again: each is refused with "A sub-workflow of this run is running; wait for it
+to finish or stop it first". If the child pauses, for example at a usage-guard
+limit, resuming it continues it in place under the same rules. Stopping a child
+also stops any sub-workflow running below it. If the process running the child
+crashes or is force-quit, the child is marked stopped the next time ctrlyoke
+starts or a run of that workflow starts, and you can continue it again.
+
 File children, children below a file child, and legacy inline children recorded
 before joined storage remain refused. `rerun --child` and direct CLI step edits,
 removal and reordering remain refused. Direct continuation from MCP or the

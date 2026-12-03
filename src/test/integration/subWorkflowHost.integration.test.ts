@@ -5498,10 +5498,25 @@ suite("Sub-workflow host end to end", () => {
         }
       );
       const rootAddress = rootOf(address);
-      // Let the quick lane settle, so no runtime flush races the byte checks.
+      // Let the quick lane settle in both of the child's files (the derived
+      // copy and `run.json` are written separately), so no runtime flush
+      // races the byte checks.
+      const laneSettledInState = async (stepId: string | undefined) => {
+        if (!stepId) return false;
+        const state = JSON.parse(
+          await fs.readFile(
+            WorkflowPaths.childRunStatePath(workspace, address),
+            "utf8"
+          )
+        ) as { stepRuntime?: Record<string, { terminalStatus?: string }> };
+        return Boolean(state.stepRuntime?.[stepId]?.terminalStatus);
+      };
       const deadline = Date.now() + 10000;
       let copy = await readRunFileAt(workspace, address);
-      while (!copy.steps?.[1]?._runtime?.terminalStatus) {
+      while (
+        !copy.steps?.[1]?._runtime?.terminalStatus ||
+        !(await laneSettledInState(copy.steps[1]._runtime.stepId))
+      ) {
         assert.ok(Date.now() < deadline, "the quick lane settled");
         await new Promise((resolve) => setTimeout(resolve, 20));
         copy = await readRunFileAt(workspace, address);
@@ -7796,12 +7811,13 @@ suite("Sub-workflow host end to end", () => {
   /** Append the held follow-up to a joined child through its transaction. */
   async function appendHeldFollowUp(
     workspace: string,
-    address: ChildRunAddress
+    address: ChildRunAddress,
+    after: readonly WorkflowStep[] = []
   ): Promise<number> {
     const appended = await RunContinuationService.appendStepsToRun(
       workspace,
       ownExecutionOf(address),
-      [{ type: "script", script: HELD_FOLLOW_UP_SCRIPT }],
+      [{ type: "script", script: HELD_FOLLOW_UP_SCRIPT }, ...after],
       (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
       100
     );
@@ -7970,6 +7986,62 @@ suite("Sub-workflow host end to end", () => {
         await isTreeExecuting(workspace, root, { hosts: runTreeLockHosts }),
         false
       );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "direct-go"), "0")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a paused direct-continued child resumes in place by re-entering its root's tree lock", async () => {
+    const workspace = makeTempDir("ctrlyoke-direct-child-pause-");
+    const { createInstance, instances, runTreeLockHosts } =
+      makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const root = rootOf(address);
+      const revision = await appendHeldFollowUp(workspace, address, [
+        { type: "script", script: touchScript("after-pause.txt") },
+      ]);
+
+      const direct = createInstance();
+      instances.push(direct);
+      const run = direct.continueChildRunDirectly(address, revision);
+      await waitForFile(path.join(workspace, "direct-started"));
+      await direct.pause();
+      await fs.writeFile(path.join(workspace, "direct-go"), "0");
+      await run;
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        EXECUTION_STATES.PAUSED
+      );
+      // A paused child holds no tree lock, as a paused top-level run holds none.
+      assert.strictEqual(
+        await readWorkflowLock(workspace, root.workflowKey),
+        null
+      );
+
+      // The in-place Resume takes the tree lock again under a fresh lease.
+      const resumed = direct.resume();
+      await waitForFile(path.join(workspace, "after-pause.txt"));
+      await resumed;
+      await direct.whenExecutionSettled();
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(direct.promptQueue.getState().results)
+      );
+      assert.strictEqual(
+        await readWorkflowLock(workspace, root.workflowKey),
+        null,
+        "the resume released the tree lock it took"
+      );
+      assert.deepStrictEqual(runTreeLockHosts.memberPaths(workspace, root), []);
     } finally {
       await fs
         .writeFile(path.join(workspace, "direct-go"), "0")

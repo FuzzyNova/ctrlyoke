@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- CLI `continue --child` resumes a stopped joined inline child directly; `append --child` saves steps in the root run’s wrapper and continues the child. JSON results include a pasteable `child` selector. File children, children below them and legacy inline children remain refused, as do direct re-run and CLI step edits. Both commands refuse while the root runs or another process holds the tree.
+- CLI `continue --child` resumes a stopped joined inline child directly; `append --child` saves steps in the root run’s wrapper and continues the child. JSON results include a pasteable `child` selector. File children, children below them and legacy inline children remain refused, as do direct re-run and CLI step edits. Both commands refuse while the root runs or another process holds the tree. While a child continues this way, continuing, re-running or starting a new run of its workflow is refused at once with "A sub-workflow of this run is running; wait for it to finish or stop it first" rather than timing out on the runner lock. A child that pauses during a direct continue resumes in place (including the CLI's automatic resume after a usage-guard pause). Stopping a child stops the running sub-workflows below it. A child left running by a `continue --child` that crashed or was force-quit is stopped the next time ctrlyoke starts or takes that workflow's runner lock.
 
 - Joined child runs restore from their parent definition, refuse mutations when a launch manifest is unreadable, and refresh only active residents in the same state root. Inline definition roots continue to reject runtime fields.
 

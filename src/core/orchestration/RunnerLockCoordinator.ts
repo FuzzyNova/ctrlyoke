@@ -15,6 +15,7 @@ import {
 } from "../../utils/WorkflowStopRequest";
 import { HEARTBEAT_INTERVAL_MS } from "../../utils/LockSafetyPrimitives";
 import type { ExecutionLeaseHandle } from "./ExecutionRootLeaseManager";
+import { subWorkflowHoldsLineageError } from "./RunTreeLockState";
 import { Log } from "../../utils/Log";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -119,6 +120,21 @@ export class RunnerLockCoordinator {
     this.joinedLease = lease;
   }
 
+  /**
+   * The tree lease a launcher handed in has been released by its holder (a
+   * direct continue's host, once the run settled): forget it and any
+   * registration on it, so nothing later registers on a dead token. A
+   * resume must join a fresh lease first.
+   */
+  leaveTree(): void {
+    if (this.fixedMembership) return;
+    this.joinedLease = undefined;
+    if (this.membership) {
+      this.membership = undefined;
+      this.currentLockOwnerToken = undefined;
+    }
+  }
+
   /** Whether this coordinator is, or will be, a member of another run's tree lock. */
   isTreeMember(): boolean {
     return this.fixedMembership !== undefined || this.joinedLease !== undefined;
@@ -202,18 +218,28 @@ export class RunnerLockCoordinator {
     runRef: RunRef
   ): Promise<void> {
     const ownerToken = WorkflowLockManager.generateOwnerToken();
-    await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
-      schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+    await WorkflowLockManager.acquireLock(
+      workspaceRoot,
       workflowKey,
-      runRef,
-      runner: this.port.runnerHostIdentity.runner,
-      pid: this.port.runnerHostIdentity.pid,
-      hostInstanceId: this.port.runnerHostIdentity.hostInstanceId,
-      executionInstanceId: this.port.id,
-      ownerToken,
-      startedAt: Date.now(),
-      lastHeartbeat: Date.now(),
-    });
+      {
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey,
+        runRef,
+        runner: this.port.runnerHostIdentity.runner,
+        pid: this.port.runnerHostIdentity.pid,
+        hostInstanceId: this.port.runnerHostIdentity.hostInstanceId,
+        executionInstanceId: this.port.id,
+        ownerToken,
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+      },
+      // Every top-level start (a run, Re-run, new run or Test run) comes
+      // through here, so Q7 is refused once for all of them.
+      {
+        refuseLiveHolder: (holder) =>
+          subWorkflowHoldsLineageError(workspaceRoot, holder),
+      }
+    );
     this.currentLockOwnerToken = ownerToken;
     this.lockedLineage = { workspaceRoot, workflowKey, runRef };
     this.startStopRequestPolling();

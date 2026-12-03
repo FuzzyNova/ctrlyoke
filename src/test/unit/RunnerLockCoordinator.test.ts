@@ -26,6 +26,11 @@ import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
 import { readWorkflowStopRequest } from "../../utils/WorkflowStopRequest";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
+import { SUB_WORKFLOW_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
 
 class TestRunnerLockHost implements RunnerLockCoordinatorPort {
   readonly id = "test-instance";
@@ -177,6 +182,103 @@ suite("RunnerLockCoordinator", () => {
     } finally {
       await fs.rm(workspaceRoot, { recursive: true, force: true });
     }
+  });
+
+  suite("Q7: a new run of a lineage a direct continue holds", () => {
+    let workspaceRoot = "";
+    let workflowKey: WorkflowRunnerLock["workflowKey"];
+    const heldRunRef = WorkflowPaths.formatRunRef(Date.parse("2026-12-01"));
+    const childPath: ChildRunPath = [{ segment: "step-a", attempt: 1 }];
+
+    setup(async () => {
+      workspaceRoot = await fs.mkdtemp(
+        path.join(os.tmpdir(), "cy-runner-lock-q7-")
+      );
+      workflowKey = await WorkflowPaths.allocateWorkflowKey(
+        workspaceRoot,
+        "q7"
+      );
+    });
+    teardown(async () => {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    });
+
+    async function writeHeldRoot(executionState: string): Promise<void> {
+      const file = WorkflowPaths.runFilePath(
+        workspaceRoot,
+        workflowKey,
+        heldRunRef
+      );
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({ steps: [], _runtime: { executionState } })
+      );
+    }
+
+    /** A live lock another process holds on `heldRunRef`. */
+    async function writeHolder(executingChildren?: ChildRunPath[]) {
+      const lockPath = WorkflowPaths.runnerLockPath(workspaceRoot, workflowKey);
+      await fs.mkdir(path.dirname(lockPath), { recursive: true });
+      const lock: WorkflowRunnerLock = {
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey,
+        runRef: heldRunRef,
+        runner: RUNNER_IDS.VSCODE,
+        pid: process.pid,
+        hostInstanceId: "another-host",
+        executionInstanceId: "another-instance",
+        ownerToken: "holder",
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+        ...(executingChildren ? { executingChildren } : {}),
+      };
+      await fs.writeFile(lockPath, JSON.stringify(lock), "utf8");
+    }
+
+    function newRunCoordinator(): RunnerLockCoordinator {
+      return new RunnerLockCoordinator(
+        new TestRunnerLockHost(
+          workspaceRoot,
+          workflowKey,
+          WorkflowPaths.formatRunRef(Date.parse("2026-12-02"))
+        )
+      );
+    }
+
+    test("is refused at once with the sub-workflow message, not the acquire timeout", async () => {
+      await writeHeldRoot(EXECUTION_STATES.COMPLETED);
+      await writeHolder([childPath]);
+      const coordinator = newRunCoordinator();
+      const started = Date.now();
+      await assert.rejects(coordinator.ensureRunnerLock("run.json"), {
+        message: SUB_WORKFLOW_RUNNING_MESSAGE,
+      });
+      assert.ok(Date.now() - started < 2_000, "refused before the timeout");
+      assert.strictEqual(coordinator.ownsLock(), false);
+      assert.strictEqual(
+        (await readWorkflowLock(workspaceRoot, workflowKey))?.ownerToken,
+        "holder"
+      );
+    });
+
+    test("a start that loses the race to a direct continue reports the same message", async () => {
+      // The root itself holds the lock and runs: a start waits, as for any
+      // hand-off, until a direct continue takes the tree over.
+      await writeHeldRoot(EXECUTION_STATES.RUNNING);
+      await writeHolder();
+      const coordinator = newRunCoordinator();
+      const started = Date.now();
+      const acquiring = coordinator.ensureRunnerLock("run.json");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await writeHeldRoot(EXECUTION_STATES.COMPLETED);
+      await writeHolder([childPath]);
+      await assert.rejects(acquiring, {
+        message: SUB_WORKFLOW_RUNNING_MESSAGE,
+      });
+      assert.ok(Date.now() - started < 4_000, "refused before the timeout");
+      assert.strictEqual(coordinator.ownsLock(), false);
+    });
   });
 
   suite("tree lease and member mode", () => {

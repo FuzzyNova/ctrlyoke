@@ -15,6 +15,11 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as path from "path";
 import { errorWithCode } from "../helpers/errnoError";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 
 suite("WorkflowLockManager stale-run recovery", () => {
   test("heartbeat retries a transient rename failure and removes its temp file", async () => {
@@ -1368,6 +1373,208 @@ suite("WorkflowLockManager executing children", () => {
     // The in-flight child step was settled, not left claimable.
     const settled = JSON.parse(await fs.readFile(activeChild, "utf8"));
     assert.ok(settled.steps[0]._runtime.completedAt !== undefined);
+  });
+
+  /**
+   * A direct continue's tree (design §7.2): an idle root, one running child
+   * and one paused child, under a lock that lists the running child.
+   */
+  async function writeDirectContinueTree(lock: {
+    pid: number;
+    lastHeartbeat: number;
+    ownerToken: string;
+  }) {
+    const rootRun = WorkflowPaths.runFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef
+    );
+    await writeTrustedRunFile(rootRun, {
+      steps: [{ prompt: "root" }],
+      _runtime: { currentIndex: 1, executionState: EXECUTION_STATES.COMPLETED },
+    });
+    const running = await writeChildRunFixture({
+      stateRoot: workspaceRoot,
+      workflowKey,
+      runRef,
+      child: pathA,
+      state: EXECUTION_STATES.RUNNING,
+      runFileOnly: true,
+    });
+    const paused = await writeChildRunFixture({
+      stateRoot: workspaceRoot,
+      workflowKey,
+      runRef,
+      child: [{ segment: "step-paused", attempt: 1 }],
+      state: EXECUTION_STATES.PAUSED,
+      runFileOnly: true,
+    });
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    await fs.mkdir(path.dirname(lockPath), { recursive: true });
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey,
+        runRef,
+        runner: RUNNER_IDS.CLI,
+        hostInstanceId: "direct-continue",
+        executionInstanceId: "direct-continue",
+        startedAt: lock.lastHeartbeat,
+        executingChildren: [pathA],
+        ...lock,
+      })
+    );
+    return {
+      rootRun,
+      runningChild: running.runFilePath,
+      pausedChild: paused.runFilePath,
+    };
+  }
+
+  const executionStateOf = async (file: string) =>
+    JSON.parse(await fs.readFile(file, "utf8"))._runtime.executionState;
+
+  test("stale reclaim stops a dead direct continue's children although its root is idle", async () => {
+    const tree = await writeDirectContinueTree({
+      pid: 999999,
+      lastHeartbeat: Date.now() - 120_000,
+      ownerToken: "dead-direct-continue",
+    });
+    const result = await WorkflowLockManager.normalizeStaleLocks(
+      workspaceRoot,
+      [workflowKey]
+    );
+    assert.strictEqual(
+      await executionStateOf(tree.runningChild),
+      EXECUTION_STATES.STOPPED
+    );
+    assert.strictEqual(
+      await executionStateOf(tree.pausedChild),
+      EXECUTION_STATES.PAUSED
+    );
+    // The root's own state is not the dead owner's to settle.
+    assert.strictEqual(
+      await executionStateOf(tree.rootRun),
+      EXECUTION_STATES.COMPLETED
+    );
+    assert.deepStrictEqual(result.recoveredRunFiles, [tree.runningChild]);
+    assert.deepStrictEqual(result.activeRunFiles, []);
+    assert.strictEqual(
+      await readWorkflowLock(workspaceRoot, workflowKey),
+      null
+    );
+  });
+
+  test("a live direct continue is left alone and its idle root is not reported active", async () => {
+    const tree = await writeDirectContinueTree({
+      pid: process.pid,
+      lastHeartbeat: Date.now(),
+      ownerToken: "live-direct-continue",
+    });
+    const result = await WorkflowLockManager.normalizeStaleLocks(
+      workspaceRoot,
+      [workflowKey]
+    );
+    assert.deepStrictEqual(result, {
+      activeRunFiles: [],
+      recoveredRunFiles: [],
+    });
+    assert.strictEqual(
+      await executionStateOf(tree.runningChild),
+      EXECUTION_STATES.RUNNING
+    );
+    assert.strictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.ownerToken,
+      "live-direct-continue"
+    );
+  });
+
+  test("acquiring over a dead direct continue's lock stops its children first", async () => {
+    const tree = await writeDirectContinueTree({
+      pid: 999999,
+      lastHeartbeat: Date.now() - 120_000,
+      ownerToken: "dead-direct-continue",
+    });
+    await acquire("successor");
+    assert.strictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.ownerToken,
+      "successor"
+    );
+    assert.strictEqual(
+      await executionStateOf(tree.runningChild),
+      EXECUTION_STATES.STOPPED
+    );
+    assert.strictEqual(
+      await executionStateOf(tree.pausedChild),
+      EXECUTION_STATES.PAUSED
+    );
+    assert.strictEqual(
+      await executionStateOf(tree.rootRun),
+      EXECUTION_STATES.COMPLETED
+    );
+  });
+
+  test("acquiring over a dead root holder's lock leaves its tree to normalizeStaleLocks", async () => {
+    const tree = await writeDirectContinueTree({
+      pid: 999999,
+      lastHeartbeat: Date.now() - 120_000,
+      ownerToken: "dead-root-holder",
+    });
+    await writeTrustedRunFile(tree.rootRun, {
+      steps: [{ prompt: "root" }],
+      _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+    });
+    await acquire("successor");
+    assert.strictEqual(
+      await executionStateOf(tree.rootRun),
+      EXECUTION_STATES.RUNNING
+    );
+    assert.strictEqual(
+      await executionStateOf(tree.runningChild),
+      EXECUTION_STATES.RUNNING
+    );
+  });
+
+  test("a live holder refused by the caller fails the acquire at once", async () => {
+    await acquire("holder");
+    const refusal = new Error("refused for the holder");
+    const seen: string[] = [];
+    const started = Date.now();
+    await assert.rejects(
+      WorkflowLockManager.acquireLock(
+        workspaceRoot,
+        workflowKey,
+        {
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+          workflowKey,
+          runRef,
+          runner: RUNNER_IDS.VSCODE,
+          pid: process.pid,
+          ownerToken: "contender",
+          hostInstanceId: "host",
+          executionInstanceId: "execution",
+          startedAt: Date.now(),
+          lastHeartbeat: Date.now(),
+        },
+        {
+          refuseLiveHolder: async (holder) => {
+            seen.push(holder.ownerToken);
+            return refusal;
+          },
+        }
+      ),
+      (error) => error === refusal
+    );
+    assert.ok(Date.now() - started < 2_000, "refused before the timeout");
+    assert.deepStrictEqual(seen, ["holder"]);
+    assert.strictEqual(
+      (await readWorkflowLock(workspaceRoot, workflowKey))?.ownerToken,
+      "holder"
+    );
   });
 
   test("a live owner's tree is left alone", async () => {

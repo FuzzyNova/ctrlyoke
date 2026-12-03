@@ -581,7 +581,7 @@ suite("RunLifecycleService continuation validation", () => {
       for (const hostInstanceId of ["test-host", "another-process"]) {
         const ownerToken = `q7-${hostInstanceId}`;
         await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
           workflowKey,
           runRef,
           runner: "vscode",

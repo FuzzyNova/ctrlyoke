@@ -1,17 +1,10 @@
-import * as fs from "fs";
 import { randomUUID } from "crypto";
 import type {
   RunnerHostIdentity,
   RunRef,
   WorkflowKey,
-  WorkflowRunAddress,
   WorkflowRunnerLock,
-  WorkingFile,
 } from "../../types/CtrlYokeTypes";
-import {
-  IN_FLIGHT_EXECUTION_STATES,
-  type ExecutionState,
-} from "../../types/DashboardConstants";
 import type {
   ChildRunPath,
   RunAddress,
@@ -33,7 +26,6 @@ import {
   readWorkflowLockOwnershipInspection,
 } from "../../utils/WorkflowLockInspector";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
-import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   deleteWorkflowStopRequest,
   readWorkflowStopRequest,
@@ -43,9 +35,12 @@ import {
   SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "./ChildRunDirectAction";
 import { HeartbeatFailureReporter } from "./RunnerLockCoordinator";
-
-/** The top-level run whose tree lock a host holds. */
-export type RunTreeRoot = Pick<WorkflowRunAddress, "workflowKey" | "runRef">;
+import {
+  classifyRunTreeLock,
+  RUN_TREE_LOCK_STATES,
+  runFileInFlight,
+  type RunTreeRoot,
+} from "./RunTreeLockState";
 
 /** A directly continued child run executing under a host's lease. */
 export interface RunTreeLockMember {
@@ -63,75 +58,9 @@ export interface RunTreeMembership {
   leave(): Promise<void>;
 }
 
-/** What a live runner lock on a run tree says is executing (design §7.3). */
-export const RUN_TREE_LOCK_STATES = {
-  /** No live lock on the lineage. */
-  IDLE: "idle",
-  /** The lock names another run of the lineage. */
-  OTHER_RUN: "otherRun",
-  /** The root run itself executes, or holds the lock over an idle run file. */
-  ROOT: "root",
-  /** Only children execute, under an idle root (a direct continue). */
-  CHILDREN: "children",
-} as const;
-export type RunTreeLockState =
-  (typeof RUN_TREE_LOCK_STATES)[keyof typeof RUN_TREE_LOCK_STATES];
-
-async function readRunExecutionState(
-  stateRoot: string,
-  address: RunAddress
-): Promise<{ readable: boolean; state?: ExecutionState }> {
-  try {
-    const file = JSON.parse(
-      await fs.promises.readFile(
-        WorkflowPaths.runAddressFilePath(stateRoot, address),
-        "utf8"
-      )
-    ) as WorkingFile;
-    return { readable: true, state: file._runtime?.executionState };
-  } catch {
-    return { readable: false };
-  }
-}
-
-/**
- * Whether the run file at `address` shows a step in flight. An owner that has
- * not written a state yet is starting the run, and an unreadable file is
- * mid-write by its owner, so both count.
- */
-async function runFileInFlight(
-  stateRoot: string,
-  address: RunAddress
-): Promise<boolean> {
-  const { readable, state } = await readRunExecutionState(stateRoot, address);
-  return (
-    !readable || state === undefined || IN_FLIGHT_EXECUTION_STATES.has(state)
-  );
-}
-
-/** Classify a live lock (or none) against the root run it may name. */
-export async function classifyRunTreeLock(
-  stateRoot: string,
-  root: RunTreeRoot,
-  lock: WorkflowRunnerLock | undefined
-): Promise<RunTreeLockState> {
-  if (!lock || lock.workflowKey !== root.workflowKey) {
-    return RUN_TREE_LOCK_STATES.IDLE;
-  }
-  if (lock.runRef !== root.runRef) return RUN_TREE_LOCK_STATES.OTHER_RUN;
-  // Callers may pass a child address structurally; classify the root file,
-  // never the executing child's own state.
-  if (
-    await runFileInFlight(stateRoot, {
-      workflowKey: root.workflowKey,
-      runRef: root.runRef,
-    })
-  )
-    return RUN_TREE_LOCK_STATES.ROOT;
-  return executingChildPaths(lock).length
-    ? RUN_TREE_LOCK_STATES.CHILDREN
-    : RUN_TREE_LOCK_STATES.ROOT;
-}
+/** Why a host refuses a member on the branch of one already running. */
+export const RELATED_SUB_WORKFLOW_RUNNING_MESSAGE =
+  "A sub-workflow run that contains this one, or runs inside it, is already running; wait for it to finish or stop it first";
 
 /** Whether one path is the other, or one of its ancestors. */
 function pathsRelated(a: ChildRunPath, b: ChildRunPath): boolean {
@@ -231,6 +160,11 @@ export class RunTreeLockHost {
       if (this.members.has(key)) {
         throw new Error("This sub-workflow run is already running");
       }
+      // Two members on one branch would both drive the inner run: the outer
+      // one re-enters it from its own step.
+      if (this.memberPaths().some((path) => pathsRelated(path, childPath))) {
+        throw new Error(RELATED_SUB_WORKFLOW_RUNNING_MESSAGE);
+      }
       if (!this.ownerToken) {
         await this.acquire(childPath, member.runnerHostIdentity);
       } else {
@@ -268,21 +202,10 @@ export class RunTreeLockHost {
       this.stateRoot,
       this.root.workflowKey
     );
-    const state = await classifyRunTreeLock(
-      this.stateRoot,
-      this.root,
+    const refusal = await this.refusalFor(
       isActiveLock(inspection) ? inspection.lock : undefined
     );
-    switch (state) {
-      case RUN_TREE_LOCK_STATES.OTHER_RUN:
-        throw new Error("Another run in this workflow lineage is executing");
-      case RUN_TREE_LOCK_STATES.ROOT:
-        throw new Error(PARENT_RUN_RUNNING_MESSAGE);
-      case RUN_TREE_LOCK_STATES.CHILDREN:
-        throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
-      default:
-        break;
-    }
+    if (refusal) throw refusal;
     const ownerToken = WorkflowLockManager.generateOwnerToken();
     const now = Date.now();
     await WorkflowLockManager.acquireLock(
@@ -300,10 +223,29 @@ export class RunTreeLockHost {
         startedAt: now,
         lastHeartbeat: now,
         executingChildren: [childPath],
-      }
+      },
+      // A holder that took the lock after the check above is refused with
+      // the same message, not the generic acquire timeout.
+      { refuseLiveHolder: (holder) => this.refusalFor(holder) }
     );
     this.ownerToken = ownerToken;
     this.startTimers(ownerToken);
+  }
+
+  /** Why a live lock (or none) keeps this host from taking the tree. */
+  private async refusalFor(
+    lock: WorkflowRunnerLock | undefined
+  ): Promise<Error | undefined> {
+    switch (await classifyRunTreeLock(this.stateRoot, this.root, lock)) {
+      case RUN_TREE_LOCK_STATES.OTHER_RUN:
+        return new Error("Another run in this workflow lineage is executing");
+      case RUN_TREE_LOCK_STATES.ROOT:
+        return new Error(PARENT_RUN_RUNNING_MESSAGE);
+      case RUN_TREE_LOCK_STATES.CHILDREN:
+        return new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+      default:
+        return undefined;
+    }
   }
 
   private leave(key: string): Promise<void> {
@@ -368,20 +310,22 @@ export class RunTreeLockHost {
   }
 
   /**
-   * Stop the member at `path` (relative to the root), or the live descendant
-   * of a member it names. Resolves false when no member covers it.
+   * Stop what `path` (relative to the root) names: every member at or below
+   * it (stopping a run stops its children, and `isTreeExecuting` reports an
+   * ancestor of a member as executing), or the live descendant of the member
+   * above it. Resolves false when it names nothing that runs here.
    */
   async stopPath(path: ChildRunPath): Promise<boolean> {
+    const stops: Promise<boolean>[] = [];
     for (const { path: memberPath, member } of [...this.members.values()]) {
-      const rest = relativePath(memberPath, path);
-      if (rest === undefined) continue;
-      if (!rest.length) {
-        await member.stop();
-        return true;
+      if (relativePath(path, memberPath) !== undefined) {
+        stops.push(member.stop().then(() => true));
+        continue;
       }
-      return member.stopChild(rest);
+      const rest = relativePath(memberPath, path);
+      if (rest !== undefined) stops.push(member.stopChild(rest));
     }
-    return false;
+    return (await Promise.all(stops)).some(Boolean);
   }
 
   /** Stop every member: an untargeted stop request stops the tree. */

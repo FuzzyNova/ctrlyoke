@@ -9,6 +9,7 @@ import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { assertChildJoinMatchesLegacy } from "../helpers/childRunTree";
+import { SUB_WORKFLOW_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
 
 const temporaryRoots: string[] = [];
 
@@ -243,7 +244,20 @@ suite("CLI sub-workflow runs", () => {
       root,
       env,
       marker,
-      () => assertRefused(/executing|sub-workflow.*running/)
+      async () => {
+        await assertRefused(/executing|sub-workflow.*running/);
+        // Q7: a Re-run of the lineage is refused with the same reason.
+        const rerun = await runCli(
+          ["rerun", "--workflow", key, "--from", runRef, "--json", "-d", root],
+          root,
+          env
+        );
+        assert.strictEqual(rerun.code, 2, rerun.stdout + rerun.stderr);
+        assert.strictEqual(
+          JSON.parse(rerun.stdout).error.message,
+          SUB_WORKFLOW_RUNNING_MESSAGE
+        );
+      }
     );
     assert.strictEqual(held.code, 5, held.stderr);
     await fs.writeFile(sentinel, "go");

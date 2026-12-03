@@ -13,18 +13,25 @@ import type {
   ChildRunPath,
 } from "../../types/SubWorkflowTypes";
 import {
-  classifyRunTreeLock,
   isTreeExecuting,
-  RUN_TREE_LOCK_STATES,
+  RELATED_SUB_WORKFLOW_RUNNING_MESSAGE,
   RunTreeLockHosts,
   type RunTreeLockMember,
   type RunTreeMembership,
 } from "../../core/orchestration/RunTreeLockHost";
 import {
+  classifyRunTreeLock,
+  RUN_TREE_LOCK_STATES,
+} from "../../core/orchestration/RunTreeLockState";
+import {
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "../../core/orchestration/ChildRunDirectAction";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
 import {
   readWorkflowStopRequest,
@@ -91,7 +98,7 @@ suite("RunTreeLockHost", () => {
   ): Promise<string> {
     const ownerToken = "foreign-owner";
     await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-      schemaVersion: 2,
+      schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
       workflowKey,
       runRef: options.runRef ?? runRef,
       runner: otherHost.runner,
@@ -235,6 +242,60 @@ suite("RunTreeLockHost", () => {
     } finally {
       await WorkflowLockManager.releaseLock(workspace, workflowKey, other);
     }
+  });
+
+  test("a member on the branch of a running one is refused, above or below it", async () => {
+    await enter(childA);
+    await assert.rejects(enter(grandchildOfA), {
+      message: RELATED_SUB_WORKFLOW_RUNNING_MESSAGE,
+    });
+    // An unrelated sibling still joins the lease.
+    await enter(childB);
+    assert.deepStrictEqual(
+      (await readWorkflowLock(workspace, workflowKey))?.executingChildren,
+      [childA, childB]
+    );
+    for (const membership of memberships.splice(0)) await membership.leave();
+
+    await enter(grandchildOfA);
+    await assert.rejects(enter(childA), {
+      message: RELATED_SUB_WORKFLOW_RUNNING_MESSAGE,
+    });
+    assert.deepStrictEqual(
+      (await readWorkflowLock(workspace, workflowKey))?.executingChildren,
+      [grandchildOfA]
+    );
+  });
+
+  test("a stop naming an ancestor of a running member stops that member", async () => {
+    const nested = new RecordingMember();
+    const sibling = new RecordingMember();
+    const membership = await enter(grandchildOfA, nested);
+    await enter(childB, sibling);
+
+    // In process, as the dashboard's Stop of the shown child.
+    assert.strictEqual(
+      await hosts.stopChild(workspace, { ...root, child: childA }),
+      true
+    );
+    assert.deepStrictEqual([nested.stops, sibling.stops], [1, 0]);
+    assert.deepStrictEqual(nested.stoppedChildren, []);
+
+    // Across processes, as a targeted stop request.
+    const { ownerToken } = membership.lease;
+    await writeWorkflowStopRequest(
+      workspace,
+      workflowKey,
+      ownerToken,
+      "ancestor",
+      childA
+    );
+    await hosts.pollStopRequests();
+    assert.deepStrictEqual([nested.stops, sibling.stops], [2, 0]);
+    assert.strictEqual(
+      await readWorkflowStopRequest(workspace, workflowKey, ownerToken),
+      undefined
+    );
   });
 
   test("a failed run still releases the lock when its member leaves", async () => {

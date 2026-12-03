@@ -57,7 +57,7 @@ import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
 import { Log } from "../../utils/Log";
 import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
-import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockHost";
+import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockState";
 import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { getPtyProcessManager } from "../harness/PtyProcessManager";
 import { isExecutionOwnerState } from "./WorkflowInstanceRegistry";

@@ -11,6 +11,10 @@ import {
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 
 suite("GlobalWorkflowStatusService", () => {
   let root: string | undefined;
@@ -151,7 +155,7 @@ suite("GlobalWorkflowStatusService", () => {
     await fs.writeFile(
       WorkflowPaths.runnerLockPath(root, workflowKey),
       JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef: olderRun,
         runner: RUNNER_IDS.CLI,
@@ -298,7 +302,7 @@ suite("GlobalWorkflowStatusService", () => {
       fs.writeFile(
         lockPath,
         JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
           workflowKey,
           runRef,
           runner: RUNNER_IDS.CLI,
@@ -394,7 +398,7 @@ suite("GlobalWorkflowStatusService", () => {
     await fs.writeFile(
       lockPath,
       JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef,
         runner: RUNNER_IDS.VSCODE,

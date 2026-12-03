@@ -91,6 +91,7 @@ import type {
   ChildRunPath,
   RunnerTreeLease,
 } from "../types/SubWorkflowTypes";
+import { isChildRunAddress } from "../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import type {
   CoordinationParticipant,
@@ -3307,29 +3308,91 @@ export class WorkflowInstance
     expectedDefinitionRevision: number,
     onPrepared?: () => Promise<void>
   ): Promise<void> {
+    const { hosts, stateRoot } = this.requireRunTreeLockHosts();
+    await this.assertDirectlyContinuable(stateRoot, address);
+    await this.runUnderTreeLock(hosts, stateRoot, address, (lease) =>
+      this.executeContinuationAtAddress(
+        address,
+        expectedDefinitionRevision,
+        onPrepared,
+        undefined,
+        { treeLease: lease }
+      )
+    );
+  }
+
+  private requireRunTreeLockHosts(): {
+    hosts: RunTreeLockHosts;
+    stateRoot: string;
+  } {
     const hosts = this.executionOptions.runTreeLockHosts;
     const stateRoot = this.getStateRoot();
     if (!hosts || !stateRoot) {
       throw new ChildRunDirectActionError("continue");
     }
-    await this.assertDirectlyContinuable(stateRoot, address);
+    return { hosts, stateRoot };
+  }
+
+  /**
+   * Enter `address`'s root tree lock, run `execute` under its lease and leave
+   * once this run's execution settles, whether it completed, failed, stopped
+   * or paused. The lease dies with the host's release, so the coordinator
+   * forgets it; a paused run re-enters on resume
+   * ({@link resumeDirectChildContinuation}).
+   */
+  private async runUnderTreeLock(
+    hosts: RunTreeLockHosts,
+    stateRoot: string,
+    address: ChildRunAddress,
+    execute: (lease: RunnerTreeLease) => Promise<void>
+  ): Promise<void> {
     const membership = await hosts.enter(stateRoot, address, {
       runnerHostIdentity: this.runnerHostIdentity,
       stop: () => this.stop(),
       stopChild: (path) => this.stopChild(path),
     });
     try {
-      await this.executeContinuationAtAddress(
-        address,
-        expectedDefinitionRevision,
-        onPrepared,
-        undefined,
-        { treeLease: membership.lease }
-      );
+      await execute(membership.lease);
       await this.whenExecutionSettled();
     } finally {
-      await membership.leave();
+      try {
+        await membership.leave();
+      } finally {
+        this.runnerLockCoordinator.leaveTree();
+      }
     }
+  }
+
+  /**
+   * Whether a resume must first take the tree lock again: this run was
+   * continued directly and paused, and its host released the lock when that
+   * execution cycle ended.
+   */
+  private needsTreeReentryToResume(): boolean {
+    return (
+      this.directChildContinuation &&
+      this.workflowRuntime.status === EXECUTION_STATES.PAUSED &&
+      !this.runnerLockCoordinator.isTreeMember()
+    );
+  }
+
+  /**
+   * Resume a paused direct-continued child in place: re-enter its root's
+   * tree lock through the host, as the continue did (Q6 and Q7 apply
+   * again), then resume under the fresh lease.
+   */
+  private async resumeDirectChildContinuation(
+    resume: () => Promise<void>
+  ): Promise<void> {
+    const address = this.getRunAddress();
+    if (!address || !isChildRunAddress(address)) {
+      throw new ChildRunDirectActionError("continue");
+    }
+    const { hosts, stateRoot } = this.requireRunTreeLockHosts();
+    await this.runUnderTreeLock(hosts, stateRoot, address, async (lease) => {
+      this.runnerLockCoordinator.joinTree(lease);
+      await resume();
+    });
   }
 
   /**
@@ -3766,6 +3829,12 @@ export class WorkflowInstance
     targetRunIndices?: Map<string, number>,
     options: { automatic?: boolean } = {}
   ): Promise<void> {
+    if (this.needsTreeReentryToResume()) {
+      await this.resumeDirectChildContinuation(() =>
+        this.resume(historyFilePath, targetRunIndices, options)
+      );
+      return;
+    }
     if (!options.automatic) {
       this.recordUsageGuardOverride(this.workflowRuntime.getSnapshot());
     }
