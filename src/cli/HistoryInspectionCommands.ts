@@ -494,6 +494,11 @@ async function collectHistoryAttemptIndex(
       continue;
     }
     openPhases.delete(phaseKey);
+    // A phase script's completion record closes only its phase; it is not a
+    // step attempt and carries no terminal state.
+    if (event.eventType === TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED) {
+      continue;
+    }
     const entry = targets.get(targetKey);
     const attemptStartedAt = stepAttemptStarts.get(phaseKey);
     stepAttemptStarts.delete(phaseKey);

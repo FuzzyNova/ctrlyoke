@@ -2,7 +2,7 @@
 
 - **Found:** 2026-11-27 by Claude Code (claude-cli), while inspecting a long Large Spec Loop run
 - **Area:** `src/cli/HistoryInspectionCommands.ts` (`collectHistoryAttemptIndex`), `src/core/orchestration/RunOutputResolver.ts` (`streamAttemptLifecycle`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

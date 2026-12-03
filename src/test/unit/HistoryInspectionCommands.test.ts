@@ -1486,6 +1486,142 @@ suite("CLI history inspection command handlers", () => {
     }
   });
 
+  test("reports final passes with finished condition scripts as completed, and a cut-off one as running", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-steps-final-conditions-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-29T10-00-00-000Z" as RunRef;
+    const workingFile = WorkflowPaths.runFilePath(workspaceRoot, key, runRef);
+    try {
+      await fs.mkdir(path.dirname(workingFile), { recursive: true });
+      await fs.writeFile(
+        workingFile,
+        JSON.stringify({
+          steps: [],
+          finalStep: { name: "Clean", prompt: "Say hi" },
+        })
+      );
+      const recorder = new TimelineRecorder();
+      const manifestPath = await recorder.initializeRunAt(
+        path.dirname(workingFile),
+        key,
+        3,
+        1,
+        EXECUTION_STATES.COMPLETED
+      );
+      const pass = (
+        loopIndex: number,
+        base: number,
+        endConditionFinishes: boolean
+      ) => {
+        const target = {
+          kind: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex,
+        } as const;
+        const started = (
+          offset: number,
+          kind: "ai" | "condition",
+          phase?: "preCondition" | "endCondition"
+        ) => ({
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: base + offset,
+          target,
+          runIndex: 0,
+          attemptIndex: 0,
+          ...(phase ? { phase } : {}),
+          definitionRevision: 1,
+          payload: { kind, startReason: "initial" as const, prompt: "p" },
+        });
+        const scriptRecorded = (
+          offset: number,
+          phase: "preCondition" | "endCondition"
+        ) => ({
+          eventType: TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED,
+          timestampMs: base + offset,
+          target,
+          runIndex: 0,
+          attemptIndex: 0,
+          phase,
+          definitionRevision: 1,
+          payload: { command: "true", stdout: "", stderr: "", exitCode: 0 },
+        });
+        return [
+          started(0, "condition", "preCondition"),
+          scriptRecorded(1, "preCondition"),
+          started(2, "ai"),
+          {
+            eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+            timestampMs: base + 3,
+            target,
+            runIndex: 0,
+            attemptIndex: 0,
+            definitionRevision: 1,
+            payload: { terminalState: "completed" as const },
+          },
+          started(4, "condition", "endCondition"),
+          ...(endConditionFinishes ? [scriptRecorded(5, "endCondition")] : []),
+        ];
+      };
+      await recorder.appendEvents(manifestPath, [
+        ...pass(0, 100, true),
+        ...pass(1, 200, false),
+      ]);
+
+      const io = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, json: true },
+        io,
+        dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          new TestHistoryManager(
+            new Map(),
+            new Map([
+              [
+                key,
+                [
+                  {
+                    workflowKey: key,
+                    runRef,
+                    runDirectory: path.dirname(workingFile),
+                    runId: 3,
+                    startedAt: 1,
+                    executionState: EXECUTION_STATES.COMPLETED,
+                    definitionRevision: 1,
+                    stepCount: 0,
+                    workingFileStepCount: 0,
+                    hasFinalStep: true,
+                    hasMixedHarnesses: false,
+                    hasMixedModels: false,
+                  },
+                ],
+              ],
+            ])
+          ),
+          new RunOutputResolver(),
+          undefined,
+          workspaceRoot
+        )
+      );
+      const value = JSON.parse(io.output[0]) as {
+        finalStep: {
+          passes: Array<{
+            pass: number;
+            state: string;
+            completedAt: number | null;
+          }>;
+        };
+      };
+      const [first, second] = value.finalStep.passes;
+      assert.strictEqual(first.state, "completed");
+      assert.strictEqual(first.completedAt, 103);
+      assert.strictEqual(second.state, EXECUTION_STATES.RUNNING);
+      assert.strictEqual(second.completedAt, null);
+    } finally {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
   test("uses one navigation-manifest read per lineage instead of every run summary", async () => {
     const key = "release-2026-09-20T12-00-00Z" as WorkflowKey;
     const manager = new TestHistoryManager(

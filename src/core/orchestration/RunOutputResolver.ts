@@ -60,6 +60,7 @@ import {
   type WorkflowTimelineEvent,
   type AttemptStartedEvent,
   type AttemptTerminatedEvent,
+  type ScriptExecutionRecordedEvent,
 } from "../../types/WorkflowTimelineTypes";
 import { normalizeCliEvents } from "../../utils/CliEventNormalizer";
 import {
@@ -159,7 +160,24 @@ export type RunAttemptLifecycleEvent =
   | (RunAttemptLifecycleRecord & {
       eventType: typeof TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED;
       terminalState: TimelineAttemptTerminalState;
+    })
+  | (RunAttemptLifecycleRecord & {
+      /** Only yielded for phase scripts; see `phaseScriptRecordTerminates`. */
+      eventType: typeof TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED;
+      phase: ExecutionPhase;
     });
+
+/**
+ * Phase scripts (pre/end conditions, worktree setup) never get an
+ * `attemptTerminated` record. Their `scriptExecutionRecorded` is written only
+ * after the process has finished, so it is their terminal record. Every
+ * projection of attempt state must close a phase attempt on it.
+ */
+export function phaseScriptRecordTerminates(
+  phase: ExecutionPhase | undefined
+): phase is ExecutionPhase {
+  return phase !== undefined;
+}
 
 /** The identity fields of an attempt, without its definition snapshot. */
 export type ResolvedRunAttemptIdentity = Pick<
@@ -456,6 +474,15 @@ export class RunOutputResolver {
           ...lifecycleRecord(event),
           terminalState: event.payload.terminalState,
         };
+      } else if (
+        event.eventType === TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED &&
+        phaseScriptRecordTerminates(event.phase)
+      ) {
+        yield {
+          eventType: event.eventType,
+          ...lifecycleRecord(event),
+          phase: event.phase,
+        };
       }
     }
   }
@@ -719,9 +746,7 @@ export class RunOutputResolver {
           break;
         case RUN_OUTPUT_RESOLVER_EVENT_KINDS.SCRIPT_EXECUTION:
           state.value.scriptOutput = event.scriptOutput;
-          // Phase scripts have no ATTEMPT_TERMINATED timeline record. Their
-          // execution record is written only after the process has finished.
-          if (event.attempt.phase !== undefined) {
+          if (phaseScriptRecordTerminates(event.attempt.phase)) {
             state.terminated = true;
           }
           break;
@@ -2053,7 +2078,8 @@ function toPortableRelativePath(root: string, candidate: string): string {
 }
 
 function lifecycleRecord(
-  event: AttemptStartedEvent | AttemptTerminatedEvent
+  event:
+    AttemptStartedEvent | AttemptTerminatedEvent | ScriptExecutionRecordedEvent
 ): RunAttemptLifecycleRecord {
   return {
     target: event.target,
