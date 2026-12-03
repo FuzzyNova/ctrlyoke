@@ -113,7 +113,7 @@ settings-backfilled keys").
 The values usually agree, because they come from the same settings. They differ when settings
 changed between the parent's load and the child's launch (for example a resumed parent), and the
 provenance always differs. Phase 4 records whichever one the launch uses (§3.3). **Decision
-(Q11, proceeding as recommended, awaiting Nathan's confirmation):** switch the launch to
+(Q11, confirmed by Nathan (2026-12-03)):** switch the launch to
 `authoredWorkingRoot`, as its own step (18d), so preview, projection, Test run and launch layer
 the same root and the child's settings defaults come from its own launch record. Until then the
 launch record captures the backfilled root the launch uses today, so the spike is
@@ -1106,7 +1106,7 @@ run-file state or a resident root instance reads "not executing":
 - D6 for a pass uses `childRunsByPass[pass]` (unchanged).
 - A new pass's launch takes a **new** launch record, whose `inherited` root can differ from pass
   N's, as for a sequential step launched later.
-- **Q5 (proceeding as recommended, awaiting Nathan's confirmation):** a `finalStep` child's own MCP
+- **Q5 (confirmed by Nathan (2026-12-03)):** a `finalStep` child's own MCP
   appends also persist into `finalStep.workflow`, so pass N + 1 starts with pass N's appended steps.
   Documented on `sub-workflow-steps.md` with the advice to put a self-extending child at a queue
   step.
@@ -1269,8 +1269,7 @@ N = max(0, joined.steps.length − latestSettlement(segment#attempt).stepCount)
   phase 4. Only steps and the final step change.
 - **Q4: "continue from step N" inside a child.** Accepted: refused in phase 4. Rewinding the parent
   to before the wrapper still works and creates a new attempt.
-- **Q5: dynamic extension in a `finalStep` child.** **Proceeding as recommended, awaiting Nathan's
-  confirmation:** one definition, no exception for the child's own appends; documented (§7.4).
+- **Q5: dynamic extension in a `finalStep` child.** **Confirmed by Nathan (2026-12-03):** one definition, no exception for the child's own appends; documented (§7.4).
 - **Q6: a direct child continue while the root runs.** **Reversed:** refused in phase 4 (§7.2).
 - **Q7: continuing the root while a direct-continued child runs.** Refused; lands with
   `RunTreeLockHost` (16a).
@@ -1279,7 +1278,7 @@ N = max(0, joined.steps.length − latestSettlement(segment#attempt).stepCount)
 - **Q9: MCP mutations on descendants.** Accepted: the attached run and its descendants only, with
   the read rule's lane restriction.
 - **Q10: "+N follow-ups" outside the dashboard.** Accepted: dashboard only in phase 4.
-- **Q11: launch inheritance root.** **Proceeding as recommended, awaiting Nathan's confirmation:**
+- **Q11: launch inheritance root.** **Confirmed by Nathan (2026-12-03):**
   `authoredWorkingRoot`, as its own step (18d).
 - **Q12: `run --run <ref> --child`.** Moot: `run --run` is refused already (§8.1).
 
