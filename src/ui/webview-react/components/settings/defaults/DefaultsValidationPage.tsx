@@ -4,7 +4,11 @@ import {
   BUILT_IN_CONDITION_PRESETS,
   getReservedConditionPresetNames,
 } from "@root/types/BuiltInConditionPresets";
-import { SETTING_PATHS } from "@root/types/DashboardConstants";
+import {
+  SETTING_PATHS,
+  SETTING_SCOPES,
+  SETTING_WRITE_SCOPE_LABELS,
+} from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
   SettingSource,
@@ -90,7 +94,10 @@ function ConditionPresetsCard({
 }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.conditionPresetsByScope?.[activeScope] ?? {};
-  const otherScope = activeScope === "user" ? "workspace" : "user";
+  const otherScope =
+    activeScope === SETTING_SCOPES.USER
+      ? SETTING_SCOPES.WORKSPACE
+      : SETTING_SCOPES.USER;
   const otherLibrary = settings.conditionPresetsByScope?.[otherScope] ?? {};
   const checked = settings.defaultConditionsByScope?.[activeScope] ?? [];
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
@@ -215,7 +222,7 @@ function ConditionPresetsCard({
                 !hasOwn(library, name) &&
                 !BUILT_IN_NAMES.includes(name) && (
                   <span className="text-xs">
-                    {otherScope === "user" ? "User" : "Workspace"}
+                    {SETTING_WRITE_SCOPE_LABELS[otherScope]}
                   </span>
                 )}
               <input
