@@ -6,6 +6,7 @@ import * as os from "os";
 import * as path from "path";
 import { execFileSync } from "child_process";
 import { suite, test, setup, teardown } from "mocha";
+import { outputTargetKey } from "../../utils/OutputTargetKeys";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { LifetimeUsageStore } from "../../core/harness/shared/usage/LifetimeUsageStore";
@@ -3146,10 +3147,10 @@ suite("OutputHistoryManager snapshot enrichment on loadHistory", () => {
     };
     const separateManager = new OutputHistoryManager(tempWorkspace);
     let scans = 0;
-    (separateManager as any).runMetadataScanner.findLatestWorkspaceSnapshot =
+    (separateManager as any).runMetadataScanner.scanLatestWorkspaceSnapshots =
       async () => {
         scans += 1;
-        return snapshot;
+        return new Map([[outputTargetKey(target), { target, snapshot }]]);
       };
     const enrichedPaths: string[] = [];
     (separateManager as any).snapshotService.enrichSnapshotFileBeforeContent =
@@ -3173,6 +3174,73 @@ suite("OutputHistoryManager snapshot enrichment on loadHistory", () => {
     assert.deepStrictEqual(enrichedPaths, ["src/one.ts", "src/two.ts"]);
   });
 
+  test("requests across many steps of one run stream the timeline once", async () => {
+    const { filePath } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-fetch-many-steps"
+    );
+    const stepCount = 5;
+    // Append the events directly: saveSnapshotForTarget would warm the shared
+    // snapshot cache and every lookup below would hit it instead of scanning.
+    await new TimelineRecorder().appendEvents(
+      filePath,
+      Array.from({ length: stepCount }, (_, stepIndex) => ({
+        eventType: TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED,
+        timestampMs: 1000 + stepIndex,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex } as const,
+        payload: {
+          workspaceSnapshot: {
+            capturedAt: 1000 + stepIndex,
+            strategy: SNAPSHOT_STRATEGIES.FILESYSTEM,
+            changedFiles: [
+              {
+                path: `src/step${stepIndex}.ts`,
+                changeType: "deleted" as const,
+                contentToRestore: `old ${stepIndex}`,
+              },
+            ],
+          },
+        },
+      }))
+    );
+
+    const reader = new OutputHistoryManager(tempWorkspace);
+    const recorder = (reader as any).runMetadataScanner.recorder;
+    const originalStream = recorder.streamEvents.bind(recorder);
+    let streams = 0;
+    recorder.streamEvents = (manifestPath: string) => {
+      streams += 1;
+      return originalStream(manifestPath);
+    };
+    (reader as any).snapshotService.enrichSnapshotFileBeforeContent = async (
+      _snapshot: WorkspaceSnapshot,
+      change: unknown
+    ) => change;
+
+    const results = await Promise.all(
+      Array.from({ length: stepCount * 2 }, (_, i) => {
+        const stepIndex = i % stepCount;
+        return reader.getSnapshotFileContent(
+          filePath,
+          { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+          `src/step${stepIndex}.ts`
+        );
+      })
+    );
+
+    assert.strictEqual(streams, 1, "one timeline stream for all steps");
+    assert.strictEqual(results[3]?.contentToRestore, "old 3");
+
+    const missing = await reader.getSnapshotFileContent(
+      filePath,
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 99 },
+      "src/none.ts"
+    );
+    assert.strictEqual(missing, undefined);
+    assert.strictEqual(streams, 1, "unknown target needs no new pass");
+  });
+
   test("coalesces concurrent snapshot scans for identical requests", async () => {
     const { filePath } = await initTestRun(
       manager,
@@ -3182,11 +3250,11 @@ suite("OutputHistoryManager snapshot enrichment on loadHistory", () => {
     const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
     const separateManager = new OutputHistoryManager(tempWorkspace);
     let scans = 0;
-    (separateManager as any).runMetadataScanner.findLatestWorkspaceSnapshot =
+    (separateManager as any).runMetadataScanner.scanLatestWorkspaceSnapshots =
       async () => {
         scans += 1;
         await Promise.resolve();
-        return {
+        const snapshot = {
           capturedAt: 1000,
           strategy: SNAPSHOT_STRATEGIES.FILESYSTEM,
           changedFiles: [
@@ -3197,6 +3265,7 @@ suite("OutputHistoryManager snapshot enrichment on loadHistory", () => {
             },
           ],
         } satisfies WorkspaceSnapshot;
+        return new Map([[outputTargetKey(target), { target, snapshot }]]);
       };
     (separateManager as any).snapshotService.enrichSnapshotFileBeforeContent =
       async (_snapshot: WorkspaceSnapshot, change: unknown) => change;

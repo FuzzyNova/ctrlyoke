@@ -50,6 +50,7 @@ import { OutputHistoryTimelineAdapter } from "./OutputHistoryTimelineAdapter";
 import { HistorySearchIndexService } from "./HistorySearchIndexService";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 import { TimelineRecorder } from "./TimelineRecorder";
+import { outputTargetKey } from "../../utils/OutputTargetKeys";
 import type {
   ChildRunLaunchContext,
   SubWorkflowParentLink,
@@ -132,7 +133,22 @@ const snapshotCache = new Map<
   string,
   { snapshot: WorkspaceSnapshot | undefined; bytes: number }
 >();
-const snapshotLoads = new Map<string, Promise<WorkspaceSnapshot | undefined>>();
+type RunSnapshotMap = Map<
+  string,
+  { target: OutputExecutionTarget; snapshot: WorkspaceSnapshot }
+>;
+/**
+ * One timeline pass per run (and events.jsonl stamp) answers every target's
+ * latest-snapshot lookup. `runSnapshotScans` remembers which targets the last
+ * pass found, so a target it did not find is answered "no snapshot" without
+ * another pass until the file changes; `runSnapshotLoads` shares an in-flight
+ * pass between concurrent requests.
+ */
+const runSnapshotScans = new Map<
+  string,
+  { stamp: string; targetKeys: ReadonlySet<string> }
+>();
+const runSnapshotLoads = new Map<string, Promise<RunSnapshotMap>>();
 let snapshotCacheBytes = 0;
 
 function readCachedSnapshot(
@@ -1109,18 +1125,7 @@ export class OutputHistoryManager {
       if (cached.hit) {
         snapshot = cached.snapshot;
       } else {
-        let loading = snapshotLoads.get(cacheKey);
-        if (!loading) {
-          loading = this.runMetadataScanner
-            .findLatestWorkspaceSnapshot(historyFilePath, target)
-            .then((loaded) => {
-              cacheSnapshot(cacheKey, loaded);
-              return loaded;
-            })
-            .finally(() => snapshotLoads.delete(cacheKey));
-          snapshotLoads.set(cacheKey, loading);
-        }
-        snapshot = await loading;
+        snapshot = await this.loadLatestSnapshot(historyFilePath, target);
       }
     }
     const fileChange =
@@ -1146,6 +1151,62 @@ export class OutputHistoryManager {
         ? { contentCaptureSkipped: enrichedChange.contentCaptureSkipped }
         : {}),
     };
+  }
+
+  /**
+   * Latest snapshot for `target` on a cache miss. Scans the run's timeline
+   * once for every target and caches them all, so opening the diffs of many
+   * steps does not re-stream a large `events.jsonl` per step.
+   */
+  private async loadLatestSnapshot(
+    historyFilePath: string,
+    target: OutputExecutionTarget
+  ): Promise<WorkspaceSnapshot | undefined> {
+    const targetKey = outputTargetKey(target);
+    const stamp = await this.stampEventsFile(historyFilePath);
+    const previous = runSnapshotScans.get(historyFilePath);
+    if (previous?.stamp === stamp) {
+      if (!previous.targetKeys.has(targetKey)) return undefined;
+      // A concurrent request's pass may have finished while this one was
+      // stamping the file.
+      const cached = readCachedSnapshot(
+        this.getSnapshotCacheKey(historyFilePath, target)
+      );
+      if (cached.hit) return cached.snapshot;
+    }
+    const loadKey = `${historyFilePath}:${stamp}`;
+    let loading = runSnapshotLoads.get(loadKey);
+    if (!loading) {
+      loading = this.runMetadataScanner
+        .scanLatestWorkspaceSnapshots(historyFilePath)
+        .then((latest) => {
+          for (const entry of latest.values()) {
+            cacheSnapshot(
+              this.getSnapshotCacheKey(historyFilePath, entry.target),
+              entry.snapshot
+            );
+          }
+          runSnapshotScans.set(historyFilePath, {
+            stamp,
+            targetKeys: new Set(latest.keys()),
+          });
+          return latest;
+        })
+        .finally(() => runSnapshotLoads.delete(loadKey));
+      runSnapshotLoads.set(loadKey, loading);
+    }
+    return (await loading).get(targetKey)?.snapshot;
+  }
+
+  private async stampEventsFile(historyFilePath: string): Promise<string> {
+    try {
+      const stat = await fs.promises.stat(
+        TimelineRecorder.getEventsPathFromManifestPath(historyFilePath)
+      );
+      return `${stat.size}:${stat.mtimeMs}`;
+    } catch {
+      return "";
+    }
   }
 
   /** Match legacy CLI absolute paths only when they identify one indexed path. */

@@ -50,6 +50,35 @@ export class RunMetadataScanner {
   }
 
   /**
+   * Latest workspace snapshot for every target the run recorded, in one
+   * streaming pass, keyed by `outputTargetKey`. Callers that answer several
+   * per-target lookups against one run use this instead of one
+   * `findLatestWorkspaceSnapshot` scan per target.
+   */
+  async scanLatestWorkspaceSnapshots(
+    manifestPath: string
+  ): Promise<
+    Map<string, { target: OutputExecutionTarget; snapshot: WorkspaceSnapshot }>
+  > {
+    const latest = new Map<
+      string,
+      { target: OutputExecutionTarget; snapshot: WorkspaceSnapshot }
+    >();
+    for await (const event of this.recorder.streamEvents(manifestPath)) {
+      if (
+        event.eventType === TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_CAPTURED ||
+        event.eventType === TIMELINE_EVENT_TYPES.WORKSPACE_SNAPSHOT_UPDATED
+      ) {
+        latest.set(outputTargetKey(event.target), {
+          target: event.target,
+          snapshot: event.payload.workspaceSnapshot,
+        });
+      }
+    }
+    return latest;
+  }
+
+  /**
    * What `workflow_status` needs from the timeline, in one streaming pass:
    * the latest workspace snapshot per queue step and every sub-workflow
    * settlement in event order.
