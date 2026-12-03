@@ -254,7 +254,7 @@ subWorkflowRuns? }` under the parent's `{workflowKey, runRef}`: a tree, so a CI 
   `assertNotIndexedChildLineage` and the lineage-tree cascade). Restore brings children back.
 - `HistoryTrashTypes.parentWorkflowKey` and existing child lineages on disk: development data
   only (unreleased). Leave the field readable; no migration of old child lineages. They appear
-  as ordinary hidden lineages until deleted.
+  as ordinary lineages until deleted (see Decisions, round 6).
 
 ## Phases
 
@@ -582,29 +582,82 @@ The probe above shows the write-back half is safe. Phases 1–3 and 5 stand eith
     - `resolveCliSubWorkflowLevels` reads every child's run file even without workflow steps
       (nit).
 
+- **Round 6 (reviewed 2026-12-03): phase 2 finished** apart from the leftovers listed below.
+  `npm test` green (extension 10060, ui 5513).
+  - `740eb6400` (6a): launch-time segment-collision refusal (in `SubWorkflowStepRunner` via
+    `childLaunchTargetOf(parent, steps)`); attempts never reused (`1 + max(disk, _runtime
+    records, settlement events)` under the segment lock); stale targeted stop ignored for a
+    recorded attempt; a fresh parent re-run clears the previous run's `finalStep` runtime;
+    DRY (one address formatter, `recordedChildIdentity` via `ChildRunIdentity`,
+    `PromptQueue` via `parseRunAddressFromWorkingFile`, `relativeChildEntry` via
+    `parentAddressOf`); publish, corrupt-manifest, concurrency and `runExecutionIdentity` tests.
+  - `51fb4c017` (6b): lineage machinery for children deleted (child index,
+    `resolveChildLineage`, `isIndexedChildLineage`, ancestry and `RunSummary.parentRun`/
+    `ancestorRuns`, `resolveParentRun`, retention child exception, `ChildLineageDeleteError`,
+    direct child restore, `parentRun` parameters of promote/initialize/materialize/import,
+    `readChildLineages`, `ChildLineageLifecycle.test.ts`); Test-run remainder renamed
+    `HiddenLineage…`/`TestLineageLaunch`; `isTestLineage` reads only the root's `testRunOf`.
+  - `ef4e00296` (6c): `childWorkflowKey`/`childRunRef` gone from code, schema (no bump,
+    unreleased) and docs; `run --json` `subWorkflowRuns` identity is `{child, attempt}` only.
+    Old run files carrying the fields still parse (`promptFileParser.test.ts`). Step cards no
+    longer show live state for a running child (the branch was already dead since 4e);
+    phase 3's summary rows replace it.
+  - `e52da9edd` (6d): damaged child subtrees skipped on export with an optional manifest
+    `warnings` entry (additive); children written into the staging run dir before publish;
+    aggregate child and event caps; typed child run-file path.
+  - `96db7ffd9` (6e): lane hang still unproven; `tracedAwait` now warns after 10 s at any log
+    level and the whole prior-context resolve is traced. Bug stays open.
+  - Review fix: Prettier formatting in `RunnerLockCoordinator.ts`.
+  - Carried into round 7 (verified by reading the code):
+    - **Stop dropped on resume.** `WorkflowInstance.stopChild`'s stale-attempt check
+      (`recorded.attempt >= head.attempt`, ~:6768) also skips the latch while the recorded
+      attempt is being *resumed* (`resumeChildRun`), so a stop naming that attempt during load
+      is ignored.
+    - **Timeline scan per launch.** Attempt allocation (`WorkingFileManager` ~:1480) parses the
+      whole parent `events.jsonl` under the segment lock on every launch (O(n²) over a loop,
+      and one malformed line fails every launch). Prefilter on the event type string and
+      tolerate bad lines.
+    - Collision refusal only in `SubWorkflowStepRunner`; the error names the segment but not
+      the colliding steps; no test that the step fails with nothing published; no tests for the
+      `final-<pass>` branch of attempt allocation or a `_runtime.childRun`-only record; the 6a
+      settlement-recording regression (`hasSubWorkflowSettlement` after attempt reuse) untested.
+    - `PromptQueue.restoreFromWorkingFile`'s new workspace-root parameter is optional; without
+      it a child silently takes the root's identity. Make it required. Inline
+      `as import(...).ChildRunAddress` cast in `relativeChildEntry`.
+    - **Legacy manifest `parentRun` readers** remain: `mcp-server.ts` (~:3091),
+      `AddressedPriorContextResolver` (~:239), `RunLaunchContextReader` (`readRunChildLaunch`,
+      now test-only), `WorkflowInstance` `options.parentRun`/`loadedParentRun`. Children no
+      longer write a manifest `parentRun`; delete what only served child lineages.
+    - `buildPriorContextXmlFromItems` throws "Invalid child run selector" on a persisted
+      settlement with a malformed `child.segment`; degrade like the resolver.
+    - Bundles: a corrupt child `manifest.json` aborts the whole export and a missing child
+      `events.jsonl` exports a bundle the importer refuses (skip the subtree with a warning
+      instead); a failure after the publish rename (e.g. search-index refresh) leaves the run
+      published with no cleanup (acceptable if the run is complete; make sure it is);
+      missing tests: anchors gone after rollback, round-trip contents (child run file,
+      manifest, live-usage, events' `workingDirectory` rewrite).
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass. Step numbers refer to design note §8.
+Rounds are a forecast and are re-planned every pass.
 
-1. **Round 6 (queued 2026-12-03): finish phase 2.**
-   - 6a. Rest of 5b: launch-time collision refusal, attempts never reused, DRY items, publish
-     and `runExecutionIdentity` tests, stale targeted stop.
-   - 6b. Lineage machinery deletions (§6 storage half): child index, `ChildLineageReservation`
-     child half, direct child restore, `parentRun` parameters, ancestry, child trash cascade
-     and retention exceptions, `readChildLineages`.
-   - 6c. Legacy identity deletions: `childWorkflowKey`/`childRunRef` readers outside the
-     phase 3 dropdown/breadcrumb code, and in the schema.
-   - 6d. Bundle fixes from the 5e review.
-   - 6e. Lane-hang investigation from the saved traced log.
-2. **Rounds 7–8: dashboard, CLI, MCP (phase 3).** Dropdown child-disclosure removal and the
-   merged view with one breadcrumb first (replaces the interim read-only RUN `child` view;
-   resolve selector segments to stepIds against the definition); then summary rows,
-   runs-of-this-step, attention badge (render `descendantAttention`, fix its refresh and
-   ranking), `--child` addressing everywhere, nested status listings, `history list` without
-   child nesting.
-3. **Rounds 9–10: one definition (phase 4)**, opening with the remaining spike scope.
-4. **Round 11: file snapshots (phase 5).**
-5. **Round 12: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 7 (queued 2026-12-03): phase 2 leftovers, dropdown removal, phase 3 design.**
+   - 7a. Execution leftovers from the round 6 review (stop on resume, timeline scan,
+     collision coverage, `restoreFromWorkingFile`, cast, prior-context malformed segment).
+   - 7b. Legacy manifest `parentRun` readers and bundle leftovers.
+   - 7c. Dropdown child-tree deletion (spec "Dashboard" delete list: `ChildLineageDisclosure`,
+     `WorkflowSwitcher` child tree, `RecentWorkflowTree.ts`, `RecentWorkflowCatalog`
+     parent-link, the `parentLineage` fields in `WebviewMessageTypes`/`uiStore`/
+     `copyWorkflowOptions`/`subWorkflowDisplay`).
+   - 7d. Phase 3 design note (`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE3_DESIGN.md`), like
+     the phase 2 one: the INLINE address's per-level `{pass?, attempt?}` and selector-segment
+     resolution against the definition, the merged view replacing the interim RUN `child`
+     view, one breadcrumb, **Edit in a new run**, summary rows, runs-of-this-step, attention
+     badge, CLI/MCP addressing gaps, deletions, and a step breakdown for rounds 8–9.
+2. **Rounds 8–9: phase 3 implementation** from the design note.
+3. **Rounds 10–11: one definition (phase 4)**, opening with the remaining spike scope.
+4. **Round 12: file snapshots (phase 5).**
+5. **Round 13: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -690,3 +743,11 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   cross-module work go to claude-cli; codex gets narrow, file-bounded steps.
 - **Deeper `subWorkflowRuns` entries keep `stepId`** as the positional id (`p2`), which is the
   step's real id at that level; `ci.md`'s grandchild example is correct.
+- **Old dev child lineages are now visible (round 6, overrides Q6; Nathan may overrule).**
+  6b removed `parentLineage` from the descriptor type and the catalog, so lineages left over
+  from before relocation show up as ordinary top-level rows instead of staying hidden. They
+  are development data only and can be deleted from the dropdown. Hiding them would mean
+  keeping a dead descriptor field and a catalog filter until phase 6. So "they appear as
+  ordinary hidden lineages" in "Bundles, trash, retention" now reads "ordinary lineages".
+- **A fresh parent re-run starts with no `finalStep` runtime** (6a). A re-run gets a new
+  `runRef` and its own `children/`, so pass numbering and attempts restart cleanly.

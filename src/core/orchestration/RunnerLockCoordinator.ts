@@ -121,9 +121,7 @@ export class RunnerLockCoordinator {
 
   /** Whether this coordinator is, or will be, a member of another run's tree lock. */
   isTreeMember(): boolean {
-    return (
-      this.fixedMembership !== undefined || this.joinedLease !== undefined
-    );
+    return this.fixedMembership !== undefined || this.joinedLease !== undefined;
   }
 
   private resolveMembership(): RunnerLockMembership | undefined {
