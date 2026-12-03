@@ -28,6 +28,7 @@ import {
 } from "@root/types/DashboardConstants";
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
+import { openChildRunAddress } from "@utils/inlineAddressNavigation";
 import { formatRelativeTimeVerbose } from "@utils/time";
 import { formatSearchResultCount, truncateSnippet } from "@utils/string";
 import {
@@ -336,13 +337,11 @@ export function HistorySearchDrawer() {
   const navigateToResult = useCallback(
     (result: HistorySearchResult) => {
       closeHistorySearch();
-      // A hit inside a relocated child run opens that child's own view.
       const address = {
         workflowKey: result.workflowKey,
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         runRef: result.runRef,
-        ...(result.childPath?.length ? { child: result.childPath } : {}),
-      };
+      } as const;
       setPendingHistorySearchNavigation({
         address,
         findQuery: query.trim(),
@@ -354,6 +353,13 @@ export function HistorySearchDrawer() {
       // the result is actually visible after navigating.
       ui.setOutputCollapsed(false);
       ui.forceOutputTabForWorkflow(result.workflowKey, OUTPUT_TABS.OUTPUT);
+      // A hit inside a relocated child run opens that child through the host's
+      // one entry for child navigation; only the host can turn a directory
+      // path into the INLINE address that shows it.
+      if (result.childPath?.length) {
+        openChildRunAddress(vscode, { ...address, child: result.childPath });
+        return;
+      }
       const requestId = ui.requestRunViewLoad(
         address,
         ui.runSummaries,

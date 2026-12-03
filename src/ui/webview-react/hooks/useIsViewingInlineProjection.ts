@@ -17,7 +17,7 @@ export function useIsViewingInlineProjection(): boolean {
 /**
  * Why the open projection cannot be edited (its wrapper step has started), or
  * null when it can — or when no projection is open. Editing controls disable
- * on it; the banner shows its reason and the child-run link.
+ * on it; the banner shows its reason.
  */
 export function useInlineProjectionReadOnly(): InlineProjectionReadOnlyState | null {
   return useUiStore((s) =>

@@ -8,12 +8,9 @@ import {
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
-  MESSAGE_TYPES,
 } from "@root/types/DashboardConstants";
 
 const postMessage = vi.fn();
-const WORKFLOW_KEY = "child-workflow" as never;
-const RUN_REF = "run-2026-11-30T10-00-00-000Z" as never;
 
 function openProjection(): void {
   useUiStore.setState({
@@ -58,7 +55,7 @@ describe("InlineProjectionBanners", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows the host's read-only reason with a link to the exact child run", () => {
+  it("shows the host's read-only reason without a button", () => {
     openProjection();
     useUiStore.setState({
       inlineProjectionReadOnly: {
@@ -67,11 +64,6 @@ describe("InlineProjectionBanners", () => {
           INLINE_PROJECTION_READ_ONLY_MESSAGES[
             INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
           ],
-        childRun: {
-          workflowKey: WORKFLOW_KEY,
-          runRef: RUN_REF,
-          child: [{ segment: "step-uuid", attempt: 1 }],
-        },
       },
     });
     render(<InlineProjectionBanners />);
@@ -83,26 +75,12 @@ describe("InlineProjectionBanners", () => {
         ]
       )
     ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: INLINE_PROJECTION_UI_TEXT.READ_ONLY_CHILD_RUN_LINK,
-      })
-    );
-
-    // The link asks the host to open the child run's inline address.
-    expect(postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
-        child: {
-          workflowKey: WORKFLOW_KEY,
-          runRef: RUN_REF,
-          child: [{ segment: "step-uuid", attempt: 1 }],
-        },
-      })
-    );
+    // A level that launched a child opens in run mode; the banner has no link.
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("offers no link when the step ended before its child run started", () => {
+  it("explains a step that ended before its child run started", () => {
     openProjection();
     useUiStore.setState({
       inlineProjectionReadOnly: {

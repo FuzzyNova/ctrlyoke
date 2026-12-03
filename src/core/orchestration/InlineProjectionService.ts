@@ -1,8 +1,4 @@
 import { isDeepStrictEqual } from "util";
-import {
-  childRunAddressOf,
-  latestChildPass,
-} from "../../utils/ChildRunIdentity";
 import type {
   AuthoredInlineWorkflowDefinition,
   InlinePath,
@@ -12,8 +8,6 @@ import type {
   RunRef,
   SubWorkflowStep,
   WorkflowKey,
-  SubWorkflowRuntimeMetadata,
-  WorkflowStep,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
@@ -610,7 +604,7 @@ export class InlineProjectionService {
       `[InlineProjectionService] client=${clientId.slice(0, 12)} opened ${describeViewAddress(inlineFrameAddress(frame))}`
     );
     // Frozen by its level-1 wrapper; a deeper frame links one run deeper.
-    await this.applyReadOnly(clientId, base, loaded.baseDefinition);
+    this.applyReadOnly(clientId, loaded.baseDefinition);
     await this.publishView(clientId, {
       reply,
       force: true,
@@ -1635,7 +1629,7 @@ export class InlineProjectionService {
         `[InlineProjectionService] closed client=${clientId.slice(0, 12)}'s inline workflows below depth ${valid} under ${describeViewAddress(base)}: ${notice}`
       );
     }
-    if (valid > 0) await this.applyReadOnly(clientId, base, definition);
+    if (valid > 0) this.applyReadOnly(clientId, definition);
     await this.publishView(clientId, {
       ...options,
       ...(notice !== undefined ? { notice } : {}),
@@ -1645,15 +1639,10 @@ export class InlineProjectionService {
 
   /**
    * Freeze or thaw every frame of the stack by its level-1 wrapper (design
-   * §3): once that step has started, nothing below it may change. The banner
-   * links to the exact run executing the innermost frame's definition, when
-   * one was launched.
+   * §3): once that step has started, nothing below it may change. A frame
+   * whose level launched a child shows it in run mode, so no link is needed.
    */
-  private async applyReadOnly(
-    clientId: string,
-    base: WorkflowLineageViewAddress,
-    baseDefinition: PromptFile
-  ): Promise<void> {
+  private applyReadOnly(clientId: string, baseDefinition: PromptFile): void {
     const stack = this.registry.frames(clientId);
     const level1 = stack[0];
     if (!level1?.committed) return;
@@ -1661,20 +1650,9 @@ export class InlineProjectionService {
     const showsRun = stack.some(
       (frame) => frameMode(frame) === INLINE_FRAME_MODES.RUN
     );
-    let readOnly: InlineProjectionReadOnlyState | undefined;
-    if (wrapper && wrapperReadOnlyState(wrapper, undefined)) {
-      const committed = stack.filter((frame) => frame.committed);
-      const deepest = committed[committed.length - 1];
-      // A frame showing its run needs no link to it: its own mode is the link.
-      const childRun = showsRun
-        ? undefined
-        : await this.resolveChildRunLink(
-            base,
-            baseDefinition,
-            deepest.inlinePath
-          );
-      readOnly = wrapperReadOnlyState(wrapper, childRun);
-    }
+    let readOnly: InlineProjectionReadOnlyState | undefined = wrapper
+      ? wrapperReadOnlyState(wrapper)
+      : undefined;
     // A frame that shows a run is never editable (phase 4 adds follow-ups), even
     // when the wrapper's own record says it has not started (a rewound step).
     if (!readOnly && showsRun) {
@@ -1688,55 +1666,6 @@ export class InlineProjectionService {
       if (readOnly) frame.readOnly = readOnly;
       else delete frame.readOnly;
     }
-  }
-
-  /**
-   * The run that executes the definition at the end of `path`: the level-1
-   * wrapper's child run. A relocated child's definition is read through its
-   * own address, which this resolver cannot do yet (phase 3), so the link
-   * stops at that level for every depth.
-   */
-  private async resolveChildRunLink(
-    base: WorkflowLineageViewAddress,
-    baseDefinition: PromptFile,
-    path: InlinePath
-  ): Promise<InlineProjectionReadOnlyState["childRun"] | undefined> {
-    return this.childRunOf(
-      base,
-      path[0],
-      stepAtSegment(baseDefinition, path[0])
-    );
-  }
-
-  /**
-   * The child run a step launched: its `_runtime` records the run. A
-   * relocated child (a recorded `childRun`) is a child address under the
-   * parent run, which only a run base can name.
-   */
-  private async childRunOf(
-    parent: WorkflowLineageViewAddress,
-    stepKey: string,
-    step: WorkflowStep | undefined
-  ): Promise<InlineProjectionReadOnlyState["childRun"] | undefined> {
-    if (parent.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const runtime = step?._runtime as SubWorkflowRuntimeMetadata | undefined;
-      // The finalStep slot records one child per pass; the link names the latest.
-      const recorded = childRunAddressOf(
-        runtime,
-        { workflowKey: parent.workflowKey, runRef: parent.runRef },
-        stepKey === STEP_KEY_FORMAT.FINAL_STEP
-          ? latestChildPass(runtime)
-          : undefined
-      );
-      if (recorded?.child) {
-        return {
-          workflowKey: recorded.workflowKey,
-          runRef: recorded.runRef,
-          child: recorded.child,
-        };
-      }
-    }
-    return undefined;
   }
 
   private async chainCommit<T>(

@@ -13,14 +13,13 @@ import {
   type WorkflowViewAddress,
   type WorkingFile,
   type WorkflowSummary,
-  type PromptFile,
+  type WorkflowRunAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
   RUN_DEFINITION_INTEGRITY,
   RUN_UNAVAILABLE_NOTICES,
-  STEP_KEY_FORMAT,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../WorkingFileManager";
@@ -32,7 +31,6 @@ import {
 import type {
   ActiveTerminalWorkflowRef,
   RunSummariesLoadedMessage,
-  ChildRunCrumb,
   RunViewLoadedMessage,
   RunViewPagesLoadedMessage,
   WorkflowViewIdentityMessage,
@@ -42,7 +40,6 @@ import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { childAddressOf } from "../../utils/WorkflowPaths";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { RunUnavailableError } from "./RunUnavailableError";
 import {
@@ -53,12 +50,6 @@ import {
 import { childPathKey } from "../../utils/ChildRunSelector";
 import { resolve as resolveInlineChildRun } from "./InlineChildRunResolver";
 import type { InlineChildRunResolution } from "./InlineChildRunResolver";
-import {
-  parseChildRunSegment,
-  resolveChildSegmentStep,
-} from "../../utils/ChildRunSelector";
-import { formatFinalPassLabel } from "../../utils/FinalStepLabels";
-import { wrapperLabel } from "./InlineProjectionResolution";
 import type {
   WorkflowOutputHistory,
   WorkspaceSnapshot,
@@ -174,7 +165,6 @@ interface AddressedRunView {
   importedFrom?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
   isSystemGenerated: boolean;
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
-  childCrumbs?: RunViewLoadedMessage["childCrumbs"];
 }
 
 /** Keep the snapshot index in run-view messages; full file bodies are fetched per consumer. */
@@ -225,23 +215,18 @@ interface HistoryCacheStamp {
   sourceFilesStamp: string;
 }
 
-/**
- * The run a RUN view address names: the root run, or, for the interim child
- * view, the relocated child under it.
- */
+/** The top-level run a RUN view address names. */
 export function runAddressOfView(
   address: Extract<WorkflowViewAddress, { kind: "run" }>
-): RunAddress {
-  return address.child?.length
-    ? childAddressOf(address, address.child)
-    : { workflowKey: address.workflowKey, runRef: address.runRef };
+): WorkflowRunAddress {
+  return { workflowKey: address.workflowKey, runRef: address.runRef };
 }
 
 type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
 /**
  * The run whose data a view address shows, or undefined when it shows none: a
- * RUN address maps to its root (or, for the interim child view, its child), and
+ * RUN address maps to its root, and
  * a run-mode INLINE address to the child run its resolution selected. A draft
  * and a definition-mode INLINE address show no run.
  */
@@ -434,13 +419,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const binding = this.host.registry.getLineageBindingClients();
     if (binding.has(clientId)) return null;
 
-    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && address.child) {
-      return this.bindClientToShownRun(
-        runAddressOfView(address) as ChildRunAddress,
-        send,
-        clientId
-      );
-    }
     const boundId = this.host.registry.getViewedWorkflowId(clientId);
     const resident = this.host.externalRunWatch.hasSession(address.workflowKey)
       ? address.workflowKey
@@ -470,8 +448,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   }
 
   /**
-   * Bind a client to the run it is shown. A child run (the interim child view,
-   * or a run-mode INLINE frame) binds to the child's own live instance when
+   * Bind a client to the run it is shown. A child run (a run-mode INLINE frame) binds to the child's own live instance when
    * this process runs it, so its terminal and live output still reach the
    * client; otherwise it announces a placeholder that matches no live message,
    * so the root run's output (the host's binding is untouched) never paints
@@ -687,9 +664,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       .catch(() => undefined);
     const notice = !descriptor
       ? RUN_UNAVAILABLE_NOTICES.WORKFLOW
-      : address.child
-        ? RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN
-        : RUN_UNAVAILABLE_NOTICES.RUN;
+      : RUN_UNAVAILABLE_NOTICES.RUN;
     Log.info(
       `[RunViewPublisher] ${describeViewAddress(address)} is no longer available (lineage ${descriptor ? "present" : "gone"})`
     );
@@ -792,12 +767,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     void prompt;
     void steps;
     void finalStep;
-    const childCrumbs =
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && address.child?.length
-        ? await this.buildChildCrumbs(workspaceRoot, address)
-        : undefined;
     return {
-      ...(childCrumbs ? { childCrumbs } : {}),
       workingFile,
       history,
       runSummaries,
@@ -812,62 +782,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           ? { definitionChangedOutside: { changes: [], unrecorded: true } }
           : {}),
     };
-  }
-
-  /**
-   * One breadcrumb level per entry of a child address: the launching step's
-   * label read from its parent run's own definition, and how many attempts of
-   * it that run holds. A level that cannot be read keeps its segment as the
-   * label, so a missing parent never hides the trail.
-   */
-  private async buildChildCrumbs(
-    workspaceRoot: string,
-    address: Extract<WorkflowViewAddress, { kind: "run" }>
-  ): Promise<ChildRunCrumb[]> {
-    const entries = address.child ?? [];
-    const crumbs: ChildRunCrumb[] = [];
-    for (let index = 0; index < entries.length; index++) {
-      const { segment } = entries[index];
-      const pass = parseChildRunSegment(segment)?.pass;
-      const parent: RunAddress =
-        index === 0
-          ? { workflowKey: address.workflowKey, runRef: address.runRef }
-          : childAddressOf(address, entries.slice(0, index));
-      let label = segment;
-      let attempts = 1;
-      try {
-        const definition = JSON.parse(
-          await fs.promises.readFile(
-            WorkflowPaths.runAddressFilePath(workspaceRoot, parent),
-            "utf-8"
-          )
-        ) as PromptFile;
-        const stepKey =
-          pass === undefined
-            ? (resolveChildSegmentStep(definition.steps ?? [], segment)
-                ?._runtime?.stepId ?? segment)
-            : STEP_KEY_FORMAT.FINAL_STEP;
-        label = wrapperLabel(definition, stepKey);
-        if (pass !== undefined) {
-          label = `${label} · ${formatFinalPassLabel(pass)}`;
-        }
-        attempts = Math.max(
-          1,
-          (
-            await WorkflowPaths.listChildAttempts(
-              WorkflowPaths.runAddressDir(workspaceRoot, parent),
-              segment
-            )
-          ).length
-        );
-      } catch (error) {
-        Log.debug(
-          `[RunViewPublisher] child crumb unreadable for ${segment}: ${getErrorMessage(error)}`
-        );
-      }
-      crumbs.push({ label, attempts });
-    }
-    return crumbs;
   }
 
   /** What `loadHistory` reads besides the event log, as a cheap freshness stamp. */
@@ -1186,9 +1100,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     // must be evaluated independently of `boundWorkflowId` — that is non-null on
     // every lineage switch, so folding the check into the `??` fallback below
     // left it unreachable in exactly the case that matters.
-    const isChildView =
-      shownRun !== undefined ||
-      (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && !!address.child);
+    const isChildView = shownRun !== undefined;
     // A child view is live only through the child's own instance, which the
     // bind returned; the root's executing run is not what it shows.
     const isLiveAddress = isChildView
@@ -1232,7 +1144,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       type: MESSAGE_TYPES.RUN_VIEW_LOADED,
       requestId,
       address,
-      ...(view.childCrumbs ? { childCrumbs: view.childCrumbs } : {}),
       ...(workspaceRoot
         ? {
             runDirectory: shownRun

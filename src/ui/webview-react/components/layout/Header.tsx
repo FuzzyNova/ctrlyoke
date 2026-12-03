@@ -13,7 +13,6 @@ import {
   useIsViewingInlineProjection,
   useIsViewingRunModeFrame,
 } from "@hooks/useIsViewingInlineProjection";
-import { useIsViewingChildRun } from "@hooks/useDisplayedChildRun";
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
@@ -167,7 +166,6 @@ export const Header: React.FC<{
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
-  const isChildRunView = useIsViewingChildRun();
   // A run-mode frame shows a child run (read-only until phase 4): Save and
   // Undo/Redo act on a definition it does not offer, so they are hidden there.
   const isRunModeFrame = useIsViewingRunModeFrame();
@@ -537,20 +535,14 @@ export const Header: React.FC<{
     ? testRunControls
     : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const slot1Enabled =
-    !isChildRunView &&
     slots.slot1.enabled &&
     !blockedByExternal &&
     !blockedByLock &&
     !(parentGated && workflowExternalRootsApprovalRequired);
   const slot2Enabled =
-    !isChildRunView &&
-    slots.slot2.enabled &&
-    !blockedByExternal &&
-    !blockedByLock;
+    slots.slot2.enabled && !blockedByExternal && !blockedByLock;
   const slot3Enabled =
-    !isChildRunView &&
-    (slots.slot3.enabled || blockedByExternal) &&
-    !blockedByLock;
+    (slots.slot3.enabled || blockedByExternal) && !blockedByLock;
   const parentTitle = (slotTitle: string): string =>
     !parentGated
       ? slotTitle

@@ -662,7 +662,6 @@ const CONTENT_CONTROLS: ReadonlyMap<
         "sub-workflow-step-form-inline",
         "sub-workflow-step-new-inline",
         "inline-workflow-edit",
-        "inline-workflow-open-child-run",
       ],
       renderSuite: "components/editor/SubWorkflowStepFields.test.tsx",
     },

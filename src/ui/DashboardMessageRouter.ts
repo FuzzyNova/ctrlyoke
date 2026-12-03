@@ -13,10 +13,8 @@ import {
 import {
   MESSAGE_TYPES,
   INLINE_FRAME_MODES,
-  isChildRunViewAllowedRequest,
   isInlineProjectionAllowedRequest,
   isInlineRunViewAllowedRequest,
-  mayNameChildRunAddress,
   type ClientMessageType,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
@@ -78,7 +76,6 @@ import {
 import { Log } from "../utils/Log";
 import {
   inlineProjectionRefusal,
-  messageNamesChildRunAddress,
   messageNamesInlineAddress,
   parseClientChildRunAddress,
   parseClientViewAddress,
@@ -186,7 +183,6 @@ import { LanguageServerManagerService } from "./LanguageServerManagerService";
 import { SecretRegistryService } from "./SecretRegistryService";
 import { TerminalMessageHandlers } from "./TerminalMessageHandlers";
 import { WorkflowStepHandlers } from "./WorkflowStepHandlers";
-import { ChildRunDirectActionError } from "../core/orchestration/ChildRunDirectAction";
 import {
   createDashboardClientContext,
   type DashboardClientContext,
@@ -963,32 +959,6 @@ export class DashboardMessageRouter {
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
       Log.warn(`[DashboardMessageRouter] ${getErrorMessage(refusal)}`);
-      await this.mutationCoordinator.reportActionFailure(
-        ctx,
-        String(message?.type),
-        refusal,
-        typeof message?.requestId === "string" ? message.requestId : undefined
-      );
-      return;
-    }
-    // The child-run view is read-only: a message that would edit, run or
-    // continue acts on the root run through the client's bound executor, and
-    // one that names a child address would be read as that root run.
-    if (
-      message?.type !== MESSAGE_TYPES.READY &&
-      ((messageNamesChildRunAddress(message) &&
-        !mayNameChildRunAddress(message?.type)) ||
-        (this.getOrchestrator()?.isViewingChildRun?.(ctx.clientId) &&
-          !isChildRunViewAllowedRequest(message, {
-            boundToLiveChild: this.getOrchestrator()?.isBoundToLiveChildRun?.(
-              ctx.clientId
-            ),
-          })))
-    ) {
-      const refusal = new ChildRunDirectActionError();
-      Log.warn(
-        `[DashboardMessageRouter] Refused ${String(message?.type)} on a child run: ${getErrorMessage(refusal)}`
-      );
       await this.mutationCoordinator.reportActionFailure(
         ctx,
         String(message?.type),

@@ -3513,7 +3513,6 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Why the sub-workflow file picker is unavailable inside a projection. */
   BROWSE_UNAVAILABLE_TOOLTIP:
     "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",
-  READ_ONLY_CHILD_RUN_LINK: "Open the child run",
   COMMIT_FAILURE_DISMISS: "Dismiss",
   /** Source labels beside an inherited value. */
   INHERITED_FROM_PARENT: "from parent",
@@ -3940,8 +3939,8 @@ export function isInlineProjectionAllowedRequest(message: unknown): boolean {
 }
 
 /**
- * Served types that only read, and so stay available while a client views an
- * interim sub-workflow child run (read-only until phase 3's merged view).
+ * Served types that only read, and so stay available while a client views a
+ * run-mode inline frame (a sub-workflow child run, read-only until phase 4).
  */
 const CHILD_RUN_VIEW_READ_ONLY_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.READY,
@@ -3975,32 +3974,32 @@ const CHILD_RUN_VIEW_LIVE_CONTROL_TYPES: ReadonlySet<string> = new Set([
   MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
 ]);
 
-/** Messages that read a child run through its address and never change it. */
-const CHILD_RUN_ADDRESS_READ_TYPES: ReadonlySet<string> = new Set([
-  MESSAGE_TYPES.LOAD_RUN_VIEW,
-  MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES,
-  MESSAGE_TYPES.FIND_IN_RUN_VIEW,
+/**
+ * Projection navigation a client viewing a run-mode frame still needs: Back
+ * (`CLOSE_INLINE_PROJECTION`) and opening a deeper level. Neither edits or
+ * runs anything; the host decides each frame's mode.
+ */
+const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+  MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
 ]);
 
-/** Whether a message type may name a child run's address. */
-export function mayNameChildRunAddress(type: unknown): boolean {
-  return typeof type === "string" && CHILD_RUN_ADDRESS_READ_TYPES.has(type);
-}
-
 /**
- * The gate for a client viewing an interim child run. Anything that edits,
- * runs or continues would act on the root run through the client's bound
- * executor, so only workspace-global, switching and read-only types pass,
- * plus the recorded-state reads, and the live controls while the client is
- * bound to the live child (`boundToLiveChild`). Definition mutations stay
- * refused.
+ * The gate for a client whose innermost inline frame is in run mode (it shows
+ * a child run). Anything that edits, runs or continues would act on the parent
+ * through the client's bound executor, which a run-mode frame does not own, so
+ * only workspace-global, switching, addressed and read-only types pass, plus
+ * the recorded-state reads and projection navigation, and the live controls
+ * while the client is bound to the live child (`boundToLiveChild`).
+ * Definition mutations stay refused.
  */
-export function isChildRunViewAllowedRequest(
+export function isInlineRunViewAllowedRequest(
   message: unknown,
   options: { boundToLiveChild?: boolean } = {}
 ): boolean {
   const { type } = (message ?? {}) as { type?: unknown };
   if (!isClientMessageType(type)) return false;
+  if (INLINE_RUN_VIEW_NAVIGATION_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_LIVE_CONTROL_TYPES.has(type)) {
@@ -4014,34 +4013,6 @@ export function isChildRunViewAllowedRequest(
     default:
       return false;
   }
-}
-
-/**
- * Projection navigation a client viewing a run-mode frame still needs: Back
- * (`CLOSE_INLINE_PROJECTION`) and opening a deeper level. Neither edits or
- * runs anything; the host decides each frame's mode.
- */
-const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
-  MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
-  MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
-]);
-
-/**
- * The gate for a client whose innermost inline frame is in run mode (it shows
- * a child run). The child-run allowlist plus projection navigation: anything
- * that edits, runs or continues would act on the parent through the client's
- * bound executor, which a run-mode frame does not own (live controls pass only
- * while `boundToLiveChild`).
- */
-export function isInlineRunViewAllowedRequest(
-  message: unknown,
-  options: { boundToLiveChild?: boolean } = {}
-): boolean {
-  const { type } = (message ?? {}) as { type?: unknown };
-  if (typeof type === "string" && INLINE_RUN_VIEW_NAVIGATION_TYPES.has(type)) {
-    return true;
-  }
-  return isChildRunViewAllowedRequest(message, options);
 }
 
 /** The queue position an `EXECUTE_PROMPT` action appends at. */
@@ -4187,8 +4158,6 @@ export type WorkflowActionFailureReason =
 /** What the dashboard says when a link leads to a deleted run. */
 export const RUN_UNAVAILABLE_NOTICES = {
   RUN: "This run was deleted and is no longer available.",
-  SUB_WORKFLOW_RUN:
-    "This sub-workflow run was deleted and is no longer available.",
   WORKFLOW: "This run's workflow was deleted and is no longer available.",
 } as const;
 
@@ -6418,11 +6387,7 @@ export const OUTPUT_HISTORY_KINDS = {
 export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   workflow: "Workflow",
   openRun: "Open run →",
-  /** Replaces "Open run →" once the child run is known to be deleted. */
-  runDeleted: "Run deleted",
   warning: "Completed with a warning",
-  /** Accessible name of a child run's breadcrumb (`ChildRunBreadcrumb`). */
-  breadcrumbNav: "Sub-workflow breadcrumb",
   outcome: "Outcome",
   failure: "Failure",
   branch: "Branch",
@@ -6562,7 +6527,6 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   FINAL_STEP_NO: "None",
   HARNESS_INHERITED: "Inherited",
   /** Shown beside a started wrapper whose child run exists. */
-  OPEN_CHILD_RUN: "Open the child run",
   /** Shown for a started wrapper that ended before a child run was created. */
   NO_CHILD_RUN: "This step ended before its child run started.",
   STARTED_TITLE: "This step has started and can no longer be edited.",

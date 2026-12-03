@@ -15,7 +15,7 @@
  * - React webview: src/ui/webview-react/components/**
  */
 
-import type { ChildRunAddress, ChildRunPath } from "./SubWorkflowTypes";
+import type { ChildRunAddress } from "./SubWorkflowTypes";
 import {
   ExecutionState,
   FinalStepPhase,
@@ -2355,20 +2355,10 @@ export interface OutputHistoryLoadedMessage {
 }
 
 /** One coherent, client-local view of either a lineage draft or a promoted run. */
-/** One level of an interim child-run view's breadcrumb, from the parent's step. */
-export interface ChildRunCrumb {
-  /** The launching step's name or summary (a final-step pass names its pass). */
-  label: string;
-  /** How many attempts of that step exist in its parent run. */
-  attempts: number;
-}
-
 export interface RunViewLoadedMessage {
   type: typeof MESSAGE_TYPES.RUN_VIEW_LOADED;
   requestId?: string;
   address: WorkflowViewAddress;
-  /** Present for a child-run address, one crumb per `address.child` entry. */
-  childCrumbs?: ChildRunCrumb[];
   runDirectory?: string;
   workingFile: WorkingFile;
   workflowName?: string;
@@ -2945,22 +2935,11 @@ export interface InlineProjectionViewFrame {
   passes?: number[];
 }
 
-/** Why the stack cannot be edited, and the exact run to open instead when one exists. */
+/** Why the stack cannot be edited. */
 export interface InlineProjectionReadOnlyState {
   reason: InlineProjectionReadOnlyReason;
   /** Banner text for `reason`. */
   message: string;
-  /**
-   * The run that executes the innermost frame's definition, followed from the
-   * level-1 wrapper's child run down the path. Absent when the wrapper never
-   * launched one.
-   */
-  childRun?: {
-    workflowKey: WorkflowKey;
-    runRef: RunRef;
-    /** Set for a relocated child: `workflowKey`/`runRef` then name its root run. */
-    child?: ChildRunPath;
-  };
 }
 
 /** A root property an inline workflow inherits, and the ancestor that supplies it. */

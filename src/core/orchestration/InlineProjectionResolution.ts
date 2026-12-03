@@ -144,21 +144,12 @@ export function pendingWrapperLabel(pending: InlinePendingWrapper): string {
  * stack. Undefined while the wrapper is still editable.
  */
 export function wrapperReadOnlyState(
-  wrapper: WorkflowStep | undefined,
-  childRun: InlineProjectionReadOnlyState["childRun"] | undefined
+  wrapper: WorkflowStep | undefined
 ): InlineProjectionReadOnlyState | undefined {
   if (!hasStarted(wrapper)) return undefined;
-  if (childRun) {
-    const reason = INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED;
-    return {
-      reason,
-      message: INLINE_PROJECTION_READ_ONLY_MESSAGES[reason],
-      childRun,
-    };
-  }
   // A step that ended (failed or skipped) without ever launching its child
-  // has no run to link to. One that is still starting gets its link on the
-  // next re-resolution, once the launch records it.
+  // has no run to open. One that is still starting becomes a run-mode frame
+  // on the next re-resolution, once the launch records its child.
   const reason =
     wrapper?._runtime?.completedAt !== undefined &&
     !hasRecordedChildRun(wrapper?._runtime)

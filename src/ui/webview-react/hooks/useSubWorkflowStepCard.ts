@@ -9,7 +9,7 @@ import {
 } from "@root/types/DashboardConstants";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
 import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
-import { childRunLinkOf } from "@utils/childRunLink";
+import { stepChildRunAddress } from "@utils/inlineAddressNavigation";
 import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
 import { useSettingsStore } from "@store/settingsStore";
@@ -51,7 +51,7 @@ export function useSubWorkflowStepCard(
   const childKey = runtimeChildKey(subStep?._runtime);
   const displayedAddress = useUiStore((state) => state.displayedViewAddress);
   const inlineFrames = useUiStore((state) => state.inlineFrames);
-  const childLink = childRunLinkOf(
+  const childRun = stepChildRunAddress(
     subStep?._runtime,
     displayedAddress,
     inlineFrames
@@ -68,9 +68,9 @@ export function useSubWorkflowStepCard(
   if (!subStep) return {};
   const isInline = typeof subStep.workflow !== "string";
   return {
-    workflowRun: childLink
+    workflowRun: childRun
       ? {
-          ...childLink,
+          ...childRun,
           workflowName: getSubWorkflowDisplayName(subStep),
         }
       : undefined,

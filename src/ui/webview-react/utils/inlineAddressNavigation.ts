@@ -8,6 +8,7 @@
  */
 import type {
   RunRef,
+  SubWorkflowRuntimeMetadata,
   WorkflowKey,
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
@@ -20,8 +21,17 @@ import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes"
 import type {
   ChildRunAddress,
   ChildRunPath,
+  ChildRunPathEntry,
+  RunAddress,
 } from "@root/types/SubWorkflowTypes";
-import type { ChildRunLevelSelection } from "@root/utils/ChildRunSelector";
+import {
+  childSegmentOfInlineSegment,
+  type ChildRunLevelSelection,
+} from "@root/utils/ChildRunSelector";
+import {
+  childRunAddressOf,
+  latestChildPass,
+} from "@root/utils/ChildRunIdentity";
 
 type InlineViewAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
@@ -78,4 +88,70 @@ export function frameModeOf(
   frame: Pick<InlineProjectionViewFrame, "mode">
 ): NonNullable<InlineProjectionViewFrame["mode"]> {
   return frame.mode ?? INLINE_FRAME_MODES.DEFINITION;
+}
+
+/**
+ * The child run a workflow step launched, as plain data for the step card:
+ * its directory address, plus the step's display name.
+ */
+export interface StepChildRun extends ChildRunAddress {
+  workflowName?: string;
+}
+
+/**
+ * The directory address of the run a run-mode inline stack shows, rebuilt from
+ * the frames' effective selections (the host resolved each level's pass and
+ * attempt). Undefined unless every level is in run mode on a run base.
+ */
+function shownRunAddress(
+  viewed: InlineViewAddress,
+  frames: readonly InlineProjectionViewFrame[]
+): RunAddress | undefined {
+  if (viewed.base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
+  const top = frames[frames.length - 1];
+  if (top?.mode !== INLINE_FRAME_MODES.RUN) return undefined;
+  const path: ChildRunPathEntry[] = [];
+  for (const [index, segment] of viewed.inlinePath.entries()) {
+    const selection = frames[index]?.selection;
+    if (selection?.attempt === undefined) return undefined;
+    path.push({
+      segment: childSegmentOfInlineSegment(segment, selection.pass),
+      attempt: selection.attempt,
+    });
+  }
+  const [first, ...rest] = path;
+  return first
+    ? {
+        workflowKey: viewed.base.workflowKey,
+        runRef: viewed.base.runRef,
+        child: [first, ...rest],
+      }
+    : undefined;
+}
+
+/**
+ * The child run a step launched, resolved by `childRunAddressOf` against the
+ * run on screen: a recorded `childRun` (or a finalStep's latest
+ * `childRunsByPass`) is a child address under it. Undefined for a draft or a
+ * definition-mode frame, where there is no run to follow.
+ */
+export function stepChildRunAddress(
+  runtime: SubWorkflowRuntimeMetadata | undefined,
+  viewed: WorkflowViewAddress | null | undefined,
+  frames: readonly InlineProjectionViewFrame[] = []
+): ChildRunAddress | undefined {
+  if (!runtime || !viewed) return undefined;
+  let parent: RunAddress | undefined;
+  if (viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+    parent = shownRunAddress(viewed, frames);
+  } else if (viewed.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+    parent = { workflowKey: viewed.workflowKey, runRef: viewed.runRef };
+  }
+  if (!parent) return undefined;
+  const address = childRunAddressOf(
+    runtime,
+    parent,
+    runtime.childRun ? undefined : latestChildPass(runtime)
+  );
+  return address?.child ? (address as ChildRunAddress) : undefined;
 }

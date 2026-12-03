@@ -904,6 +904,8 @@ suite("PromptEditorSupportService", () => {
 
     class FakeOrchestrator implements PromptEditorOrchestratorPort {
       viewAddress: WorkflowViewAddress | null = null;
+      /** A working file the view resolves to beneath its address (a child run's own file). */
+      viewFilePathOverride?: string;
       queueWorkingFilePath?: string;
       /** Frames open under an unaddressed workflow (no INLINE address). */
       framesOpen = false;
@@ -933,21 +935,15 @@ suite("PromptEditorSupportService", () => {
         ) {
           return null;
         }
+        if (this.viewFilePathOverride) return this.viewFilePathOverride;
         const address = requireLineageViewAddress(this.viewAddress);
         return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
           ? WorkflowPaths.draftFilePath(this.root, address.workflowKey)
-          : address.child
-            ? WorkflowPaths.childRunFilePath(
-                this.root,
-                address.workflowKey,
-                address.runRef,
-                address.child
-              )
-            : WorkflowPaths.runFilePath(
-                this.root,
-                address.workflowKey,
-                address.runRef
-              );
+          : WorkflowPaths.runFilePath(
+              this.root,
+              address.workflowKey,
+              address.runRef
+            );
       }
       async getViewSourceDefinitionPath(): Promise<string | null> {
         return null;
@@ -1114,8 +1110,13 @@ suite("PromptEditorSupportService", () => {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         workflowKey: parentKey,
         runRef: parentRunRef,
-        child: scopedChild,
       };
+      orchestrator.viewFilePathOverride = WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        parentKey,
+        parentRunRef,
+        scopedChild
+      );
       const resolvedXml = await previewFor();
       assert.match(resolvedXml, /<step index="1" parent="true">/);
       assert.match(resolvedXml, /parent architectural plan/);
@@ -1123,6 +1124,7 @@ suite("PromptEditorSupportService", () => {
       assert.ok((await countFor()) > 0);
 
       // 2. Draft view keeps the note and counts zero.
+      orchestrator.viewFilePathOverride = undefined;
       orchestrator.viewAddress = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
         workflowKey: parentKey,
@@ -1144,8 +1146,13 @@ suite("PromptEditorSupportService", () => {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         workflowKey: parentKey,
         runRef: parentRunRef,
-        child: unscopedChild,
       };
+      orchestrator.viewFilePathOverride = WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        parentKey,
+        parentRunRef,
+        unscopedChild
+      );
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
 
@@ -1154,11 +1161,17 @@ suite("PromptEditorSupportService", () => {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         workflowKey: parentKey,
         runRef: parentRunRef,
-        child: missingChild,
       };
+      orchestrator.viewFilePathOverride = WorkflowPaths.childRunFilePath(
+        workspaceRoot,
+        parentKey,
+        parentRunRef,
+        missingChild
+      );
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
 
+      orchestrator.viewFilePathOverride = undefined;
       // 6. Unbound browser client never borrows the panel's scoped child queue.
       orchestrator.viewAddress = null;
       orchestrator.queueWorkingFilePath = WorkflowPaths.childRunFilePath(
@@ -1182,7 +1195,6 @@ suite("PromptEditorSupportService", () => {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         workflowKey: parentKey,
         runRef: parentRunRef,
-        child: scopedChild,
       } as const;
       orchestrator.viewAddress = {
         workflowKey: parentKey,

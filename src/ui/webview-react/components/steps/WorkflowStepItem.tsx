@@ -29,7 +29,7 @@ import {
 import { assertNever } from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
-import { OpenChildRunButton, type WorkflowRunLink } from "./OpenChildRunButton";
+import { OpenChildRunButton, type StepChildRun } from "./OpenChildRunButton";
 import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
@@ -118,7 +118,7 @@ interface WorkflowStepProps {
   /** When true, suppresses the bottom border*/
   hideBorderBottom?: boolean;
   stepType?: StepType;
-  workflowRun?: WorkflowRunLink;
+  workflowRun?: StepChildRun;
   childExecutionState?: string;
   /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
   testRunBadge?: { crumbLabel: string; onOpen: () => void };

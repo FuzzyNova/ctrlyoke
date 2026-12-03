@@ -18,7 +18,7 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
   type InlineFrameMode,
 } from "@root/types/DashboardConstants";
-import { childPathKey, sameViewAddress } from "@root/utils/WorkflowViewAddress";
+import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
   left: WorkflowViewAddress | null | undefined,
@@ -62,9 +62,7 @@ export function workflowRunAddress(
 export function workflowViewAddressKey(address: WorkflowViewAddress): string {
   switch (address.kind) {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
-      return address.child?.length
-        ? `${address.workflowKey}:run:${address.runRef}:child:${childPathKey(address.child)}`
-        : `${address.workflowKey}:run:${address.runRef}`;
+      return `${address.workflowKey}:run:${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
       return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}${childRunLevelsKey(address.levels) ? `:levels:${childRunLevelsKey(address.levels)}` : ""}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:

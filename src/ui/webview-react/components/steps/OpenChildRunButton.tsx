@@ -1,49 +1,29 @@
 import React from "react";
-import {
-  RUN_UNAVAILABLE_NOTICES,
-  SUB_WORKFLOW_DASHBOARD_LABELS,
-} from "@root/types/DashboardConstants";
+import { SUB_WORKFLOW_DASHBOARD_LABELS } from "@root/types/DashboardConstants";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { useUiStore } from "@store/uiStore";
-import { openChildRunAddress } from "@utils/inlineAddressNavigation";
-import { workflowViewAddressKey } from "@utils/viewAddress";
-import { childRunLinkAddress, type WorkflowRunLink } from "@utils/childRunLink";
+import {
+  openChildRunAddress,
+  type StepChildRun,
+} from "@utils/inlineAddressNavigation";
 
-export type { WorkflowRunLink };
+export type { StepChildRun };
 
 /**
- * The "Open run →" link a workflow step's card offers for its child run.
- * Once the host has reported that run deleted (a navigation answered with
- * `RUN_UNAVAILABLE`), it reads "Run deleted" instead of offering a dead link.
+ * The "Open run →" link a workflow step's card offers for its child run. It
+ * opens the child through `OPEN_INLINE_ADDRESS`; the host answers a deleted
+ * run with a notice. Round 9's "Runs of this step" menu replaces it.
  */
-export const OpenChildRunButton: React.FC<{ run: WorkflowRunLink }> = ({
+export const OpenChildRunButton: React.FC<{ run: StepChildRun }> = ({
   run,
-}) => {
-  const address = childRunLinkAddress(run);
-  const isUnavailable = useUiStore(
-    (state) =>
-      state.unavailableRunKeys[workflowViewAddressKey(address)] === true
-  );
-  if (isUnavailable) {
-    return (
-      <span
-        className="mt-1 text-xxs text-description-fg"
-        title={RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN}
-      >
-        {SUB_WORKFLOW_DASHBOARD_LABELS.runDeleted}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className="mt-1 text-xxs text-link-fg hover:underline"
-      onClick={(event) => {
-        event.stopPropagation();
-        openChildRunAddress(getVsCodeApi(), run);
-      }}
-    >
-      {SUB_WORKFLOW_DASHBOARD_LABELS.openRun}
-    </button>
-  );
-};
+}) => (
+  <button
+    type="button"
+    className="mt-1 text-xxs text-link-fg hover:underline"
+    onClick={(event) => {
+      event.stopPropagation();
+      openChildRunAddress(getVsCodeApi(), run);
+    }}
+  >
+    {SUB_WORKFLOW_DASHBOARD_LABELS.openRun}
+  </button>
+);

@@ -24,7 +24,6 @@ import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
-import { useIsViewingChildRun } from "../../hooks/useDisplayedChildRun";
 import { sendEditorDraftAsSteer } from "../../utils/sendEditorSteer";
 import { clearEditorAfterDispatch } from "@utils/editorDraftDispatch";
 import type { RecentPromptsMenuOptions } from "@utils/editorEditMenuItems";
@@ -284,8 +283,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   const { globalSettings, workflowProperties } = useSettingsStore();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
   const viewingInlineProjection = useIsViewingInlineProjection();
-  const viewingChildRun = useIsViewingChildRun();
-  const isInlineProjection = viewingInlineProjection || viewingChildRun;
+  const isInlineProjection = viewingInlineProjection;
 
   // ── Drawer tab state (lifted from PromptPropertiesDrawer for footer tab bar) ─────
   // Persisted in uiStore so reopening the drawer restores the last-viewed tab.

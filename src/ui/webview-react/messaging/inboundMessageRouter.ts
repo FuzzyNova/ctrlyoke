@@ -758,13 +758,6 @@ export function createMessageHandlers(
     ) {
       useUiStore.getState().setViewingDeletedWorkflow(null);
     }
-    // A restore can bring back runs a link learned were deleted.
-    if (
-      message.action === HISTORY_TRASH_ACTIONS.RESTORE &&
-      message.ok === true
-    ) {
-      useUiStore.getState().clearUnavailableRuns();
-    }
     if (typeof message.entryId === "string") {
       useHistoryTrashStore.getState().clearEntryPending(message.entryId);
     }
@@ -2642,19 +2635,12 @@ export function createMessageHandlers(
     const answersPendingRequest =
       !!message.requestId &&
       uiStore.pendingRunViewRequestId === message.requestId;
-    const requestedAddress = answersPendingRequest
-      ? uiStore.pendingRunViewAddress
-      : null;
     if (answersPendingRequest) {
       uiStore.rollbackRunViewLoad();
     }
-    // A link into a deleted run (a sub-workflow step's "Open run →") is
-    // stale, not broken: say so calmly, stay on the
-    // view the user was on, and stop offering that link.
+    // A link into a deleted run is stale, not broken: say so calmly and stay
+    // on the view the user was on.
     if (message.reason === WORKFLOW_ACTION_FAILURE_REASONS.RUN_UNAVAILABLE) {
-      if (requestedAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-        uiStore.markRunUnavailable(requestedAddress);
-      }
       notifyUser(message.error, USER_FEEDBACK_SEVERITY.INFO);
     } else {
       notifyUser(
@@ -3029,7 +3015,6 @@ export function createMessageHandlers(
       message.runDirectory,
       message.isSystemGenerated
     );
-    useUiStore.setState({ childRunCrumbs: message.childCrumbs ?? [] });
     ui.setDefinitionChangedOutside(
       message.definitionChangedOutside
         ? { address, ...message.definitionChangedOutside }

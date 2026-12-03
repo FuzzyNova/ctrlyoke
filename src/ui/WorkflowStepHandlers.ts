@@ -36,7 +36,6 @@ import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGu
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
-import { requireTopLevelRunView } from "../core/orchestration/ChildRunDirectAction";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { WorkflowMutationCoordinator } from "./WorkflowMutationCoordinator";
@@ -676,7 +675,7 @@ export class WorkflowStepHandlers {
       // The orchestrator's author ledger reconciles this client's stale
       // revisions; the deep check still rejects foreign writers.
       await this.getOrchestrator()?.seedAndExecuteAtRun(
-        requireTopLevelRunView(message.address, "re-run"),
+        message.address,
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
         ctx.clientId
@@ -692,7 +691,7 @@ export class WorkflowStepHandlers {
   ): Promise<void> {
     try {
       await this.getOrchestrator()?.prepareNewRun(
-        requireTopLevelRunView(message.address, "prepare a new run for"),
+        message.address,
         ctx.clientId
       );
     } catch (error) {
@@ -711,7 +710,7 @@ export class WorkflowStepHandlers {
     if (!this.mutationCoordinator.canStartRun(ctx, "start new run")) return;
     try {
       const result = await this.getOrchestrator()?.startNewRunInsteadAtRun(
-        requireTopLevelRunView(message.address, "start a new run of"),
+        message.address,
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
         message.confirmEditedSuffix === true,
@@ -745,7 +744,7 @@ export class WorkflowStepHandlers {
     if (!this.mutationCoordinator.canStartRun(ctx, "continue run")) return;
     try {
       await this.getOrchestrator()?.continueAtRun(
-        requireTopLevelRunView(message.address, "continue"),
+        message.address,
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
         ctx.clientId
@@ -764,7 +763,7 @@ export class WorkflowStepHandlers {
     }
     try {
       await this.getOrchestrator()?.appendAndContinueAtRun(
-        requireTopLevelRunView(message.address, "append to"),
+        message.address,
         message.tail,
         message.expectedDefinitionRevision,
         message.expectedDescriptorRevision,
@@ -795,21 +794,13 @@ export class WorkflowStepHandlers {
         throw new Error("WorkflowOrchestrator not initialized");
       }
       if (message.type === MESSAGE_TYPES.PAUSE_RUN) {
-        await orchestrator.pauseAtRun(
-          requireTopLevelRunView(message.address, "pause")
-        );
+        await orchestrator.pauseAtRun(message.address);
       } else if (message.type === MESSAGE_TYPES.CANCEL_PAUSE_RUN) {
-        await orchestrator.cancelPauseAtRun(
-          requireTopLevelRunView(message.address, "cancel pause of")
-        );
+        await orchestrator.cancelPauseAtRun(message.address);
       } else if (message.type === MESSAGE_TYPES.RESUME_RUN) {
-        await orchestrator.resumeAtRun(
-          requireTopLevelRunView(message.address, "resume")
-        );
+        await orchestrator.resumeAtRun(message.address);
       } else {
-        await orchestrator.stopAtRun(
-          requireTopLevelRunView(message.address, "stop")
-        );
+        await orchestrator.stopAtRun(message.address);
       }
     } catch (error) {
       this.mutationCoordinator.showRunActionFailure(

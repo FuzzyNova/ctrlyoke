@@ -1,6 +1,5 @@
 import { inlinePathKey } from "./InlinePath";
 import {
-  childPathKey,
   parseChildRunSegment,
   childRunLevelsKey,
   parseChildRunLevels,
@@ -39,13 +38,10 @@ export function sameViewAddress(
   }
   return (
     a.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-    (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-      a.runRef === b.runRef &&
-      childPathKey(a.child) === childPathKey(b.child))
+    (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && a.runRef === b.runRef)
   );
 }
 
-/** A stable key for a child path; the empty string for a top-level run. */
 /** A well-formed child path received from a client, or undefined. */
 export function parseClientChildPath(value: unknown): ChildRunPath | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;
@@ -98,9 +94,7 @@ export function describeViewAddress(
   if (!address) return "(none)";
   switch (address.kind) {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
-      return address.child?.length
-        ? `${address.workflowKey}/${address.runRef}/${childPathKey(address.child)}`
-        : `${address.workflowKey}/${address.runRef}`;
+      return `${address.workflowKey}/${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}/draft`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
@@ -132,30 +126,18 @@ export function parseClientLineageViewAddress(
     candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
     typeof candidate.runRef === "string"
   ) {
-    // `child` is optional and tolerated when absent; a malformed one is
-    // refused rather than read as the root run.
-    if (candidate.child === undefined) {
-      return value as WorkflowLineageViewAddress;
+    // A RUN address names a top-level run. A stale client naming a child is
+    // refused rather than read as the root run; a child is reached through an
+    // INLINE address.
+    if (candidate.child !== undefined && candidate.child !== null) {
+      return undefined;
     }
-    if (candidate.child === null) {
-      // Rebuild without the key: readers test `child !== undefined`.
-      return {
-        workflowKey:
-          candidate.workflowKey as WorkflowLineageViewAddress["workflowKey"],
-        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        runRef: candidate.runRef as WorkflowRunAddress["runRef"],
-      };
-    }
-    const child = parseClientChildPath(candidate.child);
-    return child
-      ? {
-          workflowKey:
-            candidate.workflowKey as WorkflowLineageViewAddress["workflowKey"],
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          runRef: candidate.runRef as WorkflowRunAddress["runRef"],
-          child,
-        }
-      : undefined;
+    return {
+      workflowKey:
+        candidate.workflowKey as WorkflowLineageViewAddress["workflowKey"],
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: candidate.runRef as WorkflowRunAddress["runRef"],
+    };
   }
   return undefined;
 }
@@ -277,18 +259,5 @@ export function messageNamesInlineAddress(message: unknown): boolean {
     address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
     source?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
     mutation?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-  );
-}
-
-/** True when a client message names a child run through `address`, `source`, or `mutation.address`. */
-export function messageNamesChildRunAddress(message: unknown): boolean {
-  if (typeof message !== "object" || message === null) return false;
-  const { address, mutation, source } = message as {
-    source?: { child?: unknown } | null;
-    address?: { child?: unknown } | null;
-    mutation?: { address?: { child?: unknown } | null } | null;
-  };
-  return [address, source, mutation?.address].some(
-    (candidate) => candidate?.child !== undefined && candidate.child !== null
   );
 }

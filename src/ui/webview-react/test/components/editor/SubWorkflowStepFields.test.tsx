@@ -369,7 +369,7 @@ describe("SubWorkflowStepFields", () => {
       expect(openedMessage()).toMatchObject({ segment: "p1" });
     });
 
-    it("shows the child run's link instead of Edit once the wrapper has started", () => {
+    it("replaces Edit with no link once the wrapper has started and launched its child", () => {
       const step = wrapper("step-uuid", {
         _runtime: {
           stepId: "step-uuid",
@@ -385,27 +385,10 @@ describe("SubWorkflowStepFields", () => {
       expect(
         screen.queryByRole("button", { name: /Edit inline workflow/ })
       ).toBeNull();
-      const link = screen.getByRole("button", {
-        name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
-      });
-      expect(
-        document.getElementById(INLINE_WORKFLOW_CARD_CONTROL_IDS.openChildRun)
-      ).toBe(link);
-      fireEvent.click(link);
-
-      expect(postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
-          child: {
-            workflowKey: "wf",
-            runRef: "run-root",
-            child: [{ segment: "step-uuid", attempt: 1 }],
-          },
-        })
-      );
+      expectNoChildRunNote();
     });
 
-    it("switches from Edit to the started card on the live status alone, then links the child run once it settles", () => {
+    it("switches from Edit to the started card on the live status alone, then drops the pending note once it settles", () => {
       useUiStore.setState({ displayedViewAddress: RUN_VIEW });
       const step = wrapper("step-uuid");
       useWorkflowStore.getState().setPrompts([step] as never);
@@ -448,21 +431,7 @@ describe("SubWorkflowStepFields", () => {
           status: { state: STEP_STATUS.COMPLETED },
         } as never)
       );
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
-        })
-      );
-      expect(postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
-          child: {
-            workflowKey: "wf",
-            runRef: "run-root",
-            child: [{ segment: "step-uuid", attempt: 1 }],
-          },
-        })
-      );
+      expectNoChildRunNote();
     });
 
     it("disables Extract and Refresh on a started step, saying why", () => {
@@ -515,25 +484,20 @@ describe("SubWorkflowStepFields", () => {
 
     const CHILD = { childRun: { attempt: 1 } };
     const FINAL_CHILD = { childRunsByPass: { 1: { attempt: 1 } } };
-    function expectOpensChildRun(segment = "step-uuid") {
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
-        })
-      );
-      expect(postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
-          child: {
-            workflowKey: "wf",
-            runRef: "run-root",
-            child: [{ segment, attempt: 1 }],
-          },
-        })
+    /** The card offers no link (the step row opens the child) and no "no child" note. */
+    function expectNoChildRunNote() {
+      expect(
+        screen.queryByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)
+      ).toBeNull();
+      expect(
+        screen.queryByText(INLINE_WORKFLOW_CARD_TEXT.NO_CHILD_RUN)
+      ).toBeNull();
+      expect(postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS })
       );
     }
 
-    it("links a running queue step's child run as soon as the host announces it", () => {
+    it("drops the pending note as soon as the host announces a running queue step's child run", () => {
       useUiStore.setState({ displayedViewAddress: RUN_VIEW });
       const step = wrapper("step-uuid");
       useWorkflowStore.getState().setPrompts([step] as never);
@@ -562,10 +526,10 @@ describe("SubWorkflowStepFields", () => {
       expect(
         screen.queryByText(INLINE_WORKFLOW_CARD_TEXT.CHILD_RUN_PENDING)
       ).toBeNull();
-      expectOpensChildRun();
+      expectNoChildRunNote();
     });
 
-    it("links a running final step's child run as soon as the host announces it", () => {
+    it("drops the pending note as soon as the host announces a running final step's child run", () => {
       useUiStore.setState({ displayedViewAddress: RUN_VIEW });
       const step = wrapper("final-id");
       useWorkflowStore.getState().setFinalStep(step as never);
@@ -592,7 +556,7 @@ describe("SubWorkflowStepFields", () => {
       expect(
         screen.queryByRole("button", { name: /Edit inline workflow/ })
       ).toBeNull();
-      expectOpensChildRun("final-1");
+      expectNoChildRunNote();
       expect(useWorkflowStore.getState().finalStepStatus).toBe(
         STEP_STATUS.RUNNING
       );
@@ -646,7 +610,7 @@ describe("SubWorkflowStepFields", () => {
         startedAt: 1000,
         completedAt: 1000,
       });
-      expectOpensChildRun("final-1");
+      expectNoChildRunNote();
     });
 
     it("says so, with no link, when a started wrapper never launched a child run", () => {
@@ -665,11 +629,6 @@ describe("SubWorkflowStepFields", () => {
       ).toBeVisible();
       expect(
         screen.queryByRole("button", { name: /Edit inline workflow/ })
-      ).toBeNull();
-      expect(
-        screen.queryByRole("button", {
-          name: new RegExp(INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN),
-        })
       ).toBeNull();
     });
 

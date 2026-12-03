@@ -16,6 +16,7 @@ import * as vscode from "vscode";
 import { DashboardMessageRouter } from "../../ui/DashboardMessageRouter";
 import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import {
+  INLINE_FRAME_MODES,
   LICENSE_ACTIONS,
   MESSAGE_TYPES,
   COMPLETION_TRIGGERS,
@@ -4763,7 +4764,7 @@ suite("DashboardMessageRouter — FIND_IN_RUN_VIEW", () => {
   });
 });
 
-suite("DashboardMessageRouter — child run view gate", () => {
+suite("DashboardMessageRouter — run-mode inline frame gate", () => {
   function makeRouter(boundToLiveChild: boolean) {
     const reached: string[] = [];
     const router = new DashboardMessageRouter(
@@ -4772,8 +4773,8 @@ suite("DashboardMessageRouter — child run view gate", () => {
       {} as any,
       () =>
         ({
-          hasInlineProjectionFrames: () => false,
-          isViewingChildRun: () => true,
+          hasInlineProjectionFrames: () => true,
+          inlineProjectionTopFrameMode: () => INLINE_FRAME_MODES.RUN,
           isBoundToLiveChildRun: () => boundToLiveChild,
           publishViewIdentityToViewers: async () => undefined,
           sendSteerMessage: async () => {
@@ -4791,7 +4792,9 @@ suite("DashboardMessageRouter — child run view gate", () => {
   }
   const failures = (replies: any[]) =>
     replies
-      .filter((reply) => reply.type === MESSAGE_TYPES.WORKFLOW_ACTION_FAILED)
+      .filter(
+        (reply) => reply.type === MESSAGE_TYPES.INLINE_PROJECTION_ACTION_REFUSED
+      )
       .map((reply) => reply.action);
 
   test("a headless approval and a steer reach the handler when bound to the live child", async () => {
@@ -4831,7 +4834,7 @@ suite("DashboardMessageRouter — child run view gate", () => {
     ]);
   });
 
-  test("a definition edit is refused in a child view even when bound to the live child", async () => {
+  test("a definition edit is refused in a run-mode frame even when bound to the live child", async () => {
     const { router, reached } = makeRouter(true);
     const replies: any[] = [];
     const ctx = {

@@ -18,10 +18,6 @@ import {
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
-import {
-  requireTopLevelRunView,
-  type TopLevelRunViewAddress,
-} from "./orchestration/ChildRunDirectAction";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
   buildEphemeralWorkflowStep,
@@ -2560,7 +2556,7 @@ export class WorkflowOrchestrator
         })
       : parsed.steps;
     await this.appendAndContinueAtRun(
-      requireTopLevelRunView(mutation.address, "append to"),
+      mutation.address,
       steps,
       mutation.expectedDefinitionRevision,
       mutation.expectedDescriptorRevision,
@@ -4401,7 +4397,7 @@ export class WorkflowOrchestrator
 
     if (mutation.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       await this.assertRunMutationPreconditions(
-        requireTopLevelRunView(mutation.address),
+        mutation.address,
         mutation.expectedDefinitionRevision
       );
       return;
@@ -4611,11 +4607,11 @@ export class WorkflowOrchestrator
       let definitionRevision: number | undefined;
       try {
         await this.assertRunMutationPreconditions(
-          requireTopLevelRunView(base),
+          base,
           expectedDefinitionRevision
         );
         await this.applyRunAddressedMutation(
-          requireTopLevelRunView(base),
+          base,
           clientId,
           expectedDefinitionRevision,
           async (instance) => {
@@ -4782,7 +4778,7 @@ export class WorkflowOrchestrator
       if (!freshDraft) {
         if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
           await this.assertRunMutationPreconditions(
-            requireTopLevelRunView(base),
+            base,
             expectedDefinitionRevision
           );
         } else {
@@ -5778,26 +5774,11 @@ export class WorkflowOrchestrator
 
   /**
    * The run the client is shown when it is not its lineage's own run: its
-   * run-mode frame's child run, or the interim child view's. Undefined for a
-   * client showing a draft, a top-level run or a definition.
+   * run-mode frame's child run. Undefined for a client showing a draft, a
+   * top-level run or a definition.
    */
   getShownChildRunAddress(clientId: string): ChildRunAddress | undefined {
-    const frameRun = this.inlineProjectionService.shownRunAddress(clientId);
-    if (frameRun) return frameRun;
-    const viewed = this.getViewAddress(clientId);
-    if (viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && viewed.child) {
-      return runAddressOfView(viewed) as ChildRunAddress;
-    }
-    return undefined;
-  }
-
-  /** Whether the client is on the interim, read-only view of a child run. */
-  isViewingChildRun(clientId: string): boolean {
-    const viewed = this.getViewAddress(clientId);
-    return (
-      viewed?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-      viewed.child !== undefined
-    );
+    return this.inlineProjectionService.shownRunAddress(clientId);
   }
 
   /**
@@ -5999,7 +5980,7 @@ export class WorkflowOrchestrator
     arms: {
       draft: (instance: WorkflowInstance) => Promise<T>;
       run: (
-        runAddress: TopLevelRunViewAddress,
+        runAddress: Extract<WorkflowViewAddress, { kind: "run" }>,
         mutation: WorkflowDefinitionMutation
       ) => Promise<T>;
       /** The edit, applied to the projection's in-memory queue; the service commits it. */
@@ -6017,7 +5998,7 @@ export class WorkflowOrchestrator
       );
     }
     if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      return arms.run(requireTopLevelRunView(mutation.address), mutation);
+      return arms.run(mutation.address, mutation);
     }
     return arms.draft(this.getInstanceForClient(clientId));
   }
@@ -6675,7 +6656,7 @@ export class WorkflowOrchestrator
         "A same-run completed-step continuation requires a nonzero run step"
       );
     }
-    const runAddress = requireTopLevelRunView(mutation.address, "rewind");
+    const runAddress = mutation.address;
     const rewind = await this.setStartPositionAtRun(
       runAddress,
       index,
@@ -7651,7 +7632,7 @@ export class WorkflowOrchestrator
     // including dynamic append to the executing run), the instance path below
     // already targets the right file.
     if (mutation && mutation.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      const runAddress = requireTopLevelRunView(mutation.address);
+      const runAddress = mutation.address;
       const queueState = instance.getQueueState();
       const instanceOwnsAddressedRun =
         queueState.workflowKey === runAddress.workflowKey &&

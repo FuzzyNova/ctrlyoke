@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import type { ChildRunCrumb } from "@root/types/WebviewMessageTypes";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { webviewRawStorage } from "@utils/webviewStateStorage";
 import { selectToastLevel } from "@store/settingsStore";
@@ -766,19 +765,6 @@ interface UiState {
    * on a half-applied one, so the give-up path restores this verbatim.
    */
   runViewLoadRollback: RunViewLoadRollback | null;
-  /**
-   * Runs the host reported deleted when this client tried to open them
-   * (`RUN_UNAVAILABLE`), keyed by `workflowViewAddressKey`. Links into them,
-   * such as "Open run →", stop offering navigation. Learned from a failed
-   * navigation rather than checked per render; cleared by a trash restore.
-   * Not persisted.
-   */
-  unavailableRunKeys: Readonly<Record<string, true>>;
-  /**
-   * One crumb per level of the interim child-run view on screen, labelled by
-   * the host from the parent's step; empty outside a child view.
-   */
-  childRunCrumbs: readonly ChildRunCrumb[];
   executionRunRef: string | null;
   /** Optimistic revisions paired with the current addressed definition snapshot. */
   displayedDefinitionRevision: number | null;
@@ -1387,10 +1373,6 @@ interface UiActions {
    * actually showing rather than on a header/content mismatch.
    */
   rollbackRunViewLoad: () => void;
-  /** Records that the host reported this run deleted (see `unavailableRunKeys`). */
-  markRunUnavailable: (address: WorkflowViewAddress) => void;
-  /** Forgets every deleted-run mark, e.g. after Recently deleted restored history. */
-  clearUnavailableRuns: () => void;
 
   // Dropdown hide feature
   hideDropdownOption: (namespace: string, value: string) => void;
@@ -1561,8 +1543,6 @@ const initialState: UiState = {
   pendingRunViewSwitch: null,
   runViewLoadRetrying: false,
   runViewLoadRollback: null,
-  unavailableRunKeys: {},
-  childRunCrumbs: [],
   executionRunRef: null,
   displayedDefinitionRevision: null,
   displayedDescriptorRevision: null,
@@ -2887,26 +2867,6 @@ export const useUiStore = create<UiState & UiActions>()(
             appliedDefinitionRevision: null,
           };
         }),
-
-      markRunUnavailable: (address) =>
-        set((state) => {
-          const key = workflowViewAddressKey(address);
-          return state.unavailableRunKeys[key]
-            ? state
-            : {
-                unavailableRunKeys: {
-                  ...state.unavailableRunKeys,
-                  [key]: true as const,
-                },
-              };
-        }),
-
-      clearUnavailableRuns: () =>
-        set((state) =>
-          Object.keys(state.unavailableRunKeys).length === 0
-            ? state
-            : { unavailableRunKeys: {} }
-        ),
 
       // ============================================================================
       // DROPDOWN HIDE FEATURE

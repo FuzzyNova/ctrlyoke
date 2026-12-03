@@ -12,12 +12,13 @@ type InlineWorkflowSummaryCardProps = {
   /** Opens the inline workflow's projection. */
   onEdit: () => void;
   /**
-   * Replaces Edit once the step has started: a link to its child run, or the
-   * note that it ended before one existed.
+   * Replaces Edit once the step has started. The child run itself opens from
+   * the step's row; with none recorded, the card says why.
    */
   started?: {
-    onOpenChildRun: (() => void) | null;
-    /** The step is still running, so no child link exists yet (not "never launched"). */
+    /** The step launched a child run, so there is nothing to explain. */
+    hasChildRun: boolean;
+    /** The step is still running, so its child has not launched yet (not "never launched"). */
     childRunPending?: boolean;
   };
   /** Room for further actions beside Edit (Extract, Copy, Refresh). */
@@ -30,7 +31,6 @@ type InlineWorkflowSummaryCardProps = {
 /** Control ids, kept as literals in webview source (see `SUB_WORKFLOW_EDITOR_CONTROL_IDS`). */
 export const INLINE_WORKFLOW_CARD_CONTROL_IDS = {
   edit: "inline-workflow-edit",
-  openChildRun: "inline-workflow-open-child-run",
 } as const;
 
 const ROW_CLASS = "flex items-baseline gap-2 text-xs";
@@ -100,18 +100,7 @@ export const InlineWorkflowSummaryCard: React.FC<
       </dl>
       <div className="flex flex-wrap items-center gap-2">
         {started ? (
-          started.onOpenChildRun ? (
-            <Button
-              id={INLINE_WORKFLOW_CARD_CONTROL_IDS.openChildRun}
-              variant="secondary"
-              size="sm"
-              onClick={started.onOpenChildRun}
-              title={INLINE_WORKFLOW_CARD_TEXT.STARTED_TITLE}
-            >
-              {INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN}{" "}
-              {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
-            </Button>
-          ) : (
+          started.hasChildRun ? null : (
             <span
               className="text-xs text-description-fg"
               title={INLINE_WORKFLOW_CARD_TEXT.STARTED_TITLE}

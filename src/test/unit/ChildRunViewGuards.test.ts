@@ -1,23 +1,12 @@
 import * as assert from "assert";
 import { suite, test } from "mocha";
+import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import {
-  ChildRunDirectActionError,
-  requireTopLevelRunView,
-} from "../../core/orchestration/ChildRunDirectAction";
-import type {
-  RunRef,
-  WorkflowKey,
-  WorkflowViewAddress,
-} from "../../types/CtrlYokeTypes";
-import {
-  isChildRunViewAllowedRequest,
   isInlineRunViewAllowedRequest,
-  mayNameChildRunAddress,
   MESSAGE_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import {
-  messageNamesChildRunAddress,
   parseClientLineageViewAddress,
   sameViewAddress,
 } from "../../utils/WorkflowViewAddress";
@@ -34,37 +23,21 @@ const base = {
 const child = [{ segment: "build", attempt: 1 }];
 
 suite("child run view guards", () => {
-  test("requireTopLevelRunView refuses a child address and strips nothing else", () => {
-    assert.throws(
-      () => requireTopLevelRunView({ ...base, child }),
-      ChildRunDirectActionError
-    );
-    assert.deepStrictEqual(requireTopLevelRunView({ ...base }), base);
-  });
-
-  test("the child view allows read-only and switching types only", () => {
+  test("a run-mode frame allows read-only and switching types only", () => {
     assert.strictEqual(
-      isChildRunViewAllowedRequest({ type: MESSAGE_TYPES.LOAD_RUN_VIEW }),
+      isInlineRunViewAllowedRequest({ type: MESSAGE_TYPES.LOAD_RUN_VIEW }),
       true
     );
     assert.strictEqual(
-      isChildRunViewAllowedRequest({
+      isInlineRunViewAllowedRequest({
         type: MESSAGE_TYPES.START_NEW_RUN_INSTEAD,
       }),
       false
     );
-    assert.strictEqual(isChildRunViewAllowedRequest({ type: "bogus" }), false);
-    assert.strictEqual(
-      mayNameChildRunAddress(MESSAGE_TYPES.LOAD_RUN_VIEW),
-      true
-    );
-    assert.strictEqual(
-      mayNameChildRunAddress(MESSAGE_TYPES.START_NEW_RUN_INSTEAD),
-      false
-    );
+    assert.strictEqual(isInlineRunViewAllowedRequest({ type: "bogus" }), false);
   });
 
-  test("the child view allows record reads always and live controls only when bound to the live child", () => {
+  test("a run-mode frame allows record reads always and live controls only when bound to the live child", () => {
     const reads = [
       MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
       MESSAGE_TYPES.SHOW_OUTPUT,
@@ -78,19 +51,19 @@ suite("child run view guards", () => {
       MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
     ];
     for (const type of reads) {
-      assert.strictEqual(isChildRunViewAllowedRequest({ type }), true, type);
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), true, type);
     }
     for (const type of controls) {
-      assert.strictEqual(isChildRunViewAllowedRequest({ type }), false, type);
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), false, type);
       assert.strictEqual(
-        isChildRunViewAllowedRequest({ type }, { boundToLiveChild: true }),
+        isInlineRunViewAllowedRequest({ type }, { boundToLiveChild: true }),
         true,
         type
       );
     }
     // Mutations stay refused even bound to the live child.
     assert.strictEqual(
-      isChildRunViewAllowedRequest(
+      isInlineRunViewAllowedRequest(
         { type: MESSAGE_TYPES.UPDATE_PROMPT },
         { boundToLiveChild: true }
       ),
@@ -98,30 +71,14 @@ suite("child run view guards", () => {
     );
   });
 
-  test("messageNamesChildRunAddress finds a child in address, source or mutation", () => {
-    assert.strictEqual(messageNamesChildRunAddress({ address: base }), false);
-    assert.strictEqual(
-      messageNamesChildRunAddress({ address: { ...base, child } }),
-      true
-    );
-    assert.strictEqual(
-      messageNamesChildRunAddress({
-        mutation: { address: { ...base, child } },
-      }),
-      true
-    );
-    assert.strictEqual(messageNamesChildRunAddress(null), false);
-  });
-
-  test("a client address tolerates an absent child and rejects a malformed one", () => {
+  test("a RUN client address names a top-level run: an absent or null child is tolerated, a child is refused", () => {
     assert.ok(parseClientLineageViewAddress({ ...base }));
-    assert.deepStrictEqual(
-      (
-        parseClientLineageViewAddress({ ...base, child }) as {
-          child?: unknown;
-        }
-      ).child,
-      child
+    const parsed = parseClientLineageViewAddress({ ...base, child: null });
+    assert.deepStrictEqual(parsed, base);
+    assert.ok(parsed && !("child" in parsed));
+    assert.strictEqual(
+      parseClientLineageViewAddress({ ...base, child }),
+      undefined
     );
     assert.strictEqual(
       parseClientLineageViewAddress({ ...base, child: [{ segment: 1 }] }),
@@ -129,21 +86,10 @@ suite("child run view guards", () => {
     );
   });
 
-  test("a client address with child null is the top-level run, not a child view", () => {
-    const parsed = parseClientLineageViewAddress({ ...base, child: null });
-    assert.deepStrictEqual(parsed, base);
-    assert.ok(parsed && !("child" in parsed));
-  });
-
-  test("sameViewAddress compares the child path", () => {
-    const a = { ...base, child } as WorkflowViewAddress;
-    assert.strictEqual(sameViewAddress(a, { ...base, child }), true);
-    assert.strictEqual(sameViewAddress(a, { ...base }), false);
+  test("sameViewAddress compares the run, not a child path", () => {
+    assert.strictEqual(sameViewAddress(base, { ...base }), true);
     assert.strictEqual(
-      sameViewAddress(a, {
-        ...base,
-        child: [{ segment: "build", attempt: 2 }],
-      }),
+      sameViewAddress(base, { ...base, runRef: "run-2" as RunRef }),
       false
     );
   });

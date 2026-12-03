@@ -19,7 +19,6 @@ import {
   STEP_STATUS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
-import { formatChildRunSegment } from "../../utils/ChildRunSelector";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -96,13 +95,6 @@ suite("Inline projection re-resolution", () => {
       .frames(clientId).length;
   }
 
-  /** The child run the wrapper's first launch records, as the view links it. */
-  const wrapperChildRun = () => ({
-    workflowKey,
-    runRef: runAddress.runRef,
-    child: [{ segment: formatChildRunSegment(wrapperId), attempt: 1 }],
-  });
-
   /** Rewrite the parent run's runtime for its wrapper step, as the executor does. */
   async function setWrapperRuntime(
     runtime: Record<string, unknown>
@@ -157,11 +149,12 @@ suite("Inline projection re-resolution", () => {
       aView.readOnly?.reason,
       INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
     );
-    assert.deepStrictEqual(aView.readOnly?.childRun, wrapperChildRun());
-    // Depth 2 links the same child run: a relocated child's own definition
-    // is not followed yet.
+    // Depth 2 freezes with the same reason: the level-1 wrapper decides.
     const bView = lastView(messages, CLIENT_B);
-    assert.deepStrictEqual(bView.readOnly?.childRun, wrapperChildRun());
+    assert.strictEqual(
+      bView.readOnly?.reason,
+      INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+    );
     assert.deepStrictEqual(bView.address, b2);
     assert.deepStrictEqual(
       bView.frames.map((frame) => frame.label),
@@ -221,24 +214,23 @@ suite("Inline projection re-resolution", () => {
         started.readOnly?.reason,
         INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
       );
-      // The child is still launching: no run to link yet.
-      assert.strictEqual(started.readOnly?.childRun, undefined);
 
-      // The launch records the child run on the wrapper; the next push links it.
+      // The launch records the child run on the wrapper; the frame stays
+      // read-only for the same reason.
       await instance.promptQueue.persistRuntimeMetadata(1, {
         childRun: { attempt: 1 },
       });
       await publishRunWrite();
-      assert.deepStrictEqual(
-        lastView(messages, CLIENT_A).readOnly?.childRun,
-        wrapperChildRun()
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).readOnly?.reason,
+        INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
       );
     } finally {
       await instance.dispose?.();
     }
   });
 
-  test("a wrapper that failed before launching is read-only with no run link", async () => {
+  test("a wrapper that failed before launching is read-only with the ended-before-launch reason", async () => {
     await setWrapperRuntime({
       startedAt: 10,
       completedAt: 11,
@@ -257,7 +249,6 @@ suite("Inline projection re-resolution", () => {
       view.readOnly?.reason,
       INLINE_PROJECTION_READ_ONLY_REASONS.ENDED_BEFORE_CHILD_RUN
     );
-    assert.strictEqual(view.readOnly?.childRun, undefined);
     // A deeper frame inherits it, and nothing new can be started under it.
     await orchestrator.openInlineProjection(CLIENT_A, a1, "p2");
     assert.strictEqual(

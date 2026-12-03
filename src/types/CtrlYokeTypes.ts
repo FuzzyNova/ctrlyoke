@@ -699,12 +699,6 @@ export type WorkflowLineageViewAddress =
       workflowKey: WorkflowKey;
       kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.RUN;
       runRef: RunRef;
-      /**
-       * Interim, read-only view of a relocated sub-workflow child run
-       * (`workflowKey`/`runRef` name the root run). Never persisted in a
-       * user-facing format; phase 3 replaces it with the merged inline view.
-       */
-      child?: ChildRunPath;
     };
 
 /** One segment of an inline path: a carried `stepId` or `finalStep` at level 1, a positional key or `finalStep` below (I10). */
