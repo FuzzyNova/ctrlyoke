@@ -738,24 +738,80 @@ records, settlement events)` under the segment lock); stale targeted stop ignore
     - `InlineWorkflowSummaryCard` shows nothing for a started step; add a "View run" link
       (`OPEN_INLINE_ADDRESS { child }`) so the card is a way in too.
 
+- **Round 9 (reviewed 2026-12-03): round 8 leftovers, Edit in a new run, row data.** All five
+  steps landed. `npm test` green (extension 10092, ui 5535).
+  - `8fcf8b609` (9a): `stopChild` latches a stop naming the recorded attempt (stale only when
+    `head.attempt < recorded.attempt`); the deleted-newest-attempt → attempt 2 settlement test
+    and the 12-hex collision step-failure test.
+  - `1df410fbb` (9b): shown-child watch max-wait (1 s), publisher state released on
+    disconnect/switch, sink lookup inside the promise chain, explicit `final-N` selections
+    resolve from disk after a rewind, run-mode prior-context preview reads the shown child,
+    DRY (`InlineViewAddress` once, `formatChildRunLevel`, `bindClientToShownRun` takes a
+    `ChildRunAddress`).
+  - `29612fed7` (9c): run-mode step list interactive, stale INLINE `RUN_VIEW_LOADED` dropped,
+    run-mode banner/search scope/token count via `isRunShown` (`shownRunSummary`),
+    `STOP_CHILD_RUN` (live-bound frames only; Pause/Resume disabled for a live child),
+    summary card **View run →**, docs.
+  - `c265c6197` (9d): `EDIT_INLINE_IN_NEW_RUN` (`InlineEditInNewRun.ts`, reuse rule of note
+    §2.6, `fileChild?` on frames), started-wrapper Test-run refusals removed (Test run also
+    enabled while a run-mode child runs live), buttons, docs.
+  - `32cbf97dc` (9e): `SubWorkflowOutput.summaryLine`, `ChildRunRowReader`,
+    `RUN_VIEW_LOADED.childRunRows`, throttled `CHILD_RUN_ROWS_UPDATED`, row watch.
+  - Review fix (this pass): the missing CHANGELOG **Changed** line for 9d.
+  - Carried into round 10 (verified by reading the code):
+    - **Host view lifecycle (9b regressions).** `WorkflowOrchestrator.loadRunViewForClient`
+      (~:4164) calls `runViewPublisher.forgetClient` _before_ `loadRunViewForClient`, so
+      `bindClientToAddressedLineage` no longer sees the child view being left: leaving a
+      placeholder-bound child for another run skips the root's terminal replay and
+      `activeStepIndices` (the `leavingChildRun` flag only restores the announce).
+      `InlineProjectionService.leaveForSwitch` (~:769) now calls `port.leaveRunMode`, which
+      rebinds and replays the base (or loads a fresh instance) just before switching away,
+      contrary to its own doc. A `publishRunModeView` already awaiting when the client
+      disconnects re-adds `shownRuns` and a watcher that never goes away.
+      `InlineChildRunResolver` (~:137) with an explicit `{pass}` whose recorded attempt was
+      deleted silently falls back to an older attempt instead of `RUN_DELETED`.
+    - **Dashboard (9c/9d bugs).** Nothing in the webview handles `SELECT_PROMPT_FOR_EDIT`, so
+      Edit in a new run on a file child opens with no step selected (the docs promise
+      selection). `REQUEST_ATTACHMENT_TOKEN_COUNTS` is `SERVED` and not in
+      `CHILD_RUN_VIEW_RECORD_READ_TYPES`, so a run-mode frame's token count is refused with a
+      toast (the CHANGELOG claims it works). `OutputSection` (~:287) treats a finished child
+      as live whenever `liveWorkflowSummary` exists (stale `activeWorkflowId`), showing the
+      parent's banner. Missing tests: `stopShownChildRun` refusals and the `stopChild` path,
+      `useEditInNewRun` visibility, the run-mode banner. DRY: the hand-copied executing error
+      in `InlineEditInNewRun.ts:39`, `topInlineFrame(s)` repeated.
+    - **Row data (9e).** `RunViewPublisher` watches every shown run's manifest, timeline and run
+      file even with no `children/`, and each change reads the whole parent `events.jsonl`
+      (`ChildRunRowReader.readSettlements`, `fs.readFile`) — an OOM risk on long runs; it
+      should stream (`RunMetadataScanner.findSubWorkflowSettlements`, `settlementChildKey`)
+      and return early without `children/`. A running child's stamp includes its growing
+      `events.jsonl`, so its change count re-streams the whole timeline every publish.
+      `SubWorkflowStepRunner.readChildSummaryLine` reads the whole child timeline into memory.
+      Rows lack the live activity line, `currentStep` only while `RUNNING`, rows newest-first
+      in `readdir` order, no truncation flag, fallback `summaryLine` keeps newlines. Missing
+      tests: `summaryLine` at settlement, a completed row, attempt order, trailing throttle,
+      `RUN_VIEW_LOADED.childRunRows`, teardown. Nit: `childProgress` sits between another
+      member and its JSDoc in `WorkflowInstanceRegistry.ts` (~:154).
+    - Nits: `PromptEditorSupportService.test.ts` inline `import(...)` types and `as unknown
+as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused `_send`
+      on `bindClientToShownRun`; a `WorkflowOrchestrator.test.ts` mock that no longer proves
+      the pin is dropped; `levelOneWrapper` with no production caller.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass.
 
-1. **Round 9 (queued 2026-12-03): finish round 8 and start the parent's rows.**
-   - 9a. Stop on resume plus the two 7a tests (8a redo).
-   - 9b. Host fixes from the round 8 review (watch, client lifecycle, resolver, prior-context
-     preview in run mode, DRY).
-   - 9c. Webview fixes from the round 8 review (clickable run-mode list, stale snapshot,
-     display sites, child Stop, summary card link, docs).
-   - 9d. Edit in a new run; Test run on started wrappers (8f redo; note §8 round 8 step 5).
-   - 9e. Summary-row data on the host (note §8 round 9 step 1).
-2. **Round 10: summary-row UI, child undo, runs-of-this-step and deletion, attention badge,
-   CLI/MCP** (note §8 round 9 steps 2–6).
-3. **Rounds 11–12: one definition (phase 4)**, opening with the remaining spike scope, plus
+1. **Round 10 (queued 2026-12-03): round 9 fixes, rows on screen, CLI/MCP.**
+   - 10a. Host view-lifecycle fixes and nits (round 9 carry list, first item).
+   - 10b. Dashboard fixes (file-child selection, run-mode token counts, banner, tests, DRY).
+   - 10c. Row-data hardening: streaming, no watch without children, activity line, order.
+   - 10d. Summary-row UI (note §8 round 9 step 2), after 10c.
+   - 10e. CLI and MCP nesting (note §8 round 9 step 6).
+2. **Round 11: changes and undo for a child attempt, runs-of-this-step and child deletion,
+   attention badge** (note §8 round 9 steps 3–5).
+3. **Rounds 12–13: one definition (phase 4)**, opening with the remaining spike scope, plus
    "+N follow-ups" and child follow-ups in the merged view.
-4. **Round 13: file snapshots (phase 5).**
-5. **Round 14: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+4. **Round 14: file snapshots (phase 5).**
+5. **Round 15: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -872,3 +928,11 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
 - **A run-mode step list stays interactive.** Read-only in run mode means no edit affordances,
   not a dimmed, click-dead list: selecting a step (read-only editor), **Open run →** and
   scrolling work. The dim-and-block treatment stays for deleted and system lineages.
+- **A stop naming the recorded attempt latches (round 9).** Between a step settling attempt N
+  and its relaunch attaching N+1, the record still names N, so a late Stop aimed at N stops
+  N+1. Accepted: a stop the user just pressed on that step should not be lost, and nothing
+  retries a workflow step automatically today.
+- **Row data is read only when the shown run has children (round 10).** A run with no
+  `children/` gets no row watch and no timeline read; settlements are streamed, never read
+  whole, because a parent's `events.jsonl` can be hundreds of MB. The UI must allow
+  `worktree`, `failureMessage` and `summaryLine` to be absent while a child runs.

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A child run open in the dashboard keeps its step list clickable (select a step, **Open run →** into a grandchild, scroll) while editing stays off, shows its own run summary, history-search scope and attachment token count, and the header **Stop** stops only that child while it runs. A sub-workflow step's summary card gains **View run →**, and a late snapshot of a child you already left is ignored.
+- An inline workflow whose step has already run can be edited again: **Edit in a new run**, in the breadcrumb bar of a child run you are viewing and in the read-only banner of a started inline workflow, prepares a new run of the parent (reusing the newest unstarted run when its copy of that inline workflow is unchanged, otherwise copying the run you were viewing) and reopens the same inline workflow there, editable. It is refused while the workflow runs. **Test run** is now available on an inline workflow whose step has started, and on a child run you are viewing; it still never touches the parent run.
 - Child run views refresh during streaming, retain explicitly selected runs after rewinds, and show their prior-context output.
 
 - Child attempt allocation tolerates malformed timeline records, and prior context reports invalid child selectors without failing.
