@@ -1278,7 +1278,8 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     phase 5 design.
   - Accepted as recommended: Q1 (launch record in the manifest's
     `launchContext.definitionInputs`), Q2, Q3, Q4, Q8 (with the snapshot dedup), Q9, Q10.
-    **Need Nathan's confirmation (user-visible), proceeding as recommended meanwhile:** Q5
-    (a `finalStep` child's own appends persist into later passes) and Q11 (a child launch
-    inherits the parent's authored root, so a resumed parent's new child sees current
-    settings while the parent keeps its frozen ones).
+    **Confirmed by Nathan (2026-12-03):** Q5 (a `finalStep` child's own appends persist into
+    every later pass; that is how `finalStep` is meant to work), Q11 (a child launch inherits
+    the parent's authored root), the Q6 reversal, and `CTRLYOKE_WORKING_FILE` naming an
+    inline child's `run.json` (a deliberate change to a released env var's meaning in
+    children; document it in the hooks and MCP docs when it lands).
