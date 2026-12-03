@@ -1,6 +1,6 @@
 # Condition presets UX plan
 
-**Status:** implemented through stage 6; final cleanup round queued. Builds on stage 2 of
+**Status:** complete (2026-12-03). All stages implemented and reviewed. Builds on stage 2 of
 `dev/implemented/MCP_STEP_EXECUTION_CONTROLS_PLAN.md`, which added the workflow
 `conditions` map and MCP `{ use: "<name>" }` attachment.
 
@@ -690,14 +690,19 @@ define them in the file.
     its own component, and two tests are thin (root "Reset all to default"
     keeping a referenced preset; Set as default hidden for a preset source).
 
+- **Round 7** (reviewed 2026-12-03, `npm test` green: extension 10140, UI
+  5647, packaging; lint and `check:docs` clean):
+  - The presets-row leading controls (include checkbox, differs badge with
+    Reset, Workflow only with Save to library) are a shared
+    `PresetRowControls` that owns the save state;
+    `workflowConditionsFromRows` drops a redundant filter; panel tests for
+    the root reset keeping referenced presets (step and root-only) and for
+    Set as default hidden for a preset source (`0b992b7ba`).
+
 ### Next
 
-- **Round 7 (queued):** extract the presets-row leading controls (checkbox,
-  differs badge/Reset, Workflow only/Save to library) from
-  `WorkflowPropertiesPanel.tsx` into a shared component; add the two missing
-  panel tests.
-- **Then:** review round 7, mark the spec complete and `git mv` it to
-  `dev/implemented/`.
+- Nothing. Spec complete: the round 6 whole-spec audit found no functional
+  gaps, and round 7 closed the remaining cleanup and test items.
 
 ### Decisions
 
