@@ -4,7 +4,10 @@ import type {
   PreCondition,
   WorkingFile,
 } from "../types/CtrlYokeTypes";
-import { CONDITION_USE_SITES } from "../types/DashboardConstants";
+import {
+  CONDITION_PRESET_USED_AS,
+  CONDITION_USE_SITES,
+} from "../types/DashboardConstants";
 import { resolveRetryBudgetMaxRetries } from "./RetryBudget";
 import {
   MCP_WORKFLOW_STATUS_TOOL_NAME,
@@ -142,7 +145,7 @@ export function materializeMcpScriptPreset(
   if (!result.resolved) {
     const usable = Object.fromEntries(
       Object.entries(workingFile.conditions ?? {}).filter(
-        ([, preset]) => preset.usedAs === "any"
+        ([, preset]) => preset.usedAs === CONDITION_PRESET_USED_AS.ANY
       )
     );
     const list = formatDeclaredPresetList(usable, (name, preset) =>

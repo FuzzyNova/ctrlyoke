@@ -597,22 +597,38 @@ define them in the file.
     warning, dashboard round trip with a read-only display in `StepEditor`
     (`055d8206f`).
 
+- **Round 2** (reviewed 2026-12-03):
+  - Round 1 review fixes: tool view models accept a reference item,
+    script/reference shape swap keeps step fields, clipboard keeps
+    `mcpLiteralEnvKeys`, round-trip covers it, normalizer agrees with the
+    schema on shorthand `use`, reply-to-step copies a reference as written,
+    run-time tests of resolved references (`bc8f6d3b1`).
+  - Stage 1 item 7: `src/types/BuiltInConditionPresets.ts` (`committed`),
+    `_templateMeta.conditions` in `TemplateManager` (an unknown name throws at
+    instantiation; a template's own preset of the same name wins), dialog order
+    follows `_templateMeta.variables` (`85aebbc17`).
+  - Stage 1 item 8: the nine loops use `{ use: committed }` (`2064b516b`).
+  - Stage 2: `append_step` queues `{ type: "script", use, params?, name? }`,
+    materialized at append time; `workflow_status` reports `usedAs`
+    (`c8df90d4c`). Review fix: `usedAs` comparison uses
+    `CONDITION_PRESET_USED_AS`.
+  - **Not done:** Stage 1 item 6 (inline inheritance and extraction). The
+    queued step gave up without changes; it is the first step of round 3.
+
 ### Next
 
-- **Round 2 (queued):**
-  1. Inline inheritance and extraction (Stage 1 item 6, decision 4's
-     "resolves where written"); reply-to-step keeps references.
-  2. Round 1 review fixes: `read_output`/`workflow_status` tool view models
-     with a reference item, `edit_step` swapping a reference step to a script
-     keeps step fields, clipboard keeps `mcpLiteralEnvKeys`, round-trip test
-     covers `mcpLiteralEnvKeys`, `InlineWorkflowNormalizer` agrees with the
-     schema on shorthand `use`, plus run-time tests of a resolved reference
-     (params as env, override-driven retry, parallel member, final step).
-  3. Built-in presets, `_templateMeta.conditions`, dialog order (item 7).
-  4. Convert the nine loops (item 8).
-  5. Stage 2: agents append script steps.
-- **Round 3:** item 9/10 consistency check (docs, CHANGELOG, test gaps), then
-  stage 3 (preset pickers in the three editors).
+- **Round 3 (queued):**
+  1. Stage 1 item 6: inline inheritance resolves in the writing scope, copy and
+     extract carry `conditions`.
+  2. Consistency check (items 9/10): a raw template file's `{ use }` of a name
+     in its `_templateMeta.conditions` is not reported as dangling by the
+     loader/diagnostics (today `WorkflowSchema.test.ts` just ignores the
+     warning for templates); an MCP-appended script step run end to end
+     (literal params, inherited execution fields); docs and CHANGELOG sweep.
+  3. Stage 3a: shared `ConditionSourceSelect` and `PresetReferenceSummary`,
+     wired into `PromptPropertiesDrawer` (including multi-step selection).
+  4. Stage 3b: `WorkflowPropertiesPanel` None / presets / Custom select.
+  5. Stage 3c: `StepEditor` Source select for script steps.
 - **Round 4:** stage 4 (`ConditionPresetsEditor` in the properties panel).
 - **Round 5:** stages 5 and 6 (settings library, defaults, library in the
   panel).
@@ -636,6 +652,15 @@ define them in the file.
   added round 2): an inherited root reference uses the parent's map.
 - **Reply-to-step copies a condition reference as a reference**, not as its
   resolved condition, so the reply keeps following the preset (decision 5).
+- **A reference's `maxRetries` can only lower the preset's budget**; a higher
+  value makes the reference unresolvable (round 2). The stage 3 override input
+  should cap it at the preset's value.
+- **An unknown `_templateMeta.conditions` name fails template
+  instantiation** with "Unknown built-in condition preset" (round 2).
+- **`append_step` returns no `effectiveSettings` entry for a script item**;
+  the entries for prompt items keep their real step indices (round 2).
+- **The workspace loops in `.ctrlyoke/templates/` aren't in the CHANGELOG**:
+  they are this repo's own templates, not shipped ones.
 - **Deferred, low value:** "Did you mean" suggestions for a mistyped
   reference key (`PromptFileParser.getValidKeysAtPointer` only knows
   `$defs/endCondition` keys).
