@@ -151,10 +151,7 @@ import {
   saveTargetAddress,
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
-import {
-  describeRunAddress,
-  isSameRunAddress,
-} from "@root/utils/ChildRunIdentity";
+import { isSameRunAddress } from "@root/utils/ChildRunIdentity";
 import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
 import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import { childRunChangesKey } from "@utils/childRunChanges";
@@ -1749,11 +1746,10 @@ export function createMessageHandlers(
   handlers[MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED] = (message) => {
     const ui = useUiStore.getState();
     const shown = shownRunAddressOfView(
-      ui.displayedViewAddress,
+      ui.appliedViewAddress,
       ui.inlineFrames
     );
-    if (!shown || describeRunAddress(shown) !== describeRunAddress(message.run))
-      return;
+    if (!shown || !isSameRunAddress(shown, message.run)) return;
     useUiStore.setState({ childRunRows: message.rows });
   };
 

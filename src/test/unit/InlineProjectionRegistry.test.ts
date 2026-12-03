@@ -80,4 +80,21 @@ suite("InlineProjectionRegistry frame removal", () => {
     registry.restoreAfterRebind("client", replaced);
     assert.deepStrictEqual(address, base);
   });
+
+  test("drops the client's revision when it disconnects", () => {
+    const base = { kind: "draft", workflowKey: "wf" } as any;
+    let address: WorkflowViewAddress | null = base;
+    const registry = new InlineProjectionRegistry({
+      getViewAddress: () => address,
+      setViewAddress: (_, value) => { address = value; },
+      getViewedWorkflowId: () => null,
+    });
+    registry.clear("client");
+    registry.dropClient("client");
+    expectRevision(registry, "client");
+  });
 });
+
+function expectRevision(registry: InlineProjectionRegistry, clientId: string) {
+  assert.strictEqual(registry.snapshot(clientId).revision, 0);
+}

@@ -302,6 +302,7 @@ export class InlineProjectionRegistry {
   dropClient(clientId: string): void {
     this.changed(clientId);
     this.removeStack(clientId);
+    this.revisions.delete(clientId);
   }
 
   private removeStack(clientId: string): void {

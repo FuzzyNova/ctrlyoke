@@ -162,6 +162,21 @@ suite("ChildRunDeleter", () => {
     assert.ok(!fs.existsSync(anchor));
   });
 
+  test("does not recreate children when the parent run is gone", async () => {
+    const { parent, first, address } = await tree();
+    const parentRunDir = WorkflowPaths.runDir(
+      root,
+      parent.workflowKey,
+      parent.runRef
+    );
+    await fs.promises.rm(parentRunDir, { recursive: true, force: true });
+    assert.strictEqual(
+      await deleteChildRunAttempt({ stateRoot: root, ...idle }, address(first)),
+      false
+    );
+    assert.ok(!fs.existsSync(parentRunDir));
+  });
+
   test("refuses a symlink at the attempt and preserves its target", async () => {
     const { first, address } = await tree();
     const dir = WorkflowPaths.runAddressDir(root, address(first));

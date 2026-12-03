@@ -2170,10 +2170,7 @@ suite("RunViewPublisher child row lifecycle", () => {
       return summary
         ? {
             ...summary,
-            executionState:
-              reads === 1
-                ? EXECUTION_STATES.RUNNING
-                : EXECUTION_STATES.COMPLETED,
+            executionState: EXECUTION_STATES.RUNNING,
           }
         : undefined;
     };
@@ -2194,8 +2191,39 @@ suite("RunViewPublisher child row lifecycle", () => {
       assert.strictEqual(updates.length, 1);
       assert.strictEqual(
         updates[0].summary.executionState,
-        EXECUTION_STATES.COMPLETED
+        EXECUTION_STATES.RUNNING
       );
+    } finally {
+      OutputHistoryManager.prototype.getRunSummaryAtAddress = original;
+      publisher.dispose();
+    }
+  });
+
+  test("dispose cancels a pending shown-child summary retry", async () => {
+    const { publisher, child, inline, registry } = await setUpRun(true);
+    const sent: any[] = [];
+    registry.addViewer("child", inline, (message) => sent.push(message));
+    await publisher.loadShownRunViewForClient(inline, child, (message) => sent.push(message), "child");
+    const original = OutputHistoryManager.prototype.getRunSummaryAtAddress;
+    let reads = 0;
+    OutputHistoryManager.prototype.getRunSummaryAtAddress = async function (
+      this: OutputHistoryManager,
+      ...args: Parameters<OutputHistoryManager["getRunSummaryAtAddress"]>
+    ) {
+      reads += 1;
+      const summary = await original.apply(this, args);
+      return summary ? { ...summary, executionState: EXECUTION_STATES.RUNNING } : undefined;
+    };
+    try {
+      publisher.scheduleShownChildSummary(child);
+      for (let waited = 0; reads === 0 && waited < 5000; waited += 10) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.strictEqual(reads, 1);
+      publisher.dispose();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      assert.strictEqual(reads, 1);
+      assert.strictEqual(sent.filter((m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED).length, 0);
     } finally {
       OutputHistoryManager.prototype.getRunSummaryAtAddress = original;
       publisher.dispose();

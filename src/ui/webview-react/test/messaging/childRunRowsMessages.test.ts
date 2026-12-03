@@ -121,6 +121,24 @@ describe("child run rows in the store", () => {
     expect(names()).toEqual(["refreshed"]);
   });
 
+  it("matches the applied run while navigation to another run is in flight", () => {
+    runViewLoaded({ childRunRows: [row("first")] });
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "parent",
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-next",
+      } as unknown as WorkflowLineageViewAddress,
+    });
+
+    dispatch(MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED, {
+      run: { workflowKey: "parent", runRef: "run-1" },
+      rows: [row("refreshed")],
+    });
+
+    expect(names()).toEqual(["refreshed"]);
+  });
+
   it("ignores an update for a run that is not shown", () => {
     runViewLoaded({ childRunRows: [row("first")] });
 
@@ -143,6 +161,7 @@ describe("child run rows in the store", () => {
   it("accepts an update for the child run a run-mode frame shows", () => {
     useUiStore.setState({
       displayedViewAddress: LEVEL_1,
+      appliedViewAddress: LEVEL_1,
       inlineFrames: [
         {
           depth: 1,

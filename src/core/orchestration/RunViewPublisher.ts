@@ -330,9 +330,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       !isTerminalExecutionState(summary.executionState) &&
       stillShown()
     ) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, CHILD_ROWS_THROTTLE_MS)
-      );
+      const timerKey = `${clientId}:summary-retry`;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          this.childRowTimers.delete(timerKey);
+          resolve();
+        }, CHILD_ROWS_THROTTLE_MS);
+        this.childRowTimers.set(timerKey, timer);
+      });
+      if (!this.childRowTimers.has(timerKey) && !stillShown()) return;
       if (!stillShown()) return;
       summary = await history.getRunSummaryAtAddress(child);
     }
@@ -496,7 +502,11 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   private releaseClientPin(clientId: string): void {
     this.runHistoryCache.unpin(clientId);
     this.host.externalRunWatch.unwatchChildRows?.(clientId);
-    for (const key of [clientId, `${clientId}:summary`]) {
+    for (const key of [
+      clientId,
+      `${clientId}:summary`,
+      `${clientId}:summary-retry`,
+    ]) {
       const timer = this.childRowTimers.get(key);
       if (timer) clearTimeout(timer);
       this.childRowTimers.delete(key);

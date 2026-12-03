@@ -62,7 +62,25 @@ export async function deleteChildRunAttempt(
     parent,
     segment,
   });
-  await fs.mkdir(path.dirname(segmentDir), { recursive: true });
+  try {
+    const parentDir = WorkflowPaths.runAddressDir(stateRoot, parent);
+    const parentStat = await fs.lstat(parentDir);
+    if (!parentStat.isDirectory()) return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    await removeChildRunDefinitionAnchors(stateRoot, run);
+    return false;
+  }
+  try {
+    await fs.mkdir(path.dirname(segmentDir));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      await removeChildRunDefinitionAnchors(stateRoot, run);
+      return false;
+    }
+    if (code !== "EEXIST") throw error;
+  }
   return withFileLock(segmentDir, async () => {
     let stat;
     try {
