@@ -326,6 +326,9 @@ function applyInlineProjectionView(
     sameEpoch,
   });
   if (!sameEpoch) {
+    // Step keys are local to a level. Never attach the parent's source
+    // markers to a newly opened definition; run-mode snapshots supply theirs.
+    useUiStore.setState({ resolvedWorkflowSources: {} });
     ui.setInlineCommitFailure(null);
     applyWorkflowChange({ preserveViewAddress: true });
     // Each level has its own step editor: the level left was parked above, and

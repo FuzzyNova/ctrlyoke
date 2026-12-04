@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InlineProjectionBanners } from "@components/layout/InlineProjectionBanners";
 import { useUiStore } from "@store/uiStore";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
+import { RESOLVED_WORKFLOW_SOURCE_STATES } from "@root/types/DashboardConstants";
 import {
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES,
@@ -66,6 +68,45 @@ describe("InlineProjectionBanners", () => {
   });
 
   afterEach(cleanup);
+
+  it.each(Object.values(RESOLVED_WORKFLOW_SOURCE_STATES))(
+    "shows the file copy notice and %s source state in either frame mode",
+    (sourceState) => {
+      for (const mode of Object.values(INLINE_FRAME_MODES)) {
+        openFrameOnRun(mode);
+        useUiStore.setState({
+          inlineProjectionReadOnly: null,
+          inlineFrames: [
+            {
+              ...useUiStore.getState().inlineFrames[0],
+              fileChild: true,
+              sourcePath: "child.yaml",
+              sourceState,
+              parentContinued: true,
+            },
+          ],
+        });
+        const view = render(<InlineProjectionBanners />);
+        expect(
+          screen.getByText(FILE_WORKFLOW_TEXT.COPY("child.yaml"))
+        ).toBeInTheDocument();
+        expect(screen.queryByText(FILE_WORKFLOW_TEXT.CHANGED) !== null).toBe(
+          sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
+        );
+        expect(screen.queryByText(FILE_WORKFLOW_TEXT.MISSING) !== null).toBe(
+          sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+        );
+        if (mode === INLINE_FRAME_MODES.RUN)
+          expect(
+            screen.getByText(FILE_WORKFLOW_TEXT.PARENT_CONTINUED("child.yaml"))
+          ).toBeInTheDocument();
+        expect(
+          screen.queryByText(INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE)
+        ).not.toBeInTheDocument();
+        view.unmount();
+      }
+    }
+  );
 
   it("renders nothing outside a projection, whatever state is left over", () => {
     useUiStore.setState({

@@ -146,11 +146,12 @@ export function useInlineTestRunControls(): InlineTestRunControls {
       ? top.address
       : null;
   });
-  // A file-backed step has no definition to run as a test until phase 5.
+  // Legacy file children have no recorded copy to test.
   const fileChildRun = useUiStore((s) => {
     const top = topInlineFrame(s);
     return (
       top?.fileChild === true &&
+      !top.sourcePath &&
       topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN
     );
   });

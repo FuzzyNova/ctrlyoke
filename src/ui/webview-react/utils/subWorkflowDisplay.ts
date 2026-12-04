@@ -7,6 +7,8 @@ import {
   isTerminalStepStatus,
   type HarnessId,
   type StepStatus,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
+  type ResolvedWorkflowSourceState,
 } from "@root/types/DashboardConstants";
 import {
   runtimeChildKey,
@@ -15,6 +17,8 @@ import {
 import { formatCostLabel, formatTokenCount } from "@root/utils/TokenFormatting";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import { formatClockDuration } from "./time";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
+import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
 import { getExecutionStateBadgeIcon, isExecutionBusy } from "./status";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
@@ -30,6 +34,37 @@ import {
   classifySubWorkflowWorktree,
   subWorkflowCreatesWorktree,
 } from "@root/utils/WorktreeConfigShape";
+
+export function fileSourceMarker(
+  state: ResolvedWorkflowSourceState | undefined
+): string | undefined {
+  switch (state) {
+    case RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED:
+      return FILE_WORKFLOW_TEXT.CHANGED_MARKER;
+    case RESOLVED_WORKFLOW_SOURCE_STATES.MISSING:
+      return FILE_WORKFLOW_TEXT.MISSING_MARKER;
+    default:
+      return undefined;
+  }
+}
+
+/** A file wrapper's current run-local body, using the inline queue counting rules. */
+export function fileWorkflowSummary(
+  step: SubWorkflowStep,
+  state?: ResolvedWorkflowSourceState
+): string | undefined {
+  if (typeof step.workflow !== "string" || !step.resolvedWorkflow)
+    return undefined;
+  const summary = describeInlineWorkflowDefinition(
+    step.resolvedWorkflow.definition
+  );
+  return [
+    FILE_WORKFLOW_TEXT.RUNS(step.workflow, summary.stepCount),
+    fileSourceMarker(state),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 /** A lane's merge that did not land cleanly (D4e): a badge label and its reason. */
 export interface SubWorkflowMergeWarning {

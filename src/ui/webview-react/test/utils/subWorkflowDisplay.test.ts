@@ -8,9 +8,12 @@ import {
   hasInlineWorktree,
   indexSubWorkflowRanWith,
   resolveEffectiveStepHarness,
+  fileWorkflowSummary,
+  fileSourceMarker,
 } from "@utils/subWorkflowDisplay";
 import {
   HARNESS_IDS,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
   PROMPT_TERMINAL_STATUS,
   STEP_STATUS,
   STEP_TYPES,
@@ -25,6 +28,48 @@ import type {
 
 /** The attempt a `run-<n>` label names, on the one step these tests share. */
 const attemptOf = (run: string) => Number(run.replace("run-", ""));
+
+describe("file snapshot display", () => {
+  const step: SubWorkflowStep = {
+    type: STEP_TYPES.WORKFLOW,
+    workflow: "child.yaml",
+    resolvedWorkflow: {
+      definition: {
+        steps: [
+          { parallel: [{ prompt: "one" }, { prompt: "two" }] },
+          { prompt: "three" },
+        ],
+        finalStep: { prompt: "finish" },
+      },
+      sourcePath: "child.yaml",
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    },
+  };
+  it("counts parallel members like inline bodies and marks changed or missing files", () => {
+    expect(fileWorkflowSummary(step)).toBe("Runs child.yaml · 3 steps");
+    expect(
+      fileWorkflowSummary(step, RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED)
+    ).toBe("Runs child.yaml · 3 steps · File changed");
+    expect(
+      fileWorkflowSummary(step, RESOLVED_WORKFLOW_SOURCE_STATES.MISSING)
+    ).toBe("Runs child.yaml · 3 steps · File missing");
+    expect(
+      fileSourceMarker(RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED)
+    ).toBeUndefined();
+  });
+  it("leaves unrecorded files and inline wrappers alone", () => {
+    expect(
+      fileWorkflowSummary({ type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" })
+    ).toBeUndefined();
+    expect(
+      fileWorkflowSummary({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt: "inline" },
+      })
+    ).toBeUndefined();
+  });
+});
 
 function settled(
   run: string,

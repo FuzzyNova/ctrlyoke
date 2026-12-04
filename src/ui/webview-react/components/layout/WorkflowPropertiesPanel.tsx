@@ -322,6 +322,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
   // A run's name and settings can't change in a run-mode frame, whether or not
   // its steps do (Q3).
   const isRunModeFrame = useIsViewingRunModeFrame();
+  const isFileFrame = useUiStore(
+    (s) => s.inlineFrames[s.inlineFrames.length - 1]?.fileChild === true
+  );
   const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,
@@ -2500,10 +2503,16 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   >
                     {isInlineProjection ? (
                       <InlineTrustedRootsReadOnly
+                        fileChild={isFileFrame}
                         roots={
-                          inheritedTrustedRoots === undefined
-                            ? liveTrustedExternalRoots
-                            : inheritedTrustedRoots
+                          isFileFrame
+                            ? workflowProperties.trustedExternalRoots ===
+                              undefined
+                              ? liveTrustedExternalRoots
+                              : workflowProperties.trustedExternalRoots
+                            : inheritedTrustedRoots === undefined
+                              ? liveTrustedExternalRoots
+                              : inheritedTrustedRoots
                         }
                       />
                     ) : (

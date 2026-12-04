@@ -6,9 +6,14 @@ import {
 } from "@root/types/DashboardConstants";
 import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
 import { Button } from "../shared/Button";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
+import { fileSourceMarker } from "@utils/subWorkflowDisplay";
+import type { ResolvedWorkflowSourceState } from "@root/types/DashboardConstants";
 
 type InlineWorkflowSummaryCardProps = {
   definition: AuthoredInlineWorkflowDefinition;
+  filePath?: string;
+  sourceState?: ResolvedWorkflowSourceState;
   /** Opens the inline workflow's projection. */
   onEdit: () => void;
   /**
@@ -47,6 +52,8 @@ export const InlineWorkflowSummaryCard: React.FC<
   InlineWorkflowSummaryCardProps
 > = ({
   definition,
+  filePath,
+  sourceState,
   onEdit,
   disabled = false,
   disabledReason,
@@ -62,14 +69,18 @@ export const InlineWorkflowSummaryCard: React.FC<
       data-testid="inline-workflow-summary-card"
     >
       <div className="text-xs font-medium text-foreground">
-        {INLINE_WORKFLOW_CARD_TEXT.TITLE}
+        {filePath ? FILE_WORKFLOW_TEXT.TITLE : INLINE_WORKFLOW_CARD_TEXT.TITLE}
       </div>
       <dl className="m-0 flex flex-col gap-1">
         <div className={ROW_CLASS}>
           <dt className={LABEL_CLASS}>
             {INLINE_WORKFLOW_CARD_TEXT.STEPS_LABEL}
           </dt>
-          <dd className="m-0">{summary.stepCount}</dd>
+          <dd className="m-0">
+            {summary.stepCount}
+            {fileSourceMarker(sourceState) &&
+              ` · ${fileSourceMarker(sourceState)}`}
+          </dd>
         </div>
         <div className={ROW_CLASS}>
           <dt className={LABEL_CLASS}>
@@ -133,7 +144,9 @@ export const InlineWorkflowSummaryCard: React.FC<
             disabled={disabled}
             title={disabled ? disabledReason : undefined}
           >
-            {INLINE_WORKFLOW_CARD_TEXT.EDIT}{" "}
+            {filePath
+              ? FILE_WORKFLOW_TEXT.EDIT
+              : INLINE_WORKFLOW_CARD_TEXT.EDIT}{" "}
             {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
           </Button>
         )}

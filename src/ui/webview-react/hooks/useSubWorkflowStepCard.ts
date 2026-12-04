@@ -28,6 +28,7 @@ import {
   getInlineWorktreeDefinedBranch,
   getSubWorkflowMergeWarning,
   hasInlineWorktree,
+  fileWorkflowSummary,
 } from "@utils/subWorkflowDisplay";
 import { useMemo } from "react";
 import type { ExecutionState, StepStatus } from "../types/messages";
@@ -43,6 +44,7 @@ export type SubWorkflowStepCardProps = Pick<
   | "inlineWorkflowTitle"
   | "worktreeBadge"
   | "mergeWarning"
+  | "fileWorkflowSummary"
 >;
 
 /**
@@ -66,6 +68,9 @@ export function useSubWorkflowStepCard(
   const stepKey = isFinalStep
     ? STEP_KEY_FORMAT.FINAL_STEP
     : subStep?._runtime?.stepId;
+  const sourceState = useUiStore((state) =>
+    stepKey ? state.resolvedWorkflowSources[stepKey] : undefined
+  );
   const childRunsMenu = useMemo((): StepChildRunsMenuInput | undefined => {
     const parent = stepChildRunsParentOfView(displayedAddress, inlineFrames);
     if (!subStep || !parent || !stepKey) return undefined;
@@ -111,6 +116,7 @@ export function useSubWorkflowStepCard(
     showFailureWarning:
       status === STEP_STATUS.COMPLETED && !!subStep._runtime?.failureMessage,
     workflowIsInline: isInline,
+    fileWorkflowSummary: fileWorkflowSummary(subStep, sourceState),
     inlineWorkflowTitle: isInline
       ? name?.trim()
         ? name

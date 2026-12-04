@@ -127,6 +127,7 @@ interface WorkflowStepProps {
   showFailureWarning?: boolean;
   /** Workflow steps: true when `workflow` is an inline definition (D13), not a file path. */
   workflowIsInline?: boolean;
+  fileWorkflowSummary?: string;
   /**
    * Workflow steps: the title of an inline definition (its name, else its
    * prompt or script; `getSubWorkflowDisplayName`). A file reference is
@@ -206,6 +207,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   testRunBadge,
   showFailureWarning = false,
   workflowIsInline = false,
+  fileWorkflowSummary,
   inlineWorkflowTitle,
   worktreeBadge,
   mergeWarning,
@@ -431,7 +433,15 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 </span>
               )}
             </div>
-            {(!workflowIsInline || name) && text && (
+            {fileWorkflowSummary && (
+              <div
+                className="mt-0.5 text-xxs text-description-fg"
+                title={fileWorkflowSummary}
+              >
+                {fileWorkflowSummary}
+              </div>
+            )}
+            {!fileWorkflowSummary && (!workflowIsInline || name) && text && (
               <div
                 className={`mt-0.5 text-xxs opacity-60 font-mono truncate ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
                 title={text}

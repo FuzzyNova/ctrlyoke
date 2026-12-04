@@ -24,7 +24,10 @@ import {
   OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
 } from "@/types/messages";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
+} from "@root/types/DashboardConstants";
 
 const { infoMock } = vi.hoisted(() => ({ infoMock: vi.fn() }));
 vi.mock("@utils/logger", () => ({
@@ -158,6 +161,43 @@ beforeEach(() => {
 });
 
 describe("paged RUN_VIEW_LOADED", () => {
+  it("adopts file source markers and clears them on a view without sources", () => {
+    renderHook(() => useInboundMessageRouter());
+    const paged = makePaged();
+    dispatch(
+      MESSAGE_TYPES.RUN_VIEW_LOADED,
+      runViewMessage(paged, {
+        resolvedWorkflowSources: {
+          p1: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+        },
+      })
+    );
+    expect(useUiStore.getState().resolvedWorkflowSources).toEqual({
+      p1: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+    });
+    dispatch(
+      MESSAGE_TYPES.RUN_VIEW_LOADED,
+      runViewMessage(paged, { address: ADDRESS_B })
+    );
+    expect(useUiStore.getState().resolvedWorkflowSources).toEqual({});
+  });
+
+  it("clears source markers during navigation and restores them after a failed load", () => {
+    useUiStore.setState({
+      displayedViewAddress: ADDRESS_A,
+      resolvedWorkflowSources: { p1: RESOLVED_WORKFLOW_SOURCE_STATES.MISSING },
+    });
+    const ui = useUiStore.getState();
+    ui.requestRunViewLoad(ADDRESS_B, []);
+    expect(useUiStore.getState().resolvedWorkflowSources).toEqual({});
+    expect(
+      useUiStore.getState().runViewLoadRollback?.resolvedWorkflowSources
+    ).toEqual({ p1: RESOLVED_WORKFLOW_SOURCE_STATES.MISSING });
+    useUiStore.getState().rollbackRunViewLoad();
+    expect(useUiStore.getState().resolvedWorkflowSources).toEqual({
+      p1: RESOLVED_WORKFLOW_SOURCE_STATES.MISSING,
+    });
+  });
   it("expands aggregate refs once, by reference, before the history is loaded", () => {
     const paged = makePaged();
     const aggregate = paged.history.orderedEntries[0];

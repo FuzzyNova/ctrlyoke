@@ -3105,6 +3105,7 @@ export function createMessageHandlers(
     useUiStore.setState({
       shownRunSummary: message.shownRunSummary ?? null,
       childRunRows: message.childRunRows ?? [],
+      resolvedWorkflowSources: message.resolvedWorkflowSources ?? {},
       shownRunBoundLive: isInlineRunSnapshot && liveState !== undefined,
     });
     ui.setDefinitionChangedOutside(

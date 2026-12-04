@@ -26,6 +26,7 @@ import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { MESSAGE_TYPES } from "@/types/messages";
 import {
   HARNESS_IDS,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -132,6 +133,20 @@ beforeEach(() => {
 });
 
 describe("INLINE_PROJECTION_VIEW", () => {
+  it("does not attach parent source markers to another level's step keys", () => {
+    renderHook(() => useInboundMessageRouter());
+    useUiStore.setState({
+      resolvedWorkflowSources: { p1: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED },
+    });
+    const address = inlineAddress("p1");
+    publishView({
+      frames: [frame(1, address)],
+      base: BASE,
+      address,
+      definition: { steps: [] },
+    });
+    expect(useUiStore.getState().resolvedWorkflowSources).toEqual({});
+  });
   it("loads the innermost snapshot as the client's view", () => {
     openLevel1();
 

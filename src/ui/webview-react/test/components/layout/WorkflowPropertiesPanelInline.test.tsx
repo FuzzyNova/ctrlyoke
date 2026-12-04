@@ -15,6 +15,7 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
 import {
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
@@ -162,6 +163,32 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     expect(
       screen.getAllByText(INLINE_PROJECTION_UI_TEXT.PARENT_CHECKOUT).length
     ).toBeGreaterThan(0);
+  });
+
+  it("shows a file definition frame's own trusted roots read-only", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
+    });
+    openProjection([
+      { ...frame(1, "File child"), fileChild: true, sourcePath: "child.yaml" },
+    ]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      trustedExternalRoots: { value: ["/parent/root"], fromDepth: 0 },
+    });
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ trustedExternalRoots: ["/file/root"] });
+    render(<WorkflowPropertiesPanel />);
+    const roots = screen.getByTestId("inline-trusted-roots");
+    expect(roots).toHaveTextContent("/file/root");
+    expect(roots).not.toHaveTextContent("/parent/root");
+    expect(roots).toHaveTextContent(FILE_WORKFLOW_TEXT.TRUSTED_ROOTS);
+    expect(
+      screen.queryByRole("button", { name: "Trusted External Roots" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Trusted External Roots" })
+    ).not.toBeInTheDocument();
   });
 
   it("shows trusted external roots as the parent's set, read-only", () => {

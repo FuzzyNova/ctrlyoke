@@ -326,12 +326,15 @@ attempt that is running or paused, and refused while the workflow runs. See
 
 ### Following up a child run {#following-up-a-child-run}
 
-A child that is written inside its parent (an inline workflow) stays editable
+A file child with a recorded copy, or a child written inside its parent (an inline workflow), stays editable
 while you view its run, much as a finished run does. Steps that already ran are
 read-only; pending steps can be edited, dragged and deleted, **+ Add step**,
 insert and the step editor's **Update** work for them, and Undo and Redo apply.
-The workflow's name and settings stay read-only. A child that runs a workflow
-file stays read-only: the prompt box is off and its steps only open for reading.
+The workflow's name and settings stay read-only. A file child shows this run's
+copy of its file: edits and follow-ups stay in this run and never change the file.
+Its copy notice explains this; a warning says when the source file changed or
+is missing. **Re-run** of the parent reads the file again. Its wrapper row and
+summary card show the copy's step count and a source marker when needed.
 
 The prompt box sends a follow-up to the child:
 
@@ -348,12 +351,14 @@ then **Continue** runs it). **Stop** stops
 a child that is running on its own. Re-run, Resume, Schedule and Save stay hidden,
 because they would act on the parent. When the parent has already moved past the
 step, a note says that a follow-up changes the step's definition for the parent's
-next run, not what the parent already used.
+next run, not what the parent already used. For a file child, that note instead
+says the follow-up changes only this run's copy.
 
 Selecting a step shows it, and **Runs** on a step lists the runs that step
 started. **Test run** still works while a child run is on
 screen: it tests the definition in its own Test run lineage and leaves the child
-run alone. A child that runs a workflow file has no Test run. **Edit in a new
+run alone. A file child offers **Test run** once its parent has read the file;
+it tests this run's copy, including its follow-ups. **Edit in a new
 run** in the breadcrumb bar prepares an unstarted run of the parent and reopens
 the same inline workflow in it, editable; see
 [Editing after a run](/workflows/sub-workflow-steps#editing-after-a-run).

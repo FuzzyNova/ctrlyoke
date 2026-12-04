@@ -11,6 +11,8 @@ import {
 import { useEditInNewRun } from "@hooks/useEditInNewRun";
 import { useUiStore } from "@store/uiStore";
 import { topInlineFrame } from "@utils/viewAddress";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
+import { RESOLVED_WORKFLOW_SOURCE_STATES } from "@root/types/DashboardConstants";
 import { StatusBanner, STATUS_BANNER_TONES } from "../shared/StatusBanner";
 
 /**
@@ -36,6 +38,11 @@ export const InlineProjectionBanners: React.FC = () => {
   const setCommitFailure = useUiStore((s) => s.setInlineCommitFailure);
   const editInNewRun = useEditInNewRun();
   const editableRunMode = useIsEditableRunModeFrame();
+  const fileFrame = useUiStore((s) => topInlineFrame(s));
+  const file = fileFrame?.sourcePath ?? fileFrame?.label ?? "";
+  const continuedNote = fileFrame?.fileChild
+    ? FILE_WORKFLOW_TEXT.PARENT_CONTINUED(file)
+    : INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE;
   const parentContinued = useUiStore(
     (s) => topInlineFrame(s)?.parentContinued === true
   );
@@ -44,6 +51,33 @@ export const InlineProjectionBanners: React.FC = () => {
 
   return (
     <>
+      {fileFrame?.fileChild && (
+        <StatusBanner
+          tone={STATUS_BANNER_TONES.INFO}
+          icon="files"
+          aria-label={FILE_WORKFLOW_TEXT.TITLE}
+        >
+          {FILE_WORKFLOW_TEXT.COPY(file)}
+        </StatusBanner>
+      )}
+      {fileFrame?.fileChild &&
+        (fileFrame.sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED ||
+          fileFrame.sourceState ===
+            RESOLVED_WORKFLOW_SOURCE_STATES.MISSING) && (
+          <StatusBanner
+            tone={STATUS_BANNER_TONES.WARNING}
+            icon="warning"
+            aria-label={
+              fileFrame.sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
+                ? FILE_WORKFLOW_TEXT.CHANGED_MARKER
+                : FILE_WORKFLOW_TEXT.MISSING_MARKER
+            }
+          >
+            {fileFrame.sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
+              ? FILE_WORKFLOW_TEXT.CHANGED
+              : FILE_WORKFLOW_TEXT.MISSING}
+          </StatusBanner>
+        )}
       {readOnly && (
         <StatusBanner
           tone={STATUS_BANNER_TONES.WARNING}
@@ -67,9 +101,9 @@ export const InlineProjectionBanners: React.FC = () => {
         <StatusBanner
           tone={STATUS_BANNER_TONES.INFO}
           icon="info"
-          aria-label={INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE}
+          aria-label={continuedNote}
         >
-          {INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE}
+          {continuedNote}
         </StatusBanner>
       )}
       {commitFailure && (

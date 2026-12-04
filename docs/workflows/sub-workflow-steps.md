@@ -835,21 +835,23 @@ example after a **Continue from step**) adds the attempt to its crumb, `Verify
 #2`, with a menu for the other attempts; a `finalStep` crumb shows its pass, such
 as `Final Step Pass 2`, with a menu for the other passes. The step on screen
 shows the attempt the parent step recorded. A step that has not run yet opens
-its editable definition at the same address. A file-backed step opens only once it
-has run.
+its editable definition at the same address. A file-backed step opens once its
+parent run has read and recorded the file.
 
 ### Following up a child {#following-up-a-child}
 
-A child whose steps are written inside its parent (an inline workflow) can be
-extended and corrected from its own view. The child's definition lives in the
-root run's inline wrapper, so everything you change there is saved to the parent
-run.
+A joined file or inline child can be extended and corrected from its own view.
+The child's definition lives in the root run's wrapper, as a recorded file copy
+or an inline workflow, so changes there are saved to the parent run.
+For a file child, the copy notice explains that edits never change the file and
+stay in this run. A warning reports a changed or missing source file; **Re-run**
+of the parent reads the file again and does not carry these follow-ups forward.
 
 - **Steps that ran are read-only.** Pending steps can be edited, dragged and
   deleted, and **+ Add step**, insert and **Update** work on them. A step that has
   started can't be changed, and the child's name and settings can't be changed
-  from its view (use **Edit in a new run** for those). A child that runs a
-  workflow file, and anything below one, is read-only.
+  from its run view. In a file definition frame, trusted external roots are
+  read-only and come from the file itself.
 - **Queue** appends the step to the child. It runs the next time the child runs,
   whether the parent re-enters the step or you continue the child.
 - **Run** appends the step and continues the child on its own, in the checkout it
@@ -861,7 +863,8 @@ run.
   hidden, since they act on the parent.
 - **The parent does not re-run.** A follow-up changes what the child contains for
   the parent's _next_ run of this step, not what the parent already used. When the
-  parent has moved past the step, a note on the child's view says so. A
+  parent has moved past the step, a note on the child's view says so. For a file
+  child, this note explains that the follow-up changes only this run's copy. A
   follow-up added to a `finalStep` child is part of its definition, so later
   passes of the `finalStep` run it too. For the same reason, a step that any
   earlier pass ran (or any other attempt of the same step) cannot be edited,
@@ -899,7 +902,16 @@ or any child run inside it, that is running or paused (stop it first). Any other
 
 ### Editing after a run {#editing-after-a-run}
 
-A started step and its child run are history, so they cannot be edited. Choose
+Steps that already ran stay read-only; pending steps and follow-ups in a joined
+file or inline child can be edited from its dashboard run view. A file child
+shows this run's copy: changes stay in this run and never change its source file.
+Its notice says when that file changed since it was read, or is missing.
+**Re-run** of the parent reads the file again, without this run's follow-ups.
+The wrapper row and summary card show the copy's step count and a marker when
+the source changed or disappeared. In a file definition frame, properties are
+editable except trusted external roots; in run mode, all properties are read-only.
+
+To change an inline workflow for a new parent run, choose
 **Edit in a new run**, in the breadcrumb bar of a child run or in the read-only
 banner of a started step's definition, to change that inline workflow for the
 next run. ctrlyoke prepares an unstarted run of the parent and reopens the same
@@ -909,14 +921,17 @@ It reuses the newest unstarted run of the workflow when the inline workflow ther
 is identical to the one on screen. Otherwise it makes a new run from the one you
 were viewing, so you never land on a different definition than the one you saw.
 It is refused while the workflow is running, like any new run. A step that runs a
-workflow file has no definition to edit here: the new run opens with that step
+workflow file has no copy yet in the new run: it opens with that step
 selected so you can open its file.
 
 A child run has no independent lineage, so the header never offers
 **Re-run** on it. To test an inline child on its own, open it inline from its
 parent and use [Test run](#test-run) there, whether or not the step has started
 in its parent run. A child that
-runs a workflow file has no Test run: open that file to run it on its own. You
+runs a workflow file has **Test run** once its parent run has read the file.
+It tests this run's copy, including follow-ups and nested file copies, using
+the file's own settings and reference base. Before that, open the file to run
+it on its own. You
 can [continue a joined file or inline child directly](#continuing-a-child-run-directly), or continue
 the parent run instead.
 A re-run of a child workflow is refused from every surface, including

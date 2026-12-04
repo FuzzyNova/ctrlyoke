@@ -59,6 +59,7 @@ import type {
   TemplateCatalogItem,
   ChildRunRowData,
   StepChildRunEntry,
+  RunViewLoadedMessage,
 } from "@root/types/WebviewMessageTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
@@ -127,6 +128,9 @@ export interface RunViewLoadRollback {
    * restores these with it.
    */
   childRunRows: ChildRunRowData[];
+  resolvedWorkflowSources: NonNullable<
+    RunViewLoadedMessage["resolvedWorkflowSources"]
+  >;
   shownRunSummary: RunSummary | null;
   shownRunBoundLive: boolean;
 }
@@ -733,6 +737,9 @@ interface UiState {
    * `CHILD_RUN_ROWS_UPDATED` while that same run stays shown.
    */
   childRunRows: ChildRunRowData[];
+  resolvedWorkflowSources: NonNullable<
+    RunViewLoadedMessage["resolvedWorkflowSources"]
+  >;
   /** The run-mode frame's child run is the live instance this client is bound to (its snapshot carried live state). */
   shownRunBoundLive: boolean;
   /**
@@ -1622,6 +1629,7 @@ const initialState: UiState = {
   runSummaries: [],
   shownRunSummary: null,
   childRunRows: [],
+  resolvedWorkflowSources: {},
   shownRunBoundLive: false,
   viewedLineageIsSystemGenerated: false,
   displayedViewAddress: null,
@@ -2945,6 +2953,7 @@ export const useUiStore = create<UiState & UiActions>()(
           viewedLineageIsSystemGenerated:
             previous.viewedLineageIsSystemGenerated,
           childRunRows: previous.childRunRows,
+          resolvedWorkflowSources: previous.resolvedWorkflowSources,
           shownRunSummary: previous.shownRunSummary,
           shownRunBoundLive: previous.shownRunBoundLive,
         };
@@ -2970,6 +2979,7 @@ export const useUiStore = create<UiState & UiActions>()(
           ...(addressChanged
             ? {
                 childRunRows: [],
+                resolvedWorkflowSources: {},
                 shownRunSummary: null,
                 shownRunBoundLive: false,
               }
@@ -3251,6 +3261,7 @@ export const useUiStore = create<UiState & UiActions>()(
           contentPreviewModal: null,
           harnessDetectionRetryResult: null,
           childRunRows: [],
+          resolvedWorkflowSources: {},
           inlineFrames: [],
           inlineProjectionBase: null,
           inlineBaseLabel: null,

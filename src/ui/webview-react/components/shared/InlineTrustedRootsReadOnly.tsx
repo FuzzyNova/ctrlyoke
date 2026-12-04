@@ -1,5 +1,6 @@
 import React from "react";
 import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
 
 /**
  * An inline workflow's Trusted External Roots: always the top-level workflow's
@@ -8,7 +9,8 @@ import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
  */
 export const InlineTrustedRootsReadOnly: React.FC<{
   roots: readonly string[] | null;
-}> = ({ roots }) => (
+  fileChild?: boolean;
+}> = ({ roots, fileChild }) => (
   <div data-testid="inline-trusted-roots" className="flex flex-col gap-1">
     {roots === null || roots.length === 0 ? (
       <p className="m-0 text-xs text-foreground">None</p>
@@ -22,7 +24,9 @@ export const InlineTrustedRootsReadOnly: React.FC<{
       </ul>
     )}
     <p className="m-0 text-xxs text-description-fg">
-      {INLINE_PROJECTION_UI_TEXT.TRUSTED_ROOTS_PARENT_NOTE}
+      {fileChild
+        ? FILE_WORKFLOW_TEXT.TRUSTED_ROOTS
+        : INLINE_PROJECTION_UI_TEXT.TRUSTED_ROOTS_PARENT_NOTE}
     </p>
   </div>
 );

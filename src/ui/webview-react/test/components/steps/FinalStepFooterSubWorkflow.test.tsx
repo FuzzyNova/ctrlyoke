@@ -7,6 +7,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
   FINAL_STEP_PHASES,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
   MESSAGE_TYPES,
   STEP_KEY_FORMAT,
   STEP_STATUS,
@@ -66,6 +67,26 @@ beforeEach(() => {
 });
 
 describe("FinalStepFooter with a workflow final step", () => {
+  it("shows the recorded file copy's count and source marker", () => {
+    useUiStore.setState({
+      resolvedWorkflowSources: {
+        [STEP_KEY_FORMAT.FINAL_STEP]: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+      },
+    });
+    renderFooter({
+      type: "workflow",
+      workflow: "child.yaml",
+      resolvedWorkflow: {
+        definition: { steps: [{ prompt: "one" }] },
+        sourcePath: "child.yaml",
+        sourceHash: "a".repeat(64),
+        loadedAt: 1,
+      },
+    });
+    expect(
+      screen.getByText("Runs child.yaml · 1 step · File changed")
+    ).toBeInTheDocument();
+  });
   it("titles the card with the step's own name, not the inner script", () => {
     renderFooter(finalChild());
 

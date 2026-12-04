@@ -221,6 +221,19 @@ describe("Test run controls inside an inline workflow", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each(Object.values(INLINE_FRAME_MODES))(
+    "enables Test run on a recorded file frame in %s mode",
+    (mode) => {
+      openFrame({ mode, fileChild: true, sourcePath: "child.yaml" });
+      render(<SlotsHarness />);
+      expect(button()).toBeEnabled();
+      fireEvent.click(button());
+      expect(getVsCodeApi().postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.RUN_INLINE_TEST })
+      );
+    }
+  );
+
   it("is disabled while a commit has failed and the reload is pending", () => {
     openFrame();
     useUiStore.setState({

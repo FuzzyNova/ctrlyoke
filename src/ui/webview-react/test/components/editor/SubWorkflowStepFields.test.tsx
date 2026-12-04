@@ -17,6 +17,8 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { hostedFetch } from "@utils/hostedApi";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
 import { useUiStore } from "@store/uiStore";
+import { FILE_WORKFLOW_TEXT } from "@/constants";
+import { RESOLVED_WORKFLOW_SOURCE_STATES } from "@root/types/DashboardConstants";
 import { useInlineCopyStore } from "@store/inlineCopyStore";
 import {
   EDITOR_TARGET_KINDS,
@@ -76,6 +78,44 @@ function replyWithReference(path: string, targetKey: string | undefined) {
     targetKey,
   } as never);
 }
+
+it("shows a file snapshot summary and source marker and opens the run's copy", () => {
+  useUiStore.getState().resetUi();
+  const saved = {
+    type: STEP_TYPES.WORKFLOW,
+    workflow: "child.yaml",
+    _runtime: { stepId: "file-id" },
+    resolvedWorkflow: {
+      definition: { steps: [{ prompt: "first" }, { prompt: "follow-up" }] },
+      sourcePath: "child.yaml",
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    },
+  };
+  useWorkflowStore.getState().setPrompts([saved] as never);
+  useEditorStore.getState().enterEditMode(0, saved as never);
+  useUiStore.setState({
+    displayedViewAddress: {
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      workflowKey: "parent" as never,
+      runRef: "run-1" as never,
+    },
+    resolvedWorkflowSources: {
+      "file-id": RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+    },
+  });
+  render(<SubWorkflowStepFields disabled={false} />);
+  const card = screen.getByTestId("inline-workflow-summary-card");
+  expect(card).toHaveTextContent(FILE_WORKFLOW_TEXT.TITLE);
+  expect(card).toHaveTextContent("2 · File changed");
+  fireEvent.click(screen.getByRole("button", { name: /Open this run's copy/ }));
+  expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+      segment: "file-id",
+    })
+  );
+});
 
 function replyWithValidation(
   requestId: string,

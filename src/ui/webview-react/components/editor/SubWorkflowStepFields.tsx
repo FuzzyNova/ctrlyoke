@@ -456,6 +456,14 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     JSON.stringify(savedInline) !==
       JSON.stringify(subWorkflowInline?.definition);
   const segment = editedWrapperSegment();
+  const fileSnapshot =
+    editedStep &&
+    isSubWorkflowStep(editedStep) &&
+    typeof editedStep.workflow === "string" &&
+    editedStep.workflow === subWorkflowPath
+      ? editedStep.resolvedWorkflow
+      : undefined;
+  const sourceStates = useUiStore((state) => state.resolvedWorkflowSources);
   const editDisabledReason =
     projectionReadOnly?.message ??
     (disabled
@@ -599,7 +607,29 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
 
   return (
     <div className="flex flex-col gap-3">
-      {subWorkflowInline === null ? fileField : inlineField}
+      {subWorkflowInline === null ? (
+        <>
+          {fileField}
+          {fileSnapshot && (
+            <InlineWorkflowSummaryCard
+              definition={fileSnapshot.definition}
+              filePath={subWorkflowPath}
+              sourceState={segment ? sourceStates[segment] : undefined}
+              onEdit={() => {
+                if (segment) openInlineWorkflowStep(vscode, segment);
+              }}
+              {...(editDisabledReason
+                ? {
+                    disabled: true as const,
+                    disabledReason: editDisabledReason,
+                  }
+                : { disabled: false as const })}
+            />
+          )}
+        </>
+      ) : (
+        inlineField
+      )}
       <div className="flex flex-col gap-1">
         <label
           htmlFor={SUB_WORKFLOW_EDITOR_CONTROL_IDS.onFail}
