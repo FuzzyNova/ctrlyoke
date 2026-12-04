@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phase 4; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4 closing, phase 5 design; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -19,8 +19,8 @@ the INLINE `levels`, `InlineChildRunResolver`, frame modes, one breadcrumb, summ
 child undo, runs-of-this-step, attention badge and the CLI/MCP gaps. Its §8 is the step
 breakdown; its §10 amendments are applied below.
 `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` is the same for phase 4 (rounds 15–18),
-as corrected by the Decision "Phase 4 design note review (round 14)"; its §12 amendments are
-applied here once the corrected note is reviewed.
+as corrected by the Decision "Phase 4 design note review (round 14)"; its §12 amendments were
+applied to the body above in the round 20 review.
 
 ## Why
 
@@ -44,13 +44,15 @@ keeping those consistent:
 
 ## The model
 
-1. **One definition.** A child's definition exists only in its parent run: the inline step's
-   `workflow` object, or, for a file child, the file's contents recorded on the parent step when
-   it launched (see "File children"). A child run stores **execution only**: per-step runtime
-   keyed by `stepId`, its root runtime, launch record, timeline and output. Appending, editing,
-   removing or reordering steps in a child (dashboard, CLI, MCP) edits the parent run's step
-   directly. Re-run and **New Run (Don't Start)** of the parent carry it, exactly as for a
-   top-level run.
+1. **One definition.** A child's definition exists only in its **root** run's file: the inline
+   step's `workflow` object, or, for a file child, the file's contents recorded on the parent
+   step when it launched (see "File children"). A nested child's definition is a wrapper nested
+   inside its ancestors' wrappers (phase 4 does this for inline chains; file children follow in
+   phase 5). A child run stores **execution only**: per-step runtime keyed by the step's stable
+   inline id, its root runtime, timeline and output; the launch record is in its manifest.
+   Appending, editing, removing or reordering steps in a child (dashboard, CLI, MCP) edits the
+   root run's file directly; lock order is the root run file, then the child's `run.json`.
+   Re-run and **New Run (Don't Start)** of the parent carry it, exactly as for a top-level run.
 2. **One view.** Opening an inline step on a parent run is the child:
    - on a draft or unstarted run: the editable definition, empty output pane (as today);
    - on a run where the step has run: the child run's output and steps, and you can append
@@ -79,15 +81,23 @@ run-<ts>/
     <step12>/2/                 the same step relaunched in this parent run (retry, continue)
     final-<pass>/1/             finalStep pass N (1-based)
     <member12>/1/               parallel member (members already have their own stepId)
-      run.json                  child execution state: root runtime, stepRuntime{stepId}, launch record
-      manifest.json, events.jsonl, live-usage.json
+      run.json                  child execution state: root runtime, stepRuntime{id} keyed by stable
+                                inline id, finalStepRuntime, child-local timelineRevision
+      manifest.json             launch record in launchContext.definitionInputs
+      events.jsonl, live-usage.json
       children/…                grandchildren, same shape
 ```
 
 - **Segments.** Level 1 uses the carried `stepId`'s 12-hex short form (see Decisions: Windows
-  path length) or `final-<pass>`; deeper levels use the
-  positional ids inline paths already use (I10). Each segment directory holds numbered
+  path length) or `final-<pass>`; deeper levels use the launching step's stable inline id
+  (`p3`), persisted in the run file's inline body. Each segment directory holds numbered
   **attempts**: every launch of that step in this parent run.
+- **Stable inline ids.** Each inline step's id and each group's id is persisted as
+  `_runtime: { stepId }` / `_runtime: { groupId }` in the run file's inline bodies: anchored,
+  run-file only, stripped by Save, Save As, Extract and `seedNewRun`. A new step gets the next
+  unused id, never a recomputed one.
+- **File children until phase 5.** A file child, and every child below one, keeps the phase 2
+  self-contained layout (its own `workflow.ctrlyoke.json`).
 - **Address.** Extend the INLINE view address (`{workflowKey, kind: "inline", base,
 inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-level
   `{pass?, attempt?}` (`levels`) selects which execution the view shows. Default: the attempt
@@ -97,8 +107,9 @@ inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-l
   each frame is in **definition** or **run** mode depending on what is on disk. That one address drives the merged view, the breadcrumb, MCP and
   the CLI. A `ChildRunAddress` helper converts it to the directory path.
 - **CLI spelling.** `--run <runRef> --child <segment>[/<segment>…][#<attempt>]`, e.g.
-  `--child final-2/p3#1`. `history show`/`history steps` accept it; `continue` and `append`
-  accept it from phase 4 (refused until then). There is no `read-output` command:
+  `--child final-2/p3#1`. `history show`/`history steps` accept it; from phase 4 so do
+  `continue`, `append` (which always continues) and `step edit|remove|reorder`; `rerun --child`
+  stays refused. `CTRLYOKE_WORKING_FILE` inside a joined child names its `run.json`. There is no `read-output` command:
   `history show --child --step` covers it.
 - **`WorkflowPaths`.** New builders and parsers for nested run dirs
   (`parseRunArtifactPath`, `parseWorkingFileAddressFromPath`, `definitionAnchorLayout`,
@@ -140,14 +151,23 @@ resolvedWorkflowPath?}` on a queue step or member, `childRunsByPass?: {[pass]: �
 - **Loading a child** builds its definition from the parent run's step (inline: the step's
   `workflow`; file: the recorded snapshot), layers the inherited settings (`layerInlineRoot`,
   pure), then the launch record (settings defaults applied at launch, `--var` overrides,
-  parent definition revision). The launch record replaces the settings-defaulted keys
-  `PromptFileLoader` writes into a child's root today, so a resume after a settings change
-  still runs with what it launched with.
-- **Runtime files.** The child writes only `run.json` (`stepRuntime[stepId]` + root runtime)
+  parent definition revision). The launch record is in the child manifest's
+  `launchContext.definitionInputs`, anchored by `launchContextHash` (which a joined child must
+  have); `run.json` holds runtime only. Settings defaults overwrite their keys. A wrapper body
+  hash and a builder version are recorded; a built-hash mismatch on an unchanged body is a
+  logged warning. The launch record replaces the settings-defaulted keys `PromptFileLoader`
+  writes into a child's root today, so a resume after a settings change still runs with what
+  it launched with.
+- **Inheritance.** A child inherits the parent's _authored_ root (`authoredWorkingRoot`), not
+  its settings-backfilled one, and takes settings defaults from its own launch. Launch,
+  projection, preview and Test run layer the same root.
+- **Runtime files.** The child writes only `run.json` (`stepRuntime[id]` + root runtime)
   from `WorkingFileManager.writeQueueState`; it never writes a definition. A shared
-  **join-on-read** helper presents `steps[i]._runtime` to the ~30 run-file readers
-  (`RunViewPublisher`, `StepStatusDerivation`, `GlobalWorkflowStatusService`,
-  `HistoryInspectionCommands`, …) so most stay unchanged.
+  **join-on-read** helper (`ChildRunStore`) presents `steps[i]._runtime` to the ~30 run-file
+  readers (`RunViewPublisher`, `StepStatusDerivation`, `GlobalWorkflowStatusService`,
+  `HistoryInspectionCommands`, …): each switches from a child path to the run address; their
+  logic is unchanged. A child's timeline commits a definition snapshot only when its built
+  definition changes (child-local `timelineRevision`).
 - **Mutations.** `RunContinuationService` (shared by CLI and MCP) and the orchestrator's
   `applyRunAddressedMutation` / `dispatchDefinitionMutation` gain a child arm: resolve the
   parent run and inline path, join the child's runtime for the guards (`hasStarted`,
@@ -164,11 +184,24 @@ resolvedWorkflowPath?}` on a queue step or member, `childRunsByPass?: {[pass]: �
   `assertUndoRedoPreservesExecutedSteps` against the child's runtime. The child queue's
   in-memory `runtimeArchive` stays where it is.
 - **`finalStep`.** All passes share `finalStep.workflow`, so a follow-up appended in pass N's
-  child changes later passes. Intended.
+  child changes later passes. Intended; it requires the live parent to adopt the disk
+  `finalStep` definition on merge, and a `finalStep` child that appends to itself keeps those
+  steps in every later pass. Because every attempt of a segment and every pass share one
+  wrapper body, a step that any of those children ran counts as executed for an edit through
+  any of them (appends stay allowed).
 - **Parallel members** launch from the definition prepared at group preflight; once the group
   starts its members are started steps, so the preflight copy and the parent can't diverge.
-- **Resume/continue** of a child rebuilds from the parent step at the parent revision recorded
-  in the launch record, then continues as today (`executeContinuationAtRun`).
+- **Resume/continue** of a child rebuilds from the parent step's current definition and the
+  launch record's inputs (inherited parent root, host vars, settings defaults), then continues
+  as today (`executeContinuationAtRun`); the recorded parent revision bounds `$parent:` reads.
+  A direct child continue takes the root lock through `RunTreeLockHost` (core, shared with the
+  CLI) and is refused while the root executes; continuing the root while one is held is
+  refused. `isRunInFlight`, undo's in-flight refusal and status (`ctrlyoke status`,
+  `global_status`) count a lock's `executingChildren`. The definition write never goes
+  through the live parent; only execution joins the live tree.
+- **Phase 4 scope.** Inline chains only. Settings edits, "continue from step N" inside a
+  child, Re-run of a child and every action on a file child (or below one) stay refused with
+  `ChildRunDirectActionError`.
 - **Re-run** applies only to top-level runs. A child is re-run by re-running its parent;
   `seedNewRun`'s child refusal goes away because children are no longer lineages.
 
@@ -233,7 +266,8 @@ Test run; the child-run test resolution added in `ab3c2bc3c` (`RESOLVE_CHILD_RUN
     today; `validateRecordedWorktree`);
   - **Open →**, which drills into the child (the merged view at its address);
   - from phase 4, a "+N follow-ups" note when steps were appended in the child after it
-    settled (the count needs phase 4's runtime-only `run.json`).
+    settled: N = queue steps beyond the step count recorded in the parent's latest settlement
+    of that attempt (`SubWorkflowOutput.stepCount`).
 
   The row is live while the child runs (its current step; see Decisions, round 10), from the child's
   own runtime, which the parent's view publisher can read directly because the child lives in
@@ -330,7 +364,10 @@ Each phase leaves `main` working.
   conversation to continue, so blocking it adds friction for no safety gain. Instead the child
   view shows a note ("The parent has continued past this step; this follow-up changes this
   step's definition for the next run of the parent, not what the parent already used"), and the
-  parent's summary row shows "+N follow-ups".
+  parent's summary row shows "+N follow-ups". The note shows on a run-mode frame once the
+  parent has moved past the wrapper step (it completed, or the parent records a later attempt
+  or pass); never while the parent step still waits on the child, nor for a failed child the
+  parent would re-enter on continue.
 
 - **Undo from the parent's summary row** is allowed (see Dashboard).
 
@@ -382,6 +419,10 @@ It settles the lock order between the parent run file and the child's `run.json`
 first), whether the guards work on a joined view without rewriting each one, and whether the
 rebuilt definition matches what launched (settings defaults, `--var` overrides, inherited
 layer).
+
+**Outcome (rounds 15–18):** the spike passed its gate; the fallback below was not taken. Stable
+ids landed first, and a derived legacy copy was kept until the gate and removed in the flip
+(`4a7abc154`).
 
 **If that round fails,** fall back to keeping the child's own definition copy (phase 2's layout
 made permanent) plus a write-back of child definition changes into the launching parent run.
@@ -1347,6 +1388,64 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     - Webview tests cast `as unknown as` view addresses; `useInlineTestRunControls`
       re-derives the editable-frame predicate instead of `useIsEditableRunModeFrame`.
 
+- **Round 20 (reviewed 2026-12-04): round 19 fixes, Q11 switch, cleanup.** All five steps
+  landed; `npm test` green (extension 10433, ui 5655, packaging). Reviewed by two independent
+  subagent passes over the diffs; the important findings confirmed by reading the code. The
+  `committed` end-condition preset was relied on for every step.
+  - `f970c7841` (20-fix1): `promoteChildRun` rebuilds `results` on a launch swap
+    (`createPendingResult`); `RecordedWorktreeValidator` is the single source for undo's
+    worktree check and ancestor walk; `resolveViewedWorkingFilePath` private again; a launch
+    retry rewrites the staging manifest's `launchContext`; `cli-subworkflow` teardown asserts
+    `checked > 0` with per-scenario opt-outs.
+  - `62de1bd6b` (20-fix2): the transaction's executed/started guards take the union over
+    sibling attempts and `final-<pass>` children; joined frames' mutations must target the
+    frame's address (`assertTargetsShownJoinedChildRun`); `parentContinued` per the round 19
+    rule; `directChildContinues` owner-only; Stop latched while a direct continue prepares
+    (`preparingDirectContinues`, router option `preparingChild`); "+N follow-ups" nits.
+  - `9533f52c4` (20-fix3): Continue on a completed child with a queued step (host:
+    `assertRunHasWorkToContinue`'s `hasQueuedWork`); `isEditableRunModeState` single-sources
+    the editable-frame predicate; webview address builders `test/fixtures/viewAddresses.ts`.
+  - `7adb8405a` (18d): the launch records `authoredWorkingRoot(parent)` as the inherited root
+    (`inheritedParentRootOf`, `InlineSubWorkflowMaterializer.ts`); old records replay as
+    recorded; `CHILD_DEFINITION_BUILDER_VERSION` unchanged (the builder did not change).
+  - `2cacc44f5` (18e): `assertChildRunActionAllowed` gained a `joined` flag (a no-op: joined
+    edit/append already returned early); `createChildRunDraft` renamed
+    `createFileChildRunDraft`; CHANGELOG rewritten. The shadow writes were already gone in
+    `4a7abc154`; the dead-method scan found nothing in phase 4 files.
+  - Spec: the phase 4 design note's §12 amendments applied to the body in this review.
+  - Carried into round 21 (verified by reading the code unless marked):
+    - **Important: completed-step edit skips the address check.** `UPDATE_PROMPT` with
+      `rewindCompletedStep` and a RUN address goes to `updateCompletedPromptInQueue`
+      (`WorkflowStepHandlers.ts` ~237), which never calls `assertTargetsShownJoinedChildRun`, so
+      a stale root-addressed edit from a joined frame rewinds the root.
+    - **Important: Dry Run preview uses the backfilled root.**
+      `ExecutionPreviewService.buildSubWorkflowStepPreview` (~1074) passes `request.workflow`
+      (the working file) to `materializeInlineSubWorkflow` without `authoredWorkingRoot`, so a
+      dashboard Dry Run of a resumed run previews a child with stale settings. The
+      `SubWorkflowStepRunner` ~796 change has no test.
+    - **Sibling reads are unlocked and fail open** (`ChildDefinitionTransaction.ts` ~300-330):
+      a live sibling can start a step between the read and the commit; an unreadable or
+      newer-version sibling `run.json` is skipped. The sibling view re-implements
+      `joinChildRun`; `assertInlineIdsPreserved` checks only the own child.
+    - Stop window: after the preparation latch clears, `republishShownRun` is still in flight
+      and a Stop is refused; the post-race `stopRequested` branch is dead; a republish failure is
+      only logged after the caller resolved.
+    - `validateContinuationTarget` no longer enforces trust for a completed untrusted child with
+      a queued step (callers check `assertChildRunContinuable` first; the test was weakened).
+    - The queued-work predicate exists twice (host `!hasStarted && terminalStatus === undefined`,
+      webview `!hasStartedLive`) and neither ignores disabled steps. `continue --child` on a
+      completed child with a queued step is undocumented for the CLI.
+    - `assertChildRunActionAllowed`'s `joined` parameter is redundant; its test covers a
+      combination no caller produces. `createFileChildRunDraft` also stages inline children
+      below a file child (misleading name and comment). `Header.tsx` ~529 comment still says the
+      child view is read-only until phase 3.
+    - Tests: `as unknown as` in `ChildRunDirectAction.test.ts`, `ChildInheritedRoot.test.ts`,
+      `ChildDefinitionTransactionSiblings.test.ts` and the new `joinedChildRunFrames` cases
+      (orchestrator internals); `createDirectChildContinueInstance` override never restored;
+      `ChildLaunchPublication.test.ts` patches prototypes and its published-attempt case can't
+      tell attempts apart; `"sent"/"failed"/"skipped"` flow-control literals there; the
+      prompt-editor `run.json` assertion was dropped rather than moved.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
@@ -1354,19 +1453,18 @@ Rounds are a forecast and are re-planned every pass. For phase 4, the step break
 §12 lists the spec amendments that land with the work (applied to the body above in phase 6,
 or earlier where a pass finds the body misleading).
 
-1. **Round 20 (queued 2026-12-04): round 19 fixes, Q11 inheritance switch, cleanup.**
-   - 20-fix1. Launch and test hygiene: the `results` rebuild on a launch swap; one
-     `validateRecordedWorktree`; test seams and literals; `cli-subworkflow` `checked`.
-   - 20-fix2. Host: the sibling attempt/pass guard; the router address check;
-     `parentContinued`; `directChildContinues`; Stop during preparation; "+N follow-ups" nits.
-   - 20-fix3. Webview: Continue for a completed child with pending steps; test casts; the
-     shared editable-frame predicate.
-   - 18d. Q11 inheritance switch (design note §11 item 4).
-   - 18e. Cleanup (§11 item 5).
-2. **Round 21: phase 4 close-out** (apply the design note's §12 amendments to the body, a
-   requirement audit of phase 4, move the phase 4 note to `dev/implemented/`), and the
-   **phase 5 design note** (file snapshots).
-3. **Round 22+: file snapshots (phase 5).**
+1. **Round 21 (queued 2026-12-04): round 20 fixes and the phase 5 design note.**
+   - 21-fix1. Transaction: sibling reads under locks (fixed order), fail closed, reuse
+     `joinChildRun`, inline-id guard across siblings.
+   - 21-fix2. Orchestrator/router: the completed-step edit address check, the Stop window,
+     validator trust, test conventions in the round 20 host tests.
+   - 21-fix3. Preview and cleanup: Dry Run `authoredWorkingRoot`, one queued-work predicate,
+     `assertChildRunActionAllowed` simplification, naming and comments, test casts, CLI docs.
+   - 21-design. Phase 5 design note (file snapshots), `SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`.
+2. **Round 22: phase 4 close-out and phase 5 start.** Review the phase 5 note (decide its
+   questions), a requirement audit of phase 4 against the body (subagents), move the phase 2–4
+   notes to `dev/implemented/`, then the note's first implementation steps.
+3. **Round 23+: file snapshots (phase 5).**
 4. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
 
 ### Decisions
@@ -1680,3 +1778,17 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     applied, and it costs no timeline read.
   - "+N follow-ups" on a shared wrapper also counts a follow-up added through a sibling
     attempt on every attempt's row (it follows §8.5's formula). Accepted.
+- **Round 20 decisions and deviations (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **Sibling union stops at one wrapper.** It covers attempts of one segment and passes of one
+    `finalStep`, not cousins (a nested wrapper inside two attempts of an ancestor). Those
+    cousins rebuild from the same nested body too; accepted for phase 4 and recorded for the
+    phase 6 audit, since reaching one needs a rewind or relaunch of the ancestor.
+  - **A sibling `run.json` that can't be read refuses the edit** (fail closed), as the guard
+    is a safety check; a missing one means "ran nothing" (staging, file children).
+  - **`parentContinued` treats a skipped wrapper as continued**, since a parent continue will
+    not re-enter it (21-fix2). The round 19 rule said "completed successfully".
+  - **Runs from before `_runtime.settingsDefaultedKeys`** (tagged releases up to v0.10.0)
+    have no record of backfilled keys, so a child added to such a run still inherits the
+    backfilled values. Accepted; documented in 21-fix3.
+  - The phase 5 design note is written on Opus (a design task, rare by the model policy); Claude
+    Code's weekly window was at 79%, so it runs on Copilot's `claude-opus-5.5`.
