@@ -337,13 +337,31 @@ suite("Sub-workflow host end to end", () => {
    * check: it writes a child's files itself, or tampers with one.
    */
   let shadowCheckExemption: string | undefined;
+  /**
+   * Why the current scenario launches no joined (inline) child. Without it the
+   * teardown requires the check to have found one, so a scenario whose paths
+   * stop reaching its children cannot pass by checking nothing.
+   */
+  let noJoinedChildrenReason: string | undefined;
+  function expectNoJoinedChildren(reason: string): void {
+    noJoinedChildrenReason = reason;
+  }
   teardown(async function () {
     const dirs = scenarioDirs.splice(0);
     const exempt = shadowCheckExemption;
+    const none = noJoinedChildrenReason;
     shadowCheckExemption = undefined;
+    noJoinedChildrenReason = undefined;
     try {
       if (this.currentTest?.state === "passed" && !exempt) {
-        for (const dir of dirs) await assertJoinedChildrenHaveNoCopy(dir);
+        let checked = 0;
+        for (const dir of dirs)
+          checked += (await assertJoinedChildrenHaveNoCopy(dir)).checked;
+        if (!none)
+          assert.ok(
+            checked > 0,
+            `no joined child was checked in "${this.currentTest?.title}"; if it launches none, call expectNoJoinedChildren(reason)`
+          );
       }
     } finally {
       for (const dir of dirs) removeTempDirNow(dir);
@@ -530,6 +548,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("stops a plain script promptly without waiting for the detector fallback", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-script-stop-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -564,6 +583,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping a parent stops its live child script", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-stop-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -758,6 +780,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("stopping the child directly stops the parent through its outcome", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-child-stop-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -825,6 +850,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping the root of a three-level chain stops every run", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-chain-stop-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -933,6 +961,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("pausing the parent pauses its child, and resuming the parent finishes both once", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-pause-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -980,6 +1011,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("pausing the child directly leaves the parent running until the child resumes", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-child-pause-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -1045,6 +1079,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("resuming a pausing parent whose child is paused commits RUNNING while the child still runs", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-resume-paused-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -1121,6 +1158,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("stopping a parent while its child is still launching stops the child", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-launch-stop-");
     const gate = makeLoadGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1167,6 +1207,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("pausing a parent while its child is still launching pauses the child", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-launch-pause-");
     const gate = makeLoadGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1274,6 +1317,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("stopping a parent while its reattached child is still continuing stops the child before it runs", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-subworkflow-continue-stop-");
     const gate = makeContinuationGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1329,6 +1373,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("pausing a parent while its reattached child is still continuing pauses the child before it runs", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-subworkflow-continue-pause-");
     const gate = makeContinuationGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1377,6 +1422,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a paused child disposed by a host shutdown stops its parent and continues once when reattached", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-dispose-paused-");
     const gate = makeContinuationGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1447,6 +1495,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a running child disposed by a host shutdown settles its parent step CANCELLED", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-dispose-running-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -1492,6 +1543,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping a parent while its workflow step resolves the child skips the launch", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-resolve-stop-");
     const gate = makeLoadGate();
     const { createInstance, instances } = makeInstanceFactory(workspace);
@@ -1543,6 +1597,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping a parent while its child's launch fails settles the step CANCELLED", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-launch-throw-stop-");
     const gate = makeLoadGate();
     const { createInstance, instances } = makeInstanceFactory(
@@ -1648,6 +1705,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("through the registry, continuing a parent reattaches its unviewed STOPPED child and completes", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-subworkflow-registry-stopped-");
     const { registry, parent, residents } = makeRegistry(workspace);
     const built = trackBuiltInstances(registry);
@@ -1678,6 +1736,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("through the registry, continuing a parent reattaches its unviewed ERROR child and completes", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-registry-error-");
     const { registry, parent, residents } = makeRegistry(workspace);
     const built = trackBuiltInstances(registry);
@@ -1752,6 +1813,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a file child records the parent's launch scope on its manifest and keeps it when continued", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-launch-context-queue-");
     const { registry, parent, residents } = makeRegistry(workspace);
     const built = trackBuiltInstances(registry);
@@ -1855,6 +1919,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a final-step child sees the whole queue and no final-step pass", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-launch-context-final-");
     const { registry, parent, residents } = makeRegistry(workspace);
     const built = trackBuiltInstances(registry);
@@ -2013,6 +2080,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a parallel member reads only the steps before its group", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-parent-read-group-");
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
@@ -2069,6 +2139,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a parallel lane still preparing its prompt completes after a sibling lane fails and disposes its integration", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     // Deterministic form of the "parallel lane hang" flake. Lane SLOW is held
     // in prompt preparation, already waiting for its response. Lane FAILING
     // then fails in its own preparation (an unreadable parent step, so it
@@ -2157,6 +2230,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("parallel workflow lanes record one shared parent scope and read the step before their group", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-parent-scope-group-");
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
@@ -2221,6 +2297,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stopped child continued after the parent grew still sees its launch-time view", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-parent-read-continue-");
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
@@ -2316,6 +2395,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a final-step child in pass 2 sees the queue as extended and never its own pass", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const environment = {
       CTRLYOKE_WORKING_FILE: process.env.CTRLYOKE_WORKING_FILE,
       CTRLYOKE_EXECUTION_ROOT: process.env.CTRLYOKE_EXECUTION_ROOT,
@@ -2416,6 +2498,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a root run that reads $parent: fails because it was not started by a parent", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-parent-read-root-");
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
@@ -2447,6 +2530,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a child with no recorded launch scope cannot read its parent", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-parent-read-unscoped-");
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
@@ -2498,6 +2584,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("disposing the host while a child runs stops the child's execution and settles the parent step CANCELLED once", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-registry-dispose-");
     const { registry, parent, residents, disposeHost } =
       makeRegistry(workspace);
@@ -2613,6 +2702,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("disposing the host while a child waits on an AI response settles the parent step CANCELLED and releases the child", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-registry-dispose-ai-");
     const harness = new HeldResponseHarnessIntegration(undefined, false);
     const { registry, parent, residents, disposeHost } = makeRegistry(
@@ -2690,6 +2782,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a child released unstarted after a failed launch is disposed when no client views it", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir(
       "ctrlyoke-subworkflow-registry-release-idle-"
     );
@@ -2727,6 +2822,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a paused child released after a failed resume is retired when unviewed, and its pause stays continuable", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir(
       "ctrlyoke-subworkflow-registry-release-paused-"
     );
@@ -2868,6 +2966,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("closing the only viewer of a launcher-owned child does not dispose it", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     await checkOwnedChildWhileContinuing(
       makeTempDir("ctrlyoke-subworkflow-registry-owned-unregister-"),
       async ({ registry, continued }) => {
@@ -2879,6 +2978,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("creating a workflow from a panel viewing a launcher-owned child does not dispose it", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     await checkOwnedChildWhileContinuing(
       makeTempDir("ctrlyoke-subworkflow-registry-owned-create-"),
       async ({ registry, host, continued }) => {
@@ -2891,6 +2991,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a child continued by its parent re-runs the step its stop interrupted", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-rerun-cancelled-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -2951,6 +3054,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("continuing a parent whose stopped step's workflow path was edited launches the new file as a new child run and leaves the old one stopped", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-edited-path-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -3058,6 +3164,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a finalStep pass stopped mid-child reattaches to that pass's child when continued", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-final-continue-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -3128,6 +3237,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("continuing a parent stopped mid-child reattaches to the recorded child run", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-resume-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -3262,6 +3374,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a launch after the newest attempt directory was deleted gets a new attempt number and records its settlement", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-attempt-reuse-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -3337,6 +3452,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("two steps whose ids share a child segment fail the workflow step and publish nothing", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-segment-collision-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -3396,6 +3514,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("continuing a parent stopped mid-child reattaches a worktree-isolated child to the same attempt and worktree", async function () {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
       shortTimeoutMs: 60_000,
@@ -3544,6 +3665,9 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("inherits a managed parent's worktree when worktree is absent and honors false", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-inherit-");
     const instances: WorkflowInstance[] = [];
     try {
@@ -3740,11 +3864,13 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a cycle through a managed worktree parent and an inheriting child is refused before a third level launches", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     this.timeout(120_000);
     await cycleThroughManagedParent("ctrlyoke-cycle-inherit-", undefined);
   });
 
   test("a cycle through a managed worktree parent and a child with its own worktree is refused before a third level launches", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     this.timeout(120_000);
     await cycleThroughManagedParent("ctrlyoke-cycle-own-worktree-", {
       mode: "managed",
@@ -3753,6 +3879,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("runs child scripts, links child runs, and fails through a child failure or cycle", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-subworkflow-");
     const instances: WorkflowInstance[] = [];
     try {
@@ -3901,6 +4030,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a workflow file queued as a sub-workflow while the run is RUNNING runs as a child at the next boundary", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-queue-subworkflow-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -7783,6 +7913,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a rewind that clears a finished child step's runtime publishes attempt 2 beside attempt 1", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-child-run-rewind-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -7860,6 +7993,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("an inline child with no steps and no finalStep is refused with the no-steps message", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-inline-empty-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -8618,6 +8754,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a stopped child run refuses a direct continue or resume, unchanged, and its parent's continue re-runs the interrupted step (I7)", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-child-direct-continue-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -9230,6 +9367,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a continuation propagates an unreadable child manifest", async () => {
+    expectNoJoinedChildren(
+      "its child's manifest is deliberately unreadable, so the child cannot be classified"
+    );
     const workspace = makeTempDir("ctrlyoke-child-bad-manifest-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -9598,6 +9738,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a child run's own claimStepAtRun writes the child's run file, not its root's", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-child-claim-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -9805,6 +9946,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("an inline step whose name does not substitute fails before any child is named", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-inline-name-error-");
     const recorder = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
@@ -9966,6 +10110,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("records a collapsed, bounded failure summary when the child cannot start", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-child-failure-summary-");
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
@@ -10423,6 +10570,7 @@ suite("Sub-workflow host end to end", () => {
   const WRITE_C_RAN = "node -e \"require('fs').writeFileSync('c-ran','')\"";
 
   test("stopping a top-level run paused inside a parallel group confirms STOPPED, and a continue re-enters the group", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     await stopsRunPausedInsideGroup(
       "ctrlyoke-paused-group-stop-",
       [
@@ -10451,6 +10599,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping a sequential run paused at a step boundary keeps its next step pending, and a continue runs it", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-paused-sequential-stop-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -10521,6 +10670,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop landing as a parallel group confirms PAUSED waits for it to unwind instead of the detector", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-paused-group-unwind-stop-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     configService.setCliOverlay({ queue: { maxParallelSteps: 2 } });
@@ -10702,6 +10852,7 @@ suite("Sub-workflow host end to end", () => {
   };
 
   test("a Continue pressed while a stop waits for a pause to unwind is ignored with a notice, and the stop cancels nothing", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const raised = await pressesWhileAPauseUnwinds(
       "ctrlyoke-paused-stop-continue-race-",
       (parent) => [parent.stop(), parent.resume()]
@@ -10710,6 +10861,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop pressed after a Continue, while the pause still unwinds, stops the paused run and cancels nothing", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const raised = await pressesWhileAPauseUnwinds(
       "ctrlyoke-paused-continue-stop-unwind-",
       (parent) => [parent.resume(), parent.stop()]
@@ -10719,6 +10871,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a second stop of a paused run while its pause unwinds joins the first and cancels nothing", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     await pressesWhileAPauseUnwinds(
       "ctrlyoke-paused-double-stop-unwind-",
       (parent) => [parent.stop(), parent.stop()]
@@ -10726,6 +10879,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a second stop of an idle paused run joins the first and skips nothing", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-paused-double-stop-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -10780,6 +10934,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop landing after a Continue resumed a paused run, before its setup began, stops it without skipping the next step", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-paused-continue-stop-race-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -11349,6 +11504,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("fail-fast cancels a promoted prompt anchor as a sibling and fails the parent", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-promoted-prompt-anchor-failfast-");
     const harness = new HeldResponseHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
@@ -11485,6 +11641,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping the parent while a promoted anchor runs with no group run confirms STOPPED when the anchor settles", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-promoted-anchor-width1-stop-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     // Width 1: the promotion starts no group run, so only the anchor's
@@ -11714,6 +11871,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("at width 1 a lane after a member that dirtied the user checkout is refused at its own launch (P6)", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(120_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -11789,6 +11947,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a D4a child inside its parent's managed worktree checkpoints it before a worktree grandchild starts", async function () {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -12071,6 +12232,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("nested fan-out: a managed child's merging lanes merge into its worktree, which then merges into main", async function () {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(240_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -12585,6 +12749,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a group that runs a merge lane beside a member editing the parent's checkout fails preflight before any lane launches", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-merge-into-shared-root-");
     const { createInstance, instances, concurrentLaunches } =
       makeInstanceFactory(workspace);
@@ -12642,6 +12809,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a merge lane of a managed parent stopped from its own row merges into the parent's worktree branch, not main, when the parent continues", async function () {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -12824,6 +12994,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a parent in the main checkout counts a worktree: false lane as editing its checkout beside a merge lane", async () => {
+    expectNoJoinedChildren("it launches no sub-workflow");
     const workspace = makeTempDir("ctrlyoke-main-parent-false-lane-");
     const { createInstance, instances, concurrentLaunches } =
       makeInstanceFactory(workspace);
@@ -12847,6 +13018,9 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a D4a child of a main-checkout parent counts a worktree: false lane as editing the checkout it inherits", async () => {
+    expectNoJoinedChildren(
+      "its sub-workflows are workflow files, which keep their own run file"
+    );
     const workspace = makeTempDir("ctrlyoke-d4a-child-false-lane-");
     const { createInstance, instances, concurrentLaunches } =
       makeInstanceFactory(workspace);
@@ -14193,6 +14367,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("authored waves: wave 2 branches from the merge step's commit of wave 1's branches", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(300_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14283,6 +14458,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("authored waves: a merge step that leaves the main checkout dirty refuses wave 2 before any lane starts (D4c)", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(300_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14476,6 +14652,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("stopping a paused managed merge run settles its worktree and releases its lease and runner lock", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14556,6 +14733,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping a paused named worktree run keeps its worktree and releases its lease and runner lock", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14775,6 +14953,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a stop landing while a managed run's parallel group unwinds its pause settles the worktree", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     // The settlement the stop waits for runs as PAUSED and keeps the
@@ -14786,6 +14965,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop pressed after a Continue while a managed run's parallel group unwinds its pause settles the worktree", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     await stopsManagedGroupMidUnwind(
@@ -14795,6 +14975,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop pressed after a Continue while a paused managed run unwinds ends the settlement's wait behind a sibling's mutation lock", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     await stopsManagedGroupMidUnwind(
@@ -14805,6 +14986,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("stopping a paused managed run lands it only through the strict artifact check, and releases its parked terminals", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14883,6 +15065,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop landing just as a Continue marks its startup settles the paused managed run's reservation", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14950,6 +15133,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a stop pressed while a paused managed run's settlement still cleans up waits for it, then lands once through the strict check", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -15081,6 +15265,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a Continue pressed as a managed run confirms its pause after a final step appended work keeps the worktree, and the run finishes in it with one landing", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -15215,6 +15400,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
   test("a stop pressed while a paused managed run's settlement throws still ends the run, and nothing is left waiting on that settlement", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -15315,6 +15501,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a Continue of a paused managed run whose start fails before execution settles the worktree, lease and runner lock as an ending run does", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({

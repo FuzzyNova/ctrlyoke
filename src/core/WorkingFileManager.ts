@@ -110,6 +110,7 @@ import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   childRunStateOf,
   joinedChildStatePath,
+  joinedChildStatePathForWrite,
   withRunWriteLock,
   writeChildRunStateFile,
   writeJoinedChildState,
@@ -672,7 +673,7 @@ async function writeWorkingFileAtomicTo(
   // A joined child has no `workflow.ctrlyoke.json` (design §5.3): its writes
   // go to `run.json`, under that file's lock, and nothing is anchored (its
   // definition is the root's, its launch record is anchored at publish).
-  const statePath = await joinedChildStatePath(workingFilePath);
+  const statePath = await joinedChildStatePathForWrite(workingFilePath);
   const writeAction = async () => {
     try {
       if (statePath) {

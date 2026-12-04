@@ -411,8 +411,13 @@ export async function writeJoinedChildRunFixture(
   return { dir, statePath, manifestPath };
 }
 
-/** Asserts a child directory holds no `workflow.ctrlyoke.json`. */
+/**
+ * Asserts a joined child's directory holds its `run.json` and no
+ * `workflow.ctrlyoke.json`. The `run.json` check is what keeps a directory that
+ * does not exist (a wrong path) from passing.
+ */
 export async function assertNoDerivedCopy(dir: string): Promise<void> {
+  await fs.access(path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME));
   await assert.rejects(
     () => fs.access(path.join(dir, WorkflowPaths.WORKING_FILE_NAME)),
     { code: "ENOENT" },

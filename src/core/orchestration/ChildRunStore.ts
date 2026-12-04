@@ -167,6 +167,11 @@ const rootCache = new Map<
   { stamp: string; workingFile: WorkingFile; untrusted?: string }
 >();
 const chainCache = new Map<string, ChildChainLevel[] | undefined>();
+/** The newest id-bearing snapshot of a child's timeline, by that file's stamp. */
+const snapshotCache = new Map<
+  string,
+  { stamp: string; latest?: WorkflowDefinitionSnapshot }
+>();
 
 function remember<K, V>(cache: Map<K, V>, key: K, value: V): void {
   if (cache.size >= CACHE_LIMIT) {
@@ -395,6 +400,32 @@ export class ChildRunStore {
       levels.push(level);
     }
     return { levels };
+  }
+
+  /**
+   * {@link isJoined} for a writer that has a self-contained fallback, the one
+   * {@link readOwnFileOr} gives a reader: a child whose manifest cannot be read
+   * is not joined when it has no `run.json` and does hold its own run file.
+   * Otherwise (a `run.json` is its state, and a missing own file leaves
+   * nothing to fall back on) the manifest error stands.
+   */
+  static async isJoinedOrOwnFile(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<boolean> {
+    try {
+      return await this.isJoined(stateRoot, address);
+    } catch (error) {
+      if (
+        !(error instanceof ChildManifestUnreadableError) ||
+        (await this.hasState(stateRoot, address)) ||
+        (await statStamp(
+          WorkflowPaths.runAddressFilePath(stateRoot, address)
+        )) === MISSING_STAMP
+      )
+        throw error;
+      return false;
+    }
   }
 
   /** Whether every level of a child claims to be joined. */
@@ -773,13 +804,24 @@ export class ChildRunStore {
     }
     let latest: WorkflowDefinitionSnapshot | undefined;
     if (manifest.definitionRevision > INITIAL_TIMELINE_REVISION) {
-      for await (const event of recorder.streamEvents(manifestPath)) {
-        if (
-          event.eventType ===
-            TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED &&
-          hasStepIds(event.payload.definition)
-        )
-          latest = event.payload.definition;
+      // The stamp is taken before the stream, so an append that lands during
+      // it leaves a stale stamp behind and is rescanned, never missed.
+      const stamp = await statStamp(
+        TimelineRecorder.getEventsPathFromManifestPath(manifestPath)
+      );
+      const cached = snapshotCache.get(manifestPath);
+      if (cached && cached.stamp === stamp) {
+        latest = cached.latest;
+      } else {
+        for await (const event of recorder.streamEvents(manifestPath)) {
+          if (
+            event.eventType ===
+              TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED &&
+            hasStepIds(event.payload.definition)
+          )
+            latest = event.payload.definition;
+        }
+        remember(snapshotCache, manifestPath, { stamp, latest });
       }
     }
     const snapshot = latest ?? manifest.initialDefinition;

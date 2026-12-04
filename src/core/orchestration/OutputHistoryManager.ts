@@ -53,6 +53,7 @@ import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceR
 import { TimelineRecorder } from "./TimelineRecorder";
 import { findActiveDescendant } from "./ActiveDescendantScanner";
 import { ChildRunStore } from "./ChildRunStore";
+import { joinedChildStatePath } from "./ChildRunStateFile";
 import { withFileLock } from "../../utils/FileLockUtils";
 import type {
   ChildRunAddress,
@@ -2195,48 +2196,61 @@ export class OutputHistoryManager {
     tokenTotals: WorkflowTokenTotals
   ): Promise<void> {
     try {
-      if (address.child) {
-        // A joined child's token totals live in its `run.json`, read and
-        // written under its one lock so a concurrent state write is not lost.
-        const childAddress = address as ChildRunAddress;
-        const handled = await withFileLock(
-          WorkflowPaths.childRunStatePath(
-            this._workspaceFolderPath,
-            childAddress
-          ),
-          async () => {
-            if (
-              await ChildRunStore.hasNewerState(
-                this._workspaceFolderPath,
-                childAddress
-              )
-            )
-              return true;
-            const state = await ChildRunStore.readState(
-              this._workspaceFolderPath,
-              childAddress
-            ).catch(() => undefined);
-            if (!state) return false;
-            if (
-              JSON.stringify(state.runtime.tokenTotals) !==
-              JSON.stringify(tokenTotals)
-            ) {
-              await ChildRunStore.writeState(
-                this._workspaceFolderPath,
-                childAddress,
-                { ...state, runtime: { ...state.runtime, tokenTotals } },
-                { skipLock: true }
-              );
-            }
-            return true;
-          }
-        );
-        if (handled) return;
-      }
       const runFilePath = WorkflowPaths.runAddressFilePath(
         this._workspaceFolderPath,
         address
       );
+      // Only a joined child has a `run.json`; a self-contained child keeps its
+      // totals in its own run file, and takes no lock on a file it lacks.
+      const statePath = address.child
+        ? await joinedChildStatePath(runFilePath)
+        : undefined;
+      if (address.child && !statePath) {
+        // A joined child whose `run.json` is gone: name that, not the copy it
+        // never had. A self-contained child falls through to its own file.
+        const childAddress = address as ChildRunAddress;
+        if (
+          await ChildRunStore.isJoinedOrOwnFile(
+            this._workspaceFolderPath,
+            childAddress
+          )
+        )
+          await ChildRunStore.readState(
+            this._workspaceFolderPath,
+            childAddress
+          );
+      }
+      if (statePath) {
+        // A joined child's token totals live in its `run.json`, read and
+        // written under its one lock so a concurrent state write is not lost.
+        // An unreadable `run.json` throws its own error, never the copy's.
+        const childAddress = address as ChildRunAddress;
+        await withFileLock(statePath, async () => {
+          if (
+            await ChildRunStore.hasNewerState(
+              this._workspaceFolderPath,
+              childAddress
+            )
+          )
+            return;
+          const state = await ChildRunStore.readState(
+            this._workspaceFolderPath,
+            childAddress
+          );
+          if (
+            JSON.stringify(state.runtime.tokenTotals) !==
+            JSON.stringify(tokenTotals)
+          ) {
+            await ChildRunStore.writeState(
+              this._workspaceFolderPath,
+              childAddress,
+              { ...state, runtime: { ...state.runtime, tokenTotals } },
+              { skipLock: true }
+            );
+          }
+        });
+        return;
+      }
       const workingFile = JSON.parse(
         await fs.promises.readFile(runFilePath, "utf8")
       ) as WorkingFile;

@@ -1547,7 +1547,7 @@ export class PromptEditorSupportService {
     await this.openWorkspaceTarget({ path: skill.path });
   }
 
-  private resolveViewedWorkingFilePath(
+  protected resolveViewedWorkingFilePath(
     orchestrator: PromptEditorOrchestratorPort | undefined,
     clientId: string
   ): string | undefined {
@@ -1557,8 +1557,11 @@ export class PromptEditorSupportService {
     if (orchestrator.viewsInlineProjection(clientId)) {
       const child = orchestrator.getShownChildRunAddress(clientId);
       const root = this.getWorkspaceRoot();
+      // A joined child's state is its `run.json`; a file child's is its own file.
       return child && root
-        ? WorkflowPaths.runAddressFilePath(root, child)
+        ? WorkflowPaths.agentWorkingFilePath(
+            WorkflowPaths.runAddressFilePath(root, child)
+          )
         : undefined;
     }
     const viewFilePath = orchestrator.getViewFilePath(clientId);

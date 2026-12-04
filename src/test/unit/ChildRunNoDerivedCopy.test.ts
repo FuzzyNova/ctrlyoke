@@ -3,12 +3,18 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
+import { buildChildDefinitionSnapshot } from "../../core/ChildDefinitionBuilder";
 import { PromptQueue } from "../../core/PromptQueue";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { ChildRunRowReader } from "../../core/orchestration/ChildRunRowReader";
 import {
   ChildManifestUnreadableError,
   ChildRunStore,
 } from "../../core/orchestration/ChildRunStore";
+import {
+  ChildRunStateMissingError,
+  withRunWriteLock,
+} from "../../core/orchestration/ChildRunStateFile";
 import { directContinuationOf } from "../../core/orchestration/ChildRunDirectAction";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
@@ -38,11 +44,14 @@ import type {
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { withFileLock } from "../../utils/FileLockUtils";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { captureLog } from "../helpers/logCapture";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   assertNoDerivedCopy,
   inlineWrapperStep,
   orphanRootWrapper,
   tamperJoinedLaunchRecord,
+  writeChildRunFixture,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
 } from "../helpers/childRunTree";
@@ -53,6 +62,45 @@ const LEVEL1: ChildRunPath = [
   { segment: childSegmentOfInlineSegment("p1"), attempt: 1 },
 ];
 const ROOT = { workflowKey: KEY, runRef: RUN };
+
+/** One AI attempt that reported usage, so recovery has totals to repair. */
+async function appendTokenUsage(manifestPath: string): Promise<void> {
+  const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+  await new TimelineRecorder().appendEvents(manifestPath, [
+    {
+      eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+      timestampMs: 150,
+      target,
+      runIndex: 0,
+      attemptIndex: 0,
+      definitionRevision: 1,
+      payload: {
+        kind: TIMELINE_ATTEMPT_KINDS.AI,
+        startReason: TIMELINE_ATTEMPT_START_REASONS.INITIAL,
+        prompt: "child one",
+      },
+    },
+    {
+      eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+      timestampMs: 160,
+      target,
+      runIndex: 0,
+      attemptIndex: 0,
+      definitionRevision: 1,
+      payload: {
+        cliOutput: {
+          elapsed: 1,
+          isStreaming: false,
+          tokens: { prompt: 10, completion: 5, total: 15 },
+          structured: {
+            events: [],
+            metadata: { harness: HARNESS_IDS.CLAUDE_CLI },
+          },
+        },
+      },
+    },
+  ]);
+}
 
 /**
  * Round 18's flip prerequisites: a joined child with **no** derived
@@ -108,7 +156,12 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
   teardown(async () => {
     if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
     else process.env.CTRLYOKE_HOME = originalHome;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 50,
+    });
   });
 
   test("a step claim reads the join and lands in run.json", async () => {
@@ -350,42 +403,7 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
       state: EXECUTION_STATES.RUNNING,
       currentIndex: 1,
     });
-    // One AI attempt that reported usage, so recovery has totals to repair.
-    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
-    await new TimelineRecorder().appendEvents(child.manifestPath, [
-      {
-        eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
-        timestampMs: 150,
-        target,
-        runIndex: 0,
-        attemptIndex: 0,
-        definitionRevision: 1,
-        payload: {
-          kind: TIMELINE_ATTEMPT_KINDS.AI,
-          startReason: TIMELINE_ATTEMPT_START_REASONS.INITIAL,
-          prompt: "child one",
-        },
-      },
-      {
-        eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
-        timestampMs: 160,
-        target,
-        runIndex: 0,
-        attemptIndex: 0,
-        definitionRevision: 1,
-        payload: {
-          cliOutput: {
-            elapsed: 1,
-            isStreaming: false,
-            tokens: { prompt: 10, completion: 5, total: 15 },
-            structured: {
-              events: [],
-              metadata: { harness: HARNESS_IDS.CLAUDE_CLI },
-            },
-          },
-        },
-      },
-    ]);
+    await appendTokenUsage(child.manifestPath);
     const manager = new OutputHistoryManager(root);
     let repair: Promise<void> | undefined;
     await withFileLock(child.statePath, async () => {
@@ -412,6 +430,220 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
       2,
       "the concurrent state write was kept"
     );
+  });
+
+  test("a write aimed at a joined child's missing run.json refuses and changes nothing", async () => {
+    const child = await writeTree({ currentIndex: 1 });
+    const copyPath = WorkflowPaths.runAddressFilePath(root, address());
+    const anchorPath =
+      WorkflowPaths.childDefinitionAnchorLayout(copyPath)!.anchorPath;
+    const anchorBefore = await fs.readFile(anchorPath, "utf8");
+    await fs.rm(child.statePath);
+
+    // Every queue write goes through `writeWorkingFileAtomic`; a joined
+    // child's queue is addressed by its `run.json`.
+    await assert.rejects(
+      WorkingFileManager.writeWorkingFileAtomic(child.statePath, {
+        steps: [{ prompt: "child one" }],
+        definitionRevision: 1,
+      } as WorkingFile),
+      (error: unknown) =>
+        error instanceof ChildRunStateMissingError &&
+        error.message.includes(child.statePath)
+    );
+    await assert.rejects(
+      withRunWriteLock(child.statePath, async () => undefined),
+      ChildRunStateMissingError
+    );
+    await assert.rejects(fs.access(child.statePath), { code: "ENOENT" });
+    assert.strictEqual(await fs.readFile(anchorPath, "utf8"), anchorBefore);
+    await assert.rejects(
+      fs.access(path.join(child.dir, WorkflowPaths.WORKING_FILE_NAME)),
+      { code: "ENOENT" },
+      "no copy appears either"
+    );
+  });
+
+  test("a file child whose manifest is unreadable still claims from its own run file", async () => {
+    await writeRootRunFixture({
+      stateRoot: root,
+      workflowKey: KEY,
+      runRef: RUN,
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+      state: EXECUTION_STATES.STOPPED,
+    });
+    const fileChild = await writeChildRunFixture({
+      stateRoot: root,
+      workflowKey: KEY,
+      runRef: RUN,
+      child: LEVEL1,
+      state: EXECUTION_STATES.STOPPED,
+    });
+    await writeTrustedRunFile(fileChild.runFilePath, {
+      steps: [{ prompt: "file child", _runtime: { stepId: "f1" } }],
+      startedAt: 100,
+      definitionRevision: 1,
+      _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.STOPPED },
+    });
+    await fs.writeFile(fileChild.manifestPath!, "{ not json", "utf8");
+    await assert.rejects(
+      ChildRunStore.isJoined(root, address()),
+      ChildManifestUnreadableError
+    );
+
+    const claim = await RunContinuationService.claimStepAtRun(
+      root,
+      address(),
+      "f1",
+      700
+    );
+    assert.strictEqual(claim.status, STEP_CLAIM_OUTCOMES.CLAIMED);
+    const written = JSON.parse(
+      await fs.readFile(fileChild.runFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(written.steps?.[0]._runtime?.startedAt, 700);
+    await assert.rejects(
+      fs.access(
+        path.join(fileChild.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+      ),
+      { code: "ENOENT" },
+      "a file child gains no run.json"
+    );
+  });
+
+  test("token repair for a file child takes no run.json lock", async () => {
+    await writeRootRunFixture({
+      stateRoot: root,
+      workflowKey: KEY,
+      runRef: RUN,
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+      state: EXECUTION_STATES.STOPPED,
+    });
+    const fileChild = await writeChildRunFixture({
+      stateRoot: root,
+      workflowKey: KEY,
+      runRef: RUN,
+      child: LEVEL1,
+      state: EXECUTION_STATES.STOPPED,
+    });
+    await appendTokenUsage(fileChild.manifestPath!);
+
+    // A file child has no run.json, so a lock held on that path must not
+    // stand in the way of its repair.
+    let finished = false;
+    let repair: Promise<void> | undefined;
+    await withFileLock(
+      path.join(fileChild.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+      async () => {
+        repair = new OutputHistoryManager(root).recoverInterruptedRunAt(
+          address(),
+          1
+        );
+        finished = await Promise.race([
+          repair.then(() => true),
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => resolve(false), 5_000)
+          ),
+        ]);
+      }
+    );
+    await repair;
+    assert.strictEqual(finished, true, "the repair waited on a run.json lock");
+    const repaired = JSON.parse(
+      await fs.readFile(fileChild.runFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(repaired._runtime?.tokenTotals?.total, 15);
+  });
+
+  test("token repair of a joined child names a missing or unparsable run.json, not the copy it never had", async () => {
+    const child = await writeTree({
+      state: EXECUTION_STATES.STOPPED,
+      currentIndex: 1,
+    });
+    await appendTokenUsage(child.manifestPath);
+    const repairWarning = async () => {
+      const log = captureLog();
+      try {
+        await new OutputHistoryManager(root).recoverInterruptedRunAt(
+          address(),
+          3
+        );
+      } finally {
+        log.restore();
+      }
+      const warning = log.lines.find((line) =>
+        line.message.includes("failed to repair working-file token totals")
+      );
+      assert.ok(warning, log.lines.map((line) => line.message).join("\n"));
+      assert.doesNotMatch(warning.message, /ENOENT|workflow\.ctrlyoke\.json/);
+      return warning.message;
+    };
+
+    await fs.writeFile(child.statePath, "{ not json", "utf8");
+    assert.match(await repairWarning(), /JSON/);
+    await fs.rm(child.statePath);
+    assert.match(await repairWarning(), /Child run state is missing/);
+  });
+
+  test("an orphan's snapshot is scanned once per timeline state, and an append is seen", async () => {
+    const child = await writeTree({
+      runtimeById: {
+        c1: { startedAt: 3, completedAt: 4 },
+        c2: { startedAt: 5, completedAt: 6 },
+        c3: { startedAt: 7, completedAt: 8 },
+      },
+      followUpStepIds: ["c3"],
+    });
+    await orphanRootWrapper(rootFilePath(), 0);
+    const streamed: string[] = [];
+    const original = TimelineRecorder.prototype.streamEvents;
+    TimelineRecorder.prototype.streamEvents = function (manifestPath: string) {
+      streamed.push(manifestPath);
+      return original.call(this, manifestPath);
+    };
+    try {
+      const first = await ChildRunStore.readJoined(root, address());
+      await ChildRunStore.readRunFileForDisplay(root, address());
+      await ChildRunStore.readJoined(root, address());
+      assert.strictEqual(
+        streamed.filter((entry) => entry === child.manifestPath).length,
+        1,
+        "an unchanged timeline is streamed once"
+      );
+      assert.strictEqual(first.workingFile.steps?.length, 3);
+
+      // A cached snapshot is not shared: a caller's edit never reaches the next read.
+      (first.workingFile.steps![0] as { prompt?: string }).prompt = "mutated";
+      const again = await ChildRunStore.readJoined(root, address());
+      assert.strictEqual(promptsOf(again.workingFile)[0], "child one");
+
+      // A later snapshot lands in the timeline: the stamp moves, so it is rescanned.
+      await new TimelineRecorder().commitDefinitionRevisionIfNewer(
+        child.manifestPath,
+        3,
+        buildChildDefinitionSnapshot("child", {
+          ...first.workingFile,
+          steps: [
+            ...again.workingFile.steps!,
+            {
+              prompt: "child four",
+              _runtime: { stepId: "c4" },
+            } as WorkflowStep,
+          ],
+        }),
+        900
+      );
+      const rescanned = await ChildRunStore.readJoined(root, address());
+      assert.deepStrictEqual(promptsOf(rescanned.workingFile).slice(-1), [
+        "child four",
+      ]);
+      assert.strictEqual(
+        streamed.filter((entry) => entry === child.manifestPath).length,
+        2
+      );
+    } finally {
+      TimelineRecorder.prototype.streamEvents = original;
+    }
   });
 
   async function readRoot(): Promise<WorkingFile> {

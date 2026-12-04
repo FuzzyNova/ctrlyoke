@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import * as path from "path";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   INITIAL_TIMELINE_REVISION,
@@ -15,7 +16,10 @@ import {
 } from "../../utils/PersistedSchemaGuard";
 import { runDefinitionHashOf } from "../../utils/RunDefinitionAnchor";
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
-import { childRunStatePathForWorkingFile } from "../../utils/WorkflowPaths";
+import {
+  CHILD_RUN_STATE_FILE_NAME,
+  childRunStatePathForWorkingFile,
+} from "../../utils/WorkflowPaths";
 import { splitChildRun } from "../ChildDefinitionBuilder";
 
 /**
@@ -118,13 +122,47 @@ export async function joinedChildStatePath(
 }
 
 /**
+ * A write was aimed at a joined child's `run.json` that is not there. The
+ * child's directory outlived its state, so writing would put a self-contained
+ * run file where its execution state belongs.
+ */
+export class ChildRunStateMissingError extends Error {
+  constructor(public readonly statePath: string) {
+    super(
+      `The joined child run's state file is missing, so it cannot be written: ${statePath}`
+    );
+    this.name = "ChildRunStateMissingError";
+  }
+}
+
+/**
+ * {@link joinedChildStatePath} for a writer: a path that names a child's
+ * `run.json` (a joined child's queue is addressed by it) is never a
+ * self-contained file, so its absence refuses rather than falling through to
+ * the self-contained write.
+ */
+export async function joinedChildStatePathForWrite(
+  workingFilePath: string
+): Promise<string | undefined> {
+  const statePath = await joinedChildStatePath(workingFilePath);
+  if (
+    !statePath &&
+    path.basename(workingFilePath) === CHILD_RUN_STATE_FILE_NAME
+  )
+    throw new ChildRunStateMissingError(workingFilePath);
+  return statePath;
+}
+
+/**
  * The path a run's writers serialize on: a joined child's `run.json`, else
  * the run's working file. The one place that maps a run to its write lock.
  */
 export async function runWriteLockPath(
   workingFilePath: string
 ): Promise<string> {
-  return (await joinedChildStatePath(workingFilePath)) ?? workingFilePath;
+  return (
+    (await joinedChildStatePathForWrite(workingFilePath)) ?? workingFilePath
+  );
 }
 
 /** `withFileLock` on {@link runWriteLockPath}. */

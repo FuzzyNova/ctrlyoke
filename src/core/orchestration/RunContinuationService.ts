@@ -704,7 +704,7 @@ export class RunContinuationService {
     );
     const joined =
       isChildRunAddress(address) &&
-      (await ChildRunStore.isJoined(workspaceRoot, address))
+      (await ChildRunStore.isJoinedOrOwnFile(workspaceRoot, address))
         ? address
         : undefined;
     const lockPath = joined
