@@ -17,8 +17,15 @@ import {
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import { hasErrnoCode } from "../../utils/ErrorUtils";
 import { isRecord } from "../../utils/JsonTypeGuards";
+import { Log } from "../../utils/Log";
+import {
+  isActiveLock,
+  readWorkflowLockInspectionAtPath,
+  type WorkflowLockInspectionOptions,
+} from "../../utils/WorkflowLockInspector";
 import {
   CHILD_RUN_STATE_FILE_NAME,
+  RUNNER_LOCK_FILE_NAME,
   listChildRunDirs,
 } from "../../utils/WorkflowPaths";
 
@@ -116,7 +123,8 @@ async function* scanDescendants(runDir: string, includeManifest: boolean) {
         executionState = manifestState as ExecutionState;
       }
     }
-    yield { ...child, file, executionState };
+    // A `run.json` that is there but unusable: its state is unknown.
+    yield { ...child, file, executionState, corrupt: !file };
   }
 }
 
@@ -192,17 +200,45 @@ export async function listActiveDescendants(
   return result;
 }
 
+/** Whether the run's own runner lock is held live (PID alive, heartbeat fresh). */
+async function rootLockLive(
+  runDir: string,
+  options: WorkflowLockInspectionOptions | undefined
+): Promise<boolean> {
+  const inspection = await readWorkflowLockInspectionAtPath(
+    path.join(path.dirname(runDir), RUNNER_LOCK_FILE_NAME),
+    options
+  );
+  return (
+    isActiveLock(inspection) && inspection.lock.runRef === path.basename(runDir)
+  );
+}
+
 /**
  * Return the first active descendant, stopping immediately. Deletion guards
  * conservatively consider both run and manifest states, including an idle run
- * whose manifest is already active. Unreadable records prove nothing.
+ * whose manifest is already active. Unreadable records prove nothing, except
+ * that a child whose `run.json` is unreadable and whose manifest is active
+ * counts only while the root run's runner lock is live: with no live lock a
+ * crash left it behind, so it is stale and must not block deleting its parent.
  */
 export async function findActiveDescendant(
-  runDir: string
+  runDir: string,
+  lockOptions?: WorkflowLockInspectionOptions
 ): Promise<ActiveDescendant | undefined> {
-  for await (const child of scanDescendants(runDir, true)) {
-    if (child.executionState)
-      return { ...child, executionState: child.executionState };
+  let lockLive: boolean | undefined;
+  for await (const { corrupt, ...child } of scanDescendants(runDir, true)) {
+    if (!child.executionState) continue;
+    if (corrupt) {
+      lockLive ??= await rootLockLive(runDir, lockOptions);
+      if (!lockLive) {
+        Log.warn(
+          `[ActiveDescendantScanner] Ignoring child run ${child.dir}: its run.json is unreadable and its manifest says ${child.executionState}, but the run has no live runner lock`
+        );
+        continue;
+      }
+    }
+    return { ...child, executionState: child.executionState };
   }
   return undefined;
 }

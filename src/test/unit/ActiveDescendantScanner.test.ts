@@ -101,29 +101,65 @@ suite("ActiveDescendantScanner", () => {
     );
   });
 
-  test("an unreadable run.json fails closed on an active manifest; a missing one is legacy and never active", async () => {
+  async function writeRunnerLock(
+    overrides: { runRef?: string; pid?: number; lastHeartbeat?: number } = {}
+  ): Promise<void> {
+    await fs.mkdir(WorkflowPaths.lineageDir(workspace, workflowKey), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      WorkflowPaths.runnerLockPath(workspace, workflowKey),
+      JSON.stringify({
+        schemaVersion: 2,
+        workflowKey,
+        runRef: overrides.runRef ?? runRef,
+        runner: "vscode",
+        pid: overrides.pid ?? process.pid,
+        hostInstanceId: "host",
+        executionInstanceId: "exec",
+        ownerToken: "token",
+        startedAt: Date.now(),
+        lastHeartbeat: overrides.lastHeartbeat ?? Date.now(),
+      })
+    );
+  }
+
+  async function writeCorruptChild(
+    segment: string,
+    stateFile: string,
+    state: string
+  ): Promise<{ segment: string; attempt: number }[]> {
+    const child = [{ segment, attempt: 1 }];
+    const dir = WorkflowPaths.childRunDir(
+      workspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+      stateFile
+    );
+    await fs.writeFile(
+      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, child),
+      JSON.stringify({ executionState: state })
+    );
+    return child;
+  }
+
+  test("an unreadable run.json with an active manifest is active while the root lock is live; a missing one is legacy and never active", async () => {
+    await writeRunnerLock();
     for (const [segment, state, stateFile] of [
       ["corrupt-running", EXECUTION_STATES.RUNNING, "{not json"],
       ["empty-paused", EXECUTION_STATES.PAUSED, "{}"],
     ] as const) {
-      const child = [{ segment, attempt: 1 }];
-      const dir = WorkflowPaths.childRunDir(
-        workspace,
-        workflowKey,
-        runRef,
-        child
-      );
-      await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(
-        path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
-        stateFile
-      );
-      await fs.writeFile(
-        WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, child),
-        JSON.stringify({ executionState: state })
-      );
+      const child = await writeCorruptChild(segment, stateFile, state);
       assert.deepStrictEqual((await find())?.path, child, segment);
-      await fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(
+        WorkflowPaths.childRunDir(workspace, workflowKey, runRef, child),
+        { recursive: true, force: true }
+      );
     }
     // No run.json at all: a legacy child, whatever its manifest says.
     const legacy = [{ segment: "legacy-running", attempt: 1 }];
@@ -139,6 +175,35 @@ suite("ActiveDescendantScanner", () => {
       JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
     );
     assert.strictEqual(await find(), undefined);
+  });
+
+  test("a corrupt active child is stale when no live lock names the root run", async () => {
+    await writeCorruptChild(
+      "corrupt-running",
+      "{not json",
+      EXECUTION_STATES.RUNNING
+    );
+    // No lock at all.
+    assert.strictEqual(await find(), undefined);
+    // A lock whose heartbeat is stale, whose process is gone, or that names
+    // another run of the lineage.
+    for (const overrides of [
+      { lastHeartbeat: Date.now() - 10 * 60_000 },
+      { pid: 2 ** 22 + 12345 },
+      { runRef: "run-1999-01-01T00-00-00-000Z" },
+    ]) {
+      await writeRunnerLock(overrides);
+      assert.strictEqual(await find(), undefined, JSON.stringify(overrides));
+    }
+  });
+
+  test("a readable idle run.json with an active manifest stays active without a lock", async () => {
+    const child = await writeCorruptChild(
+      "idle-readable",
+      JSON.stringify({ runtime: { executionState: EXECUTION_STATES.IDLE } }),
+      EXECUTION_STATES.RUNNING
+    );
+    assert.deepStrictEqual((await find())?.path, child);
   });
 
   test("a run without children, or with only settled ones, has no active descendant", async () => {

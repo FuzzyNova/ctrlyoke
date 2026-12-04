@@ -110,13 +110,19 @@ interface CachedHash {
  */
 export class ResolvedWorkflowSourceCheck {
   protected readonly cacheEntryLimit: number = SOURCE_CHECK_CACHE_ENTRIES;
+  /** The largest source read; a test subclass shrinks it. */
+  protected readonly maxBytes: number = SOURCE_CHECK_MAX_BYTES;
   protected readonly hashes = new Map<string, CachedHash>();
 
   async check(
     snapshot: Pick<ResolvedWorkflowSnapshot, "sourcePath" | "sourceHash">,
     checkouts: SnapshotCheckouts = {}
   ): Promise<ResolvedWorkflowSourceState> {
+    // `skipped`: a candidate in scope was left unread (over the cap, or its
+    // real path leaves the roots). `inScope`: some candidate lay inside the
+    // roots, so a miss there is a real answer.
     let skipped = false;
+    let inScope = false;
     for (const candidate of snapshotSourceCandidates(
       snapshot.sourcePath,
       checkouts
@@ -125,10 +131,9 @@ export class ResolvedWorkflowSourceCheck {
         checkouts.sourceCheckoutRoot,
         checkouts.executionCheckoutRoot,
       ].filter((root): root is string => root !== undefined);
-      if (!roots.some((root) => isPathWithinDirectory(candidate, root))) {
-        skipped = true;
+      if (!roots.some((root) => isPathWithinDirectory(candidate, root)))
         continue;
-      }
+      inScope = true;
       const real = await fs.realpath(candidate).catch(() => undefined);
       const realRoots = await Promise.all(
         roots.map((root) => fs.realpath(root).catch(() => root))
@@ -148,7 +153,9 @@ export class ResolvedWorkflowSourceCheck {
         ? RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
         : RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED;
     }
-    return skipped
+    // UNCHECKED only when nothing was found and read inside the roots: either
+    // no candidate was in scope, or one was left unread.
+    return skipped || !inScope
       ? RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED
       : RESOLVED_WORKFLOW_SOURCE_STATES.MISSING;
   }
@@ -165,7 +172,7 @@ export class ResolvedWorkflowSourceCheck {
     try {
       const stat = await fs.stat(filePath);
       if (!stat.isFile()) return undefined;
-      if (stat.size > SOURCE_CHECK_MAX_BYTES) return OVERSIZE;
+      if (stat.size > this.maxBytes) return OVERSIZE;
       const stamp = `${stat.mtimeMs}:${stat.size}`;
       const cached = this.hashes.get(filePath);
       if (cached?.stamp === stamp) {
@@ -176,9 +183,7 @@ export class ResolvedWorkflowSourceCheck {
       const handle = await fs.open(filePath, "r");
       let hash: string;
       try {
-        const bytes = Buffer.alloc(
-          Math.min(stat.size + 1, SOURCE_CHECK_MAX_BYTES + 1)
-        );
+        const bytes = Buffer.alloc(Math.min(stat.size + 1, this.maxBytes + 1));
         let length = 0;
         while (length < bytes.length) {
           const { bytesRead } = await handle.read(
@@ -190,7 +195,7 @@ export class ResolvedWorkflowSourceCheck {
           if (bytesRead === 0) break;
           length += bytesRead;
         }
-        if (length > SOURCE_CHECK_MAX_BYTES) return OVERSIZE;
+        if (length > this.maxBytes) return OVERSIZE;
         hash = createHash("sha256")
           .update(bytes.subarray(0, length))
           .digest("hex");

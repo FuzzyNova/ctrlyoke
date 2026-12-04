@@ -171,13 +171,38 @@ suite("ResolvedWorkflowSourceCheck", () => {
   });
 
   test("does not hash an oversized source", async () => {
-    const text = "x".repeat(SOURCE_CHECK_MAX_BYTES + 1);
+    class TinyCapCheck extends ResolvedWorkflowSourceCheck {
+      protected override readonly maxBytes = 16;
+    }
+    const roots = { sourceCheckoutRoot: root };
+    const text = "x".repeat(17);
     await fs.writeFile(file, text);
     assert.strictEqual(
-      await new ResolvedWorkflowSourceCheck().check(snapshot(file, text), {
-        sourceCheckoutRoot: root,
-      }),
+      await new TinyCapCheck().check(snapshot(file, text), roots),
       RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED
+    );
+    // At the cap it is still read.
+    const atCap = "y".repeat(16);
+    await fs.writeFile(file, atCap);
+    assert.strictEqual(
+      await new TinyCapCheck().check(snapshot(file, atCap), roots),
+      RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
+    );
+    assert.strictEqual(SOURCE_CHECK_MAX_BYTES, 1024 * 1024);
+  });
+
+  test("a gone worktree whose mapped source file is also gone is MISSING, not UNCHECKED", async () => {
+    const execution = path.join(root, "worktree");
+    const source = path.join(root, "source");
+    await fs.mkdir(source, { recursive: true });
+    const recordedPath = path.join(execution, "child.ctrlyoke.yaml");
+    const check = new ResolvedWorkflowSourceCheck();
+    assert.strictEqual(
+      await check.check(snapshot(recordedPath), {
+        sourceCheckoutRoot: source,
+        executionCheckoutRoot: execution,
+      }),
+      RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
     );
   });
 

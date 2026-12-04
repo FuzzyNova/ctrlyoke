@@ -383,6 +383,31 @@ suite("HistoryTrashRepository", () => {
     assert.ok(!(await exists(legacy.runFilePath)));
   });
 
+  test("a crashed child (corrupt run.json, active manifest) does not block trashing its parent once no lock is live", async () => {
+    const workflowKey = await createLineage("crashed-tree");
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    const statePath = await addChildRun(
+      workflowKey,
+      runRef,
+      EXECUTION_STATES.RUNNING
+    );
+    await fs.writeFile(statePath, "{not json");
+    await fs.writeFile(
+      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
+    );
+    const manager = new OutputHistoryManager(workspace);
+    const batch = trash.begin(HISTORY_TRASH_ENTRY_KINDS.RUN, REQUESTER);
+    await manager.deleteRunByRef(workflowKey, runRef, batch);
+    assert.ok(await batch.commit());
+    assert.ok(
+      !(await exists(WorkflowPaths.runDir(workspace, workflowKey, runRef)))
+    );
+  });
+
   test("refuses to trash a run, a lineage or clear-all over a running descendant", async () => {
     const workflowKey = await createLineage("busy-tree");
     const runRef = await addRun(workflowKey, 1);
