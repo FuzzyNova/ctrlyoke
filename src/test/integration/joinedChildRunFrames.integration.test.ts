@@ -20,23 +20,35 @@ import {
   INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE,
   EXECUTION_MODES,
   MESSAGE_TYPES,
+  PROMPT_TERMINAL_STATUS,
   STEP_TYPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import type {
+  SubWorkflowStep,
   SubWorkflowRuntimeMetadata,
   WorkflowStep,
   WorkflowViewAddress,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import { childAddressOf } from "../../utils/WorkflowPaths";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   createInlineTestOrchestrator,
+  createRunParent,
   inlineMutation,
   inlineViews,
+  readWorkingFile,
   viewClientsAs,
 } from "../helpers/inlineProjectionHarness";
+import {
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+} from "../helpers/childRunTree";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   MockHarnessIntegration,
   MockIntegrationFactory,
@@ -212,7 +224,9 @@ suite("Joined child run-mode frames (dashboard host)", () => {
   async function openChildFrame(
     workspace: string,
     child: ChildRunAddress,
-    hostId: string
+    hostId: string,
+    /** Open the attempt or pass `child` names, not the one the parent recorded. */
+    selectAttempt = false
   ): Promise<{
     orchestrator: WorkflowOrchestrator;
     frame: InlineAddress;
@@ -232,6 +246,10 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     const inline = await inlineAddressOf(workspace, child);
     assert.ok(inline, "the child has an INLINE address");
     const messages = viewClientsAs(orchestrator, [[CLIENT, inline.base]]);
+    if (selectAttempt) {
+      await orchestrator.openInlineAddress(CLIENT, { address: inline });
+      return { orchestrator, frame: inline, messages };
+    }
     let from: WorkflowViewAddress = inline.base;
     for (const segment of inline.inlinePath) {
       from = await orchestrator.openInlineProjection(CLIENT, from, segment);
@@ -653,6 +671,196 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     );
   });
 
+  /**
+   * A run whose wrapper (a queue step, or its `finalStep`) holds `runtime` and
+   * has one joined child per entry of `children`; resolves to whether the
+   * frame opened on `shown` tells the dashboard the parent has continued.
+   */
+  async function parentContinuedOf(
+    inFinalStep: boolean,
+    runtime: Record<string, unknown>,
+    children: ReadonlyArray<{ segment?: string; attempt: number }>,
+    shown: { segment?: string; attempt: number },
+    hostId: string
+  ): Promise<boolean | undefined> {
+    const { workspace } = setUpWorkspace(
+      `ctrlyoke-parent-continued-${hostId}-`
+    );
+    const wrapper = inlineWrapperStep("wrapper", [
+      { stepId: "p1", prompt: "p1" },
+    ]);
+    const parent = await createRunParent(
+      workspace,
+      inFinalStep ? [{ prompt: "head" } as unknown as WorkflowStep] : [wrapper],
+      0
+    );
+    const working = await readWorkingFile(parent.runPath);
+    const slot = inFinalStep ? wrapper : working.steps![0];
+    const withRuntime = {
+      ...slot,
+      _runtime: { ...slot._runtime, ...runtime },
+    } as WorkflowStep;
+    await writeTrustedRunFile(parent.runPath, {
+      ...working,
+      ...(inFinalStep ? { finalStep: withRuntime } : { steps: [withRuntime] }),
+    } as WorkingFile);
+    const queueSegment = childSegmentOfInlineSegment(parent.wrapperId);
+    const addressOf = (entry: { segment?: string; attempt: number }) => ({
+      segment: entry.segment ?? queueSegment,
+      attempt: entry.attempt,
+    });
+    for (const entry of children) {
+      await writeJoinedChildRunFixture({
+        stateRoot: workspace,
+        workflowKey: parent.workflowKey,
+        runRef: parent.runRef,
+        child: [addressOf(entry)],
+        wrapper: slot as SubWorkflowStep,
+      });
+    }
+    const { messages } = await openChildFrame(
+      workspace,
+      childAddressOf(
+        { workflowKey: parent.workflowKey, runRef: parent.runRef },
+        [addressOf(shown)]
+      ) as ChildRunAddress,
+      hostId,
+      true
+    );
+    return inlineViews(messages, CLIENT).at(-1)!.frames[0].parentContinued;
+  }
+
+  test("the parent has continued only when the step completed, or records a later attempt or pass", async () => {
+    const ended = { startedAt: 110, completedAt: 120 };
+    const completed = {
+      ...ended,
+      terminalStatus: PROMPT_TERMINAL_STATUS.COMPLETED,
+      childRun: { attempt: 1 },
+    };
+    const failed = {
+      ...ended,
+      terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
+      childRun: { attempt: 1 },
+    };
+    assert.strictEqual(
+      await parentContinuedOf(
+        false,
+        completed,
+        [{ attempt: 1 }],
+        { attempt: 1 },
+        "pc-done"
+      ),
+      true
+    );
+    assert.strictEqual(
+      await parentContinuedOf(
+        false,
+        failed,
+        [{ attempt: 1 }],
+        { attempt: 1 },
+        "pc-failed"
+      ),
+      undefined,
+      "the child failed and the parent stopped on that step"
+    );
+    assert.strictEqual(
+      await parentContinuedOf(
+        false,
+        { ...failed, childRun: { attempt: 2 } },
+        [{ attempt: 1 }, { attempt: 2 }],
+        { attempt: 1 },
+        "pc-later-attempt"
+      ),
+      true,
+      "the parent records a later attempt than the one shown"
+    );
+    const passes = {
+      ...failed,
+      childRun: undefined,
+      childRunsByPass: { "1": { attempt: 1 }, "2": { attempt: 1 } },
+    };
+    const finalChildren = [
+      { segment: "final-1", attempt: 1 },
+      { segment: "final-2", attempt: 1 },
+    ];
+    assert.strictEqual(
+      await parentContinuedOf(
+        true,
+        passes,
+        finalChildren,
+        finalChildren[0],
+        "pc-earlier-pass"
+      ),
+      true,
+      "the parent records a later pass than the one shown"
+    );
+    assert.strictEqual(
+      await parentContinuedOf(
+        true,
+        passes,
+        finalChildren,
+        finalChildren[1],
+        "pc-latest-pass"
+      ),
+      undefined,
+      "the latest pass failed and the parent stopped on it"
+    );
+  });
+
+  test("a mutation that does not name the joined frame is refused instead of acting on the bound parent", async () => {
+    const { workspace, createInstance } = setUpWorkspace(
+      "ctrlyoke-joined-frame-address-"
+    );
+    const child = await runInlineChild(workspace, createInstance, [
+      script(touchScript("first.txt")),
+    ]);
+    const { orchestrator, frame } = await openChildFrame(
+      workspace,
+      child,
+      "joined-frame-address"
+    );
+    const revision = await rootRevision(workspace, child);
+    const before = await childFiles(workspace, child);
+    const runAddress: WorkflowViewAddress = {
+      workflowKey: child.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: child.runRef,
+    };
+    for (const mutation of [inlineMutation(runAddress, revision), undefined]) {
+      await assert.rejects(
+        orchestrator.executeEphemeralPrompt(
+          touchScript("parent-run.txt"),
+          { type: STEP_TYPES.SCRIPT },
+          ACTION_TYPES.RUN,
+          undefined,
+          CLIENT,
+          mutation
+        ),
+        /no longer on screen/
+      );
+      await assert.rejects(
+        orchestrator.deletePromptFromQueue(mutation, [0], CLIENT),
+        /no longer on screen/
+      );
+    }
+    assert.deepStrictEqual(await childFiles(workspace, child), before);
+    assert.strictEqual(
+      await exists(path.join(workspace, "parent-run.txt")),
+      false,
+      "nothing ran"
+    );
+    // The frame's own address still works.
+    await orchestrator.executeEphemeralPrompt(
+      touchScript("queued.txt"),
+      { type: STEP_TYPES.SCRIPT },
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, revision)
+    );
+    assert.strictEqual((await wrapperItems(workspace, child)).length, 2);
+  });
+
   test("Run appends and continues the child directly, Stop stops it, and Continue runs the stopped child", async () => {
     const { workspace, createInstance } = setUpWorkspace(
       "ctrlyoke-joined-frame-continue-"
@@ -708,6 +916,136 @@ suite("Joined child run-mode frames (dashboard host)", () => {
         (await childState(workspace, child)) === EXECUTION_STATES.COMPLETED
     );
     assert.ok(await exists(path.join(workspace, "held-done")));
+  });
+
+  /** A joined child stopped in the middle of a held follow-up step, its frame open. */
+  async function stoppedHeldChild(name: string) {
+    const { workspace, createInstance } = setUpWorkspace(
+      `ctrlyoke-joined-frame-${name}-`
+    );
+    const child = await runInlineChild(workspace, createInstance, [
+      script(touchScript("first.txt")),
+    ]);
+    const { orchestrator, frame } = await openChildFrame(
+      workspace,
+      child,
+      `joined-frame-${name}`
+    );
+    await orchestrator.executeEphemeralPrompt(
+      heldScript(name),
+      { type: STEP_TYPES.SCRIPT },
+      ACTION_TYPES.RUN,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, await rootRevision(workspace, child))
+    );
+    await waitFor("the follow-up to start", () =>
+      exists(path.join(workspace, `${name}-started`))
+    );
+    await orchestrator.stopShownChildRun(CLIENT, frame);
+    await waitFor(
+      "the child to stop",
+      async () =>
+        (await childState(workspace, child)) === EXECUTION_STATES.STOPPED
+    );
+    await fs.rm(path.join(workspace, `${name}-started`));
+    const internal = orchestrator as unknown as {
+      directChildContinues: Map<string, Promise<void>>;
+      workflowInstanceRegistry: {
+        createDirectChildContinueInstance(): WorkflowInstance;
+      };
+    };
+    await waitFor(
+      "the stopped run to leave its tree lease",
+      async () => internal.directChildContinues.size === 0
+    );
+    return { workspace, child, orchestrator, frame, internal };
+  }
+
+  test("a second Continue refused by the tree lock leaves the first run's settle entry in place", async () => {
+    const { workspace, child, orchestrator, frame, internal } =
+      await stoppedHeldChild("race");
+    const revision = await rootRevision(workspace, child);
+    const outcomes = await Promise.allSettled([
+      orchestrator.continueShownChildRun(CLIENT, frame, revision),
+      orchestrator.continueShownChildRun(CLIENT, frame, revision),
+    ]);
+    assert.deepStrictEqual(
+      outcomes.map((outcome) => outcome.status).sort(),
+      ["fulfilled", "rejected"],
+      "exactly one Continue runs"
+    );
+    await waitFor("the continued step to start", () =>
+      exists(path.join(workspace, "race-started"))
+    );
+    assert.strictEqual(
+      internal.directChildContinues.size,
+      1,
+      "the running continue is still tracked"
+    );
+    await fs.writeFile(path.join(workspace, "race-go"), "0");
+    await waitFor(
+      "the run to settle and release its entry",
+      async () => internal.directChildContinues.size === 0
+    );
+    assert.strictEqual(
+      await childState(workspace, child),
+      EXECUTION_STATES.COMPLETED
+    );
+  });
+
+  test("a Stop sent while a direct continue prepares is latched and ends the child before any step runs", async () => {
+    const { workspace, child, orchestrator, frame, internal } =
+      await stoppedHeldChild("prep");
+    let enteredPreparation!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enteredPreparation = resolve;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const registry = internal.workflowInstanceRegistry;
+    const create = registry.createDirectChildContinueInstance.bind(registry);
+    registry.createDirectChildContinueInstance = () => {
+      const instance = create();
+      const start = instance.continueChildRunDirectly.bind(instance);
+      instance.continueChildRunDirectly = async (...args) => {
+        enteredPreparation();
+        await held;
+        return start(...args);
+      };
+      return instance;
+    };
+    const revision = await rootRevision(workspace, child);
+    const continued = orchestrator.continueShownChildRun(
+      CLIENT,
+      frame,
+      revision
+    );
+    await entered;
+    assert.strictEqual(
+      orchestrator.isDirectContinuePreparing(CLIENT),
+      true,
+      "the router admits the child's Stop while it prepares"
+    );
+    await orchestrator.stopShownChildRun(CLIENT, frame);
+    release();
+    await continued;
+    await waitFor(
+      "the stopped continue to settle",
+      async () => internal.directChildContinues.size === 0
+    );
+    assert.strictEqual(orchestrator.isDirectContinuePreparing(CLIENT), false);
+    assert.strictEqual(
+      await exists(path.join(workspace, "prep-started")),
+      false,
+      "no step ran"
+    );
+    assert.strictEqual(
+      await childState(workspace, child),
+      EXECUTION_STATES.STOPPED
+    );
   });
 
   test("while the root executes, Run and Continue are refused before anything is written, and Queue lands", async () => {

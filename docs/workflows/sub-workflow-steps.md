@@ -851,7 +851,9 @@ run.
   the parent's _next_ run of this step, not what the parent already used. When the
   parent has moved past the step, a note on the child's view says so. A
   follow-up added to a `finalStep` child is part of its definition, so later
-  passes of the `finalStep` run it too.
+  passes of the `finalStep` run it too. For the same reason, a step that any
+  earlier pass ran (or any other attempt of the same step) cannot be edited,
+  removed or moved from another pass or attempt; steps none of them ran can.
 
 Stop, steer and approvals appear only while the child is running in this
 ctrlyoke window, and **Stop** stops that child only, not its parent. Selecting a

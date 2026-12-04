@@ -4131,6 +4131,11 @@ export interface InlineRunViewGateOptions {
   namesShownRun?: boolean;
   /** The frame shows a joined (inline, trusted) child run, whose definition is editable. */
   joinedChild?: boolean;
+  /**
+   * A direct continue of the shown child is still preparing, so the client is
+   * not bound to it yet: only its Stop is admitted (the host latches it).
+   */
+  preparingChild?: boolean;
 }
 
 /**
@@ -4161,7 +4166,10 @@ export function isInlineRunViewAllowedRequest(
   if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_LIVE_CONTROL_TYPES.has(type)) {
-    return options.boundToLiveChild === true;
+    return (
+      options.boundToLiveChild === true ||
+      (type === MESSAGE_TYPES.STOP_CHILD_RUN && options.preparingChild === true)
+    );
   }
   if (
     JOINED_CHILD_RUN_VIEW_MUTATION_TYPES.has(type) ||

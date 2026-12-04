@@ -549,6 +549,14 @@ export function insertedStepIndex(
   return index;
 }
 
+/** A direct continue ended during preparation because a stop was latched. */
+class DirectContinueStoppedError extends Error {
+  constructor() {
+    super("The sub-workflow run was stopped before it started");
+    this.name = "DirectContinueStoppedError";
+  }
+}
+
 export class WorkflowOrchestrator
   implements
     SubWorkflowQueueTarget,
@@ -575,6 +583,16 @@ export class WorkflowOrchestrator
    * lease was released.
    */
   private readonly directChildContinues = new Map<string, Promise<void>>();
+  /**
+   * Direct continues whose child has not reported prepared yet, keyed by
+   * `describeRunAddress`. A stop aimed at the child then has no live instance
+   * to reach, so it is latched here and honored the moment the child is ready
+   * (before any step runs).
+   */
+  private readonly preparingDirectContinues = new Map<
+    string,
+    { stopRequested: boolean }
+  >();
   /** Sessions and commits behind every client's inline-projection frames. */
   private get inlineProjectionService(): InlineProjectionService {
     return (this.inlineProjectionServiceInstance ??=
@@ -6039,6 +6057,20 @@ export class WorkflowOrchestrator
   }
 
   /**
+   * Whether a direct continue of the child the client's run-mode frame shows
+   * is still preparing. Its Stop is then latched rather than routed to a live
+   * instance, so the router admits that one message (not the other live
+   * controls, which would reach the bound parent).
+   */
+  isDirectContinuePreparing(clientId: string): boolean {
+    const shown = this.getShownChildRunAddress(clientId);
+    return (
+      shown !== undefined &&
+      this.preparingDirectContinues.has(describeRunAddress(shown))
+    );
+  }
+
+  /**
    * Stop the live sub-workflow run the client's run-mode frame shows (design
    * §2.4). `address` must be that frame's own address, so a stop built before
    * Back cannot reach a run the client no longer shows, and the client must be
@@ -6056,6 +6088,13 @@ export class WorkflowOrchestrator
     const topAddress = top ? inlineFrameAddress(top) : null;
     if (!shown || !topAddress || !sameViewAddress(topAddress, address)) {
       throw new Error("This sub-workflow run is no longer on screen");
+    }
+    const preparing = this.preparingDirectContinues.get(
+      describeRunAddress(shown)
+    );
+    if (preparing) {
+      preparing.stopRequested = true;
+      return;
     }
     if (!this.isBoundToLiveChildRun(clientId)) {
       throw new Error("This sub-workflow run is not running in this window");
@@ -6184,6 +6223,17 @@ export class WorkflowOrchestrator
   ): Promise<void> {
     const registry = this.workflowInstanceRegistry;
     const instance = registry.createDirectChildContinueInstance();
+    const key = describeRunAddress(child);
+    const latch = { stopRequested: false };
+    // As with the settle entry below, only the continue that got there first
+    // owns the latch; a refused second one must not replace or clear it.
+    const ownsLatch = !this.preparingDirectContinues.has(key);
+    if (ownsLatch) this.preparingDirectContinues.set(key, latch);
+    const clearLatch = () => {
+      if (this.preparingDirectContinues.get(key) === latch) {
+        this.preparingDirectContinues.delete(key);
+      }
+    };
     let markPrepared!: () => void;
     const prepared = new Promise<void>((resolve) => {
       markPrepared = resolve;
@@ -6191,10 +6241,17 @@ export class WorkflowOrchestrator
     const run = instance.continueChildRunDirectly(
       directContinuationOf(child),
       expectedDefinitionRevision,
-      async () => markPrepared()
+      async () => {
+        // A stop that arrived while the child was preparing ends it here,
+        // before the continuation rewinds anything or runs a step.
+        if (latch.stopRequested) throw new DirectContinueStoppedError();
+        markPrepared();
+        // Bind every client showing the child to its live instance as soon
+        // as it has one, so its output and Stop reach it.
+        await this.inlineProjectionService.republishShownRun(child);
+      }
     );
     let started = false;
-    const key = describeRunAddress(child);
     const settled: Promise<void> = run
       .catch((error: unknown) => {
         if (started) {
@@ -6204,15 +6261,34 @@ export class WorkflowOrchestrator
         }
       })
       .finally(() => {
+        clearLatch();
         registry.releaseLauncherOwnedInstance(instance);
         if (this.directChildContinues.get(key) === settled) {
           this.directChildContinues.delete(key);
         }
       });
-    this.directChildContinues.set(key, settled);
-    await Promise.race([prepared, run]);
+    // Only the continue that holds the tree owns the entry: a second one,
+    // refused by the tree lock, must neither replace the first's nor delete it.
+    if (!this.directChildContinues.has(key)) {
+      this.directChildContinues.set(key, settled);
+    }
+    try {
+      await Promise.race([prepared, run]);
+    } catch (error) {
+      if (error instanceof DirectContinueStoppedError) return;
+      throw error;
+    }
     started = true;
-    await this.inlineProjectionService.republishShownRun(child);
+    this.directChildContinues.set(key, settled);
+    clearLatch();
+    // A stop that landed after the preparation check, before the latch
+    // cleared, goes the ordinary way now that the child is live.
+    if (latch.stopRequested) {
+      await this.workflowInstanceRegistry.runTreeLockHosts.stopChild(
+        this.currentWorkspaceFolderPath ?? "",
+        child
+      );
+    }
   }
 
   /**
@@ -6409,6 +6485,23 @@ export class WorkflowOrchestrator
     return this.getBoundInstance(clientId)?.promptQueue ?? null;
   }
 
+  /**
+   * The router's run-mode gate admits a joined child's edits by message type
+   * alone. While the client's innermost frame shows a joined child run, every
+   * mutation must name exactly that frame: any other address (or none) would
+   * fall to the bound instance, which is the parent's.
+   */
+  private assertTargetsShownJoinedChildRun(
+    clientId: string,
+    mutation: WorkflowDefinitionMutation | undefined
+  ): void {
+    if (!this.showsJoinedChildRun(clientId)) return;
+    if (!mutation) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    this.requireShownJoinedChildRun(clientId, mutation.address);
+  }
+
   /** Whether a definition mutation edits the client's inline projection. */
   private targetsInlineProjection(
     mutation: WorkflowDefinitionMutation | undefined,
@@ -6441,6 +6534,7 @@ export class WorkflowOrchestrator
       inline: (queue: PromptQueue) => Promise<T>;
     }
   ): Promise<T> {
+    this.assertTargetsShownJoinedChildRun(clientId, mutation);
     // A chain hanging from an unaddressed new workflow has no address to
     // name, so its edits arrive without a mutation. They must never fall to the
     // draft arm: the bound instance is the parent's.
@@ -8040,6 +8134,7 @@ export class WorkflowOrchestrator
     // A projection serves the queue actions only: a run action would execute
     // the client's bound instance, which is the parent's. A joined child's
     // run-mode frame also serves Run, which continues that child instead.
+    this.assertTargetsShownJoinedChildRun(clientId, mutation);
     const append = (queue: PromptQueue) =>
       this.appendComposerStep(queue, text, properties, promptName, action);
     if (

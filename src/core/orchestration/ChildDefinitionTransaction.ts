@@ -24,6 +24,7 @@ import {
   resolveChildSegmentStep,
   stepMatchesChildSegment,
 } from "../../utils/ChildRunSelector";
+import { childAddressOf } from "../../utils/ChildRunIdentity";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { Log } from "../../utils/Log";
@@ -269,6 +270,85 @@ export function assertInlineIdsPreserved(
   }
 }
 
+/**
+ * The other children built from the addressed child's wrapper body, each as
+ * the addressed child's `joined` view carrying that sibling's runtime (its
+ * `run.json`): every other attempt of the same segment and, for a `finalStep`
+ * wrapper, every attempt of every `final-<pass>` segment. They share one
+ * definition, so a step any of them ran is executed for all (design note,
+ * round 19). A sibling with no readable `run.json` (a file child, or one not
+ * yet written) has run nothing.
+ */
+async function readSiblingAttemptViews(
+  stateRoot: string,
+  address: ChildRunAddress,
+  joined: WorkingFile
+): Promise<WorkingFile[]> {
+  const own = address.child[address.child.length - 1];
+  const parentAddress = WorkflowPaths.parentAddressOf(address);
+  const parentDir = WorkflowPaths.runAddressDir(stateRoot, parentAddress);
+  const ownParsed = parseChildRunSegment(own.segment);
+  const segments =
+    ownParsed?.pass === undefined
+      ? [own.segment]
+      : (await readChildSegments(WorkflowPaths.childRunsDir(parentDir))).filter(
+          (segment) => parseChildRunSegment(segment)?.pass !== undefined
+        );
+  const views: WorkingFile[] = [];
+  for (const segment of segments) {
+    for (const attempt of await WorkflowPaths.listChildAttempts(
+      parentDir,
+      segment
+    )) {
+      if (segment === own.segment && attempt === own.attempt) continue;
+      const sibling = childAddressOf(parentAddress, [
+        ...(parentAddress.child ?? []),
+        { segment, attempt },
+      ]);
+      let state: ChildRunState | undefined;
+      try {
+        state = (await readJsonIfPresent(
+          WorkflowPaths.childRunStatePath(stateRoot, sibling)
+        )) as ChildRunState | undefined;
+      } catch (error) {
+        Log.debug(
+          `[ChildDefinitionTransaction] Ignoring unreadable sibling run state: ${getErrorMessage(error)}`
+        );
+        continue;
+      }
+      if (!state?.stepRuntime) continue;
+      views.push({
+        ...joined,
+        steps: (joined.steps ?? []).map((step) => {
+          const id = idOf(step);
+          return {
+            ...step,
+            _runtime: {
+              ...(id ? state.stepRuntime[id] : undefined),
+              ...(id ? { stepId: id } : {}),
+            },
+          } as WorkflowStep;
+        }),
+        ...(joined.finalStep
+          ? {
+              finalStep: {
+                ...joined.finalStep,
+                _runtime: {
+                  ...state.finalStepRuntime,
+                  ...(idOf(joined.finalStep)
+                    ? { stepId: idOf(joined.finalStep) }
+                    : {}),
+                },
+              } as WorkflowStep,
+            }
+          : {}),
+        _runtime: { ...state.runtime } as WorkingFile["_runtime"],
+      });
+    }
+  }
+  return views;
+}
+
 async function readChildSegments(dir: string): Promise<string[]> {
   try {
     return (await fs.readdir(dir, { withFileTypes: true }))
@@ -434,6 +514,20 @@ export class ChildDefinitionTransaction {
               action
             );
             assertExecutedChildStepsUnchanged(joined, next, action);
+            // Sibling attempts and passes share this wrapper body: what any
+            // of them ran is as fixed as what this child ran.
+            for (const sibling of await readSiblingAttemptViews(
+              stateRoot,
+              address,
+              joined
+            )) {
+              assertStartedStepPositionsPreserved(
+                sibling.steps ?? [],
+                next.steps ?? [],
+                action
+              );
+              assertExecutedChildStepsUnchanged(sibling, next, action);
+            }
             assertInlineIdsPreserved(
               joined,
               next,

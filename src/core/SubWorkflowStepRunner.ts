@@ -704,8 +704,11 @@ export class SubWorkflowStepRunner {
           ...settledOutput,
           stepCount: child.steps?.length ?? 0,
         };
-      } catch {
+      } catch (error) {
         // A child that could not be read has no reliable count.
+        Log.debug(
+          `[SubWorkflowStepRunner] No step count for the settled child: ${getErrorMessage(error)}`
+        );
       }
     }
     const failureMessage = settledOutput.outcome.failureMessage;

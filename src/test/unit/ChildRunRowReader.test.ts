@@ -16,12 +16,14 @@ import {
   writeChildRunFixture,
   writeJoinedChildRunFixture,
   inlineWrapperStep,
+  orphanRootWrapper,
 } from "../helpers/childRunTree";
 import {
   createRunParent,
   readWorkingFile,
 } from "../helpers/inlineProjectionHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 
 suite("ChildRunRowReader", () => {
   let root: string;
@@ -68,9 +70,11 @@ suite("ChildRunRowReader", () => {
       child: [{ segment, attempt: 1 }],
       wrapper: actualWrapper,
     });
-    await writeChildRunFixture({
+    // A joined attempt of its own, so settling it resets only its count.
+    await writeJoinedChildRunFixture({
       ...fixture,
       child: [{ segment, attempt: 2 }],
+      wrapper: actualWrapper,
     });
     const events = path.join(
       path.dirname(parent.runPath),
@@ -101,11 +105,24 @@ suite("ChildRunRowReader", () => {
       prompt: "follow-up",
       _runtime: { stepId: "two" },
     } as WorkflowStep);
-    await fs.writeFile(parent.runPath, JSON.stringify(updated));
+    // Through the anchor, as ctrlyoke writes it: a raw write reads as an edit
+    // made outside ctrlyoke, which makes the join untrusted.
+    await writeTrustedRunFile(parent.runPath, updated);
     assert.strictEqual((await rows())[0].followUps, 1);
-    await settle(2, 0);
+    // Attempt 2 shares the wrapper body: it counts the same follow-up until
+    // the parent settles it, and settling it resets only its own count.
     assert.strictEqual((await rows())[1].followUps, undefined);
+    await settle(2, 1);
+    assert.strictEqual((await rows())[1].followUps, 1);
+    await settle(2, 2);
+    assert.strictEqual((await rows())[1].followUps, undefined);
+    assert.strictEqual((await rows())[0].followUps, 1);
     await settle(1, 2);
+    assert.strictEqual((await rows())[0].followUps, undefined);
+    // An orphaned (untrusted) joined child's definition is only a snapshot.
+    await settle(1, 1);
+    assert.strictEqual((await rows())[0].followUps, 1);
+    await orphanRootWrapper(parent.runPath, 0);
     assert.strictEqual((await rows())[0].followUps, undefined);
   });
 

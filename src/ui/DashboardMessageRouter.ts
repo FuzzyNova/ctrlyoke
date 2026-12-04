@@ -931,6 +931,9 @@ export class DashboardMessageRouter {
             message
           ),
           joinedChild: orchestrator.showsJoinedChildRun?.(ctx.clientId),
+          preparingChild: orchestrator.isDirectContinuePreparing?.(
+            ctx.clientId
+          ),
         })
       : isInlineProjectionAllowedRequest(message);
   }

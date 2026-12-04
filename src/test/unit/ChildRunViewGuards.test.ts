@@ -150,6 +150,32 @@ suite("child run view guards", () => {
     assert.strictEqual(execute("bogus"), false);
   });
 
+  test("while a direct continue prepares, only the child's Stop is admitted", () => {
+    const options = { preparingChild: true };
+    assert.strictEqual(
+      isInlineRunViewAllowedRequest(
+        { type: MESSAGE_TYPES.STOP_CHILD_RUN },
+        options
+      ),
+      true
+    );
+    for (const type of [
+      MESSAGE_TYPES.SEND_STEER_MESSAGE,
+      MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
+      MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
+    ]) {
+      assert.strictEqual(
+        isInlineRunViewAllowedRequest({ type }, options),
+        false,
+        type
+      );
+    }
+    assert.strictEqual(
+      isInlineRunViewAllowedRequest({ type: MESSAGE_TYPES.STOP_CHILD_RUN }),
+      false
+    );
+  });
+
   test("a RUN client address names a top-level run: an absent or null child is tolerated, a child is refused", () => {
     assert.ok(parseClientLineageViewAddress({ ...base }));
     const parsed = parseClientLineageViewAddress({ ...base, child: null });

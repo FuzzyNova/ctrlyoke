@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Child summary rows show follow-up steps added since the parent last settled the attempt.
 
+- Editing, removing or reordering a joined sub-workflow child's steps is refused for a step that any other attempt of that step, or any other pass of a `finalStep` child, already ran, since they all share one definition. Appends are still allowed.
+
+- In a joined sub-workflow child's dashboard view, Run and the edit actions apply only to the child on screen (a message naming anything else is refused instead of acting on the parent run). The "parent has continued" note no longer shows when the child failed and the parent stopped on that step. A Stop pressed while a direct Continue is still preparing ends the child before any step runs, and a refused second Continue no longer hides the first one's run from later Continues. "+N follow-ups" is not shown for a child whose launch record can no longer be trusted.
+
 - Publishing an inline sub-workflow preserves a stop requested during preparation and its queue runtime. CLI definition edits to pending child steps also work during a direct child continue. Direct continuation checks the recorded checkout after acquiring the tree lock and refuses removed, blocked or orphaned worktrees; a missing unmanaged directory is reported by path.
 
 - Refused Re-runs and new runs leave no extra run behind while a directly continued sub-workflow holds the tree. Lock hand-offs no longer refuse a released child holder, and reclaiming a crashed runner settles its whole run tree. Direct child resumes re-enter the tree lock during release; direct continuation refuses a removed execution checkout before starting work.

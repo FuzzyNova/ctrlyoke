@@ -864,11 +864,7 @@ export class ChildRunStore {
         return (await this.readJoined(stateRoot, address as ChildRunAddress))
           .workingFile;
       } catch (error) {
-        // A child with no readable manifest (a half-written or hand-built
-        // tree) cannot be joined, but one that holds its own file is still
-        // shown from it. A joined child has none: the manifest error stands.
-        if (!(error instanceof ChildManifestUnreadableError)) throw error;
-        return this.readOwnFileOr(stateRoot, address, error);
+        return this.readDisplayAfterJoinFailure(stateRoot, address, error);
       }
     }
     return JSON.parse(
@@ -877,6 +873,22 @@ export class ChildRunStore {
         "utf8"
       )
     ) as WorkingFile;
+  }
+
+  /**
+   * What a reader that already tried {@link readJoined} and failed with
+   * `error` shows instead, without joining again. A child with no readable
+   * manifest (a half-written or hand-built tree) cannot be joined, but one
+   * that holds its own file is still shown from it. A joined child has none:
+   * the original error stands, as does any other failure.
+   */
+  static async readDisplayAfterJoinFailure(
+    stateRoot: string,
+    address: RunAddress,
+    error: unknown
+  ): Promise<WorkingFile> {
+    if (!(error instanceof ChildManifestUnreadableError)) throw error;
+    return this.readOwnFileOr(stateRoot, address, error);
   }
 
   /** Whether a child run has a `run.json`, which only a joined child has. */

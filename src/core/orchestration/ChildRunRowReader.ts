@@ -336,12 +336,23 @@ export class ChildRunRowReader {
     const cached = this.cache.get(dir);
     if (cached?.stamp === stamp) return cached.row;
     try {
-      const joined = await ChildRunStore.readJoined(stateRoot, address).catch(
-        () => undefined
-      );
-      const working =
-        joined?.workingFile ??
-        (await ChildRunStore.readRunFileForDisplay(stateRoot, address));
+      let joined:
+        Awaited<ReturnType<typeof ChildRunStore.readJoined>> | undefined;
+      let working: WorkingFile;
+      try {
+        joined = await ChildRunStore.readJoined(stateRoot, address);
+        working = joined.workingFile;
+      } catch (error) {
+        Log.debug(
+          `[ChildRunRowReader] Could not join ${address.runRef}: ${getErrorMessage(error)}`
+        );
+        // The one read that can still show it, without joining a second time.
+        working = await ChildRunStore.readDisplayAfterJoinFailure(
+          stateRoot,
+          address,
+          error
+        );
+      }
       const manifest = JSON.parse(
         await fs.readFile(files[1], "utf8")
       ) as WorkflowRunManifest;
@@ -360,7 +371,9 @@ export class ChildRunRowReader {
       const steps = working.steps ?? [];
       const current = steps[index];
       const followUps =
-        joined && !joined.selfContained && settlement?.stepCount !== undefined
+        joined?.trusted &&
+        !joined.selfContained &&
+        settlement?.stepCount !== undefined
           ? Math.max(0, steps.length - settlement.stepCount)
           : 0;
       const changeCount = await this.readChanges(files[2]);

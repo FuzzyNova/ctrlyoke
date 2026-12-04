@@ -26,6 +26,7 @@ import {
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
   PROMPT_PROPERTIES,
+  PROMPT_TERMINAL_STATUS,
   STEP_KEY_FORMAT,
   STEP_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -625,9 +626,12 @@ const STEP_STARTED_READ_ONLY: InlineProjectionReadOnlyState = {
 };
 
 /**
- * Whether the parent has settled the attempt a run-mode frame shows (design
- * §8.3): its wrapper step ended with that attempt, or records another one.
- * Never while the step still waits on the child.
+ * Whether the parent has moved past the attempt a run-mode frame shows (design
+ * §8.3): its wrapper step completed successfully, or the parent records a
+ * later attempt (or, for a `finalStep` child, a later pass) than the one
+ * shown. Not when the child failed and the parent stopped on that step, since
+ * continuing the parent re-enters the child (§7.1), and never while the step
+ * still waits on the child.
  */
 function frameParentContinued(
   stack: readonly InlineProjectionFrame[],
@@ -645,12 +649,21 @@ function frameParentContinued(
   ) {
     return true;
   }
+  if (
+    level?.pass !== undefined &&
+    level.passes?.some((pass) => pass > level.pass!)
+  ) {
+    return true;
+  }
   const parentDefinition =
     index === 0
       ? baseDefinition
       : currentProjection(stack[index - 1].session.queue);
   const wrapper = stepAtSegment(parentDefinition, segment);
-  return wrapper?._runtime?.completedAt !== undefined ? true : undefined;
+  return wrapper?._runtime?.completedAt !== undefined &&
+    wrapper._runtime.terminalStatus === PROMPT_TERMINAL_STATUS.COMPLETED
+    ? true
+    : undefined;
 }
 
 /**
