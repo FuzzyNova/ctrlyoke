@@ -10,10 +10,7 @@ import type {
   SubWorkflowRanWith,
   SubWorkflowResult,
 } from "../../types/SubWorkflowTypes";
-import {
-  readSubWorkflowRanWith,
-  SUB_WORKFLOW_SOURCE_KINDS,
-} from "../../types/SubWorkflowTypes";
+import { readSubWorkflowRanWith } from "../../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
@@ -249,10 +246,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
       }
     | { ok: false; message: string }
   > {
-    const parentDefinition =
-      request.source.kind === SUB_WORKFLOW_SOURCE_KINDS.INLINE
-        ? request.source.parentDefinition
-        : undefined;
+    const parentDefinition = request.source.referenceBase;
 
     let loaded: boolean;
     try {
@@ -296,43 +290,29 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         }
         return { ok: true, execution, identity };
       }
-      if (request.source.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
-        loaded = await instance.loadPromptFile(
-          request.source.resolvedPath,
-          // A group preflight's parse; undefined parses the file here.
-          request.source.parsed,
-          {
-            parentRun: request.parent,
-            ...(request.treeLease ? { treeLease: request.treeLease } : {}),
-            parentExecution: request.parentExecution,
-            delegationChain: request.delegationChain,
-            ...(request.launchContext
-              ? { launchContext: request.launchContext }
-              : {}),
-          }
-        );
-      } else {
-        const loadedPath = await instance.loadFromMemoryOrThrow(
-          request.source.definition,
-          request.source.displayName,
-          {
-            parentRun: request.parent,
-            ...(request.treeLease ? { treeLease: request.treeLease } : {}),
-            parentExecution: request.parentExecution,
-            delegationChain: request.delegationChain,
-            parentDefinition: request.source.parentDefinition,
-            ...(request.launchContext
-              ? { launchContext: request.launchContext }
-              : {}),
-            ...(request.source.definitionSeed && request.launchContext
-              ? { definitionSeed: request.source.definitionSeed }
-              : {}),
-          }
-        );
-        loaded =
-          Boolean(loadedPath) &&
-          hasExecutableSteps(instance.promptQueue.getWorkflowFile());
-      }
+      // One load call for both kinds: a seeded launch builds its definition
+      // from the seed, so the in-memory definition is only the unseeded
+      // (legacy-parent) inline child's.
+      const loadedPath = await instance.loadFromMemoryOrThrow(
+        request.source.definition ?? {},
+        request.source.displayName,
+        {
+          parentRun: request.parent,
+          ...(request.treeLease ? { treeLease: request.treeLease } : {}),
+          parentExecution: request.parentExecution,
+          delegationChain: request.delegationChain,
+          parentDefinition,
+          ...(request.launchContext
+            ? { launchContext: request.launchContext }
+            : {}),
+          ...(request.source.definitionSeed && request.launchContext
+            ? { definitionSeed: request.source.definitionSeed }
+            : {}),
+        }
+      );
+      loaded =
+        Boolean(loadedPath) &&
+        hasExecutableSteps(instance.promptQueue.getWorkflowFile());
       if (!loaded) {
         return { ok: false, message: "Failed to load sub-workflow file" };
       }

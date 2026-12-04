@@ -244,7 +244,7 @@ suite("createCliSubWorkflowInstance", () => {
             ],
           },
           displayName: "Lane",
-          parentDefinition: {},
+          referenceBase: {},
         },
         parent: {
           workflowKey: parentKey,

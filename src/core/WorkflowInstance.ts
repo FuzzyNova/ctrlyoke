@@ -98,7 +98,11 @@ import type {
   ChildRunPath,
   RunnerTreeLease,
 } from "../types/SubWorkflowTypes";
-import { isChildRunAddress } from "../types/SubWorkflowTypes";
+import {
+  isChildRunAddress,
+  SUB_WORKFLOW_SOURCE_KINDS,
+} from "../types/SubWorkflowTypes";
+import { wrapperBodyOf } from "./InlineProjection";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import type {
   CoordinationParticipant,
@@ -386,6 +390,15 @@ interface StrictArtifactCleanup {
 }
 
 /** `cleanup` with one more failure, which blocks the worktree's landing. */
+/** The file a file-child seed was read from (its snapshot's `sourcePath`). */
+function fileSeedSourcePath(seed: ChildDefinitionSeed): string | undefined {
+  const body = wrapperBodyOf(seed.wrapper);
+  return seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE &&
+    body?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE
+    ? body.snapshot.sourcePath
+    : undefined;
+}
+
 function withStrictCleanupFailure(
   cleanup: StrictArtifactCleanup,
   message: string | undefined
@@ -2410,6 +2423,11 @@ export class WorkflowInstance
     this.filePath = displayName;
     this.adoptInheritedParentDefinition(this.inheritedParentDefinition);
     if (options?.definitionSeed && options.launchContext && options.parentRun) {
+      // A file child is its own source: its path is the loader's reference
+      // base and the file the run reports (`adoptInheritedParentDefinition`
+      // above already gave it the file's own trust identity).
+      const sourcePath = fileSeedSourcePath(options.definitionSeed);
+      if (sourcePath) this.filePath = sourcePath;
       return this.loadJoinedChildLaunch(
         displayName,
         options.definitionSeed,
@@ -2488,7 +2506,10 @@ export class WorkflowInstance
     if (workingFilePath) {
       const promptFile = this.promptQueue.getWorkflowFile();
       this.inheritParentExecutionRoot(promptFile);
-      this.currentPromptFile = { filePath: displayName, promptFile };
+      this.currentPromptFile = {
+        filePath: fileSeedSourcePath(seed) ?? displayName,
+        promptFile,
+      };
       this.setupPromptFileWatcher(workingFilePath);
     }
     this.propagateWorkflowNameToIntegrations();

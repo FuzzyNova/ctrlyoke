@@ -19,7 +19,10 @@ import type {
   SubWorkflowStep,
   WorkflowStep,
 } from "../../types/CtrlYokeTypes";
-import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
+import {
+  SUB_WORKFLOW_SOURCE_KINDS,
+  type SubWorkflowLaunchRequest,
+} from "../../types/SubWorkflowTypes";
 import { classifySubWorkflowWorktree } from "../../utils/WorktreeConfigShape";
 import {
   ctrlYokeToolFamilies,
@@ -80,6 +83,13 @@ async function run(
     fanOutEnabled,
   });
 }
+
+/** A prepared file child, as the runner hands one to preflight. */
+const FILE_SOURCE: SubWorkflowLaunchRequest["source"] = {
+  kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+  displayName: "child",
+  referenceBase: { sourceDefinitionPath: "/child.ctrlyoke.yaml" },
+};
 
 suite("ParallelGroupPreflight", () => {
   test("a run is in the main checkout only when it executes at its state root", () => {
@@ -532,10 +542,7 @@ suite("ParallelGroupPreflight MERGE_INTO_SHARED_ROOT", () => {
               >;
               return {
                 ok: true as const,
-                source: {
-                  kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-                  resolvedPath: "/child.ctrlyoke.yaml",
-                },
+                source: FILE_SOURCE,
                 worktreePlan: classifySubWorkflowWorktree(definition.worktree),
               };
             },
@@ -748,10 +755,7 @@ suite("ParallelGroupPreflight WORKTREE_COLLISION", () => {
           ? { ok: false as const, failureMessage: "invalid child" }
           : {
               ok: true as const,
-              source: {
-                kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-                resolvedPath: "/child.ctrlyoke.yaml",
-              },
+              source: FILE_SOURCE,
               worktreePlan: classifySubWorkflowWorktree(
                 typeof step.workflow === "string"
                   ? fileWorktrees[step.workflow]

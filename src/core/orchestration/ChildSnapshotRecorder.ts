@@ -21,7 +21,7 @@ import {
 } from "./ChildDefinitionPreflight";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { ChildDefinitionTransaction } from "./ChildDefinitionTransaction";
-import { rebuildChildChain } from "./ChildRunStore";
+import { ChildRunStore, rebuildChildChain } from "./ChildRunStore";
 import { writeRunFileAtomic } from "./RunFileWriter";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
@@ -70,7 +70,79 @@ export function assertOnlySnapshotsAdded(
     throw new Error("Cannot record snapshot: change reaches outside snapshots");
 }
 
+/** The inline path of the wrappers a launching `parent` holds (empty for a root run). */
+async function parentWrapperPath(
+  stateRoot: string,
+  parent: RunAddress,
+  rootFile: WorkingFile
+): Promise<string[]> {
+  if (!isChildRunAddress(parent)) return [];
+  const refusal =
+    "Cannot record snapshot: parent launch chain is not trusted and joined";
+  const launches = await readJoinedLaunches(stateRoot, parent, {
+    selfContained: refusal,
+    rejected: () => refusal,
+    missingLaunch: refusal,
+  });
+  const levels = rebuildChildChain(rootFile, parent, launches);
+  if (!levels)
+    throw new Error("Cannot record snapshot: parent wrapper is missing");
+  return levels.map((level) => level.pathSegment);
+}
+
+/**
+ * What a launch needs of a parent's recorded snapshots. The production
+ * implementation is {@link childSnapshotAccess}; a host that has no run files
+ * (a unit test's in-memory queue) supplies its own.
+ */
+export interface ChildSnapshotAccess {
+  /**
+   * The snapshot the root run file holds on `parent`'s wrapper, or undefined
+   * when it has none or no longer names `workflowRef`. Reads disk, never the
+   * dispatching queue's memory, which can lag another launch's record.
+   */
+  read(
+    stateRoot: string,
+    parent: RunAddress,
+    selector: ChildSnapshotEntry["selector"],
+    workflowRef: string
+  ): Promise<ResolvedWorkflowSnapshot | undefined>;
+  record(
+    stateRoot: string,
+    parent: RunAddress,
+    entries: readonly ChildSnapshotEntry[]
+  ): Promise<ResolvedWorkflowSnapshot[]>;
+}
+
 export class ChildSnapshotRecorder {
+  /** See {@link ChildSnapshotAccess.read}; takes no lock (writes are atomic). */
+  static async read(
+    stateRoot: string,
+    parent: RunAddress,
+    selector: ChildSnapshotEntry["selector"],
+    workflowRef: string
+  ): Promise<ResolvedWorkflowSnapshot | undefined> {
+    const root: RunAddress = {
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+    };
+    const { workingFile, untrusted } = await ChildRunStore.readRoot(
+      stateRoot,
+      root
+    );
+    if (untrusted)
+      throw new Error(
+        "Cannot read snapshot: root run definition changed outside ctrlyoke"
+      );
+    const path = await parentWrapperPath(stateRoot, parent, workingFile);
+    const segment =
+      "stepId" in selector ? selector.stepId : STEP_KEY_FORMAT.FINAL_STEP;
+    const wrapper = snapshotWrapperAt(workingFile, [...path, segment]);
+    return wrapper?.workflow === workflowRef
+      ? wrapper.resolvedWorkflow
+      : undefined;
+  }
+
   static async record(
     stateRoot: string,
     parent: RunAddress,
@@ -97,17 +169,7 @@ export class ChildSnapshotRecorder {
       );
       let path: string[] = [];
       if (isChildRunAddress(parent)) {
-        const refusal =
-          "Cannot record snapshot: parent launch chain is not trusted and joined";
-        const launches = await readJoinedLaunches(stateRoot, parent, {
-          selfContained: refusal,
-          rejected: () => refusal,
-          missingLaunch: refusal,
-        });
-        const levels = rebuildChildChain(before, parent, launches);
-        if (!levels)
-          throw new Error("Cannot record snapshot: parent wrapper is missing");
-        path = levels.map((level) => level.pathSegment);
+        path = await parentWrapperPath(stateRoot, parent, before);
       }
       const after = structuredClone(before);
       const added: string[][] = [];
@@ -151,3 +213,11 @@ export class ChildSnapshotRecorder {
     return result.snapshots;
   }
 }
+
+/** The production {@link ChildSnapshotAccess}: the root run file. */
+export const childSnapshotAccess: ChildSnapshotAccess = {
+  read: (stateRoot, parent, selector, workflowRef) =>
+    ChildSnapshotRecorder.read(stateRoot, parent, selector, workflowRef),
+  record: (stateRoot, parent, entries) =>
+    ChildSnapshotRecorder.record(stateRoot, parent, entries),
+};

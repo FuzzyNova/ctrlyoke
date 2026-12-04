@@ -927,14 +927,16 @@ export function mergeWorkflowStepUpdate(
     incomingType !== undefined &&
     getStepType(existingStep) !== incomingType
   ) {
-    return incomingStep as WorkflowStep;
+    return carryResolvedWorkflow(existingStep, incomingStep as WorkflowStep);
   }
 
-  return {
+  // The merge copies the old step's snapshot onto the result; it stays only
+  // while the step still names the same file (design §2.6).
+  return carryResolvedWorkflow(existingStep, {
     ...existingStep,
     ...incomingStep,
     ...buildClearUpdates(clearProperties),
-  } as WorkflowStep;
+  } as WorkflowStep);
 }
 
 /**

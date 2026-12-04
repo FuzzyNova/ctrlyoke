@@ -219,6 +219,7 @@ import {
   resolvePromptTextWithVariables,
 } from "./PromptTextResolver";
 import { LiveUsageRecorder } from "./orchestration/LiveUsageRecorder";
+import type { ChildSnapshotAccess } from "./orchestration/ChildSnapshotRecorder";
 import {
   finalPassLiveUsageKey,
   queueLiveUsageKey,
@@ -294,6 +295,12 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
    * `definitionInputs`); below a self-contained child it stays self-contained.
    */
   joinsInlineChildren?: boolean;
+  /**
+   * Where a file child's snapshot is read from and recorded. Defaults to the
+   * root run file (`childSnapshotAccess`); a host with no run files (a unit
+   * test's in-memory queue) supplies its own.
+   */
+  childSnapshots?: ChildSnapshotAccess;
   delegationChain?: readonly string[];
   getExecutionLeaseOwnerToken?(): string | undefined;
   /** The runner lock this run executes under, for its children to register on. */
@@ -1540,6 +1547,7 @@ export class WorkflowExecutor {
       preflight,
       context
     );
+    await this.subWorkflowRunner.recordGroupSnapshots(preflight, context);
     let groupBeforeState: RawWorkspaceState | undefined;
     const state = this.promptQueue.getState();
     if (preflight.effectiveWidth > 1 && snapshotStrategy) {

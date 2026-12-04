@@ -624,7 +624,7 @@ suite("CLI sub-workflow runs", () => {
     assert.match(appended.stdout + appended.stderr, /wrapper is missing/);
   });
 
-  test("child actions refuse file children, descendants below files, legacy children and rerun", async function () {
+  test("child actions reach a joined file child and its descendants, and refuse legacy children and rerun", async function () {
     expectNoJoinedChildren(
       "the joined child is converted into a legacy file child"
     );
@@ -689,11 +689,6 @@ suite("CLI sub-workflow runs", () => {
         assert.match(JSON.parse(refused.stdout).error.message, pattern);
       }
     };
-    await refuse(file.child, /Cannot .*sub-workflow child run directly/);
-    await refuse(
-      file.subWorkflowRuns[0].child,
-      /Cannot .*sub-workflow child run directly/
-    );
     const rerun = await runCli(
       [
         "rerun",
@@ -745,6 +740,69 @@ suite("CLI sub-workflow runs", () => {
     await fs.writeFile(manifestPath, JSON.stringify(manifest));
     await refuse(inline.child, /recorded before.*read-only/);
     assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
+
+    // A file child is joined too: its definition is the snapshot its parent
+    // run recorded, so a child action addresses it (and the inline child
+    // below it) like any joined child instead of refusing it as a copy.
+    const snapshotted = JSON.parse(before).steps[0].resolvedWorkflow;
+    assert.ok(snapshotted, "the root run file records the file child");
+    for (const child of [file.child, file.subWorkflowRuns[0].child]) {
+      const selector = child;
+      const completed = await runCli(
+        [
+          "continue",
+          "--workflow",
+          result.workflowKey,
+          "--run",
+          result.runRef,
+          "--child",
+          selector,
+          "--json",
+          "-d",
+          root,
+        ],
+        root,
+        env
+      );
+      assert.strictEqual(
+        completed.code,
+        2,
+        completed.stderr + completed.stdout
+      );
+      assert.match(
+        JSON.parse(completed.stdout).error.message,
+        /no pending work to continue/
+      );
+    }
+    assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
+    // An append reaches the file child through its snapshot in the root run
+    // file, where its definition lives.
+    const appended = await runCli(
+      [
+        "append",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        file.child,
+        "--prompt",
+        "extra step",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(appended.code, 0, appended.stderr + appended.stdout);
+    const afterAppend = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.ok(
+      JSON.stringify(afterAppend.steps[0].resolvedWorkflow.definition).includes(
+        "extra step"
+      ),
+      "the appended step is in the file child's snapshot"
+    );
   });
 
   test("run --run --child and rerun --child refuse a joined inline child and leave its definition alone", async function () {
@@ -825,7 +883,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("a child run is published under its parent run, with no lineage of its own to rerun", async function () {
-    expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-rerun-");
     const stateHome = path.join(root, "state");
@@ -861,16 +918,20 @@ suite("CLI sub-workflow runs", () => {
     assert.deepStrictEqual(await fs.readdir(runsRoot), [
       initialResult.workflowKey,
     ]);
-    await fs.access(
-      path.join(
-        runsRoot,
-        initialResult.workflowKey,
-        initialResult.runRef,
-        "children",
-        child.child!,
-        String(child.attempt),
-        WorkflowPaths.WORKING_FILE_NAME
-      )
+    // The file child is joined: its directory holds runtime only, and its
+    // definition is the snapshot in the parent run's file.
+    const childDir = path.join(
+      runsRoot,
+      initialResult.workflowKey,
+      initialResult.runRef,
+      "children",
+      child.child!,
+      String(child.attempt)
+    );
+    await fs.access(path.join(childDir, "run.json"));
+    await assert.rejects(
+      fs.access(path.join(childDir, WorkflowPaths.WORKING_FILE_NAME)),
+      { code: "ENOENT" }
     );
     const rerun = await runCli(
       [
@@ -929,7 +990,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("a child that fails under onFail continue runs, fails and leaves the parent at exit 0", async function () {
-    expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-subfail-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -980,7 +1040,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("labels nested progress with the nearest child's name and prints one summary", async function () {
-    expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-nested-");
     // The grandchild has no `name`: it is labelled from its file name.
@@ -1053,7 +1112,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("--var overrides a file child's own vars, nested children too, and inline children inherit it (D11)", async function () {
-    expectNoJoinedChildren("the inline child is below a workflow file");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-vars-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -1373,7 +1431,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("continuing an interrupted parent re-runs its child's interrupted step in the same attempt (D6)", async function () {
-    expectNoJoinedChildren("its child is a workflow file");
     // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
     if (process.platform === "win32") this.skip();
     this.timeout(CLI_RUN_TIMEOUT_MS);
@@ -1637,7 +1694,6 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("reports a child's prompt headers and final-step pass label under its prefix", async function () {
-    expectNoJoinedChildren("its child is a workflow file");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-final-");
     const env = await fakeCopilotEnv(root);

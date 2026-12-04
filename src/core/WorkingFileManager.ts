@@ -1,4 +1,7 @@
-import { isChildRunAddress } from "../types/SubWorkflowTypes";
+import {
+  isChildRunAddress,
+  SUB_WORKFLOW_SOURCE_KINDS,
+} from "../types/SubWorkflowTypes";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import * as path from "path";
@@ -1743,7 +1746,12 @@ export class WorkingFileManager {
         const level = levels?.at(-1);
         if (!level)
           throw new Error(
-            "Cannot publish child: inline wrapper is missing from the root run"
+            // A file wrapper whose snapshot never landed (or no longer
+            // matches the launch record) rebuilds to nothing too.
+            launchContext!.definitionInputs?.source ===
+              SUB_WORKFLOW_SOURCE_KINDS.FILE
+              ? "Cannot publish child: the file child's definition is missing from the parent run"
+              : "Cannot publish child: inline wrapper is missing from the root run"
           );
         const builtDefinitionHash = builtDefinitionHashOf(level.definition);
         definitionChanged =

@@ -84,8 +84,8 @@ suite("self-contained inline child launch", () => {
     assert.ok(result.ok);
     assert.strictEqual(result.source.kind, "inline");
     if (result.source.kind !== "inline") return;
-    assert.strictEqual(result.source.definition.harness, undefined);
-    assert.strictEqual(result.source.definition.model, undefined);
+    assert.strictEqual(result.source.definition?.harness, undefined);
+    assert.strictEqual(result.source.definition?.model, undefined);
     assert.strictEqual(result.source.definitionSeed, undefined);
   });
 });

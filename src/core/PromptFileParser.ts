@@ -587,6 +587,36 @@ export class PromptFileParser {
     filePath: string,
     options: PromptFileParseOptions = {}
   ): Promise<ParsedPromptFile | null> {
+    return this.parsePromptFileFrom(
+      filePath,
+      () => this.readWorkflowFileContent(filePath),
+      options
+    );
+  }
+
+  /**
+   * {@link parsePromptFile} for content the caller already read: `bytes` are
+   * what `filePath` held, so a caller that hashes them records the hash of
+   * exactly what was parsed. `filePath` names the format and is the base for
+   * relative references; it is not read.
+   */
+  async parsePromptFileContent(
+    filePath: string,
+    bytes: Buffer,
+    options: PromptFileParseOptions = {}
+  ): Promise<ParsedPromptFile | null> {
+    return this.parsePromptFileFrom(
+      filePath,
+      async () => stripLeadingBom(bytes.toString("utf8")),
+      options
+    );
+  }
+
+  private async parsePromptFileFrom(
+    filePath: string,
+    readContent: () => Promise<string>,
+    options: PromptFileParseOptions
+  ): Promise<ParsedPromptFile | null> {
     this.lastNewerSchemaError = undefined;
     this.lastParseError = undefined;
     try {
@@ -594,10 +624,10 @@ export class PromptFileParser {
 
       // Handle markdown prompt files differently
       if (ext === ".md") {
-        return this.parseMarkdownPromptFile(filePath);
+        return this.parseMarkdownPromptFrom(filePath, readContent);
       }
 
-      const content = await this.readWorkflowFileContent(filePath);
+      const content = await readContent();
       let parsed: any;
 
       // Parse based on file extension
@@ -1445,8 +1475,17 @@ export class PromptFileParser {
   async parseMarkdownPromptFile(
     filePath: string
   ): Promise<ParsedPromptFile | null> {
+    return this.parseMarkdownPromptFrom(filePath, () =>
+      this.readWorkflowFileContent(filePath)
+    );
+  }
+
+  private async parseMarkdownPromptFrom(
+    filePath: string,
+    readContent: () => Promise<string>
+  ): Promise<ParsedPromptFile | null> {
     try {
-      const content = await this.readWorkflowFileContent(filePath);
+      const content = await readContent();
 
       const frontmatterSplit = splitMarkdownFrontmatter(content);
       let description: unknown;

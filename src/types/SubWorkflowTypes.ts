@@ -59,27 +59,25 @@ export interface ChildRunLaunchTarget {
 
 /** Input needed to create or resume a child workflow run. */
 export interface SubWorkflowLaunchRequest {
-  source:
-    | {
-        kind: typeof SUB_WORKFLOW_SOURCE_KINDS.FILE;
-        resolvedPath: string;
-        /**
-         * The child file as parallel-group preflight already parsed it. The
-         * launcher loads this instead of parsing the file again.
-         */
-        parsed?: ParsedPromptFile;
-      }
-    | {
-        kind: typeof SUB_WORKFLOW_SOURCE_KINDS.INLINE;
-        definition: PromptFile;
-        displayName: string;
-        parentDefinition: InlineParentDefinition;
-        /**
-         * Present when the child is joined (its parent is a root run or a
-         * joined child): what its launch records in `definitionInputs`.
-         */
-        definitionSeed?: ChildDefinitionSeed;
-      };
+  source: {
+    kind: (typeof SUB_WORKFLOW_SOURCE_KINDS)[keyof typeof SUB_WORKFLOW_SOURCE_KINDS];
+    /** The dispatch-substituted display name. */
+    displayName: string;
+    /**
+     * What the child's launch records in `definitionInputs` (design §3.4).
+     * Always present for a file child; absent only for an inline child of a
+     * legacy self-contained parent (`joinsInlineChildren`, removed in 24c),
+     * which loads `definition` instead.
+     */
+    definitionSeed?: ChildDefinitionSeed;
+    /** The materialized definition an unseeded (legacy-parent) inline child loads. */
+    definition?: PromptFile;
+    /**
+     * The definition the child resolves references and workflow-scoped trust
+     * from: the parent's for an inline child, the file's own for a file child.
+     */
+    referenceBase: InlineParentDefinition;
+  };
   parent: SubWorkflowParentLink;
   /** The parent's tree lock; the child executes under it instead of taking its own. */
   treeLease?: RunnerTreeLease;
@@ -145,7 +143,7 @@ export type PreparedSubWorkflowLaunch =
       readonly resolvedPath?: string;
       /**
        * How the child uses checkouts, from its definition's `worktree` key.
-       * Absent while a file child is still unparsed.
+       * Absent only for a prepared launch that carries no definition yet.
        */
       readonly worktreePlan?: SubWorkflowWorktreePlan;
       /**
