@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phase 4 complete; phase 5 under way, 23a–23d1 landed: file children launch joined from a snapshot; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4 complete; phase 5 under way, 23a–24a landed: file children launch joined from a snapshot and open in the dashboard host; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -1633,7 +1633,7 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
 
 - **Round 24 (reviewed 2026-12-04): round 23 fixes and the switch (23d1).** Five commits; step
   110 (24-fix2) failed mid-gate and its resumed session (111) finished and committed it. `npm
-  test` green (extension 10561, ui 5657, packaging). Diffs reviewed by two independent subagent
+test` green (extension 10561, ui 5657, packaging). Diffs reviewed by two independent subagent
   passes; the important findings were confirmed by reading the code. The `committed`
   end-condition preset was relied on for every step. All five steps did their full scope this
   time (`gpt-6.1-sol` on the three codex steps).
@@ -1705,6 +1705,84 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     - CHANGELOG `[Unreleased]` lines 42 and 101 still say file children "remain refused"
       (23d2 fixes them with the docs).
 
+- **Round 25 (reviewed 2026-12-04): round 24 fixes, 23d2 and the dashboard host (24a).** Four
+  commits, one per step, all on full scope; `npm test` green (extension 10597, ui 5657,
+  packaging). Diffs reviewed by two independent subagent passes; the important findings were
+  confirmed by reading the code. The `committed` end-condition preset was relied on for every
+  step. Three steps ran on codex `gpt-6.1-sol`, 24a on claude `sonnet`.
+  - `8aa97e138` (25-fix1): every preparation outside group preflight records at once
+    (promotion, late join, MCP append merged from disk, a member re-prepared from an edited
+    wrapper); `ChildSnapshotRecorder.record` returns per-entry `ChildSnapshotOutcome`s, so one
+    changed wrapper fails only its member's start; `fileLaunchOf` rebuilds display name,
+    worktree plan, cycle check and D4c result from the race winner on both paths;
+    `FakeChildSnapshots.read` honours `workflowRef`; WORKTREE_COLLISION coverage for a
+    re-prepared member; `SubWorkflowLaunchRequest.source` is a union again (one source-kind
+    type, no `{}` fallback); stale comments; the missing-scope test is scoped and its
+    imported-run case restored.
+  - `6191ce939` (25-fix2): `persistForcedStepOverrides` re-reads root and steps per attempt and
+    applies the overrides once against the loaded harness (notices from the attempt that
+    saved; `PromptQueue.adoptDiskDefinition` on a conflict); casts removed from
+    `ResolvedWorkflowSnapshot`, `rootKeysOf`, `projectionRootOf`, `ChildDefinitionPreflight`;
+    `maskWrapperBody` replaces the `EmptyWrapperBody` overload; the builder-version warning
+    logs once per child address and hash pair. The reorder carry **did** drop both snapshots;
+    it now matches by stable id with a unique `workflow`-ref fallback.
+  - `260a7810a` (23d2): the 256 KiB size warning (`ChildSnapshotRecorder`, tested at the
+    boundary); behaviour tests (relative `@` and nested `workflow:` beside `sourcePath`, own
+    trust roots, reused-snapshot cycle, rewind with a follow-up, `finalStep` pass 2 runs pass
+    1's append, Re-run reads the edited file, `history steps --json` and MCP carry no
+    snapshot; `--var` and delayed admission were already covered); docs and the two stale
+    CHANGELOG lines. Flush cost with a 1 MiB snapshot: token-totals flush 0.76 → 6.2 ms mean,
+    definition commit 1.15 → 8.6 ms mean (in the commit body). **Unrequested production
+    change:** a script-path fallback beside the file child's source (`EndConditionEvaluator`
+    `resolveDefinitionScriptPath`), documented as "headless only" though it applies to every
+    file child; see Decisions, round 25.
+  - `14f2b2861` (24a): `materializeInlineChain` builds file levels (file rules, reference base,
+    stem display name); `stepKindToken` per source kind; `InlineProjectionService` opens file
+    levels in both modes, commits definition-mode edits to the copy, refuses a changed
+    `trustedExternalRoots` (`assertFileTrustedRootsUnchanged`); `ResolvedWorkflowSourceCheck`
+    (sha256 of the raw bytes, same as the recorder; cache keyed by path with an mtime/size
+    stamp) and `resolvedWorkflowSources`/`sourceState` payload fields; Test run and placement
+    on file levels; the router gate needed no change (`showsJoinedChildRun`). Four refusal
+    tests flipped (`FileChildDefinition`, `InlineProjectionService`, `InlineRunModeFrames`,
+    `joinedChildRunFrames.integration`).
+  - Carried into round 26 (confirmed by reading the code unless marked):
+    - **Important: an edit below a file level is lost.** `commitInlineWrapper`
+      (`WorkflowOrchestrator.ts` ~4746) runs `carryResolvedWorkflow(existing, minted)`, and
+      `carryStep` (`ResolvedWorkflowSnapshot.ts` ~61) puts the whole recorded snapshot back on
+      a file wrapper whose `workflow` is unchanged. The re-apply after it only covers a target
+      that is itself a file, so editing inline wrapper B inside file wrapper A's copy (path
+      `[A, B]`) writes A's old copy, bumps the revision and reports success. Same shape at any
+      depth (file → inline → inline, file → file → inline). Untested.
+    - Script fallback: see Decisions, round 25 (removed in round 26).
+    - Dashboard host (24a): `InlineTestRunLauncher.chainOptions` and
+      `InlineProjectionService.fileReferencePathOf` duplicate the gone-worktree mapping
+      (`snapshotSourceCandidates(...).find(existsSync)`, sync fs on the frame-read path) and
+      disagree on `trustIdentityPath` once the worktree is gone (Test run keeps the recorded
+      `sourcePath`, the frame uses the mapped one); PLAUSIBLE: a Test run's `ancestorPaths`
+      holds only the last file level, not intermediate ones; PLAUSIBLE: a Test run's file level
+      gets `hostVars: {}`/`settingsDefaults: {}` rather than the attempt's recorded inputs
+      (check §7.2); `ResolvedWorkflowSourceCheck` stats and hashes any `sourcePath` a run file
+      names (imported runs) with no size cap or root restriction, and its cache is unbounded;
+      casts (`commit.authored as … & { trustedExternalRoots?: unknown }` twice with `void
+_roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
+      `.steps[0] as SubWorkflowStep`).
+    - Launch path (minor): a promotion or late join that preflight then rejects
+      (`accepted: false`, e.g. WORKTREE_COLLISION) has already recorded its snapshot, so the
+      later sequential run reuses a read taken at rejection; a batch `record` that throws
+      fails every pending member with one message (untested); `entry.pendingSnapshot!`
+      assertions; `loadFromMemoryOrThrow` accepts `PromptFile | undefined` and throws at
+      runtime, so the union no longer stops an unseeded inline load at compile time.
+    - Carry (minor, PLAUSIBLE): the id match after positional re-keying can still hand one
+      wrapper's snapshot to another when both name the same file; the reorder test's authored
+      steps carry no ids, so only the ref fallback is exercised.
+    - `PromptQueue.adoptDiskDefinition` replaces the root with disk's on every checked
+      definition-mutation conflict, not only the forced-override retry; no test that a
+      memory-only root key survives an unrelated conflict. `warnedRebuilds` is module-level
+      and never cleared (bounded by drift; nit).
+    - Docs left for 24b/24d: `docs/workflows/sub-workflow-steps.md` ~917 "a child that runs a
+      workflow file has no Test run"; the CHANGELOG's dashboard sentence says "joined inline
+      child".
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 5, the step breakdown in
@@ -1712,18 +1790,18 @@ Rounds are a forecast and are re-planned every pass. For phase 5, the step break
 corrected by the Decisions "Phase 5 design note review (round 21 review)" and "Phase 5 note
 corrections (round 22 review)".
 
-1. **Round 25 (queued 2026-12-04): round 24 fixes, 23d2, then the dashboard host.**
-   - 25-fix1 (codex). Launch path: late-joiner/promotion snapshot record, per-member batch
-     failure, race winner consistency, fake `workflowRef`, collision coverage, `source` union,
-     comments, the integration test casts.
-   - 25-fix2 (codex). CLI `--force` prior harness; production casts; `withWrapperBody`
-     overload; rebuild warning once; nits; verify the reorder carry.
-   - 23d2 (codex). Behaviour tests, size warning, flush measurement, docs and the two stale
-     CHANGELOG lines.
-   - 24a (claude). Dashboard host on file levels.
-2. **Round 26: webview and cleanup.** 24b (webview), 24c (legacy and deletions), 24d (docs,
-   CHANGELOG, dead code).
-3. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
+1. **Round 26 (queued 2026-12-04): round 25 fixes, then the webview and legacy cleanup.**
+   - 26-fix1 (codex). The lost edit below a file level; duplicate-ref carry; remove the script
+     fallback (docs and CHANGELOG with it).
+   - 26-fix2 (codex). Dashboard host follow-ups (shared gone-worktree mapping, trust identity,
+     async fs, Test run ancestors and inputs, source-check bounds, casts); launch-path minors;
+     `adoptDiskDefinition` coverage.
+   - 24b (codex). Webview.
+   - 24c (codex). Legacy children and deletions.
+2. **Round 27: 24d (docs, CHANGELOG rewrite, dead code) and the phase 6 docs**, folded
+   together since 24d already sweeps the same pages; apply the note's §13 spec amendments.
+3. **Then: a requirement-by-requirement audit of the whole spec**, and move the spec and the
+   phase 5 note to `dev/implemented/`.
 
 ### Decisions
 
@@ -2138,3 +2216,20 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
 - **Orchestration (round 25):** Claude Code's weekly window is at 83% (resets 2026-12-06), so
   only 24a (the note assigns it to claude; broad host work) runs there on `sonnet`; the rest
   run on codex `gpt-6.1-sol`, which completed every round 24 codex step in full.
+- **Round 25 decisions (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **No script-path fallback beside a file child's source.** 23d2 found that scripts never
+    resolve against the workflow file's folder (lookup is execution dir, workspace root,
+    `.ctrlyoke/`, `~/.ctrlyoke/scripts/`), so the note's §3.6 "relative script resolves against
+    `sourcePath`" was wrong for scripts; it holds for `@` references and nested `workflow:`
+    paths. 23d2 added a fallback for file children only, which makes a file behave differently
+    as a child than when run on its own, skips inline children inside it, and turns a
+    same-named file beside an external-root child into a security refusal instead of a shell
+    command. 26-fix1 removes it, and the test asserts a file child resolves a script exactly
+    as the same file run top-level does. Scripts travelling with a child file can be a later,
+    separate feature for top-level and child runs alike.
+  - The trust identity of a file level whose execution worktree is gone is the **mapped**
+    source path on every surface (frame and Test run), as a trust approval follows the file
+    the user can see.
+- **Orchestration (round 26):** Claude Code's weekly window is at 84% (resets 2026-12-06), over
+  the 80% warning, so every round 26 step runs on codex `gpt-6.1-sol`, including 24c (the
+  note suggests claude for broad deletions).
