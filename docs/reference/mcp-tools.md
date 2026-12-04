@@ -4,29 +4,29 @@ ctrlyoke's built-in MCP server gives a harness tools to inspect and adjust the r
 
 ## How the server is scoped
 
-- **One run per server.** ctrlyoke starts the server for each harness launch and pins it to the executing run. No tool takes a workflow or run address, so a tool can never act on another workflow by mistake. Responses still report the resolved `workflowKey` and `runRef`.
+- **One run per server.** ctrlyoke starts the server for each harness launch and pins it to the executing run. Read and queue tools can select the attached run or its descendants with `run: { workflowKey, runRef, child }`; another workflow, ancestor or sibling is refused. Responses still report the resolved `workflowKey` and `runRef`.
 - **No lifecycle control.** No tool starts, stops, pauses, or resumes a run.
 - **Every call does what it says or returns an error.** An error result (`isError: true`, text starting `Error:`) means nothing was changed.
-- **Queue changes need a live run.** `append_step`, `edit_step`, `remove_step`, and `reorder_steps` are refused unless the run is running, pausing, or paused. They are refused while a run is cancelling, because Stop discards the current step's outcome.
+- **Queue changes need a live caller.** `append_step`, `edit_step`, `remove_step`, and `reorder_steps` are refused unless the attached run is running, pausing, or paused. A selected descendant may be stopped or finished. They are refused while a run is cancelling, because Stop discards the current step's outcome.
 - All responses are a single text block containing JSON.
 
 ## Tool list
 
-| Tool                    | Purpose                                                    | Parameters                                                  |
-| ----------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
-| `workflow_status`       | The run's steps, their status, and run metadata            | none                                                        |
-| `append_step`           | Add steps or parallel groups to the run                    | `steps` (required), `position` (required), `source`         |
-| `edit_step`             | Change a pending step's prompt or configuration            | `index` (required), `updates` (required), `clearProperties` |
-| `remove_step`           | Remove a pending step                                      | `index` (required)                                          |
-| `reorder_steps`         | Reorder the pending steps                                  | `indices` (required)                                        |
-| `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                        |
-| `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`                        |
-| `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                     |
-| `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                     |
-| `read_notes`            | Read coordination notes                                    | `since`, `from`                                             |
-| `claim_paths`           | Advisory claim on files before editing them                | `paths` (required), `reason`                                |
-| `release_paths`         | Release your path claims                                   | `paths`                                                     |
-| `submit_commit_message` | Submit a generated commit message (commit generation only) | `message` (required)                                        |
+| Tool                    | Purpose                                                    | Parameters                                                         |
+| ----------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| `workflow_status`       | The run's steps, their status, and run metadata            | `run`                                                              |
+| `append_step`           | Add steps or parallel groups to the run                    | `steps` (required), `position` (required), `source`, `run`         |
+| `edit_step`             | Change a pending step's prompt or configuration            | `index` (required), `updates` (required), `clearProperties`, `run` |
+| `remove_step`           | Remove a pending step                                      | `index` (required), `run`                                          |
+| `reorder_steps`         | Reorder the pending steps                                  | `indices` (required), `run`                                        |
+| `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                               |
+| `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`, `run`                        |
+| `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                            |
+| `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                            |
+| `read_notes`            | Read coordination notes                                    | `since`, `from`                                                    |
+| `claim_paths`           | Advisory claim on files before editing them                | `paths` (required), `reason`                                       |
+| `release_paths`         | Release your path claims                                   | `paths`                                                            |
+| `submit_commit_message` | Submit a generated commit message (commit generation only) | `message` (required)                                               |
 
 Step indices are **zero-based** everywhere in these tools, except `sessionId` inside a step, which is a 1-based step number like in workflow files.
 
@@ -46,6 +46,16 @@ Returns `workflowKey`, `runRef`, a `metadata` object, and `steps`.
 - Finished prompt steps may include `gitOutcome` when git snapshots are available. `repositories` lists `headAtStart`, `headAtEnd` and `dirtyAtEnd` for each captured repository; top-level `dirtyAtEnd` is present only when every workspace root had a successful git status capture. This is advisory data and is omitted when unavailable, including filesystem snapshots and unfinished steps.
 
 A headless step cannot wait for background work: the harness process, and anything it started, exits when the agent ends its turn. Prompts queued for headless steps should run long commands in the foreground or poll until they finish. Codex cannot wait on background work in interactive mode either.
+
+The four queue mutation tools accept an optional `run: { workflowKey, runRef,
+child }`, using the same root-relative child selector as `workflow_status` and
+`read_output`. Omit it to mutate the attached run. A descendant must be a joined
+inline child, with inline ancestors all the way to the root. File children and
+legacy inline children are refused. A parallel group member can select only a
+child started by its own step or by a step before its group. Responses include
+the resolved `child` selector. Mutations save pending work; they never start or
+continue the selected child. The attached agent must still belong to a running,
+pausing or paused run.
 
 ## `append_step`
 

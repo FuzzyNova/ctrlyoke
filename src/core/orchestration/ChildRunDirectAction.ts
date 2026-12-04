@@ -8,9 +8,9 @@ import { isChildRunAddress } from "../../types/SubWorkflowTypes";
 
 /**
  * A direct action (continue, append, edit, remove, reorder, Re-run) aimed at a
- * child run. Until a child's definition moves into its parent run, the only
- * writer of a child run is its own execution; everything else continues the
- * parent run instead.
+ * self-contained child run. Joined definition mutations are checked by
+ * RunContinuationService and committed through ChildDefinitionTransaction;
+ * other child actions still require the execution origins below.
  */
 export class ChildRunDirectActionError extends Error {
   constructor(action = "act on") {

@@ -1,3 +1,4 @@
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import * as assert from "assert";
 import { asPromptStep, executionRuntime } from "../helpers/stepAssertions";
 import { spawnSync } from "child_process";
@@ -29,7 +30,11 @@ import {
 } from "../../utils/PersistedSchemaGuard";
 import { STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS } from "../../utils/TextUtils";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  writeChildRunFixture,
+  writeJoinedChildRunFixture,
+  inlineWrapperStep,
+} from "../helpers/childRunTree";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import {
   MCP_APPEND_STEP_TOOL_NAME,
@@ -1430,6 +1435,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       .find((tool) => tool.name === MCP_APPEND_STEP_TOOL_NAME)!.inputSchema;
     assert.deepStrictEqual(Object.keys(append.properties).sort(), [
       "position",
+      "run",
       "source",
       "steps",
     ]);
@@ -1625,6 +1631,170 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.ok(
       parentStepOutput.outputs[0].responseText.includes("child response text")
     );
+  });
+
+  for (const state of [EXECUTION_STATES.STOPPED, EXECUTION_STATES.PAUSED]) {
+    test(`MCP descendant mutations save pending steps in a ${state} joined child without starting it`, async () => {
+      const server = await setup();
+      const { run, ownerToken } = await prepareActiveRun(
+        "idle-descendant-" + state
+      );
+      try {
+        const wrapper = inlineWrapperStep(
+          "nested",
+          [
+            { stepId: "p1", prompt: "done" },
+            { stepId: "p2", prompt: "a" },
+            { stepId: "p3", prompt: "b" },
+            { stepId: "p4", prompt: "c" },
+          ],
+          { startedAt: 1, completedAt: 2 }
+        );
+        const file = JSON.parse(
+          await fs.readFile(run.runFilePath, "utf8")
+        ) as WorkingFile;
+        file.steps![0] = wrapper;
+        await writeTrustedRunFile(run.runFilePath, file);
+        const childPath = [{ segment: "nested", attempt: 1 }] as const;
+        const child = await writeJoinedChildRunFixture({
+          stateRoot: workspaceRoot,
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          child: childPath,
+          wrapper,
+          state,
+          currentIndex: 1,
+        });
+        const requested = {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          child: "nested",
+        };
+        const append = responseJson(
+          await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            run: requested,
+            steps: [{ prompt: "queued" }],
+            position: "end",
+          })
+        );
+        assert.strictEqual(append.child, "nested#1");
+        await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          run: requested,
+          index: 1,
+          updates: { prompt: "edited" },
+        });
+        await server.invokeTool(MCP_REMOVE_STEP_TOOL_NAME, {
+          run: requested,
+          index: 2,
+        });
+        await server.invokeTool(MCP_REORDER_STEPS_TOOL_NAME, {
+          run: requested,
+          indices: [3, 2, 1],
+        });
+        const joined = await ChildRunStore.readRunFile(workspaceRoot, {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          child: childPath,
+        });
+        assert.deepStrictEqual(
+          joined.steps?.map((step) => asPromptStep(step).prompt),
+          ["done", "queued", "c", "edited"]
+        );
+        assert.strictEqual(joined._runtime?.executionState, state);
+        // A child-attached caller cannot widen its path to the root or a sibling.
+        const stored = await ChildRunStore.readState(workspaceRoot, {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          child: childPath,
+        });
+        stored.runtime.executionState = EXECUTION_STATES.RUNNING;
+        await ChildRunStore.writeState(
+          workspaceRoot,
+          {
+            workflowKey: run.workflowKey,
+            runRef: run.runRef,
+            child: childPath,
+          },
+          stored
+        );
+        process.env.CTRLYOKE_WORKING_FILE = child.statePath;
+        for (const requestedChild of [undefined, "sibling#1"]) {
+          await assert.rejects(
+            server.invokeTool(MCP_REMOVE_STEP_TOOL_NAME, {
+              index: 1,
+              run: {
+                workflowKey: run.workflowKey,
+                runRef: run.runRef,
+                ...(requestedChild ? { child: requestedChild } : {}),
+              },
+            }),
+            /must be this workflow or a descendant/
+          );
+        }
+      } finally {
+        await releaseActiveRun(run, ownerToken);
+      }
+    });
+  }
+
+  test("mutation descendant selectors reuse the read lane restriction and refuse file children", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareAttachedGroupRun("mutation-scope");
+    try {
+      const workingFile = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      workingFile.steps![2] = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "file.yaml",
+        _runtime: { stepId: "sibling" },
+      };
+      await writeTrustedRunFile(run.runFilePath, workingFile);
+      await writeChildRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: [{ segment: "sibling", attempt: 1 }],
+      });
+      const requested = {
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: "sibling#1",
+      };
+      const calls = [
+        [
+          MCP_APPEND_STEP_TOOL_NAME,
+          { steps: [{ prompt: "followup" }], position: "end" },
+        ],
+        [MCP_EDIT_STEP_TOOL_NAME, { index: 0, updates: { prompt: "edited" } }],
+        [MCP_REMOVE_STEP_TOOL_NAME, { index: 0 }],
+        [MCP_REORDER_STEPS_TOOL_NAME, { indices: [0] }],
+      ] as const;
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      for (const [tool, args] of calls) {
+        await assert.rejects(
+          server.invokeTool(tool, { ...args, run: requested }),
+          /parallel group member may only read/
+        );
+        await assert.rejects(
+          server.invokeTool(tool, {
+            ...args,
+            run: { ...requested, workflowKey: "outside" },
+          }),
+          /must be this workflow or a descendant/
+        );
+      }
+      process.env.CTRLYOKE_PROMPT_INDEX = "2";
+      for (const [tool, args] of calls) {
+        await assert.rejects(
+          server.invokeTool(tool, { ...args, run: requested }),
+          /Cannot act on a sub-workflow child run directly/
+        );
+      }
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
   });
 
   test("rejects non-descendant and invalid run addresses with scope guidance", async () => {

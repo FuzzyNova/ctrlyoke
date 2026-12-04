@@ -83,6 +83,7 @@ export type McpAppendQueueItem =
   McpAppendStepInput | McpAppendParallelGroupInput;
 
 export interface McpAppendStepArguments {
+  run?: McpReadOutputArguments["run"];
   steps: McpAppendQueueItem[];
   position: QueuePosition | number;
   source?: string;
@@ -165,16 +166,19 @@ export type McpStepUpdateArguments = Omit<
 };
 
 export interface McpEditStepArguments {
+  run?: McpReadOutputArguments["run"];
   index: number;
   updates: McpStepUpdateArguments;
   clearProperties?: string[];
 }
 
 export interface McpRemoveStepArguments {
+  run?: McpReadOutputArguments["run"];
   index: number;
 }
 
 export interface McpReorderStepsArguments {
+  run?: McpReadOutputArguments["run"];
   indices: number[];
 }
 
@@ -193,7 +197,7 @@ export interface McpWorkflowStatusArguments {
 const MCP_DESCENDANT_RUN_SCHEMA: McpToolInputSchema = {
   type: "object",
   description:
-    "Inspect the attached run or a descendant started by one of its sub-workflow steps. Descendants at any depth are accepted; name a child run with child.",
+    "Select the attached run or a descendant started by one of its sub-workflow steps. Descendants at any depth are accepted; name a child run with child.",
   properties: {
     workflowKey: { type: "string" },
     runRef: { type: "string" },
@@ -523,10 +527,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_APPEND_STEP_TOOL_NAME,
     description:
-      "Add one or more prompt steps or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Script steps cannot be appended through MCP. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps.",
+      "Add one or more prompt steps or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Script steps cannot be appended through MCP. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         steps: {
           type: "array",
           items: MCP_APPEND_QUEUE_ITEM_SCHEMA,
@@ -596,10 +601,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_EDIT_STEP_TOOL_NAME,
     description:
-      "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here.",
+      "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         index: {
           type: "number",
           minimum: 0,
@@ -619,10 +625,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_REMOVE_STEP_TOOL_NAME,
     description:
-      "Remove one pending step when it is no longer needed or has been superseded by another step.",
+      "Remove one pending step when it is no longer needed or has been superseded by another step. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         index: {
           type: "number",
           minimum: 0,
@@ -635,10 +642,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_REORDER_STEPS_TOOL_NAME,
     description:
-      "Reorder steps that have not started when their execution order should change. Provide every not-yet-started step's zero-based index in the desired order.",
+      "Reorder steps that have not started when their execution order should change. Provide every not-yet-started step's zero-based index in the desired order. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         indices: {
           type: "array",
           items: { type: "number", minimum: 0 },

@@ -16,6 +16,7 @@
  *   CTRLYOKE_PARTICIPANT_LABEL - self-chosen label for external participants
  */
 
+import { ChildRunDirectActionError } from "./core/orchestration/ChildRunDirectAction";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
 import {
@@ -1005,13 +1006,21 @@ export class CtrlYokeMCPServer {
       case MCP_WORKFLOW_STATUS_TOOL_NAME:
         return this.handleWorkflowStatus(call.args, callingContext);
       case MCP_APPEND_STEP_TOOL_NAME:
-        return this.queueOperation(() => this.handleAppendStep(call.args));
+        return this.queueOperation(() =>
+          this.handleAppendStep(call.args, callingContext)
+        );
       case MCP_EDIT_STEP_TOOL_NAME:
-        return this.queueOperation(() => this.handleStepEdit(call.args));
+        return this.queueOperation(() =>
+          this.handleStepEdit(call.args, callingContext)
+        );
       case MCP_REMOVE_STEP_TOOL_NAME:
-        return this.queueOperation(() => this.handleStepRemove(call.args));
+        return this.queueOperation(() =>
+          this.handleStepRemove(call.args, callingContext)
+        );
       case MCP_REORDER_STEPS_TOOL_NAME:
-        return this.queueOperation(() => this.handleStepsReorder(call.args));
+        return this.queueOperation(() =>
+          this.handleStepsReorder(call.args, callingContext)
+        );
       case MCP_LIST_HARNESSES_TOOL_NAME:
         return this.handleListHarnesses();
       case MCP_READ_OUTPUT_TOOL_NAME:
@@ -2052,10 +2061,12 @@ export class CtrlYokeMCPServer {
 
   /**
    * Handle append_step tool invocation.
-   * Adds prompts to this server's own run with position control. The target is
-   * never taken from the arguments — see `resolveRun`.
+   * Adds prompts to the attached run or a scoped joined descendant.
    */
-  private async handleAppendStep(args: McpAppendStepArguments) {
+  private async handleAppendStep(
+    args: McpAppendStepArguments,
+    context: McpToolCallingContext
+  ) {
     log(`Processing ${MCP_APPEND_STEP_TOOL_NAME} request...`);
     const { steps, position, source = "MCP Tool" } = args;
 
@@ -2099,12 +2110,18 @@ export class CtrlYokeMCPServer {
       );
     }
 
-    const selected = await this.resolveRun(MCP_APPEND_STEP_TOOL_NAME);
+    const selected = await this.resolveMutationRun(
+      MCP_APPEND_STEP_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
       selected.address,
       lineageRepository,
-      "append",
+      args.run
+        ? RUN_CONTINUATION_ACTIONS.EDIT
+        : RUN_CONTINUATION_ACTIONS.APPEND,
       true
     );
 
@@ -2170,7 +2187,7 @@ export class CtrlYokeMCPServer {
           lineageRepository,
           position,
           getMaxParallelSteps(),
-          this.launchedExecutionRoot()
+          await this.mutationExecutionRoot(selected, args.run)
         );
       updatedWorkingFile = joined.workingFile;
       response = {
@@ -2330,7 +2347,10 @@ export class CtrlYokeMCPServer {
   }
 
   /** Handle edit_step for a zero-based pending step index. */
-  private async handleStepEdit(args: McpEditStepArguments) {
+  private async handleStepEdit(
+    args: McpEditStepArguments,
+    context: McpToolCallingContext
+  ) {
     const { index, updates, clearProperties } = args;
     const { worktree: worktreeUpdate, ...stepUpdates } = updates;
     const clearsWorktree =
@@ -2361,7 +2381,11 @@ export class CtrlYokeMCPServer {
         `${MCP_EDIT_STEP_TOOL_NAME}: index must be a non-negative integer`
       );
     }
-    const selected = await this.resolveRun(MCP_EDIT_STEP_TOOL_NAME);
+    const selected = await this.resolveMutationRun(
+      MCP_EDIT_STEP_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
       selected.address,
@@ -2460,7 +2484,7 @@ export class CtrlYokeMCPServer {
       target.definitionRevision,
       lineageRepository,
       target.allowInterruptedRun,
-      this.launchedExecutionRoot()
+      await this.mutationExecutionRoot(selected, args.run)
     );
     const editedStep = edited.workingFile.steps?.[index];
     const editedPromptStep = editedStep
@@ -2479,14 +2503,21 @@ export class CtrlYokeMCPServer {
   }
 
   /** Handle remove_step for a zero-based pending step index. */
-  private async handleStepRemove(args: McpRemoveStepArguments) {
+  private async handleStepRemove(
+    args: McpRemoveStepArguments,
+    context: McpToolCallingContext
+  ) {
     const { index } = args;
     if (!Number.isInteger(index)) {
       throw new Error(
         `${MCP_REMOVE_STEP_TOOL_NAME}: index must be a non-negative integer`
       );
     }
-    const selected = await this.resolveRun(MCP_REMOVE_STEP_TOOL_NAME);
+    const selected = await this.resolveMutationRun(
+      MCP_REMOVE_STEP_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
       selected.address,
@@ -2512,14 +2543,21 @@ export class CtrlYokeMCPServer {
   }
 
   /** Handle reorder_steps using absolute zero-based pending step indices. */
-  private async handleStepsReorder(args: McpReorderStepsArguments) {
+  private async handleStepsReorder(
+    args: McpReorderStepsArguments,
+    context: McpToolCallingContext
+  ) {
     const { indices } = args;
     if (indices.some((index) => !Number.isInteger(index))) {
       throw new Error(
         `${MCP_REORDER_STEPS_TOOL_NAME}.indices must be an array of non-negative integers`
       );
     }
-    const selected = await this.resolveRun(MCP_REORDER_STEPS_TOOL_NAME);
+    const selected = await this.resolveMutationRun(
+      MCP_REORDER_STEPS_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
       selected.address,
@@ -3124,6 +3162,46 @@ export class CtrlYokeMCPServer {
       }
     }
     return WorkflowPaths.runAddressFilePath(this.workspaceRoot, address);
+  }
+
+  /** A selected descendant may execute in a different checkout from its caller. */
+  private async mutationExecutionRoot(
+    selected: McpResolvedRun,
+    requestedRun: McpReadOutputArguments["run"]
+  ): Promise<string | undefined> {
+    if (!requestedRun || !selected.address.child)
+      return this.launchedExecutionRoot();
+    const joined = await ChildRunStore.readJoined(
+      this.workspaceRoot,
+      selected.address as ChildRunAddress
+    );
+    return (
+      joined.workingFile._runtime?.worktree?.executionRoot ??
+      joined.launch?.executionRoot
+    );
+  }
+
+  private async resolveMutationRun(
+    operation: string,
+    requestedRun: McpReadOutputArguments["run"],
+    context: McpToolCallingContext
+  ): Promise<McpResolvedRun> {
+    const selected = await this.resolveSelectedRun(
+      operation,
+      requestedRun,
+      context
+    );
+    if (
+      requestedRun &&
+      selected.address.child &&
+      !(await ChildRunStore.isJoined(
+        this.workspaceRoot,
+        selected.address as ChildRunAddress
+      ))
+    ) {
+      throw new ChildRunDirectActionError();
+    }
+    return selected;
   }
 
   /**

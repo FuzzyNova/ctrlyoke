@@ -8,6 +8,7 @@ export interface StepEditOptions {
   workflow: string;
   run: string;
   index: string;
+  child?: string;
   cwd?: string;
   prompt?: string;
   json?: boolean;
@@ -17,6 +18,7 @@ export interface StepRemoveOptions {
   workflow: string;
   run: string;
   index: string;
+  child?: string;
   cwd?: string;
   json?: boolean;
 }
@@ -25,6 +27,7 @@ export interface StepReorderOptions {
   workflow: string;
   run: string;
   order: string;
+  child?: string;
   cwd?: string;
   json?: boolean;
 }
@@ -61,6 +64,10 @@ export function registerStepCommands(
       "--run <ref|runId>",
       "Target run reference or numeric run ID"
     )
+    .option(
+      "--child <selector>",
+      "Joined inline child selector (segment[#attempt][/…])"
+    )
     .requiredOption(
       "--index <index>",
       "Zero-based absolute index of the pending step"
@@ -86,6 +93,10 @@ export function registerStepCommands(
       "--run <ref|runId>",
       "Target run reference or numeric run ID"
     )
+    .option(
+      "--child <selector>",
+      "Joined inline child selector (segment[#attempt][/…])"
+    )
     .requiredOption(
       "--index <index>",
       "Zero-based absolute index of the pending step"
@@ -104,6 +115,10 @@ export function registerStepCommands(
     .requiredOption(
       "--run <ref|runId>",
       "Target run reference or numeric run ID"
+    )
+    .option(
+      "--child <selector>",
+      "Joined inline child selector (segment[#attempt][/…])"
     )
     .requiredOption(
       "--order <indices>",

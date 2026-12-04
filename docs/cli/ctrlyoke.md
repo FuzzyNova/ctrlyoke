@@ -1041,6 +1041,14 @@ These commands edit a persisted run without starting or resuming a harness.
 They address steps by their zero-based absolute index and require both the
 workflow lineage key and a run reference or numeric run ID.
 
+Add `--child <segment>[#<attempt>][/…]` to `step edit`, `step remove` or
+`step reorder` to change pending work in a joined inline child. Omitted attempts
+select the latest one. The JSON result includes the exact, root-relative `child`
+selector. These commands save the change without continuing the child. File
+children, descendants below file children and legacy inline children are refused,
+as are edits while another process holds the run tree. Started steps stay fixed,
+and reordering cannot split a parallel group.
+
 ### `ctrlyoke step edit`
 
 Edit a pending step with an inline prompt:

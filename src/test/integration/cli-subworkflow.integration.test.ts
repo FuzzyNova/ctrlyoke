@@ -41,6 +41,117 @@ suite("CLI sub-workflow runs", () => {
     }
   });
 
+  test("step edit, remove and reorder --child persist pending changes and report the exact selector", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-step-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "started");
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              {
+                type: "script",
+                script: `node -e "require('fs').writeFileSync(process.argv[1],'ran');setInterval(()=>{},1000)" ${JSON.stringify(marker)}`,
+              },
+              { prompt: "a" },
+              { prompt: "b" },
+              { prompt: "c" },
+            ],
+          },
+        },
+      ],
+    });
+    const target = async () => {
+      const key = await findOnlyLineageKey(env.CTRLYOKE_HOME);
+      const runs = path.join(
+        WorkflowPaths.runsRootForProjectState(
+          path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+        ),
+        key
+      );
+      const run = (await fs.readdir(runs)).find((name) =>
+        name.startsWith("run-")
+      )!;
+      const [child] = await fs.readdir(path.join(runs, run, "children"));
+      return { key, run, child, runs };
+    };
+    const calls = [
+      ["edit", "--index", "1", "--prompt", "edited"],
+      ["remove", "--index", "2"],
+      ["reorder", "--order", "2,1"],
+    ];
+    await runCliUntilFileThenInterrupt(
+      ["run", parent, "--headless", "-d", root],
+      root,
+      env,
+      marker,
+      async () => {
+        const { key, run, child } = await target();
+        for (const args of calls) {
+          const result = await runCli(
+            [
+              "step",
+              ...args,
+              "--workflow",
+              key,
+              "--run",
+              run,
+              "--child",
+              child,
+              "--json",
+              "-d",
+              root,
+            ],
+            root,
+            env
+          );
+          assert.strictEqual(result.code, 2, result.stdout + result.stderr);
+          assert.match(
+            JSON.parse(result.stdout).error,
+            /holds this run tree|executing/
+          );
+        }
+      }
+    );
+    const { key, run, child, runs } = await target();
+    for (const args of calls) {
+      const result = await runCli(
+        [
+          "step",
+          ...args,
+          "--workflow",
+          key,
+          "--run",
+          run,
+          "--child",
+          child,
+          "--json",
+          "-d",
+          root,
+        ],
+        root,
+        env
+      );
+      assert.strictEqual(result.code, 0, result.stdout + result.stderr);
+      assert.strictEqual(JSON.parse(result.stdout).child, `${child}#1`);
+    }
+    const persisted = JSON.parse(
+      await fs.readFile(
+        path.join(runs, run, WorkflowPaths.WORKING_FILE_NAME),
+        "utf8"
+      )
+    );
+    assert.deepStrictEqual(
+      persisted.steps[0].workflow.steps
+        .slice(1)
+        .map((step: { prompt: string }) => step.prompt),
+      ["c", "edited"]
+    );
+  });
+
   test("append --child runs a follow-up, commits the wrapper and seeds a clean new parent", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-joined-append-");

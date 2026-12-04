@@ -98,6 +98,7 @@ import {
 } from "../ParallelGroupPreflight";
 import {
   mergeWorkflowStepUpdate,
+  buildMergedFinalStepEdit,
   stripStepRuntime,
   stripViewOnlyWorkflowStepFields,
 } from "../WorkflowStepSanitizer";
@@ -267,7 +268,7 @@ export class RunContinuationService {
     observer?: RunnerHostIdentity,
     onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void
   ): Promise<RunContinuationTarget> {
-    assertChildRunActionAllowed(address, action);
+    await assertDefinitionActionAllowed(workspaceRoot, address, action);
     const { workflowKey } = address;
     const [lockInspection, descriptor] = await Promise.all([
       readWorkflowLockOwnershipInspection(workspaceRoot, workflowKey, observer),
@@ -291,6 +292,15 @@ export class RunContinuationService {
       address,
       activeLock
     );
+    if (
+      address.child &&
+      observer &&
+      treeLock !== RUN_TREE_LOCK_STATES.IDLE &&
+      treeLock !== RUN_TREE_LOCK_STATES.OTHER_RUN &&
+      action === RUN_CONTINUATION_ACTIONS.EDIT
+    ) {
+      throw new Error("Cannot edit while another process holds this run tree");
+    }
     if (!address.child && treeLock === RUN_TREE_LOCK_STATES.CHILDREN) {
       throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
     }
@@ -322,12 +332,19 @@ export class RunContinuationService {
     // change, and Resume's first write merges disk under the working-file
     // lock before the next step starts. CANCELLING does not — Stop discards
     // the step's outcome.
+    // A scoped MCP caller is attached to this executing tree. A paused
+    // descendant may have released its member lease while the root still
+    // holds the tree, so exact member coverage is not required for its edit.
+    const activeTreeMutation =
+      address.child !== undefined &&
+      observer === undefined &&
+      activeLock?.runRef === address.runRef;
     const activeTargetOperation =
       allowActiveTargetOperation &&
       (action === RUN_CONTINUATION_ACTIONS.APPEND ||
         action === RUN_CONTINUATION_ACTIONS.EDIT) &&
       activeLock !== undefined &&
-      lockNamesTarget &&
+      (lockNamesTarget || activeTreeMutation) &&
       (executionState === EXECUTION_STATES.RUNNING ||
         executionState === EXECUTION_STATES.PAUSING ||
         executionState === EXECUTION_STATES.PAUSED);
@@ -481,7 +498,7 @@ export class RunContinuationService {
       throw new Error("Append continuation requires at least one tail step");
     }
     assertIncomingStepsHaveRequiredContent(incomingTopology.steps);
-    assertChildRunActionAllowed(address);
+    await assertDefinitionActionAllowed(workspaceRoot, address);
     const joinedChild = await joinedChildAddress(workspaceRoot, address);
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
@@ -581,7 +598,7 @@ export class RunContinuationService {
     }
     assertIncomingStepsHaveRequiredContent(steps);
 
-    assertChildRunActionAllowed(address);
+    await assertDefinitionActionAllowed(workspaceRoot, address);
     const joinedChild = await joinedChildAddress(workspaceRoot, address);
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
@@ -764,7 +781,7 @@ export class RunContinuationService {
     allowInterruptedRun = false,
     executionRoot?: string
   ): Promise<RunContinuationMutationResult> {
-    assertChildRunActionAllowed(address);
+    await assertDefinitionActionAllowed(workspaceRoot, address);
     const joinedChild = await joinedChildAddress(workspaceRoot, address);
     if (joinedChild) {
       const { result: _none, ...commit } =
@@ -810,7 +827,7 @@ export class RunContinuationService {
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
-    assertChildRunActionAllowed(address);
+    await assertDefinitionActionAllowed(workspaceRoot, address);
     const joinedChild = await joinedChildAddress(workspaceRoot, address);
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
@@ -850,7 +867,7 @@ export class RunContinuationService {
     pendingGroups?: PendingParallelGroupRange[],
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
-    assertChildRunActionAllowed(address);
+    await assertDefinitionActionAllowed(workspaceRoot, address);
     const joinedChild = await joinedChildAddress(workspaceRoot, address);
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
@@ -884,6 +901,42 @@ export class RunContinuationService {
     return { ...written, ...withWarning(warning) };
   }
 
+  /** Edit a final-step definition, including a joined child's root wrapper. */
+  static async updateFinalStepAtRun(
+    workspaceRoot: string,
+    address: RunAddress,
+    finalStep: WorkflowStep | null,
+    clearProperties: string[] | undefined,
+    expectedDefinitionRevision: number,
+    lineageRepository = new WorkflowLineageRepository(),
+    allowInterruptedRun = false
+  ): Promise<RunContinuationMutationResult> {
+    await assertDefinitionActionAllowed(workspaceRoot, address);
+    const transform = (source: WorkingFile) => {
+      assertEditableState(source, allowInterruptedRun);
+      return transformFinalStep(source, finalStep, clearProperties);
+    };
+    const joined = await joinedChildAddress(workspaceRoot, address);
+    if (joined) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joined,
+        expectedDefinitionRevision,
+        transform,
+        { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
+      );
+      void result;
+      return commitResultOf(commit);
+    }
+    return this.mutateRunDefinition(
+      workspaceRoot,
+      address,
+      expectedDefinitionRevision,
+      transform,
+      { lineageRepository, allowInterruptedRun }
+    );
+  }
+
   private static async mutateRunDefinition(
     workspaceRoot: string,
     address: RunAddress,
@@ -896,7 +949,7 @@ export class RunContinuationService {
   ): Promise<RunContinuationMutationResult> {
     const lineageRepository =
       options.lineageRepository ?? new WorkflowLineageRepository();
-    assertChildRunActionAllowed(address);
+    await assertDefinitionActionAllowed(workspaceRoot, address);
     const runFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
       address
@@ -2125,4 +2178,54 @@ function resolvePendingReorder(
       return sourceIndex - currentIndex;
     }
   );
+}
+
+/** Definition actions on joined children use the transaction; other child actions retain their origin guard. */
+async function assertDefinitionActionAllowed(
+  workspaceRoot: string,
+  address: RunAddress,
+  action?: RunContinuationAction
+): Promise<void> {
+  if (
+    isChildRunAddress(address) &&
+    (action === undefined ||
+      action === RUN_CONTINUATION_ACTIONS.EDIT ||
+      action === RUN_CONTINUATION_ACTIONS.APPEND)
+  ) {
+    try {
+      if (await joinedChildAddress(workspaceRoot, address)) return;
+    } catch (error) {
+      // A missing/unreadable child cannot prove it is joined. Preserve the
+      // typed direct-action refusal for an unvouched address; an own-execution
+      // caller still gets the store's precise integrity diagnostic.
+      assertChildRunActionAllowed(address, action);
+      throw error;
+    }
+  }
+  assertChildRunActionAllowed(address, action);
+}
+
+/** Shared final-step transform; the child transaction guards executed passes. */
+export function transformFinalStep(
+  source: WorkingFile,
+  finalStep: WorkflowStep | null,
+  clearProperties?: string[]
+): { workingFile: WorkingFile; result: undefined } {
+  const workingFile = { ...source };
+  if (finalStep === null) {
+    delete workingFile.finalStep;
+    if (workingFile._runtime?.finalStep) {
+      const { finalStep: removed, ...rest } = workingFile._runtime;
+      void removed;
+      workingFile._runtime = rest;
+    }
+  } else {
+    workingFile.finalStep = buildMergedFinalStepEdit(
+      source.finalStep,
+      finalStep,
+      clearProperties
+    );
+    assertStepHasRequiredContent(workingFile.finalStep);
+  }
+  return { workingFile, result: undefined };
 }

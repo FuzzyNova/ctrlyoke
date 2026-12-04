@@ -85,7 +85,6 @@ import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   assertBulkWorkflowStepUpdateAllowed,
   buildDefinitionSnapshot,
-  buildMergedFinalStepEdit,
   mergeWorkflowStepUpdate,
   normalizeAgentSelection,
   stripStepRuntime,
@@ -103,7 +102,10 @@ import {
   assertDefinitionRevision,
   assertDescriptorRevision,
 } from "./orchestration/RevisionPrecondition";
-import { RunContinuationService } from "./orchestration/RunContinuationService";
+import {
+  RunContinuationService,
+  transformFinalStep,
+} from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   childRunStateOf,
@@ -2823,25 +2825,7 @@ export class WorkingFileManager {
       workflowKey,
       runRef,
       expectedDefinitionRevision,
-      (source) => {
-        const workingFile: WorkingFile = { ...source };
-        if (finalStep === null) {
-          delete workingFile.finalStep;
-          if (workingFile._runtime?.finalStep) {
-            const { finalStep: _finalStep, ...runtime } = workingFile._runtime;
-            void _finalStep;
-            workingFile._runtime = runtime;
-          }
-          return { workingFile, result: undefined };
-        }
-
-        workingFile.finalStep = buildMergedFinalStepEdit(
-          source.finalStep,
-          finalStep,
-          clearProperties
-        );
-        return { workingFile, result: undefined };
-      },
+      (source) => transformFinalStep(source, finalStep, clearProperties),
       { lineageRepository, allowDuringPendingRewind: true }
     );
   }
