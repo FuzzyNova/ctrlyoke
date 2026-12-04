@@ -2338,5 +2338,6 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   - Accepted from 24c: a legacy refusal names the action; an untrusted joined child keeps its
     plain error; `SubWorkflowLauncher` takes a root (non-child) resume's revision from the
     manifest.
-- **Orchestration (round 27):** Codex's 5-hour window read 100% (resets about 20:47 UTC, 45
-  minutes after queueing) and Claude Code's weekly window 86% (resets 2026-12-06); Copilot's
+- **Orchestration (round 27):** Codex's 5-hour window read 100%, and Nathan says new Codex steps
+  stay blocked until about 2:45; Claude Code's weekly window is at 86% (resets 2026-12-06) and
+  Copilot's credits at 94%. Every round 27 step therefore runs on claude `sonnet`.
