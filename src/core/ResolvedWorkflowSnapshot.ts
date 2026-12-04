@@ -187,19 +187,20 @@ function carryDefinition(
         matched = candidates[0];
     }
     // Positional ids cannot identify duplicates after the dashboard re-keys
-    // an authored reorder. Preserve only an actual server-held snapshot identity;
+    // an authored reorder. Preserve only an actual server-held snapshot identity
+    // (the recorded object, or one this process built for an edit of it);
     // otherwise discard the ambiguous copy rather than attach the wrong one.
+    const supplied =
+      step.type === STEP_TYPES.WORKFLOW ? step.resolvedWorkflow : undefined;
     if (
       editedPath === undefined &&
       ref !== undefined &&
       (byFile.get(ref)?.length ?? 0) > 1 &&
       !(
-        step.type === STEP_TYPES.WORKFLOW &&
-        step.resolvedWorkflow &&
-        step.resolvedWorkflow ===
-          (matched?.type === STEP_TYPES.WORKFLOW
-            ? matched.resolvedWorkflow
-            : undefined)
+        supplied &&
+        matched?.type === STEP_TYPES.WORKFLOW &&
+        (supplied === matched.resolvedWorkflow ||
+          serverBuiltSnapshots.has(supplied))
       )
     )
       matched = undefined;

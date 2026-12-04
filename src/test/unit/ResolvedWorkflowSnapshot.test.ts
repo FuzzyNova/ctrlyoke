@@ -670,6 +670,47 @@ suite("ResolvedWorkflowSnapshot", () => {
       }
     });
 
+    test("a server edit inside one of two same-file wrappers survives the in-memory carry", () => {
+      // commitInlineWrapper builds the edit with carryEditedWorkflow; a live
+      // queue (PromptQueue.replaceStepInOperation) then carries it again with
+      // no edited path. The duplicate guard must not discard the server copy.
+      const previous = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          steps: [
+            fileWrapper("same.ctrlyoke.yaml", {
+              _runtime: { stepId: "p1" },
+              resolvedWorkflow: snapshot({ sourceHash: "a".repeat(64) }),
+            }),
+            fileWrapper("same.ctrlyoke.yaml", {
+              _runtime: { stepId: "p2" },
+              resolvedWorkflow: snapshot({ sourceHash: "b".repeat(64) }),
+            }),
+          ],
+        },
+      } as unknown as SubWorkflowStep;
+      const replacement = structuredClone(previous);
+      const body = replacement.workflow as AuthoredInlineWorkflowDefinition;
+      assert.ok("steps" in body);
+      const target = body.steps![0] as SubWorkflowStep;
+      target.resolvedWorkflow!.definition.steps![0] = {
+        prompt: "server edit",
+        _runtime: { stepId: "p1" },
+      };
+      const edited = carryEditedWorkflow(previous, replacement, ["p1"]);
+      const persisted = carryResolvedWorkflow(previous, edited);
+      const persistedBody =
+        persisted.workflow as AuthoredInlineWorkflowDefinition;
+      assert.ok("steps" in persistedBody);
+      const steps = persistedBody.steps as SubWorkflowStep[];
+      assert.deepStrictEqual(steps[0].resolvedWorkflow?.definition.steps?.[0], {
+        prompt: "server edit",
+        _runtime: { stepId: "p1" },
+      });
+      assert.strictEqual(steps[0].resolvedWorkflow?.sourceHash, "a".repeat(64));
+      assert.strictEqual(steps[1].resolvedWorkflow?.sourceHash, "b".repeat(64));
+    });
+
     test("carryResolvedWorkflows matches file wrappers inside a body by stable id", () => {
       const oldBody = {
         steps: [
