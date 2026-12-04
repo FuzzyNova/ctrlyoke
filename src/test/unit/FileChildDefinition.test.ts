@@ -2,6 +2,10 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
+import {
+  materializeInlineChain,
+  InlineChainSegmentMissingError,
+} from "../../core/InlineChainMaterializer";
 import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
 import {
   buildChildLaunch,
@@ -96,15 +100,71 @@ suite("file child definition plumbing", () => {
     const withoutIds = replaceInlineWrapper(inline, ["p1", "p1"], {
       prompt: "default mode",
     });
-    assert.deepStrictEqual(
-      wrapperBodyOf(
-        resolveInlinePath(
-          projectInlineDefinition(wrapperBodyOf(withoutIds)!.body),
-          ["p1", "p1"]
-        )
-      )?.body,
-      { prompt: "default mode" }
+    const authoredBody = wrapperBodyOf(withoutIds)!.body;
+    const authoredFile = projectInlineDefinition(authoredBody)
+      .steps![0] as SubWorkflowStep;
+    assert.strictEqual(authoredFile.workflow, file.workflow);
+    assert.strictEqual(authoredFile.resolvedWorkflow, undefined);
+  });
+
+  test("body replacement keeps snapshot identity and supports empty comparison masks", () => {
+    const file = fileWrapper(
+      { steps: [{ prompt: "old" }] },
+      path.join(root, "child.ctrlyoke.yaml")
     );
+    const changed = withWrapperBody(file, { steps: [{ prompt: "new" }] });
+    assert.deepStrictEqual(changed.resolvedWorkflow, {
+      ...file.resolvedWorkflow,
+      definition: { steps: [{ prompt: "new" }] },
+    });
+    assert.deepStrictEqual(
+      withWrapperBody(file, {}),
+      withWrapperBody(changed, {})
+    );
+    assert.throws(
+      () => withWrapperBody(file, { prompt: "not a file queue" }),
+      /requires a queue definition/
+    );
+  });
+
+  test("materialization refuses a recorded file wrapper just like an unrecorded one", () => {
+    const recorded = fileWrapper(
+      { steps: [{ prompt: "snapshot" }] },
+      path.join(root, "child.ctrlyoke.yaml")
+    );
+    for (const wrapper of [
+      recorded,
+      { type: "workflow", workflow: recorded.workflow } as SubWorkflowStep,
+    ]) {
+      const base = withPositionalStepIds({ steps: [wrapper] });
+      assert.throws(
+        () => materializeInlineChain(base, [base.steps![0]._runtime!.stepId!]),
+        InlineChainSegmentMissingError
+      );
+    }
+  });
+
+  test("authored replacement strips nested snapshots and ids", () => {
+    const recorded = fileWrapper(
+      { steps: [{ prompt: "snapshot" }] },
+      path.join(root, "child.ctrlyoke.yaml")
+    );
+    const wrapper: SubWorkflowStep = {
+      type: "workflow",
+      workflow: {
+        steps: [recorded, { type: "workflow", workflow: { prompt: "old" } }],
+      },
+    };
+    const result = replaceInlineWrapper(wrapper, ["p2"], { prompt: "new" });
+    const ownLevel = replaceInlineWrapper(
+      wrapper,
+      [],
+      wrapperBodyOf(wrapper)!.body
+    );
+    assert.ok(!JSON.stringify(ownLevel).includes("resolvedWorkflow"));
+    assert.ok(!JSON.stringify(result).includes("resolvedWorkflow"));
+    assert.ok(!JSON.stringify(result).includes("_runtime"));
+    assert.ok(JSON.stringify(wrapper).includes("resolvedWorkflow"));
   });
 
   for (const trustedExternalRoots of [null, ["../shared"]]) {

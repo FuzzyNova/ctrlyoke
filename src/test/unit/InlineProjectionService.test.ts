@@ -1,7 +1,10 @@
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
-import { stripInlineIdentities } from "../../core/InlineIdentity";
+import {
+  withInlineIdentities,
+  stripInlineIdentities,
+} from "../../core/InlineIdentity";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -22,6 +25,8 @@ import type {
   RunRef,
   WorkflowKey,
   WorkflowStep,
+  SubWorkflowStep,
+  AuthoredInlineWorkflowDefinition,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
@@ -220,6 +225,140 @@ suite("InlineProjectionService", () => {
       runPath: promoted.workingFilePath,
     };
   }
+
+  test("opening below a recorded file level keeps the unrecorded-file refusal", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    if (runAddress.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN)
+      throw new Error("Expected run");
+    const run = await readJson(runPath);
+    const file: SubWorkflowStep = {
+      type: "workflow",
+      workflow: "child.ctrlyoke.yaml",
+      _runtime: run.steps![1]._runtime,
+    };
+    run.steps![1] = file;
+    const from: InlineAddress = {
+      workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: runAddress,
+      inlinePath: [wrapperId],
+    };
+    const refusal = async () => {
+      viewAs(orchestrator, [[CLIENT_A, from]]);
+      try {
+        await orchestrator.openInlineProjection(CLIENT_A, from, "p1");
+      } catch (error) {
+        assert.ok(error instanceof Error);
+        return error.message;
+      }
+      assert.fail("A file level must be refused");
+    };
+    await writeTrustedRunFile(runPath, run);
+    const without = await refusal();
+    assert.match(without, /not an inline workflow step/);
+    file.resolvedWorkflow = {
+      definition: {
+        steps: [{ type: "workflow", workflow: { prompt: "nested" } }],
+      },
+      sourcePath: runPath,
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    };
+    await writeTrustedRunFile(runPath, run);
+    assert.strictEqual(await refusal(), without);
+  });
+
+  test("definition commits carry own-level and nested file snapshots and refuse supplied snapshots", async () => {
+    const host = createInlineTestOrchestrator(workspace, "snapshot-commit");
+    const { runAddress, runPath } = await promoteToRun();
+    const file: SubWorkflowStep = {
+      type: "workflow",
+      workflow: "child.ctrlyoke.yaml",
+      resolvedWorkflow: {
+        definition: {
+          steps: [{ prompt: "recorded", _runtime: { stepId: "p1" } }],
+        },
+        sourcePath: runPath,
+        sourceHash: "a".repeat(64),
+        loadedAt: 1,
+      },
+    };
+    assert.strictEqual(runAddress.kind, WORKFLOW_VIEW_ADDRESS_KIND.RUN);
+    if (runAddress.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN)
+      throw new Error("Expected run");
+    const source = await readJson(runPath);
+    source.steps![1] = {
+      ...source.steps![1],
+      type: "workflow",
+      workflow: {
+        steps: [file, { type: "workflow", workflow: { steps: [file] } }],
+      },
+    } as SubWorkflowStep;
+    await writeTrustedRunFile(runPath, withInlineIdentities(source));
+    viewAs(host, [[CLIENT_A, runAddress]]);
+    const descriptor = await new WorkflowLineageRepository().readDescriptor(
+      workspace,
+      workflowKey
+    );
+    assert.ok(descriptor);
+    const commit = async (
+      authored: AuthoredInlineWorkflowDefinition,
+      inlinePath = [wrapperId]
+    ) =>
+      host.commitDefinition({
+        clientId: CLIENT_A,
+        base: runAddress,
+        inlinePath,
+        authored,
+        expectedDefinitionRevision: (await readJson(runPath))
+          .definitionRevision!,
+        expectedDescriptorRevision: descriptor.revision,
+      });
+    const body = (workflow: string): AuthoredInlineWorkflowDefinition => ({
+      steps: [
+        { type: "workflow", workflow },
+        {
+          type: "workflow",
+          workflow: { steps: [{ type: "workflow", workflow }] },
+        },
+      ],
+    });
+    await commit(body("child.ctrlyoke.yaml"));
+    const wrappers = async () => {
+      const outer = (await readJson(runPath)).steps![1] as SubWorkflowStep;
+      assert.ok(
+        typeof outer.workflow !== "string" && "steps" in outer.workflow
+      );
+      const direct = outer.workflow.steps![0] as SubWorkflowStep;
+      const nested = outer.workflow.steps![1] as SubWorkflowStep;
+      assert.ok(
+        typeof nested.workflow !== "string" && "steps" in nested.workflow
+      );
+      return [direct, nested.workflow.steps![0] as SubWorkflowStep];
+    };
+    for (const wrapper of await wrappers())
+      assert.deepStrictEqual(wrapper.resolvedWorkflow, file.resolvedWorkflow);
+    await commit(
+      { steps: [{ type: "workflow", workflow: "child.ctrlyoke.yaml" }] },
+      [wrapperId, "p2"]
+    );
+    for (const wrapper of await wrappers())
+      assert.deepStrictEqual(wrapper.resolvedWorkflow, file.resolvedWorkflow);
+    const before = await fs.readFile(runPath, "utf8");
+    await assert.rejects(
+      commit({ steps: [file] }),
+      /resolvedWorkflow is written by ctrlyoke/
+    );
+    assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+    await assert.rejects(
+      commit({ steps: [{ type: "workflow", workflow: { steps: [file] } }] }),
+      /resolvedWorkflow is written by ctrlyoke/
+    );
+    assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+    await commit(body("other.ctrlyoke.yaml"));
+    for (const wrapper of await wrappers())
+      assert.strictEqual(wrapper.resolvedWorkflow, undefined);
+  });
 
   test("an edit at depth 1 on a draft commits one wrapper replacement in authored form", async () => {
     await bindDraftInstance(orchestrator, draftPath);

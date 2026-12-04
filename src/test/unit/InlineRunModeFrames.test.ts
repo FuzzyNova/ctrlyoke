@@ -3,6 +3,7 @@ import * as assert from "assert";
 import type {
   WorkflowKey,
   WorkflowStep,
+  SubWorkflowStep,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
@@ -236,52 +237,73 @@ suite("InlineProjectionService run-mode frames", () => {
     );
   });
 
-  test("a file-backed workflow step that has not run is refused with the not-run message", async () => {
-    await assert.rejects(
-      orchestrator.openInlineProjection(
-        CLIENT,
-        runAddress,
-        (await readWorkingFile(runPath)).steps![2]._runtime!.stepId!
-      ),
-      (error: unknown) => {
-        assert.ok(
-          String((error as Error).message).includes(
-            INLINE_FILE_CHILD_NOT_RUN_MESSAGE
-          )
-        );
-        return true;
+  for (const recorded of [false, true])
+    test(`an unrun file step is refused with the not-run message (snapshot=${recorded})`, async () => {
+      if (recorded) {
+        const run = await readWorkingFile(runPath);
+        (run.steps![2] as SubWorkflowStep).resolvedWorkflow = {
+          definition: { steps: [{ prompt: "snapshot" }] },
+          sourcePath: runPath,
+          sourceHash: "a".repeat(64),
+          loadedAt: 1,
+        };
+        await writeTrustedRunFile(runPath, run);
       }
-    );
-  });
-
-  test("a file-backed step that has run opens in run mode and is flagged as a file child", async () => {
-    const run = await readWorkingFile(runPath);
-    const fileStep = run.steps![2] as any;
-    fileStep._runtime = { ...fileStep._runtime, childRun: { attempt: 1 } };
-    await writeTrustedRunFile(runPath, run);
-    await writeChildRunFixture({
-      stateRoot: workspace,
-      workflowKey,
-      runRef,
-      child: [
-        {
-          segment: childSegmentOfInlineSegment(fileStep._runtime.stepId),
-          attempt: 1,
-        },
-      ],
-      commands: ["file child command"],
+      await assert.rejects(
+        orchestrator.openInlineProjection(
+          CLIENT,
+          runAddress,
+          (await readWorkingFile(runPath)).steps![2]._runtime!.stepId!
+        ),
+        (error: unknown) => {
+          assert.ok(
+            String((error as Error).message).includes(
+              INLINE_FILE_CHILD_NOT_RUN_MESSAGE
+            )
+          );
+          return true;
+        }
+      );
     });
 
-    await orchestrator.openInlineProjection(
-      CLIENT,
-      runAddress,
-      fileStep._runtime.stepId
-    );
+  for (const recorded of [false, true])
+    test(`a file-backed step that has run stays a file child (snapshot=${recorded})`, async () => {
+      const run = await readWorkingFile(runPath);
+      const fileStep = run.steps![2] as SubWorkflowStep;
+      if (recorded)
+        fileStep.resolvedWorkflow = {
+          definition: { steps: [{ prompt: "snapshot" }] },
+          sourcePath: runPath,
+          sourceHash: "a".repeat(64),
+          loadedAt: 1,
+        };
+      fileStep._runtime = { ...fileStep._runtime, childRun: { attempt: 1 } };
+      await writeTrustedRunFile(runPath, run);
+      await writeChildRunFixture({
+        stateRoot: workspace,
+        workflowKey,
+        runRef,
+        child: [
+          {
+            segment: childSegmentOfInlineSegment(fileStep._runtime!.stepId!),
+            attempt: 1,
+          },
+        ],
+        commands: ["file child command"],
+      });
 
-    const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
-    assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
-    assert.strictEqual(frame.fileChild, true);
-  });
+      await orchestrator.openInlineProjection(
+        CLIENT,
+        runAddress,
+        fileStep._runtime!.stepId!
+      );
+
+      (orchestrator as any).refreshInlineProjections({ workflowKey, runRef });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
+      assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
+      assert.strictEqual(frame.fileChild, true);
+    });
 
   test("an inline wrapper's run-mode frame is not a file child", async () => {
     await markLaunched();

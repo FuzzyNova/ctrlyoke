@@ -1,3 +1,4 @@
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { isDeepStrictEqual } from "util";
 import type {
   AuthoredInlineWorkflowDefinition,
@@ -59,6 +60,7 @@ import {
   replaceInlineWrapper,
   resolveInlinePath,
   resolveInlineWrapper,
+  wrapperBodyOf,
   toAuthoredInlineDefinition,
 } from "../InlineProjection";
 import {
@@ -109,6 +111,20 @@ export class InlineProjectionCommitError extends Error {
     super(message);
     this.name = "InlineProjectionCommitError";
   }
+}
+
+/** The dashboard cannot cross a file body until file-definition frames ship. */
+function dashboardInlineDefinitionAt(
+  definition: PromptFile,
+  path: InlinePath
+): PromptFile | undefined {
+  let parent = definition;
+  for (const segment of path) {
+    const body = wrapperBodyOf(resolveInlineWrapper(parent, segment));
+    if (body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE) return undefined;
+    parent = projectInlineDefinition(body.body);
+  }
+  return parent;
 }
 
 /** What one authoritative commit writes into the parent (design §2 step 3). */
@@ -1561,21 +1577,14 @@ export class InlineProjectionService {
     const { definition, definitionRevision } =
       await this.port.readBaseDefinition(base);
     const parentPath = inlinePath.slice(0, -1);
-    const parentWrapper =
-      parentPath.length > 0
-        ? resolveInlinePath(definition, parentPath)
-        : undefined;
-    if (parentPath.length > 0 && !parentWrapper) return undefined;
-    const parent = parentWrapper
-      ? projectInlineDefinition(
-          parentWrapper.workflow as AuthoredInlineWorkflowDefinition
-        )
-      : definition;
+    const parent = dashboardInlineDefinitionAt(definition, parentPath);
+    if (!parent) return undefined;
     const segment = inlinePath[inlinePath.length - 1];
     const wrapper = resolveInlineWrapper(parent, segment);
-    if (!wrapper || typeof wrapper.workflow === "string") return undefined;
+    const body = wrapperBodyOf(wrapper);
+    if (body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE) return undefined;
     return {
-      session: freshSession(wrapper.workflow, definitionRevision),
+      session: freshSession(body.body, definitionRevision),
       label: wrapperLabel(parent, segment),
       baseDefinition: definition,
     };
@@ -1645,22 +1654,14 @@ export class InlineProjectionService {
     try {
       const { definition } = await this.port.readBaseDefinition(base);
       const parentPath = inlinePath.slice(0, -1);
-      const parentWrapper = parentPath.length
-        ? resolveInlinePath(definition, parentPath)
-        : undefined;
-      if (parentPath.length && !parentWrapper) return false;
-      const parent = parentWrapper
-        ? projectInlineDefinition(
-            parentWrapper.workflow as AuthoredInlineWorkflowDefinition
-          )
-        : definition;
+      const parent = dashboardInlineDefinitionAt(definition, parentPath);
+      if (!parent) return false;
       const step = findInlinePathStep(
         parent,
         inlinePath[inlinePath.length - 1]
       );
       return (
-        step?.type === STEP_TYPES.WORKFLOW &&
-        typeof (step as SubWorkflowStep).workflow === "string"
+        step?.type === STEP_TYPES.WORKFLOW && typeof step.workflow === "string"
       );
     } catch {
       return false;
@@ -1761,10 +1762,9 @@ export class InlineProjectionService {
       for (let index = 0; index < stack.length - 1; index++) {
         const path = stack[index].inlinePath;
         const wrapper = resolveInlineWrapper(parent, path[path.length - 1]);
-        if (!wrapper) return undefined;
-        parent = projectInlineDefinition(
-          wrapper.workflow as AuthoredInlineWorkflowDefinition
-        );
+        const body = wrapperBodyOf(wrapper);
+        if (body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE) return undefined;
+        parent = projectInlineDefinition(body.body);
         levels.push(ancestorLevel(index + 1, parent));
       }
       return levels;
@@ -2032,8 +2032,9 @@ export class InlineProjectionService {
         frame.selection
       );
       const wrapper = resolveInlineWrapper(parent, segment);
-      if (wrapper) {
-        const authored = wrapper.workflow as AuthoredInlineWorkflowDefinition;
+      const body = wrapperBodyOf(wrapper);
+      if (body?.kind === SUB_WORKFLOW_SOURCE_KINDS.INLINE) {
+        const authored = body.body;
         frame.label = wrapperLabel(parent, segment);
         delete frame.fileChild;
         // A joined child's frame is re-read whole: its runtime moves with

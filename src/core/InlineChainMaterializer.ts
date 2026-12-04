@@ -1,8 +1,5 @@
-import type {
-  InlinePath,
-  PromptFile,
-  AuthoredInlineWorkflowDefinition,
-} from "../types/CtrlYokeTypes";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
+import type { InlinePath, PromptFile } from "../types/CtrlYokeTypes";
 import { STEP_KEY_FORMAT } from "../types/DashboardConstants";
 import {
   getInlineSubWorkflowPosition,
@@ -13,6 +10,7 @@ import { authoredWorkingRoot } from "./InlineInheritedLayer";
 import {
   projectInlineDefinition,
   resolveInlineWrapper,
+  wrapperBodyOf,
 } from "./InlineProjection";
 
 /** A materialized inline definition and the layers it was built over. */
@@ -57,7 +55,9 @@ export function materializeInlineChain(
   const ancestors: PromptFile[] = [];
   for (const segment of path) {
     const wrapper = resolveInlineWrapper(level, segment);
-    if (!wrapper) throw new InlineChainSegmentMissingError(segment);
+    const body = wrapperBodyOf(wrapper);
+    if (!wrapper || body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE)
+      throw new InlineChainSegmentMissingError(segment);
     ancestors.push(parent);
     const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
     const stepIndex = isFinalStep
@@ -78,9 +78,7 @@ export function materializeInlineChain(
     );
     parent = materialized.definition;
     name = materialized.displayName;
-    level = projectInlineDefinition(
-      wrapper.workflow as AuthoredInlineWorkflowDefinition
-    );
+    level = projectInlineDefinition(body.body);
   }
   if (!materialized) {
     throw new Error("An inline path names at least one wrapper");

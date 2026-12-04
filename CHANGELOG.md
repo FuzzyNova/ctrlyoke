@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Definition-mode inline workflow edits preserve recorded file-child snapshots for unchanged paths and discard them when paths change. Authored replacements strip nested snapshots, and dashboard navigation keeps treating recorded file children as file children.
+
 - Stop now interrupts a directly continued child during continuation setup, and sibling state access errors identify the affected attempt.
 
 - Inline sub-workflows now track results for steps added or edited during launch, and a retried launch retains a verifiable launch record.

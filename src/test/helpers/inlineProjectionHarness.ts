@@ -30,6 +30,11 @@ import { NoopFileWatcherFactory } from "./NoopFileWatcherFactory";
  * a temp workspace, with its client view registries set directly.
  */
 export class InlineTestOrchestrator extends WorkflowOrchestrator {
+  commitDefinition(
+    ...args: Parameters<InlineTestOrchestrator["commitInlineWrapper"]>
+  ) {
+    return this.commitInlineWrapper(...args);
+  }
   get testRegistry() {
     return this.workflowInstanceRegistry;
   }

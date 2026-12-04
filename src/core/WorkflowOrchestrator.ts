@@ -1,3 +1,4 @@
+import { withInlineIdentities } from "./InlineIdentity";
 import * as fs from "fs";
 import * as path from "path";
 import { HarnessIntegration, HarnessStatus } from "./HarnessIntegration";
@@ -4654,7 +4655,7 @@ export class WorkflowOrchestrator
    * step key and checked mutable inside the write, against the definition
    * about to be persisted. Resolves to the base's new definition revision.
    */
-  private async commitInlineWrapper(
+  protected async commitInlineWrapper(
     commit: InlineWrapperCommit,
     newWrapper?: SubWorkflowStep
   ): Promise<number> {
@@ -4714,7 +4715,10 @@ export class WorkflowOrchestrator
       }
       // A snapshot is never taken from the client; the recorded one is carried
       // by stable id, and dropped when a wrapper's file changed.
-      replacement = carryResolvedWorkflow(existing, replacement);
+      replacement = carryResolvedWorkflow(
+        existing,
+        withInlineIdentities({ steps: [replacement] }).steps[0]
+      );
       const forbidden = [
         ...suppliedForbidden,
         // The result is run content: stable ids and file snapshots are legal.

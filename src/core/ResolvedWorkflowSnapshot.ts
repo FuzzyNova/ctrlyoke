@@ -46,14 +46,11 @@ export function snapshotDefinitionOf(
     parsed.name
   );
   delete authored.schemaVersion;
-  // A single-step file parses to a one-step queue, but a caller holding only a
-  // bare `prompt` still gets the queue form.
-  if (!Array.isArray(authored[PROMPT_PROPERTIES.STEPS])) {
-    authored[PROMPT_PROPERTIES.STEPS] = [];
-  }
-  return withInlineDefinitionIdentities(
-    authored
-  ) as unknown as ResolvedWorkflowDefinition;
+  // The Save conversion returns queue items; even an empty file records a queue.
+  return withInlineDefinitionIdentities({
+    ...authored,
+    steps: Array.isArray(authored.steps) ? authored.steps : [],
+  });
 }
 
 /** The recorded snapshot on `step`, when it is a file wrapper naming `workflow`. */
@@ -77,7 +74,12 @@ function stableIdOf(step: unknown): string | undefined {
 }
 
 /** `step` with any client-supplied snapshot dropped and `previous`'s carried over. */
-function carryStep(previous: Obj | undefined, step: Obj): Obj {
+function carryStep(
+  previousObject: object | undefined,
+  stepObject: object
+): object {
+  const previous = previousObject as Obj | undefined;
+  const step = stepObject as Obj;
   if (step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW) {
     if (!(PROMPT_PROPERTIES.RESOLVED_WORKFLOW in step)) return step;
     const { [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: _supplied, ...rest } = step;
@@ -128,7 +130,7 @@ function carryDefinition(previous: Obj | undefined, body: Obj): Obj {
   const isQueue =
     PROMPT_PROPERTIES.STEPS in body || PROMPT_PROPERTIES.FINAL_STEP in body;
   // A single-step shorthand has no ids; it matches its predecessor as a whole.
-  if (!isQueue) return carryStep(previous, body);
+  if (!isQueue) return carryStep(previous, body) as Obj;
   const previousSteps = stepsById(previous);
   const carry = (step: unknown): unknown => {
     if (!isRecord(step)) return step;
@@ -184,10 +186,7 @@ export function carryResolvedWorkflow<T extends WorkflowStep>(
   previous: WorkflowStep | undefined,
   next: T
 ): T {
-  return carryStep(
-    previous as unknown as Obj | undefined,
-    next as unknown as Obj
-  ) as unknown as T;
+  return carryStep(previous, next) as T;
 }
 
 /**

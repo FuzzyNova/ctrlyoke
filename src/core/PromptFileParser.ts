@@ -203,11 +203,9 @@ export function inlineForbiddenKeyIssues(
   const snapshotRootKeys = rootKeys.filter(
     (key) => key !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
   );
-  const checkSnapshotField = (
-    node: Record<string, unknown>,
-    pointer: string
-  ): void => {
-    if (!hasOwn(node, PROMPT_PROPERTIES.RESOLVED_WORKFLOW)) return;
+  const checkSnapshotField = (node: object, pointer: string): void => {
+    if (!isObject(node) || !hasOwn(node, PROMPT_PROPERTIES.RESOLVED_WORKFLOW))
+      return;
     const message = !runFile
       ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW
       : typeof node[PROMPT_PROPERTIES.WORKFLOW_REF] !== "string"
@@ -268,7 +266,7 @@ export function inlineForbiddenKeyIssues(
   };
   // The wrapper's own field: refused in authored input before anything else,
   // including a top-level file step, whose `workflow` is a string.
-  checkSnapshotField(step as unknown as Record<string, unknown>, stepPointer);
+  checkSnapshotField(step, stepPointer);
   if (typeof step.workflow === "string") {
     if (runFile) visitResolvedWorkflowBoundaries(step, stepPointer, inspect);
     return issues;
@@ -2018,7 +2016,7 @@ export class PromptFileParser {
       // snapshot is validated as a workflow of its own.
       const snapshotIssues = options.runFile
         ? this.snapshotDefinitionIssues(
-            step as unknown as Record<string, unknown>,
+            step,
             stepPointer,
             new Set(),
             options.allowEmptyDefinitions
@@ -2172,12 +2170,14 @@ export class PromptFileParser {
    * run file, as a workflow of its own (empty when it has none).
    */
   private snapshotDefinitionIssues(
-    wrapper: Record<string, unknown>,
+    wrapper: object,
     wrapperPointer: string,
     ancestors: Set<object>,
     allowEmpty?: boolean
   ): InlineDefinitionIssue[] {
-    const snapshot = wrapper[PROMPT_PROPERTIES.RESOLVED_WORKFLOW];
+    const snapshot = isObject(wrapper)
+      ? wrapper[PROMPT_PROPERTIES.RESOLVED_WORKFLOW]
+      : undefined;
     if (!isObject(snapshot)) return [];
     const definition = snapshot[PROMPT_PROPERTIES.SNAPSHOT_DEFINITION];
     if (!isObject(definition)) return [];
