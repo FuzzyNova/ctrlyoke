@@ -108,8 +108,10 @@ import {
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   childRunStateOf,
-  mirrorChildRunState,
+  joinedChildStatePath,
+  withRunWriteLock,
   writeChildRunStateFile,
+  writeJoinedChildState,
 } from "./orchestration/ChildRunStateFile";
 import {
   ChildRunStore,
@@ -666,8 +668,20 @@ async function writeWorkingFileAtomicTo(
     withInlineIdentities(workingFile),
     workingFilePath
   );
+  // A joined child has no `workflow.ctrlyoke.json` (design §5.3): its writes
+  // go to `run.json`, under that file's lock, and nothing is anchored (its
+  // definition is the root's, its launch record is anchored at publish).
+  const statePath = await joinedChildStatePath(workingFilePath);
   const writeAction = async () => {
     try {
+      if (statePath) {
+        await writeJoinedChildState(
+          statePath,
+          stripTimelineDuplicatedWorkingFileOutput(stamped),
+          { skipLock: true }
+        );
+        return;
+      }
       await logWorkingFileWriteDiagnostics(workingFilePath, stamped, options);
       await writeAnchoredRunDefinition(
         workingFilePath,
@@ -683,12 +697,6 @@ async function writeWorkingFileAtomicTo(
             runStateWriteOptions(workingFilePath, "WorkingFileManager")
           ),
         options.anchor
-      );
-      // A joined child's copy is derived state until 17b; its `run.json`
-      // mirrors every write under the same lock (design §11, 15b).
-      await mirrorChildRunState(
-        workingFilePath,
-        stripTimelineDuplicatedWorkingFileOutput(stamped)
       );
     } catch (error) {
       if (isRunDefinitionChangedError(error) || isNewerSchemaError(error)) {
@@ -712,7 +720,7 @@ async function writeWorkingFileAtomicTo(
     return;
   }
 
-  await withFileLock(workingFilePath, writeAction);
+  await withFileLock(statePath ?? workingFilePath, writeAction);
 }
 
 /** Atomically writes an opaque snapshot without reserializing its JSON bytes. */
@@ -981,8 +989,9 @@ export class WorkingFileManager {
    * `run.json` (design §5.3), or `undefined` when `workingFilePath` is not a
    * joined child's file: a root run, a draft, a self-contained child (a file
    * child, or a legacy inline one, §3.6), or a host that does not report a
-   * state root. The path is the derived copy's until 17a; the copy is only the
-   * address, never read here. An untrusted child (tampered or unhashed launch
+   * state root. The path is the child's `run.json` (or its address as a
+   * `workflow.ctrlyoke.json` path, which no joined child writes); it is only
+   * an address, never read here. An untrusted child (tampered or unhashed launch
    * record, changed root definition, missing state, §3.4) fails the load, with
    * the reason in the error.
    */
@@ -1033,7 +1042,10 @@ export class WorkingFileManager {
     if (!workingFilePath || !this.holdsTrustedDefinition(workingFilePath)) {
       return;
     }
-    await withFileLock(workingFilePath, async () => {
+    // A joined child holds no definition of its own to restore (it is the
+    // root's, whose queue restores it).
+    if (await joinedChildStatePath(workingFilePath)) return;
+    await withRunWriteLock(workingFilePath, async () => {
       const verified = await verifyRunDefinitionFile(workingFilePath);
       if (
         verified?.verdict.status !== RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
@@ -1213,9 +1225,9 @@ export class WorkingFileManager {
    * Stage a joined child's launch (design §4.3): a fresh staging directory
    * under the parent run, and nothing in it. The launch loads the built
    * definition straight into the queue; {@link promoteChildRun} writes the
-   * staging `run.json`, the manifest and (until 17b) the derived copy from
-   * it, then publishes the directory. The returned path is the copy's, which
-   * the queue addresses the launch by until then; it is never read.
+   * staging `run.json` and the manifest from it, then publishes the
+   * directory. The returned path names the staging directory's run file and
+   * is only the launch's address: no `workflow.ctrlyoke.json` is written.
    */
   public async stageChildRunLaunch(
     workspaceFolderPath: string,
@@ -1603,8 +1615,8 @@ export class WorkingFileManager {
     }
     let workingFile = this.buildPromotedRunFile(head, startedAt);
     if (joined) {
-      // A joined child's derived copy carries the joined (root) revision from
-      // its first write, so a reader that echoes it is never behind the root.
+      // A joined child's first state carries the joined (root) revision, so a
+      // reader that echoes it is never behind the root.
       const rootFile = await WorkingFileManager.readTrustedSourceDefinition(
         WorkflowPaths.runFilePath(
           workspaceFolderPath,
@@ -1673,10 +1685,12 @@ export class WorkingFileManager {
         { skipLock: true }
       );
     }
-    // Until 17b a joined child also gets the derived legacy copy, written
-    // from the launched definition and never read back by the launch; the
-    // engine's writes regenerate it from the join after this.
-    await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
+    // A joined child has no `workflow.ctrlyoke.json` (design §5.3): the
+    // staged `run.json` above is its whole run state. A file child stages and
+    // publishes its self-contained run file.
+    if (!joined) {
+      await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
+    }
     const workflowName = this.queueAccess.getWorkflowName() ?? "";
     await new TimelineRecorder().initializeRunAt(
       stagingDir,
@@ -1794,9 +1808,13 @@ export class WorkingFileManager {
           if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
         }
         try {
+          // The anchor outlives the copy it was named for: it is keyed by
+          // the child's address and holds the `launchContextHash` that
+          // `readLaunchChain` verifies (design §3.4). A joined child's
+          // definition is the root's, so what it anchors is an empty run.
           await writeAnchoredRunDefinition(
             WorkflowPaths.runAddressFilePath(workspaceFolderPath, candidate),
-            workingFile,
+            joined ? ({} as WorkingFile) : workingFile,
             () => renameWithTransientRetry(stagingDir, attemptDir),
             {
               overwriteChangedDefinition: true,
@@ -1818,10 +1836,12 @@ export class WorkingFileManager {
         `Failed to publish a child run attempt for segment "${target.segment}"`
       );
     });
-    const workingFilePath = WorkflowPaths.runAddressFilePath(
-      workspaceFolderPath,
-      address
-    );
+    // A joined child's queue is addressed by its `run.json` (design §5.3): it
+    // has no `workflow.ctrlyoke.json`, and the watcher, the lock and
+    // `CTRLYOKE_WORKING_FILE` all name the file that holds its state.
+    const workingFilePath = joined
+      ? WorkflowPaths.childRunStatePath(workspaceFolderPath, address)
+      : WorkflowPaths.runAddressFilePath(workspaceFolderPath, address);
     this.trustedDefinitionPath = workingFilePath;
     Log.info(
       `[WorkingFileManager] Published child run ${address.workflowKey}/${address.runRef}/${childPathKey(address.child)}`
@@ -3773,7 +3793,7 @@ export class WorkingFileManager {
     if (alreadyLocked) {
       await update();
     } else {
-      await withFileLock(workingFilePath, update);
+      await withRunWriteLock(workingFilePath, update);
     }
   }
 
@@ -3862,7 +3882,7 @@ export class WorkingFileManager {
     }
 
     const operation = this.operationQueue.then(async () => {
-      await withFileLock(workingFilePath, async () => {
+      await withRunWriteLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         const currentRuntime = workingFile._runtime ?? {
           currentIndex: this.queueAccess.getCurrentIndex(),
@@ -3899,7 +3919,7 @@ export class WorkingFileManager {
     }
 
     const operation = this.operationQueue.then(async () => {
-      await withFileLock(workingFilePath, async () => {
+      await withRunWriteLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         const currentRuntime = workingFile._runtime ?? {
           currentIndex: this.queueAccess.getCurrentIndex(),
@@ -3956,7 +3976,7 @@ export class WorkingFileManager {
     const operation = this.operationQueue.then(async () => {
       const appliedKeys: string[] = [];
 
-      await withFileLock(workingFilePath, async () => {
+      await withRunWriteLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         this.assertExpectedDefinitionRevision(workingFile);
         const effectiveProperties = options.resolveProperties
@@ -4074,7 +4094,7 @@ export class WorkingFileManager {
       if (!workingFilePath) {
         return fn();
       }
-      return withFileLock(workingFilePath, fn);
+      return withRunWriteLock(workingFilePath, fn);
     });
     this.operationQueue = operation.then(
       () => undefined,

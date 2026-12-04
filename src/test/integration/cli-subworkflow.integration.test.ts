@@ -8,7 +8,9 @@ import { runCli } from "./helpers/cliProcess";
 import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
-import { assertChildJoinMatchesLegacy } from "../helpers/childRunTree";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import { assertJoinedChildrenHaveNoCopy } from "../helpers/childRunTree";
 import {
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
@@ -23,11 +25,11 @@ const CLI_RUN_TIMEOUT_MS = 90_000;
 suite("CLI sub-workflow runs", () => {
   teardown(async function () {
     const roots = temporaryRoots.splice(0);
-    // Every joined child must rebuild to its self-contained copy (design
-    // §11, 15b); checked before the roots go, and only after a pass.
+    // No joined child may leave a `workflow.ctrlyoke.json` (design §11,
+    // 17b); checked before the roots go, and only after a pass.
     if (this.currentTest?.state === "passed") {
       try {
-        for (const root of roots) await assertChildJoinMatchesLegacy(root);
+        for (const root of roots) await assertJoinedChildrenHaveNoCopy(root);
       } catch (error) {
         for (const root of roots)
           await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
@@ -451,14 +453,18 @@ suite("CLI sub-workflow runs", () => {
       else process.env.CTRLYOKE_HOME = originalHome;
     }
     const [segment] = await fs.readdir(path.join(runDir, "children"));
-    await fs.rm(
-      path.join(
-        runDir,
-        "children",
-        segment,
-        "1",
-        WorkflowPaths.WORKING_FILE_NAME
-      )
+    // A joined child has no copy to remove: it never wrote one.
+    await assert.rejects(
+      fs.access(
+        path.join(
+          runDir,
+          "children",
+          segment,
+          "1",
+          WorkflowPaths.WORKING_FILE_NAME
+        )
+      ),
+      { code: "ENOENT" }
     );
     const childArgs = [
       "--workflow",
@@ -588,13 +594,33 @@ suite("CLI sub-workflow runs", () => {
       /unknown option.*--child/
     );
     // A phase 2–3 inline child had only its self-contained copy and no
-    // definitionInputs in the launch record. Preserve that copy as the fixture.
+    // definitionInputs in the launch record. A joined child writes no copy
+    // any more, so the fixture is written from its join, as phase 3 would
+    // have left it.
     const childDir = path.join(runDir, "children", inline.child, "1");
+    const originalHome = process.env.CTRLYOKE_HOME;
+    try {
+      process.env.CTRLYOKE_HOME = env.CTRLYOKE_HOME;
+      const joined = await ChildRunStore.readJoined(root, {
+        workflowKey: result.workflowKey,
+        runRef: result.runRef,
+        child: [{ segment: inline.child, attempt: 1 }],
+      } as ChildRunAddress);
+      // Without its `run.json` the child is self-contained, so the write
+      // below lands in a copy.
+      await fs.rm(path.join(childDir, "run.json"));
+      await WorkingFileManager.writeWorkingFileAtomic(
+        path.join(childDir, WorkflowPaths.WORKING_FILE_NAME),
+        joined.workingFile
+      );
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+    }
     const manifestPath = path.join(childDir, "manifest.json");
     const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     delete manifest.launchContext.definitionInputs;
     await fs.writeFile(manifestPath, JSON.stringify(manifest));
-    await fs.rm(path.join(childDir, "run.json"));
     await refuse(inline.child, /recorded before.*read-only/);
     assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
   });
@@ -1289,7 +1315,10 @@ suite("CLI sub-workflow runs", () => {
         attempt ?? String(attempts[index])
       );
     });
-    await fs.access(path.join(directory, WorkflowPaths.WORKING_FILE_NAME));
+    // An inline grandchild's state is its `run.json`; it writes no copy.
+    await fs.access(
+      path.join(directory, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+    );
 
     // The same selector works as `--child`.
     const shown = await runCli(

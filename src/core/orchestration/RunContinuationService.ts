@@ -36,6 +36,7 @@ import {
   type ChildDefinitionCommit,
 } from "./ChildDefinitionTransaction";
 import { ChildRunStore } from "./ChildRunStore";
+import { writeJoinedChildState } from "./ChildRunStateFile";
 import {
   RUN_CONTINUATION_ACTIONS,
   type RunContinuationAction,
@@ -59,7 +60,7 @@ import {
 } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { writeRunFileAtomic } from "./RunFileWriter";
-import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
+import { withoutChildRunName } from "../WorkingFileManager";
 import {
   getEffectiveMaxStepsSource,
   resolveWorkflowMaxSteps,
@@ -696,6 +697,9 @@ export class RunContinuationService {
       (await ChildRunStore.isJoined(workspaceRoot, address))
         ? address
         : undefined;
+    const lockPath = joined
+      ? WorkflowPaths.childRunStatePath(workspaceRoot, joined)
+      : runFilePath;
 
     return withFileLock(descriptorPath, async () => {
       // Read the descriptor under the same lock as the mutation paths. The
@@ -705,22 +709,18 @@ export class RunContinuationService {
         workspaceRoot,
         address.workflowKey
       );
-      // A joined child's lock is its copy's path until 17b, the lock the
-      // engine's own writes (and their `run.json` mirror) take.
-      return withFileLock(runFilePath, async () => {
+      // A joined child's write lock is its `run.json` (design §5.3), the lock
+      // the engine's own writes take; its definition is the root's.
+      return withFileLock(lockPath, async () => {
         const source = joined
           ? await readJoinedForClaim(workspaceRoot, joined)
           : await this.readRun(workspaceRoot, address);
         const claim = claimStepIn(source, stepId, startedAt);
         if (claim.status === STEP_CLAIM_OUTCOMES.CLAIMED) {
           if (joined) {
-            // The queue's own child-state writer: the derived copy (until
-            // 17b) and its `run.json` mirror, under the lock held here.
-            await WorkingFileManager.writeWorkingFileAtomic(
-              runFilePath,
-              claim.workingFile,
-              { skipLock: true }
-            );
+            await writeJoinedChildState(lockPath, claim.workingFile, {
+              skipLock: true,
+            });
           } else {
             await writeRunFileAtomic(runFilePath, claim.workingFile);
           }
@@ -984,17 +984,15 @@ export class RunContinuationService {
     workspaceRoot: string,
     address: RunAddress
   ): Promise<number> {
-    const run = await this.readRun(workspaceRoot, address);
+    const run = await this.readContinuationTarget(workspaceRoot, address);
     return run.definitionRevision ?? 1;
   }
 
   /**
    * The run a continuation is validated against. A joined child's definition
    * lives in its root run file, so its revision is the join's (the root's),
-   * the one `ChildDefinitionTransaction` checks. Its derived copy can lag the
-   * root (a root edit to another step, or a commit that failed after the root
-   * write), and echoing the copy's revision would refuse every later change.
-   * An untrusted or orphaned join still answers here (its state is
+   * the one `ChildDefinitionTransaction` checks. A joined child has no file
+   * of its own to echo a revision from. An untrusted or orphaned join still answers here (its state is
    * `run.json`'s); loading or claiming its steps is what refuses it, with
    * the reason.
    */
@@ -1437,8 +1435,7 @@ async function joinedChildAddress(
 
 /**
  * A joined child's commit in the shape a run mutation returns. The revision
- * is the joined one (the root's), which the derived copy readers still use
- * carries too.
+ * is the joined one (the root's).
  */
 function commitResultOf(
   commit: Omit<ChildDefinitionCommit<unknown>, "result">

@@ -56,7 +56,7 @@ import {
 } from "../InlineProjection";
 import { inlineWorkflowIssues } from "../PromptFileParser";
 import { assertStartedStepPositionsPreserved } from "../StepIdentity";
-import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
+import { withoutChildRunName } from "../WorkingFileManager";
 import { stripViewOnlyWorkflowStepFields } from "../WorkflowStepSanitizer";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { childRunStateOf, readJsonIfPresent } from "./ChildRunStateFile";
@@ -78,11 +78,11 @@ export type ChildDefinitionTransform<T> = (
 
 export interface ChildDefinitionCommit<T> {
   result: T;
-  /** The child's run file after the commit (the join; the derived copy mirrors it until 17b). */
+  /** The child's run file after the commit (the join; its `run.json` holds the runtime). */
   workingFile: WorkingFile;
   /**
    * The child's joined revision after the commit: the root run file's. It is
-   * the token callers echo, since the derived copy they still read carries it.
+   * the token callers echo, since the join they read carries it.
    */
   definitionRevision: number;
   /** The root run file's revision after the commit. */
@@ -288,15 +288,13 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * authoritative, memory keeps `_runtime`); a live child adopts the rewritten
  * copy through its usual disk merge.
  *
- * Lock order: root descriptor, root run file, child copy (and its
- * `run.json`, inside the copy's writer). No writer holds a child lock while
+ * Lock order: root descriptor, root run file, child `run.json`. No writer holds a child lock while
  * taking a root lock, so there is no cycle.
  *
  * The engine executes from the join (design §5.3): the transaction reads the
  * child's runtime from `run.json`, checks the caller's revision against the
- * root's, and regenerates the derived copy (which mirrors into `run.json`)
- * from the new join. The copy exists only for readers not yet converted
- * (until 17b) and is never read here.
+ * root's, and regenerates `run.json` from the new join. A joined child has
+ * no `workflow.ctrlyoke.json`.
  *
  * Recovery. Everything that can refuse (guards, validation, the rebuild of
  * the new chain) runs before this mutation's first write. The one exception
@@ -361,14 +359,13 @@ export class ChildDefinitionTransaction {
       );
     const launches = chain.levels.map((level) => level.launch!);
 
-    // 2. Locks: root descriptor, root run file, child copy.
+    // 2. Locks: root descriptor, root run file, child `run.json`.
     const rootPath = WorkflowPaths.runAddressFilePath(stateRoot, root);
-    const copyPath = WorkflowPaths.runAddressFilePath(stateRoot, address);
     const committed = await withFileLock(
       WorkflowPaths.descriptorPath(stateRoot, address.workflowKey),
       () =>
         withFileLock(rootPath, () =>
-          withFileLock(copyPath, async () => {
+          withFileLock(statePath, async () => {
             // 3. Read and check under the locks.
             const descriptor = await lineageRepository.readDescriptor(
               stateRoot,
@@ -398,7 +395,7 @@ export class ChildDefinitionTransaction {
                 `Cannot ${action} child run: its wrapper is missing from the parent run`
               );
             // The child as the engine sees it: the rebuilt definition with its
-            // `run.json` runtime (design §5.1). The derived copy is never read.
+            // `run.json` runtime (design §5.1).
             const level = levels[levels.length - 1];
             const rootRevision = rootFile.definitionRevision ?? 1;
             const copy = joinChildRun(
@@ -411,7 +408,6 @@ export class ChildDefinitionTransaction {
             const currentState = await reconcileLaggingChild(
               stateRoot,
               address,
-              copyPath,
               copy,
               await ChildRunStore.readState(stateRoot, address)
             );
@@ -503,7 +499,7 @@ export class ChildDefinitionTransaction {
 
             // 7. Prepare every write before the first one: the new root (only
             // the addressed body may differ, §6.3 check 1), the child's
-            // definition rebuilt from it, its regenerated copy and the
+            // definition rebuilt from it, its regenerated `run.json` and the
             // timeline snapshot. Anything that can refuse refuses here.
             const newRoot = replaceWrapperChain(rootFile, levels, newBody);
             assertOnlyAddressedBodyChanged(
@@ -538,19 +534,17 @@ export class ChildDefinitionTransaction {
               changed: true,
             } satisfies ChildDefinitionCommit<T>;
 
-            // 9. The child's own files, derived from the committed root: the
-            // copy (until 17b), whose write mirrors `run.json`, and the
+            // 9. The child's own files, derived from the committed root: its
+            // `run.json` (a joined child has no other file, §5.3), and the
             // timeline, which records the new revision now rather than at the
             // child's next output (a stopped child is reattached at the
             // revision its manifest records, and may never write output
             // first). A failure here leaves the child lagging its root, which
             // the next transaction repairs; the change itself has landed.
             try {
-              await WorkingFileManager.writeWorkingFileAtomic(
-                copyPath,
-                newCopy,
-                { skipLock: true }
-              );
+              await ChildRunStore.writeState(stateRoot, address, nextState, {
+                skipLock: true,
+              });
               await commitChildTimeline(
                 stateRoot,
                 address,
@@ -609,14 +603,13 @@ async function commitChildTimeline(
  * Bring a joined child whose own files lag its root up to date, and return
  * its `run.json` state as it now stands.
  *
- * The root write is a transaction's commit point; the child's copy,
+ * The root write is a transaction's commit point; the child's
  * `run.json` and timeline are derived from it afterwards (under the same
  * locks, which are never taken in the other order). If one of those writes
  * failed, or the process died between them, `run.json`'s `definitionHash`
- * no longer matches the definition the root builds for the child. The copy
- * is then regenerated from the join (its write mirrors `run.json`, which
- * moves the child's timeline revision), and the timeline records that
- * revision. Only definition state is recovered: runtime the interrupted
+ * no longer matches the definition the root builds for the child. `run.json`
+ * is then regenerated from the join (which moves the child's timeline
+ * revision), and the timeline records that revision. Only definition state is recovered: runtime the interrupted
  * transform would have written (a promoted group's admission) was never
  * persisted and is not replayed. The engine needs no repair of its own: it
  * loads the join, and its next write regenerates the same files.
@@ -624,7 +617,6 @@ async function commitChildTimeline(
 async function reconcileLaggingChild(
   stateRoot: string,
   address: ChildRunAddress,
-  copyPath: string,
   joined: WorkingFile,
   state: ChildRunState
 ): Promise<ChildRunState> {
@@ -633,9 +625,9 @@ async function reconcileLaggingChild(
   const lagging = expected.definitionHash !== state.definitionHash;
   if (lagging) {
     Log.warn(
-      `[ChildDefinitionTransaction] Child run ${copyPath} lags its parent run's definition; bringing it up to date`
+      `[ChildDefinitionTransaction] Child run ${WorkflowPaths.childRunStatePath(stateRoot, address)} lags its parent run's definition; bringing it up to date`
     );
-    await WorkingFileManager.writeWorkingFileAtomic(copyPath, shape, {
+    await ChildRunStore.writeState(stateRoot, address, expected, {
       skipLock: true,
     });
     await commitChildTimeline(

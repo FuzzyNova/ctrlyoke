@@ -36,9 +36,9 @@ export async function readJsonIfPresent(filePath: string): Promise<unknown> {
 }
 
 /**
- * The `run.json` a joined child's derived copy mirrors (until 17b). The
- * timeline revision is the child's own counter (design §5.5), never the copy's
- * `definitionRevision` (that carries the root's): it starts at
+ * The `run.json` of a joined child from the working-file shape its queue
+ * holds. The timeline revision is the child's own counter (design §5.5), never
+ * the join's `definitionRevision` (that carries the root's): it starts at
  * {@link INITIAL_TIMELINE_REVISION} and moves only when the built definition's
  * hash differs from the one `previous` recorded.
  */
@@ -97,22 +97,64 @@ export async function writeChildRunStateFile(
 }
 
 /**
- * Mirror a just-written child copy into the `run.json` beside it. Only a
- * joined child has one (its publish writes the first), so a self-contained
- * child or a root run file is left alone. Callers hold the copy's lock; the
- * `run.json` lock is taken inside it (root file, then copy, then `run.json`).
+ * The `run.json` of a joined child, from any path that addresses its run (its
+ * `workflow.ctrlyoke.json` address or `run.json` itself); `undefined` for a
+ * root run, a draft, or a self-contained child, which has no `run.json`. A
+ * joined child writes no `workflow.ctrlyoke.json` (design §5.3), so this is
+ * the file every writer of its state locks and writes.
  */
-export async function mirrorChildRunState(
-  workingFilePath: string,
-  workingFile: WorkingFile
-): Promise<void> {
+export async function joinedChildStatePath(
+  workingFilePath: string
+): Promise<string | undefined> {
   const statePath = childRunStatePathForWorkingFile(workingFilePath);
-  if (!statePath) return;
-  const previous = (await readJsonIfPresent(statePath)) as
-    ChildRunState | undefined;
-  if (previous === undefined) return;
-  await writeChildRunStateFile(
-    statePath,
-    childRunStateOf(workingFile, previous)
-  );
+  if (!statePath) return undefined;
+  try {
+    await fs.access(statePath);
+    return statePath;
+  } catch (error) {
+    if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * The path a run's writers serialize on: a joined child's `run.json`, else
+ * the run's working file. The one place that maps a run to its write lock.
+ */
+export async function runWriteLockPath(
+  workingFilePath: string
+): Promise<string> {
+  return (await joinedChildStatePath(workingFilePath)) ?? workingFilePath;
+}
+
+/** `withFileLock` on {@link runWriteLockPath}. */
+export async function withRunWriteLock<T>(
+  workingFilePath: string,
+  action: () => Promise<T>
+): Promise<T> {
+  return withFileLock(await runWriteLockPath(workingFilePath), action);
+}
+
+/**
+ * Write a joined child's `run.json` from the working-file shape its queue (or
+ * a transaction) holds, moving the child's own timeline revision only when the
+ * built definition changed. The caller holds the `run.json` lock
+ * ({@link withRunWriteLock}) unless it passes no `skipLock`.
+ */
+export async function writeJoinedChildState(
+  statePath: string,
+  workingFile: WorkingFile,
+  options: { skipLock?: boolean } = {}
+): Promise<void> {
+  const write = async () => {
+    const previous = (await readJsonIfPresent(statePath)) as
+      ChildRunState | undefined;
+    await writeChildRunStateFile(
+      statePath,
+      childRunStateOf(workingFile, previous),
+      { skipLock: true }
+    );
+  };
+  if (options.skipLock) await write();
+  else await withFileLock(statePath, write);
 }

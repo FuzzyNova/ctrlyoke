@@ -63,8 +63,7 @@ async function readRecord(
 
 /**
  * A child's status record: its `run.json` when it has one (a joined child's
- * runtime lives there and its derived `workflow.ctrlyoke.json` is going away,
- * so the state is read first), its own run file otherwise (a file child).
+ * runtime lives there and it writes no `workflow.ctrlyoke.json`), its own run file otherwise (a file child).
  */
 async function readStatus(
   dir: string

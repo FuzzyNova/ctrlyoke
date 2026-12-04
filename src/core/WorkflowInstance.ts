@@ -114,6 +114,7 @@ import {
   hostVarsOf,
   buildChildLaunch,
 } from "./orchestration/ChildRunStore";
+import { joinedChildStatePath } from "./orchestration/ChildRunStateFile";
 import type { RunTreeLockHosts } from "./orchestration/RunTreeLockHost";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
@@ -3497,10 +3498,13 @@ export class WorkflowInstance
     if (!workspaceRoot) {
       throw new Error("No workspace folder is open");
     }
-    const workingFilePath = WorkflowPaths.runAddressFilePath(
+    const addressedFilePath = WorkflowPaths.runAddressFilePath(
       workspaceRoot,
       address
     );
+    // A joined child is addressed by its `run.json`, its only file.
+    const workingFilePath =
+      (await joinedChildStatePath(addressedFilePath)) ?? addressedFilePath;
 
     // Binding is intentionally done only here, as part of an explicit action.
     // This load is for running the file, so an inline workflow with no steps

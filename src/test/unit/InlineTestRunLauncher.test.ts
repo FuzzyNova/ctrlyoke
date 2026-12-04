@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { execFileSync } from "child_process";
@@ -724,11 +725,7 @@ suite("InlineTestRunLauncher (I4)", () => {
         WorkflowPaths.runAddressManifestPath(workspace, child)
       );
       assert.strictEqual(manifest.launchContext?.testIsolation, true);
-      grandchildren.push(
-        await readWorkingFile(
-          WorkflowPaths.runAddressFilePath(workspace, child)
-        )
-      );
+      grandchildren.push(await ChildRunStore.readRunFile(workspace, child));
     }
     // A named worktree became a fresh managed one; a merge never happens.
     const named = grandchildren[1]._runtime?.worktree;

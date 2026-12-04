@@ -33,7 +33,8 @@ import {
   removeTempDir as removeTempDirNow,
 } from "../helpers/tempWorkspace";
 import {
-  assertChildJoinMatchesLegacy,
+  assertJoinedChildrenHaveNoCopy,
+  readRunFileOfQueuePath,
   assertNoDerivedCopy,
   orphanRootWrapper,
   writeChildRunFixture,
@@ -324,18 +325,16 @@ function perInstance<T extends MockHarnessIntegration>(
 suite("Sub-workflow host end to end", () => {
   /**
    * Directories a scenario removes, kept until its teardown so every joined
-   * child under them is checked against its self-contained copy first
-   * (`assertChildJoinMatchesLegacy`, design §11 15b).
+   * child under them is checked for a derived copy it must not have
+   * written first (`assertJoinedChildrenHaveNoCopy`, design §11 17b).
    */
   const scenarioDirs: string[] = [];
   function removeTempDir(dir: string): void {
     scenarioDirs.push(dir);
   }
   /**
-   * Why the current scenario's joined children may differ from their copies.
-   * Only a scenario that mutates a child queue's definition through the queue
-   * itself sets it: that path writes the copy alone until 15d routes it to
-   * `ChildDefinitionTransaction`, and production refuses it at every entry.
+   * Why the current scenario may leave a joined child that fails the no-copy
+   * check: it writes a child's files itself, or tampers with one.
    */
   let shadowCheckExemption: string | undefined;
   teardown(async function () {
@@ -344,7 +343,7 @@ suite("Sub-workflow host end to end", () => {
     shadowCheckExemption = undefined;
     try {
       if (this.currentTest?.state === "passed" && !exempt) {
-        for (const dir of dirs) await assertChildJoinMatchesLegacy(dir);
+        for (const dir of dirs) await assertJoinedChildrenHaveNoCopy(dir);
       }
     } finally {
       for (const dir of dirs) removeTempDirNow(dir);
@@ -2795,9 +2794,10 @@ suite("Sub-workflow host end to end", () => {
       // A child run is continued only through its parent: a fresh instance's
       // direct continue is refused and leaves the pause on disk.
       const fresh = registry.buildWorkflowInstanceForHost();
-      const childFile = JSON.parse(
-        await fs.readFile(child.promptQueue.getState().workingFilePath!, "utf8")
-      ) as { definitionRevision: number };
+      const childFile = await readRunFileOfQueuePath(
+        workspace,
+        child.promptQueue.getState().workingFilePath!
+      );
       await assert.rejects(
         fresh.executeContinuationAtAddress(
           childAddress,
@@ -4137,10 +4137,14 @@ suite("Sub-workflow host end to end", () => {
         EXECUTION_STATES.COMPLETED
       );
       // The child's run file keeps the nested definition as authored.
-      const runFile = JSON.parse(
-        await fs.readFile(child.promptQueue.getState().workingFilePath!, "utf8")
-      ) as { steps: Array<{ workflow?: unknown }> };
-      assert.deepStrictEqual(runFile.steps[3]!.workflow, grandchild);
+      const runFile = await readRunFileOfQueuePath(
+        workspace,
+        child.promptQueue.getState().workingFilePath!
+      );
+      assert.deepStrictEqual(
+        (runFile.steps![3] as { workflow?: unknown }).workflow,
+        grandchild
+      );
     } finally {
       await disposeAll(instances, workspace);
     }
@@ -4190,11 +4194,12 @@ suite("Sub-workflow host end to end", () => {
       assert.deepStrictEqual(stepIdsOf(first), expected);
       assert.deepStrictEqual(stepIdsOf(second), expected);
       // The run file on disk carries them, not just the live queue.
-      const runFile = JSON.parse(
-        await fs.readFile(first.promptQueue.getState().workingFilePath!, "utf8")
-      ) as { steps: Array<{ _runtime?: { stepId?: string } }> };
+      const runFile = await readRunFileOfQueuePath(
+        workspace,
+        first.promptQueue.getState().workingFilePath!
+      );
       assert.deepStrictEqual(
-        runFile.steps.map((step) => step._runtime?.stepId),
+        runFile.steps!.map((step) => step._runtime?.stepId),
         expected
       );
       // The parent's own steps keep minted, non-positional IDs.
@@ -4357,7 +4362,6 @@ suite("Sub-workflow host end to end", () => {
       await parent.executeLoadedPromptFile();
       const child = launchedChild(instances, parent);
 
-      shadowCheckExemption = "appends through the child queue itself (15d)";
       await child.promptQueue.appendSteps([{ prompt: "appended" }], "test");
 
       const ids = stepIdsOf(child);
@@ -4400,9 +4404,7 @@ suite("Sub-workflow host end to end", () => {
     workspace: string,
     address: RunAddress
   ): Promise<WorkingFile> {
-    return WorkingFileManager.readWorkingFileFromDisk(
-      WorkflowPaths.runAddressFilePath(workspace, address)
-    );
+    return ChildRunStore.readRunFile(workspace, address);
   }
 
   /** The flat steps of an inline wrapper's body, as stored in the run file. */
@@ -4604,7 +4606,7 @@ suite("Sub-workflow host end to end", () => {
         try {
           // The child's own agent, attached to the child's run file.
           const address = recordedChildAddress(parent!, 0);
-          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.runAddressFilePath(
+          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.childRunStatePath(
             workspace,
             address
           );
@@ -5412,7 +5414,6 @@ suite("Sub-workflow host end to end", () => {
     address: ChildRunAddress
   ): Promise<string[]> {
     return Promise.all([
-      fs.readFile(WorkflowPaths.runAddressFilePath(workspace, address), "utf8"),
       fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
     ]);
   }
@@ -5672,7 +5673,7 @@ suite("Sub-workflow host end to end", () => {
       if (prompt.prompt === "child-first") {
         try {
           const address = recordedChildAddress(parent!, 0);
-          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.runAddressFilePath(
+          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.childRunStatePath(
             workspace,
             address
           );
@@ -5884,10 +5885,10 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a child transaction whose copy write fails after the root commit is recovered by the next change and by the child's next load", async () => {
+  test("a child transaction whose run.json write fails after the root commit is recovered by the next change and by the child's next load", async () => {
     const workspace = makeTempDir("ctrlyoke-child-transaction-recover-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const originalWrite = WorkingFileManager.writeWorkingFileAtomic;
+    const originalWrite = ChildRunStore.writeState;
     try {
       const { parent, execution, address } = await startHeldInlineChild(
         workspace,
@@ -5916,20 +5917,26 @@ suite("Sub-workflow host end to end", () => {
       });
       const rootAddress = rootOf(address);
       const own = ownExecutionOf(address);
-      const copyPath = path.resolve(
-        WorkflowPaths.runAddressFilePath(workspace, address)
+      const statePath = path.resolve(
+        WorkflowPaths.childRunStatePath(workspace, address)
       );
       let failCopyWrite = false;
-      WorkingFileManager.writeWorkingFileAtomic = async (
-        filePath,
-        file,
-        options
-      ) => {
-        if (failCopyWrite && path.resolve(filePath) === copyPath) {
+      ChildRunStore.writeState = async (stateRoot, target, state, options) => {
+        if (
+          failCopyWrite &&
+          path.resolve(WorkflowPaths.childRunStatePath(stateRoot, target)) ===
+            statePath
+        ) {
           failCopyWrite = false;
           throw new Error("injected copy write failure");
         }
-        return originalWrite.call(WorkingFileManager, filePath, file, options);
+        return originalWrite.call(
+          ChildRunStore,
+          stateRoot,
+          target,
+          state,
+          options
+        );
       };
       const revisionOf = async () =>
         (
@@ -6022,7 +6029,7 @@ suite("Sub-workflow host end to end", () => {
         /injected copy write failure/
       );
       assert.strictEqual(failCopyWrite, false);
-      WorkingFileManager.writeWorkingFileAtomic = originalWrite;
+      ChildRunStore.writeState = originalWrite;
 
       await fs.writeFile(path.join(workspace, "sentinel"), "go");
       await parent.adoptDiskDefinition();
@@ -6051,7 +6058,7 @@ suite("Sub-workflow host end to end", () => {
         ]
       );
     } finally {
-      WorkingFileManager.writeWorkingFileAtomic = originalWrite;
+      ChildRunStore.writeState = originalWrite;
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
         .catch(() => {});
@@ -6138,10 +6145,8 @@ suite("Sub-workflow host end to end", () => {
         workspace,
         address
       );
-      const before = await fs.readFile(
-        WorkflowPaths.runAddressFilePath(workspace, address),
-        "utf8"
-      );
+      const statePath = WorkflowPaths.childRunStatePath(workspace, address);
+      const before = await fs.readFile(statePath, "utf8");
       // Settling the child now reads it through the store, which caches the
       // manifest verdict by stamp; a new stamp makes the read below real.
       const later = new Date(Date.now() + 5_000);
@@ -6164,13 +6169,7 @@ suite("Sub-workflow host end to end", () => {
         ),
         /manifest.*unreadable/i
       );
-      assert.strictEqual(
-        await fs.readFile(
-          WorkflowPaths.runAddressFilePath(workspace, address),
-          "utf8"
-        ),
-        before
-      );
+      assert.strictEqual(await fs.readFile(statePath, "utf8"), before);
       fail = false;
       assert.strictEqual(
         await ChildRunStore.isJoined(workspace, address),
@@ -6188,7 +6187,6 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a joined child with no derived copy claims and runs its follow-up, and keeps it once orphaned", async () => {
-    shadowCheckExemption = "the test deletes the derived copy (17b)";
     const workspace = makeTempDir("ctrlyoke-no-copy-follow-up-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -6205,7 +6203,6 @@ suite("Sub-workflow host end to end", () => {
         (await ChildRunStore.readJoined(workspace, address)).rootRevision,
         100
       );
-      await fs.rm(copyPath);
 
       const direct = createInstance();
       instances.push(direct);
@@ -6233,7 +6230,6 @@ suite("Sub-workflow host end to end", () => {
         WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
         0
       );
-      await fs.rm(copyPath, { force: true });
       const orphaned = await ChildRunStore.readJoined(workspace, address);
       assert.strictEqual(orphaned.orphaned, true);
       assert.strictEqual(orphaned.trusted, false);
@@ -6248,6 +6244,191 @@ suite("Sub-workflow host end to end", () => {
       await assertNoDerivedCopy(path.dirname(copyPath));
     } finally {
       await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined child never holds a workflow.ctrlyoke.json: not after launch, a step, an append, an edit, a reorder, a remove, an undo, a stop or a direct continue", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-no-copy-lifecycle-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances,
+        [
+          { type: "script", script: touchScript("first.txt") },
+          { type: "script", script: touchScript("second.txt") },
+        ]
+      );
+      const dir = WorkflowPaths.runAddressDir(workspace, address);
+      const state = WorkflowPaths.childRunStatePath(workspace, address);
+      const revisionOf = async () =>
+        (await ChildRunStore.readJoined(workspace, address)).rootRevision;
+      const stepsOf = async () =>
+        scriptsOf(
+          (await ChildRunStore.readJoined(workspace, address)).workingFile.steps
+        );
+      // After the launch and its two steps.
+      await assertNoDerivedCopy(dir);
+      await fs.access(state);
+
+      // An append, an edit and a reorder of the pending steps.
+      const own = ownExecutionOf(address);
+      await RunContinuationService.appendStepsToRun(
+        workspace,
+        own,
+        [
+          { type: "script", script: touchScript("third.txt") },
+          { type: "script", script: touchScript("fourth.txt") },
+        ],
+        await revisionOf(),
+        100
+      );
+      await assertNoDerivedCopy(dir);
+      await RunContinuationService.editStepAtRun(
+        workspace,
+        own,
+        2,
+        { updates: { script: touchScript("edited.txt") } },
+        await revisionOf()
+      );
+      await assertNoDerivedCopy(dir);
+      await RunContinuationService.reorderStepsAtRun(
+        workspace,
+        own,
+        [3, 2],
+        await revisionOf()
+      );
+      await assertNoDerivedCopy(dir);
+      assert.deepStrictEqual((await stepsOf()).slice(2), [
+        touchScript("fourth.txt"),
+        touchScript("edited.txt"),
+      ]);
+
+      // A remove, then an undo of it (a locked undo transform restoring the
+      // removed step).
+      const beforeRemove = (await ChildRunStore.readJoined(workspace, address))
+        .workingFile.steps!;
+      await RunContinuationService.removeStepsAtRun(
+        workspace,
+        own,
+        [3],
+        await revisionOf()
+      );
+      await assertNoDerivedCopy(dir);
+      assert.strictEqual((await stepsOf()).length, 3);
+      await ChildDefinitionTransaction.mutate(
+        workspace,
+        address,
+        await revisionOf(),
+        (current, ids) =>
+          transformUndoRedo(current, beforeRemove, undefined, ids),
+        { action: RUN_CONTINUATION_ACTIONS.EDIT }
+      );
+      await assertNoDerivedCopy(dir);
+      assert.strictEqual((await stepsOf()).length, 4);
+
+      // A direct continue runs the pending steps, writing only run.json.
+      const direct = createInstance();
+      instances.push(direct);
+      await direct.continueChildRunDirectly(address, await revisionOf());
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(direct.promptQueue.getState().results)
+      );
+      await assertNoDerivedCopy(dir);
+      await fs.access(path.join(workspace, "edited.txt"));
+      await fs.access(path.join(workspace, "fourth.txt"));
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, address)).workingFile
+          ._runtime?.executionState,
+        EXECUTION_STATES.COMPLETED
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a stopped joined child holds no workflow.ctrlyoke.json, and a file child and an inline child below it still do", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-copy-layouts-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      // A joined child stopped mid-run.
+      const { parent, execution, address } = await startHeldInlineChild(
+        workspace,
+        createInstance,
+        instances,
+        {
+          steps: [
+            {
+              type: "workflow",
+              workflow: {
+                steps: [
+                  { type: "script", script: startFinishScript("sentinel") },
+                ],
+              },
+            },
+          ],
+        }
+      );
+      await withoutStopFallback(async () => {
+        await parent.stop();
+        await execution;
+      });
+      await assertNoDerivedCopy(
+        WorkflowPaths.runAddressDir(workspace, address)
+      );
+      await fs.access(WorkflowPaths.childRunStatePath(workspace, address));
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+
+    // A file child keeps the self-contained layout until phase 5, and so
+    // does an inline child below it.
+    const fileWorkspace = makeTempDir("ctrlyoke-child-copy-file-layout-");
+    const files = makeInstanceFactory(fileWorkspace);
+    try {
+      await writeJson(path.join(fileWorkspace, "child.ctrlyoke.json"), {
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [{ type: "script", script: "true" }] },
+          },
+        ],
+      });
+      const parentPath = path.join(fileWorkspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+      });
+      const parent = files.createInstance();
+      files.instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      const fileChild = recordedChildAddress(parent, 0);
+      const below = recordedChildAddress(
+        launchedChild(files.instances, parent),
+        0
+      );
+      for (const address of [fileChild, below]) {
+        await fs.access(
+          WorkflowPaths.runAddressFilePath(fileWorkspace, address)
+        );
+        await assert.rejects(
+          fs.access(WorkflowPaths.childRunStatePath(fileWorkspace, address)),
+          { code: "ENOENT" }
+        );
+        assert.strictEqual(
+          await ChildRunStore.isJoined(fileWorkspace, address),
+          false
+        );
+      }
+    } finally {
+      await disposeAll(files.instances, fileWorkspace);
     }
   });
 
@@ -6459,7 +6640,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("the engine reads a joined child from its root's wrapper and run.json, never from the derived copy", async () => {
+  test("the engine reads a joined child from its root's wrapper and run.json, and writes no derived copy", async () => {
     const workspace = makeTempDir("ctrlyoke-child-engine-join-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -6482,9 +6663,9 @@ suite("Sub-workflow host end to end", () => {
         }
       );
       const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
-      // The copy exists only for unconverted readers: removing it changes
-      // nothing for a queue that loads the child.
-      await fs.rm(copyPath);
+      // A joined child has no copy at all (17b): a queue loads it from the
+      // join, addressed by either of its paths.
+      await assertNoDerivedCopy(path.dirname(copyPath));
       const queue = new PromptQueue();
       queue.setWorkingFileWorkspaceRoot(workspace);
       const loaded = await queue.readWorkingFile(copyPath);
@@ -6507,9 +6688,15 @@ suite("Sub-workflow host end to end", () => {
 
       await fs.writeFile(path.join(workspace, "sentinel"), "go");
       await execution;
-      // The next engine write regenerated the derived copy from the join.
-      const copy = await WorkingFileManager.readWorkingFileFromDisk(copyPath);
-      assert.deepStrictEqual(scriptsOf(copy.steps), scriptsOf(loaded.steps));
+      // The engine's writes went to `run.json`: still no copy, and the join
+      // reads the run it left.
+      await assertNoDerivedCopy(path.dirname(copyPath));
+      const settled = await ChildRunStore.readJoined(workspace, address);
+      assert.deepStrictEqual(
+        scriptsOf(settled.workingFile.steps),
+        scriptsOf(loaded.steps)
+      );
+      assert.ok(settled.workingFile.steps?.[1]._runtime?.completedAt);
     } finally {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
@@ -6842,17 +7029,20 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(staged, 0, "a joined child stages no draft");
 
-      // The attempt: run.json, the manifest with its launch record, and
-      // (until 17b) the derived copy.
+      // The attempt: run.json and the manifest with its launch record, and no
+      // derived `workflow.ctrlyoke.json` (17b).
       const entries = await fs.readdir(
         WorkflowPaths.runAddressDir(workspace, address)
       );
       for (const name of [
         WorkflowPaths.CHILD_RUN_STATE_FILE_NAME,
         "manifest.json",
-        WorkflowPaths.WORKING_FILE_NAME,
       ])
         assert.ok(entries.includes(name), `${name} in ${entries.join(", ")}`);
+      assert.ok(
+        !entries.includes(WorkflowPaths.WORKING_FILE_NAME),
+        `no derived copy in ${entries.join(", ")}`
+      );
       const manifest = await new TimelineRecorder().readManifest(
         WorkflowPaths.runAddressManifestPath(workspace, address)
       );
@@ -6976,9 +7166,11 @@ suite("Sub-workflow host end to end", () => {
           ...root.steps!.slice(1),
         ] as WorkingFile["steps"],
       });
-      // After 17b a joined child has no copy; the orphan must not need one.
-      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
-      await fs.rm(copyPath);
+      // A joined child has no copy; the orphan must not need one.
+      await assertNoDerivedCopy(
+        WorkflowPaths.runAddressDir(workspace, address)
+      );
+      const copyPath = WorkflowPaths.childRunStatePath(workspace, address);
 
       const orphaned = await ChildRunStore.readJoined(workspace, address);
       assert.strictEqual(orphaned.orphaned, true);
@@ -7186,9 +7378,7 @@ suite("Sub-workflow host end to end", () => {
             WorkflowPaths.runAddressManifestPath(workspace, run)
           );
           assert.strictEqual(manifest.executionState, "completed");
-          const runFile = await WorkingFileManager.readWorkingFileFromDisk(
-            WorkflowPaths.runAddressFilePath(workspace, run)
-          );
+          const runFile = await ChildRunStore.readRunFile(workspace, run);
           assert.strictEqual(runFile._runtime?.executionState, "completed");
         }
         const childrenDir = path.dirname(
@@ -8922,7 +9112,6 @@ suite("Sub-workflow host end to end", () => {
         WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
         "utf8"
       ),
-      fs.readFile(WorkflowPaths.runAddressFilePath(workspace, address), "utf8"),
       fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
     ]);
   }
@@ -9265,7 +9454,7 @@ suite("Sub-workflow host end to end", () => {
         assert.deepStrictEqual(
           await childFilesOnDisk(workspace, address),
           before,
-          "the root, the derived copy and run.json are untouched"
+          "the root and run.json are untouched"
         );
       }
     } finally {
@@ -11719,9 +11908,10 @@ suite("Sub-workflow host end to end", () => {
   ): Promise<WorkingFileWorktreeRuntime> {
     const workingFilePath = instance.promptQueue.getState().workingFilePath;
     assert.ok(workingFilePath, "the run has a working file");
-    const workingFile = JSON.parse(
-      await fs.readFile(workingFilePath, "utf8")
-    ) as WorkingFile;
+    const workingFile = await readRunFileOfQueuePath(
+      instance.getStateRoot()!,
+      workingFilePath
+    );
     const worktree = workingFile._runtime?.worktree;
     assert.ok(worktree, "the run recorded a worktree");
     return worktree;
