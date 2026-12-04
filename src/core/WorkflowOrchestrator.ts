@@ -6223,6 +6223,15 @@ export class WorkflowOrchestrator
     await this.inlineProjectionService.republishShownRun(child);
   }
 
+  protected continueDirectChildInstance(
+    instance: WorkflowInstance,
+    child: ChildRunAddress,
+    revision: number,
+    onPrepared: () => Promise<void>
+  ): Promise<void> {
+    return instance.continueChildRunDirectly(child, revision, onPrepared);
+  }
+
   private async startDirectChildContinue(
     child: ChildRunAddress,
     expectedDefinitionRevision: number
@@ -6244,7 +6253,8 @@ export class WorkflowOrchestrator
     const prepared = new Promise<void>((resolve) => {
       markPrepared = resolve;
     });
-    const run = instance.continueChildRunDirectly(
+    const run = this.continueDirectChildInstance(
+      instance,
       directContinuationOf(child),
       expectedDefinitionRevision,
       async () => {

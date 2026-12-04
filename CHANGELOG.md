@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Stop now interrupts a directly continued child during continuation setup, and sibling state access errors identify the affected attempt.
+
 - Inline sub-workflows now track results for steps added or edited during launch, and a retried launch retains a verifiable launch record.
 
 - Joined child views reject stale completed-step edits aimed at the parent, preserve Stop while a continued child refreshes, and correctly show when a skipped wrapper has been passed. Continuation validation refuses untrusted child runs.

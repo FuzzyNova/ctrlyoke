@@ -1,5 +1,6 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
+import * as path from "path";
 import { suite, setup, teardown, test } from "mocha";
 import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
@@ -259,7 +260,9 @@ suite("ChildDefinitionTransaction: sibling attempts and passes", () => {
       assert.strictEqual(p3?._runtime?.startedAt, RAN.startedAt);
     });
 
-    test("transactions through different siblings both finish", async () => {
+    test("transactions through different siblings serialize their revisions", async () => {
+      // Both transactions acquire the root descriptor lock first; this tests
+      // revision serialization, not independent sibling lock ordering.
       const { mutate, mutateFirst } = await twoChildren(false, 1);
       const outcomes = await Promise.allSettled([
         mutateFirst(editStep("p3")),
@@ -273,6 +276,20 @@ suite("ChildDefinitionTransaction: sibling attempts and passes", () => {
         if (outcome.status === "rejected")
           assert.match(String(outcome.reason), /revision/);
       }
+    });
+
+    test("an inaccessible sibling state names the sibling", async function () {
+      // Windows can require elevated privileges to create a symbolic link.
+      if (process.platform === "win32") this.skip();
+      const { mutate, first, firstStatePath } = await twoChildren(false, 1);
+      await fs.rm(firstStatePath);
+      await fs.symlink(path.basename(firstStatePath), firstStatePath);
+      await assert.rejects(mutate(editStep("p3")), (error: Error) => {
+        assert.match(error.message, /sibling attempt .* could not be read/);
+        assert.ok(error.message.includes(first.runRef));
+        assert.ok(error.message.includes(first.child[0].segment));
+        return true;
+      });
     });
 
     for (const [label, write, message] of [

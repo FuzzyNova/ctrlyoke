@@ -691,7 +691,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     ]);
     const parent = await createRunParent(
       workspace,
-      inFinalStep ? [{ prompt: "head" } as unknown as WorkflowStep] : [wrapper],
+      inFinalStep ? [{ prompt: "head" } satisfies WorkflowStep] : [wrapper],
       0
     );
     const working = await readWorkingFile(parent.runPath);
@@ -1116,18 +1116,9 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const registry = orchestrator.testRegistry;
-    const originalCreate = registry.createDirectChildContinueInstance;
-    const create = originalCreate.bind(registry);
-    registry.createDirectChildContinueInstance = () => {
-      const instance = create();
-      const start = instance.continueChildRunDirectly.bind(instance);
-      instance.continueChildRunDirectly = async (...args) => {
-        enteredPreparation();
-        await held;
-        return start(...args);
-      };
-      return instance;
+    orchestrator.beforeDirectContinue = async () => {
+      enteredPreparation();
+      await held;
     };
     try {
       const revision = await rootRevision(workspace, child);
@@ -1160,7 +1151,8 @@ suite("Joined child run-mode frames (dashboard host)", () => {
         EXECUTION_STATES.STOPPED
       );
     } finally {
-      registry.createDirectChildContinueInstance = originalCreate;
+      release();
+      orchestrator.beforeDirectContinue = undefined;
     }
   });
 
@@ -1200,6 +1192,49 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     } finally {
       release();
       orchestrator.republishHook = undefined;
+    }
+  });
+
+  test("Stop after preparation ends the child before its first step", async () => {
+    const { workspace, child, orchestrator, frame } =
+      await stoppedHeldChild("after-prepared");
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    orchestrator.afterDirectPrepared = async () => {
+      enter();
+      await held;
+    };
+    try {
+      await orchestrator.continueShownChildRun(
+        CLIENT,
+        frame,
+        await rootRevision(workspace, child)
+      );
+      await entered;
+      assert.strictEqual(orchestrator.isDirectContinuePreparing(CLIENT), false);
+      await orchestrator.stopShownChildRun(CLIENT, frame);
+      release();
+      await waitFor(
+        "the stopped child to settle",
+        async () => orchestrator.directContinueCount === 0
+      );
+      assert.strictEqual(
+        await exists(path.join(workspace, "after-prepared-started")),
+        false
+      );
+      assert.strictEqual(
+        await childState(workspace, child),
+        EXECUTION_STATES.STOPPED
+      );
+    } finally {
+      release();
+      orchestrator.afterDirectPrepared = undefined;
     }
   });
 

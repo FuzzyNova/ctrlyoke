@@ -3550,42 +3550,63 @@ export class WorkflowInstance
     // A relocated child takes no lock of its own: it registers on its root
     // run's lock (member mode) when its execution starts.
     const claimsChildRun = Boolean(subWorkflowOptions || childContinuation);
-    await onPrepared?.();
+    // Register startup before publishing the live child, so Stop is recorded
+    // throughout the asynchronous continuation setup, until dispatch takes over.
+    const startup = childContinuation
+      ? await this.beginPreDispatchStartup()
+      : undefined;
+    try {
+      await onPrepared?.();
+      if (startup && this.isStopRequestedDuringStartup()) return;
 
-    await this.promptQueue.rewindTerminalFailureForContinuation();
-    // A child run re-runs the step its stop interrupted, whoever continues
-    // it (D6, I7): that step is the work its parent step waits on.
-    // Continuing a top-level stopped run resumes after it.
-    await this.promptQueue.rewindCancelledStepForContinuation({
-      anyStepKind: claimsChildRun,
-    });
+      await this.promptQueue.rewindTerminalFailureForContinuation();
+      if (startup && this.isStopRequestedDuringStartup()) return;
+      // A child re-runs the step its stop interrupted (D6, I7).
+      await this.promptQueue.rewindCancelledStepForContinuation({
+        anyStepKind: claimsChildRun,
+      });
+      if (startup && this.isStopRequestedDuringStartup()) return;
 
-    const historyFilePath =
-      this.outputHistoryManager.getHistoryFilePath(address);
-    await this.prepareFinalStepContinuation(historyFilePath);
-    // Commit before reopening: a newer definition must have its immutable
-    // snapshot in events.jsonl before any continuation output can be written.
-    await this.outputHistoryManager.commitDefinitionRevision(
-      historyFilePath,
-      this.getDefinitionRevisionContext()
-    );
-    await this.outputHistoryManager.reopenRun(
-      historyFilePath,
-      EXECUTION_STATES.RUNNING,
-      this.promptQueue.getTimelineRevision(),
-      state.steps.length
-    );
-
-    if (this.getAuthoritativeExecutionState() === EXECUTION_STATES.PAUSED) {
-      const targetRunIndices = await this.computeTargetRunIndices(
+      const historyFilePath =
+        this.outputHistoryManager.getHistoryFilePath(address);
+      await this.prepareFinalStepContinuation(historyFilePath);
+      if (startup && this.isStopRequestedDuringStartup()) return;
+      // Record the immutable definition before writing continuation output.
+      await this.outputHistoryManager.commitDefinitionRevision(
         historyFilePath,
-        true
+        this.getDefinitionRevisionContext()
       );
-      await this.resume(historyFilePath, targetRunIndices);
-      return;
-    }
+      if (startup && this.isStopRequestedDuringStartup()) return;
+      await this.outputHistoryManager.reopenRun(
+        historyFilePath,
+        EXECUTION_STATES.RUNNING,
+        this.promptQueue.getTimelineRevision(),
+        state.steps.length
+      );
+      if (startup && this.isStopRequestedDuringStartup()) return;
 
-    await this.executeLoadedPromptFile(undefined, true, historyFilePath);
+      if (this.getAuthoritativeExecutionState() === EXECUTION_STATES.PAUSED) {
+        const targetRunIndices = await this.computeTargetRunIndices(
+          historyFilePath,
+          true
+        );
+        if (startup && this.isStopRequestedDuringStartup()) return;
+        if (startup) this.endPreDispatchStartup(startup);
+        await this.resume(historyFilePath, targetRunIndices);
+        return;
+      }
+
+      await this.executeLoadedPromptFile(
+        undefined,
+        true,
+        historyFilePath,
+        false,
+        undefined,
+        startup
+      );
+    } finally {
+      if (startup) this.endPreDispatchStartup(startup);
+    }
   }
 
   /**
@@ -3605,9 +3626,10 @@ export class WorkflowInstance
     continueFromCurrent: boolean = false,
     preinitializedHistoryFilePath: string = "",
     prePromotedFreshStart: boolean = false,
-    onPrepared?: () => Promise<void>
+    onPrepared?: () => Promise<void>,
+    existingStartup?: NonNullable<WorkflowInstance["preDispatchStartup"]>
   ): Promise<void> {
-    const startup = await this.beginPreDispatchStartup();
+    const startup = existingStartup ?? (await this.beginPreDispatchStartup());
     try {
       const pipeline = new WorkflowStartupPipeline({
         ...this.createWorkflowStartupPipelinePort(),

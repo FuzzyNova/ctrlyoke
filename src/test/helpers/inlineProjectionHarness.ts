@@ -37,6 +37,23 @@ export class InlineTestOrchestrator extends WorkflowOrchestrator {
     return this.directChildContinues.size;
   }
   republishHook?: () => Promise<void>;
+  beforeDirectContinue?: () => Promise<void>;
+  afterDirectPrepared?: () => Promise<void>;
+  protected override async continueDirectChildInstance(
+    ...args: Parameters<WorkflowOrchestrator["continueDirectChildInstance"]>
+  ): Promise<void> {
+    await this.beforeDirectContinue?.();
+    const [instance, child, revision, prepared] = args;
+    return super.continueDirectChildInstance(
+      instance,
+      child,
+      revision,
+      async () => {
+        await prepared();
+        await this.afterDirectPrepared?.();
+      }
+    );
+  }
   protected override async republishContinuedChild(
     child: import("../../types/SubWorkflowTypes").ChildRunAddress
   ): Promise<void> {
