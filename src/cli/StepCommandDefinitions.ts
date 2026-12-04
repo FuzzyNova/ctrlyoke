@@ -64,10 +64,7 @@ export function registerStepCommands(
       "--run <ref|runId>",
       "Target run reference or numeric run ID"
     )
-    .option(
-      "--child <selector>",
-      "Joined inline child selector (segment[#attempt][/…])"
-    )
+    .option("--child <selector>", "Child run selector (segment[#attempt][/…])")
     .requiredOption(
       "--index <index>",
       "Zero-based absolute index of the pending step"
@@ -93,10 +90,7 @@ export function registerStepCommands(
       "--run <ref|runId>",
       "Target run reference or numeric run ID"
     )
-    .option(
-      "--child <selector>",
-      "Joined inline child selector (segment[#attempt][/…])"
-    )
+    .option("--child <selector>", "Child run selector (segment[#attempt][/…])")
     .requiredOption(
       "--index <index>",
       "Zero-based absolute index of the pending step"
@@ -116,10 +110,7 @@ export function registerStepCommands(
       "--run <ref|runId>",
       "Target run reference or numeric run ID"
     )
-    .option(
-      "--child <selector>",
-      "Joined inline child selector (segment[#attempt][/…])"
-    )
+    .option("--child <selector>", "Child run selector (segment[#attempt][/…])")
     .requiredOption(
       "--order <indices>",
       "Comma-separated absolute zero-based indices in desired execution order"

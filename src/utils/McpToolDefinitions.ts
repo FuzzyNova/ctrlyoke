@@ -514,7 +514,7 @@ const MCP_STEP_CLEARABLE_FIELDS = MCP_STEP_UPDATE_FIELDS.filter(
 );
 
 const MCP_MUTATION_RUN_DESCRIPTION =
-  "Pass run to adjust a joined inline descendant; omit it to adjust your own queue.";
+  "Pass run to adjust a descendant child run; omit it to adjust your own queue.";
 
 /** The single source of truth for ctrlyoke's exposed MCP tool definitions. */
 export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [

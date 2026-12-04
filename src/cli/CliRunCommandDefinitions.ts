@@ -217,7 +217,7 @@ export function registerRunScopedCommands(
       .command("append [file]")
       .option(
         "--child <selector>",
-        "Joined inline child selector (segment[#attempt][/…])"
+        "Child run selector (segment[#attempt][/…])"
       )
       .description("Append steps to one run and continue it")
       .requiredOption(
@@ -242,7 +242,7 @@ export function registerRunScopedCommands(
       .command("continue")
       .option(
         "--child <selector>",
-        "Joined inline child selector (segment[#attempt][/…])"
+        "Child run selector (segment[#attempt][/…])"
       )
       .description("Continue unchanged pending work in one run")
       .requiredOption(
