@@ -27,9 +27,9 @@ ctrlyoke history search <query> [filters] [--json]
 ctrlyoke history trash list|restore <id>|purge <id>|empty [--yes]
 ctrlyoke export --workflow <key-or-name> [--run <ref|runId>] --out <dir> [--with-snapshots] [--with-stream-deltas] [--no-changes] [--force] [--cwd <path>] [--json]
 ctrlyoke import <bundleDir> [--name <name>] [--again] [--continue] [--changes <worktree|checkout|skip>] [--cwd <path>] [--json]
-ctrlyoke step edit [file] --workflow <key-or-name> --run <ref|runId> --index <index> [--prompt <text>]
-ctrlyoke step remove --workflow <key-or-name> --run <ref|runId> --index <index>
-ctrlyoke step reorder --workflow <key-or-name> --run <ref|runId> --order <indices>
+ctrlyoke step edit [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] --index <index> [--prompt <text>]
+ctrlyoke step remove --workflow <key-or-name> --run <ref|runId> [--child <selector>] --index <index>
+ctrlyoke step reorder --workflow <key-or-name> --run <ref|runId> [--child <selector>] --order <indices>
 ctrlyoke step accept-definition --workflow <key-or-name> --run <ref|runId>
 ctrlyoke step restore-definition --workflow <key-or-name> --run <ref|runId>
 ctrlyoke secret set <NAME> [--stdin] [--scope user|workspace] [--cwd <path>]
@@ -151,7 +151,7 @@ ctrlyoke run my-workflow.ctrlyoke.yaml
 ctrlyoke run --prompt "Fix the failing unit tests" --headless
 ```
 
-Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted to refuse direct child actions; use `continue --child` or `append --child` for an existing joined child run.
+Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted only to refuse a direct child action; use `continue --child` or `append --child` for an existing child run.
 
 ### Options
 
@@ -294,10 +294,11 @@ same execution options as `run` apart from `--prompt`, `--var`, the session
 flags, and `--dry-run`. Shared execution flags set workflow defaults for the
 new run.
 
-`rerun --child` remains refused. File-child follow-ups stay in that parent run only;
+`rerun` has no `--child` option: a child run cannot be re-run on its own, so re-run
+its top-level workflow. File-child follow-ups stay in that parent run only;
 Re-run of the parent reads the workflow file again. Within a run, continuing or
-rewinding a file child reuses its recorded definition, including follow-ups. Use `continue --child` or `append --child`
-for a joined file or inline child, or continue the parent run instead.
+rewinding a file child reuses its recorded copy of the file, including follow-ups. Use `continue --child` or `append --child`
+for a file or inline child, or continue the parent run instead.
 
 ## `ctrlyoke append`
 
@@ -317,10 +318,10 @@ workflow defaults for pending work. They do not rewrite completed step
 properties. `append --harness` continues to select the harness for appended
 steps only.
 
-For a joined file or inline child, add `--child <segment>[#<attempt>][/…]` beside
+For a file or inline child, add `--child <segment>[#<attempt>][/…]` beside
 `--run`. The append updates the definition recorded in the parent run and always continues
 the child, running the appended steps. The JSON result includes a pasteable
-`child` selector. Legacy children recorded before joined storage remain refused.
+`child` selector.
 File-child follow-ups stay in this run only; Re-run of the parent reads the file again.
 
 ## `ctrlyoke continue`
@@ -342,10 +343,10 @@ or `rerun` to start a new run. `--headless`, `--interactive`,
 and the tool permission flags set workflow defaults for pending work; they do
 not rewrite completed step properties. `continue` does not accept `--force`.
 
-Add `--child <segment>[#<attempt>][/…]` to continue a stopped joined file or inline
+Add `--child <segment>[#<attempt>][/…]` to continue a stopped file or inline
 child directly, or to run a queued follow-up on a completed child. Omit an attempt to select the latest one. The JSON result
 includes the resolved `child` selector. The root must be stopped and the tree
-lock available. Legacy children recorded before joined storage remain refused. `rerun --child` remains refused.
+lock available.
 
 Session options are available on `run` only. For `run`, property overrides set
 workflow values by default, and `--force <flag>` applies selected flags to
@@ -1043,10 +1044,11 @@ They address steps by their zero-based absolute index and require both the
 workflow lineage key and a run reference or numeric run ID.
 
 Add `--child <segment>[#<attempt>][/…]` to `step edit`, `step remove` or
-`step reorder` to change pending work in a joined file or inline child. Omitted attempts
+`step reorder` to change pending work in a file or inline child. Omitted attempts
 select the latest one. The JSON result includes the exact, root-relative `child`
-selector. These commands save the change without continuing the child. Legacy children recorded before joined storage are refused.
-Definition edits are allowed while another process holds the run tree, including
+selector. These commands save the change without continuing the child. For a
+file child the change edits this run's recorded copy of the file and never the
+file itself. Definition edits are allowed while another process holds the run tree, including
 while a child is continued directly; they do not start or continue work. Started steps stay fixed,
 and reordering cannot split a parallel group.
 
@@ -1144,10 +1146,10 @@ object, `step` retains its string-valued `error`, and `validate` retains its
 
 ## Environment variables
 
-| Variable                                            | Effect                                                                                                                                                                                                      |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CTRLYOKE_HOME`                                     | Moves the user state home (`<ctrlyokeStateHome>`, default `~/.ctrlyoke`) that holds run history. Settings stay in `~/.ctrlyoke/settings.json`                                                               |
-| `CTRLYOKE_WORKING_FILE`                             | Set by ctrlyoke for harness and workflow-script processes; names the run a step belongs to. Inside an inline (joined) child run, it names that child's `run.json`. Used by `history search --this-workflow` |
-| `CTRLYOKE_MAX_STEPS`                                | Set for the built-in MCP server process to the global `queue.maxSteps` value; a workflow's `maxSteps` can override it for that run                                                                          |
-| Declared secret names                               | Resolve a workflow's declared secrets without a credential store (env passthrough)                                                                                                                          |
-| `CTRLYOKE_LICENSE_KEY_FILE`, `CTRLYOKE_LICENSE_KEY` | Activate a Pro license when `ctrlyoke server` starts; see [Activate a license at startup](/cli/server#activate-a-license-at-startup)                                                                        |
+| Variable                                            | Effect                                                                                                                                                                                                                 |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CTRLYOKE_HOME`                                     | Moves the user state home (`<ctrlyokeStateHome>`, default `~/.ctrlyoke`) that holds run history. Settings stay in `~/.ctrlyoke/settings.json`                                                                          |
+| `CTRLYOKE_WORKING_FILE`                             | Set by ctrlyoke for harness and workflow-script processes; names the run a step belongs to. Inside a file or inline sub-workflow child run, it names that child's `run.json`. Used by `history search --this-workflow` |
+| `CTRLYOKE_MAX_STEPS`                                | Set for the built-in MCP server process to the global `queue.maxSteps` value; a workflow's `maxSteps` can override it for that run                                                                                     |
+| Declared secret names                               | Resolve a workflow's declared secrets without a credential store (env passthrough)                                                                                                                                     |
+| `CTRLYOKE_LICENSE_KEY_FILE`, `CTRLYOKE_LICENSE_KEY` | Activate a Pro license when `ctrlyoke server` starts; see [Activate a license at startup](/cli/server#activate-a-license-at-startup)                                                                                   |

@@ -168,6 +168,21 @@ The `workflow` path is resolved like a
 prompt file reference and is not variable-substituted. A relative path is
 resolved using the same workflow and workspace locations as a prompt file path.
 
+### The recorded copy of a workflow file {#file-child-copy}
+
+The first time a parent run starts a step that runs a workflow file, ctrlyoke
+reads and validates the file once and records a copy of it on that step in the
+parent run (a parallel group reads every member's file before any member
+starts). The child launches from that copy, and so does every later attempt of
+the step, every `finalStep` pass and a rewind in the same run. Within a run the
+file is not read again, so an edit to the file while the run is going does not
+reach it. The copy lives only in the run: **Save**, **Extract to file…** and
+starting a new run leave it behind, so Re-run and **New Run (Don't Start)** read
+the file again. Relative paths inside the child (scripts, `@` references and
+nested `workflow:` paths) still resolve from the file's own folder. Follow-ups
+you add to the child change this run's copy and never write the file; see
+[Following up a child](#following-up-a-child).
+
 ## Execution directory and worktrees
 
 The child's own `worktree` setting is honoured:
@@ -440,7 +455,7 @@ or use the **Run with ctrlyoke** menu in the editor title bar, and choose
 it appears once the active queue has at least one step.
 This adds one workflow step that runs the file as a child run, instead of
 copying the file's steps into the workflow the way **Queue Steps with
-ctrlyoke** does. The child keeps its own settings, history and `worktree`.
+ctrlyoke** does. The child keeps its own settings and `worktree`, and its run is recorded in the parent run.
 
 The step goes onto the workflow the dashboard panel is showing:
 
@@ -785,7 +800,7 @@ appears as soon as the child starts and updates while it runs. It shows:
 
 - the child's name, a state icon, the step it belongs to (`Step 2`, or `Attempt 2`
   as well when the step ran again) and how many of its steps have run
-  (`3 / 5 steps`). For a joined child, `+N follow-ups` counts queue steps added
+  (`3 / 5 steps`). For a child, `+N follow-ups` counts queue steps added
   since the parent last settled that attempt; it resets when the parent settles
   the attempt again;
 - how long it ran, its token total and, when cost estimates are on, its cost.
@@ -840,7 +855,7 @@ parent run has read and recorded the file.
 
 ### Following up a child {#following-up-a-child}
 
-A joined file or inline child can be extended and corrected from its own view.
+A file or inline child can be extended and corrected from its own view.
 The child's definition lives in the root run's wrapper, as a recorded file copy
 or an inline workflow, so changes there are saved to the parent run.
 For a file child, the copy notice explains that edits never change the file and
@@ -902,7 +917,7 @@ or any child run inside it, that is running or paused (stop it first). Any other
 
 ### Editing after a run {#editing-after-a-run}
 
-Steps that already ran stay read-only; pending steps and follow-ups in a joined
+Steps that already ran stay read-only; pending steps and follow-ups in a
 file or inline child can be edited from its dashboard run view. A file child
 shows this run's copy: changes stay in this run and never change its source file.
 Its notice says when that file changed since it was read, or is missing; a file
@@ -934,10 +949,11 @@ runs a workflow file has **Test run** once its parent run has read the file.
 It tests this run's copy, including follow-ups and nested file copies, using
 the file's own settings and reference base. Before that, open the file to run
 it on its own. You
-can [continue a joined file or inline child directly](#continuing-a-child-run-directly), or continue
+can [continue a file or inline child directly](#continuing-a-child-run-directly), or continue
 the parent run instead.
-A re-run of a child workflow is refused from every surface, including
-`ctrlyoke rerun`; re-run its top-level workflow instead.
+A child run cannot be re-run on its own: the dashboard offers no **Re-run** for
+it, `ctrlyoke rerun` has no `--child` option, and `ctrlyoke run --child` is
+refused. Re-run its top-level workflow instead.
 
 In a [Dry Run](/guide/dry-run#workflow-steps), a workflow step that runs a file
 is a single **Runs** _file_ entry: the child's steps, harness and model are not
@@ -963,7 +979,7 @@ child run; continuing a pass that was stopped reconnects to that pass's child.
 
 ### Continuing a child run directly {#continuing-a-child-run-directly}
 
-A joined file or inline child, including descendants below file children, can be
+A file or inline child, including descendants below file children, can be
 continued directly from the CLI:
 
 ```bash
@@ -989,18 +1005,19 @@ also stops any sub-workflow running below it. If the process running the child
 crashes or is force-quit, the child is marked stopped the next time ctrlyoke
 starts or a run of that workflow starts, and you can continue it again.
 
-Legacy children recorded before joined storage remain refused. `step edit`, `step remove` and
-`step reorder` accept the same `--child` selector to save changes to pending steps without continuing the child. Their
+`step edit`, `step remove` and `step reorder` accept the same `--child`
+selector to save changes to pending steps without continuing the child. Their
 JSON results include the resolved `child` selector. These definition writes are
 allowed while the root runs or another process holds the tree, including during
-a direct child continue; `append --child`
-and `continue --child` still refuse then because they run work. `continue --child` also runs queued enabled steps on a completed child. `rerun --child` remains
-refused. Direct continuation from MCP is not available yet. Continue the parent to reconnect to a stopped
-child through its launching step instead.
+a direct child continue; `append --child` and `continue --child` still refuse
+then because they run work. `continue --child` also runs queued enabled steps on
+a completed child. `ctrlyoke rerun` has no `--child` option, and `ctrlyoke run
+--child` is refused. Direct continuation from MCP is not available. Continue the
+parent to reconnect to a stopped child through its launching step instead.
 
 An agent can also pass `run: { workflowKey, runRef, child }` to MCP
-`append_step`, `edit_step`, `remove_step` and `reorder_steps` to change a joined
-file or inline descendant of its attached run. The same lane restriction as reads applies:
+`append_step`, `edit_step`, `remove_step` and `reorder_steps` to change a file
+or inline descendant of its attached run. The same lane restriction as reads applies:
 a parallel member can reach children started by its own step or before its group,
 never another lane's children. These tools save changes without continuing a child.
 Started steps stay fixed; the child's final-step definition is editable only before
@@ -1030,8 +1047,8 @@ To look at a child without changing it, use the dashboard's
 
 `$previous` and `$step:N` count a workflow step as one step, whatever the child
 runs. They include the workflow step's metadata (the workflow file, the child's
-`workflowKey` and `runRef`, a `child` selector when the child's history is stored
-inside the parent run, and its outcome; for a child with a worktree, also
+`workflowKey` and `runRef` of the run that holds the child, the `child` selector
+that names it inside that run, and its outcome; for a child with a worktree, also
 its mode, branch, base, tip, files changed and merge result) and the full
 output of each child step, including nested child output. Use `:summary` to
 bound the output while retaining the child metadata and recent step summaries:

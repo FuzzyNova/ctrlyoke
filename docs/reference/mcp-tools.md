@@ -49,9 +49,9 @@ A headless step cannot wait for background work: the harness process, and anythi
 
 The four queue mutation tools accept an optional `run: { workflowKey, runRef,
 child }`, using the same root-relative child selector as `workflow_status` and
-`read_output`. Omit it to mutate the attached run. A descendant must be a joined
-file or inline child, including descendants below file children. Legacy children
-recorded before joined storage are refused. A parallel group member can select only a
+`read_output`. Omit it to mutate the attached run. A descendant is a file or
+inline child, including descendants below file children; a file child's change
+edits this run's recorded copy of the file, never the file. A parallel group member can select only a
 child started by its own step or by a step before its group. Responses include
 the resolved `child` selector. Mutations save pending work; they never start or
 continue the selected child. The attached agent must still belong to a running,
