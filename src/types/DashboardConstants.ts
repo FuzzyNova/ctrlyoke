@@ -6635,6 +6635,11 @@ export function formatChildRunStepsLabel(
   return `${stepsRun} / ${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
 }
 
+/** Follow-up queue steps added since the parent last settled this attempt. */
+export function formatChildRunFollowUpsLabel(count: number): string {
+  return `+${count} follow-up${count === 1 ? "" : "s"}`;
+}
+
 /** "2 nested" for a child row whose attempt launched descendants. */
 export function formatChildRunNestedLabel(descendantCount: number): string {
   return `${descendantCount} nested`;

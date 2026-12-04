@@ -12,7 +12,11 @@ import {
 } from "../../types/WorkflowTimelineTypes";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { childAddressOf } from "../../utils/WorkflowPaths";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  writeChildRunFixture,
+  writeJoinedChildRunFixture,
+  inlineWrapperStep,
+} from "../helpers/childRunTree";
 import {
   createRunParent,
   readWorkingFile,
@@ -44,6 +48,65 @@ suite("ChildRunRowReader", () => {
       await new ChildRunRowReader().read(root, parent.runAddress, working),
       []
     );
+  });
+
+  test("counts joined follow-ups since the latest settlement only", async () => {
+    const wrapper = inlineWrapperStep("wrapper", [
+      { stepId: "one", prompt: "one" },
+    ]);
+    const parent = await createRunParent(root, [wrapper], 0);
+    const working = await readWorkingFile(parent.runPath);
+    const actualWrapper = working.steps![0] as typeof wrapper;
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const fixture = {
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+    };
+    await writeJoinedChildRunFixture({
+      ...fixture,
+      child: [{ segment, attempt: 1 }],
+      wrapper: actualWrapper,
+    });
+    await writeChildRunFixture({
+      ...fixture,
+      child: [{ segment, attempt: 2 }],
+    });
+    const events = path.join(
+      path.dirname(parent.runPath),
+      TIMELINE_STORAGE_FILES.EVENTS
+    );
+    const settle = async (attempt: number, stepCount?: number) =>
+      fs.appendFile(
+        events,
+        JSON.stringify({
+          eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+          payload: {
+            child: { segment, attempt },
+            outcome: { status: "completed" },
+            ...(stepCount === undefined ? {} : { stepCount }),
+          },
+        }) + "\n"
+      );
+    const reader = new ChildRunRowReader();
+    const rows = () => reader.read(root, parent.runAddress, working);
+    await settle(1);
+    assert.strictEqual((await rows())[0].followUps, undefined);
+    await settle(1, 1);
+    const updated = await readWorkingFile(parent.runPath);
+    const body = (updated.steps![0] as typeof wrapper).workflow as {
+      steps: WorkflowStep[];
+    };
+    body.steps.push({
+      prompt: "follow-up",
+      _runtime: { stepId: "two" },
+    } as WorkflowStep);
+    await fs.writeFile(parent.runPath, JSON.stringify(updated));
+    assert.strictEqual((await rows())[0].followUps, 1);
+    await settle(2, 0);
+    assert.strictEqual((await rows())[1].followUps, undefined);
+    await settle(1, 2);
+    assert.strictEqual((await rows())[0].followUps, undefined);
   });
 
   test("drops overlong incremental lines and resumes after a split CRLF", async () => {

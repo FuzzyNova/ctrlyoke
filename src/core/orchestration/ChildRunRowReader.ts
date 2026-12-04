@@ -336,10 +336,12 @@ export class ChildRunRowReader {
     const cached = this.cache.get(dir);
     if (cached?.stamp === stamp) return cached.row;
     try {
-      const working = await ChildRunStore.readRunFileForDisplay(
-        stateRoot,
-        address
+      const joined = await ChildRunStore.readJoined(stateRoot, address).catch(
+        () => undefined
       );
+      const working =
+        joined?.workingFile ??
+        (await ChildRunStore.readRunFileForDisplay(stateRoot, address));
       const manifest = JSON.parse(
         await fs.readFile(files[1], "utf8")
       ) as WorkflowRunManifest;
@@ -357,6 +359,10 @@ export class ChildRunRowReader {
       const index = working._runtime?.currentIndex ?? 0;
       const steps = working.steps ?? [];
       const current = steps[index];
+      const followUps =
+        joined && !joined.selfContained && settlement?.stepCount !== undefined
+          ? Math.max(0, steps.length - settlement.stepCount)
+          : 0;
       const changeCount = await this.readChanges(files[2]);
       const active =
         manifest.executionState !== EXECUTION_STATES.COMPLETED &&
@@ -372,6 +378,7 @@ export class ChildRunRowReader {
         executionState: manifest.executionState,
         stepsRun: Math.min(index + (active && current ? 1 : 0), steps.length),
         stepCount: steps.length,
+        ...(followUps > 0 ? { followUps } : {}),
         ...(active && current
           ? {
               currentStep: {

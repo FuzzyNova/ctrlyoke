@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Child summary rows show follow-up steps added since the parent last settled the attempt.
+
 - Publishing an inline sub-workflow preserves a stop requested during preparation and its queue runtime. CLI definition edits to pending child steps also work during a direct child continue. Direct continuation checks the recorded checkout after acquiring the tree lock and refuses removed, blocked or orphaned worktrees; a missing unmanaged directory is reported by path.
 
 - Refused Re-runs and new runs leave no extra run behind while a directly continued sub-workflow holds the tree. Lock hand-offs no longer refuse a released child holder, and reclaiming a crashed runner settles its whole run tree. Direct child resumes re-enter the tree lock during release; direct continuation refuses a removed execution checkout before starting work.

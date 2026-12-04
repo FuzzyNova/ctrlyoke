@@ -7609,6 +7609,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         runFile,
         JSON.stringify({
           steps: [],
+          finalStep: { prompt: "final" },
           _runtime: { currentIndex: 0, executionState, ...runtime },
         })
       );
@@ -7723,6 +7724,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
               _runtime: { harness: "claude-cli", model: "opus" },
             },
           ],
+          finalStep: { prompt: "final" },
           _runtime: {
             currentIndex: 1,
             executionState: EXECUTION_STATES.COMPLETED,
@@ -7763,6 +7765,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const settled = await settledEvents(run.context.historyFilePath);
       assert.strictEqual(settled.length, 1);
       const payload = settled[0]!.payload as SubWorkflowOutput;
+      assert.strictEqual(payload.stepCount, 1);
       assert.deepStrictEqual(payload.child, run.recordedAddress.child[0]);
       assert.strictEqual(payload.worktree?.branchName, "ctrlyoke/lane/run-1");
       assert.strictEqual(payload.worktree?.mergeOutcome, "merged");

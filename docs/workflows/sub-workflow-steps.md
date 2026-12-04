@@ -774,7 +774,9 @@ appears as soon as the child starts and updates while it runs. It shows:
 
 - the child's name, a state icon, the step it belongs to (`Step 2`, or `Attempt 2`
   as well when the step ran again) and how many of its steps have run
-  (`3 / 5 steps`);
+  (`3 / 5 steps`). For a joined child, `+N follow-ups` counts queue steps added
+  since the parent last settled that attempt; it resets when the parent settles
+  the attempt again;
 - how long it ran, its token total and, when cost estimates are on, its cost.
   These cover that attempt, including any workflows it started in turn;
 - one line: the step it is running now while it runs, then the failure message if

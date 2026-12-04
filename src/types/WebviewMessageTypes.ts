@@ -2370,6 +2370,7 @@ export interface ChildRunRowData {
   executionState: import("./DashboardConstants").ExecutionState;
   stepsRun: number;
   stepCount: number;
+  followUps?: number;
   currentStep?: {
     label: string;
     status: import("./DashboardConstants").StepStatus;

@@ -1793,6 +1793,8 @@ export type SubWorkflowOutput = {
    * only the outcome and its `failureMessage`. Read tolerantly.
    */
   child?: ChildRunPathEntry;
+  /** Queue steps in the child definition at settlement (excludes finalStep). */
+  stepCount?: number;
   /** Last non-empty response line, or the failure message. */
   summaryLine?: string;
   outcome: Omit<SubWorkflowResult, "worktree" | "ranWith">;

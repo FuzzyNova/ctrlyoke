@@ -2,6 +2,7 @@ import React, { useCallback, useMemo } from "react";
 import {
   SUB_WORKFLOW_DASHBOARD_LABELS,
   formatChildRunAttemptLabel,
+  formatChildRunFollowUpsLabel,
   formatChildRunNestedLabel,
 } from "@root/types/DashboardConstants";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
@@ -102,10 +103,15 @@ export const ChildRunRowView: React.FC<ChildRunRowViewProps> = ({ row }) => {
         />
         <span className="font-semibold text-foreground">{child.name}</span>
         <span className="text-description-fg">{label}</span>
-        {display.meta.map((part) => (
-          <span key={part} className="text-description-fg">
-            {part}
-          </span>
+        {display.meta.map((part, index) => (
+          <React.Fragment key={part}>
+            <span className="text-description-fg">{part}</span>
+            {index === 0 && !!child.followUps && (
+              <span className="text-description-fg">
+                {formatChildRunFollowUpsLabel(child.followUps)}
+              </span>
+            )}
+          </React.Fragment>
         ))}
         {display.cost && (
           <span className="text-description-fg">{display.cost}</span>

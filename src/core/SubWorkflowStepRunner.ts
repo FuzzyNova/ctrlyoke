@@ -542,7 +542,8 @@ export class SubWorkflowStepRunner {
               : {}),
             ...(result.worktree ? { worktree: result.worktree } : {}),
             ...(result.ranWith ? { ranWith: result.ranWith } : {}),
-          }
+          },
+          launched.address
         );
       }
       childSettlementRecorded = true;
@@ -589,7 +590,8 @@ export class SubWorkflowStepRunner {
               status: PROMPT_TERMINAL_STATUS.FAILED,
               failureMessage: message,
             },
-          }
+          },
+          handle.address
         );
       }
       return settleFailure(message, handle !== undefined);
@@ -689,8 +691,23 @@ export class SubWorkflowStepRunner {
     target: ExecutionTarget,
     attemptIndex: number,
     stepId: string | undefined,
-    settledOutput: SubWorkflowOutput
+    settledOutput: SubWorkflowOutput,
+    childAddress?: RunAddress
   ): Promise<void> {
+    if (childAddress) {
+      try {
+        const child = await ChildRunStore.readRunFile(
+          context.executionWorkspace.stateRoot,
+          childAddress
+        );
+        settledOutput = {
+          ...settledOutput,
+          stepCount: child.steps?.length ?? 0,
+        };
+      } catch {
+        // A child that could not be read has no reliable count.
+      }
+    }
     const failureMessage = settledOutput.outcome.failureMessage;
     if (failureMessage && !settledOutput.summaryLine) {
       settledOutput = {

@@ -60,6 +60,16 @@ beforeEach(() => {
 });
 
 describe("ChildRunRowView", () => {
+  it("shows singular and plural follow-ups only when present", () => {
+    const { rerender } = render(
+      <ChildRunRowView row={buildRow({ followUps: 1 })} />
+    );
+    expect(screen.getByText("+1 follow-up")).toBeInTheDocument();
+    rerender(<ChildRunRowView row={buildRow({ followUps: 2 })} />);
+    expect(screen.getByText("+2 follow-ups")).toBeInTheDocument();
+    rerender(<ChildRunRowView row={buildRow()} />);
+    expect(screen.queryByText(/follow-up/)).not.toBeInTheDocument();
+  });
   it("shows a completed child's name, progress, duration, tokens and summary line", () => {
     render(
       <ChildRunRowView
