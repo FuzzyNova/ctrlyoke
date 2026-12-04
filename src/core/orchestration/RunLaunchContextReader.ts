@@ -13,6 +13,7 @@ import {
 } from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import { CHILD_RUN_STATE_FILE_NAME } from "../../utils/WorkflowPaths";
 
 /** What a reader will do with a run's launch context. */
 export const LAUNCH_CONTEXT_PURPOSES = {
@@ -103,7 +104,7 @@ export async function readVerifiedLaunchContext(
   // opened here: a joined child has no working file of its own to read.
   const runFilePath = path.join(
     path.dirname(manifestFilePath),
-    WORKING_FILE_NAME
+    options.child ? CHILD_RUN_STATE_FILE_NAME : WORKING_FILE_NAME
   );
   const verdict = await verifyLaunchContextAnchor(runFilePath, claimed, {
     requireHash: options.requireHash,

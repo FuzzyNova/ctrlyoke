@@ -17,7 +17,6 @@
  */
 
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
-import { ChildRunDirectActionError } from "./core/orchestration/ChildRunDirectAction";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
 import {
@@ -2115,14 +2114,6 @@ export class CtrlYokeMCPServer {
       args.run,
       context
     );
-    // A child's definition write is validated as an edit (its transaction
-    // serializes it); a legacy child's refusal still names the append.
-    if (isChildRunAddress(selected.address))
-      await ChildRunStore.assertJoined(
-        this.workspaceRoot,
-        selected.address,
-        RUN_CONTINUATION_ACTIONS.APPEND
-      );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
       selected.address,
@@ -3165,12 +3156,7 @@ export class CtrlYokeMCPServer {
    * What a tool reports as `workingFile`.
    */
   private async runFilePathOf(address: RunAddress): Promise<string> {
-    return address.child
-      ? ChildRunStore.displayFilePathOf(
-          this.workspaceRoot,
-          address as ChildRunAddress
-        )
-      : WorkflowPaths.runStatePath(this.workspaceRoot, address);
+    return WorkflowPaths.runStatePath(this.workspaceRoot, address);
   }
 
   /** A selected descendant may execute in a different checkout from its caller. */
@@ -3200,13 +3186,6 @@ export class CtrlYokeMCPServer {
       requestedRun,
       context
     );
-    if (
-      requestedRun &&
-      isChildRunAddress(selected.address) &&
-      !(await ChildRunStore.isJoined(this.workspaceRoot, selected.address))
-    ) {
-      throw new ChildRunDirectActionError();
-    }
     return selected;
   }
 

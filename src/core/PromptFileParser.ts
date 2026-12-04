@@ -1467,19 +1467,6 @@ export class PromptFileParser {
     return segment.replace(/~1/g, "/").replace(/~0/g, "~");
   }
 
-  /**
-   * Parse a .prompt.md file as a single prompt
-   * @param filePath Path to the .prompt.md file
-   * @returns PromptFile with single prompt item
-   */
-  async parseMarkdownPromptFile(
-    filePath: string
-  ): Promise<ParsedPromptFile | null> {
-    return this.parseMarkdownPromptFrom(filePath, () =>
-      this.readWorkflowFileContent(filePath)
-    );
-  }
-
   private async parseMarkdownPromptFrom(
     filePath: string,
     readContent: () => Promise<string>

@@ -986,7 +986,7 @@ export async function removeChildRunDefinitionAnchors(
   address: ChildRunAddress
 ): Promise<void> {
   const anchorPath = definitionAnchorPath(
-    WorkflowPaths.runAddressFilePath(stateRoot, address)
+    WorkflowPaths.runStatePath(stateRoot, address)
   );
   if (
     !anchorPath ||
@@ -1009,7 +1009,7 @@ export async function writeChildLaunchAnchor(
   publish: () => Promise<void>
 ): Promise<void> {
   await writeAnchoredRunDefinition(
-    WorkflowPaths.runAddressFilePath(stateRoot, address),
+    WorkflowPaths.runStatePath(stateRoot, address),
     {} as WorkingFile,
     publish,
     {

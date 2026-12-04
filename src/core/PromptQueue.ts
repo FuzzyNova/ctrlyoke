@@ -1194,16 +1194,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     }
   }
 
-  /**
-   * Get current prompt
-   */
-  getCurrentPrompt(): WorkflowStep | null {
-    if (!this.hasNext()) {
-      return null;
-    }
-    return this.state.steps[this.state.currentIndex];
-  }
-
   async markStepAsSent(stepIndex: number): Promise<void> {
     const currentResult = this.state.results[stepIndex];
     // A CLI send resolves only when the response does, so a step the user
@@ -3204,67 +3194,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workingFile.definitionRevision ?? 1
     );
     return newStepsFromDisk;
-  }
-
-  /**
-   * Update an existing prompt in the queue
-   * @param index - Prompt index (0-based)
-   * @param updates - Partial PromptStep updates to apply
-   * @throws Error if index is out of range
-   */
-  public async updatePrompt(
-    index: number,
-    updates: Partial<WorkflowStep>
-  ): Promise<void> {
-    await this.rewindFailureTargetedBy([index]);
-    // Mutation and write run as one serialized operation, so no other
-    // queued write can persist (or disk-merge away) the half-applied state.
-    await this.workingFileManager.runInQueue(async () => {
-      if (index < 0 || index >= this.state.steps.length) {
-        throw new Error(`Invalid prompt index: ${index}`);
-      }
-      this.assertPendingRewindSuffixIndex(index, "update");
-      this.assertEditableDuringExecution(index, "edit");
-
-      // Merge updates into existing step
-      const nextTopology = replaceParallelGroupStep(
-        {
-          steps: this.state.steps,
-          parallelGroups: this.state.parallelGroups,
-        },
-        index,
-        // A client never supplies a `resolvedWorkflow`; the recorded one stays
-        // while the step names the same file.
-        carryResolvedWorkflow(this.state.steps[index], {
-          ...this.state.steps[index],
-          ...updates,
-        } as WorkflowStep)
-      );
-      assertStartedStepPositionsPreserved(
-        this.state.steps,
-        nextTopology.steps,
-        "edit"
-      );
-      this.state.steps = nextTopology.steps;
-      this.state.parallelGroups = nextTopology.parallelGroups;
-      this.workflowFile = this.workflowFile
-        ? {
-            ...this.workflowFile,
-            steps: [...this.state.steps],
-            parallelGroups: this.state.parallelGroups,
-          }
-        : this.workflowFile;
-
-      const baseDefinitionRevision = this.bumpDefinitionRevision();
-
-      // Persist to working file (skip merge to avoid undoing the update)
-      await this.persistDefinitionMutation(baseDefinitionRevision);
-
-      // Emit state change
-      this.emitStateChange();
-
-      Log.debug(`[PromptQueue] Updated prompt at index ${index}`);
-    });
   }
 
   /**

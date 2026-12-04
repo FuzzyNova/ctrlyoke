@@ -1567,9 +1567,9 @@ export class PromptEditorSupportService {
     if (orchestrator.viewsInlineProjection(clientId)) {
       const child = orchestrator.getShownChildRunAddress(clientId);
       const root = this.getWorkspaceRoot();
-      // A joined child's state is its `run.json`; a legacy child shows its copy.
+      // A child's state is its `run.json`.
       return child && root
-        ? ChildRunStore.displayFilePathOf(root, child)
+        ? WorkflowPaths.runStatePath(root, child)
         : undefined;
     }
     const viewFilePath = orchestrator.getViewFilePath(clientId);

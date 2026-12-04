@@ -1,3 +1,4 @@
+import { updateChildFinalStep } from "../helpers/queueStepMutation";
 import { workflowStep, promptStep } from "../helpers/workflowStepAssertions";
 import { projectInlineDefinition } from "../../core/InlineProjection";
 import * as assert from "assert";
@@ -156,7 +157,7 @@ suite("joined inline child: allowed and refused actions", () => {
     );
     assert.deepStrictEqual(await body(), ["c1", "c5", "c3", "c2 edited"]);
 
-    await RunContinuationService.updateFinalStepAtRun(
+    await updateChildFinalStep(
       root,
       address,
       { prompt: "wrap up" },
@@ -174,7 +175,6 @@ suite("joined inline child: allowed and refused actions", () => {
     const candidates: ChildRunAddress[] = [
       address,
       directContinuationOf(address),
-      address,
     ];
     for (const candidate of candidates) {
       await assert.rejects(
@@ -189,9 +189,9 @@ suite("joined inline child: allowed and refused actions", () => {
           /Cannot re-run a sub-workflow child run directly/.test(error.message)
       );
     }
-    // A plain or own-execution address may not continue either; only a host
+    // A plain address may not continue; only a host
     // that vouched for the continuation (`directContinuationOf`) may.
-    for (const candidate of [address, address]) {
+    for (const candidate of [address]) {
       await assert.rejects(
         RunContinuationService.validateContinuationTarget(
           root,

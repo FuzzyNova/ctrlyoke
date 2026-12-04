@@ -305,7 +305,7 @@ export class ChildRunRowReader {
       descendants.push(entry.dir);
     descendants.sort();
     const files = [
-      path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
+      WorkflowPaths.childRunStatePath(stateRoot, address),
       path.join(dir, TIMELINE_STORAGE_FILES.MANIFEST),
       path.join(dir, TIMELINE_STORAGE_FILES.EVENTS),
       ...descendants.map((entry) =>
@@ -315,7 +315,7 @@ export class ChildRunRowReader {
     const stamp = JSON.stringify([
       // A joined child's definition is its root run file's wrapper and its
       // runtime is its `run.json`, so a root edit or a state write must
-      // change the row's stamp (a legacy child's own copy is in the list).
+      // change the row's stamp.
       await ChildRunStore.stamp(stateRoot, address),
       await Promise.all(
         files.map(async (file) => {
@@ -336,23 +336,8 @@ export class ChildRunRowReader {
     const cached = this.cache.get(dir);
     if (cached?.stamp === stamp) return cached.row;
     try {
-      let joined:
-        Awaited<ReturnType<typeof ChildRunStore.readJoined>> | undefined;
-      let working: WorkingFile;
-      try {
-        joined = await ChildRunStore.readJoined(stateRoot, address);
-        working = joined.workingFile;
-      } catch (error) {
-        Log.debug(
-          `[ChildRunRowReader] Could not join ${address.runRef}: ${getErrorMessage(error)}`
-        );
-        // The one read that can still show it, without joining a second time.
-        working = await ChildRunStore.readDisplayAfterJoinFailure(
-          stateRoot,
-          address,
-          error
-        );
-      }
+      const joined = await ChildRunStore.readJoined(stateRoot, address);
+      const working = joined.workingFile;
       const manifest = JSON.parse(
         await fs.readFile(files[1], "utf8")
       ) as WorkflowRunManifest;
@@ -371,7 +356,7 @@ export class ChildRunRowReader {
       const steps = working.steps ?? [];
       const current = steps[index];
       const followUps =
-        joined?.trusted && !joined.legacy && settlement?.stepCount !== undefined
+        joined.trusted && settlement?.stepCount !== undefined
           ? Math.max(0, steps.length - settlement.stepCount)
           : 0;
       const changeCount = await this.readChanges(files[2]);
@@ -410,7 +395,10 @@ export class ChildRunRowReader {
       };
       if (generation === this.generation) this.cache.set(dir, { stamp, row });
       return row;
-    } catch {
+    } catch (error) {
+      Log.warn(
+        `[ChildRunRowReader] Skipped unreadable child ${dir}: ${getErrorMessage(error)}`
+      );
       return undefined;
     }
   }

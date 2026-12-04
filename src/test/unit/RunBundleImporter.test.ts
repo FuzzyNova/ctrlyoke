@@ -25,6 +25,7 @@ import {
 } from "../../core/orchestration/RunMaterializer";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import { resolveReferencePath } from "../../platform/WorkspaceRootResolver";
+import { getSharedHistorySearchIndexService } from "../../core/orchestration/HistorySearchIndexServiceRegistry";
 
 suite("RunBundleImporter", () => {
   let root: string;
@@ -100,7 +101,9 @@ suite("RunBundleImporter", () => {
     );
     assert.strictEqual(manifest.executionState, "completed");
     const search = new HistorySearchService();
-    await search.enqueueWorkspaceRefresh(workspace);
+    await getSharedHistorySearchIndexService(workspace).enqueueWorkspaceRefresh(
+      workspace
+    );
     assert.ok(
       (await search.search("bundlefixture", workspace)).results.length > 0
     );

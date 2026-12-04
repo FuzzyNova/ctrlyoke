@@ -15,7 +15,6 @@ import {
 } from "../../types/DashboardConstants";
 import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
-import { writeChildRunFixture } from "../helpers/childRunTree";
 import {
   createInlineTestOrchestrator,
   createRunParent,
@@ -25,6 +24,7 @@ import {
 } from "../helpers/inlineProjectionHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeReadableChildRunFixture } from "../helpers/childRunTree";
 
 const CLIENT = "browser:run-mode";
 
@@ -69,7 +69,7 @@ suite("InlineProjectionService run-mode frames", () => {
   }
 
   async function writeChild(attempt = 1): Promise<void> {
-    await writeChildRunFixture({
+    await writeReadableChildRunFixture({
       stateRoot: workspace,
       workflowKey,
       runRef,
@@ -97,7 +97,7 @@ suite("InlineProjectionService run-mode frames", () => {
     assert.match(label ?? "", / — Run \d+$/);
   });
 
-  test("a started wrapper opens in run mode with its attempts, read-only", async () => {
+  test("a started wrapper opens its editable joined child with its attempts", async () => {
     await markLaunched();
     await writeChild();
     const address = await orchestrator.openInlineProjection(
@@ -128,7 +128,10 @@ suite("InlineProjectionService run-mode frames", () => {
     assert.ok(
       JSON.stringify(loaded.at(-1).history).includes("child-only command")
     );
-    assert.ok(inlineViews(messages, CLIENT).at(-1)!.readOnly);
+    assert.strictEqual(
+      inlineViews(messages, CLIENT).at(-1)!.readOnly,
+      undefined
+    );
     // The banner reads the child's own summary, not the lineage's list entry.
     assert.ok(loaded.at(-1).shownRunSummary);
     assert.strictEqual(loaded.at(-1).shownRunSummary.runRef, runRef);
@@ -272,51 +275,44 @@ suite("InlineProjectionService run-mode frames", () => {
     assert.strictEqual(address.inlinePath.length, 1);
   });
 
-  for (const recorded of [false, true])
-    test(`a file-backed step that has run stays a file child (snapshot=${recorded})`, async () => {
-      const run = await readWorkingFile(runPath);
-      const fileStep = run.steps![2] as SubWorkflowStep;
-      if (recorded)
-        fileStep.resolvedWorkflow = {
-          definition: { steps: [{ prompt: "snapshot" }] },
-          sourcePath: runPath,
-          sourceHash: "a".repeat(64),
-          loadedAt: 1,
-        };
-      fileStep._runtime = { ...fileStep._runtime, childRun: { attempt: 1 } };
-      await writeTrustedRunFile(runPath, run);
-      await writeChildRunFixture({
-        stateRoot: workspace,
-        workflowKey,
-        runRef,
-        child: [
-          {
-            segment: childSegmentOfInlineSegment(fileStep._runtime!.stepId!),
-            attempt: 1,
-          },
-        ],
-        commands: ["file child command"],
-      });
-
-      await orchestrator.openInlineProjection(
-        CLIENT,
-        runAddress,
-        fileStep._runtime!.stepId!
-      );
-
-      (orchestrator as any).refreshInlineProjections({ workflowKey, runRef });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
-      assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
-      assert.strictEqual(frame.fileChild, true);
-      assert.strictEqual(
-        frame.fileCopy,
-        recorded ? true : undefined,
-        "only a level with a recorded copy carries fileCopy"
-      );
+  test("a file-backed step that has run shows its recorded snapshot", async () => {
+    const run = await readWorkingFile(runPath);
+    const fileStep = run.steps![2] as SubWorkflowStep;
+    fileStep.resolvedWorkflow = {
+      definition: { steps: [{ prompt: "snapshot" }] },
+      sourcePath: runPath,
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    };
+    fileStep._runtime = { ...fileStep._runtime, childRun: { attempt: 1 } };
+    await writeTrustedRunFile(runPath, run);
+    await writeReadableChildRunFixture({
+      stateRoot: workspace,
+      workflowKey,
+      runRef,
+      child: [
+        {
+          segment: childSegmentOfInlineSegment(fileStep._runtime!.stepId!),
+          attempt: 1,
+        },
+      ],
+      commands: ["file child command"],
     });
 
-  test("a recorded file frame keeps fileCopy when the source check throws", async () => {
+    await orchestrator.openInlineProjection(
+      CLIENT,
+      runAddress,
+      fileStep._runtime!.stepId!
+    );
+
+    (orchestrator as any).refreshInlineProjections({ workflowKey, runRef });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
+    assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
+    assert.strictEqual(frame.fileChild, true);
+  });
+
+  test("a recorded file frame keeps fileChild when the source check throws", async () => {
     const run = await readWorkingFile(runPath);
     const fileStep = run.steps![2] as SubWorkflowStep;
     fileStep.resolvedWorkflow = {
@@ -337,7 +333,7 @@ suite("InlineProjectionService run-mode frames", () => {
       fileStep._runtime!.stepId!
     );
     const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
-    assert.strictEqual(frame.fileCopy, true);
+    assert.strictEqual(frame.fileChild, true);
     assert.strictEqual(frame.sourcePath, undefined);
     assert.strictEqual(frame.sourceState, undefined);
   });

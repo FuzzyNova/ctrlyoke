@@ -146,15 +146,6 @@ export function useInlineTestRunControls(): InlineTestRunControls {
       ? top.address
       : null;
   });
-  // Legacy file children have no recorded copy to test.
-  const fileChildRun = useUiStore((s) => {
-    const top = topInlineFrame(s);
-    return (
-      top?.fileChild === true &&
-      top.fileCopy !== true &&
-      topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN
-    );
-  });
   const childExecutionState = useWorkflowStore((s) => s.executionState);
   const childLive =
     childStopAddress !== null && isWorkflowActive(childExecutionState);
@@ -240,10 +231,10 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     });
     return {
       slot1: testRunSlot(
-        disabledReason === null && !fileChildRun,
+        disabledReason === null,
         disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
       ),
-      slot1Hidden: fileChildRun,
+      slot1Hidden: false,
       slot2: {
         ...controls.slot2,
         action: WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
@@ -302,10 +293,10 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     : null;
   return {
     slot1: testRunSlot(
-      disabledReason === null && !fileChildRun,
+      disabledReason === null,
       disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
     ),
-    slot1Hidden: fileChildRun,
+    slot1Hidden: false,
     slot2: continueSlot ?? { ...idle.slot2, title: none },
     slot3: { ...idle.slot3, title: none },
     isPausing: false,

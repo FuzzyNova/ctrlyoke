@@ -1512,7 +1512,6 @@ suite("WorkflowOrchestrator startup auto-load gating", () => {
     // A reloaded panel must land on the same prompt, not a blank dashboard.
     await orchestrator.setDashboardReady();
 
-    assert.strictEqual(orchestrator.isWorkspaceFolderRequired(), true);
     assert.strictEqual(getAutoLoadCalls(), 0);
     assert.deepStrictEqual(posted, [
       MESSAGE_TYPES.WORKSPACE_FOLDER_REQUIRED,

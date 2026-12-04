@@ -49,7 +49,7 @@ import type { WorkspaceFileIndexState } from "../../types/DashboardConstants";
 import {
   assertNoDerivedCopy,
   inlineWrapperStep,
-  writeChildRunFixture,
+  writeReadableChildRunFixture,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
 } from "../helpers/childRunTree";
@@ -1099,7 +1099,7 @@ suite("PromptEditorSupportService", () => {
         ],
         [unscopedChild, undefined],
       ] as const) {
-        await writeChildRunFixture({
+        await writeReadableChildRunFixture({
           stateRoot: workspaceRoot,
           workflowKey: parentKey,
           runRef: parentRunRef,
@@ -1147,11 +1147,12 @@ suite("PromptEditorSupportService", () => {
         workflowKey: parentKey,
         runRef: parentRunRef,
       };
-      orchestrator.viewFilePathOverride = WorkflowPaths.childRunFilePath(
+      orchestrator.viewFilePathOverride = WorkflowPaths.childRunStatePath(
         workspaceRoot,
-        parentKey,
-        parentRunRef,
-        scopedChild
+        WorkflowPaths.childAddressOf(
+          { workflowKey: parentKey, runRef: parentRunRef },
+          scopedChild
+        )
       );
       const resolvedXml = await previewFor();
       assert.match(resolvedXml, /<step index="1" parent="true">/);
@@ -1183,11 +1184,12 @@ suite("PromptEditorSupportService", () => {
         workflowKey: parentKey,
         runRef: parentRunRef,
       };
-      orchestrator.viewFilePathOverride = WorkflowPaths.childRunFilePath(
+      orchestrator.viewFilePathOverride = WorkflowPaths.childRunStatePath(
         workspaceRoot,
-        parentKey,
-        parentRunRef,
-        unscopedChild
+        WorkflowPaths.childAddressOf(
+          { workflowKey: parentKey, runRef: parentRunRef },
+          unscopedChild
+        )
       );
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
@@ -1198,11 +1200,12 @@ suite("PromptEditorSupportService", () => {
         workflowKey: parentKey,
         runRef: parentRunRef,
       };
-      orchestrator.viewFilePathOverride = WorkflowPaths.childRunFilePath(
+      orchestrator.viewFilePathOverride = WorkflowPaths.childRunStatePath(
         workspaceRoot,
-        parentKey,
-        parentRunRef,
-        missingChild
+        WorkflowPaths.childAddressOf(
+          { workflowKey: parentKey, runRef: parentRunRef },
+          missingChild
+        )
       );
       assert.strictEqual(await previewFor(), expectedNote);
       assert.strictEqual(await countFor(), 0);
@@ -1210,22 +1213,24 @@ suite("PromptEditorSupportService", () => {
       orchestrator.viewFilePathOverride = undefined;
       // 6. Unbound browser client never borrows the panel's scoped child queue.
       orchestrator.viewAddress = null;
-      orchestrator.queueWorkingFilePath = WorkflowPaths.childRunFilePath(
+      orchestrator.queueWorkingFilePath = WorkflowPaths.childRunStatePath(
         workspaceRoot,
-        parentKey,
-        parentRunRef,
-        scopedChild
+        WorkflowPaths.childAddressOf(
+          { workflowKey: parentKey, runRef: parentRunRef },
+          scopedChild
+        )
       );
       assert.strictEqual(await previewFor("browser:1"), expectedNote);
       assert.strictEqual(await countFor("browser:1"), 0);
 
       // 7. A projection never borrows its bound parent: the queue file below
       // is a scoped child run that would resolve, and the view's base is one.
-      orchestrator.queueWorkingFilePath = WorkflowPaths.childRunFilePath(
+      orchestrator.queueWorkingFilePath = WorkflowPaths.childRunStatePath(
         workspaceRoot,
-        parentKey,
-        parentRunRef,
-        scopedChild
+        WorkflowPaths.childAddressOf(
+          { workflowKey: parentKey, runRef: parentRunRef },
+          scopedChild
+        )
       );
       const base = {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,

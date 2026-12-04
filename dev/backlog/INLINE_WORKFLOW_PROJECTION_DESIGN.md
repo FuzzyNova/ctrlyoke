@@ -346,26 +346,14 @@ history is cleared when the address changes (`preserveUndoHistory` in
   ancestor's undo entry, which is what the acceptance check describes: one undo at level 1
   removes both wrappers and the top-level draft stays.
 
-### Read-only when the parent step starts
+### Started wrappers and child editing
 
-A session is re-resolved whenever its base changes:
-
-- run views through `RunViewPublisher.publishRunRevisionsToViewers` and `invalidateRunViews`;
-- resident instances through their queue state events;
-- drafts through the draft broadcast.
-
-If the level-1 wrapper `hasStarted` (`src/utils/StepStatusDerivation.ts`), every frame in
-the stack becomes read-only. `INLINE_PROJECTION_VIEW.readOnly` carries the reason, and the
-`dispatchDefinitionMutation` inline arm refuses edits. The banner links to the exact child
-run only when one exists:
-
-- Find the wrapper's `_runtime.childRunRef` and the base descriptor's `childLineages[stepKey]`.
-- For a deeper frame, follow that child run's own working file down the remaining segments.
-  Stop at the first level with no launched run.
-
-A wrapper that failed or was skipped before launch has no `childRunRef`. Its banner says
-"This step ended before its child run started" and has no link. A commit racing the
-dispatch fails step 4's `assertStepMutable` and takes the failure path.
+Sessions are re-resolved when the base definition or run state changes. A started wrapper's
+shell stays frozen, but its body is edited through the addressed child run. The joined view
+combines the parent run's inline body (or a file wrapper's recorded `resolvedWorkflow`
+snapshot) with the child's `run.json`. Follow-ups and pending-step edits commit into that
+body or snapshot under the root definition revision. Started steps and untrusted or orphaned
+children remain read-only. A wrapper that ended before launching a child has no child to edit.
 
 ### Failed or unavailable parents
 
@@ -449,12 +437,13 @@ Filters are needed for **test-run lineages** (§5), which do exist on disk:
    - `launchContext`: the I11 placement and the reference scope below.
    - **No `parentRun`.** A test never continues or modifies the parent run.
 4. Execute through the normal executor. Child runs that the test launches get the test run as
-   their ordinary immediate parent, with their own child lineages under the test lineage.
+   their immediate parent; they are joined child attempts under the test run's
+   `children/<segment>/<attempt>/`, with state in `run.json`.
 
 ### Test history (`testRunOf`)
 
 These fields are added to `WorkflowLineageDescriptor` (optional and additive, no format bump,
-as with `childLineages`):
+without child lineage indexes):
 
 ```ts
 /** On a test lineage: the root lineage and inline path it tests (I4). */
@@ -463,20 +452,15 @@ testRunOf?: { workflowKey: WorkflowKey; inlinePath: string /* inlinePathKey */ }
 testRunLineages?: { [inlinePathKey: string]: WorkflowKey };
 ```
 
-The root is the base's lineage, which may itself be a child lineage. The path key never
-includes a client or projection identity. Generalize
-`WorkflowLineageRepository.resolveChildLineage` into an indexed lookup-or-allocate shared by
-both indexes:
-
-- the same lock order (parent descriptor lock outermost);
-- the back-link check;
-- index publication without a `revision` bump;
-- the same process-local recovery for incomplete allocation.
+Test runs remain hidden lineages (`testRunLineages` / `testRunOf`) with their own full
+definition, outside the parent run's child tree. The base root lineage indexes them by path;
+a path may pass through file wrappers once their snapshots exist. A Test run tests the committed
+body with inline inheritance or file rules, without continuing or changing the parent run.
 
 `createLineage` writes `testRunOf` in the first descriptor write. Runs follow `runs.maxRuns`
 through normal pruning, and runs show **Test run** in the projection's run panel.
 
-The start reservation reuses `src/core/orchestration/ChildLineageReservation.ts`: a live or
+The start reservation reuses `src/core/orchestration/HiddenLineageReservation.ts`: a live or
 paused test run of the same path refuses a second one and names it.
 
 MCP `global_status` (`src/core/orchestration/GlobalWorkflowStatusService.ts`) adds an

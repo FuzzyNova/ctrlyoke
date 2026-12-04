@@ -16,9 +16,7 @@ import {
   NODE_ERROR_CODES,
   STEP_KEY_FORMAT,
   type InlineChildRunNotice,
-  type RunContinuationAction,
 } from "../../types/DashboardConstants";
-import { legacyChildRunError } from "./ChildRunDirectAction";
 import type {
   ChildDefinitionInputs,
   ChildDefinitionSeed,
@@ -75,10 +73,8 @@ import {
 /**
  * A child run as its readers see it (design §5.1). For a joined child the
  * definition is rebuilt from the root run file's wrapper and the launch
- * record, and the runtime comes from `run.json`. A child with a level that
- * records no `definitionInputs` is legacy (design §8): written self-contained
- * by phases 2–4, it is read from its own `workflow.ctrlyoke.json` for display
- * only.
+ * record, and the runtime comes from `run.json`. Missing or unreadable state
+ * is an unreadable child; no child definition file is read.
  */
 export interface JoinedChildRun {
   workingFile: WorkingFile;
@@ -93,11 +89,6 @@ export interface JoinedChildRun {
   trusted: boolean;
   /** Why the child is untrusted. */
   reason?: string;
-  /**
-   * A self-contained child written by phases 2–4, or one below such a level
-   * (design §8): read from its own copy, display-only.
-   */
-  legacy?: true;
   /** A joined child whose wrapper is gone from its parent (§4.2): read-only. */
   orphaned?: true;
   /** What to tell the user about an orphaned child. */
@@ -142,9 +133,8 @@ export interface ChildLaunchChain {
 }
 
 /**
- * A level's manifest could not be read, so the chain cannot be classified as
- * joined or self-contained (design §5.1). Execution fails closed on it; a
- * display read may still show a self-contained child's own file.
+ * A level's manifest could not be read. Addressed reads fail with this cause;
+ * listings skip the unreadable child and warn.
  */
 export class ChildManifestUnreadableError extends Error {}
 
@@ -160,13 +150,6 @@ const ORPHANED = {
   orphaned: true,
   notice: INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING,
 } as const;
-
-/** A missing child file, with the `ENOENT` code a plain read would carry. */
-function missingChildRunFile(copyPath: string): Error {
-  return Object.assign(new Error(`Child run file is missing: ${copyPath}`), {
-    code: NODE_ERROR_CODES.ENOENT,
-  });
-}
 
 const CACHE_LIMIT = 128;
 const manifestCache = new Map<
@@ -406,7 +389,7 @@ export function rebuildChildChain(
   return levels;
 }
 
-/** Read access to child runs, joined or self-contained (design §5.1). */
+/** Read access to joined child runs (design §5.1). */
 export class ChildRunStore {
   /**
    * Each level's launch context from its manifest, verified against its
@@ -431,7 +414,7 @@ export class ChildRunStore {
       // The verdict depends on the anchor as much as on the manifest: an
       // anchor edited or removed behind a cached "trusted" must not be served.
       const anchorPath = WorkflowPaths.childDefinitionAnchorLayout(
-        WorkflowPaths.runAddressFilePath(stateRoot, levelAddress)
+        WorkflowPaths.runStatePath(stateRoot, levelAddress)
       )?.anchorPath;
       const stamp = `${await statStamp(manifestPath)}|${
         anchorPath ? await statStamp(anchorPath) : ""
@@ -464,7 +447,7 @@ export class ChildRunStore {
               : {}),
         };
       } catch (error) {
-        // An unreadable level cannot prove this chain is self-contained.
+        // An unreadable level cannot supply trusted launch inputs.
         // Do not cache I/O failures: the same stamp may succeed on retry.
         throw new ChildManifestUnreadableError(
           `Cannot read child run: its manifest is unreadable (${manifestPath}): ${getErrorMessage(error)}`
@@ -476,35 +459,12 @@ export class ChildRunStore {
     return { levels };
   }
 
-  /** Whether every level of a child claims to be joined. */
-  static async isJoined(
-    stateRoot: string,
-    address: ChildRunAddress
-  ): Promise<boolean> {
-    const chain = await this.readLaunchChain(stateRoot, address);
-    return chain.levels.every((level) => level.claimsJoined);
-  }
-
-  /**
-   * Refuse `action` on a legacy self-contained child (design §8). It reads the
-   * launch chain's manifests only, so a caller that needs just this verdict
-   * does not pay for rebuilding the child's definition.
-   */
-  static async assertJoined(
-    stateRoot: string,
-    address: ChildRunAddress,
-    action: RunContinuationAction
-  ): Promise<void> {
-    if (!(await this.isJoined(stateRoot, address)))
-      throw legacyChildRunError(action);
-  }
-
   /** The root run file, verified against its anchor; cached by its stamp. */
   static async readRoot(
     stateRoot: string,
     address: RunAddress
   ): Promise<{ workingFile: WorkingFile; untrusted?: string }> {
-    const rootPath = WorkflowPaths.runAddressFilePath(
+    const rootPath = WorkflowPaths.runStatePath(
       stateRoot,
       rootAddressOf(address)
     );
@@ -554,7 +514,7 @@ export class ChildRunStore {
     const joined = await this.readJoined(stateRoot, address).catch(
       () => undefined
     );
-    const positional = joined?.trusted === true && !joined.legacy;
+    const positional = joined?.trusted === true;
     const order = positional
       ? (joined.workingFile.steps ?? [])
           .map((step) => step._runtime?.stepId)
@@ -641,8 +601,7 @@ export class ChildRunStore {
 
   /**
    * A run's execution runtime and nothing else (design §5.2 "`run.json`
-   * only"): a joined child's `run.json` state, its own run file for a root or
-   * a self-contained child. Throws when neither is readable. The state's
+   * only"): a child's `run.json` state or a root run file. Throws when unreadable. The state's
    * runtime has no `schemaVersion`/`settingsDefaultedKeys`/`cliVarNames`; a
    * reader of those reads the run file.
    */
@@ -650,31 +609,13 @@ export class ChildRunStore {
     stateRoot: string,
     address: RunAddress
   ): Promise<Pick<WorkingFile, "_runtime">> {
-    if (address.child) {
-      const childAddress = address as ChildRunAddress;
-      const statePath = WorkflowPaths.childRunStatePath(
-        stateRoot,
-        childAddress
-      );
-      const state = await readJsonIfPresent(statePath);
-      if (state !== undefined)
-        return { _runtime: (state as ChildRunState).runtime as never };
-      // No `run.json`: a self-contained child keeps its runtime in its own
-      // file, but a joined child has no other, so that is the error.
-      let joined: boolean;
-      try {
-        joined = await this.isJoined(stateRoot, childAddress);
-      } catch (error) {
-        if (!(error instanceof ChildManifestUnreadableError)) throw error;
-        return this.readOwnFileOr(stateRoot, address, error);
-      }
-      if (joined) throw new Error(`Child run state is missing: ${statePath}`);
-    }
+    if (address.child)
+      return {
+        _runtime: (await this.readState(stateRoot, address as ChildRunAddress))
+          .runtime as never,
+      };
     return JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runAddressFilePath(stateRoot, address),
-        "utf8"
-      )
+      await fs.readFile(WorkflowPaths.runStatePath(stateRoot, address), "utf8")
     ) as WorkingFile;
   }
 
@@ -711,9 +652,7 @@ export class ChildRunStore {
     address: ChildRunAddress
   ): Promise<string> {
     const stamps = await Promise.all([
-      statStamp(
-        WorkflowPaths.runAddressFilePath(stateRoot, rootAddressOf(address))
-      ),
+      statStamp(WorkflowPaths.runStatePath(stateRoot, rootAddressOf(address))),
       statStamp(WorkflowPaths.childRunStatePath(stateRoot, address)),
       statStamp(WorkflowPaths.runAddressManifestPath(stateRoot, address)),
     ]);
@@ -734,9 +673,9 @@ export class ChildRunStore {
     levels?: ChildChainLevel[];
   }> {
     const root = await this.readRoot(stateRoot, address);
-    const key = `${WorkflowPaths.runAddressFilePath(stateRoot, rootAddressOf(address))}|${root.workingFile.definitionRevision ?? 1}|${stableStringify(address.child)}|${stableStringify(launches.map((launch) => launch.definitionInputs?.builtDefinitionHash))}|${
+    const key = `${WorkflowPaths.runStatePath(stateRoot, rootAddressOf(address))}|${root.workingFile.definitionRevision ?? 1}|${stableStringify(address.child)}|${stableStringify(launches.map((launch) => launch.definitionInputs?.builtDefinitionHash))}|${
       rootCache.get(
-        WorkflowPaths.runAddressFilePath(stateRoot, rootAddressOf(address))
+        WorkflowPaths.runStatePath(stateRoot, rootAddressOf(address))
       )?.stamp ?? ""
     }`;
     if (!chainCache.has(key))
@@ -761,31 +700,13 @@ export class ChildRunStore {
     stateRoot: string,
     address: ChildRunAddress
   ): Promise<JoinedChildRun> {
+    const state = await this.readState(stateRoot, address);
     const chain = await this.readLaunchChain(stateRoot, address);
     const own = chain.levels[chain.levels.length - 1];
-    if (chain.levels.some((level) => !level.claimsJoined)) {
-      // A legacy self-contained child (design §8) keeps its own file; this
-      // display read is the only reader of it.
-      const copyPath = WorkflowPaths.runAddressFilePath(stateRoot, address);
-      const copy = await readWorkingFileFromDisk(copyPath).catch(
-        () => undefined
+    if (chain.levels.some((level) => !level.claimsJoined))
+      throw new Error(
+        "Cannot read child run: its launch record has no definition inputs"
       );
-      if (!copy) throw missingChildRunFile(copyPath);
-      const root = await this.readRoot(stateRoot, address).catch(
-        () => undefined
-      );
-      return {
-        workingFile: copy,
-        rootRevision: root?.workingFile.definitionRevision ?? 1,
-        ...(own.launch ? { launch: own.launch } : {}),
-        trusted: !own.rejection,
-        ...(own.rejection ? { reason: own.rejection } : {}),
-        legacy: true,
-      };
-    }
-    // Every result below is built from `run.json`; without it there is no
-    // child to show, and that, not a missing copy, is the error.
-    const state = await this.readState(stateRoot, address);
     const untrusted = async (
       reason: string,
       rootRevision: number,
@@ -889,8 +810,7 @@ export class ChildRunStore {
   }
 
   /**
-   * A run file of any kind: the plain read for a root or a self-contained
-   * child, the join for a joined one.
+   * A run view: the plain read for a root, the join for a child.
    */
   static async readRunFile(
     stateRoot: string,
@@ -898,24 +818,10 @@ export class ChildRunStore {
   ): Promise<WorkingFile> {
     if (!address.child)
       return readWorkingFileFromDisk(
-        WorkflowPaths.runAddressFilePath(stateRoot, address)
+        WorkflowPaths.runStatePath(stateRoot, address)
       );
     return (await this.readJoined(stateRoot, address as ChildRunAddress))
       .workingFile;
-  }
-
-  /**
-   * The file a reader names for a child: a joined child's `run.json`, else a
-   * legacy child's own copy (§8), which is reported and displayed, never
-   * written or executed.
-   */
-  static displayFilePathOf(
-    stateRoot: string,
-    address: ChildRunAddress
-  ): string {
-    return WorkflowPaths.agentWorkingFilePath(
-      WorkflowPaths.runAddressFilePath(stateRoot, address)
-    );
   }
 
   /**
@@ -929,74 +835,12 @@ export class ChildRunStore {
     stateRoot: string,
     address: RunAddress
   ): Promise<WorkingFile> {
-    if (address.child) {
-      try {
-        return (await this.readJoined(stateRoot, address as ChildRunAddress))
-          .workingFile;
-      } catch (error) {
-        return this.readDisplayAfterJoinFailure(stateRoot, address, error);
-      }
-    }
+    if (address.child)
+      return (await this.readJoined(stateRoot, address as ChildRunAddress))
+        .workingFile;
     return JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runAddressFilePath(stateRoot, address),
-        "utf8"
-      )
+      await fs.readFile(WorkflowPaths.runStatePath(stateRoot, address), "utf8")
     ) as WorkingFile;
-  }
-
-  /**
-   * What a reader that already tried {@link readJoined} and failed with
-   * `error` shows instead, without joining again. A child with no readable
-   * manifest (a half-written or hand-built tree) cannot be joined, but one
-   * that holds its own file is still shown from it. A joined child has none:
-   * the original error stands, as does any other failure.
-   */
-  static async readDisplayAfterJoinFailure(
-    stateRoot: string,
-    address: RunAddress,
-    error: unknown
-  ): Promise<WorkingFile> {
-    if (!(error instanceof ChildManifestUnreadableError)) throw error;
-    return this.readOwnFileOr(stateRoot, address, error);
-  }
-
-  /** Whether a child run has a `run.json`, which only a joined child has. */
-  private static async hasState(
-    stateRoot: string,
-    address: RunAddress
-  ): Promise<boolean> {
-    return (
-      address.child !== undefined &&
-      (await statStamp(
-        WorkflowPaths.childRunStatePath(stateRoot, address as ChildRunAddress)
-      )) !== MISSING_STAMP
-    );
-  }
-
-  /**
-   * A child's own `workflow.ctrlyoke.json`, parsed as it is, for a child that
-   * could not be classified; `cause` (why not) when it has no such file, or
-   * when it has a `run.json` and so is joined: a joined child's derived copy
-   * is never read in its place.
-   */
-  private static async readOwnFileOr(
-    stateRoot: string,
-    address: RunAddress,
-    cause: Error
-  ): Promise<WorkingFile> {
-    if (await this.hasState(stateRoot, address)) throw cause;
-    try {
-      return JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runAddressFilePath(stateRoot, address),
-          "utf8"
-        )
-      ) as WorkingFile;
-    } catch (error) {
-      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw cause;
-      throw error;
-    }
   }
 
   /**
@@ -1021,32 +865,15 @@ export class ChildRunStore {
     };
   }
 
-  /**
-   * Whether a child run is there to open: its `run.json` when it is joined
-   * (design §5.2: a joined leaf exists when its state does), its working file
-   * parsing as JSON otherwise (a corrupt file child is not there to open). A
-   * level whose manifest cannot be read cannot be classified: one with a
-   * `run.json` is joined and there (its reader then names the manifest
-   * error), any other is asked of its working file, as it always was.
-   */
+  /** Whether the addressed run's state parses as JSON; child manifests are checked on open. */
   static async runExists(
     stateRoot: string,
     address: RunAddress
   ): Promise<boolean> {
-    let joined = false;
-    if (address.child) {
-      try {
-        joined = await this.isJoined(stateRoot, address as ChildRunAddress);
-      } catch {
-        if (await this.hasState(stateRoot, address)) return true;
-        joined = false;
-      }
-    }
-    if (joined) return this.hasState(stateRoot, address);
     try {
       JSON.parse(
         await fs.readFile(
-          WorkflowPaths.runAddressFilePath(stateRoot, address),
+          WorkflowPaths.runStatePath(stateRoot, address),
           "utf8"
         )
       );

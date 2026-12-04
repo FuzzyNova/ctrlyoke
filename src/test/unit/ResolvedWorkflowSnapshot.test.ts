@@ -5,7 +5,6 @@ import { setup, suite, teardown, test } from "mocha";
 import {
   carryEditedWorkflow,
   carryResolvedWorkflow,
-  carryResolvedWorkflows,
   snapshotDefinitionOf,
 } from "../../core/ResolvedWorkflowSnapshot";
 import {
@@ -56,6 +55,7 @@ import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { createRunParent } from "../helpers/inlineProjectionHarness";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { updateQueueStep } from "../helpers/queueStepMutation";
 
 const SNAPSHOT_PATH = "/work/flows/child.ctrlyoke.yaml";
 
@@ -663,7 +663,7 @@ suite("ResolvedWorkflowSnapshot", () => {
           },
         ],
       };
-      const carried = carryResolvedWorkflows(previous, next);
+      const carried = carryBody(previous, next);
       assert.ok("steps" in carried);
       for (const item of carried.steps ?? []) {
         assert.ok("type" in item && item.type === STEP_TYPES.WORKFLOW);
@@ -883,7 +883,7 @@ suite("ResolvedWorkflowSnapshot", () => {
         ],
         finalStep: { type: "workflow", workflow: "f.ctrlyoke.yaml" },
       };
-      const carried = carryResolvedWorkflows(oldBody, newBody) as any;
+      const carried = carryBody(oldBody, newBody) as any;
       assert.strictEqual(
         carried.steps[0].resolvedWorkflow.sourcePath,
         SNAPSHOT_PATH
@@ -894,17 +894,14 @@ suite("ResolvedWorkflowSnapshot", () => {
         carried.finalStep.resolvedWorkflow.sourcePath,
         SNAPSHOT_PATH
       );
-      assert.strictEqual(
-        carryResolvedWorkflows(oldBody, newBody) !== newBody,
-        true
-      );
+      assert.strictEqual(carryBody(oldBody, newBody) !== newBody, true);
     });
 
     test("is a no-op for steps that have nothing to carry", () => {
       const step = { prompt: "x" } as WorkflowStep;
       assert.strictEqual(carryResolvedWorkflow(undefined, step), step);
       const body = { steps: [step] };
-      assert.strictEqual(carryResolvedWorkflows(body, body), body);
+      assert.strictEqual(carryBody(body, body), body);
     });
   });
 
@@ -1111,13 +1108,13 @@ suite("ResolvedWorkflowSnapshot", () => {
       const snapshotOf = () =>
         (queue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow;
 
-      await queue.updatePrompt(0, {
+      await updateQueueStep(queue, 0, {
         name: "renamed",
         onFail: "continue",
       } as never);
       assert.deepStrictEqual(snapshotOf(), recorded.resolvedWorkflow);
 
-      await queue.updatePrompt(0, {
+      await updateQueueStep(queue, 0, {
         resolvedWorkflow: snapshot({ sourcePath: "/etc/forged" }),
       } as never);
       assert.strictEqual(snapshotOf()?.sourcePath, SNAPSHOT_PATH);
@@ -1129,8 +1126,20 @@ suite("ResolvedWorkflowSnapshot", () => {
       } as unknown as WorkflowStep);
       assert.strictEqual(snapshotOf()?.sourcePath, SNAPSHOT_PATH);
 
-      await queue.updatePrompt(0, { workflow: "other.ctrlyoke.yaml" } as never);
+      await updateQueueStep(queue, 0, {
+        workflow: "other.ctrlyoke.yaml",
+      } as never);
       assert.strictEqual(snapshotOf(), undefined);
     });
   });
 });
+
+function carryBody(
+  previous: AuthoredInlineWorkflowDefinition | undefined,
+  next: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  return carryResolvedWorkflow(
+    { type: "workflow", workflow: previous ?? { steps: [] } },
+    { type: "workflow", workflow: next }
+  ).workflow;
+}

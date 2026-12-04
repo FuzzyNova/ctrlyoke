@@ -923,14 +923,6 @@ export class WorkflowLibraryHandlers {
     );
   }
 
-  /** Delete one installed custom template; returns the deleted file's path. */
-  uninstallCustomTemplate(
-    templateName: string,
-    scope: TemplateScope
-  ): Promise<string> {
-    return this.templateManager.uninstallCustomTemplate(templateName, scope);
-  }
-
   uninstallCommunityTemplate(
     name: string,
     scope: TemplateScope

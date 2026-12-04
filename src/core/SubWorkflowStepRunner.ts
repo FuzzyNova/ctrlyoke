@@ -1330,8 +1330,7 @@ export class SubWorkflowStepRunner {
    * other state is continued. No record, a missing or unreadable attempt, or
    * a file child recorded for a different file than the step now names (its
    * `workflow` path was edited since the stop), or for a file when the step
-   * is now an inline definition, launches a new attempt. A legacy child
-   * lineage link is never reattached: it launches a new attempt too.
+   * is now an inline definition, launches a new attempt.
    */
   private async resolveRecordedChildRun(
     authoredStep: SubWorkflowStep,
@@ -1371,12 +1370,10 @@ export class SubWorkflowStepRunner {
         stateRoot,
         address as ChildRunAddress
       );
-      // A legacy inline child (written before phase 4, §3.6) is read-only,
-      // and a joined child whose definition cannot be trusted is never
-      // continued: both launch a new attempt.
-      if (recordedRun.legacy || !recordedRun.trusted) {
+      // A child whose definition cannot be trusted launches a new attempt.
+      if (!recordedRun.trusted) {
         Log.warn(
-          `[WorkflowExecutor] Recorded sub-workflow ${label} cannot be continued (${recordedRun.legacy ? "it predates joined child runs" : recordedRun.reason}); launching a new attempt`
+          `[WorkflowExecutor] Recorded sub-workflow ${label} cannot be continued (${recordedRun.reason}); launching a new attempt`
         );
         return undefined;
       }
@@ -1461,8 +1458,8 @@ export class SubWorkflowStepRunner {
 
 /**
  * A launched child's last path entry, relative to the parent run that
- * records it; undefined for a run that is not this parent's child (a legacy
- * child lineage, or a fake host's top-level run).
+ * records it; undefined for a run that is not this parent's child, such as a
+ * fake host's top-level run.
  */
 function relativeChildEntry(
   child: RunAddress,

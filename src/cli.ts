@@ -2368,7 +2368,7 @@ async function executeAddressedCliOperation(
     : resolved;
   if (isChildRunAddress(address)) {
     const joined = await ChildRunStore.readJoined(workspaceRoot, address);
-    assertChildRunContinuable(joined, operation.kind);
+    assertChildRunContinuable(joined);
     // Return an exact, pasteable selector even when the caller omitted attempts.
     options.child = formatChildRunSelector(address.child);
   }

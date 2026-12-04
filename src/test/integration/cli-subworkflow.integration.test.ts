@@ -8,11 +8,8 @@ import { runCli } from "./helpers/cliProcess";
 import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
-import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
-import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { assertNoChildRunCopies } from "../helpers/childRunTree";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
@@ -629,11 +626,7 @@ suite("CLI sub-workflow runs", () => {
     assert.match(appended.stdout + appended.stderr, /wrapper is missing/);
   });
 
-  test("child actions reach a joined file child and its descendants, and refuse legacy children and rerun", async function () {
-    expectNoJoinedChildren(
-      "the joined child is converted into a legacy file child"
-    );
-    shadowCheckExemption = "the test writes a legacy child directly";
+  test("child actions reach a file child and its descendants and refuse rerun", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-refusals-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -672,29 +665,6 @@ suite("CLI sub-workflow runs", () => {
     );
     const rootFile = path.join(runDir, WorkflowPaths.WORKING_FILE_NAME);
     const before = await fs.readFile(rootFile, "utf8");
-    const refuse = async (selector: string, pattern: RegExp): Promise<void> => {
-      for (const command of ["continue", "append"]) {
-        const refused = await runCli(
-          [
-            command,
-            "--workflow",
-            result.workflowKey,
-            "--run",
-            result.runRef,
-            "--child",
-            selector,
-            ...(command === "append" ? ["--prompt", "refused"] : []),
-            "--json",
-            "-d",
-            root,
-          ],
-          root,
-          env
-        );
-        assert.strictEqual(refused.code, 2, refused.stderr + refused.stdout);
-        assert.match(JSON.parse(refused.stdout).error.message, pattern);
-      }
-    };
     const rerun = await runCli(
       [
         "rerun",
@@ -716,39 +686,6 @@ suite("CLI sub-workflow runs", () => {
       JSON.parse(rerun.stdout).error.message,
       /unknown option.*--child/
     );
-    // A phase 2–3 inline child had only its self-contained copy and no
-    // definitionInputs in the launch record. A joined child writes no copy
-    // any more, so the fixture is written from its join, as phase 3 would
-    // have left it.
-    const childDir = path.join(runDir, "children", inline.child, "1");
-    const manifestPath = path.join(childDir, "manifest.json");
-    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-    const originalHome = process.env.CTRLYOKE_HOME;
-    try {
-      process.env.CTRLYOKE_HOME = env.CTRLYOKE_HOME;
-      const joined = await ChildRunStore.readJoined(root, {
-        workflowKey: result.workflowKey,
-        runRef: result.runRef,
-        child: [{ segment: inline.child, attempt: 1 }],
-      } as ChildRunAddress);
-      // ctrlyoke never writes a child's own file any more (design §8), so
-      // the fixture writes it, anchored as phase 3 left it, in place of the
-      // child's `run.json`.
-      await fs.rm(path.join(childDir, "run.json"));
-      delete manifest.launchContext.definitionInputs;
-      await fs.writeFile(manifestPath, JSON.stringify(manifest));
-      await writeTrustedRunFile(
-        path.join(childDir, WorkflowPaths.WORKING_FILE_NAME),
-        joined.workingFile,
-        { launchContext: manifest.launchContext }
-      );
-    } finally {
-      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
-      else process.env.CTRLYOKE_HOME = originalHome;
-    }
-    await refuse(inline.child, /recorded before.*read-only/);
-    assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
-
     // A file child is joined too: its definition is the snapshot its parent
     // run recorded, so a child action addresses it (and the inline child
     // below it) like any joined child instead of refusing it as a copy.

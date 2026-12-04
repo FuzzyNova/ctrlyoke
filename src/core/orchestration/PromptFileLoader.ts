@@ -60,13 +60,6 @@ export class PromptFileLoader {
   private readonly lineageRepository = new WorkflowLineageRepository();
   private lastMissingAssetDirectories: string[] = [];
   private lastSchemaWarnings: WorkflowValidationWarning[] = [];
-  /**
-   * What the last load's `populateSettingsDefaults` applied, exactly as it was
-   * assigned to the definition. A joined child's launch records it
-   * (`ChildDefinitionInputs.settingsDefaults`).
-   */
-  private lastSettingsDefaults: Record<string, unknown> = {};
-
   constructor(
     private promptFileParser: PromptFileParser,
     private promptQueue: PromptQueue,
@@ -90,11 +83,6 @@ export class PromptFileLoader {
 
   getLastSchemaWarnings(): WorkflowValidationWarning[] {
     return [...this.lastSchemaWarnings];
-  }
-
-  /** The settings defaults the last load applied (see `lastSettingsDefaults`). */
-  getLastSettingsDefaults(): Record<string, unknown> {
-    return structuredClone(this.lastSettingsDefaults);
   }
 
   /**
@@ -223,15 +211,12 @@ export class PromptFileLoader {
    * straight into the queue. No draft is written: the launch is staged under
    * its parent run and the run is written from the queue when it starts
    * (`PromptQueue.promoteChildRun`). Throws on any failure.
-   * @param settingsDefaults What the launch record applied, reported as this
-   *   load's (`getLastSettingsDefaults`).
    */
   async loadJoinedChildLaunchOrThrow(
     definition: PromptFile,
     displayName: string,
     workspaceFolderPath: string,
     target: ChildRunLaunchTarget,
-    settingsDefaults: Record<string, unknown>,
     sourceDefinitionPath?: string
   ): Promise<string | undefined> {
     const workingFilePath = await this.loadParsedPromptFile(
@@ -247,7 +232,6 @@ export class PromptFileLoader {
       true,
       target
     );
-    this.lastSettingsDefaults = structuredClone(settingsDefaults);
     return workingFilePath;
   }
 
@@ -285,7 +269,6 @@ export class PromptFileLoader {
     joinedChildLaunch?: ChildRunLaunchTarget
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
-    this.lastSettingsDefaults = {};
     if (!promptFile.steps) {
       if (throwOnFailure) throw new Error("Failed to parse prompt file");
       notifyUserFeedback(
@@ -385,7 +368,6 @@ export class PromptFileLoader {
               settingsDefaultedKeys: Object.keys(defaults),
             });
             Object.assign(promptFile, defaults);
-            this.lastSettingsDefaults = structuredClone(defaults);
             Log.trace(
               `[PromptFileLoader] Populated VS Code defaults for new working file: ${Object.keys(defaults).join(", ")}`
             );

@@ -544,7 +544,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       "utf8"
     );
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 1);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 1);
     const repaired = JSON.parse(
       await fs.readFile(
         WorkflowPaths.runFilePath(tempWorkspace, workflowKey, runRef),
@@ -554,7 +554,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     assert.strictEqual(repaired._runtime?.tokenTotals?.total, 15);
     assert.strictEqual(repaired._runtime?.tokenTotals?.isFinal, true);
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 1);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 1);
     const manifest = await recorder.readManifest(filePath);
     assert.strictEqual(manifest.tokenTotals?.total, 15);
   });
@@ -1528,7 +1528,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       }
     );
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 3);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 3);
 
     const manifest = await recorder.readManifest(filePath);
     assert.strictEqual(manifest.executionState, EXECUTION_STATES.STOPPED);
@@ -1593,7 +1593,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       Date.now() + 100_000
     );
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 2);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 2);
 
     const interrupted = await recorder.readManifest(filePath);
     const newer = await recorder.readManifest(
@@ -1619,7 +1619,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
         executionState,
       }));
 
-      await manager.recoverInterruptedRun(workflowKey, runRef, 1);
+      await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 1);
 
       const manifest = await recorder.readManifest(filePath);
       assert.strictEqual(manifest.executionState, EXECUTION_STATES.STOPPED);

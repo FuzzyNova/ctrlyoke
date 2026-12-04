@@ -48,8 +48,8 @@ export async function readRootDefinitionForChildWrite(
 }
 
 export interface JoinedChainRefusals {
-  /** A legacy self-contained level (design §8): read-only. */
-  readonly legacy: string;
+  /** A launch record without the inputs needed to rebuild the child. */
+  readonly missingInputs: string;
   readonly rejected: (reason: string) => string;
   readonly missingLaunch: string;
 }
@@ -62,7 +62,7 @@ export async function readJoinedLaunches(
 ): Promise<ChildRunLaunchContext[]> {
   const chain = await ChildRunStore.readLaunchChain(stateRoot, address);
   if (chain.levels.some((level) => !level.claimsJoined))
-    throw new Error(messages.legacy);
+    throw new Error(messages.missingInputs);
   const rejected = chain.levels.find((level) => level.rejection);
   if (rejected?.rejection)
     throw new Error(messages.rejected(rejected.rejection));

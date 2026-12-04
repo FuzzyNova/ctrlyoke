@@ -619,9 +619,7 @@ export class WorkflowOrchestrator
               this.requireWorkspaceRoot(),
               address
             );
-            return joined.trusted && !joined.legacy
-              ? joined.workingFile
-              : undefined;
+            return joined.trusted ? joined.workingFile : undefined;
           },
           commitNewWrapper: (commit) => this.commitInlineNewWrapper(commit),
           sendToClient: (clientId, message) =>
@@ -2183,11 +2181,6 @@ export class WorkflowOrchestrator
     Log.info(
       "[WorkflowOrchestrator] ctrlyoke: No folder is open; waiting for the user to open one"
     );
-  }
-
-  /** True when the host window has no folder open; see {@link setWorkspaceFolderRequired}. */
-  isWorkspaceFolderRequired(): boolean {
-    return this.workspaceFolderRequired;
   }
 
   /**
@@ -6239,8 +6232,7 @@ export class WorkflowOrchestrator
     }
     const direct = directContinuationOf(child);
     assertChildRunContinuable(
-      await ChildRunStore.readJoined(stateRoot, direct),
-      action
+      await ChildRunStore.readJoined(stateRoot, direct)
     );
     await RunContinuationService.validateContinuationTarget(
       stateRoot,
@@ -6400,11 +6392,6 @@ export class WorkflowOrchestrator
     send: (message: unknown) => void
   ): void {
     this.inlineProjectionService.leaveForSwitch(clientId, send);
-  }
-
-  /** The lineage the client's open inline projection belongs to, if any. */
-  inlineProjectionBaseWorkflowKey(clientId: string): WorkflowKey | null {
-    return this.inlineProjectionService.baseWorkflowKey(clientId);
   }
 
   /**

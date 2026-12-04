@@ -33,7 +33,6 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   assertNoDerivedCopy,
   inlineWrapperStep,
-  writeChildRunFixture,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
 } from "../helpers/childRunTree";
@@ -261,47 +260,5 @@ suite("child run readers on a joined tree (design §5.2)", () => {
     );
     const rootFile = WorkflowPaths.runFilePath(root, KEY, RUN);
     assert.strictEqual(WorkflowPaths.agentWorkingFilePath(rootFile), rootFile);
-  });
-
-  test("a self-contained file child keeps reading, and naming, its own file", async () => {
-    const fileKey = "file-child-tree" as WorkflowKey;
-    await writeRootRunFixture({
-      stateRoot: root,
-      workflowKey: fileKey,
-      runRef: RUN,
-      steps: [
-        {
-          type: "workflow",
-          workflow: "child.yaml",
-          _runtime: { stepId: "f1", childRun: { attempt: 1 } },
-        } as WorkflowStep,
-      ],
-    });
-    const child: ChildRunPath = [{ segment: "f1", attempt: 1 }];
-    const { runFilePath } = await writeChildRunFixture({
-      stateRoot: root,
-      workflowKey: fileKey,
-      runRef: RUN,
-      child,
-    });
-    const address = WorkflowPaths.childAddressOf(
-      { workflowKey: fileKey, runRef: RUN },
-      child
-    );
-    const file = await ChildRunStore.readRunFileForDisplay(root, address);
-    assert.strictEqual(
-      (file.steps?.[0] as { prompt?: string }).prompt,
-      "child step 1"
-    );
-    assert.strictEqual(await ChildRunStore.runExists(root, address), true);
-    assert.strictEqual(
-      WorkflowPaths.agentWorkingFilePath(runFilePath),
-      runFilePath
-    );
-    const records = await ChildRunStore.readParentStepRecords(root, {
-      workflowKey: fileKey,
-      runRef: RUN,
-    });
-    assert.strictEqual(records.steps[0]._runtime?.stepId, "f1");
   });
 });

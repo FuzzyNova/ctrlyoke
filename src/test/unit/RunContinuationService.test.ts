@@ -17,7 +17,6 @@ import {
 } from "../../types/DashboardConstants";
 import {
   assertEditableDuringExecution,
-  RUN_CONTINUATION_ACTIONS,
   RunContinuationService,
 } from "../../core/orchestration/RunContinuationService";
 import {
@@ -32,10 +31,6 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
-import {
-  ChildRunDirectActionError,
-  directContinuationOf,
-} from "../../core/orchestration/ChildRunDirectAction";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   RunRef,
@@ -2895,7 +2890,10 @@ suite("RunContinuationService child run addresses", () => {
         1,
         100
       );
-    await assert.rejects(append, ChildRunDirectActionError);
+    await assert.rejects(
+      append,
+      /launch record has no definition inputs|Child run state is missing/
+    );
     await assert.rejects(
       () =>
         RunContinuationService.validateContinuationTarget(
@@ -2913,12 +2911,12 @@ suite("RunContinuationService child run addresses", () => {
           { updates: { prompt: "edited" } },
           1
         ),
-      ChildRunDirectActionError
+      /launch record has no definition inputs|Child run state is missing/
     );
     await assert.rejects(
       () =>
         RunContinuationService.removeStepsAtRun(workspaceRoot, address, [0], 1),
-      ChildRunDirectActionError
+      /launch record has no definition inputs|Child run state is missing/
     );
     await assert.rejects(
       () =>
@@ -2928,88 +2926,8 @@ suite("RunContinuationService child run addresses", () => {
           [0],
           1
         ),
-      ChildRunDirectActionError
+      /launch record has no definition inputs|Child run state is missing/
     );
-  });
-
-  test("a legacy self-contained child refuses continue, append, edits and claims with one typed error (design §8)", async () => {
-    // The fixture is written the phase 2 way: the child's own full run file.
-    const address = childAddress();
-    const childFile = WorkflowPaths.childRunFilePath(
-      workspaceRoot,
-      workflowKey,
-      runRef,
-      [...childPath]
-    );
-    const before = await fs.readFile(childFile, "utf8");
-    const legacy =
-      /recorded before sub-workflow runs joined their parent run and is read-only/;
-    const refusals: Array<[string, () => Promise<unknown>]> = [
-      [
-        "continue",
-        () =>
-          RunContinuationService.validateContinuationTarget(
-            workspaceRoot,
-            directContinuationOf(address),
-            new WorkflowLineageRepository(),
-            RUN_CONTINUATION_ACTIONS.CONTINUE
-          ),
-      ],
-      [
-        "append",
-        () =>
-          RunContinuationService.appendStepsToRun(
-            workspaceRoot,
-            address,
-            [{ prompt: "more" }],
-            1,
-            100
-          ),
-      ],
-      [
-        "edit",
-        () =>
-          RunContinuationService.editStepAtRun(
-            workspaceRoot,
-            address,
-            0,
-            { updates: { prompt: "edited" } },
-            1
-          ),
-      ],
-      [
-        "remove",
-        () =>
-          RunContinuationService.removeStepsAtRun(
-            workspaceRoot,
-            address,
-            [0],
-            1
-          ),
-      ],
-      [
-        "claim",
-        () =>
-          RunContinuationService.claimStepAtRun(workspaceRoot, address, "s1"),
-      ],
-    ];
-    for (const [label, action] of refusals) {
-      await assert.rejects(
-        action,
-        (error: unknown) =>
-          error instanceof ChildRunDirectActionError &&
-          legacy.test(error.message),
-        label
-      );
-    }
-    assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
-    const parentFile = JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
-        "utf8"
-      )
-    ) as WorkingFile;
-    assert.strictEqual(parentFile.steps?.length, 1);
   });
 
   test("a root run's pending rewind still admits editing the root while a child address is refused", async () => {
@@ -3047,7 +2965,7 @@ suite("RunContinuationService child run addresses", () => {
           { updates: { prompt: "edited" } },
           1
         ),
-      ChildRunDirectActionError
+      /launch record has no definition inputs|Child run state is missing/
     );
     assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
     // The root run itself may still be edited under its own rewind.

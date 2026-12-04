@@ -87,8 +87,7 @@ export interface InlineProjectionFrame {
   fileChild?: true;
   /**
    * The snapshot a file level was projected from, with the checkouts its run
-   * used, for the source-changed check (§6). Absent on any other frame and on
-   * a legacy file child (no snapshot).
+   * used, for the source-changed check (§6). Absent on inline frames.
    */
   fileSource?: FrameFileSource;
   /** Whether the wrapper exists in the parent. */

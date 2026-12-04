@@ -739,8 +739,8 @@ suite("RunLifecycleService resident reconciliation", () => {
     const service = createService(idle);
     // Neither the root's `runRef` nor the child's bare run ref names it.
     assert.strictEqual(
-      await service.findCurrentResidentInstanceForRunAddress(childAddress),
-      idle
+      await service.reconcileResidentWithRunFile(idle, childAddress),
+      undefined
     );
     assert.strictEqual(idle.resyncCount, 1);
 

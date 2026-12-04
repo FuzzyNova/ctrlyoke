@@ -497,10 +497,6 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     );
   }
 
-  clearRunHistoryCache(): void {
-    this.runHistoryCache.clear();
-  }
-
   dropClientPin(clientId: string): void {
     this.releaseClientPin(clientId);
     const run = this.rowRuns.get(clientId);

@@ -1,3 +1,5 @@
+import type { SubWorkflowStep } from "../../types/CtrlYokeTypes";
+import { readRunFileOfQueuePath } from "../helpers/childRunTree";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import * as assert from "assert";
@@ -32,7 +34,7 @@ import {
 import { STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS } from "../../utils/TextUtils";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import {
-  writeChildRunFixture,
+  writeReadableChildRunFixture,
   writeJoinedChildRunFixture,
   inlineWrapperStep,
 } from "../helpers/childRunTree";
@@ -85,7 +87,7 @@ import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { ProjectStateRegistry } from "../../utils/ProjectStateRegistry";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
 import {
   initializeRunHistoryLocation,
   isRunHistoryLocationInitialized,
@@ -283,7 +285,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       JSON.stringify(descriptor),
       "utf8"
     );
-    await writeTrustedRunFile(runFilePath, workingFile);
+    await writeJoinedRunFileFixture(runFilePath, workingFile);
     if (!options.draftOnly) {
       const recorder = new TimelineRecorder();
       const manifestPath = await recorder.initializeRunAt(
@@ -349,7 +351,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: 1,
       executionState: EXECUTION_STATES.RUNNING,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     const ownerToken = `mcp-${suffix}-owner`;
     await WorkflowLockManager.acquireLock(workspaceRoot, run.workflowKey, {
@@ -387,7 +389,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile.parallelGroups = [
       { id: groupId, startIndex: 1, endIndex: 3, failFast: true },
     ];
-    await writeTrustedRunFile(active.run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(active.run.runFilePath, workingFile);
     process.env.CTRLYOKE_PROMPT_INDEX = "1";
     process.env.CTRLYOKE_PARALLEL_GROUP_ID = groupId;
     return active;
@@ -1507,7 +1509,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(parent.runFilePath, "utf8")
     ) as WorkingFile;
     parentFile.steps = [{ type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" }];
-    await writeTrustedRunFile(parent.runFilePath, parentFile);
+    await writeJoinedRunFileFixture(parent.runFilePath, parentFile);
     const parentManifest = WorkflowPaths.manifestPath(
       workspaceRoot,
       parent.workflowKey,
@@ -1681,7 +1683,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         await fs.readFile(run.runFilePath, "utf8")
       ) as WorkingFile;
       file.steps![0] = wrapper;
-      await writeTrustedRunFile(run.runFilePath, file);
+      await writeJoinedRunFileFixture(run.runFilePath, file);
       const child = [{ segment: "nested", attempt: 1 }] as const;
       await writeJoinedChildRunFixture({
         stateRoot: workspaceRoot,
@@ -1725,7 +1727,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           { startedAt: 1 }
         );
       }
-      await writeTrustedRunFile(run.runFilePath, file);
+      await writeJoinedRunFileFixture(run.runFilePath, file);
       for (const [index, segment] of [
         [1, "own"],
         [2, "sibling"],
@@ -1820,7 +1822,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           await fs.readFile(run.runFilePath, "utf8")
         ) as WorkingFile;
         file.steps![0] = wrapper;
-        await writeTrustedRunFile(run.runFilePath, file);
+        await writeJoinedRunFileFixture(run.runFilePath, file);
         const childPath = [{ segment: "nested", attempt: 1 }] as const;
         const child = await writeJoinedChildRunFixture({
           stateRoot: workspaceRoot,
@@ -1903,7 +1905,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
   }
 
-  test("mutation descendant selectors reuse the read lane restriction and refuse file children", async () => {
+  test("mutation descendant selectors reuse the read lane restriction", async () => {
     const server = await setup();
     const { run, ownerToken } = await prepareAttachedGroupRun("mutation-scope");
     try {
@@ -1915,8 +1917,8 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         workflow: "file.yaml",
         _runtime: { stepId: "sibling" },
       };
-      await writeTrustedRunFile(run.runFilePath, workingFile);
-      await writeChildRunFixture({
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+      await writeReadableChildRunFixture({
         stateRoot: workspaceRoot,
         workflowKey: run.workflowKey,
         runRef: run.runRef,
@@ -1948,13 +1950,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
             run: { ...requested, workflowKey: "outside" },
           }),
           /must be this workflow or a descendant/
-        );
-      }
-      process.env.CTRLYOKE_PROMPT_INDEX = "2";
-      for (const [tool, args] of calls) {
-        await assert.rejects(
-          server.invokeTool(tool, { ...args, run: requested }),
-          /Cannot act on a sub-workflow child run directly/
         );
       }
       assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
@@ -2025,7 +2020,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       { prompt: "inherits the workflow" },
       { type: "script", script: "npm test" },
     ];
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -2039,7 +2034,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
 
     delete workingFile.resumeSession;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const unset = responseJson(await server.invokeTool("workflow_status", {}));
 
     assert.strictEqual(
@@ -2076,7 +2071,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         onFail: "retry",
       },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
     assert.deepStrictEqual(status.metadata.conditionPresets, [
@@ -2109,7 +2104,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       committed: { script: "git status --porcelain" },
       inspect: { script: 'node "$BUG_FILE"', params: ["BUG_FILE"] },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -2141,7 +2136,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     inherited.endCondition = { script: "workflow gate" };
-    await writeTrustedRunFile(run.runFilePath, inherited);
+    await writeJoinedRunFileFixture(run.runFilePath, inherited);
     const inheritedResult = responseJson(
       await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
         position: "end",
@@ -2210,7 +2205,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     delete workingFile.steps![2]._runtime?.completedAt;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -2285,7 +2280,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     delete workingFile.steps![1]._runtime?.completedAt;
     delete workingFile.steps![2]._runtime?.completedAt;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -2353,7 +2348,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       workingFile.steps![0]._runtime!.stepId = "step-id-a";
       workingFile.steps![1]._runtime!.stepId = "step-id-b";
       delete workingFile.steps![1]._runtime?.completedAt;
-      await writeTrustedRunFile(run.runFilePath, workingFile);
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
       process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
       const liveFile = WorkflowPaths.liveUsagePath(
         workspaceRoot,
@@ -2530,7 +2525,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       // The caller belongs to the attached run, never to a descendant.
       process.env.CTRLYOKE_STEP_TARGET = "step-id-b";
       const child = [{ segment: "step-a", attempt: 1 }];
-      await writeChildRunFixture({
+      await writeReadableChildRunFixture({
         stateRoot: workspaceRoot,
         workflowKey: run.workflowKey,
         runRef: run.runRef,
@@ -2599,7 +2594,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       type: STEP_TYPES.WORKFLOW,
       workflow: "child.ctrlyoke.yaml",
     };
-    await writeTrustedRunFile(run.runFilePath, parentFile);
+    await writeJoinedRunFileFixture(run.runFilePath, parentFile);
     const manifestPath = WorkflowPaths.manifestPath(
       workspaceRoot,
       run.workflowKey,
@@ -2678,7 +2673,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
     // step-a settled its child at index 0; the queue was reordered since.
     parentFile.steps = [settled("step-b"), settled("step-a", 1)];
-    await writeTrustedRunFile(run.runFilePath, parentFile);
+    await writeJoinedRunFileFixture(run.runFilePath, parentFile);
     await new TimelineRecorder().appendEvents(
       WorkflowPaths.manifestPath(workspaceRoot, run.workflowKey, run.runRef),
       [
@@ -2741,7 +2736,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         workflow: { prompt: "shorthand prompt", worktree: true },
       },
     ] as unknown as WorkflowStep[];
-    await writeTrustedRunFile(run.runFilePath, parentFile);
+    await writeJoinedRunFileFixture(run.runFilePath, parentFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     const expected = [
       "Inline workflow: 3 steps + final step",
@@ -2797,7 +2792,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       },
       { type: "script", script: "npm test" },
     ];
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -2824,7 +2819,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
 
     delete workingFile.executionMode;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const unset = responseJson(await server.invokeTool("workflow_status", {}));
     assert.strictEqual(
       unset.metadata.executionMode,
@@ -3241,7 +3236,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: workingFile.steps?.length ?? 0,
       finalStep: { phase: FINAL_STEP_PHASES.FINAL_STEP, loopCount: 1 },
     };
-    await writeTrustedRunFile(active.run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(active.run.runFilePath, workingFile);
     process.env.CTRLYOKE_MCP_CLI_MODE = "true";
 
     const posted = responseJson(
@@ -3281,7 +3276,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: workingFile.steps?.length ?? 0,
       finalStep: undefined,
     };
-    await writeTrustedRunFile(active.run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(active.run.runFilePath, workingFile);
     process.env.CTRLYOKE_MCP_CLI_MODE = "true";
 
     await assert.rejects(
@@ -3407,7 +3402,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       ) as WorkingFile;
       authored.priorContext = { parent: "previous" };
       (authored.steps?.[2] as PromptStep).prompt = "plan from $parent:all";
-      await writeTrustedRunFile(run.runFilePath, authored);
+      await writeJoinedRunFileFixture(run.runFilePath, authored);
       const before = await fs.readFile(run.runFilePath, "utf8");
       const refusal = /is set by the workflow author, not through this tool \(/;
       const read = async () =>
@@ -3596,7 +3591,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     initial.executionMode = EXECUTION_MODES.INTERACTIVE;
-    await writeTrustedRunFile(run.runFilePath, initial);
+    await writeJoinedRunFileFixture(run.runFilePath, initial);
     try {
       await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, { index: 2, updates });
       const updated = JSON.parse(
@@ -3762,7 +3757,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       ) as WorkingFile;
       (seeded.steps?.[2] as PromptStep).prompt =
         "plan with $parent:previous and $parent:step:1";
-      await writeTrustedRunFile(run.runFilePath, seeded);
+      await writeJoinedRunFileFixture(run.runFilePath, seeded);
       const refused = /set by the workflow author, not through this tool/;
 
       // Re-sending the existing selectors, in any order, around other text.
@@ -3857,7 +3852,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     workingFile.harness = HARNESS_IDS.CLAUDE_CLI;
     workingFile.executionMode = EXECUTION_MODES.HEADLESS;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -3961,7 +3956,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       committed: { script: "git status --porcelain" },
       ready: { script: "npm run typecheck" },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -4072,7 +4067,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         maxRetries: 1,
       },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
@@ -4162,7 +4157,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
 
     afterEdit.conditions!.committed.script = "echo changed later";
-    await writeTrustedRunFile(run.runFilePath, afterEdit);
+    await writeJoinedRunFileFixture(run.runFilePath, afterEdit);
     const later = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
@@ -4185,7 +4180,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile.conditions = {
       committed: { script: "git status --porcelain" },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     await assert.rejects(
@@ -4237,7 +4232,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = { committed: { script: "git status" } };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     for (const name of ["constructor", "__proto__"]) {
@@ -4294,7 +4289,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       committed: { script: "git status --porcelain", operator: "isEmpty" },
     };
     if (worktreePresets) workingFile.worktreePresets = worktreePresets;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     return run;
   }
@@ -4313,7 +4308,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       lane: { mode: "managed", merge: true, setup: "npm ci\necho ready" },
       scratch: { mode: "managed", keep: true },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
     assert.deepStrictEqual(status.metadata.worktreePresets, [
@@ -4398,7 +4393,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     // The preset was copied by value: editing it later leaves queued lanes alone.
     persisted.worktreePresets!.lane.setup = "echo changed later";
     persisted.worktreePresets!.lane.merge = false;
-    await writeTrustedRunFile(run.runFilePath, persisted);
+    await writeJoinedRunFileFixture(run.runFilePath, persisted);
     const later = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
@@ -4517,7 +4512,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       lane: { mode: "managed", merge: true, setup: "npm ci" },
       solo: { mode: "managed", keep: true },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
   }
 
   async function readStep(run: RunFixture, index: number) {
@@ -4718,7 +4713,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           await fs.readFile(run.runFilePath, "utf8")
         ) as WorkingFile;
         workingFile.steps![2] = step;
-        await writeTrustedRunFile(run.runFilePath, workingFile);
+        await writeJoinedRunFileFixture(run.runFilePath, workingFile);
         const before = await fs.readFile(run.runFilePath, "utf8");
         for (const args of [
           { updates: { prompt: "rewritten" } },
@@ -4771,7 +4766,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
             ...extra,
           },
         } as WorkflowStep;
-        await writeTrustedRunFile(run.runFilePath, workingFile);
+        await writeJoinedRunFileFixture(run.runFilePath, workingFile);
         const before = await fs.readFile(run.runFilePath, "utf8");
         for (const args of [
           { updates: { prompt: "rewritten" } },
@@ -4836,7 +4831,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         },
         resolvedWorkflow: snapshot,
       } as unknown as WorkflowStep;
-      await writeTrustedRunFile(run.runFilePath, workingFile);
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
       const before = await fs.readFile(run.runFilePath, "utf8");
       await assert.rejects(
         server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
@@ -4965,7 +4960,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       workflow: { prompt: "in the main checkout", worktree: false },
       _runtime: { startedAt: 3 },
     } as WorkflowStep;
-    await writeTrustedRunFile(active.run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(active.run.runFilePath, workingFile);
     await addLanePresets(active.run);
     // With the main checkout as the run's root, so the join is admitted only
     // because this lane does not merge.
@@ -5102,7 +5097,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const server = await setup();
     const run = await createLaneRun("live-lane");
     // The lane's child runs under the parent run; only its run file is read.
-    await writeTrustedRunFile(
+    await writeJoinedRunFileFixture(
       WorkflowPaths.childRunFilePath(
         workspaceRoot,
         run.workflowKey,
@@ -5143,7 +5138,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         },
       }
     );
-    await writeTrustedRunFile(
+    await writeJoinedRunFileFixture(
       WorkflowPaths.childRunFilePath(
         workspaceRoot,
         run.workflowKey,
@@ -5176,7 +5171,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       run.runRef,
       nestedPath
     );
-    await writeTrustedRunFile(
+    await writeJoinedRunFileFixture(
       WorkflowPaths.childRunFilePath(
         workspaceRoot,
         run.workflowKey,
@@ -5193,11 +5188,15 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.steps = [
-      ...workingFile.steps!,
+      workingFile.steps![0],
       {
         type: STEP_TYPES.WORKFLOW,
         name: "Lane",
-        workflow: { prompt: "work", worktree: { mode: "managed" } },
+        workflow: (
+          workingFile.steps!.find(
+            (step) => step._runtime?.stepId === "lane"
+          ) as SubWorkflowStep
+        ).workflow,
         _runtime: {
           stepId: "lane",
           startedAt: 5,
@@ -5206,7 +5205,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       } as WorkflowStep,
     ];
     workingFile._runtime = { ...workingFile._runtime!, currentIndex: 1 };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
 
     const dead = responseJson(await server.invokeTool("workflow_status", {}));
     assert.strictEqual(dead.steps[1].childRun.activeChildren, undefined);
@@ -5270,7 +5269,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       worktree: { mode: "managed", branchName: "ctrlyoke/live-lane" },
     });
     workingFile._runtime!.executionState = EXECUTION_STATES.COMPLETED;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const finishedRoot = responseJson(
       await server.invokeTool("workflow_status", {})
     );
@@ -5279,12 +5278,12 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       undefined
     );
     workingFile._runtime!.executionState = EXECUTION_STATES.RUNNING;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const nested = JSON.parse(
-      await fs.readFile(nestedFile, "utf8")
+      JSON.stringify(await readRunFileOfQueuePath(workspaceRoot, nestedFile))
     ) as WorkingFile;
     nested._runtime!.finalStep!.completedAt = 10;
-    await writeTrustedRunFile(nestedFile, nested);
+    await writeJoinedRunFileFixture(nestedFile, nested);
     const settled = responseJson(
       await server.invokeTool("workflow_status", {})
     );
@@ -5307,17 +5306,20 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       run.runRef,
       lanePath
     );
-    const lane = JSON.parse(await fs.readFile(laneFile, "utf8")) as WorkingFile;
+    const lane = (await readRunFileOfQueuePath(
+      workspaceRoot,
+      laneFile
+    )) as WorkingFile;
     lane._runtime!.executionState = EXECUTION_STATES.PAUSED;
     nested._runtime!.executionState = EXECUTION_STATES.PAUSED;
-    await writeTrustedRunFile(laneFile, lane);
-    await writeTrustedRunFile(nestedFile, nested);
+    await writeJoinedRunFileFixture(laneFile, lane);
+    await writeJoinedRunFileFixture(nestedFile, nested);
     const stalePaused = responseJson(
       await server.invokeTool("workflow_status", {})
     );
     assert.strictEqual(stalePaused.steps[1].childRun.activeChildren, undefined);
     workingFile._runtime!.executionState = EXECUTION_STATES.PAUSED;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const paused = responseJson(await server.invokeTool("workflow_status", {}));
     assert.strictEqual(
       paused.steps[1].childRun.activeChildren[0].child,
@@ -5338,7 +5340,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     };
     workingFile.steps = [step];
     workingFile._runtime!.currentIndex = 0;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const paths: ChildRunPathEntry[][] = [];
     for (let depth = 1; depth <= 35; depth++) {
       const childPath = Array.from({ length: depth }, () => ({
@@ -5353,16 +5355,13 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         childPath
       );
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(
-        file,
-        JSON.stringify({
-          steps: [step],
-          _runtime: {
-            currentIndex: 0,
-            executionState: EXECUTION_STATES.RUNNING,
-          },
-        })
-      );
+      await writeJoinedRunFileFixture(file, {
+        steps: [step],
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.RUNNING,
+        },
+      });
     }
     await fs.writeFile(
       WorkflowPaths.runnerLockPath(workspaceRoot, run.workflowKey),
@@ -5402,7 +5401,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       committed: { script: "git status --porcelain", maxRetries: 1 },
       inspect: { script: 'node "$FILE"', params: ["FILE"] },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     await assert.rejects(
@@ -5535,7 +5534,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     workingFile.harness = HARNESS_IDS.CODEX_CLI;
     workingFile.executionMode = EXECUTION_MODES.INTERACTIVE;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const inheritedInteractive = responseJson(
@@ -5583,7 +5582,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     workingFile.harness = HARNESS_IDS.CLAUDE_CLI;
     workingFile.executionMode = EXECUTION_MODES.HEADLESS;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -5636,7 +5635,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: 2,
       executionState: EXECUTION_STATES.RUNNING,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     const before = await fs.readFile(run.runFilePath, "utf8");
 
@@ -5711,7 +5710,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         onFail: "stopWorkflow",
         _runtime: { stepId: "script-step-2" },
       };
-      await writeTrustedRunFile(run.runFilePath, file);
+      await writeJoinedRunFileFixture(run.runFilePath, file);
 
       const beforePromptEdit = await fs.readFile(run.runFilePath, "utf8");
       await assert.rejects(
@@ -5883,7 +5882,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       workingFile.parallelGroups = [
         { id: "group-reorder", startIndex: 2, endIndex: 3, failFast: true },
       ];
-      await writeTrustedRunFile(run.runFilePath, workingFile);
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
 
       const result = responseJson(
         await server.invokeTool(MCP_REORDER_STEPS_TOOL_NAME, {
@@ -5930,7 +5929,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           failFast: true,
         },
       ];
-      await writeTrustedRunFile(run.runFilePath, workingFile);
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
 
       const result = responseJson(
         await server.invokeTool(MCP_REORDER_STEPS_TOOL_NAME, {
@@ -6099,7 +6098,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.harness = "claude-cli";
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const capabilitiesDirectory = path.join(workspaceRoot, ".ctrlyoke");
     await fs.mkdir(capabilitiesDirectory, { recursive: true });
     await fs.writeFile(
@@ -6378,7 +6377,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     workingFile.steps = workingFile.steps?.map((step) => ({
       prompt: (step as { prompt: string }).prompt,
     })) as WorkflowStep[];
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -6645,7 +6644,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     workingFile.maxSteps = "{{cap}}" as unknown as number;
     workingFile.vars = { cap: "5" };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -6672,7 +6671,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         "Workflow stopped - Maximum execution time reached (601s / 600s).",
     };
     workingFile._runtime!.stopReason = stopReason;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -6704,7 +6703,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       message: "Paused: claude-cli 5 hour window is 93% used",
     };
     workingFile._runtime!.pauseReason = pauseReason;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
     assert.deepStrictEqual(status.metadata.pauseReason, pauseReason);
@@ -6822,7 +6821,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: workingFile._runtime?.currentIndex ?? 0,
       executionState: EXECUTION_STATES.RUNNING,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     await WorkflowLockManager.acquireLock(workspaceRoot, run.workflowKey, {
       schemaVersion: 2,
@@ -6910,7 +6909,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: 1,
       executionState: EXECUTION_STATES.RUNNING,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     await WorkflowLockManager.acquireLock(workspaceRoot, run.workflowKey, {
       schemaVersion: 2,
@@ -7046,7 +7045,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         admission: PARALLEL_GROUP_ADMISSION.ACCEPTING,
       },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     try {
       const result = responseJson(
         await invokeAppendHandler(server, {
@@ -7098,7 +7097,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         admission: PARALLEL_GROUP_ADMISSION.ACCEPTING,
       },
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     const before = await fs.readFile(run.runFilePath, "utf8");
     try {
       await assert.rejects(
@@ -7166,7 +7165,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         startedAt: 3,
       },
     };
-    await writeTrustedRunFile(finalRun.runFilePath, finalFile);
+    await writeJoinedRunFileFixture(finalRun.runFilePath, finalFile);
     await rejectJoin(finalRun, /final step/i);
 
     for (const [suffix, state] of [
@@ -7184,7 +7183,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         currentIndex: file._runtime?.currentIndex ?? 0,
         executionState: state,
       };
-      await writeTrustedRunFile(run.runFilePath, file);
+      await writeJoinedRunFileFixture(run.runFilePath, file);
       await rejectJoin(run, /state|executing|running/i, ownerToken);
     }
 
@@ -7306,7 +7305,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: -1,
       executionState: EXECUTION_STATES.RUNNING,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -7343,7 +7342,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       currentIndex: 0,
       executionState: EXECUTION_STATES.PAUSED,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const result = responseJson(
@@ -7377,7 +7376,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
           await fs.readFile(run.runFilePath, "utf8")
         ) as WorkingFile;
         file._runtime = { ...file._runtime!, executionState: state };
-        await writeTrustedRunFile(run.runFilePath, file);
+        await writeJoinedRunFileFixture(run.runFilePath, file);
 
         const append = server.invokeTool("append_step", {
           position: "end",
@@ -7433,7 +7432,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         currentIndex: 2,
         executionState: EXECUTION_STATES.PAUSED,
       };
-      await writeTrustedRunFile(run.runFilePath, file);
+      await writeJoinedRunFileFixture(run.runFilePath, file);
 
       for (const [toolName, args] of [
         [
@@ -7612,7 +7611,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       ...step,
       _runtime: { startedAt: 1 },
     }));
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -7642,7 +7641,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       completedAt: 2,
       terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
     };
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -7665,7 +7664,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       { prompt: "x".repeat(STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS + 50) },
       { prompt: "short" },
     ];
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -7714,7 +7713,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       },
       { prompt: "Review the build" },
     ];
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
@@ -7748,7 +7747,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.schemaVersion = 2;
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     await assert.rejects(
@@ -7817,7 +7816,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       { prompt: "running", _runtime: { startedAt: 1 } },
       { prompt: "pending" },
     ] as WorkflowStep[];
-    await writeTrustedRunFile(run.runFilePath, workingFile);
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
     const unchanged = responseJson(

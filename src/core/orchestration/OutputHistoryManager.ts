@@ -1254,16 +1254,7 @@ export class OutputHistoryManager {
     this.refreshSearchIndex();
   }
 
-  /** Finalize the exact interrupted run after startup detects a dead owner. */
-  async recoverInterruptedRun(
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
-    stepCount: number
-  ): Promise<void> {
-    await this.recoverInterruptedRunAt({ workflowKey, runRef }, stepCount);
-  }
-
-  /** As `recoverInterruptedRun`, for a top-level run or a child run in its tree. */
+  /** Finalize the exact interrupted root or child run after detecting a dead owner. */
   async recoverInterruptedRunAt(
     address: RunAddress,
     stepCount: number
@@ -2199,14 +2190,6 @@ export class OutputHistoryManager {
         this._workspaceFolderPath,
         address
       );
-      if (
-        address.child &&
-        !(await ChildRunStore.isJoined(
-          this._workspaceFolderPath,
-          address as ChildRunAddress
-        ))
-      )
-        return;
       const statePath = address.child
         ? WorkflowPaths.childRunStatePath(
             this._workspaceFolderPath,

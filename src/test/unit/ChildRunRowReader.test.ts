@@ -13,7 +13,7 @@ import {
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { childAddressOf } from "../../utils/WorkflowPaths";
 import {
-  writeChildRunFixture,
+  writeReadableChildRunFixture as writeChildRunFixture,
   writeJoinedChildRunFixture,
   inlineWrapperStep,
   orphanRootWrapper,
@@ -24,6 +24,9 @@ import {
 } from "../helpers/inlineProjectionHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import { Log } from "../../utils/Log";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
 
 suite("ChildRunRowReader", () => {
   let root: string;
@@ -50,6 +53,54 @@ suite("ChildRunRowReader", () => {
       await new ChildRunRowReader().read(root, parent.runAddress, working),
       []
     );
+  });
+
+  test("skips a child directory without run.json with a warning and refuses addressed reads", async () => {
+    const wrapper = inlineWrapperStep("wrapper", [
+      { stepId: "one", prompt: "one" },
+    ]);
+    const parent = await createRunParent(root, [wrapper], 0);
+    const working = await readWorkingFile(parent.runPath);
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const fixture = await writeJoinedChildRunFixture({
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: [{ segment, attempt: 1 }],
+      wrapper: working.steps![0] as typeof wrapper,
+    });
+    const address = childAddressOf(parent.runAddress, [
+      { segment, attempt: 1 },
+    ]);
+    await fs.rm(fixture.statePath);
+    // A former development layout must not restore display support.
+    await fs.writeFile(
+      path.join(fixture.dir, WorkflowPaths.WORKING_FILE_NAME),
+      JSON.stringify({ steps: [{ prompt: "stale copy" }] })
+    );
+    const warnings: string[] = [];
+    const warn = Log.warn;
+    Log.warn = (...args) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      assert.deepStrictEqual(
+        await new ChildRunRowReader().read(root, parent.runAddress, working),
+        []
+      );
+      assert.match(
+        warnings.join(" "),
+        /Skipped unreadable child.*Child run state is missing:.*run.json/
+      );
+      for (const read of [
+        () => ChildRunStore.readRunFileForDisplay(root, address),
+        () => ChildRunStore.readRunRuntime(root, address),
+      ])
+        await assert.rejects(read, /Child run state is missing:.*run.json/);
+      assert.strictEqual(await ChildRunStore.runExists(root, address), false);
+    } finally {
+      Log.warn = warn;
+    }
   });
 
   test("counts joined follow-ups since the latest settlement only", async () => {
@@ -217,7 +268,7 @@ suite("ChildRunRowReader", () => {
       child: [{ segment: "final-2", attempt: 1 }],
     });
     const running = JSON.parse(await fs.readFile(first.runFilePath, "utf8"));
-    running._runtime.currentIndex = 0;
+    running.runtime.currentIndex = 0;
     await fs.writeFile(first.runFilePath, JSON.stringify(running));
     for (const [file, total] of [
       [first.manifestPath!, 10],
@@ -438,7 +489,7 @@ suite("ChildRunRowReader", () => {
     const read = async () =>
       (await reader.read(root, parent.runAddress, working))[0];
     const run = JSON.parse(await fs.readFile(child.runFilePath, "utf8"));
-    run._runtime.currentIndex = 0;
+    run.runtime.currentIndex = 0;
     await fs.writeFile(child.runFilePath, JSON.stringify(run));
 
     await fs.writeFile(parentEvents, `${settlement("first")}\n`);

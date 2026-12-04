@@ -3,7 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -731,40 +731,37 @@ suite("SubWorkflowLauncher", () => {
       ]);
       const runFile = WorkflowPaths.runAddressFilePath(stateRoot, address);
       await fs.mkdir(path.dirname(runFile), { recursive: true });
-      await fs.writeFile(
-        runFile,
-        JSON.stringify({
-          steps: [
-            {
-              prompt: "lane",
-              _runtime: { harness: "claude-cli", model: "opus" },
-            },
-          ],
-          _runtime: {
-            currentIndex: 1,
-            executionState: EXECUTION_STATES.COMPLETED,
-            worktree: {
-              schemaVersion: 1,
-              mode: WORKTREE_MODES.MANAGED,
-              origin: "created",
-              branchName: "ctrlyoke/lane/run-1",
-              worktreePath: "/tmp/worktree",
-              executionRoot: "/tmp/worktree",
-              executionCheckoutRoot: "/tmp/worktree",
-              sourceCheckoutRoot: "/tmp/source",
-              namedWorkspaceRoots: [],
-              baseCommit: "abc",
-              finalBranchTip: "def",
-              mergeOutcome: "merged",
-              lifecycleOwner: "ctrlyoke",
-              lifecycleState: "settled",
-              directoryState: "removed",
-              branchState: "present",
-              updatedAt: 1,
-            },
+      await writeJoinedRunFileFixture(runFile, {
+        steps: [
+          {
+            prompt: "lane",
+            _runtime: { harness: "claude-cli", model: "opus" },
           },
-        })
-      );
+        ],
+        _runtime: {
+          currentIndex: 1,
+          executionState: EXECUTION_STATES.COMPLETED,
+          worktree: {
+            schemaVersion: 1,
+            mode: WORKTREE_MODES.MANAGED,
+            origin: "created",
+            branchName: "ctrlyoke/lane/run-1",
+            worktreePath: "/tmp/worktree",
+            executionRoot: "/tmp/worktree",
+            executionCheckoutRoot: "/tmp/worktree",
+            sourceCheckoutRoot: "/tmp/source",
+            namedWorkspaceRoots: [],
+            baseCommit: "abc",
+            finalBranchTip: "def",
+            mergeOutcome: "merged",
+            lifecycleOwner: "ctrlyoke",
+            lifecycleState: "settled",
+            directoryState: "removed",
+            branchState: "present",
+            updatedAt: 1,
+          },
+        },
+      });
       const factory = new FakeFactory();
       const launcher = new SubWorkflowLauncher(factory.create);
 
@@ -1047,7 +1044,7 @@ suite("SubWorkflowLauncher", () => {
             ? { ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"] }
             : undefined
         );
-        await writeTrustedRunFile(
+        await writeJoinedRunFileFixture(
           WorkflowPaths.runFilePath(stateRoot, key, runRef),
           { steps: [] },
           runRef === withContext

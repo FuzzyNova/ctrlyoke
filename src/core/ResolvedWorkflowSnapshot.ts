@@ -275,16 +275,3 @@ export function carryResolvedWorkflow<T extends WorkflowStep>(
 ): T {
   return carryStep(previous, next);
 }
-
-/**
- * `newBody`, an inline body taken from a client, with every file wrapper's
- * snapshot dropped and then carried from `oldBody`'s wrapper of the same
- * stable id (or unique file reference after re-keying). Only the shown level and the inline
- * bodies below it are walked: a recorded snapshot is kept as it stands.
- */
-export function carryResolvedWorkflows(
-  oldBody: AuthoredInlineWorkflowDefinition | undefined,
-  newBody: AuthoredInlineWorkflowDefinition
-): AuthoredInlineWorkflowDefinition {
-  return carryDefinition(oldBody, newBody);
-}

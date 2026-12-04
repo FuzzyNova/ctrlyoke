@@ -1780,16 +1780,6 @@ export class RunOutputResolver {
     return this.recorder.readManifest(manifestPath);
   }
 
-  /** Resolve all final-step loop attempts while retaining only one value per loop. */
-  async resolveLatestFinalStepAttempts(
-    manifestPath: string
-  ): Promise<Map<string, ResolvedRunAttemptValue>> {
-    return this.resolveLatestAttempts(
-      manifestPath,
-      await this.getFinalStepTargets(manifestPath)
-    );
-  }
-
   private async getFinalStepTargets(
     manifestPath: string,
     cutoff?: RunReadCutoff,

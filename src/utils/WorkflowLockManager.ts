@@ -123,13 +123,13 @@ async function stopInterruptedChildRuns(
         WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
       );
       try {
-        // A joined child's state lives in its `run.json` (design §5.2); only
-        // a child with none holds its own run file.
-        const joined = await fs.promises.access(childStatePath).then(
+        // Child state lives in run.json; a missing state is never settled
+        // through a definition copy.
+        const hasState = await fs.promises.access(childStatePath).then(
           () => true,
           () => false
         );
-        if (joined) {
+        if (hasState) {
           if (
             await ChildRunStore.settleInterruptedState(
               workspaceRoot,

@@ -13,7 +13,7 @@ import {
 import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import { writeReadableChildRunFixture } from "../helpers/childRunTree";
 import {
   createInlineTestOrchestrator,
   createRunParent,
@@ -62,7 +62,7 @@ suite("WorkflowOrchestrator.deleteChildRun", () => {
     step._runtime = { ...step._runtime, childRun: { attempt: 1 } };
     await writeTrustedRunFile(runPath, run);
     for (const attempt of [1, 2]) {
-      await writeChildRunFixture({
+      await writeReadableChildRunFixture({
         stateRoot: workspace,
         workflowKey,
         runRef,

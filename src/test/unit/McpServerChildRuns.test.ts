@@ -25,7 +25,6 @@ import {
   isRunHistoryLocationInitialized,
 } from "../../utils/RunHistoryStoragePolicy";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { ChildRunDirectActionError } from "../../core/orchestration/ChildRunDirectAction";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   EXECUTION_STATES,
@@ -46,6 +45,7 @@ import type {
   ChildRunPath,
   ChildRunPathEntry,
 } from "../../types/SubWorkflowTypes";
+import type { SubWorkflowStep } from "../../types/CtrlYokeTypes";
 
 const ENV_KEYS = [
   "CTRLYOKE_WORKING_FILE",
@@ -143,17 +143,42 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
         executionState,
       },
     };
-    await writeTrustedRunFile(runFilePath, workingFile);
-    const recorder = new TimelineRecorder();
-    const manifestPath = await recorder.initializeRunAt(
-      path.dirname(runFilePath),
-      workflowKey,
-      1,
-      1,
-      executionState,
-      1,
-      { workflowName: "tree", steps }
+    const addressed = WorkflowPaths.parseRunAddressFromWorkingFile(
+      workspaceRoot,
+      runFilePath
     );
+    if (addressed?.child) {
+      const wrapper: SubWorkflowStep = {
+        type: "workflow",
+        workflow: { steps },
+        _runtime: { stepId: "fixture" },
+      };
+      await writeJoinedChildRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey,
+        runRef: addressed.runRef,
+        child: addressed.child,
+        wrapper,
+        state: executionState,
+        currentIndex: options.currentIndex,
+        commands: [],
+      });
+      // This fixture's wrapper is absent from the root: display uses its launch snapshot.
+    } else {
+      await writeTrustedRunFile(runFilePath, workingFile);
+      const recorder = new TimelineRecorder();
+      await recorder.initializeRunAt(
+        path.dirname(runFilePath),
+        workflowKey,
+        1,
+        1,
+        executionState,
+        1,
+        { workflowName: "tree", steps }
+      );
+    }
+    const recorder = new TimelineRecorder();
+    const manifestPath = path.join(path.dirname(runFilePath), "manifest.json");
     if (options.output !== undefined) {
       await recorder.appendEvents(manifestPath, [
         {
@@ -235,11 +260,9 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       "utf8"
     );
     const childFile = (childPath: ChildRunPath) =>
-      WorkflowPaths.childRunFilePath(
+      WorkflowPaths.childRunStatePath(
         workspaceRoot,
-        workflowKey,
-        runRef,
-        childPath
+        WorkflowPaths.childAddressOf({ workflowKey, runRef }, childPath)
       );
     await writeRun(
       runFilePath,
@@ -807,64 +830,6 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       child: "step-b#1",
       outcome: { status: "completed" },
     });
-  });
-
-  test("append_step, edit_step and remove_step from an attached legacy child are refused and write nothing (design §8)", async () => {
-    // Joined children take these mutations (McpServer.test.ts); a
-    // self-contained child recorded before they joined is read-only.
-    const tree = await createTree();
-    const childPath = tree.childFile([entry("step-a", 1)]);
-    const childFile = JSON.parse(
-      await fs.readFile(childPath, "utf8")
-    ) as WorkingFile;
-    childFile._runtime = {
-      currentIndex: 0,
-      executionState: EXECUTION_STATES.RUNNING,
-    };
-    childFile.steps = [
-      { prompt: "running", _runtime: { stepId: "a1-0" } },
-      { prompt: "pending one", _runtime: { stepId: "a1-1" } },
-      { prompt: "pending two", _runtime: { stepId: "a1-2" } },
-    ];
-    await writeTrustedRunFile(childPath, childFile);
-    const childBefore = await fs.readFile(childPath, "utf8");
-    const parentBefore = await fs.readFile(tree.runFilePath, "utf8");
-    process.env.CTRLYOKE_WORKING_FILE = childPath;
-    const server = newServer();
-
-    const refusal = (action: string) =>
-      `Cannot ${action} this sub-workflow run directly: it was recorded before sub-workflow runs joined their parent run and is read-only`;
-    for (const [tool, args, action] of [
-      [
-        "append_step",
-        { steps: [{ prompt: "appended by the child" }], position: "end" },
-        "append",
-      ],
-      [
-        "edit_step",
-        { index: 1, updates: { prompt: "pending one, edited" } },
-        "edit",
-      ],
-      // Removing steps is an edit of the definition.
-      ["remove_step", { index: 2 }, "edit"],
-    ] as const) {
-      await assert.rejects(
-        server.invokeTool(tool, args),
-        // The MCP server is its own bundle, so its error class is not this
-        // module's: match its name.
-        (error: unknown) =>
-          error instanceof Error &&
-          error.name === ChildRunDirectActionError.name &&
-          error.message === refusal(action),
-        tool
-      );
-    }
-    assert.strictEqual(await fs.readFile(childPath, "utf8"), childBefore);
-    assert.strictEqual(
-      await fs.readFile(tree.runFilePath, "utf8"),
-      parentBefore,
-      "the parent run file is untouched"
-    );
   });
 
   test("responses from a top-level attached run carry no child", async () => {

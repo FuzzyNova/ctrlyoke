@@ -69,6 +69,7 @@ import type {
   ChildRunLaunchContext,
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
+import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 
 // ─── Minimal mock for IWorkingFileQueueAccess ────────────────────────────────
 
@@ -2981,10 +2982,9 @@ suite("WorkingFileManager", () => {
       assert.deepStrictEqual(inserted.workingFile.parallelGroups, [
         { id: "group-1", startIndex: 1, endIndex: 3, failFast: false },
       ]);
-      const deleted = await WorkingFileManager.deleteStepsAtRun(
+      const deleted = await RunContinuationService.removeStepsAtRun(
         workspace,
-        grouped.workflowKey,
-        grouped.runRef,
+        { workflowKey: grouped.workflowKey, runRef: grouped.runRef },
         [2],
         2
       );
@@ -3211,16 +3211,15 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(after.definitionRevision, 2);
     });
 
-    test("deleteStepsAtRun removes pending steps and preserves currentIndex", async () => {
+    test("removeStepsAtRun removes pending steps and preserves currentIndex", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun(
         EXECUTION_STATES.IDLE,
         true
       );
 
-      const result = await WorkingFileManager.deleteStepsAtRun(
+      const result = await RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey: workflowKey, runRef: runRef },
         [0],
         1
       );
@@ -3237,7 +3236,7 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(after.definitionRevision, 2);
     });
 
-    test("updateStepsAtRun accepts but deleteStepsAtRun rejects the terminal failure", async () => {
+    test("updateStepsAtRun accepts but removeStepsAtRun rejects the terminal failure", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun(
         EXECUTION_STATES.IDLE,
         true
@@ -3283,10 +3282,9 @@ suite("WorkingFileManager", () => {
 
       await seedErroredRun();
       await assert.rejects(
-        WorkingFileManager.deleteStepsAtRun(
+        RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey: workflowKey, runRef: runRef },
           [0],
           1
         ),
@@ -3299,29 +3297,27 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(afterRejectedDelete._runtime?.currentIndex, 1);
     });
 
-    test("deleteStepsAtRun validates atomically and writes one revision", async () => {
+    test("removeStepsAtRun validates atomically and writes one revision", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun(
         EXECUTION_STATES.IDLE,
         true
       );
       await assert.rejects(
-        WorkingFileManager.deleteStepsAtRun(
+        RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey: workflowKey, runRef: runRef },
           [0, 4],
           1
         ),
-        /Invalid prompt index/
+        /Invalid (?:prompt|remove) index/
       );
       const before = JSON.parse(
         await fs.readFile(runFilePath, "utf8")
       ) as WorkingFile;
       assert.strictEqual(before.steps?.length, 2);
-      const result = await WorkingFileManager.deleteStepsAtRun(
+      const result = await RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey: workflowKey, runRef: runRef },
         [0, 1],
         1
       );
@@ -3360,7 +3356,7 @@ suite("WorkingFileManager", () => {
           { enabled: false },
           1
         ),
-        /Invalid prompt index/
+        /Invalid (?:prompt|remove) index/
       );
       const unchanged = JSON.parse(
         await fs.readFile(runFilePath, "utf8")
@@ -3592,10 +3588,9 @@ suite("WorkingFileManager", () => {
       assert.ok(stepA._runtime?.stepId);
       assert.ok(stepB._runtime?.stepId);
 
-      const deleted = await WorkingFileManager.deleteStepsAtRun(
+      const deleted = await RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        promoted.runRef,
+        { workflowKey: workflowKey, runRef: promoted.runRef },
         [1],
         before.definitionRevision!
       );

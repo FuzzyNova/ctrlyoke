@@ -897,9 +897,7 @@ export function runAddressDir(root: string, address: RunAddress): string {
     : runDir(root, address.workflowKey, address.runRef);
 }
 export function runAddressFilePath(root: string, address: RunAddress): string {
-  return address.child
-    ? childRunFilePath(root, address.workflowKey, address.runRef, address.child)
-    : runFilePath(root, address.workflowKey, address.runRef);
+  return path.join(runAddressDir(root, address), WORKING_FILE_NAME);
 }
 /** The writable state of a run: a root working file or a child's runtime. */
 export function runStatePath(root: string, address: RunAddress): string {
@@ -991,7 +989,7 @@ export function parseRunAddressFromWorkingFile(
   const expected =
     address.child && path.basename(filePath) === CHILD_RUN_STATE_FILE_NAME
       ? childRunStatePath(root, address as ChildRunAddress)
-      : runAddressFilePath(root, address);
+      : path.join(runAddressDir(root, address), WORKING_FILE_NAME);
   return pathsEqual(path.resolve(filePath), path.resolve(expected))
     ? address
     : undefined;
@@ -1013,13 +1011,12 @@ export function parseRunAddressFromManifestPath(
 }
 /**
  * What `CTRLYOKE_WORKING_FILE` names for a run: its working file, or, for a
- * joined inline child (the one that has a `run.json`), that `run.json`, which
- * holds execution state rather than a workflow. A self-contained child, a root
- * run and a draft keep naming their working file.
+ * child, its `run.json`, which holds execution state rather than a workflow.
+ * A root run and a draft keep naming their working file.
  */
 export function agentWorkingFilePath(workingFilePath: string): string {
   const statePath = childRunStatePathForWorkingFile(workingFilePath);
-  return statePath && fs.existsSync(statePath) ? statePath : workingFilePath;
+  return statePath ?? workingFilePath;
 }
 /**
  * The run a `manifest.json` (or any file beside the run's working file) belongs

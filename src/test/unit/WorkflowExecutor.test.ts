@@ -142,6 +142,7 @@ import {
 } from "../../utils/VarSubstitutionPolicy";
 import { STEP_TYPES, WORKTREE_MODES } from "../../types/DashboardConstants";
 import { PromptFileParser } from "../../core/PromptFileParser";
+import { updateQueueStep } from "../helpers/queueStepMutation";
 
 interface Deferred {
   readonly promise: Promise<void>;
@@ -1953,7 +1954,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     const first = new MockHarnessIntegration(undefined, false);
     const second = new MockHarnessIntegration(undefined, false);
     first.onSend = async () => {
-      await queue.updatePrompt(1, { prompt: "edited-before-dispatch" });
+      await updateQueueStep(queue, 1, { prompt: "edited-before-dispatch" });
       return { responseText: "first" };
     };
     const integrations = new Map<number, MockHarnessIntegration>([
@@ -2937,17 +2938,9 @@ suite("WorkflowExecutor finalStep phase 2", () => {
 
     test("an edited failed member rewinds the group and runs as edited", async () => {
       const { queue, integrations, context, fix } = await failGroup();
-      await queue.updatePrompt(1, { prompt: "fixed" });
+      await updateQueueStep(queue, 1, { prompt: "fixed" });
 
       assert.strictEqual(queue.getState().currentIndex, 0);
-      assert.strictEqual(
-        executionRuntime(queue.getState().steps[1])?.rewoundFailure,
-        true
-      );
-      await assert.rejects(
-        () => queue.deletePrompts([1]),
-        /failed parallel group member.*recorded history/i
-      );
 
       fix();
       await makeExecutor(queue).execute(integrations.get(0)!, context);
@@ -4112,7 +4105,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
       const integration = new MockHarnessIntegration(undefined, false);
       const queue = new PromptQueue();
       queue.loadPrompts({ steps: [{ prompt: "inline" }] });
-      await queue.updatePrompt(0, { prompt: "./current.prompt.md" });
+      await updateQueueStep(queue, 0, { prompt: "./current.prompt.md" });
 
       await makeExecutor(queue).execute(integration, {
         ...makeContext(integration),

@@ -951,7 +951,13 @@ suite("UndoRedoCoordinator", function () {
         child
       );
       await fs.mkdir(path.dirname(filePath), { recursive: true });
-      await fs.writeFile(filePath, JSON.stringify({ _runtime: runtime }));
+      await fs.writeFile(
+        path.join(
+          path.dirname(filePath),
+          WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+        ),
+        JSON.stringify({ runtime })
+      );
     }
 
     async function writeRootRunFile(stateRoot: string): Promise<void> {

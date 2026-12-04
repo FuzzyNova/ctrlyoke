@@ -40,9 +40,10 @@ export const InlineProjectionBanners: React.FC = () => {
   const editableRunMode = useIsEditableRunModeFrame();
   const fileFrame = useUiStore((s) => topInlineFrame(s));
   const file = fileFrame?.sourcePath ?? fileFrame?.label ?? "";
-  // Copy-specific text needs a recorded copy; a legacy file child has none.
-  const fileCopyFrame = fileFrame?.fileCopy === true ? fileFrame : undefined;
-  const continuedNote = fileCopyFrame
+  // File frames always show the recorded snapshot.
+  const fileFrameWithCopy =
+    fileFrame?.fileChild === true ? fileFrame : undefined;
+  const continuedNote = fileFrameWithCopy
     ? FILE_WORKFLOW_TEXT.PARENT_CONTINUED(file)
     : INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE;
   const parentContinued = useUiStore(
@@ -53,7 +54,7 @@ export const InlineProjectionBanners: React.FC = () => {
 
   return (
     <>
-      {fileCopyFrame && (
+      {fileFrameWithCopy && (
         <StatusBanner
           tone={STATUS_BANNER_TONES.INFO}
           icon="files"
@@ -62,22 +63,22 @@ export const InlineProjectionBanners: React.FC = () => {
           {FILE_WORKFLOW_TEXT.COPY(file)}
         </StatusBanner>
       )}
-      {fileCopyFrame &&
-        (fileCopyFrame.sourceState ===
+      {fileFrameWithCopy &&
+        (fileFrameWithCopy.sourceState ===
           RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED ||
-          fileCopyFrame.sourceState ===
+          fileFrameWithCopy.sourceState ===
             RESOLVED_WORKFLOW_SOURCE_STATES.MISSING) && (
           <StatusBanner
             tone={STATUS_BANNER_TONES.WARNING}
             icon="warning"
             aria-label={
-              fileCopyFrame.sourceState ===
+              fileFrameWithCopy.sourceState ===
               RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
                 ? FILE_WORKFLOW_TEXT.CHANGED_MARKER
                 : FILE_WORKFLOW_TEXT.MISSING_MARKER
             }
           >
-            {fileCopyFrame.sourceState ===
+            {fileFrameWithCopy.sourceState ===
             RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
               ? FILE_WORKFLOW_TEXT.CHANGED
               : FILE_WORKFLOW_TEXT.MISSING}

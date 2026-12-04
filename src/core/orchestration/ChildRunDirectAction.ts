@@ -8,16 +8,14 @@ import { isChildRunAddress } from "../../types/SubWorkflowTypes";
 
 /**
  * A direct action (continue, append, edit, remove, reorder, Re-run) a child run
- * does not admit: any action on a legacy self-contained child (design §8), and
- * any but a host's direct continue on a child address. Joined definition
+ * does not admit: any but a host's direct continue on a child address. Joined definition
  * mutations are checked by RunContinuationService and committed through
  * ChildDefinitionTransaction.
  */
 export class ChildRunDirectActionError extends Error {
-  constructor(action?: RunContinuationAction, reason?: string) {
+  constructor(action?: RunContinuationAction) {
     super(
-      reason ??
-        `Cannot ${action ?? "act on"} a sub-workflow child run directly; continue the parent run instead`
+      `Cannot ${action ?? "act on"} a sub-workflow child run directly; continue the parent run instead`
     );
     this.name = "ChildRunDirectActionError";
   }
@@ -44,35 +42,11 @@ export function childRunNotContinuableMessage(reason: string): string {
   return `Cannot continue this sub-workflow run directly: ${reason}`;
 }
 
-/** The refusal of any action on a legacy self-contained child (design §8). */
-export function legacyChildRunError(
-  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
-): ChildRunDirectActionError {
-  return new ChildRunDirectActionError(
-    action,
-    `Cannot ${action} this sub-workflow run directly: it was recorded before sub-workflow runs joined their parent run and is read-only`
-  );
-}
-
-/** Refuse any action on a legacy self-contained child (design §8). */
-export function assertChildRunNotLegacy(
-  joined: JoinedChildRun,
-  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
-): void {
-  if (joined.legacy) throw legacyChildRunError(action);
-}
-
 /**
  * Shared execution and mutation eligibility for CLI append/continue, the
- * definition transactions and the engine. A legacy self-contained child
- * (design §8) is display-only: every action on it is refused with one typed
- * error. An untrusted joined child cannot be continued.
+ * definition transactions and the engine. An untrusted child cannot be continued.
  */
-export function assertChildRunContinuable(
-  joined: JoinedChildRun,
-  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
-): void {
-  assertChildRunNotLegacy(joined, action);
+export function assertChildRunContinuable(joined: JoinedChildRun): void {
   if (!joined.trusted) {
     throw new Error(
       childRunNotContinuableMessage(joined.reason ?? "it is not trusted")
@@ -85,7 +59,7 @@ export function assertChildRunContinuable(
  * Only {@link directContinuationOf} makes one, vouched for in a
  * module-private `WeakSet`, so an address parsed from JSON or derived by
  * spreading is not one. It admits continue and the append transaction
- * preceding it; the engine still refuses a legacy or untrusted child when it
+ * preceding it; the engine still refuses an untrusted child when it
  * loads the run.
  */
 export interface DirectChildContinuationAddress extends ChildRunAddress {

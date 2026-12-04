@@ -282,6 +282,7 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
     ])
       await assert.rejects(read, /Child run state is missing: .*run\.json/);
 
+    await ChildRunStore.writeState(root, address(), state);
     await fs.writeFile(child.manifestPath, "{ not json", "utf8");
     for (const read of [
       () => ChildRunStore.readJoined(root, address()),
@@ -487,15 +488,15 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
     });
     await fs.writeFile(fileChild.manifestPath!, "{ not json", "utf8");
     await assert.rejects(
-      ChildRunStore.isJoined(root, address()),
-      ChildManifestUnreadableError
+      ChildRunStore.readJoined(root, address()),
+      /Child run state is missing:.*run.json/
     );
 
     // It cannot be classified, so it is never written through its own file.
     const before = await fs.readFile(fileChild.runFilePath, "utf8");
     await assert.rejects(
       RunContinuationService.claimStepAtRun(root, address(), "f1", 700),
-      ChildManifestUnreadableError
+      /Child run state is missing:.*run.json/
     );
     assert.strictEqual(
       await fs.readFile(fileChild.runFilePath, "utf8"),
@@ -507,52 +508,6 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
       ),
       { code: "ENOENT" },
       "a file child gains no run.json"
-    );
-  });
-
-  test("token repair leaves a legacy file child's own file alone and takes no run.json lock (design §8)", async () => {
-    await writeRootRunFixture({
-      stateRoot: root,
-      workflowKey: KEY,
-      runRef: RUN,
-      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
-      state: EXECUTION_STATES.STOPPED,
-    });
-    const fileChild = await writeChildRunFixture({
-      stateRoot: root,
-      workflowKey: KEY,
-      runRef: RUN,
-      child: LEVEL1,
-      state: EXECUTION_STATES.STOPPED,
-    });
-    await appendTokenUsage(fileChild.manifestPath!);
-    const before = await fs.readFile(fileChild.runFilePath, "utf8");
-
-    // A legacy child has no run.json and is display-only: a lock held on
-    // that path must not hold the repair up, and its own file is not
-    // repaired.
-    let finished = false;
-    let repair: Promise<void> | undefined;
-    await withFileLock(
-      path.join(fileChild.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
-      async () => {
-        repair = new OutputHistoryManager(root).recoverInterruptedRunAt(
-          address(),
-          1
-        );
-        finished = await Promise.race([
-          repair.then(() => true),
-          new Promise<boolean>((resolve) =>
-            setTimeout(() => resolve(false), 5_000)
-          ),
-        ]);
-      }
-    );
-    await repair;
-    assert.strictEqual(finished, true, "the repair waited on a run.json lock");
-    assert.strictEqual(
-      await fs.readFile(fileChild.runFilePath, "utf8"),
-      before
     );
   });
 

@@ -110,7 +110,7 @@ export async function writeChildRunStateFile(
 /**
  * The `run.json` of a joined child, from any path that addresses its run (its
  * `workflow.ctrlyoke.json` address or `run.json` itself); `undefined` for a
- * root run, a draft, or a self-contained child, which has no `run.json`. A
+ * root run, a draft, or a child whose state is missing. A
  * joined child writes no `workflow.ctrlyoke.json` (design §5.3), so this is
  * the file every writer of its state locks and writes.
  */
@@ -130,8 +130,8 @@ export async function joinedChildStatePath(
 
 /**
  * A write was aimed at a joined child's `run.json` that is not there. The
- * child's directory outlived its state, so writing would put a self-contained
- * run file where its execution state belongs.
+ * child's directory outlived its state, so writing must refuse rather than
+ * creating a definition file where its execution state belongs.
  */
 export class ChildRunStateMissingError extends Error {
   constructor(public readonly statePath: string) {
@@ -144,9 +144,7 @@ export class ChildRunStateMissingError extends Error {
 
 /**
  * {@link joinedChildStatePath} for a writer: a path that names a child's
- * `run.json` (a joined child's queue is addressed by it) is never a
- * self-contained file, so its absence refuses rather than falling through to
- * the self-contained write.
+ * `run.json` is never a definition file, so its absence refuses the write.
  */
 export async function joinedChildStatePathForWrite(
   workingFilePath: string

@@ -1,3 +1,5 @@
+import { projectInlineDefinition } from "../../core/InlineProjection";
+import type { PromptFile } from "../../types/CtrlYokeTypes";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -7,7 +9,10 @@ import {
   ChildRunStore,
 } from "../../core/orchestration/ChildRunStore";
 import { withoutChildRunName } from "../../core/WorkingFileManager";
-import { childRunStateOf } from "../../core/orchestration/ChildRunStateFile";
+import {
+  writeChildRunStateFile,
+  childRunStateOf,
+} from "../../core/orchestration/ChildRunStateFile";
 import { withInlineDefinitionIdentities } from "../../core/InlineIdentity";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
@@ -30,6 +35,10 @@ import type {
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "./trustedRunFile";
+import {
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../../utils/ChildRunAddress";
 
 export interface ChildRunFixture {
   stateRoot: string;
@@ -46,7 +55,7 @@ export interface ChildRunFixture {
    * Store the child's runtime in `run.json` and remove its run file, the
    * joined layout without a root wrapper: for readers that take a child's
    * state and timeline only (bundles, stale reclaim). Without it the fixture
-   * is a legacy self-contained child (design §8), written the phase 2 way.
+   * has only an unsupported definition copy, for unreadable-child tests.
    */
   stateOnly?: boolean;
 }
@@ -54,8 +63,8 @@ export interface ChildRunFixture {
 /**
  * Writes one child run the way phases 2–4 published a self-contained one: a
  * trusted (anchored) run file at its tree path, plus a manifest and timeline
- * that name the root key and the root's `runId`. Such a child is legacy
- * (design §8), display-only; see {@link ChildRunFixture.stateOnly} for its
+ * that name the root key and the root's `runId`. Without `run.json` this is
+ * an unreadable child; see {@link ChildRunFixture.stateOnly} for its
  * state in `run.json` instead. The root run must already exist.
  */
 export async function writeChildRunFixture(fixture: ChildRunFixture): Promise<{
@@ -534,8 +543,8 @@ export async function tamperJoinedLaunchRecord(
 /**
  * The run file a queue's `workingFilePath` stands for: a root run or draft
  * as it is on disk, a joined child as `ChildRunStore` joins it (its path is
- * its `run.json`, which is not a run file), a self-contained child as its
- * own file. Tests read through this rather than opening the path.
+ * its `run.json`, which is not a run file). Tests read through this rather
+ * than opening the path; a missing child state is an error.
  */
 export async function readRunFileOfQueuePath(
   stateRoot: string,
@@ -568,4 +577,207 @@ export function fileWrapperStep(
       loadedAt: 1,
     },
   };
+}
+
+/** A readable child fixture for display/transport tests, with state and a launch snapshot. */
+export async function writeReadableChildRunFixture(fixture: ChildRunFixture) {
+  const own = fixture.child.at(-1)!;
+  const parent = WorkflowPaths.parentAddressOf(
+    childAddressOf(fixture, fixture.child)
+  );
+  const parentFile = await ChildRunStore.readRunFileForDisplay(
+    fixture.stateRoot,
+    parent
+  );
+  const found =
+    parseChildRunSegment(own.segment)?.pass !== undefined
+      ? parentFile.finalStep
+      : resolveChildSegmentStep(parentFile.steps ?? [], own.segment);
+  let wrapper = found?.type === "workflow" ? found : undefined;
+  if (!wrapper)
+    wrapper = inlineWrapperStep("fixture", [
+      { stepId: "s1", prompt: `child step ${fixture.child.length}` },
+    ]);
+  if (
+    typeof wrapper.workflow !== "string" &&
+    "steps" in wrapper.workflow &&
+    !wrapper.workflow.steps?.length
+  ) {
+    wrapper.workflow.steps = [
+      {
+        prompt: `child step ${fixture.child.length}`,
+        _runtime: { stepId: "s1" },
+      },
+    ];
+    if (!parent.child)
+      await writeTrustedRunFile(
+        WorkflowPaths.runStatePath(fixture.stateRoot, parent),
+        parentFile
+      );
+  }
+  if (typeof wrapper.workflow === "string" && !wrapper.resolvedWorkflow) {
+    wrapper.resolvedWorkflow = {
+      definition: { steps: [{ prompt: `child step ${fixture.child.length}` }] },
+      sourcePath: wrapper.workflow,
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    };
+    if (!parent.child)
+      await writeTrustedRunFile(
+        WorkflowPaths.runStatePath(fixture.stateRoot, parent),
+        parentFile
+      );
+  }
+  const result = await writeJoinedChildRunFixture({
+    ...fixture,
+    wrapper,
+    commands: fixture.commands,
+    state: fixture.state,
+    launchExtra: fixture.launchContext,
+  });
+  return { ...result, runFilePath: result.statePath };
+}
+
+/** Publish a hand-built test run using the current joined layout, including launch snapshots. */
+export async function writeJoinedRunFileFixture(
+  filePath: string,
+  value: unknown,
+  options?: Parameters<typeof writeTrustedRunFile>[2]
+): Promise<void> {
+  const file = value as Partial<WorkingFile>;
+  const parsed = WorkflowPaths.parseTreeWorkingFileAddressFromPath(filePath);
+  if (!parsed?.runRef || !parsed.childPath?.length) {
+    await writeTrustedRunFile(filePath, file, options);
+    return;
+  }
+  const rootPath = WorkflowPaths.rootRunFilePathForChildWorkingFile(filePath)!;
+  let root: WorkingFile;
+  try {
+    root = JSON.parse(await fs.readFile(rootPath, "utf8")) as WorkingFile;
+  } catch {
+    root = { startedAt: 1, definitionRevision: 1, steps: [] };
+  }
+  let container: PromptFile = root;
+  const levels: { wrapper: SubWorkflowStep; dir: string }[] = [];
+  let dir = path.dirname(rootPath);
+  for (const entry of parsed.childPath) {
+    const final = parseChildRunSegment(entry.segment)?.pass !== undefined;
+    let wrapper = (
+      final
+        ? container.finalStep
+        : resolveChildSegmentStep(container.steps ?? [], entry.segment)
+    ) as SubWorkflowStep | undefined;
+    if (wrapper?.type !== "workflow") {
+      const previous = final
+        ? container.finalStep
+        : resolveChildSegmentStep(container.steps ?? [], entry.segment);
+      wrapper = {
+        ...previous,
+        type: "workflow",
+        workflow: { steps: [] },
+        _runtime: {
+          ...previous?._runtime,
+          stepId: previous?._runtime?.stepId ?? entry.segment,
+        },
+      };
+      if (final) container.finalStep = wrapper;
+      else if (previous)
+        container.steps![container.steps!.indexOf(previous)] = wrapper;
+      else (container.steps ??= []).push(wrapper);
+    }
+    dir = path.join(dir, "children", entry.segment, String(entry.attempt));
+    levels.push({ wrapper, dir });
+    if (typeof wrapper.workflow === "string") {
+      wrapper.resolvedWorkflow ??= {
+        definition: { steps: [] },
+        sourcePath: wrapper.workflow,
+        sourceHash: "a".repeat(64),
+        loadedAt: 1,
+      };
+      container = wrapper.resolvedWorkflow.definition as PromptFile;
+    } else {
+      const projected = projectInlineDefinition(wrapper.workflow);
+      wrapper.workflow = { ...projected, steps: projected.steps ?? [] };
+      container = wrapper.workflow as PromptFile;
+    }
+  }
+  Object.assign(container, {
+    steps: file.steps ?? [],
+    ...(file.finalStep ? { finalStep: file.finalStep } : {}),
+    ...(file.parallelGroups?.length
+      ? { parallelGroups: file.parallelGroups }
+      : {}),
+  });
+  const recorder = new TimelineRecorder();
+  const rootManifestPath = path.join(path.dirname(rootPath), "manifest.json");
+  if (!(await fs.stat(rootManifestPath).catch(() => undefined)))
+    await recorder.initializeRunAt(
+      path.dirname(rootPath),
+      parsed.workflowKey,
+      1,
+      1,
+      EXECUTION_STATES.COMPLETED
+    );
+  const rootManifest = await recorder.readManifest(rootManifestPath);
+  for (const [index, level] of levels.entries()) {
+    const seed: ChildDefinitionSeed =
+      typeof level.wrapper.workflow === "string"
+        ? { source: "file", wrapper: level.wrapper, displayName: "child" }
+        : { wrapper: level.wrapper, inherited: {}, displayName: "child" };
+    const built = buildChildLaunch(seed, {}, () => ({}));
+    const launchContext = {
+      ...(index === levels.length - 1 ? options?.launchContext : {}),
+      definitionInputs: built.inputs,
+    };
+    const steps = (built.definition.steps ?? []).map((step, stepIndex) => ({
+      ...step,
+      _runtime: {
+        ...step._runtime,
+        ...(index === levels.length - 1
+          ? file.steps?.[stepIndex]?._runtime
+          : {}),
+        stepId: step._runtime?.stepId,
+      },
+    }));
+    const joinedFile: WorkingFile = {
+      ...built.definition,
+      ...(index === levels.length - 1 ? file : {}),
+      steps,
+      startedAt: file.startedAt ?? 1,
+      definitionRevision: file.definitionRevision ?? 1,
+    };
+    const copy = path.join(level.dir, WorkflowPaths.WORKING_FILE_NAME);
+    await writeTrustedRunFile(copy, joinedFile, { launchContext });
+    await fs.rm(copy);
+    if (
+      index === levels.length - 1 ||
+      !(await fs
+        .stat(path.join(level.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME))
+        .catch(() => undefined))
+    )
+      await writeChildRunStateFile(
+        path.join(level.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+        childRunStateOf(joinedFile)
+      );
+    const manifestPath = path.join(level.dir, "manifest.json");
+    const initialDefinition = buildChildDefinitionSnapshot("child", joinedFile);
+    if (await fs.stat(manifestPath).catch(() => undefined))
+      await recorder.updateManifest(manifestPath, (manifest) => ({
+        ...manifest,
+        launchContext,
+        initialDefinition,
+      }));
+    else
+      await recorder.initializeRunAt(
+        level.dir,
+        parsed.workflowKey,
+        rootManifest.runId,
+        1,
+        file._runtime?.executionState ?? EXECUTION_STATES.COMPLETED,
+        1,
+        initialDefinition,
+        launchContext
+      );
+  }
+  await writeTrustedRunFile(rootPath, root);
 }

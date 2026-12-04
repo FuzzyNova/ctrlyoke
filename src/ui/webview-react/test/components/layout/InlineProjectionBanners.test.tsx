@@ -82,7 +82,7 @@ describe("InlineProjectionBanners", () => {
             {
               ...useUiStore.getState().inlineFrames[0],
               fileChild: true,
-              fileCopy: true,
+
               sourcePath: "child.yaml",
               sourceState,
               parentContinued: true,
@@ -119,7 +119,7 @@ describe("InlineProjectionBanners", () => {
         {
           ...useUiStore.getState().inlineFrames[0],
           fileChild: true,
-          fileCopy: true,
+
           sourcePath: "child.yaml",
           sourceState: RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED,
         },
@@ -132,36 +132,6 @@ describe("InlineProjectionBanners", () => {
     expect(screen.queryByText(FILE_WORKFLOW_TEXT.CHANGED)).toBeNull();
     expect(screen.queryByText(FILE_WORKFLOW_TEXT.MISSING)).toBeNull();
   });
-
-  it.each(Object.values(INLINE_FRAME_MODES))(
-    "a legacy file frame with no recorded copy shows no copy notice or source banner (%s)",
-    (mode) => {
-      openFrameOnRun(mode);
-      useUiStore.setState({
-        inlineProjectionReadOnly: null,
-        inlineFrames: [
-          {
-            ...useUiStore.getState().inlineFrames[0],
-            fileChild: true,
-            // The host never sets these without a copy; a stale value must
-            // not turn the notice on by itself.
-            sourcePath: "child.yaml",
-            sourceState: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
-            parentContinued: true,
-          },
-        ],
-      });
-      render(<InlineProjectionBanners />);
-      expect(
-        screen.queryByText(FILE_WORKFLOW_TEXT.COPY("child.yaml"))
-      ).toBeNull();
-      expect(screen.queryByText(FILE_WORKFLOW_TEXT.CHANGED)).toBeNull();
-      if (mode === INLINE_FRAME_MODES.RUN)
-        expect(
-          screen.getByText(INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE)
-        ).toBeInTheDocument();
-    }
-  );
 
   it("renders nothing outside a projection, whatever state is left over", () => {
     useUiStore.setState({

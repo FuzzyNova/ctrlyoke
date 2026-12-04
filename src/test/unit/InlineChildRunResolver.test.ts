@@ -1,3 +1,5 @@
+import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
+import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -39,12 +41,20 @@ suite("InlineChildRunResolver", () => {
     value: unknown
   ) {
     if (child.length) {
+      await fs.rm(
+        WorkflowPaths.childRunStatePath(
+          root,
+          WorkflowPaths.childAddressOf(base, child)
+        ),
+        { force: true }
+      );
       await writeChildRunFixture({
         stateRoot: root,
         workflowKey: base.workflowKey,
         runRef: base.runRef,
         child,
         runFileOnly: true,
+        stateOnly: true,
       });
     }
     const target = child.length
@@ -52,7 +62,16 @@ suite("InlineChildRunResolver", () => {
       : base;
     const file = WorkflowPaths.runAddressFilePath(root, target);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, JSON.stringify(value));
+    const content = value as WorkingFile;
+    content.steps = content.steps?.map((step) =>
+      Object.assign({ prompt: "fixture" }, step)
+    );
+    if (content.finalStep)
+      content.finalStep = Object.assign(
+        { prompt: "fixture" },
+        content.finalStep
+      );
+    await writeJoinedRunFileFixture(file, content);
   }
   setup(async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), "inline-resolver-"));
@@ -114,7 +133,13 @@ suite("InlineChildRunResolver", () => {
       root,
       WorkflowPaths.childAddressOf(base, [{ segment: "final-2", attempt: 1 }])
     );
-    await fs.writeFile(childFile, "{");
+    await fs.writeFile(
+      path.join(
+        path.dirname(childFile),
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+      ),
+      "{"
+    );
     assert.strictEqual(
       (await resolve(root, final)).notice,
       INLINE_CHILD_RUN_NOTICES.RUN_DELETED

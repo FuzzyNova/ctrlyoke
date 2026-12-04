@@ -1,3 +1,4 @@
+import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   assertNoDerivedCopy,
@@ -651,10 +652,7 @@ suite("CLI history inspection command handlers", () => {
         { segment: "p1", attempt: 1 },
       ]);
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(
-        file,
-        JSON.stringify({ steps: [{ prompt: "child" }] })
-      );
+      await writeJoinedRunFileFixture(file, { steps: [{ prompt: "child" }] });
       const deps = dependencies(
         new TestLineageRepository([key], new Map(), new Map()),
         historyManagerForShow(key),

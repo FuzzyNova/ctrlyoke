@@ -76,7 +76,7 @@ export type RunBundleImportResult =
       workflowKey: WorkflowKey;
       runRef: RunRef;
       placement?: RunChangesPlacement;
-      /** Children the import left out (legacy or damaged), with the reason. */
+      /** Children the import left out (unreadable), with the reason. */
       warnings?: string[];
     }
   | {

@@ -36,8 +36,8 @@ import type {
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
+import { writeReadableChildRunFixture } from "../helpers/childRunTree";
 import { createRunParent } from "../helpers/inlineProjectionHarness";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import type {
@@ -1392,19 +1392,6 @@ suite("RunViewPublisher run-history cache", () => {
     }
   });
 
-  test("clearRunHistoryCache forces the next load to rebuild", async () => {
-    const { root, publisher } = await createPublisher();
-    try {
-      await seedRun(root);
-      await load(publisher, "client-a");
-      publisher.clearRunHistoryCache();
-      await load(publisher, "client-a");
-      assert.strictEqual(loadHistoryCalls, 2);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
   async function seedPagedRun(root: string): Promise<OutputHistoryManager> {
     const manager = await seedRun(root);
     await manager.recordFollowUpResponse(
@@ -1725,7 +1712,7 @@ suite("RunViewPublisher run-history cache", () => {
     };
 
     async function seedTree(root: string): Promise<OutputHistoryManager> {
-      await writeTrustedRunFile(
+      await writeJoinedRunFileFixture(
         WorkflowPaths.runFilePath(root, workflowKey, runRef),
         {
           workflowName: "Parent",
@@ -1746,7 +1733,7 @@ suite("RunViewPublisher run-history cache", () => {
         Date.UTC(2026, 0, 1),
         EXECUTION_STATES.COMPLETED
       );
-      await writeTrustedRunFile(
+      await writeJoinedRunFileFixture(
         WorkflowPaths.childRunFilePath(root, workflowKey, runRef, childPath),
         {
           workflowName: "Child",
@@ -2027,7 +2014,7 @@ suite("RunViewPublisher child row lifecycle", () => {
       { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
     ]);
     if (withChild) {
-      await writeChildRunFixture({
+      await writeReadableChildRunFixture({
         stateRoot: harness.root,
         workflowKey: parent.workflowKey,
         runRef: parent.runRef,
@@ -2086,7 +2073,7 @@ suite("RunViewPublisher child row lifecycle", () => {
 
   test("reads a child attempt's own history for its changes dialog, not the root's", async () => {
     const { publisher, parent, child } = await setUpRun(false);
-    await writeChildRunFixture({
+    await writeReadableChildRunFixture({
       stateRoot: fixtureRoot!,
       workflowKey: parent.workflowKey,
       runRef: parent.runRef,

@@ -210,24 +210,13 @@ describe("Test run controls inside an inline workflow", () => {
     expect(button()).toBeEnabled();
   });
 
-  it("is hidden on a file child shown from its run", () => {
-    openFrame({ mode: INLINE_FRAME_MODES.RUN, fileChild: true });
-    render(<SlotsHarness />);
-
-    expect(
-      screen.queryByRole("button", {
-        name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-      })
-    ).not.toBeInTheDocument();
-  });
-
   it.each(Object.values(INLINE_FRAME_MODES))(
     "enables Test run on a recorded file frame in %s mode",
     (mode) => {
       openFrame({
         mode,
         fileChild: true,
-        fileCopy: true,
+
         sourcePath: "child.yaml",
       });
       render(<SlotsHarness />);
@@ -243,24 +232,9 @@ describe("Test run controls inside an inline workflow", () => {
     openFrame({
       mode: INLINE_FRAME_MODES.RUN,
       fileChild: true,
-      fileCopy: true,
     });
     render(<SlotsHarness />);
     expect(button()).toBeEnabled();
-  });
-
-  it("hides Test run on a legacy file frame even when a stale sourcePath is set", () => {
-    openFrame({
-      mode: INLINE_FRAME_MODES.RUN,
-      fileChild: true,
-      sourcePath: "child.yaml",
-    });
-    render(<SlotsHarness />);
-    expect(
-      screen.queryByRole("button", {
-        name: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-      })
-    ).not.toBeInTheDocument();
   });
 
   it("is disabled while a commit has failed and the reload is pending", () => {

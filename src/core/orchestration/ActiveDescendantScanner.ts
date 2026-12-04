@@ -69,9 +69,8 @@ async function readRecord(
 
 /**
  * A child's status record, from its `run.json`. A child with no `run.json` is
- * a legacy self-contained child (design §8) or one not yet published: a legacy
- * child can never run again, so its own run file is never read, and a stale
- * RUNNING copy cannot block trashing its parent (§7.6). A `run.json` that is
+ * unreadable or not yet published. A stale RUNNING definition copy is never
+ * read and cannot block trashing its parent. A `run.json` that is
  * there but cannot be read or parsed is not that: its state is unknown, so the
  * caller falls back to the manifest and fails closed.
  */

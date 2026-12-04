@@ -557,7 +557,7 @@ export class ChildDefinitionTransaction {
         statePath
       );
     const launches = await readJoinedLaunches(stateRoot, address, {
-      legacy: `Cannot ${action} child run: it was recorded before sub-workflow runs joined their parent run and is read-only`,
+      missingInputs: `Cannot ${action} child run: its launch record has no definition inputs`,
       rejected: (reason) => `Cannot ${action} child run: ${reason}`,
       missingLaunch: `Cannot ${action} child run: its launch record is missing`,
     });

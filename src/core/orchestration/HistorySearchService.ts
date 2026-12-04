@@ -75,14 +75,6 @@ export class HistorySearchService {
     MAX_INDEXED_TEXT_LENGTH
   );
 
-  enqueueWorkspaceRefresh(
-    workspaceFolderPath: string
-  ): Promise<RefreshOutcome> {
-    return getSharedHistorySearchIndexService(
-      workspaceFolderPath
-    ).enqueueWorkspaceRefresh(workspaceFolderPath);
-  }
-
   waitForActiveRefresh(workspaceFolderPath: string): Promise<RefreshOutcome> {
     return getSharedHistorySearchIndexService(
       workspaceFolderPath

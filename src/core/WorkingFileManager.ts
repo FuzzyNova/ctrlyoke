@@ -1,5 +1,4 @@
 import { writeChildLaunchAnchor } from "../utils/RunDefinitionAnchor";
-import { assertChildRunNotLegacy } from "./orchestration/ChildRunDirectAction";
 import {
   isChildRunAddress,
   SUB_WORKFLOW_SOURCE_KINDS,
@@ -100,7 +99,6 @@ import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   assertEditableDuringExecution,
-  assertRemovableTerminalFailure,
   protectedTerminalFailureOf,
   rewindTargetedFailure,
 } from "./orchestration/RunContinuationService";
@@ -162,7 +160,6 @@ import {
 } from "../utils/PersistedSchemaGuard";
 import {
   assertNoParallelSiblingReferences,
-  deleteParallelGroupSteps,
   insertParallelGroupSteps,
   normalizeParallelGroupTopology,
   reorderParallelGroupPendingSteps,
@@ -176,7 +173,6 @@ import {
 import {
   describeShiftedStepReferences,
   describeStepInsertion,
-  describeStepRemoval,
   findShiftedStepReferences,
   STEP_REFERENCE_CHANGES,
   withWarning,
@@ -1084,8 +1080,7 @@ export class WorkingFileManager {
   /**
    * A joined child's run as the join of its root run file's wrapper and its
    * `run.json` (design §5.3), or `undefined` when `workingFilePath` is not a
-   * joined child's file: a root run, a draft, a self-contained child (a file
-   * child, or a legacy inline one, §3.6), or a host that does not report a
+   * child's file: a root run, a draft, or a host that does not report a
    * state root. The path is the child's `run.json` (or its address as a
    * `workflow.ctrlyoke.json` path, which no joined child writes); it is only
    * an address, never read here. An untrusted child (tampered or unhashed launch
@@ -1111,8 +1106,7 @@ export class WorkingFileManager {
       return undefined;
     }
     const joined = await ChildRunStore.readJoined(stateRoot, address);
-    // A legacy self-contained child (design §8) is display-only.
-    assertChildRunNotLegacy(joined);
+
     if (!joined.trusted) {
       throw new Error(
         `Cannot load child run ${workingFilePath}: ${joined.reason ?? "its definition is not trusted"}`
@@ -2987,84 +2981,6 @@ export class WorkingFileManager {
       (source) => transformFinalStep(source, finalStep, clearProperties),
       { lineageRepository, allowDuringPendingRewind: true }
     );
-  }
-
-  /**
-   * Addressed step delete, mirroring `PromptQueue.deletePrompts`' splice and
-   * `currentIndex` shift.
-   */
-  public static async deleteStepsAtRun(
-    workspaceFolderPath: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
-    indices: number[],
-    expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
-  ): Promise<{
-    workingFile: WorkingFile;
-    definitionRevision: number;
-    descriptorRevision: number;
-    /** Steps whose positional references the change left resolving differently. */
-    warning?: string;
-  }> {
-    let warning: string | undefined;
-    const written = await this.mutateRunDefinition(
-      workspaceFolderPath,
-      workflowKey,
-      runRef,
-      expectedDefinitionRevision,
-      (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const steps = topology.steps;
-        const unique = [...new Set(indices)];
-        if (unique.length !== indices.length || unique.length === 0) {
-          throw new Error(
-            "Delete indices must be a non-empty set of unique indices"
-          );
-        }
-        for (const index of unique) {
-          if (!Number.isInteger(index) || index < 0 || index >= steps.length) {
-            throw new Error(`Invalid prompt index: ${index}`);
-          }
-          assertRemovableTerminalFailure(source, steps, index);
-          rewindTargetedFailure(source, steps, index);
-          assertEditableDuringExecution(source, steps, index, "delete");
-        }
-        const nextTopology = deleteParallelGroupSteps(topology, unique);
-        const shiftedReferences = findShiftedStepReferences(
-          topology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-        warning = describeShiftedStepReferences(
-          describeStepRemoval(unique),
-          shiftedReferences
-        );
-
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        const nextCurrentIndex =
-          currentIndex - unique.filter((index) => index < currentIndex).length;
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-            _runtime: source._runtime
-              ? { ...source._runtime, currentIndex: nextCurrentIndex }
-              : source._runtime,
-          },
-          result: undefined,
-        };
-      },
-      { lineageRepository }
-    );
-    return { ...written, ...withWarning(warning) };
   }
 
   public static async updateStepColorsAtRun(

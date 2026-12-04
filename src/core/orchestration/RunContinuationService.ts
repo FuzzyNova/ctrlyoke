@@ -28,7 +28,6 @@ import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import {
   assertChildRunActionAllowed,
   assertChildRunContinuable,
-  assertChildRunNotLegacy,
   ChildRunDirectActionError,
   isDirectContinuation,
   PARENT_RUN_RUNNING_MESSAGE,
@@ -518,11 +517,7 @@ export class RunContinuationService {
       address,
       RUN_CONTINUATION_ACTIONS.APPEND
     );
-    const joinedChild = await joinedChildAddress(
-      workspaceRoot,
-      address,
-      RUN_CONTINUATION_ACTIONS.APPEND
-    );
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
         workspaceRoot,
@@ -623,11 +618,7 @@ export class RunContinuationService {
       address,
       RUN_CONTINUATION_ACTIONS.APPEND
     );
-    const joinedChild = await joinedChildAddress(
-      workspaceRoot,
-      address,
-      RUN_CONTINUATION_ACTIONS.APPEND
-    );
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
         workspaceRoot,
@@ -705,8 +696,7 @@ export class RunContinuationService {
    * `run.json` (design §5.3), under the descriptor lock and then the child's
    * own lock, the order `ChildDefinitionTransaction` takes them in (holding
    * the descriptor also keeps a transaction from committing a new root in
-   * between). File children, and inline children below a file child, keep
-   * their own run file.
+   * between). This applies at both inline and file-snapshot levels.
    */
   static async claimStepAtRun(
     workspaceRoot: string,
@@ -720,14 +710,6 @@ export class RunContinuationService {
       workspaceRoot,
       address.workflowKey
     );
-    // A child's claim is written to its `run.json`; a legacy child (design
-    // §8) has none and is refused.
-    if (isChildRunAddress(address))
-      await ChildRunStore.assertJoined(
-        workspaceRoot,
-        address,
-        RUN_CONTINUATION_ACTIONS.CONTINUE
-      );
     const joined = isChildRunAddress(address) ? address : undefined;
     const lockPath = joined
       ? WorkflowPaths.childRunStatePath(workspaceRoot, joined)
@@ -778,7 +760,7 @@ export class RunContinuationService {
     executionRoot?: string
   ): Promise<RunContinuationMutationResult> {
     await assertDefinitionActionAllowed(workspaceRoot, address);
-    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result: _none, ...commit } =
         await ChildDefinitionTransaction.mutate(
@@ -824,7 +806,7 @@ export class RunContinuationService {
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
     await assertDefinitionActionAllowed(workspaceRoot, address);
-    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
         workspaceRoot,
@@ -864,7 +846,7 @@ export class RunContinuationService {
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
     await assertDefinitionActionAllowed(workspaceRoot, address);
-    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
         workspaceRoot,
@@ -895,42 +877,6 @@ export class RunContinuationService {
       { lineageRepository, allowInterruptedRun }
     );
     return { ...written, ...withWarning(warning) };
-  }
-
-  /** Edit a final-step definition, including a joined child's root wrapper. */
-  static async updateFinalStepAtRun(
-    workspaceRoot: string,
-    address: RunAddress,
-    finalStep: WorkflowStep | null,
-    clearProperties: string[] | undefined,
-    expectedDefinitionRevision: number,
-    lineageRepository = new WorkflowLineageRepository(),
-    allowInterruptedRun = false
-  ): Promise<RunContinuationMutationResult> {
-    await assertDefinitionActionAllowed(workspaceRoot, address);
-    const transform = (source: WorkingFile) => {
-      assertEditableState(source, allowInterruptedRun);
-      return transformFinalStep(source, finalStep, clearProperties);
-    };
-    const joined = await joinedChildAddress(workspaceRoot, address);
-    if (joined) {
-      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
-        workspaceRoot,
-        joined,
-        expectedDefinitionRevision,
-        transform,
-        { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
-      );
-      void result;
-      return commitResultOf(commit);
-    }
-    return this.mutateRunDefinition(
-      workspaceRoot,
-      address,
-      expectedDefinitionRevision,
-      transform,
-      { lineageRepository, allowInterruptedRun }
-    );
   }
 
   private static async mutateRunDefinition(
@@ -1039,7 +985,7 @@ export class RunContinuationService {
     workspaceRoot: string,
     address: RunAddress
   ): Promise<WorkingFile> {
-    // Every child path is joined (or a refused legacy child) before here: a
+    // Every child is read through its store before here: a
     // child's `run.json` is not a run file.
     if (isChildRunAddress(address)) throw new ChildRunDirectActionError();
     try {
@@ -1439,26 +1385,6 @@ export interface RunAppendTransformResult {
   stepsAdded: number;
   /** Steps whose positional references now resolve differently. */
   warning?: string;
-}
-
-/**
- * The child address when `address` names a joined child run, whose
- * definition is committed into its root's wrapper (design §6.1).
- */
-async function joinedChildAddress(
-  workspaceRoot: string,
-  address: RunAddress,
-  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.EDIT
-): Promise<ChildRunAddress | undefined> {
-  if (!isChildRunAddress(address)) return undefined;
-  if (await ChildRunStore.isJoined(workspaceRoot, address)) return address;
-  // An inline child written before phase 4 keeps a copy no wrapper can
-  // reproduce (§3.6): it is displayed, never changed.
-  const run = await ChildRunStore.readJoined(workspaceRoot, address).catch(
-    () => undefined
-  );
-  if (run) assertChildRunNotLegacy(run, action);
-  return undefined;
 }
 
 /**
@@ -2179,7 +2105,7 @@ function resolvePendingReorder(
 
 /** Definition actions on joined children use the transaction; other child actions retain their origin guard. */
 async function assertDefinitionActionAllowed(
-  workspaceRoot: string,
+  _workspaceRoot: string,
   address: RunAddress,
   action?: RunContinuationAction
 ): Promise<void> {
@@ -2189,24 +2115,7 @@ async function assertDefinitionActionAllowed(
       action === RUN_CONTINUATION_ACTIONS.EDIT ||
       action === RUN_CONTINUATION_ACTIONS.APPEND)
   ) {
-    try {
-      if (
-        await joinedChildAddress(
-          workspaceRoot,
-          address,
-          action ?? RUN_CONTINUATION_ACTIONS.EDIT
-        )
-      ) {
-        return;
-      }
-    } catch (error) {
-      if (error instanceof ChildRunDirectActionError) throw error;
-      // A missing/unreadable child cannot prove it is joined. Preserve the
-      // typed direct-action refusal for an unvouched address; a host's direct
-      // continuation still gets the store's precise integrity diagnostic.
-      assertChildRunActionAllowed(address, action);
-      throw error;
-    }
+    return;
   }
   assertChildRunActionAllowed(address, action);
 }

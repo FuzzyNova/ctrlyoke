@@ -313,6 +313,7 @@ import {
 } from "./harness/PtyProcessManager";
 import { getShellInvocationError } from "../utils/ShellCatalog";
 import { getTargetStreamingStepName } from "../utils/TargetStreamingStepName";
+
 export type {
   PromptAttemptStats,
   PromptStartData,
@@ -2487,7 +2488,6 @@ export class WorkflowInstance
         displayName,
         workspaceFolderPath,
         WorkflowPaths.childLaunchTargetOf(parentRun),
-        inputs.settingsDefaults as Record<string, unknown>,
         this.inheritedParentDefinition?.sourceDefinitionPath
       )
     );
@@ -3445,9 +3445,8 @@ export class WorkflowInstance
   }
 
   /**
-   * Only a trusted joined child is continued directly. A legacy
-   * self-contained child (design §8) is read-only, and an untrusted or
-   * orphaned one cannot be rebuilt.
+   * Only a trusted joined child is continued directly. An unreadable,
+   * untrusted or orphaned child cannot be continued.
    */
   private async assertDirectlyContinuable(
     stateRoot: string,
@@ -3504,7 +3503,7 @@ export class WorkflowInstance
       throw new Error("No workspace folder is open");
     }
     // A child's queue is addressed by its `run.json`; loading it refuses a
-    // legacy self-contained child (design §8).
+    // child with missing or unreadable state.
     const workingFilePath = isChildRunAddress(address)
       ? WorkflowPaths.childRunStatePath(workspaceRoot, address)
       : WorkflowPaths.runFilePath(

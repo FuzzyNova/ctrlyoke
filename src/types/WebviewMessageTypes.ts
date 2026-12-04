@@ -3010,13 +3010,6 @@ export interface InlineProjectionViewFrame {
   mode?: InlineFrameMode;
   /** The level runs a workflow file: its definition is this run's copy of that file. */
   fileChild?: true;
-  /**
-   * The level is a file level whose definition is this run's recorded copy of
-   * the file. Absent on a legacy file child (`fileChild` alone), which has no
-   * copy; every copy-specific notice and control keys on this, not on
-   * `sourcePath`, which a failed source check leaves off.
-   */
-  fileCopy?: true;
   /** A file level's file, as the run read it (additive; present with a recorded copy). */
   sourcePath?: string;
   /** How that file compares with the run's copy now; absent without a recorded copy. */

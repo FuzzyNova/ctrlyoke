@@ -1597,10 +1597,6 @@ suite("InlineProjectionService", () => {
     await bindDraftInstance(orchestrator, draftPath);
     viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
     await orchestrator.openInlineProjection(CLIENT_A, draftAddress, wrapperId);
-    assert.strictEqual(
-      orchestrator.inlineProjectionBaseWorkflowKey(CLIENT_A),
-      draftAddress.workflowKey
-    );
     const sent: any[] = [];
 
     await orchestrator.createWorkflowForClient(
@@ -1609,10 +1605,6 @@ suite("InlineProjectionService", () => {
     );
 
     assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), false);
-    assert.strictEqual(
-      orchestrator.inlineProjectionBaseWorkflowKey(CLIENT_A),
-      null
-    );
     // The leave comes first on the client's channel, then the new workflow.
     assert.deepStrictEqual(sent[0], {
       type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,

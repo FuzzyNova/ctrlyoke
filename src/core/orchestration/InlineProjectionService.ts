@@ -199,8 +199,8 @@ export interface InlineProjectionServicePort {
   commitChildDefinition(commit: InlineChildDefinitionCommit): Promise<number>;
   /**
    * A child run's join (design §5.1), when the child is joined and trusted,
-   * so its run-mode frame is editable; undefined for a self-contained,
-   * legacy, orphaned or untrusted child, which stays read-only.
+   * so its run-mode frame is editable; undefined for an orphaned or untrusted
+   * child, which stays read-only.
    */
   readJoinedChild(address: ChildRunAddress): Promise<WorkingFile | undefined>;
   /**
@@ -222,12 +222,12 @@ export interface InlineProjectionServicePort {
     /** The root crumb's text: `<workflow name> — Run <runId>` for a run base. */
     baseLabel?: string;
   }>;
+  /** Read a root or joined child view; unreadable child state is an error. */
+  readRunFile(address: RunAddress): Promise<PromptFile>;
   /** How each level of an INLINE address resolves against the child runs on disk. */
   resolveChildRuns(
     address: InlineViewAddress
   ): Promise<InlineChildRunResolution>;
-  /** A run's own working file (the root's or a child's), as written. */
-  readRunFile(address: RunAddress): Promise<PromptFile>;
   /**
    * Show a run-mode frame's child run to the client: bind it to the shown run
    * and send `RUN_VIEW_LOADED` under the INLINE `address`.
@@ -620,11 +620,8 @@ function frameLevelFields(
   };
 }
 
-/**
- * A session over a child run's own working file, for a level whose definition
- * only exists as run data (a file-backed workflow step, or anything below one).
- */
-function runFileSession(
+/** A read-only session over an orphaned joined child's launch snapshot. */
+function snapshotSession(
   file: PromptFile,
   definitionRevision: number
 ): InlineProjectionSession {
@@ -879,7 +876,7 @@ export class InlineProjectionService {
   /**
    * The joined child run the client's innermost frame shows, whose steps that
    * frame edits and whose Continue it offers (design §8.3); undefined for a
-   * definition frame or a self-contained child.
+   * definition frame or an untrusted child.
    */
   shownJoinedRunAddress(clientId: string): ChildRunAddress | undefined {
     const top = this.registry.top(clientId);
@@ -963,7 +960,7 @@ export class InlineProjectionService {
         : undefined;
     const loaded = definitionLoaded
       ? { ...definitionLoaded, session: joined ?? definitionLoaded.session }
-      : await this.loadRunSession(base, inlinePath, resolved);
+      : await this.loadSnapshotSession(base, inlinePath, resolved);
     if (!loaded) {
       throw new Error(
         (await this.isFileWorkflowStep(base, inlinePath))
@@ -979,10 +976,8 @@ export class InlineProjectionService {
       label: loaded.label,
       ...(selections ? { selection: selections } : {}),
       ...frameResolutionFields(resolved),
-      // A file level: its recorded copy, or (a legacy child) its run's file.
-      ...(definitionLoaded?.fileSource || !definitionLoaded
-        ? { fileChild: true as const }
-        : {}),
+      // A file level always projects its recorded snapshot.
+      ...(definitionLoaded?.fileSource ? { fileChild: true as const } : {}),
       ...(definitionLoaded?.fileSource
         ? { fileSource: definitionLoaded.fileSource }
         : {}),
@@ -1158,11 +1153,6 @@ export class InlineProjectionService {
       leftForSwitch: true,
     };
     send(left);
-  }
-
-  /** The lineage the client's open projection belongs to, if any. */
-  baseWorkflowKey(clientId: string): WorkflowKey | null {
-    return this.registry.frames(clientId)[0]?.base?.workflowKey ?? null;
   }
 
   /**
@@ -1556,7 +1546,7 @@ export class InlineProjectionService {
    * The joined child an edit of `frame` commits into: the frame itself in run
    * mode, or, for a definition frame, its nearest run-mode ancestor when that
    * one is joined. Undefined for a frame under no run-mode frame (the commit
-   * is a wrapper replacement) or under a self-contained child (read-only).
+   * is a wrapper replacement) or under an untrusted child (read-only).
    */
   private childCommitTarget(
     clientId: string,
@@ -1709,12 +1699,8 @@ export class InlineProjectionService {
     };
   }
 
-  /**
-   * A session for a level the parent's authored definition cannot project (a
-   * file-backed workflow step, or a level below one): the child run's own file
-   * is the only definition there is, so it is available only in run mode.
-   */
-  private async loadRunSession(
+  /** Display an orphaned joined child's snapshot when its wrapper no longer projects. */
+  private async loadSnapshotSession(
     base: WorkflowLineageViewAddress,
     inlinePath: InlinePath,
     resolved: FrameResolution
@@ -1737,7 +1723,7 @@ export class InlineProjectionService {
         this.port.readRunFile(parentAddressOf(runAddress)),
       ]);
     return {
-      session: runFileSession(childFile, definitionRevision),
+      session: snapshotSession(childFile, definitionRevision),
       label: wrapperLabel(parentFile, inlinePath[inlinePath.length - 1]),
       baseDefinition: definition,
     };
@@ -1934,7 +1920,6 @@ export class InlineProjectionService {
         mode: frameMode(frame),
         ...(frame.fileChild ? { fileChild: true as const } : {}),
         // A recorded copy, independent of whether the source check answered.
-        ...(frame.fileSource ? { fileCopy: true as const } : {}),
         ...(frame.parentContinued ? { parentContinued: true as const } : {}),
         ...frameLevelFields(frame),
         ...sourceFields.get(frame),
@@ -2215,13 +2200,14 @@ export class InlineProjectionService {
         resolved.runAddress &&
         findInlinePathStep(parent, segment)?.type === STEP_TYPES.WORKFLOW
       ) {
-        // A file-backed step that has run: its child run's file is its definition.
-        const childFile = await this.port.readRunFile(resolved.runAddress);
+        // An orphaned joined child still displays its launch snapshot. This
+        // read goes through the child store and requires readable run.json.
+        const child = await this.port.readRunFile(resolved.runAddress);
         frame.label = wrapperLabel(parent, segment);
-        frame.session = runFileSession(childFile, definitionRevision);
-        frame.fileChild = true;
+        frame.session = snapshotSession(child, definitionRevision);
+        delete frame.fileChild;
         delete frame.fileSource;
-        parent = childFile;
+        parent = child;
       } else {
         notice = INLINE_PROJECTION_NOTICES.WRAPPER_REMOVED;
         break;

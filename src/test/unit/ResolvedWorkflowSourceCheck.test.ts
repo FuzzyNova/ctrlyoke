@@ -62,7 +62,7 @@ suite("ResolvedWorkflowSourceCheck", () => {
     );
   });
 
-  test("rehashes when the file's stat stamp changes, and clear forgets the cache", async () => {
+  test("rehashes when the file's stat stamp changes", async () => {
     const check = new ResolvedWorkflowSourceCheck();
     assert.strictEqual(
       await check.check(snapshot(file), { sourceCheckoutRoot: root }),
@@ -74,7 +74,6 @@ suite("ResolvedWorkflowSourceCheck", () => {
       await check.check(snapshot(file), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
     );
-    check.clear();
     assert.strictEqual(
       await check.check(snapshot(file, "steps: [x]\n"), {
         sourceCheckoutRoot: root,

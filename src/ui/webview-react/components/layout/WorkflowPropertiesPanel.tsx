@@ -323,7 +323,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
   // A run's name and settings can't change in a run-mode frame, whether or not
   // its steps do (Q3).
   const isRunModeFrame = useIsViewingRunModeFrame();
-  const isFileFrame = useUiStore((s) => topInlineFrame(s)?.fileCopy === true);
+  const isFileFrame = useUiStore((s) => topInlineFrame(s)?.fileChild === true);
   const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,

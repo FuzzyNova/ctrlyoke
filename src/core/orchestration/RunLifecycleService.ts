@@ -1533,26 +1533,6 @@ export class RunLifecycleService {
     await instance.resyncWorkingFileFromDisk();
   }
 
-  /**
-   * {@link findCurrentResidentInstanceForRun} for a child run's address: the
-   * resident bound to it, reconciled with its join before it is acted on.
-   */
-  async findCurrentResidentInstanceForRunAddress(
-    address: RunAddress
-  ): Promise<RunLifecycleInstancePort | undefined> {
-    const resident = [
-      ...this.host.registry.getInstances().values(),
-      ...this.host.registry.getRetiredInstances().values(),
-    ].find((instance) => {
-      const bound = WorkflowPaths.queueRunAddress(instance.getQueueState());
-      return (
-        bound !== undefined && WorkflowPaths.isSameRunAddress(bound, address)
-      );
-    });
-    if (resident) await this.reconcileResidentWithRunFile(resident, address);
-    return resident;
-  }
-
   /** Every live, then retired, instance whose queue is bound to this run. */
   private findResidentInstancesForRun(
     workflowKey: WorkflowKey,

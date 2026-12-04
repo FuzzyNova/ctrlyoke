@@ -1,4 +1,3 @@
-import { assertChildRunNotLegacy } from "./ChildRunDirectAction";
 import {
   isChildRunAddress,
   SUB_WORKFLOW_SOURCE_KINDS,
@@ -260,16 +259,14 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         const target = request.resumeChildRun;
         // A child is bound at its root run file's revision (design §7.1):
         // the join carries the root's, and the manifest's is the child's own
-        // timeline counter. A legacy self-contained child (§8) is refused
-        // (the parent's step launches a new attempt instead); a top-level
-        // run keeps its manifest's revision.
+        // timeline counter. An unreadable child is refused; a top-level run
+        // keeps its manifest's revision.
         let revision: number;
         if (isChildRunAddress(target)) {
           const joined = await ChildRunStore.readJoined(
             request.stateRoot,
             target
           );
-          assertChildRunNotLegacy(joined);
           revision = joined.rootRevision;
         } else {
           revision = (

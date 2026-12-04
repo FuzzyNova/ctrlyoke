@@ -697,13 +697,12 @@ async function writeChildRuns(
     const label = formatChildRunSelector(child.path);
     const manifestFile = path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST);
     // A child is its `run.json` (its definition is the root's wrapper). One
-    // without it is a legacy self-contained child (design §8): display-only
-    // development data that is never exported.
+    // without readable state is skipped with its descendants and a warning.
     const joinedState = await readChildStateFile(child.dir);
     if (!joinedState) {
       skipped.push(child.path as ChildRunPath);
       warnings.push(
-        `Skipped child run ${label} and its descendants: it has no run.json (a legacy self-contained child, which is read-only).`
+        `Skipped child run ${label} and its descendants: its run.json is missing or unreadable.`
       );
       continue;
     }

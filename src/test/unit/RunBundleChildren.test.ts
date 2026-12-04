@@ -582,7 +582,7 @@ suite("run bundles with child runs", () => {
     );
   });
 
-  test("export skips a legacy self-contained child and its subtree with a warning (design §8)", async () => {
+  test("export skips a child without run.json and its subtree with a warning", async () => {
     // Written the phase 2 way: its own full run file, no `run.json`.
     await writeChildRunFixture({
       stateRoot: source,
@@ -596,7 +596,7 @@ suite("run bundles with child runs", () => {
     const exported = await exportBundle("legacy.ctrlyokerun");
     assert.match(
       exported.manifest.warnings!.join(" "),
-      /step1#1.*legacy self-contained child/
+      /step1#1.*(?:run.json is missing or unreadable|no child state)/
     );
     assert.deepStrictEqual(
       exported.manifest.children?.map((entry) => entry.path),
@@ -642,7 +642,7 @@ suite("run bundles with child runs", () => {
     assert.deepStrictEqual(header.warnings.length, 1);
     assert.match(
       imported.warnings!.join(" "),
-      /step1#1.*legacy self-contained child/
+      /step1#1.*(?:run.json is missing or unreadable|no child state)/
     );
     for (const childPath of [FIRST, GRANDCHILD])
       assert.ok(

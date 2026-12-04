@@ -65,7 +65,7 @@ export interface RunBundleHeader {
   runtime?: Record<string, unknown>;
   /** Validated child runs, parents before their children. */
   children: RunBundleChildHeader[];
-  /** Children left out of the import (a legacy or damaged child and its subtree). */
+  /** Children left out of the import (an unreadable child and its subtree). */
   warnings: string[];
   resolve: <T>(value: unknown) => T;
 }
@@ -438,19 +438,8 @@ async function readChildHeaders(
       maxBytes
     );
     if (rawState === undefined) {
-      // Phase 2–4 bundles carried a child RUNTIME entry. Keep the root and
-      // its released formats readable, but never resurrect a legacy child.
-      // A child with neither entry is a truncated or damaged bundle.
       skipped.push(key);
-      const legacy = await fs.promises
-        .access(path.join(dir, RUN_BUNDLE_FILES.RUNTIME))
-        .then(
-          () => true,
-          () => false
-        );
-      const warning = legacy
-        ? `Skipped child run ${key} and its descendants: it was exported before sub-workflow runs joined their parent run (a legacy self-contained child, which is read-only).`
-        : `Skipped child run ${key} and its descendants: the bundle has no child state for it (it may be truncated or damaged).`;
+      const warning = `Skipped child run ${key} and its descendants: the bundle has no child state for it (it may be truncated or damaged).`;
       warnings.push(warning);
       Log.warn(`${warning} (while reading bundle)`);
       continue;

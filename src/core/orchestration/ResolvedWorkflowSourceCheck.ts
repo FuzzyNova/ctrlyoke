@@ -160,11 +160,6 @@ export class ResolvedWorkflowSourceCheck {
       : RESOLVED_WORKFLOW_SOURCE_STATES.MISSING;
   }
 
-  /** Forget every cached hash (tests). */
-  clear(): void {
-    this.hashes.clear();
-  }
-
   /** The hash of the file at `filePath`, OVERSIZE past the cap, or undefined when it cannot be read. */
   private async hashOf(
     filePath: string

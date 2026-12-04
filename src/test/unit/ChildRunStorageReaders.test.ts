@@ -121,7 +121,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  test("the scanner takes a joined child's state from run.json and never a legacy child's own file", async () => {
+  test("the scanner reads run.json and ignores a child's stale definition copy", async () => {
     await writeRoot([wrapper()]);
     await writeJoined({
       state: EXECUTION_STATES.RUNNING,
@@ -138,7 +138,11 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     });
 
     const nodes = await listActiveDescendants(runDir(), []);
-    assert.strictEqual(nodes.length, 1, "the legacy PAUSED child is ignored");
+    assert.strictEqual(
+      nodes.length,
+      1,
+      "the child without run.json is ignored"
+    );
     const [joined] = nodes;
     assert.notDeepStrictEqual(joined.path, FILE_CHILD);
     assert.strictEqual(joined.executionState, EXECUTION_STATES.RUNNING);
@@ -219,7 +223,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     );
   });
 
-  test("readRunRuntime answers from run.json for a joined child, from the file for a legacy child and a root", async () => {
+  test("readRunRuntime reads child state and refuses a child without run.json", async () => {
     await writeRoot([wrapper()], EXECUTION_STATES.PAUSED);
     await writeJoined({
       state: EXECUTION_STATES.RUNNING,
@@ -239,9 +243,9 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
       (await ChildRunStore.readRunRuntime(root, address))._runtime
         ?.executionState;
     assert.strictEqual(await runtimeOf(address1()), EXECUTION_STATES.RUNNING);
-    assert.strictEqual(
-      await runtimeOf(WorkflowPaths.childAddressOf(ROOT, FILE_CHILD)),
-      EXECUTION_STATES.STOPPED
+    await assert.rejects(
+      runtimeOf(WorkflowPaths.childAddressOf(ROOT, FILE_CHILD)),
+      /Child run state is missing:.*run.json/
     );
     assert.strictEqual(await runtimeOf(ROOT), EXECUTION_STATES.PAUSED);
   });
@@ -358,23 +362,6 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     );
   });
 
-  test("a legacy child's row still displays from its own file", async () => {
-    await writeRoot([wrapper()]);
-    await writeChildRunFixture({
-      stateRoot: root,
-      workflowKey: KEY,
-      runRef: RUN,
-      child: FILE_CHILD,
-      state: EXECUTION_STATES.COMPLETED,
-    });
-    const rootFile = JSON.parse(
-      await fs.readFile(WorkflowPaths.runFilePath(root, KEY, RUN), "utf8")
-    ) as WorkingFile;
-    const rows = await new ChildRunRowReader().read(root, ROOT, rootFile);
-    assert.strictEqual(rows.length, 1);
-    assert.strictEqual(rows[0].stepCount, 1);
-  });
-
   test("a stale lock whose dead owner ran a joined child settles that child through run.json", async () => {
     await writeRoot([wrapper()]);
     const child = await writeJoined({
@@ -415,7 +402,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     await assertNoDerivedCopy(child.dir);
   });
 
-  test("a stale lock leaves a legacy child's own file alone (design §8)", async () => {
+  test("stale-lock recovery never writes a child definition copy", async () => {
     await writeRoot([wrapper()]);
     const child = await writeChildRunFixture({
       stateRoot: root,
@@ -549,7 +536,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     assert.ok(joinedEntries.includes(RUN_BUNDLE_FILES.CHILD_STATE));
     assert.ok(!joinedEntries.includes(RUN_BUNDLE_FILES.RUNTIME));
     assert.ok(!joinedEntries.includes(RUN_BUNDLE_FILES.DEFINITION));
-    // A legacy self-contained child (design §8) is skipped with a warning.
+    // A child without run.json is skipped with a warning.
     assert.ok(
       !(await fs
         .access(
@@ -566,7 +553,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     );
     assert.match(
       exported.manifest.warnings!.join(" "),
-      /legacy self-contained child/
+      /run.json is missing or unreadable/
     );
 
     const target = path.join(root, "target");
