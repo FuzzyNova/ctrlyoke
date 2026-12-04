@@ -333,6 +333,20 @@ export class WorkflowInstanceRegistry
   }
 
   /**
+   * An instance for a joined child the dashboard continues directly (design
+   * §7.2). Owned like a launched child until {@link releaseLauncherOwnedInstance};
+   * its ancestor paths come from the child's own launch record, not from a
+   * launching parent.
+   */
+  createDirectChildContinueInstance(): WorkflowInstance {
+    const instance = this.createExternalWorkflowInstance({
+      subWorkflowHost: this.subWorkflowLauncher,
+    });
+    this.launcherOwnedInstanceIds.add(instance.id);
+    return instance;
+  }
+
+  /**
    * The launcher is done with a child: retire it as any finished instance.
    * A child it leaves unfinished (IDLE after a failed launch, PAUSED after a
    * failed resume) is retired too when no client views it, as closing the

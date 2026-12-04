@@ -114,6 +114,19 @@ function leadingOrdinal(id: string | undefined, prefix: string): number {
   return match ? Number(match[0]) : 0;
 }
 
+/**
+ * Whether `id` is in an inline body's step-id scheme (`p<N>`, `p<N>.<M>`),
+ * as opposed to a UUID a queue minted. A redo brings back such an id.
+ */
+export function isInlineStepId(id: string | undefined): boolean {
+  return leadingOrdinal(id, POSITIONAL_PREFIX) > 0;
+}
+
+/** Whether `id` is in an inline body's group-id scheme (`inline-<N>`). */
+export function isInlineGroupId(id: string | undefined): boolean {
+  return leadingOrdinal(id, GROUP_PREFIX) > 0;
+}
+
 function highestOrdinal(
   ids: readonly (string | undefined)[],
   prefix: string

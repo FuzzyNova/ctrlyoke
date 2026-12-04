@@ -1051,6 +1051,7 @@ export const MESSAGE_TYPES = {
   STOP_CLI_RUN: "stopCliRun", // Kill the CLI process for a CLI-managed workflow: { workflowId }
   STOP_VSCODE_RUN: "stopVscodeRun", // Request a sibling VS Code owner to stop via its sentinel: { workflowId }
   STOP_CHILD_RUN: "stopChildRun", // Webview -> Extension: { address: InlineViewAddress } stop the live sub-workflow run a run-mode frame shows (only that child, never its parent)
+  CONTINUE_CHILD_RUN: "continueChildRun", // Webview -> Extension: { address: InlineViewAddress, expectedDefinitionRevision } continue the joined sub-workflow run a run-mode frame shows directly (design §7.2), never its parent
   WORKSPACE_WORKTREE_OWNERSHIP: "workspaceWorktreeOwnership", // Extension -> Webview: current folder's managed-worktree ownership
 
   // Recent workflow management — Webview → Extension
@@ -3442,6 +3443,13 @@ export const INLINE_PROJECTION_READ_ONLY_MESSAGES: Record<
     "This step ended before its child run started, so its inline workflow can no longer be edited here.",
 };
 
+/**
+ * Refusal for a name or settings change in a run-mode frame (Q3): a joined
+ * child's steps are editable, its workflow name and properties are not.
+ */
+export const INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE =
+  "A sub-workflow run's name and settings can't be changed here; use Edit in a new run to change them.";
+
 /** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
 export const INLINE_PROJECTION_NOTICES = {
   /** The base draft or run was deleted or moved to Recently deleted. */
@@ -3897,6 +3905,8 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
   // Names the child run its run-mode frame shows; served only there, while bound to the live child.
   [MESSAGE_TYPES.STOP_CHILD_RUN]: IP.REFUSED,
+  // Names the child run its run-mode frame shows; served only there, for a joined child.
+  [MESSAGE_TYPES.CONTINUE_CHILD_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.REDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES]: IP.REFUSED,
@@ -4039,6 +4049,79 @@ const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * What a run-mode frame showing a joined child run (`joinedChild`) also
+ * serves (design §8.3): the step-definition edits, each committed into the
+ * root run through the child's definition transaction, and Continue. The
+ * workflow name and properties stay read-only there (Q3), so
+ * `UPDATE_WORKFLOW_NAME`, `UPDATE_WORKFLOW_PROPERTY` and
+ * `UPDATE_WORKFLOW_PROPERTIES` are not here. `EXECUTE_PROMPT` passes by its
+ * action ({@link INLINE_RUN_VIEW_COMPOSER_ACTIONS}).
+ */
+const JOINED_CHILD_RUN_VIEW_MUTATION_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.UPDATE_PROMPT,
+  MESSAGE_TYPES.UPDATE_STEP_COLOR,
+  MESSAGE_TYPES.UPDATE_STEPS,
+  MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+  MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+  MESSAGE_TYPES.DELETE_PROMPT,
+  MESSAGE_TYPES.REORDER_PROMPTS,
+  MESSAGE_TYPES.UNDO_REDO_SYNC,
+  MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+]);
+
+/**
+ * The step editor's reads, which a joined child's editable frame needs as a
+ * definition frame does. They read the projection or nothing, never the
+ * bound parent.
+ */
+const JOINED_CHILD_RUN_VIEW_EDITOR_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.REQUEST_COMPLETIONS,
+  MESSAGE_TYPES.SCRIPT_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.HARNESS_FLAG_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.PERMISSION_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+  MESSAGE_TYPES.VALIDATE_FILE_REF,
+  MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
+  MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+  MESSAGE_TYPES.BRANCH_LIST_REQUEST,
+  MESSAGE_TYPES.WORKTREE_DIRECTORY_LIST_REQUEST,
+  MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+]);
+
+/**
+ * The composer actions a joined child's run-mode frame serves: the queue
+ * actions append to the child, and the run actions append and then continue
+ * the child directly (design §7.2). `RUN_PARALLEL` is not one: it joins the
+ * bound executor's live group.
+ */
+export const INLINE_RUN_VIEW_COMPOSER_ACTIONS: ReadonlySet<ActionType> =
+  new Set<ActionType>([
+    ACTION_TYPES.QUEUE,
+    ACTION_TYPES.QUEUE_NEXT,
+    ACTION_TYPES.RUN,
+    ACTION_TYPES.RUN_NEXT,
+    ACTION_TYPES.RUN_BEFORE_CURRENT,
+  ]);
+
+/** Whether a composer action appends a step to a joined child and then continues it. */
+export function isInlineRunViewContinueAction(action: unknown): boolean {
+  return (
+    INLINE_RUN_VIEW_COMPOSER_ACTIONS.has(action as ActionType) &&
+    !isInlineProjectionQueueAction(action)
+  );
+}
+
+/** Options the host computes for {@link isInlineRunViewAllowedRequest}; never read from the message. */
+export interface InlineRunViewGateOptions {
+  /** The client is bound to the live child instance its frame shows. */
+  boundToLiveChild?: boolean;
+  /** A changes-dialog message names the shown run or one beneath it. */
+  namesShownRun?: boolean;
+  /** The frame shows a joined (inline, trusted) child run, whose definition is editable. */
+  joinedChild?: boolean;
+}
+
+/**
  * The gate for a client whose innermost inline frame is in run mode (it shows
  * a child run). Anything that edits, runs or continues would act on the parent
  * through the client's bound executor, which a run-mode frame does not own, so
@@ -4046,14 +4129,18 @@ const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
  * the recorded-state reads and projection navigation, the changes dialog's
  * run-naming messages when they name the shown run or a descendant
  * (`namesShownRun`), and the live controls while the client is bound to the
- * live child (`boundToLiveChild`).
- * Definition mutations stay refused.
+ * live child (`boundToLiveChild`). A joined child (`joinedChild`) also serves
+ * its step-definition edits, the step editor's reads, the composer and
+ * Continue, which the host routes to the child, never the bound parent.
  */
 export function isInlineRunViewAllowedRequest(
   message: unknown,
-  options: { boundToLiveChild?: boolean; namesShownRun?: boolean } = {}
+  options: InlineRunViewGateOptions = {}
 ): boolean {
-  const { type } = (message ?? {}) as { type?: unknown };
+  const { type, action } = (message ?? {}) as {
+    type?: unknown;
+    action?: unknown;
+  };
   if (!isClientMessageType(type)) return false;
   if (CHILD_RUN_VIEW_SCOPED_TYPES.has(type)) {
     return options.namesShownRun === true;
@@ -4063,6 +4150,18 @@ export function isInlineRunViewAllowedRequest(
   if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_LIVE_CONTROL_TYPES.has(type)) {
     return options.boundToLiveChild === true;
+  }
+  if (
+    JOINED_CHILD_RUN_VIEW_MUTATION_TYPES.has(type) ||
+    JOINED_CHILD_RUN_VIEW_EDITOR_TYPES.has(type)
+  ) {
+    return options.joinedChild === true;
+  }
+  if (type === MESSAGE_TYPES.EXECUTE_PROMPT) {
+    return (
+      options.joinedChild === true &&
+      INLINE_RUN_VIEW_COMPOSER_ACTIONS.has(action as ActionType)
+    );
   }
   switch (INLINE_PROJECTION_MESSAGE_POLICY[type]) {
     case INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL:

@@ -8,9 +8,11 @@ import type {
   RunRef,
   SubWorkflowStep,
   WorkflowKey,
+  WorkflowStep,
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
   InlineViewAddress,
+  WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_CHILD_RUN_NOTICE_MESSAGES,
@@ -20,6 +22,7 @@ import {
   INLINE_PROJECTION_NOTICES,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
+  INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE,
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
   PROMPT_PROPERTIES,
@@ -52,6 +55,7 @@ import {
 } from "../InlineInheritedLayer";
 import {
   projectInlineDefinition,
+  replaceInlineWrapper,
   resolveInlinePath,
   resolveInlineWrapper,
   toAuthoredInlineDefinition,
@@ -81,7 +85,7 @@ import { sanitizeClipboardWorkflowStep } from "../WorkflowStepSanitizer";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import type { ChildRunLevelSelection } from "../../utils/ChildRunSelector";
 import { childRunLevelsKey } from "../../utils/ChildRunSelector";
-import { parentAddressOf } from "../../utils/WorkflowPaths";
+import { isSameRunAddress, parentAddressOf } from "../../utils/WorkflowPaths";
 import { findInlinePathStep } from "../InlineProjection";
 import type {
   InlineChildRunResolution,
@@ -134,6 +138,25 @@ export interface InlineNewWrapperResult {
   segment: InlinePathSegment;
 }
 
+/** A joined child's definition as a session stages it: its steps (ids kept), groups and final step. */
+export type ChildDefinitionBody = Pick<
+  WorkingFile,
+  "steps" | "parallelGroups" | "finalStep"
+>;
+
+/**
+ * What an edit in a joined child's run-mode frame (or a definition frame below
+ * one) commits (design §6.5): the child's whole staged definition, written
+ * into its root run through the child's definition transaction.
+ */
+export interface InlineChildDefinitionCommit {
+  clientId: string;
+  address: ChildRunAddress;
+  body: ChildDefinitionBody;
+  /** The root run's revision the edit was staged against. */
+  expectedRootRevision: number;
+}
+
 export interface InlineProjectionServicePort {
   getViewAddress(clientId: string): WorkflowViewAddress | null;
   /** The base's current definition and revision, read from disk. */
@@ -146,6 +169,18 @@ export interface InlineProjectionServicePort {
    * base's new definition revision.
    */
   commitWrapper(commit: InlineWrapperCommit): Promise<number>;
+  /**
+   * Commit a joined child's staged definition through its definition
+   * transaction (design §6.1), in place of {@link commitWrapper}, which
+   * refuses a started wrapper. Resolves to the root run's new revision.
+   */
+  commitChildDefinition(commit: InlineChildDefinitionCommit): Promise<number>;
+  /**
+   * A child run's join (design §5.1), when the child is joined and trusted,
+   * so its run-mode frame is editable; undefined for a self-contained,
+   * legacy, orphaned or untrusted child, which stays read-only.
+   */
+  readJoinedChild(address: ChildRunAddress): Promise<WorkingFile | undefined>;
   /**
    * Write a new wrapper step into the top-level definition at `base`, as one
    * parent mutation (the draft/run split `commitWrapper` uses). With no base
@@ -276,6 +311,134 @@ function createSessionQueue(projection: PromptFile): PromptQueue {
   const queue = new PromptQueue();
   queue.loadPrompts(structuredClone(projection));
   return queue;
+}
+
+/** A queue over a joined child's join, its runtime restored so `PromptQueue`'s guards apply. */
+function joinedSessionQueue(joined: WorkingFile): PromptQueue {
+  const queue = new PromptQueue();
+  queue.loadJoinedRun(structuredClone(joined));
+  return queue;
+}
+
+/**
+ * A run-mode frame's session over a joined child (design §6.5): the queue is
+ * the join, and `authored` (the wrapper body in the root run) keeps the
+ * summary, the inherited layer and re-resolution working as for a definition.
+ */
+function joinedSession(
+  joined: WorkingFile,
+  authored: AuthoredInlineWorkflowDefinition
+): JoinedSession {
+  const authoredBase = structuredClone(authored);
+  return {
+    queue: joinedSessionQueue(joined),
+    authoredBase,
+    baseRevision: joined.definitionRevision ?? 1,
+    topology: levelTopology(projectInlineDefinition(authoredBase)),
+    joined: structuredClone(joined),
+  };
+}
+
+/** Put back the queue a session held before an edit was staged on it. */
+function restoreSessionQueue(
+  session: InlineProjectionSession,
+  staged: PromptFile
+): void {
+  session.queue = session.joined
+    ? joinedSessionQueue(session.joined)
+    : createSessionQueue(staged);
+}
+
+/** A session over a joined child's join. */
+type JoinedSession = InlineProjectionSession & { joined: WorkingFile };
+
+/** A run-mode frame over a joined child, whose definition its session edits. */
+type JoinedRunFrame = InlineProjectionFrame & {
+  runAddress: ChildRunAddress;
+  session: JoinedSession;
+};
+
+export function isJoinedRunFrame(
+  frame: InlineProjectionFrame
+): frame is JoinedRunFrame {
+  return (
+    frameMode(frame) === INLINE_FRAME_MODES.RUN &&
+    frame.runAddress !== undefined &&
+    frame.session.joined !== undefined
+  );
+}
+
+/** The child definition a joined session's queue holds. */
+function childDefinitionOf(queue: PromptQueue): ChildDefinitionBody {
+  const projection = currentProjection(queue);
+  return {
+    steps: projection.steps ?? [],
+    parallelGroups: projection.parallelGroups ?? [],
+    ...(projection.finalStep ? { finalStep: projection.finalStep } : {}),
+  };
+}
+
+/** A step's definition and id, without its runtime: what an edit can change. */
+function stepDefinitionKey(step: WorkflowStep | undefined): unknown {
+  if (!step) return undefined;
+  const { _runtime: runtime, ...definition } = step;
+  return { definition, id: runtime?.stepId };
+}
+
+/** What a joined child's edit commits: its steps, groups and final step, runtime aside. */
+function childDefinitionKey(projection: PromptFile): unknown {
+  return {
+    steps: (projection.steps ?? []).map(stepDefinitionKey),
+    parallelGroups: projection.parallelGroups ?? [],
+    finalStep: stepDefinitionKey(projection.finalStep ?? undefined),
+  };
+}
+
+/**
+ * A joined child's definition with one of its pending wrapper steps holding
+ * `authored` at `frame`'s path below it (design §6.3, last paragraph): an edit
+ * in a definition frame under a started ancestor is, to the transaction, an
+ * edit of that pending step of the ancestor's child.
+ */
+function childDefinitionWithWrapper(
+  child: JoinedRunFrame,
+  frame: InlineProjectionFrame,
+  authored: AuthoredInlineWorkflowDefinition
+): ChildDefinitionBody {
+  const body = childDefinitionOf(child.session.queue);
+  const depth = child.inlinePath.length;
+  const segment = frame.inlinePath[depth];
+  const wrapper = resolveInlineWrapper(body as PromptFile, segment);
+  if (!wrapper) throw inlineWrapperLost(segment);
+  const replacement = replaceInlineWrapper(
+    wrapper,
+    frame.inlinePath.slice(depth + 1),
+    authored,
+    { keepIdentities: true }
+  );
+  if (segment === STEP_KEY_FORMAT.FINAL_STEP) {
+    return { ...body, finalStep: replacement };
+  }
+  return {
+    ...body,
+    steps: (body.steps ?? []).map((step) =>
+      step === wrapper ? replacement : step
+    ),
+  };
+}
+
+/** A joined projection's workflow-level keys (name and properties): read-only in run mode (Q3). */
+function childRootKeys(projection: PromptFile): Partial<WorkingFile> {
+  const {
+    steps,
+    parallelGroups,
+    finalStep,
+    _runtime: runtime,
+    definitionRevision,
+    ...root
+  } = projection as WorkingFile;
+  void [steps, parallelGroups, finalStep, runtime, definitionRevision];
+  return root;
 }
 
 /**
@@ -453,6 +616,48 @@ function wrapIntoEmptyDefinition(
   };
 }
 
+const STEP_STARTED_READ_ONLY: InlineProjectionReadOnlyState = {
+  reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+  message:
+    INLINE_PROJECTION_READ_ONLY_MESSAGES[
+      INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+    ],
+};
+
+/**
+ * Whether the frame at `index` is frozen, given the state of the frame above
+ * it (`above`):
+ * - A run-mode frame over a joined child is editable (design §8.3): its steps
+ *   change through the child's definition transaction, whose guards keep
+ *   what ran. Any other run-mode frame (a file child, or below one) is not.
+ * - A level-1 definition frame follows its wrapper in the base
+ *   (`wrapperReadOnlyState`), as in phase 3.
+ * - A definition frame below a joined child's frame is editable while its
+ *   own wrapper step has not started in that child (§6.3, last paragraph).
+ * - Any other definition frame takes the state of the frame above it.
+ */
+function frameReadOnlyState(
+  stack: readonly InlineProjectionFrame[],
+  index: number,
+  baseDefinition: PromptFile,
+  above: InlineProjectionReadOnlyState | undefined
+): InlineProjectionReadOnlyState | undefined {
+  const frame = stack[index];
+  if (frameMode(frame) === INLINE_FRAME_MODES.RUN) {
+    return isJoinedRunFrame(frame) ? undefined : STEP_STARTED_READ_ONLY;
+  }
+  const segment = frame.inlinePath[frame.inlinePath.length - 1];
+  if (index === 0) {
+    return wrapperReadOnlyState(stepAtSegment(baseDefinition, segment));
+  }
+  const parent = stack[index - 1];
+  if (frameMode(parent) !== INLINE_FRAME_MODES.RUN) return above;
+  if (!isJoinedRunFrame(parent)) return STEP_STARTED_READ_ONLY;
+  return wrapperReadOnlyState(
+    stepAtSegment(currentProjection(parent.session.queue), segment)
+  );
+}
+
 function isValidPending(pending: unknown): pending is InlinePendingWrapper {
   if (typeof pending !== "object" || pending === null) return false;
   const { wrapperFields, placement } = pending as Partial<InlinePendingWrapper>;
@@ -545,6 +750,41 @@ export class InlineProjectionService {
       : undefined;
   }
 
+  /**
+   * The joined child run the client's innermost frame shows, whose steps that
+   * frame edits and whose Continue it offers (design §8.3); undefined for a
+   * definition frame or a self-contained child.
+   */
+  shownJoinedRunAddress(clientId: string): ChildRunAddress | undefined {
+    const top = this.registry.top(clientId);
+    return top && isJoinedRunFrame(top) ? top.runAddress : undefined;
+  }
+
+  /**
+   * Re-send the run view to every client whose innermost frame shows
+   * `runAddress`, so each binds to the run's live instance once it has one
+   * (a direct continue started after the view was shown).
+   */
+  async republishShownRun(runAddress: ChildRunAddress): Promise<void> {
+    for (const [clientId, stack] of this.registry.liveStacks()) {
+      const top = stack[stack.length - 1];
+      if (
+        frameMode(top) !== INLINE_FRAME_MODES.RUN ||
+        !top.runAddress ||
+        !isSameRunAddress(top.runAddress, runAddress)
+      ) {
+        continue;
+      }
+      try {
+        await this.syncRunMode(clientId, { force: true });
+      } catch (error) {
+        Log.warn(
+          `[InlineProjectionService] could not re-send client=${clientId.slice(0, 12)}'s run view: ${getErrorMessage(error)}`
+        );
+      }
+    }
+  }
+
   private assertCurrentAddress(
     clientId: string,
     from: WorkflowViewAddress | null
@@ -586,9 +826,18 @@ export class InlineProjectionService {
     const selections = levelSelectionsFor(from, base, selection);
     const resolved = await this.resolveFrameRun(base, inlinePath, selections);
     const definitionLoaded = await this.loadSession(base, inlinePath);
-    const loaded =
-      definitionLoaded ??
-      (await this.loadRunSession(base, inlinePath, resolved));
+    // A joined child's run-mode frame edits the child itself: its session is
+    // the join, not the wrapper's bare definition (design §6.5).
+    const joined =
+      definitionLoaded && resolved.runAddress
+        ? await this.joinedSessionFor(
+            resolved.runAddress,
+            definitionLoaded.session.authoredBase
+          )
+        : undefined;
+    const loaded = definitionLoaded
+      ? { ...definitionLoaded, session: joined ?? definitionLoaded.session }
+      : await this.loadRunSession(base, inlinePath, resolved);
     if (!loaded) {
       throw new Error(
         (await this.isFileWorkflowStep(base, inlinePath))
@@ -610,7 +859,8 @@ export class InlineProjectionService {
     Log.debug(
       `[InlineProjectionService] client=${clientId.slice(0, 12)} opened ${describeViewAddress(inlineFrameAddress(frame))}`
     );
-    // Frozen by its level-1 wrapper; a deeper frame links one run deeper.
+    // Frozen by its level-1 wrapper; a deeper frame links one run deeper, and
+    // a joined child's frame (or a pending wrapper in one) stays editable.
     this.applyReadOnly(clientId, loaded.baseDefinition);
     await this.publishView(clientId, {
       reply,
@@ -814,13 +1064,18 @@ export class InlineProjectionService {
         this.sendCommitFailed(clientId, frame, refusal);
         throw refusal;
       }
+      // A joined child's runtime moves without its root (a direct continue),
+      // so its guards read it fresh; a changed definition is left to the
+      // revision check, which refuses and re-resolves.
+      const child = this.childCommitTarget(clientId, frame);
+      if (child) await this.refreshJoinedRuntime(child);
       const session = frame.session;
       const staged = currentProjection(session.queue);
       let result: T;
       try {
         result = await edit(session.queue);
       } catch (error) {
-        session.queue = createSessionQueue(staged);
+        restoreSessionQueue(session, staged);
         throw error;
       }
       // The projection's queue persists nothing itself, so the step limit a
@@ -832,15 +1087,33 @@ export class InlineProjectionService {
         currentProjection(session.queue)
       );
       if (limitMessage) {
-        session.queue = createSessionQueue(staged);
+        restoreSessionQueue(session, staged);
         throw new Error(limitMessage);
       }
-      const authored = toAuthoredInlineDefinition(
-        currentProjection(session.queue),
-        session.authoredBase
-      );
-      if (isDeepStrictEqual(authored, session.authoredBase)) {
-        return result;
+      let authored: AuthoredInlineWorkflowDefinition | undefined;
+      if (session.joined) {
+        const after = currentProjection(session.queue);
+        // Q3: a run's workflow name and properties stay read-only.
+        if (!isDeepStrictEqual(childRootKeys(staged), childRootKeys(after))) {
+          restoreSessionQueue(session, staged);
+          throw new Error(INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE);
+        }
+        if (
+          isDeepStrictEqual(
+            childDefinitionKey(staged),
+            childDefinitionKey(after)
+          )
+        ) {
+          return result;
+        }
+      } else {
+        authored = toAuthoredInlineDefinition(
+          currentProjection(session.queue),
+          session.authoredBase
+        );
+        if (isDeepStrictEqual(authored, session.authoredBase)) {
+          return result;
+        }
       }
       const expected = {
         expectedDefinitionRevision: mutation?.expectedDefinitionRevision ?? 0,
@@ -848,23 +1121,12 @@ export class InlineProjectionService {
       };
       try {
         if (frame.committed) {
-          const definitionRevision = await this.port.commitWrapper({
-            clientId,
-            base: frame.base!,
-            inlinePath: frame.inlinePath,
-            authored,
-            ...expected,
-            // The session is what the edit was staged on, so the write must be
-            // based on the revision it was projected from, not the one the
-            // client was last sent: another session's commit moves that on.
-            expectedDefinitionRevision: session.baseRevision,
-          });
-          adoptCommitted(session, authored, definitionRevision);
+          await this.commitFrame(clientId, frame, authored, expected);
         } else {
-          await this.commitUncommittedChain(clientId, authored, expected);
+          await this.commitUncommittedChain(clientId, authored!, expected);
         }
       } catch (error) {
-        session.queue = createSessionQueue(staged);
+        restoreSessionQueue(session, staged);
         const failure = classifyCommitFailure(error);
         Log.warn(
           `[InlineProjectionService] commit to ${describeViewAddress(frame.base)} refused (${failure.reason}): ${failure.message}`
@@ -1058,37 +1320,160 @@ export class InlineProjectionService {
       } else {
         await queue.insertStepAfterIndex(placement.afterIndex, wrapper);
       }
-      const projection = currentProjection(queue);
-      const authored = toAuthoredInlineDefinition(
-        projection,
-        parent.session.authoredBase
+      const index =
+        "replaceSegment" in placement || "finalStep" in placement
+          ? -1
+          : queue
+              .getState()
+              .steps.findIndex((step) => !knownIds.has(step._runtime?.stepId));
+      const authored = parent.session.joined
+        ? undefined
+        : toAuthoredInlineDefinition(
+            currentProjection(queue),
+            parent.session.authoredBase
+          );
+      const base = parent.base!;
+      const definitionRevision = await this.commitFrame(
+        clientId,
+        parent,
+        authored,
+        expected
       );
       let segment: InlinePathSegment = STEP_KEY_FORMAT.FINAL_STEP;
       if ("replaceSegment" in placement) {
         segment = placement.replaceSegment;
-      } else if (!("finalStep" in placement)) {
-        const index = queue
-          .getState()
-          .steps.findIndex((step) => !knownIds.has(step._runtime?.stepId));
-        segment = projectInlineDefinition(authored).steps?.[index]?._runtime
-          ?.stepId as InlinePathSegment;
+      } else if (index >= 0) {
+        // A joined parent's new step takes the id its transaction minted.
+        const committed = authored
+          ? projectInlineDefinition(authored).steps
+          : parent.session.queue.getState().steps;
+        segment = committed?.[index]?._runtime?.stepId as InlinePathSegment;
       }
-      const base = parent.base!;
-      const definitionRevision = await this.port.commitWrapper({
-        clientId,
-        base,
-        inlinePath: parent.inlinePath,
-        authored,
-        ...expected,
-        // As in `applyEdit`: based on what the parent's session holds.
-        expectedDefinitionRevision: parent.session.baseRevision,
-      });
-      adoptCommitted(parent.session, authored, definitionRevision);
       return { base, segment, definitionRevision };
     } catch (error) {
-      parent.session.queue = createSessionQueue(staged);
+      restoreSessionQueue(parent.session, staged);
       throw error;
     }
+  }
+
+  /**
+   * Commit a committed frame's staged definition (design §6.5): through the
+   * child's definition transaction when the frame is a joined child's run-mode
+   * frame or a definition frame below one (§6.3, last paragraph), else as one
+   * wrapper replacement at the base. `authored` is the frame's definition in
+   * authored form; a joined frame commits its queue instead. Resolves to the
+   * base's new revision, with the committed sessions adopted.
+   */
+  private async commitFrame(
+    clientId: string,
+    frame: InlineProjectionFrame,
+    authored: AuthoredInlineWorkflowDefinition | undefined,
+    expected: {
+      expectedDefinitionRevision: number;
+      expectedDescriptorRevision: number;
+    }
+  ): Promise<number> {
+    const child = this.childCommitTarget(clientId, frame);
+    if (!child) {
+      const definitionRevision = await this.port.commitWrapper({
+        clientId,
+        base: frame.base!,
+        inlinePath: frame.inlinePath,
+        authored: authored!,
+        ...expected,
+        // The session is what the edit was staged on, so the write must be
+        // based on the revision it was projected from, not the one the
+        // client was last sent: another session's commit moves that on.
+        expectedDefinitionRevision: frame.session.baseRevision,
+      });
+      adoptCommitted(frame.session, authored!, definitionRevision);
+      return definitionRevision;
+    }
+    const definitionRevision = await this.port.commitChildDefinition({
+      clientId,
+      address: child.runAddress,
+      body:
+        child === frame
+          ? childDefinitionOf(frame.session.queue)
+          : childDefinitionWithWrapper(child, frame, authored!),
+      expectedRootRevision: frame.session.baseRevision,
+    });
+    if (child !== frame) {
+      adoptCommitted(frame.session, authored!, definitionRevision);
+    }
+    await this.reloadJoinedSession(child);
+    return definitionRevision;
+  }
+
+  /**
+   * The joined child an edit of `frame` commits into: the frame itself in run
+   * mode, or, for a definition frame, its nearest run-mode ancestor when that
+   * one is joined. Undefined for a frame under no run-mode frame (the commit
+   * is a wrapper replacement) or under a self-contained child (read-only).
+   */
+  private childCommitTarget(
+    clientId: string,
+    frame: InlineProjectionFrame
+  ): JoinedRunFrame | undefined {
+    const stack = this.registry.frames(clientId);
+    for (let index = stack.indexOf(frame); index >= 0; index--) {
+      const candidate = stack[index];
+      if (frameMode(candidate) === INLINE_FRAME_MODES.RUN) {
+        return isJoinedRunFrame(candidate) ? candidate : undefined;
+      }
+    }
+    return undefined;
+  }
+
+  /** A joined child's session, or undefined when the child is not joined (or cannot be read). */
+  private async joinedSessionFor(
+    runAddress: ChildRunAddress,
+    authored: AuthoredInlineWorkflowDefinition
+  ): Promise<JoinedSession | undefined> {
+    try {
+      const joined = await this.port.readJoinedChild(runAddress);
+      return joined ? joinedSession(joined, authored) : undefined;
+    } catch (error) {
+      Log.debug(
+        `[InlineProjectionService] child run ${runAddress.workflowKey}/${runAddress.runRef} is shown read-only: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Re-read a joined frame's runtime before an edit is staged, so the
+   * session's guards see what has run since. Only when the root has not moved:
+   * a changed definition must reach the revision check instead.
+   */
+  private async refreshJoinedRuntime(frame: JoinedRunFrame): Promise<void> {
+    const fresh = await this.joinedSessionFor(
+      frame.runAddress,
+      frame.session.authoredBase
+    );
+    if (fresh && fresh.baseRevision === frame.session.baseRevision) {
+      frame.session = fresh;
+    }
+  }
+
+  /** After a commit into a joined child: its session is the new join, at the new revision. */
+  private async reloadJoinedSession(frame: JoinedRunFrame): Promise<void> {
+    let authored = frame.session.authoredBase;
+    if (frame.base) {
+      try {
+        const { definition } = await this.port.readBaseDefinition(frame.base);
+        const wrapper = resolveInlinePath(definition, frame.inlinePath);
+        if (wrapper && typeof wrapper.workflow !== "string") {
+          authored = wrapper.workflow;
+        }
+      } catch (error) {
+        Log.debug(
+          `[InlineProjectionService] keeping the shown wrapper body for ${describeViewAddress(frame.base)}: ${getErrorMessage(error)}`
+        );
+      }
+    }
+    const fresh = await this.joinedSessionFor(frame.runAddress, authored);
+    if (fresh) frame.session = fresh;
   }
 
   /**
@@ -1607,7 +1992,17 @@ export class InlineProjectionService {
         const authored = wrapper.workflow as AuthoredInlineWorkflowDefinition;
         frame.label = wrapperLabel(parent, segment);
         delete frame.fileChild;
-        if (isDeepStrictEqual(authored, frame.session.authoredBase)) {
+        // A joined child's frame is re-read whole: its runtime moves with
+        // every step it runs, not only when the wrapper's body changes.
+        const joined = resolved.runAddress
+          ? await this.joinedSessionFor(resolved.runAddress, authored)
+          : undefined;
+        if (joined) {
+          frame.session = joined;
+        } else if (
+          !frame.session.joined &&
+          isDeepStrictEqual(authored, frame.session.authoredBase)
+        ) {
           // Unchanged here, but the base moved on: later commits must be based
           // on the revision this content was confirmed at.
           frame.session.baseRevision = definitionRevision;
@@ -1651,33 +2046,18 @@ export class InlineProjectionService {
   }
 
   /**
-   * Freeze or thaw every frame of the stack by its level-1 wrapper (design
-   * §3): once that step has started, nothing below it may change. A frame
-   * whose level launched a child shows it in run mode, so no link is needed.
+   * Freeze or thaw each frame of the stack (phase 3 design §3, phase 4 design
+   * §8.3), outermost first: see {@link frameReadOnlyState}.
    */
   private applyReadOnly(clientId: string, baseDefinition: PromptFile): void {
     const stack = this.registry.frames(clientId);
-    const level1 = stack[0];
-    if (!level1?.committed) return;
-    const wrapper = stepAtSegment(baseDefinition, level1.inlinePath[0]);
-    const showsRun = stack.some(
-      (frame) => frameMode(frame) === INLINE_FRAME_MODES.RUN
-    );
-    let readOnly: InlineProjectionReadOnlyState | undefined = wrapper
-      ? wrapperReadOnlyState(wrapper)
-      : undefined;
-    // A frame that shows a run is never editable (phase 4 adds follow-ups), even
-    // when the wrapper's own record says it has not started (a rewound step).
-    if (!readOnly && showsRun) {
-      const reason = INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED;
-      readOnly = {
-        reason,
-        message: INLINE_PROJECTION_READ_ONLY_MESSAGES[reason],
-      };
-    }
-    for (const frame of stack) {
+    if (!stack[0]?.committed) return;
+    let above: InlineProjectionReadOnlyState | undefined;
+    for (const [index, frame] of stack.entries()) {
+      const readOnly = frameReadOnlyState(stack, index, baseDefinition, above);
       if (readOnly) frame.readOnly = readOnly;
       else delete frame.readOnly;
+      above = readOnly;
     }
   }
 

@@ -138,7 +138,13 @@ import {
   findStepIndexById,
   resetStepRuntimeForRewind,
 } from "./StepIdentity";
-import { withInlineIdentities, type InlineIdAllocator } from "./InlineIdentity";
+import {
+  inlineIdAllocator,
+  isInlineGroupId,
+  isInlineStepId,
+  withInlineIdentities,
+  type InlineIdAllocator,
+} from "./InlineIdentity";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
 import {
   assertWritableSchema,
@@ -304,6 +310,77 @@ export function transformUndoRedo(
     },
     result: undefined,
   };
+}
+
+/**
+ * Replace a joined child's definition with `staged`, an edit staged on a
+ * session queue built from the child's join (design §6.5, §6.6). Each step
+ * keeps the runtime `source` holds for its id, so runtime written after the
+ * session was read is never rolled back. A step or group `source` does not
+ * know keeps an id in the body's scheme (a redo restores the id it had) and
+ * otherwise (a UUID a session queue minted) takes the next unused one. The
+ * executed-step guard of {@link transformUndoRedo} runs. The final step keeps
+ * its runtime, and a staged definition without one removes it.
+ */
+export function transformDefinitionReplacement(
+  source: WorkingFile,
+  staged: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep">
+): { workingFile: WorkingFile; result: undefined } {
+  const runtimeById = new Map(
+    (source.steps ?? []).flatMap((step) =>
+      step._runtime?.stepId ? [[step._runtime.stepId, step._runtime]] : []
+    )
+  );
+  const knownGroups = new Set(
+    (source.parallelGroups ?? []).map((group) => group.id)
+  );
+  const stagedSteps = staged.steps ?? [];
+  const stagedGroups = staged.parallelGroups ?? [];
+  const keepsStepId = (id: string | undefined): id is string =>
+    id !== undefined && (runtimeById.has(id) || isInlineStepId(id));
+  const keepsGroupId = (id: string) =>
+    knownGroups.has(id) || isInlineGroupId(id);
+  const ids = inlineIdAllocator({
+    steps: [
+      ...(source.steps ?? []),
+      ...stagedSteps.filter((step) => keepsStepId(step._runtime?.stepId)),
+    ],
+    parallelGroups: [
+      ...(source.parallelGroups ?? []),
+      ...stagedGroups.filter((group) => keepsGroupId(group.id)),
+    ],
+  });
+  const steps = stagedSteps.map((step) => {
+    const { _runtime: stagedRuntime, ...definition } =
+      stripViewOnlyWorkflowStepFields(step);
+    const id = stagedRuntime?.stepId;
+    const runtime = id === undefined ? undefined : runtimeById.get(id);
+    return {
+      ...definition,
+      _runtime: runtime
+        ? { ...runtime }
+        : { stepId: keepsStepId(id) ? id : ids.stepId() },
+    } as WorkflowStep;
+  });
+  const parallelGroups = stagedGroups.map((group) =>
+    keepsGroupId(group.id) ? { ...group } : { ...group, id: ids.groupId() }
+  );
+  const { workingFile } = transformUndoRedo(source, steps, parallelGroups);
+  const next: WorkingFile = { ...workingFile };
+  if (staged.finalStep) {
+    const { _runtime: _stagedRuntime, ...definition } =
+      stripViewOnlyWorkflowStepFields(staged.finalStep);
+    void _stagedRuntime;
+    next.finalStep = {
+      ...definition,
+      ...(source.finalStep?._runtime
+        ? { _runtime: { ...source.finalStep._runtime } }
+        : {}),
+    } as WorkflowStep;
+  } else {
+    delete next.finalStep;
+  }
+  return { workingFile: next, result: undefined };
 }
 
 /** What the `cliVarNames` helpers read and write: any working-file shape, typed loosely. */

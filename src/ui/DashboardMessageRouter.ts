@@ -105,6 +105,7 @@ import type {
   PrepareNewRunMessage,
   StartNewRunInsteadMessage,
   ContinueRunMessage,
+  ContinueChildRunMessage,
   AppendAndContinueRunMessage,
   RunExecutionControlMessage,
   StopChildRunMessage,
@@ -929,6 +930,7 @@ export class DashboardMessageRouter {
             ctx.clientId,
             message
           ),
+          joinedChild: orchestrator.showsJoinedChildRun?.(ctx.clientId),
         })
       : isInlineProjectionAllowedRequest(message);
   }
@@ -4532,6 +4534,13 @@ export class DashboardMessageRouter {
       void this.workflowStepHandlers.handleStopChildRun(
         ctx,
         message as StopChildRunMessage
+      );
+    });
+
+    table.set(MESSAGE_TYPES.CONTINUE_CHILD_RUN, (message, ctx) => {
+      void this.workflowStepHandlers.handleContinueChildRun(
+        ctx,
+        message as ContinueChildRunMessage
       );
     });
 

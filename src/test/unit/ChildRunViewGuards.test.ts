@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import {
+  ACTION_TYPES,
   isInlineProjectionAllowedRequest,
   isInlineRunViewAllowedRequest,
   MESSAGE_TYPES,
@@ -83,6 +84,70 @@ suite("child run view guards", () => {
       ),
       false
     );
+  });
+
+  test("a joined child's frame admits step edits, the composer and Continue, never its name or properties", () => {
+    const joinedOnly = [
+      MESSAGE_TYPES.UPDATE_PROMPT,
+      MESSAGE_TYPES.UPDATE_STEP_COLOR,
+      MESSAGE_TYPES.UPDATE_STEPS,
+      MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+      MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+      MESSAGE_TYPES.DELETE_PROMPT,
+      MESSAGE_TYPES.REORDER_PROMPTS,
+      MESSAGE_TYPES.UNDO_REDO_SYNC,
+      MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+      MESSAGE_TYPES.REQUEST_COMPLETIONS,
+      MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
+    ];
+    for (const type of joinedOnly) {
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), false, type);
+      assert.strictEqual(
+        isInlineRunViewAllowedRequest({ type }, { boundToLiveChild: true }),
+        false,
+        type
+      );
+      assert.strictEqual(
+        isInlineRunViewAllowedRequest({ type }, { joinedChild: true }),
+        true,
+        type
+      );
+    }
+    for (const type of [
+      MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
+      MESSAGE_TYPES.CONTINUE_RUN,
+      MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN,
+      MESSAGE_TYPES.RUN,
+    ]) {
+      assert.strictEqual(
+        isInlineRunViewAllowedRequest({ type }, { joinedChild: true }),
+        false,
+        type
+      );
+    }
+    const execute = (action: string, options = { joinedChild: true }) =>
+      isInlineRunViewAllowedRequest(
+        { type: MESSAGE_TYPES.EXECUTE_PROMPT, action },
+        options
+      );
+    for (const action of [
+      ACTION_TYPES.QUEUE,
+      ACTION_TYPES.QUEUE_NEXT,
+      ACTION_TYPES.RUN,
+      ACTION_TYPES.RUN_NEXT,
+      ACTION_TYPES.RUN_BEFORE_CURRENT,
+    ]) {
+      assert.strictEqual(execute(action), true, action);
+      assert.strictEqual(
+        execute(action, { joinedChild: false }),
+        false,
+        action
+      );
+    }
+    assert.strictEqual(execute(ACTION_TYPES.RUN_PARALLEL), false);
+    assert.strictEqual(execute("bogus"), false);
   });
 
   test("a RUN client address names a top-level run: an absent or null child is tolerated, a child is refused", () => {

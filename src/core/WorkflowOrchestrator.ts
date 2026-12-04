@@ -15,12 +15,17 @@ import {
 import {
   WorkingFileManager,
   applyWorkflowPropertyWrites,
-  transformUndoRedo,
+  transformDefinitionReplacement,
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
 import { ChildDefinitionTransaction } from "./orchestration/ChildDefinitionTransaction";
 import { ChildRunStore } from "./orchestration/ChildRunStore";
+import {
+  assertChildRunContinuable,
+  directContinuationOf,
+} from "./orchestration/ChildRunDirectAction";
+import { describeRunAddress } from "../utils/ChildRunIdentity";
 import {
   isTreeExecuting,
   type RunTreeLockHosts,
@@ -42,6 +47,7 @@ import {
   InlineProjectionCommitError,
   InlineProjectionService,
   type InlineBaseMatch,
+  type InlineChildDefinitionCommit,
   inlineWrapperLost,
   type InlineNewWrapperCommit,
   type InlineNewWrapperResult,
@@ -93,6 +99,7 @@ import {
   type InlinePendingWrapper,
   type AuthoredInlineWorkflowDefinition,
   type WorkflowLineageViewAddress,
+  type InlineViewAddress,
   type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
   type WorktreeRunProjection,
@@ -103,6 +110,7 @@ import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import {
   ACTION_TYPES,
   isInlineProjectionQueueAction,
+  isInlineRunViewContinueAction,
   queuePositionForAction,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
@@ -132,6 +140,7 @@ import {
   type ActionType,
   type WorktreeManagementAction,
   type RunDefinitionDecision,
+  type RunContinuationAction,
   ACTIVE_EXECUTION_STATES,
   APPEND_MODES,
   DEFAULT_WORKFLOW_NAME,
@@ -560,6 +569,12 @@ export class WorkflowOrchestrator
   }
 
   private inlineProjectionServiceInstance?: InlineProjectionService;
+  /**
+   * Joined children this process is continuing directly (design §7.2), keyed
+   * by `describeRunAddress`: each resolves once its run settled and its tree
+   * lease was released.
+   */
+  private readonly directChildContinues = new Map<string, Promise<void>>();
   /** Sessions and commits behind every client's inline-projection frames. */
   private get inlineProjectionService(): InlineProjectionService {
     return (this.inlineProjectionServiceInstance ??=
@@ -569,6 +584,17 @@ export class WorkflowOrchestrator
           getViewAddress: (clientId) => this.getViewAddress(clientId),
           readBaseDefinition: (base) => this.readLineageDefinition(base),
           commitWrapper: (commit) => this.commitInlineWrapper(commit),
+          commitChildDefinition: (commit) =>
+            this.commitInlineChildDefinition(commit),
+          readJoinedChild: async (address) => {
+            const joined = await ChildRunStore.readJoined(
+              this.requireWorkspaceRoot(),
+              address
+            );
+            return joined.trusted && !joined.selfContained
+              ? joined.workingFile
+              : undefined;
+          },
           commitNewWrapper: (commit) => this.commitInlineNewWrapper(commit),
           sendToClient: (clientId, message) =>
             this.viewMessageSinks.get(clientId)?.(message),
@@ -4741,6 +4767,57 @@ export class WorkflowOrchestrator
   }
 
   /**
+   * Commit an edit staged in a joined child's run-mode frame (or a definition
+   * frame below one) into its root run (design §6.5), in place of
+   * {@link commitInlineWrapper}, which refuses a started wrapper. The commit
+   * is `ChildDefinitionTransaction`'s, which re-checks under the root and
+   * child locks that no started step changed or moved; each step keeps the
+   * runtime the child holds then. Root viewers then get the new revisions
+   * before their snapshot, as for any run-addressed write.
+   */
+  private async commitInlineChildDefinition({
+    clientId,
+    address,
+    body,
+    expectedRootRevision,
+  }: InlineChildDefinitionCommit): Promise<number> {
+    const root: WorkflowLineageViewAddress = {
+      workflowKey: address.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: address.runRef,
+    };
+    const { expectedDefinitionRevision } = this.reconcileExpectedRevisions(
+      root,
+      clientId,
+      expectedRootRevision,
+      0
+    );
+    const commit = await ChildDefinitionTransaction.mutate(
+      this.requireWorkspaceRoot(),
+      address,
+      expectedDefinitionRevision,
+      (current) => transformDefinitionReplacement(current, body),
+      {
+        action: RUN_CONTINUATION_ACTIONS.EDIT,
+        lineageRepository: this.lineageRepository,
+      }
+    );
+    await this.recordDefinitionWrite(
+      root,
+      clientId,
+      commit.definitionRevision,
+      expectedDefinitionRevision
+    );
+    // Before the invalidation, never after (see `applyRunAddressedMutation`).
+    await this.publishRunRevisionsToViewers(
+      address.workflowKey,
+      address.runRef
+    );
+    await this.invalidateRunViews(address.workflowKey, address.runRef);
+    return commit.definitionRevision;
+  }
+
+  /**
    * The first-edit write of lazy creation (design §2 step 3, "New wrapper"):
    * insert the outermost uncommitted frame's wrapper into the top-level
    * definition as one parent mutation, through the same draft/run split and
@@ -6000,6 +6077,176 @@ export class WorkflowOrchestrator
     }
   }
 
+  /**
+   * Whether the client's innermost frame shows a joined child run (design
+   * §8.3). The router's run-mode gate then admits that frame's step edits,
+   * composer and Continue, which act on the child, never the bound parent.
+   */
+  showsJoinedChildRun(clientId: string): boolean {
+    return (
+      this.inlineProjectionService.shownJoinedRunAddress(clientId) !== undefined
+    );
+  }
+
+  /**
+   * Continue the joined child run the client's run-mode frame shows, directly
+   * under its root's tree lock (design §7.2). `address` must be that frame's
+   * own address. Refused while the root run executes (Q6). Resolves once the
+   * child's execution has started; it runs on in the background.
+   */
+  async continueShownChildRun(
+    clientId: string,
+    address: InlineViewAddress,
+    expectedDefinitionRevision: number
+  ): Promise<void> {
+    const child = this.requireShownJoinedChildRun(clientId, address);
+    await this.validateDirectChildContinue(
+      child,
+      RUN_CONTINUATION_ACTIONS.CONTINUE
+    );
+    const root: WorkflowLineageViewAddress = {
+      workflowKey: child.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: child.runRef,
+    };
+    await this.startDirectChildContinue(
+      child,
+      this.reconcileExpectedRevisions(
+        root,
+        clientId,
+        expectedDefinitionRevision,
+        0
+      ).expectedDefinitionRevision
+    );
+  }
+
+  /** The joined child run the client's innermost frame, at `address`, shows. */
+  private requireShownJoinedChildRun(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): ChildRunAddress {
+    const shown = this.inlineProjectionService.shownJoinedRunAddress(clientId);
+    const top = this.inlineProjectionService.topFrame(clientId);
+    const topAddress = top ? inlineFrameAddress(top) : null;
+    if (!shown || !topAddress || !sameViewAddress(topAddress, address)) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    return shown;
+  }
+
+  /**
+   * The checks a direct continue of `child` must pass before anything is
+   * written for it: a trusted joined child, a root that is not executing
+   * (Q6) and no other sub-workflow of the tree running (Q7).
+   */
+  private async validateDirectChildContinue(
+    child: ChildRunAddress,
+    action: RunContinuationAction
+  ): Promise<void> {
+    const stateRoot = this.requireWorkspaceRoot();
+    // A direct continue this process just stopped leaves its tree lease once
+    // its execution settles; wait for that rather than read our own lock as
+    // an untracked owner. One still running is left to the refusal below.
+    const settling = this.directChildContinues.get(describeRunAddress(child));
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(child);
+    if (
+      settling &&
+      !(live && IN_FLIGHT_EXECUTION_STATES.has(live.getQueueState().status))
+    ) {
+      await settling;
+    }
+    const direct = directContinuationOf(child);
+    assertChildRunContinuable(
+      await ChildRunStore.readJoined(stateRoot, direct),
+      action
+    );
+    await RunContinuationService.validateContinuationTarget(
+      stateRoot,
+      direct,
+      this.lineageRepository,
+      action,
+      false,
+      this.runnerHostIdentity
+    );
+  }
+
+  /**
+   * Run `child` directly on a launcher-owned instance (design §7.2): the
+   * instance enters the root's tree lock, refusing while the root executes,
+   * and leaves it when the execution settles. Resolves once the run is
+   * prepared (then every client showing the child re-binds to its live
+   * instance, so its output and Stop reach it) or rejects when it could not
+   * start; a later failure is the run's own and is only logged.
+   */
+  private async startDirectChildContinue(
+    child: ChildRunAddress,
+    expectedDefinitionRevision: number
+  ): Promise<void> {
+    const registry = this.workflowInstanceRegistry;
+    const instance = registry.createDirectChildContinueInstance();
+    let markPrepared!: () => void;
+    const prepared = new Promise<void>((resolve) => {
+      markPrepared = resolve;
+    });
+    const run = instance.continueChildRunDirectly(
+      directContinuationOf(child),
+      expectedDefinitionRevision,
+      async () => markPrepared()
+    );
+    let started = false;
+    const key = describeRunAddress(child);
+    const settled: Promise<void> = run
+      .catch((error: unknown) => {
+        if (started) {
+          Log.warn(
+            `[WorkflowOrchestrator] direct continue of ${child.workflowKey}/${child.runRef} ended with an error: ${getErrorMessage(error)}`
+          );
+        }
+      })
+      .finally(() => {
+        registry.releaseLauncherOwnedInstance(instance);
+        if (this.directChildContinues.get(key) === settled) {
+          this.directChildContinues.delete(key);
+        }
+      });
+    this.directChildContinues.set(key, settled);
+    await Promise.race([prepared, run]);
+    started = true;
+    await this.inlineProjectionService.republishShownRun(child);
+  }
+
+  /**
+   * The composer's Run in a joined child's run-mode frame (design §7.2):
+   * append the step to the child, then continue it directly. Refused before
+   * anything is written while the root executes (Q6). A child this process is
+   * already running just takes the step, as a running top-level run does.
+   */
+  private async appendAndContinueShownChildRun(
+    clientId: string,
+    mutation: WorkflowDefinitionMutation,
+    append: (queue: PromptQueue) => Promise<void>
+  ): Promise<void> {
+    const child = this.requireShownJoinedChildRun(clientId, mutation.address);
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(child);
+    const running =
+      live !== undefined &&
+      IN_FLIGHT_EXECUTION_STATES.has(live.getQueueState().status);
+    if (!running) {
+      await this.validateDirectChildContinue(
+        child,
+        RUN_CONTINUATION_ACTIONS.APPEND
+      );
+    }
+    await this.inlineProjectionService.applyEdit(clientId, mutation, append);
+    if (running) return;
+    const revision =
+      this.inlineProjectionService.topFrame(clientId)?.session.baseRevision;
+    if (revision === undefined) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    await this.startDirectChildContinue(child, revision);
+  }
+
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
   }
@@ -7154,16 +7401,6 @@ export class WorkflowOrchestrator
   ): Promise<
     { definitionRevision: number; descriptorRevision: number } | undefined
   > {
-    const joinedChild = await this.resolveJoinedChildTarget(mutation);
-    if (joinedChild) {
-      return this.syncJoinedChildUndoRedo(
-        joinedChild,
-        mutation!,
-        steps,
-        finalStep,
-        parallelGroups
-      );
-    }
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         await instance.syncStepsForUndoRedo(steps, finalStep, parallelGroups);
@@ -7218,7 +7455,17 @@ export class WorkflowOrchestrator
         );
         return latest;
       },
+      // A joined child's run-mode frame stages the undo on a session built
+      // from the child's join, so the executed-step guard below runs against
+      // the child's runtime, and its commit goes through the child's
+      // definition transaction (design §6.6).
       inline: async (queue) => {
+        const { status } = queue.getState();
+        if (IN_FLIGHT_EXECUTION_STATES.has(status)) {
+          throw new Error(
+            `Cannot undo or redo while the child run is in state ${status}`
+          );
+        }
         await queue.syncStepsForUndoRedo(
           steps,
           parallelGroups ?? queue.getState().parallelGroups
@@ -7232,128 +7479,6 @@ export class WorkflowOrchestrator
         return undefined;
       },
     });
-  }
-
-  /**
-   * The joined child run a mutation's INLINE address shows in run mode, if
-   * any. A file child, or a child below one, keeps its own definition and is
-   * not edited through the root's wrapper (phase 5), so it is not returned.
-   */
-  private async resolveJoinedChildTarget(
-    mutation: WorkflowDefinitionMutation | undefined
-  ): Promise<ChildRunAddress | undefined> {
-    const address = mutation?.address;
-    if (
-      address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE ||
-      address.base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN
-    ) {
-      return undefined;
-    }
-    const stateRoot = this.requireWorkspaceRoot();
-    const { runAddress } = await resolveInlineChildRuns(stateRoot, address);
-    if (!runAddress || !(await ChildRunStore.isJoined(stateRoot, runAddress))) {
-      return undefined;
-    }
-    return runAddress;
-  }
-
-  /**
-   * An undo/redo of a joined child's definition (design §6.6): a wrapper
-   * replacement in its root run. A session queue is built from the join, so
-   * `PromptQueue.syncStepsForUndoRedo`'s executed-step guard runs against the
-   * child's own runtime, and the result is committed through
-   * `ChildDefinitionTransaction`, which re-checks that guard under the locks
-   * with `transformUndoRedo`. The child's live queue (and its `runtimeArchive`)
-   * is untouched: an undo can only bring back a pending step, which has no
-   * runtime to restore. A refused undo writes nothing.
-   */
-  private async syncJoinedChildUndoRedo(
-    address: ChildRunAddress,
-    mutation: WorkflowDefinitionMutation,
-    steps: WorkflowStep[],
-    finalStep: WorkflowStep | null,
-    parallelGroups?: import("../types/CtrlYokeTypes").ParallelGroupDefinition[]
-  ): Promise<{ definitionRevision: number; descriptorRevision: number }> {
-    const stateRoot = this.requireWorkspaceRoot();
-    const joined = await ChildRunStore.readJoined(stateRoot, address);
-    if (!joined.trusted) {
-      throw new Error(
-        `Cannot undo or redo in this child run: ${joined.reason ?? "it is not trusted"}`
-      );
-    }
-    const session = new PromptQueue();
-    session.loadJoinedRun(joined.workingFile);
-    await session.syncStepsForUndoRedo(
-      steps,
-      parallelGroups ?? session.getState().parallelGroups
-    );
-    const staged = session.getState();
-    const commit = await ChildDefinitionTransaction.mutate(
-      stateRoot,
-      address,
-      mutation.expectedDefinitionRevision,
-      (current, ids) => {
-        const state = current._runtime?.executionState;
-        if (state !== undefined && IN_FLIGHT_EXECUTION_STATES.has(state)) {
-          throw new Error(
-            `Cannot undo or redo while the child run is in state ${state}`
-          );
-        }
-        const runtimeById = new Map(
-          (current.steps ?? []).map((step) => [
-            step._runtime?.stepId,
-            step._runtime,
-          ])
-        );
-        const rebasedSteps = staged.steps.map((step) => {
-          const id = step._runtime?.stepId;
-          const { _runtime: _staleRuntime, ...definition } = step;
-          void _staleRuntime;
-          const runtime = id === undefined ? undefined : runtimeById.get(id);
-          return {
-            ...definition,
-            ...(runtime
-              ? { _runtime: runtime }
-              : id
-                ? { _runtime: { stepId: id } }
-                : {}),
-          } as WorkflowStep;
-        });
-        const { workingFile } = transformUndoRedo(
-          current,
-          rebasedSteps,
-          staged.parallelGroups,
-          ids
-        );
-        return {
-          workingFile:
-            finalStep === null
-              ? workingFile
-              : {
-                  ...workingFile,
-                  finalStep: {
-                    ...stripViewOnlyWorkflowStepFields(finalStep),
-                    ...(current.finalStep?._runtime
-                      ? { _runtime: current.finalStep._runtime }
-                      : {}),
-                  },
-                },
-          result: undefined,
-        };
-      },
-      {
-        action: RUN_CONTINUATION_ACTIONS.EDIT,
-        lineageRepository: this.lineageRepository,
-      }
-    );
-    const root = { workflowKey: address.workflowKey, runRef: address.runRef };
-    // Before the invalidation, never after (see `applyRunAddressedMutation`).
-    await this.publishRunRevisionsToViewers(root.workflowKey, root.runRef);
-    await this.invalidateRunViews(root.workflowKey, root.runRef);
-    return {
-      definitionRevision: commit.definitionRevision,
-      descriptorRevision: commit.descriptorRevision,
-    };
   }
 
   /**
@@ -7913,11 +8038,21 @@ export class WorkflowOrchestrator
     mutation?: WorkflowDefinitionMutation
   ): Promise<void> {
     // A projection serves the queue actions only: a run action would execute
-    // the client's bound instance, which is the parent's.
+    // the client's bound instance, which is the parent's. A joined child's
+    // run-mode frame also serves Run, which continues that child instead.
+    const append = (queue: PromptQueue) =>
+      this.appendComposerStep(queue, text, properties, promptName, action);
     if (
       this.targetsInlineProjection(mutation, clientId) &&
       !isInlineProjectionQueueAction(action)
     ) {
+      if (
+        mutation &&
+        isInlineRunViewContinueAction(action) &&
+        this.showsJoinedChildRun(clientId)
+      ) {
+        return this.appendAndContinueShownChildRun(clientId, mutation, append);
+      }
       throw inlineProjectionRefusal(`executeEphemeralPrompt(${action})`);
     }
     const onBoundExecutor = () =>
@@ -7934,21 +8069,30 @@ export class WorkflowOrchestrator
       // The bound-executor path routes a run-addressed mutation itself.
       run: onBoundExecutor,
       // The step the draft path builds, appended to the projection's queue.
-      inline: async (queue) => {
-        const warning = await queue.appendSteps(
-          [buildEphemeralWorkflowStep(text, properties, promptName)],
-          "Dashboard editor",
-          queuePositionForAction(action)
-        );
-        if (warning) {
-          notifyUserFeedback(
-            this.userFeedbackSink,
-            USER_FEEDBACK_SEVERITY.WARNING,
-            warning
-          );
-        }
-      },
+      inline: append,
     });
+  }
+
+  /** Append the composer's step to a projection's queue at the action's position. */
+  private async appendComposerStep(
+    queue: PromptQueue,
+    text: string,
+    properties: unknown,
+    promptName: string | undefined,
+    action: ActionType
+  ): Promise<void> {
+    const warning = await queue.appendSteps(
+      [buildEphemeralWorkflowStep(text, properties, promptName)],
+      "Dashboard editor",
+      queuePositionForAction(action)
+    );
+    if (warning) {
+      notifyUserFeedback(
+        this.userFeedbackSink,
+        USER_FEEDBACK_SEVERITY.WARNING,
+        warning
+      );
+    }
   }
 
   private async executeEphemeralPromptOnBoundExecutor(

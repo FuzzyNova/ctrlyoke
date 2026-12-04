@@ -5,6 +5,7 @@ import type {
   WorkflowLineageViewAddress,
   WorkflowViewAddress,
   InlineViewAddress,
+  WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_FRAME_MODES,
@@ -39,6 +40,14 @@ export interface InlineProjectionSession {
    * deeper frame's positional segment is checked against on re-resolution.
    */
   topology?: LevelTopology;
+  /**
+   * Set when the session is a joined child run's (a run-mode frame, design
+   * §6.5): the join the queue was loaded from, `_runtime`, `currentIndex` and
+   * `executionState` included, so `PromptQueue`'s own guards apply. Edits
+   * commit through the child's definition transaction, and a refused edit
+   * reloads the queue from here.
+   */
+  joined?: WorkingFile;
 }
 
 /**

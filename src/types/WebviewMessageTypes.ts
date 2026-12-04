@@ -3351,6 +3351,18 @@ export interface StopChildRunMessage {
   address: Extract<WorkflowViewAddress, { kind: "inline" }>;
 }
 
+/**
+ * Webview -> Extension: continue the joined sub-workflow run a run-mode inline
+ * frame shows, directly under its root's tree lock (design §7.2). `address`
+ * is that frame's INLINE address and `expectedDefinitionRevision` the root
+ * run's revision the frame was shown at. Refused while the root run executes.
+ */
+export interface ContinueChildRunMessage {
+  type: typeof MESSAGE_TYPES.CONTINUE_CHILD_RUN;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  expectedDefinitionRevision: number;
+}
+
 /** Webview -> Extension: ask a sibling VS Code owner to stop without touching its lock. */
 export interface StopVscodeRunMessage {
   type: typeof MESSAGE_TYPES.STOP_VSCODE_RUN;

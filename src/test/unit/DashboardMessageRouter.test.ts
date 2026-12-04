@@ -4926,7 +4926,7 @@ suite("DashboardMessageRouter — FIND_IN_RUN_VIEW", () => {
 });
 
 suite("DashboardMessageRouter — run-mode inline frame gate", () => {
-  function makeRouter(boundToLiveChild: boolean) {
+  function makeRouter(boundToLiveChild: boolean, joinedChild = false) {
     const reached: string[] = [];
     const stoppedAddresses: unknown[] = [];
     const router = new DashboardMessageRouter(
@@ -4938,7 +4938,29 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
           hasInlineProjectionFrames: () => true,
           inlineProjectionTopFrameMode: () => INLINE_FRAME_MODES.RUN,
           isBoundToLiveChildRun: () => boundToLiveChild,
+          showsJoinedChildRun: () => joinedChild,
+          isInitialized: () => true,
           publishViewIdentityToViewers: async () => undefined,
+          prepareDefinitionMutation: async () => undefined,
+          deletePromptFromQueue: async () => {
+            reached.push(MESSAGE_TYPES.DELETE_PROMPT);
+            return undefined;
+          },
+          executeEphemeralPrompt: async (
+            _text: string,
+            _properties: unknown,
+            action: string
+          ) => {
+            reached.push(`${MESSAGE_TYPES.EXECUTE_PROMPT}:${action}`);
+          },
+          continueShownChildRun: async (
+            _clientId: string,
+            address: unknown,
+            expectedDefinitionRevision: number
+          ) => {
+            reached.push(MESSAGE_TYPES.CONTINUE_CHILD_RUN);
+            stoppedAddresses.push({ address, expectedDefinitionRevision });
+          },
           sendSteerMessage: async () => {
             reached.push(MESSAGE_TYPES.SEND_STEER_MESSAGE);
           },
@@ -5048,5 +5070,101 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
     await router.route({ type: MESSAGE_TYPES.UPDATE_PROMPT }, ctx);
     assert.deepStrictEqual(reached, []);
     assert.deepStrictEqual(failures(replies), [MESSAGE_TYPES.UPDATE_PROMPT]);
+  });
+
+  test("a joined child's frame routes step edits, the composer's Queue and Run, and Continue to the orchestrator", async () => {
+    const { router, reached, stoppedAddresses } = makeRouter(false, true);
+    const replies: any[] = [];
+    const ctx = {
+      clientTag: "browser:joined-child",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    const mutation = {
+      address: stopChildMessage.address,
+      expectedDefinitionRevision: 4,
+      expectedDescriptorRevision: 1,
+    };
+    await router.route(
+      { type: MESSAGE_TYPES.DELETE_PROMPT, indices: [1], mutation },
+      ctx
+    );
+    for (const action of [ACTION_TYPES.QUEUE, ACTION_TYPES.RUN]) {
+      await router.route(
+        {
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          text: "follow up",
+          action,
+          mutation,
+        },
+        ctx
+      );
+    }
+    await router.route(
+      {
+        type: MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+        address: stopChildMessage.address,
+        expectedDefinitionRevision: 4,
+      },
+      ctx
+    );
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    assert.deepStrictEqual(reached, [
+      MESSAGE_TYPES.DELETE_PROMPT,
+      `${MESSAGE_TYPES.EXECUTE_PROMPT}:${ACTION_TYPES.QUEUE}`,
+      `${MESSAGE_TYPES.EXECUTE_PROMPT}:${ACTION_TYPES.RUN}`,
+      MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+    ]);
+    assert.deepStrictEqual(stoppedAddresses, [
+      { address: stopChildMessage.address, expectedDefinitionRevision: 4 },
+    ]);
+    assert.deepStrictEqual(failures(replies), []);
+  });
+
+  test("a joined child's frame still refuses its name and properties, Run in Parallel, and other runs' Continue", async () => {
+    const { router, reached } = makeRouter(false, true);
+    const replies: any[] = [];
+    const ctx = {
+      clientTag: "browser:joined-child-refused",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    await router.route({ type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY }, ctx);
+    await router.route({ type: MESSAGE_TYPES.UPDATE_WORKFLOW_NAME }, ctx);
+    await router.route(
+      {
+        type: MESSAGE_TYPES.EXECUTE_PROMPT,
+        text: "x",
+        action: ACTION_TYPES.RUN_PARALLEL,
+      },
+      ctx
+    );
+    await router.route({ type: MESSAGE_TYPES.CONTINUE_RUN }, ctx);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    assert.deepStrictEqual(reached, []);
+    assert.deepStrictEqual(failures(replies), [
+      MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY,
+      MESSAGE_TYPES.UPDATE_WORKFLOW_NAME,
+      MESSAGE_TYPES.EXECUTE_PROMPT,
+      MESSAGE_TYPES.CONTINUE_RUN,
+    ]);
+  });
+
+  test("Continue for a child is refused in a frame that does not show a joined child", async () => {
+    const { router, reached } = makeRouter(true, false);
+    const replies: any[] = [];
+    await router.route(
+      {
+        type: MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+        address: stopChildMessage.address,
+        expectedDefinitionRevision: 1,
+      },
+      {
+        clientTag: "browser:file-child",
+        postMessage: (message: unknown) => replies.push(message),
+      }
+    );
+    assert.deepStrictEqual(reached, []);
+    assert.deepStrictEqual(failures(replies), [
+      MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+    ]);
   });
 });

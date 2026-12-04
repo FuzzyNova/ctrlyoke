@@ -66,6 +66,7 @@ import {
   WORKTREE_MERGE_OUTCOMES,
   FINAL_STEP_PHASES,
   INLINE_CHILD_RUN_NOTICES,
+  INLINE_FRAME_MODES,
   PROMPT_TERMINAL_STATUS,
   RUN_OUTPUT_RESOLVER_EVENT_KINDS,
   STEP_CLAIM_OUTCOMES,
@@ -96,6 +97,7 @@ import {
   type WorkingFileWorktreeRuntime,
   type PromptFile,
   type WorkflowStep,
+  type WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import { formatChildRunSegment } from "../../utils/ChildRunAddress";
@@ -9302,6 +9304,53 @@ suite("Sub-workflow host end to end", () => {
 
   // ── Host-level undo of a joined child's append (design §6.6, 16c) ──
 
+  const CHILD_FRAME_CLIENT = "browser:child-frame";
+
+  /**
+   * A dashboard client on the run-mode frame of `address` (design §8.3): a
+   * real orchestrator on the workspace, the client opened down the child's
+   * INLINE path. Edits and undo from the frame go through its join session.
+   */
+  async function openChildFrame(
+    workspace: string,
+    address: ChildRunAddress,
+    hostId: string
+  ): Promise<{
+    orchestrator: ReturnType<typeof createInlineTestOrchestrator>;
+    frame: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  }> {
+    const orchestrator = createInlineTestOrchestrator(workspace, hostId);
+    const inline = await inlineAddressOf(workspace, address);
+    assert.ok(inline, "the child has an INLINE address");
+    viewClientsAs(orchestrator, [[CHILD_FRAME_CLIENT, inline.base]]);
+    let from: WorkflowViewAddress = inline.base;
+    for (const segment of inline.inlinePath) {
+      from = await orchestrator.openInlineProjection(
+        CHILD_FRAME_CLIENT,
+        from,
+        segment
+      );
+    }
+    assert.strictEqual(
+      orchestrator.inlineProjectionTopFrameMode(CHILD_FRAME_CLIENT),
+      INLINE_FRAME_MODES.RUN
+    );
+    return {
+      orchestrator,
+      frame: from as Extract<WorkflowViewAddress, { kind: "inline" }>,
+    };
+  }
+
+  /** The root run's revision on disk: a joined child's commit moves it. */
+  async function rootRevisionOf(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<number> {
+    return (
+      (await readRunFileAt(workspace, rootOf(address))).definitionRevision ?? 1
+    );
+  }
+
   /** What an undo must leave byte for byte when it is refused. */
   async function childFilesOnDisk(
     workspace: string,
@@ -9319,10 +9368,6 @@ suite("Sub-workflow host end to end", () => {
   test("undo rebases runtime observed after the session read", async () => {
     const workspace = makeTempDir("ctrlyoke-undo-runtime-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const orchestrator = createInlineTestOrchestrator(
-      workspace,
-      "undo-runtime"
-    );
     const original = ChildDefinitionTransaction.mutate;
     try {
       const { address } = await runInlineChildToCompletion(
@@ -9330,14 +9375,17 @@ suite("Sub-workflow host end to end", () => {
         createInstance,
         instances
       );
-      const inline = await inlineAddressOf(workspace, address);
-      assert.ok(inline);
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
         ownExecutionOf(address),
         [{ type: "script", script: "true" }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
+      );
+      const { orchestrator, frame } = await openChildFrame(
+        workspace,
+        address,
+        "undo-runtime"
       );
       const joined = (await ChildRunStore.readJoined(workspace, address))
         .workingFile;
@@ -9352,13 +9400,14 @@ suite("Sub-workflow host end to end", () => {
         return original(...args);
       }) as typeof original;
       await orchestrator.syncStepsForUndoRedo(
-        inlineMutation(inline, appended.definitionRevision),
+        inlineMutation(frame, appended.definitionRevision),
         joined.steps!.slice(0, 1),
         null,
-        "client"
+        CHILD_FRAME_CLIENT
       );
       const after = (await ChildRunStore.readJoined(workspace, address))
         .workingFile;
+      assert.strictEqual(after.steps!.length, 1);
       assert.strictEqual(after.steps![0]._runtime?.completedAt, 123456789);
     } finally {
       ChildDefinitionTransaction.mutate = original;
@@ -9533,21 +9582,23 @@ suite("Sub-workflow host end to end", () => {
   test("undoing a child's append is a wrapper replacement in its root, and a redo restores the same stable id", async () => {
     const workspace = makeTempDir("ctrlyoke-child-undo-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const orchestrator = createInlineTestOrchestrator(workspace, "child-undo");
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
         createInstance,
         instances
       );
-      const inline = await inlineAddressOf(workspace, address);
-      assert.ok(inline, "the child has an INLINE address");
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
         ownExecutionOf(address),
         [{ type: "script", script: touchScript("appended.txt") }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
+      );
+      const { orchestrator, frame } = await openChildFrame(
+        workspace,
+        address,
+        "child-undo"
       );
       const withAppend = (await ChildRunStore.readJoined(workspace, address))
         .workingFile;
@@ -9562,22 +9613,15 @@ suite("Sub-workflow host end to end", () => {
       );
 
       // Undo: the client's earlier list, ids included.
-      const undone = await orchestrator.syncStepsForUndoRedo(
-        inlineMutation(inline, appended.definitionRevision),
+      await orchestrator.syncStepsForUndoRedo(
+        inlineMutation(frame, appended.definitionRevision),
         withAppend.steps!.slice(0, 1),
         null,
-        "client"
+        CHILD_FRAME_CLIENT
       );
-      assert.ok(undone);
-      assert.strictEqual(
-        undone.definitionRevision,
-        appended.definitionRevision + 1
-      );
+      const undone = await rootRevisionOf(workspace, address);
+      assert.strictEqual(undone, appended.definitionRevision + 1);
       const afterUndo = await readRunFileAt(workspace, rootOf(address));
-      assert.strictEqual(
-        afterUndo.definitionRevision,
-        undone.definitionRevision
-      );
       assert.deepStrictEqual(scriptsOf(wrapperBodyItems(afterUndo.steps![0])), [
         touchScript("child-done.txt"),
       ]);
@@ -9592,17 +9636,13 @@ suite("Sub-workflow host end to end", () => {
       );
 
       // Redo: the later list, with the removed step's id.
-      const redone = await orchestrator.syncStepsForUndoRedo(
-        inlineMutation(inline, undone.definitionRevision),
+      await orchestrator.syncStepsForUndoRedo(
+        inlineMutation(frame, undone),
         withAppend.steps!,
         null,
-        "client"
+        CHILD_FRAME_CLIENT
       );
-      assert.ok(redone);
-      assert.strictEqual(
-        redone.definitionRevision,
-        undone.definitionRevision + 1
-      );
+      assert.strictEqual(await rootRevisionOf(workspace, address), undone + 1);
       const joinedAfterRedo = (
         await ChildRunStore.readJoined(workspace, address)
       ).workingFile;
@@ -9622,18 +9662,17 @@ suite("Sub-workflow host end to end", () => {
   test("undoing a joined child past an executed step is refused and writes nothing", async () => {
     const workspace = makeTempDir("ctrlyoke-child-undo-executed-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const orchestrator = createInlineTestOrchestrator(
-      workspace,
-      "child-undo-executed"
-    );
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
         createInstance,
         instances
       );
-      const inline = await inlineAddressOf(workspace, address);
-      assert.ok(inline);
+      const { orchestrator, frame } = await openChildFrame(
+        workspace,
+        address,
+        "child-undo-executed"
+      );
       const revision =
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
       const joined = (await ChildRunStore.readJoined(workspace, address))
@@ -9647,10 +9686,10 @@ suite("Sub-workflow host end to end", () => {
       ]) {
         await assert.rejects(
           orchestrator.syncStepsForUndoRedo(
-            inlineMutation(inline, revision),
+            inlineMutation(frame, revision),
             steps,
             null,
-            "client"
+            CHILD_FRAME_CLIENT
           ),
           /already run/
         );
@@ -9668,18 +9707,12 @@ suite("Sub-workflow host end to end", () => {
   test("undoing a joined child's definition while its run executes is refused and writes nothing", async () => {
     const workspace = makeTempDir("ctrlyoke-child-undo-running-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
-    const orchestrator = createInlineTestOrchestrator(
-      workspace,
-      "child-undo-running"
-    );
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
         createInstance,
         instances
       );
-      const inline = await inlineAddressOf(workspace, address);
-      assert.ok(inline);
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
         ownExecutionOf(address),
@@ -9689,6 +9722,12 @@ suite("Sub-workflow host end to end", () => {
         ],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
+      );
+      // Opened before the child runs: the frame's edit re-reads its runtime.
+      const { orchestrator, frame } = await openChildFrame(
+        workspace,
+        address,
+        "child-undo-running"
       );
       const direct = createInstance();
       instances.push(direct);
@@ -9708,12 +9747,12 @@ suite("Sub-workflow host end to end", () => {
         await assert.rejects(
           orchestrator.syncStepsForUndoRedo(
             inlineMutation(
-              inline,
+              frame,
               joined.definitionRevision ?? appended.definitionRevision
             ),
             joined.steps!.slice(0, -1),
             null,
-            "client"
+            CHILD_FRAME_CLIENT
           ),
           /Cannot undo or redo while the child run is in state running/
         );
