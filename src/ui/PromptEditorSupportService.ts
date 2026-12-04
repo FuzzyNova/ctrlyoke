@@ -90,7 +90,10 @@ import {
 import { getBranchCompletions } from "../completions/BranchCompletionHelpers";
 import { getWorktreeDirectoryCompletions } from "../completions/WorktreeDirectoryCompletionHelpers";
 import { getStashList, gitRefExists } from "../utils/GitUtils";
-import { ContextExpander } from "../utils/ContextExpander";
+import {
+  ContextExpander,
+  type ContextExpanderOptions,
+} from "../utils/ContextExpander";
 import {
   decodePriorContextTokenRef,
   isParentPriorContextRef,
@@ -1710,6 +1713,13 @@ export class PromptEditorSupportService {
    * at execution, unless the request names its own `sourceDefinitionPath` (a
    * viewer path). The response echoes it so the webview can key its cache.
    */
+  /** The expander attachment token counts are estimated with; a seam for tests. */
+  protected createContextExpander(
+    options: ContextExpanderOptions
+  ): ContextExpander {
+    return new ContextExpander(options);
+  }
+
   async handleAttachmentTokenCountRequest(
     ctx: DashboardClientContext,
     references: string[],
@@ -1780,7 +1790,7 @@ export class PromptEditorSupportService {
               return;
             }
 
-            const expander = new ContextExpander({
+            const expander = this.createContextExpander({
               workspaceRoot,
               additionalTrustedRoots: trustedRoots,
               namedRoots,

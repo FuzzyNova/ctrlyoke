@@ -1,10 +1,13 @@
 import * as assert from "assert";
 import { SubWorkflowStepRunner } from "../../core/SubWorkflowStepRunner";
 import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
-import type { PromptQueue } from "../../core/PromptQueue";
+import { PromptQueue } from "../../core/PromptQueue";
 import type { WorkflowExecutionContext } from "../../core/WorkflowExecutor";
 import { PromptFileResolver } from "../../core/PromptFileResolver";
+import { StatusMessageReporter } from "../../core/orchestration/StatusMessageReporter";
+import type { PromptFile, QueueState } from "../../types/CtrlYokeTypes";
 import { RunStartView } from "../../utils/RunStartView";
+import { MockPlatform } from "../helpers/mockHarness";
 
 class TestableSubWorkflowStepRunner extends SubWorkflowStepRunner {
   prepareForTest(
@@ -14,21 +17,28 @@ class TestableSubWorkflowStepRunner extends SubWorkflowStepRunner {
   }
 }
 
+/** A queue that serves the parent's authored root and name, as a loaded run would. */
+class ParentQueue extends PromptQueue {
+  override getWorkflowFile(): PromptFile {
+    return {
+      harness: "claude-cli",
+      model: "old-model",
+      steps: [],
+      _runtime: { settingsDefaultedKeys: ["harness", "model"] },
+    } as PromptFile;
+  }
+
+  override getState(): QueueState {
+    return { ...super.getState(), workflowName: "parent" };
+  }
+}
+
 suite("self-contained inline child launch", () => {
   test("materializes from the parent's authored root", async () => {
-    const promptQueue = {
-      getWorkflowFile: () => ({
-        harness: "claude-cli",
-        model: "old-model",
-        _runtime: { settingsDefaultedKeys: ["harness", "model"] },
-      }),
-      getState: () => ({ workflowName: "parent" }),
-    } as unknown as PromptQueue;
+    const promptQueue = new ParentQueue();
     const runner = new TestableSubWorkflowStepRunner({
       promptQueue,
-      platform: {} as ConstructorParameters<
-        typeof SubWorkflowStepRunner
-      >[0]["platform"],
+      platform: new MockPlatform(),
       getRunStartView: () => RunStartView.resolve({ steps: [] }),
       settleNonHarnessStep: async () => true,
       isParallelGroupMemberTarget: () => false,
@@ -39,7 +49,7 @@ suite("self-contained inline child launch", () => {
         promptFileResolver: new PromptFileResolver(),
       }),
     });
-    const context = {
+    const context: WorkflowExecutionContext = {
       executionWorkspace: {
         stateRoot: "",
         executionRoot: "",
@@ -51,7 +61,10 @@ suite("self-contained inline child launch", () => {
       workspaceFolderPath: undefined,
       currentPromptFilePath: undefined,
       historyFilePath: "",
-      statusReporter: {} as WorkflowExecutionContext["statusReporter"],
+      statusReporter: new StatusMessageReporter(
+        () => undefined,
+        () => undefined
+      ),
       shouldShowCliCommand: false,
       dynamicQueueConfig: {
         maxSteps: 1,
@@ -61,7 +74,7 @@ suite("self-contained inline child launch", () => {
       getIntegrationForPrompt: () => {
         throw new Error("not used");
       },
-    } as WorkflowExecutionContext;
+    };
     const result = await runner.prepareForTest(
       { type: "workflow", workflow: { prompt: "child" } },
       0,

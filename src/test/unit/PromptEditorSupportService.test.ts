@@ -1,6 +1,5 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
-import * as nodeFs from "fs";
 import * as os from "os";
 import * as path from "path";
 import {
@@ -8,6 +7,10 @@ import {
   type PromptEditorOrchestratorPort,
   type PromptEditorOutputHistoryPort,
 } from "../../ui/PromptEditorSupportService";
+import {
+  ContextExpander,
+  type ContextExpanderOptions,
+} from "../../utils/ContextExpander";
 import { createDashboardClientContext } from "../../ui/DashboardClientContext";
 import { HarnessAdapterUtils } from "../../core/harness/shared/HarnessAdapterUtils";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
@@ -125,51 +128,43 @@ suite("PromptEditorSupportService", () => {
   test("estimates oversized excerpt token counts without reading file contents", async () => {
     const filePath = path.join(workspaceRoot, "large.log");
     await fs.writeFile(filePath, "small fixture", "utf8");
-    const originalStat = fs.stat;
-    const originalReadFile = fs.readFile;
-    Object.defineProperty(nodeFs.promises, "stat", {
-      configurable: true,
-      value: async (...args: Parameters<typeof fs.stat>) => {
-        const [target] = args;
-        if (path.resolve(String(target)) === filePath) {
-          return { size: MAX_CONTENT_SIZE + 1, mtimeMs: 0 } as nodeFs.Stats;
-        }
-        return originalStat(...args);
-      },
-    });
-    Object.defineProperty(nodeFs.promises, "readFile", {
-      configurable: true,
-      value: async (...args: Parameters<typeof fs.readFile>) => {
-        if (path.resolve(String(args[0])) === filePath)
+    // The file on disk is tiny; the expander is told it is over the inline cap
+    // and must never read it in full.
+    class OversizedFileExpander extends ContextExpander {
+      protected override async statFile(absolutePath: string) {
+        return path.resolve(absolutePath) === filePath
+          ? { size: MAX_CONTENT_SIZE + 1, mtimeMs: 0 }
+          : super.statFile(absolutePath);
+      }
+      protected override async readFileText(
+        absolutePath: string
+      ): Promise<string> {
+        if (path.resolve(absolutePath) === filePath)
           throw new Error("unexpected readFile");
-        return originalReadFile(...args);
-      },
-    });
-    try {
-      const emitted: unknown[] = [];
-      const service = new PromptEditorSupportService(
-        () => workspaceRoot,
-        () => undefined,
-        () => undefined
-      );
-      await service.handleAttachmentTokenCountRequest(
-        createDashboardClientContext("test-client", (message) =>
-          emitted.push(message)
-        ),
-        ["#selection:large.log:1-1"]
-      );
-      const response = emitted[0] as { counts: Record<string, number> };
-      assert.ok(response.counts["#selection:large.log:1-1"] > 0);
-    } finally {
-      Object.defineProperty(nodeFs.promises, "stat", {
-        configurable: true,
-        value: originalStat,
-      });
-      Object.defineProperty(nodeFs.promises, "readFile", {
-        configurable: true,
-        value: originalReadFile,
-      });
+        return super.readFileText(absolutePath);
+      }
     }
+    class OversizedFileService extends PromptEditorSupportService {
+      protected override createContextExpander(
+        options: ContextExpanderOptions
+      ): ContextExpander {
+        return new OversizedFileExpander(options);
+      }
+    }
+    const emitted: unknown[] = [];
+    const service = new OversizedFileService(
+      () => workspaceRoot,
+      () => undefined,
+      () => undefined
+    );
+    await service.handleAttachmentTokenCountRequest(
+      createDashboardClientContext("test-client", (message) =>
+        emitted.push(message)
+      ),
+      ["#selection:large.log:1-1"]
+    );
+    const response = emitted[0] as { counts: Record<string, number> };
+    assert.ok(response.counts["#selection:large.log:1-1"] > 0);
   });
 
   test("counts ./ attachment refs against a requested source file instead of the view's", async () => {

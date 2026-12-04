@@ -21,6 +21,7 @@ import { NodePlatformAdapter } from "./platform/NodePlatformAdapter";
 import {
   applyCliPropertyOverrides,
   buildCliPropertyOverrides,
+  persistForcedStepOverrides,
 } from "./cli/CliPropertyOverrides";
 import { ConsoleUserFeedbackSink } from "./platform/ConsoleUserFeedbackSink";
 import type { ResolvedCliConfig } from "./platform/NodePlatformAdapter";
@@ -2489,7 +2490,7 @@ async function applyAddressedCliPropertyOverrides(
     });
   }
   if (overrides.forced.size > 0) {
-    await instance.promptQueue.updateWorkingFile(true);
+    await persistForcedStepOverrides(instance.promptQueue, overrides);
   }
   if (!options.quiet && !options.json) {
     for (const notice of notices) console.log(chalk.yellow(notice));

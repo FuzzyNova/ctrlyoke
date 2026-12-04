@@ -3270,6 +3270,31 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     });
   }
 
+  /**
+   * Persist step definitions the caller changed in place (the CLI's `--force`
+   * harness/model overrides write through `getState().steps`) as a checked
+   * definition mutation. A runtime-only flush would merge a concurrently
+   * committed definition from disk over them and drop the overrides without a
+   * word; this bumps the revision instead, so a writer that landed since the
+   * queue's last merge is detected: the write is refused with a
+   * `DefinitionRevisionConflictError` and the queue resyncs from disk. The
+   * caller re-applies its overrides to the resynced definition or gives up.
+   */
+  public async commitInPlaceStepEdits(): Promise<void> {
+    await this.workingFileManager.runInQueue(async () => {
+      this.workflowFile = this.workflowFile
+        ? {
+            ...this.workflowFile,
+            steps: [...this.state.steps],
+            parallelGroups: this.state.parallelGroups,
+          }
+        : this.workflowFile;
+      const baseDefinitionRevision = this.bumpDefinitionRevision();
+      await this.persistDefinitionMutation(baseDefinitionRevision);
+      this.emitStateChange();
+    });
+  }
+
   /** Update only authored colors. Color is legal on completed steps. */
   public async updatePromptColors(
     indices: number[],

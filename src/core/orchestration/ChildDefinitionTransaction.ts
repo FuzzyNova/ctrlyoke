@@ -639,23 +639,10 @@ export class ChildDefinitionTransaction {
                   inlineIdAllocator(joined)
                 );
 
-                const rootKeys = (file: WorkingFile) => {
-                  const {
-                    steps,
-                    parallelGroups,
-                    finalStep,
-                    _runtime,
-                    ...root
-                  } = file;
-                  void steps;
-                  void parallelGroups;
-                  void finalStep;
-                  void _runtime;
-                  return root;
-                };
-                if (!isDeepStrictEqual(rootKeys(joined), rootKeys(next)))
+                const changedSettings = changedRootKeys(joined, next);
+                if (changedSettings.length > 0)
                   throw new Error(
-                    `Cannot ${action} child run: the change reaches outside its own definition settings`
+                    `Cannot ${action} child run: the change reaches outside its own definition settings (${changedSettings.join(", ")}); a child's settings are fixed by its parent's wrapper`
                   );
 
                 // 5. Nested-path guard.
@@ -987,18 +974,41 @@ function outsideOf(container: PromptFile, segment: string): unknown {
   };
 }
 
-/** The body's projection without its steps, groups and final step: its root keys. */
-function projectionRootOf(body: AuthoredInlineWorkflowDefinition): PromptFile {
+/**
+ * A definition's root keys: everything but its steps, groups, final step and
+ * runtime. The one definition of "settings" for a child body (harness, model,
+ * vars, executionMode, ...), shared by the settings guard and the rebuilt body.
+ */
+function rootKeysOf<T extends PromptFile>(file: T): Obj {
   const {
     steps: _steps,
     parallelGroups: _groups,
     finalStep: _finalStep,
+    _runtime: _runtimeState,
     ...root
-  } = projectInlineDefinition(body);
+  } = file as T & Obj;
   void _steps;
   void _groups;
   void _finalStep;
-  return root as PromptFile;
+  void _runtimeState;
+  return root;
+}
+
+/** The root keys whose value differs between `before` and `after`, sorted. */
+export function changedRootKeys(
+  before: PromptFile,
+  after: PromptFile
+): string[] {
+  const oldRoot = rootKeysOf(before);
+  const newRoot = rootKeysOf(after);
+  return [...new Set([...Object.keys(oldRoot), ...Object.keys(newRoot)])]
+    .filter((key) => !isDeepStrictEqual(oldRoot[key], newRoot[key]))
+    .sort();
+}
+
+/** The body's projection without its steps, groups and final step. */
+function projectionRootOf(body: AuthoredInlineWorkflowDefinition): PromptFile {
+  return rootKeysOf(projectInlineDefinition(body)) as PromptFile;
 }
 
 function reduceToId(step: WorkflowStep): WorkflowStep {

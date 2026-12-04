@@ -5072,6 +5072,41 @@ suite("DashboardMessageRouter — run-mode inline frame gate", () => {
     assert.deepStrictEqual(failures(replies), [MESSAGE_TYPES.UPDATE_PROMPT]);
   });
 
+  test("a joined child's frame refuses settings edits, continue-from-step, Re-run and the parent's continue", async () => {
+    // Phase 4 scope: only the child's step definitions, Queue/Run composer and
+    // Continue are served. Each message below would otherwise reach the bound
+    // parent (or a lineage seed) through the host.
+    const { router, reached } = makeRouter(false, true);
+    const replies: any[] = [];
+    const ctx = {
+      clientTag: "browser:joined-child-refusals",
+      postMessage: (message: unknown) => replies.push(message),
+    };
+    const refused: Array<Record<string, unknown>> = [
+      // Settings: the child's settings are its parent wrapper's.
+      { type: MESSAGE_TYPES.UPDATE_WORKFLOW_NAME },
+      { type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTY },
+      { type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES },
+      // Continue from step N (a rewind) and discarding a pending one.
+      { type: MESSAGE_TYPES.SET_START_POSITION },
+      { type: MESSAGE_TYPES.DISCARD_CONTINUATION },
+      // Re-run, or continuing/starting the parent from the child's frame.
+      { type: MESSAGE_TYPES.SEED_NEW_RUN },
+      { type: MESSAGE_TYPES.START_NEW_RUN_INSTEAD },
+      { type: MESSAGE_TYPES.CONTINUE_RUN },
+      { type: MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN },
+      // A parallel lane would join the bound parent's live group.
+      { type: MESSAGE_TYPES.EXECUTE_PROMPT, action: ACTION_TYPES.RUN_PARALLEL },
+    ];
+    for (const message of refused) await router.route(message, ctx);
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    assert.deepStrictEqual(reached, []);
+    assert.deepStrictEqual(
+      failures(replies),
+      refused.map((message) => String(message.type))
+    );
+  });
+
   test("a joined child's frame routes step edits, the composer's Queue and Run, and Continue to the orchestrator", async () => {
     const { router, reached, stoppedAddresses } = makeRouter(false, true);
     const replies: any[] = [];

@@ -10,7 +10,7 @@ import {
   suiteTeardown,
   test,
 } from "mocha";
-import { CtrlYokeMCPServer } from "../../mcp-server";
+import { CtrlYokeMCPServer, MCP_TOOL_DEFINITIONS } from "../../mcp-server";
 import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
@@ -321,7 +321,11 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
 
   /** Root `p1` + inline wrapper `p2` (joined child `p2#1`): `run.json` and no derived copy. */
   async function createJoinedTree(
-    options: { wrapperCompleted?: boolean } = {}
+    options: {
+      wrapperCompleted?: boolean;
+      childState?: ExecutionState;
+      rootState?: ExecutionState;
+    } = {}
   ) {
     const workflowKey = "mcpc-joined-2026-01-01T00-00-00" as WorkflowKey;
     const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
@@ -342,6 +346,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       workflowKey,
       runRef,
       steps: [promptStep("root prompt", "p1"), wrapper],
+      state: options.rootState,
     });
     const child = [{ segment: childSegmentOfInlineSegment("p2"), attempt: 1 }];
     const written = await writeJoinedChildRunFixture({
@@ -350,6 +355,8 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       runRef,
       child,
       wrapper,
+      state: options.childState,
+      currentIndex: options.childState ? 1 : undefined,
     });
     await assertNoDerivedCopy(written.dir);
     await new TimelineRecorder().appendEvents(written.manifestPath, [
@@ -402,6 +409,101 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     );
     assert.strictEqual(output.child, "p2#1");
     assert.strictEqual(output.outputs[0].responseText, "joined output");
+  });
+
+  test("an agent inside a joined child may append, edit, remove and reorder its steps, and no tool rewinds, re-runs or edits settings", async () => {
+    const tree = await createJoinedTree({
+      wrapperCompleted: false,
+      childState: EXECUTION_STATES.RUNNING,
+      rootState: EXECUTION_STATES.RUNNING,
+    });
+    process.env.CTRLYOKE_WORKING_FILE = tree.statePath;
+    const server = newServer();
+    const rootSteps = async () =>
+      (
+        (
+          JSON.parse(
+            await fs.readFile(tree.rootFilePath, "utf8")
+          ) as WorkingFile
+        ).steps![1] as { workflow: { steps: Array<{ prompt: string }> } }
+      ).workflow.steps.map((step) => step.prompt);
+
+    const appended = responseJson(
+      await server.invokeTool("append_step", {
+        steps: [{ prompt: "joined three" }, { prompt: "joined four" }],
+        position: "end",
+      })
+    );
+    assert.strictEqual(appended.success, true);
+    assert.strictEqual(appended.child, "p2#1");
+    assert.deepStrictEqual(await rootSteps(), [
+      "joined one",
+      "joined two",
+      "joined three",
+      "joined four",
+    ]);
+    const edited = responseJson(
+      await server.invokeTool("edit_step", {
+        index: 2,
+        updates: { prompt: "joined three, edited" },
+      })
+    );
+    assert.strictEqual(edited.success, true);
+    const reordered = responseJson(
+      await server.invokeTool("reorder_steps", { indices: [3, 2] })
+    );
+    assert.strictEqual(reordered.success, true);
+    const removed = responseJson(
+      await server.invokeTool("remove_step", { index: 2 })
+    );
+    assert.strictEqual(removed.success, true);
+    assert.deepStrictEqual(await rootSteps(), [
+      "joined one",
+      "joined two",
+      "joined three, edited",
+    ]);
+
+    // The tool surface has no rewind, Re-run or settings edit to refuse: the
+    // only mutations are the four step tools exercised above.
+    const mutating = MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
+      (name) =>
+        /rerun|re_run|rewind|continue|setting|propert|harness|model/i.test(name)
+    );
+    assert.deepStrictEqual(mutating, ["list_harnesses"]);
+  });
+
+  test("a root agent may edit a joined descendant's steps through run.child, never reach outside its definition", async () => {
+    const tree = await createJoinedTree({
+      wrapperCompleted: false,
+      childState: EXECUTION_STATES.RUNNING,
+      rootState: EXECUTION_STATES.RUNNING,
+    });
+    process.env.CTRLYOKE_WORKING_FILE = tree.rootFilePath;
+    const server = newServer();
+    const run = {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "p2",
+    };
+    const appended = responseJson(
+      await server.invokeTool("append_step", {
+        run,
+        steps: [{ prompt: "from the root agent" }],
+        position: "end",
+      })
+    );
+    assert.strictEqual(appended.success, true);
+    assert.strictEqual(appended.child, "p2#1");
+    const rootFile = JSON.parse(
+      await fs.readFile(tree.rootFilePath, "utf8")
+    ) as WorkingFile;
+    // The parent's own steps are untouched; only the wrapper body grew.
+    assert.strictEqual(rootFile.steps!.length, 2);
+    assert.strictEqual(
+      (rootFile.steps![1] as { workflow: { steps: unknown[] } }).workflow.steps
+        .length,
+      3
+    );
   });
 
   test("a root agent reads a joined descendant, and its status lists the child's live state", async () => {

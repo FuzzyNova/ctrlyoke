@@ -747,6 +747,83 @@ suite("CLI sub-workflow runs", () => {
     assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
   });
 
+  test("run --run --child and rerun --child refuse a joined inline child and leave its definition alone", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-direct-refusals-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: { type: "script", script: markerScript("inline") },
+        },
+      ],
+    });
+    const initial = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stdout + initial.stderr);
+    const result = JSON.parse(initial.stdout);
+    const inline = result.subWorkflowRuns[0];
+    const rootFile = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      result.workflowKey,
+      result.runRef,
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const before = await fs.readFile(rootFile, "utf8");
+
+    // Run: a run-and-child address is not a way to start a child directly.
+    const run = await runCli(
+      [
+        "run",
+        parent,
+        "--run",
+        result.runRef,
+        "--child",
+        inline.child,
+        "--headless",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(run.code, 2, run.stderr + run.stdout);
+    assert.match(
+      JSON.parse(run.stdout).error.message,
+      /Cannot act on a sub-workflow child run directly/
+    );
+    // Re-run: a child is re-run by re-running its parent, so rerun names no child.
+    const rerun = await runCli(
+      [
+        "rerun",
+        "--workflow",
+        result.workflowKey,
+        "--from",
+        result.runRef,
+        "--child",
+        inline.child,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(rerun.code, 2, rerun.stderr + rerun.stdout);
+    assert.match(
+      JSON.parse(rerun.stdout).error.message,
+      /unknown option.*--child/
+    );
+    assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
+  });
+
   test("a child run is published under its parent run, with no lineage of its own to rerun", async function () {
     expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);

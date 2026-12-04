@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import { type HarnessIntegration } from "../../core/HarnessIntegration";
 import { PromptQueue } from "../../core/PromptQueue";
+import { ChildRunDirectActionError } from "../../core/orchestration/ChildRunDirectAction";
 import { WorkflowStateMachine } from "../../core/WorkflowStateMachine";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import {
@@ -353,6 +354,35 @@ suite("WorkflowStartupPipeline", () => {
 
     assert.strictEqual(result.isAppendContinuation, false);
     assert.strictEqual(result.isIdleContinuation, false);
+  });
+
+  test("a published child run is never restarted in place: Re-run is refused before anything starts", async () => {
+    // A child is re-run only by re-running its parent, which publishes a new
+    // attempt beside it (plan, "Re-run applies only to top-level runs").
+    class ChildQueue extends PromptQueue {
+      override getState(): QueueState {
+        return {
+          ...super.getState(),
+          childRun: {
+            workflowKey: "root" as WorkflowKey,
+            runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+            child: [{ segment: "abc123def456", attempt: 1 }],
+          },
+        };
+      }
+    }
+    const port = new TestPort();
+    const queue = new ChildQueue(new WorkflowStateMachine());
+    queue.loadPrompts({ steps: [{ prompt: "one" }] });
+    Object.defineProperty(port, "queue", { value: queue });
+
+    await assert.rejects(
+      () => new WorkflowStartupPipeline(port).execute(),
+      (error: unknown) =>
+        error instanceof ChildRunDirectActionError &&
+        /Cannot re-run/.test(error.message)
+    );
+    assert.strictEqual(port.execution.started, false);
   });
 
   test("runs the secrets preflight after approval", async () => {
