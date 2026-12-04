@@ -29,7 +29,10 @@ import {
   parseChildRunSegment,
   resolveChildSegmentStep,
 } from "../../utils/ChildRunSelector";
-import { childAddressOf } from "../../utils/ChildRunIdentity";
+import {
+  childAddressOf,
+  describeRunAddress,
+} from "../../utils/ChildRunIdentity";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import {
   isNewerSchemaVersion,
@@ -287,6 +290,9 @@ function rootAddressOf(address: RunAddress): RunAddress {
   return { workflowKey: address.workflowKey, runRef: address.runRef };
 }
 
+/** Builder drift is reported once for each child and recorded/rebuilt hash pair. */
+const warnedRebuilds = new Set<string>();
+
 /**
  * Rebuild each level of a joined child's definition from the root run file
  * (design §4.2). Level 1's wrapper is the root step the first segment names
@@ -341,19 +347,28 @@ export function rebuildChildChain(
     const definition = buildChildDefinition(wrapper, inputs, {
       testIsolation: launch.testIsolation === true,
     });
+    const childAddress = childAddressOf(
+      rootAddressOf(address),
+      address.child.slice(0, index + 1)
+    );
+    const rebuiltHash = builtDefinitionHashOf(definition);
+    const warningKey = JSON.stringify([
+      describeRunAddress(childAddress),
+      inputs.builtDefinitionHash,
+      rebuiltHash,
+    ]);
     if (
+      !warnedRebuilds.has(warningKey) &&
       wrapperBodyHashOf(wrapper) === inputs.wrapperBodyHash &&
-      builtDefinitionHashOf(definition) !== inputs.builtDefinitionHash
+      rebuiltHash !== inputs.builtDefinitionHash
     ) {
+      warnedRebuilds.add(warningKey);
       Log.warn(
         `[ChildRunStore] Unchanged child body rebuilt differently (recorded builder ${inputs.builderVersion}, current builder ${CHILD_DEFINITION_BUILDER_VERSION}); using the rebuilt definition`
       );
     }
     levels.push({
-      address: childAddressOf(
-        rootAddressOf(address),
-        address.child.slice(0, index + 1)
-      ) as ChildRunAddress,
+      address: childAddress,
       launch,
       inputs,
       wrapper,

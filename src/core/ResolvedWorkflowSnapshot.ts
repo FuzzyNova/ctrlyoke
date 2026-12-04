@@ -13,20 +13,15 @@
  * Node-free on purpose: nothing here reads a file or the platform.
  */
 import type {
+  AuthoredInlineWorkflowDefinition,
   PromptFile,
   ResolvedWorkflowDefinition,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
-import {
-  INLINE_ID_FORMAT,
-  PROMPT_PROPERTIES,
-  STEP_TYPES,
-} from "../types/DashboardConstants";
-import { isRecord } from "../utils/JsonTypeGuards";
+import { PROMPT_PROPERTIES, STEP_TYPES } from "../types/DashboardConstants";
+import { isMultiStepInlineDefinition } from "../types/CtrlYokeTypes";
 import { withInlineDefinitionIdentities } from "./InlineIdentity";
 import { buildAuthoredWorkflow } from "./WorkflowStepSanitizer";
-
-type Obj = Record<string, unknown>;
 
 /**
  * A parsed workflow file as a snapshot's `definition`: the inline-body (queue)
@@ -41,10 +36,7 @@ type Obj = Record<string, unknown>;
 export function snapshotDefinitionOf(
   parsed: Pick<PromptFile, "name"> & Partial<PromptFile>
 ): ResolvedWorkflowDefinition {
-  const authored = buildAuthoredWorkflow(
-    parsed as Record<string, unknown>,
-    parsed.name
-  );
+  const authored = buildAuthoredWorkflow({ ...parsed }, parsed.name);
   delete authored.schemaVersion;
   // The Save conversion returns queue items; even an empty file records a queue.
   return withInlineDefinitionIdentities({
@@ -54,132 +46,132 @@ export function snapshotDefinitionOf(
   });
 }
 
-/** The recorded snapshot on `step`, when it is a file wrapper naming `workflow`. */
-function snapshotFor(previous: Obj | undefined, workflow: string): unknown {
-  if (
-    !previous ||
-    previous[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW ||
-    previous[PROMPT_PROPERTIES.WORKFLOW_REF] !== workflow
-  ) {
-    return undefined;
-  }
-  const snapshot = previous[PROMPT_PROPERTIES.RESOLVED_WORKFLOW];
-  return isRecord(snapshot) ? snapshot : undefined;
-}
-
-function stableIdOf(step: unknown): string | undefined {
-  if (!isRecord(step)) return undefined;
-  const runtime = step[PROMPT_PROPERTIES.RUNTIME];
-  const id = isRecord(runtime) ? runtime[INLINE_ID_FORMAT.STEP_ID_KEY] : null;
-  return typeof id === "string" ? id : undefined;
-}
-
 /** `step` with any client-supplied snapshot dropped and `previous`'s carried over. */
-function carryStep(
-  previousObject: object | undefined,
-  stepObject: object
-): object {
-  const previous = previousObject as Obj | undefined;
-  const step = stepObject as Obj;
-  if (step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW) {
-    if (!(PROMPT_PROPERTIES.RESOLVED_WORKFLOW in step)) return step;
-    const { [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: _supplied, ...rest } = step;
-    return rest;
+function carryStep<T extends WorkflowStep>(
+  previous: WorkflowStep | undefined,
+  step: T
+): T {
+  // Also discard a stray snapshot on a non-workflow client step.
+  const next = { ...step };
+  if (next.type !== STEP_TYPES.WORKFLOW) {
+    if (!(PROMPT_PROPERTIES.RESOLVED_WORKFLOW in next)) return step;
+    delete next[PROMPT_PROPERTIES.RESOLVED_WORKFLOW];
+    return next;
   }
-  const hasSupplied = PROMPT_PROPERTIES.RESOLVED_WORKFLOW in step;
-  const { [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: _supplied, ...rest } = step;
-  const workflow = rest[PROMPT_PROPERTIES.WORKFLOW_REF];
-  if (typeof workflow === "string") {
-    const carried = snapshotFor(previous, workflow);
-    if (carried !== undefined) {
-      return { ...rest, [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: carried };
-    }
-    return hasSupplied ? rest : step;
+  if (typeof next.workflow === "string") {
+    const snapshot =
+      previous?.type === STEP_TYPES.WORKFLOW &&
+      previous.workflow === next.workflow
+        ? previous.resolvedWorkflow
+        : undefined;
+    if (snapshot) next.resolvedWorkflow = snapshot;
+    else if (PROMPT_PROPERTIES.RESOLVED_WORKFLOW in next)
+      delete next.resolvedWorkflow;
+    else return step;
+    return next;
   }
-  if (!isRecord(workflow)) return hasSupplied ? rest : step;
   const previousBody =
-    previous && isRecord(previous[PROMPT_PROPERTIES.WORKFLOW_REF])
-      ? (previous[PROMPT_PROPERTIES.WORKFLOW_REF] as Obj)
+    previous?.type === STEP_TYPES.WORKFLOW &&
+    typeof previous.workflow !== "string"
+      ? previous.workflow
       : undefined;
-  const carriedBody = carryDefinition(previousBody, workflow);
-  if (carriedBody === workflow) return hasSupplied ? rest : step;
-  return { ...rest, [PROMPT_PROPERTIES.WORKFLOW_REF]: carriedBody };
+  const workflow = carryDefinition(previousBody, next.workflow);
+  if (
+    workflow === next.workflow &&
+    !(PROMPT_PROPERTIES.RESOLVED_WORKFLOW in next)
+  )
+    return step;
+  next.workflow = workflow;
+  delete next.resolvedWorkflow;
+  return next;
 }
 
-/** A parallel item's members, or null for a plain step. */
-function membersOf(item: unknown): unknown[] | null {
-  if (!isRecord(item)) return null;
-  const members = item[PROMPT_PROPERTIES.PARALLEL];
-  return Array.isArray(members) ? members : null;
+/** Flatten authored parallel items for identity-based matching. */
+function stepsOf(
+  body: AuthoredInlineWorkflowDefinition | undefined
+): WorkflowStep[] {
+  if (!body || !isMultiStepInlineDefinition(body)) return [];
+  return (body.steps ?? []).flatMap((item) =>
+    PROMPT_PROPERTIES.PARALLEL in item ? item.parallel : [item]
+  );
 }
 
-/** `previous`'s queue steps and members by stable id. */
-function stepsById(body: Obj | undefined): Map<string, Obj> {
-  const byId = new Map<string, Obj>();
-  const items = body?.[PROMPT_PROPERTIES.STEPS];
-  if (!Array.isArray(items)) return byId;
-  for (const item of items) {
-    for (const step of membersOf(item) ?? [item]) {
-      const id = stableIdOf(step);
-      if (id !== undefined && isRecord(step)) byId.set(id, step);
-    }
-  }
-  return byId;
-}
-
-function carryDefinition(previous: Obj | undefined, body: Obj): Obj {
-  const isQueue =
-    PROMPT_PROPERTIES.STEPS in body || PROMPT_PROPERTIES.FINAL_STEP in body;
-  // A single-step shorthand has no ids; it matches its predecessor as a whole.
-  if (!isQueue) return carryStep(previous, body) as Obj;
-  const previousSteps = stepsById(previous);
-  const carry = (step: unknown): unknown => {
-    if (!isRecord(step)) return step;
-    const id = stableIdOf(step);
+function carryDefinition(
+  previous: AuthoredInlineWorkflowDefinition | undefined,
+  body: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  if (!isMultiStepInlineDefinition(body)) {
     return carryStep(
-      id === undefined ? undefined : previousSteps.get(id),
-      step
+      previous && !isMultiStepInlineDefinition(previous) ? previous : undefined,
+      body
     );
+  }
+  const oldSteps = stepsOf(previous);
+  const byId = new Map(oldSteps.map((step) => [step._runtime?.stepId, step]));
+  // Definition-mode edits re-key authored steps by their new positions. When
+  // that id now names a different file, a unique unchanged file reference is
+  // the remaining identity. Never guess between duplicate references.
+  const fileRef = (step: WorkflowStep): string | undefined =>
+    step.type === STEP_TYPES.WORKFLOW && typeof step.workflow === "string"
+      ? step.workflow
+      : undefined;
+  const byFile = new Map<string, WorkflowStep[]>();
+  for (const step of oldSteps) {
+    const ref = fileRef(step);
+    if (ref !== undefined) byFile.set(ref, [...(byFile.get(ref) ?? []), step]);
+  }
+  const newFileCounts = new Map<string, number>();
+  for (const step of stepsOf(body)) {
+    const ref = fileRef(step);
+    if (ref !== undefined)
+      newFileCounts.set(ref, (newFileCounts.get(ref) ?? 0) + 1);
+  }
+  const carry = (step: WorkflowStep): WorkflowStep => {
+    const id = step._runtime?.stepId;
+    let matched = id === undefined ? undefined : byId.get(id);
+    const ref = fileRef(step);
+    if (ref !== undefined && (!matched || fileRef(matched) !== ref)) {
+      const candidates = byFile.get(ref);
+      if (candidates?.length === 1 && newFileCounts.get(ref) === 1)
+        matched = candidates[0];
+    }
+    return carryStep(matched, step);
   };
   let changed = false;
-  const items = body[PROMPT_PROPERTIES.STEPS];
-  const carriedItems = Array.isArray(items)
-    ? items.map((item) => {
-        const members = membersOf(item);
-        let next: unknown;
-        if (members) {
-          const carried = members.map(carry);
-          next = carried.every((member, i) => member === members[i])
-            ? item
-            : { ...(item as Obj), [PROMPT_PROPERTIES.PARALLEL]: carried };
-        } else {
-          next = carry(item);
-        }
-        changed ||= next !== item;
-        return next;
-      })
-    : items;
-  const finalStep = body[PROMPT_PROPERTIES.FINAL_STEP];
-  const previousFinal = previous?.[PROMPT_PROPERTIES.FINAL_STEP];
-  const carriedFinal = isRecord(finalStep)
-    ? carryStep(isRecord(previousFinal) ? previousFinal : undefined, finalStep)
-    : finalStep;
-  changed ||= carriedFinal !== finalStep;
-  if (!changed) return body;
-  return {
-    ...body,
-    ...(items === undefined ? {} : { [PROMPT_PROPERTIES.STEPS]: carriedItems }),
-    ...(finalStep === undefined
-      ? {}
-      : { [PROMPT_PROPERTIES.FINAL_STEP]: carriedFinal }),
-  };
+  const steps = body.steps?.map((item) => {
+    if (PROMPT_PROPERTIES.PARALLEL in item) {
+      const parallel = item.parallel.map(carry);
+      if (parallel.every((step, index) => step === item.parallel[index]))
+        return item;
+      changed = true;
+      return { ...item, parallel };
+    }
+    const next = carry(item);
+    changed ||= next !== item;
+    return next;
+  });
+  const oldFinal =
+    previous && isMultiStepInlineDefinition(previous)
+      ? previous.finalStep
+      : undefined;
+  const finalStep = body.finalStep
+    ? carryStep(oldFinal, body.finalStep)
+    : body.finalStep;
+  changed ||= finalStep !== body.finalStep;
+  return changed
+    ? {
+        ...body,
+        ...(steps === undefined ? {} : { steps }),
+        ...(finalStep === undefined ? {} : { finalStep }),
+      }
+    : body;
 }
 
 /**
  * `next`, a step taken from a client, without any `resolvedWorkflow` it
  * supplied (at any depth of its inline body) and with `previous`'s recorded
- * snapshot carried onto it when it still names the same file. A snapshot of a
- * wrapper inside an inline body is matched by that wrapper's stable id.
+ * snapshot carried onto it when it still names the same file. Nested wrappers
+ * match by stable id, with a unique file-reference fallback after re-keying.
  *
  * @param previous The step being replaced; absent for a brand-new step.
  */
@@ -187,16 +179,18 @@ export function carryResolvedWorkflow<T extends WorkflowStep>(
   previous: WorkflowStep | undefined,
   next: T
 ): T {
-  return carryStep(previous, next) as T;
+  return carryStep(previous, next);
 }
 
 /**
  * `newBody`, an inline body taken from a client, with every file wrapper's
  * snapshot dropped and then carried from `oldBody`'s wrapper of the same
- * stable id, when both name the same file. Only the shown level and the inline
+ * stable id (or unique file reference after re-keying). Only the shown level and the inline
  * bodies below it are walked: a recorded snapshot is kept as it stands.
  */
-export function carryResolvedWorkflows<T>(oldBody: unknown, newBody: T): T {
-  if (!isRecord(newBody)) return newBody;
-  return carryDefinition(isRecord(oldBody) ? oldBody : undefined, newBody) as T;
+export function carryResolvedWorkflows(
+  oldBody: AuthoredInlineWorkflowDefinition | undefined,
+  newBody: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  return carryDefinition(oldBody, newBody);
 }

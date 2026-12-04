@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "util";
 import type { PromptFile, ExecutionProperties } from "../types/CtrlYokeTypes";
 import {
   EXECUTION_MODES,
+  PROMPT_PROPERTIES,
   STEP_TYPES,
   type HarnessId,
 } from "../types/DashboardConstants";
@@ -438,7 +440,7 @@ function applyForcedPromptProperty(
 export const FORCED_OVERRIDE_COMMIT_ATTEMPTS = 3;
 
 /**
- * Persist `--force` step overrides on `queue` as a checked definition mutation,
+ * Persist root and `--force` step overrides as one checked definition mutation,
  * so a writer that committed a definition between the CLI's load and this save
  * is detected instead of merged over them (a runtime-only flush adopts the
  * disk definition and drops the overrides without a word).
@@ -448,23 +450,34 @@ export const FORCED_OVERRIDE_COMMIT_ATTEMPTS = 3;
  * applied to that file alone never reach what is saved. On a conflict the
  * queue has resynced from disk, so they are applied again to what the other
  * writer committed and the commit retried; the CLI refuses once the definition
- * keeps moving.
+ * keeps moving. Only the successful attempt returns notices.
  */
 export async function persistForcedStepOverrides(
   queue: PromptQueue,
   overrides: CliPropertyOverrides
-): Promise<void> {
-  const applyToQueueSteps = (): void => {
-    applyCliPropertyOverrides(
-      { ...queue.getWorkflowFile(), steps: queue.getState().steps },
-      overrides
-    );
-  };
-  applyToQueueSteps();
+): Promise<string[]> {
   for (let attempt = 1; ; attempt++) {
+    // Read the root and queue steps together before applying anything. A
+    // conflict resyncs both, so each attempt starts from its loaded definition.
+    const workflow = queue.getWorkflowFile();
+    const before = new Map(Object.entries(structuredClone(workflow)));
+    const definition = { ...workflow, steps: queue.getState().steps };
+    const notices = applyCliPropertyOverrides(definition, overrides);
+    const after = new Map(Object.entries(definition));
+    const properties: Record<string, unknown> = {};
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      if (
+        key === PROMPT_PROPERTIES.STEPS ||
+        key === PROMPT_PROPERTIES.PARALLEL_GROUPS ||
+        key === PROMPT_PROPERTIES.RUNTIME
+      )
+        continue;
+      if (!isDeepStrictEqual(before.get(key), after.get(key)))
+        properties[key] = after.get(key);
+    }
     try {
-      await queue.commitInPlaceStepEdits();
-      return;
+      await queue.commitInPlaceStepEdits(properties);
+      return notices;
     } catch (error) {
       if (!(error instanceof DefinitionRevisionConflictError)) throw error;
       if (attempt >= FORCED_OVERRIDE_COMMIT_ATTEMPTS) {
@@ -472,7 +485,6 @@ export async function persistForcedStepOverrides(
           `Cannot apply --force: the workflow definition kept changing while it was saved (${error.message}); try again`
         );
       }
-      applyToQueueSteps();
     }
   }
 }

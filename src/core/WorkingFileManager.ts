@@ -959,6 +959,9 @@ export interface IWorkingFileQueueAccess {
   /** Adopt the rewind marker present in the working file. */
   setPendingRewind?(pendingRewind: WorkingFileRuntime["pendingRewind"]): void;
 
+  /** Adopt root definition properties after a rejected local mutation. */
+  adoptDiskDefinition?(workingFile: WorkingFile): void;
+
   /** Adopt the queue position and runtime state from an authoritative snapshot. */
   adoptDiskRuntime?(workingFile: WorkingFile): void;
 
@@ -3650,12 +3653,14 @@ export class WorkingFileManager {
    */
   public async persistDefinitionMutationDirect(
     baseDefinitionRevision: number,
-    alreadyLocked: boolean = false
+    alreadyLocked: boolean = false,
+    definitionProperties?: Record<string, unknown>
   ): Promise<void> {
     await this.writeQueueState({
       skipMerge: true,
       alreadyLocked,
       definitionBase: baseDefinitionRevision,
+      definitionProperties,
     });
   }
 
@@ -3681,6 +3686,7 @@ export class WorkingFileManager {
         diskFinalStep: workingFile.finalStep,
       }
     );
+    this.queueAccess.adoptDiskDefinition?.(workingFile);
     this.queueAccess.setDefinitionRevision(workingFile.definitionRevision ?? 1);
     this.queueAccess.setPendingRewind?.(workingFile._runtime?.pendingRewind);
     if (authoritativeRuntime) {
@@ -3716,6 +3722,7 @@ export class WorkingFileManager {
     skipMerge: boolean;
     alreadyLocked: boolean;
     definitionBase?: number;
+    definitionProperties?: Record<string, unknown>;
   }): Promise<void> {
     const { skipMerge, alreadyLocked, definitionBase } = options;
     const workingFilePath = this.queueAccess.getWorkingFilePath();
@@ -3726,7 +3733,7 @@ export class WorkingFileManager {
 
     const update = async () => {
       // Read current working file from disk
-      const workingFile = await this.readWorkingFile(workingFilePath);
+      const workingFile = { ...(await this.readWorkingFile(workingFilePath)) };
       const diskDefinitionRevision = workingFile.definitionRevision ?? 1;
       try {
         this.assertExpectedDefinitionRevision(workingFile);
@@ -3854,6 +3861,15 @@ export class WorkingFileManager {
           ? { ...finalStepDefinition, _runtime: finalStepExecutionMetadata }
           : finalStepDefinition;
       }
+      // Root and final-step overrides belong to the same checked definition
+      // mutation as in-place queue edits. Runtime-only writes never use this.
+      const definitionProperties = options.definitionProperties;
+      if (definitionProperties) {
+        applyWorkflowPropertyWrites(workingFile, definitionProperties, {
+          allowDeletes: true,
+        });
+      }
+
       // Count steps with _runtime metadata (Phase 4: Session Management)
       const stepsWithRuntime = workingFile.steps.filter(
         (p) => p._runtime
@@ -3917,6 +3933,13 @@ export class WorkingFileManager {
           "_runtime",
         ],
       });
+      if (options.definitionProperties) {
+        for (const [key, value] of Object.entries(
+          options.definitionProperties
+        )) {
+          this.queueAccess.updateWorkflowProperty(key, value);
+        }
+      }
     };
 
     if (alreadyLocked) {

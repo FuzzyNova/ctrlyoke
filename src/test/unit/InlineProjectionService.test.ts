@@ -268,6 +268,62 @@ suite("InlineProjectionService", () => {
     assert.strictEqual(await refusal(), without);
   });
 
+  test("a definition-mode reorder keeps each file wrapper's recorded snapshot", async () => {
+    const host = createInlineTestOrchestrator(workspace, "snapshot-reorder");
+    const { runAddress, runPath } = await promoteToRun();
+    assert.ok(runAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN);
+    const source = await readJson(runPath);
+    const files: SubWorkflowStep[] = ["a", "b"].map((name) => ({
+      type: "workflow",
+      workflow: `${name}.ctrlyoke.yaml`,
+      resolvedWorkflow: {
+        definition: {
+          steps: [{ prompt: `recorded ${name}`, _runtime: { stepId: "p1" } }],
+        },
+        sourcePath: runPath,
+        sourceHash: name.repeat(64),
+        loadedAt: 1,
+      },
+    }));
+    source.steps![1] = {
+      ...source.steps![1],
+      type: "workflow",
+      workflow: { steps: files },
+    };
+    await writeTrustedRunFile(runPath, withInlineIdentities(source));
+    viewAs(host, [[CLIENT_A, runAddress]]);
+    const descriptor = await new WorkflowLineageRepository().readDescriptor(
+      workspace,
+      workflowKey
+    );
+    await host.commitDefinition({
+      clientId: CLIENT_A,
+      base: runAddress,
+      inlinePath: [wrapperId],
+      authored: {
+        steps: [...files]
+          .reverse()
+          .map((file) => ({ type: "workflow", workflow: file.workflow })),
+      },
+      expectedDefinitionRevision: (await readJson(runPath)).definitionRevision!,
+      expectedDescriptorRevision: descriptor.revision,
+    });
+    const wrapper = (await readJson(runPath)).steps![1];
+    assert.ok(
+      wrapper.type === "workflow" &&
+        typeof wrapper.workflow !== "string" &&
+        "steps" in wrapper.workflow
+    );
+    const reordered = wrapper.workflow.steps!;
+    assert.deepStrictEqual(
+      reordered.map((step) => {
+        assert.ok("type" in step && step.type === "workflow");
+        return [step.workflow, step.resolvedWorkflow];
+      }),
+      [...files].reverse().map((file) => [file.workflow, file.resolvedWorkflow])
+    );
+  });
+
   test("definition commits carry own-level and nested file snapshots and refuse supplied snapshots", async () => {
     const host = createInlineTestOrchestrator(workspace, "snapshot-commit");
     const { runAddress, runPath } = await promoteToRun();

@@ -7,7 +7,9 @@ import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
   AuthoredInlineWorkflowDefinition,
+  SubWorkflowStep,
   PromptFile,
+  PromptFileWithRuntime,
   WorkflowStep,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
@@ -921,8 +923,8 @@ export function assertOnlyAddressedBodyChanged(
     if (!oldWrapper || !newWrapper) throw refuse();
     if (
       !isDeepStrictEqual(
-        withWrapperBody(oldWrapper, {}),
-        withWrapperBody(newWrapper, {})
+        maskWrapperBody(oldWrapper),
+        maskWrapperBody(newWrapper)
       )
     )
       throw refuse();
@@ -940,6 +942,17 @@ export function assertOnlyAddressedBodyChanged(
     oldContainer = projectInlineDefinition(oldBody.body);
     newContainer = projectInlineDefinition(newBody.body);
   }
+}
+
+/** Compare the wrapper envelope while excluding its executable body. */
+function maskWrapperBody(step: SubWorkflowStep): unknown {
+  if (typeof step.workflow !== "string") return { ...step, workflow: null };
+  return {
+    ...step,
+    resolvedWorkflow: step.resolvedWorkflow
+      ? { ...step.resolvedWorkflow, definition: null }
+      : undefined,
+  };
 }
 
 const ADDRESSED_WRAPPER = "<addressed wrapper>";
@@ -968,14 +981,16 @@ function outsideOf(container: PromptFile, segment: string): unknown {
  * runtime. The one definition of "settings" for a child body (harness, model,
  * vars, executionMode, ...), shared by the settings guard and the rebuilt body.
  */
-function rootKeysOf<T extends PromptFile>(file: T): Obj {
+function rootKeysOf<T extends PromptFileWithRuntime>(
+  file: T
+): Omit<T, "steps" | "parallelGroups" | "finalStep" | "_runtime"> {
   const {
     steps: _steps,
     parallelGroups: _groups,
     finalStep: _finalStep,
     _runtime: _runtimeState,
     ...root
-  } = file as T & Obj;
+  } = file;
   void _steps;
   void _groups;
   void _finalStep;
@@ -990,14 +1005,18 @@ export function changedRootKeys(
 ): string[] {
   const oldRoot = rootKeysOf(before);
   const newRoot = rootKeysOf(after);
-  return [...new Set([...Object.keys(oldRoot), ...Object.keys(newRoot)])]
-    .filter((key) => !isDeepStrictEqual(oldRoot[key], newRoot[key]))
+  const oldEntries = new Map(Object.entries(oldRoot));
+  const newEntries = new Map(Object.entries(newRoot));
+  return [...new Set([...oldEntries.keys(), ...newEntries.keys()])]
+    .filter(
+      (key) => !isDeepStrictEqual(oldEntries.get(key), newEntries.get(key))
+    )
     .sort();
 }
 
 /** The body's projection without its steps, groups and final step. */
 function projectionRootOf(body: AuthoredInlineWorkflowDefinition): PromptFile {
-  return rootKeysOf(projectInlineDefinition(body)) as PromptFile;
+  return rootKeysOf(projectInlineDefinition(body));
 }
 
 function reduceToId(step: WorkflowStep): WorkflowStep {

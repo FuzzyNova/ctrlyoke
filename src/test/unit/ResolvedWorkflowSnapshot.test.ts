@@ -610,12 +610,17 @@ suite("ResolvedWorkflowSnapshot", () => {
       };
       // The client sends the body back reordered, one snapshot forged, one
       // path changed and the final step's file kept.
-      const newBody = {
+      const newBody: AuthoredInlineWorkflowDefinition = {
         steps: [
           {
             type: "workflow",
             workflow: "child.ctrlyoke.yaml",
-            resolvedWorkflow: snapshot({ sourcePath: "/forged" }),
+            resolvedWorkflow: {
+              definition: { steps: [] },
+              sourcePath: "/forged",
+              sourceHash: "forged",
+              loadedAt: 1,
+            },
             _runtime: { stepId: "p2" },
           },
           { prompt: "a", _runtime: { stepId: "p1" } },

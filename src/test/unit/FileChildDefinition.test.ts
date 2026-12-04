@@ -112,7 +112,7 @@ suite("file child definition plumbing", () => {
     assert.strictEqual(authoredFile.resolvedWorkflow, undefined);
   });
 
-  test("body replacement keeps snapshot identity and supports empty comparison masks", () => {
+  test("body replacement keeps snapshot identity", () => {
     const file = fileWrapper(
       { steps: [{ prompt: "old" }] },
       path.join(root, "child.ctrlyoke.yaml")
@@ -122,10 +122,6 @@ suite("file child definition plumbing", () => {
       ...file.resolvedWorkflow,
       definition: { steps: [{ prompt: "new" }] },
     });
-    assert.deepStrictEqual(
-      withWrapperBody(file, {}),
-      withWrapperBody(changed, {})
-    );
     assert.throws(
       () => withWrapperBody(file, { prompt: "not a file queue" }),
       /requires a queue definition/
@@ -476,6 +472,22 @@ suite("file child definition plumbing", () => {
           /Unchanged child body rebuilt differently.*builder/.test(line.message)
         ),
         JSON.stringify(log.lines)
+      );
+      rebuildChildChain(file, address, [
+        {
+          definitionInputs: {
+            ...inputs,
+            builderVersion: inputs.builderVersion - 1,
+            builtDefinitionHash: "old-builder-output",
+          },
+        },
+      ]);
+      assert.strictEqual(
+        log.lines.filter((line) =>
+          /Unchanged child body rebuilt differently/.test(line.message)
+        ).length,
+        1,
+        "repeated rebuilds of the same child and hash pair warn once"
       );
       log.lines.splice(0);
       rebuildChildChain(file, address, [

@@ -244,6 +244,14 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       setPendingRewind: (pendingRewind) =>
         this.setPendingRewindFromDisk(pendingRewind),
       adoptDiskRuntime: (workingFile) => this.adoptDiskRuntime(workingFile),
+      adoptDiskDefinition: (workingFile) => {
+        this.workflowFile = {
+          ...workingFile,
+          steps: [...this.state.steps],
+          parallelGroups: this.state.parallelGroups,
+          ...this.adoptDiskFinalStepDefinition(workingFile.finalStep),
+        };
+      },
       updateWorkflowProperty: (key: string, value: unknown) =>
         this.updateWorkflowProperty(key, value),
       getDefinitionRevision: () => this.state.definitionRevision,
@@ -3279,8 +3287,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * queue's last merge is detected: the write is refused with a
    * `DefinitionRevisionConflictError` and the queue resyncs from disk. The
    * caller re-applies its overrides to the resynced definition or gives up.
+   * Root/final-step property writes can accompany the step edits in the same
+   * checked save; undefined values clear properties.
    */
-  public async commitInPlaceStepEdits(): Promise<void> {
+  public async commitInPlaceStepEdits(
+    properties: Record<string, unknown> = {}
+  ): Promise<void> {
     await this.workingFileManager.runInQueue(async () => {
       this.workflowFile = this.workflowFile
         ? {
@@ -3290,7 +3302,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
           }
         : this.workflowFile;
       const baseDefinitionRevision = this.bumpDefinitionRevision();
-      await this.persistDefinitionMutation(baseDefinitionRevision);
+      await this.workingFileManager.persistDefinitionMutationDirect(
+        baseDefinitionRevision,
+        false,
+        properties
+      );
       this.emitStateChange();
     });
   }

@@ -186,43 +186,21 @@ export function wrapperBodyOf(
     : undefined;
 }
 
-/** Empty-body comparisons used by the child transaction's outside-body guard. */
-type EmptyWrapperBody = Record<string, never>;
-
-function isEmptyWrapperBody(
-  body: WrapperBody["body"] | EmptyWrapperBody
-): body is EmptyWrapperBody {
-  return Object.keys(body).length === 0;
-}
-
 /** Replace a wrapper's body without changing its source or snapshot identity. */
 export function withWrapperBody(
   step: SubWorkflowStep,
   body: WrapperBody["body"]
-): SubWorkflowStep;
-/** Compatibility for guards that mask both bodies before comparing their wrappers. */
-export function withWrapperBody(
-  step: SubWorkflowStep,
-  body: EmptyWrapperBody
-): SubWorkflowStep;
-export function withWrapperBody(
-  step: SubWorkflowStep,
-  body: WrapperBody["body"] | EmptyWrapperBody
 ): SubWorkflowStep {
-  // An empty queue masks either source kind identically, without accepting an
-  // arbitrary object as an executable definition.
-  const replacement = isEmptyWrapperBody(body) ? { steps: [] } : body;
-  if (typeof step.workflow !== "string")
-    return { ...step, workflow: replacement };
+  if (typeof step.workflow !== "string") return { ...step, workflow: body };
   if (!step.resolvedWorkflow)
     throw new Error("File workflow has no recorded snapshot");
-  if (!isMultiStepInlineDefinition(replacement))
+  if (!isMultiStepInlineDefinition(body))
     throw new Error("A file workflow snapshot requires a queue definition");
   return {
     ...step,
     resolvedWorkflow: {
       ...step.resolvedWorkflow,
-      definition: replacement,
+      definition: body,
     },
   };
 }
@@ -322,7 +300,7 @@ export function findAuthoredInlinePathStep(
       : undefined;
   if (!isMultiStepInlineDefinition(body)) return body;
   const steps = (body.steps ?? []).flatMap((item) =>
-    "parallel" in item ? item.parallel : [item]
+    PROMPT_PROPERTIES.PARALLEL in item ? item.parallel : [item]
   );
   return steps[projection.steps!.indexOf(found)];
 }

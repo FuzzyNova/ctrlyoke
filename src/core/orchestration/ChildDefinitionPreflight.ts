@@ -1,8 +1,15 @@
-import type { RunAddress, ChildRunAddress } from "../../types/SubWorkflowTypes";
+import type {
+  WorkingFile,
+  WorkflowLineageDescriptor,
+} from "../../types/CtrlYokeTypes";
+import type {
+  RunAddress,
+  ChildRunAddress,
+  ChildRunLaunchContext,
+} from "../../types/SubWorkflowTypes";
 import {
-  isNewerRunFile,
+  assertWritableSchema,
   PERSISTED_STORES,
-  refuseNewerSchema,
 } from "../../utils/PersistedSchemaGuard";
 import {
   isUntrustedRunDefinition,
@@ -24,7 +31,7 @@ export async function readRootDefinitionForChildWrite(
   root: RunAddress,
   repository: WorkflowLineageRepository,
   messages: RootDefinitionRefusals
-) {
+): Promise<{ descriptor: WorkflowLineageDescriptor; rootFile: WorkingFile }> {
   const descriptor = await repository.readDescriptor(
     stateRoot,
     root.workflowKey
@@ -36,12 +43,7 @@ export async function readRootDefinitionForChildWrite(
   if (isUntrustedRunDefinition(verified.verdict))
     throw new Error(messages.untrusted);
   const rootFile = verified.workingFile;
-  if (isNewerRunFile(rootFile))
-    refuseNewerSchema(
-      PERSISTED_STORES.RUN_FILE,
-      rootFile._runtime?.schemaVersion as number,
-      rootPath
-    );
+  assertWritableSchema(PERSISTED_STORES.RUN_FILE, rootFile._runtime, rootPath);
   return { descriptor, rootFile };
 }
 
@@ -56,7 +58,7 @@ export async function readJoinedLaunches(
   stateRoot: string,
   address: ChildRunAddress,
   messages: JoinedChainRefusals
-) {
+): Promise<ChildRunLaunchContext[]> {
   const chain = await ChildRunStore.readLaunchChain(stateRoot, address);
   if (chain.levels.some((level) => !level.claimsJoined))
     throw new Error(messages.selfContained);

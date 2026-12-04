@@ -2473,24 +2473,29 @@ async function applyAddressedCliPropertyOverrides(
         : { ...options, harness: undefined, model: undefined },
       defaultHarness
     );
-  const originalModel = workflow.model;
-  const notices = applyCliPropertyOverrides(workflow, overrides);
-  const workflowProperties: Record<string, unknown> = {
-    ...overrides.workflow,
-  };
-  if (overrides.workflow.toolPermissions) {
-    workflowProperties.toolPermissions = workflow.toolPermissions;
-  }
-  if (originalModel !== undefined && workflow.model === undefined) {
-    workflowProperties.model = undefined;
-  }
-  if (Object.keys(workflowProperties).length > 0) {
-    await instance.promptQueue.updateWorkingFileProperties(workflowProperties, {
-      allowDeletes: true,
-    });
-  }
+  let notices: string[];
   if (overrides.forced.size > 0) {
-    await persistForcedStepOverrides(instance.promptQueue, overrides);
+    notices = await persistForcedStepOverrides(instance.promptQueue, overrides);
+  } else {
+    const originalModel = workflow.model;
+    notices = applyCliPropertyOverrides(workflow, overrides);
+    const workflowProperties: Record<string, unknown> = {
+      ...overrides.workflow,
+    };
+    if (overrides.workflow.toolPermissions) {
+      workflowProperties.toolPermissions = workflow.toolPermissions;
+    }
+    if (originalModel !== undefined && workflow.model === undefined) {
+      workflowProperties.model = undefined;
+    }
+    if (Object.keys(workflowProperties).length > 0) {
+      await instance.promptQueue.updateWorkingFileProperties(
+        workflowProperties,
+        {
+          allowDeletes: true,
+        }
+      );
+    }
   }
   if (!options.quiet && !options.json) {
     for (const notice of notices) console.log(chalk.yellow(notice));

@@ -1,11 +1,9 @@
+import { workflowStep, promptStep } from "../helpers/workflowStepAssertions";
+import { projectInlineDefinition } from "../../core/InlineProjection";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import { suite, setup, teardown, test } from "mocha";
-import type {
-  PromptStep,
-  SubWorkflowStep,
-  WorkingFile,
-} from "../../types/CtrlYokeTypes";
+import type { PromptStep, WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_MODES,
   EXECUTION_STATES,
@@ -80,12 +78,12 @@ suite("joined inline child: allowed and refused actions", () => {
     const child = [
       { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
     ];
-    const address = childAddressOf(parent, child) as ChildRunAddress;
+    const address = childAddressOf(parent, child);
     await writeJoinedChildRunFixture({
       stateRoot: root,
       ...parent,
       child,
-      wrapper: file.steps![0] as SubWorkflowStep,
+      wrapper: workflowStep(file.steps![0]),
       runtimeById: { c1: RAN },
       currentIndex: 1,
       state: EXECUTION_STATES.STOPPED,
@@ -102,16 +100,18 @@ suite("joined inline child: allowed and refused actions", () => {
       revision: async () =>
         (await readWorkingFile(parent.runPath)).definitionRevision ?? 1,
       rootBytes: () => fs.readFile(parent.runPath, "utf8"),
-      readBody: async () =>
-        wrapperBodyOf((await readWorkingFile(parent.runPath)).steps![0])!
-          .body as { finalStep?: PromptStep },
+      readBody: async () => {
+        const body = projectInlineDefinition(
+          wrapperBodyOf((await readWorkingFile(parent.runPath)).steps![0])!.body
+        );
+        return {
+          finalStep: body.finalStep ? promptStep(body.finalStep) : undefined,
+        };
+      },
       body: async () =>
-        (
-          (
-            wrapperBodyOf((await readWorkingFile(parent.runPath)).steps![0])!
-              .body as { steps?: PromptStep[] }
-          ).steps ?? []
-        ).map((step) => step.prompt),
+        projectInlineDefinition(
+          wrapperBodyOf((await readWorkingFile(parent.runPath)).steps![0])!.body
+        ).steps!.map((step) => promptStep(step).prompt),
     };
   }
 

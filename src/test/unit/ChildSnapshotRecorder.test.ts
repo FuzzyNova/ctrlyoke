@@ -1,3 +1,4 @@
+import { workflowStep } from "../helpers/workflowStepAssertions";
 import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
 import { childRunStateOf } from "../../core/orchestration/ChildRunStateFile";
@@ -35,7 +36,6 @@ import { PromptQueue } from "../../core/PromptQueue";
 import type {
   ResolvedWorkflowSnapshot,
   SubWorkflowStep,
-  WorkflowStep,
   WorkflowTokenTotals,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
@@ -72,7 +72,7 @@ suite("ChildSnapshotRecorder", () => {
     root = makeTempDir("snapshot-recorder-");
   });
   teardown(() => removeTempDir(root));
-  const wrapper = (workflow: string): WorkflowStep => ({
+  const wrapper = (workflow: string): SubWorkflowStep => ({
     type: STEP_TYPES.WORKFLOW,
     workflow,
   });
@@ -215,7 +215,7 @@ suite("ChildSnapshotRecorder", () => {
     );
     assert.deepStrictEqual(
       recorded.steps!.map(
-        (step) => (step as SubWorkflowStep).resolvedWorkflow?.sourceHash
+        (step) => workflowStep(step).resolvedWorkflow?.sourceHash
       ),
       ["first", "first", "first"]
     );
@@ -262,11 +262,11 @@ suite("ChildSnapshotRecorder", () => {
       (before.definitionRevision ?? 1) + 1
     );
     assert.strictEqual(
-      (after.steps![0] as SubWorkflowStep).resolvedWorkflow,
+      workflowStep(after.steps![0]).resolvedWorkflow,
       undefined
     );
     assert.strictEqual(
-      (after.steps![1] as SubWorkflowStep).resolvedWorkflow?.sourceHash,
+      workflowStep(after.steps![1]).resolvedWorkflow?.sourceHash,
       "first"
     );
   });
@@ -318,12 +318,11 @@ suite("ChildSnapshotRecorder", () => {
         error.actual === file.definitionRevision! + 1
     );
     assert.strictEqual(
-      (staleQueue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow
-        ?.sourceHash,
+      workflowStep(staleQueue.getState().steps[0]).resolvedWorkflow?.sourceHash,
       "first"
     );
     assert.strictEqual(
-      ((await readWorkingFile(parent.runPath)).steps![0] as SubWorkflowStep)
+      workflowStep((await readWorkingFile(parent.runPath)).steps![0])
         .resolvedWorkflow?.sourceHash,
       "first"
     );
@@ -345,8 +344,7 @@ suite("ChildSnapshotRecorder", () => {
         },
       ]);
       assert.strictEqual(
-        (queue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow
-          ?.sourceHash,
+        workflowStep(queue.getState().steps[0]).resolvedWorkflow?.sourceHash,
         "first"
       );
     } finally {
@@ -429,7 +427,7 @@ suite("ChildSnapshotRecorder", () => {
       workflowKey: parent.workflowKey,
       runRef: parent.runRef,
       child,
-      wrapper: rootFile.steps![0] as SubWorkflowStep,
+      wrapper: workflowStep(rootFile.steps![0]),
       state: EXECUTION_STATES.RUNNING,
       currentIndex: 0,
     });
@@ -449,8 +447,7 @@ suite("ChildSnapshotRecorder", () => {
         },
       ]);
       assert.strictEqual(
-        (queue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow
-          ?.sourceHash,
+        workflowStep(queue.getState().steps[0]).resolvedWorkflow?.sourceHash,
         "first"
       );
     } finally {
@@ -470,8 +467,7 @@ suite("ChildSnapshotRecorder", () => {
     assert.strictEqual(changed.timelineRevision, after.timelineRevision + 1);
     const joined = await ChildRunStore.readJoined(root, address);
     assert.strictEqual(
-      (joined.workingFile.steps![0] as SubWorkflowStep).resolvedWorkflow
-        ?.sourceHash,
+      workflowStep(joined.workingFile.steps![0]).resolvedWorkflow?.sourceHash,
       "first"
     );
   });
@@ -500,7 +496,7 @@ suite("ChildSnapshotRecorder", () => {
       workflowKey: parent.workflowKey,
       runRef: parent.runRef,
       child,
-      wrapper: rootFile.steps![0] as SubWorkflowStep,
+      wrapper: workflowStep(rootFile.steps![0]),
       state: EXECUTION_STATES.RUNNING,
       currentIndex: 0,
     });
@@ -560,8 +556,7 @@ suite("ChildSnapshotRecorder", () => {
     await Promise.all([recording, mutation]);
     const joined = await ChildRunStore.readJoined(root, address);
     assert.strictEqual(
-      (joined.workingFile.steps![0] as SubWorkflowStep).resolvedWorkflow
-        ?.sourceHash,
+      workflowStep(joined.workingFile.steps![0]).resolvedWorkflow?.sourceHash,
       "first"
     );
   });

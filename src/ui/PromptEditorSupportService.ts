@@ -1706,13 +1706,6 @@ export class PromptEditorSupportService {
     }
   }
 
-  /**
-   * Handle request to count tokens for attachment references.
-   *
-   * `./`/`../` refs resolve against the displayed workflow's source file, as
-   * at execution, unless the request names its own `sourceDefinitionPath` (a
-   * viewer path). The response echoes it so the webview can key its cache.
-   */
   /** The expander attachment token counts are estimated with; a seam for tests. */
   protected createContextExpander(
     options: ContextExpanderOptions
@@ -1720,6 +1713,13 @@ export class PromptEditorSupportService {
     return new ContextExpander(options);
   }
 
+  /**
+   * Handle request to count tokens for attachment references.
+   *
+   * `./`/`../` refs resolve against the displayed workflow's source file, as
+   * at execution, unless the request names its own `sourceDefinitionPath` (a
+   * viewer path). The response echoes it so the webview can key its cache.
+   */
   async handleAttachmentTokenCountRequest(
     ctx: DashboardClientContext,
     references: string[],
