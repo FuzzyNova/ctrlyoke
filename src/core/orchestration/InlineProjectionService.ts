@@ -1921,6 +1921,8 @@ export class InlineProjectionService {
         summary: summarizeAuthoredInline(frame.session.authoredBase),
         mode: frameMode(frame),
         ...(frame.fileChild ? { fileChild: true as const } : {}),
+        // A recorded copy, independent of whether the source check answered.
+        ...(frame.fileSource ? { fileCopy: true as const } : {}),
         ...(frame.parentContinued ? { parentContinued: true as const } : {}),
         ...frameLevelFields(frame),
         ...sourceFields.get(frame),

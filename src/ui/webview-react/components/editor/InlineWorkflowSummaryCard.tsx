@@ -3,10 +3,10 @@ import type { AuthoredInlineWorkflowDefinition } from "@root/types/CtrlYokeTypes
 import {
   INLINE_WORKFLOW_CARD_TEXT,
   INLINE_WORKFLOW_CARD_WORKTREE_LABELS,
+  FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
 import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
 import { Button } from "../shared/Button";
-import { FILE_WORKFLOW_TEXT } from "@/constants";
 import { fileSourceMarker } from "@utils/subWorkflowDisplay";
 import type { ResolvedWorkflowSourceState } from "@root/types/DashboardConstants";
 
@@ -61,6 +61,7 @@ export const InlineWorkflowSummaryCard: React.FC<
   children,
 }) => {
   const summary = describeInlineWorkflowDefinition(definition);
+  const sourceMarker = fileSourceMarker(sourceState);
   const worktree =
     INLINE_WORKFLOW_CARD_WORKTREE_LABELS[summary.worktreePlacement];
   return (
@@ -78,8 +79,7 @@ export const InlineWorkflowSummaryCard: React.FC<
           </dt>
           <dd className="m-0">
             {summary.stepCount}
-            {fileSourceMarker(sourceState) &&
-              ` · ${fileSourceMarker(sourceState)}`}
+            {sourceMarker && ` · ${sourceMarker}`}
           </dd>
         </div>
         <div className={ROW_CLASS}>

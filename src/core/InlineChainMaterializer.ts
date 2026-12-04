@@ -2,11 +2,7 @@ import {
   SUB_WORKFLOW_SOURCE_KINDS,
   type InlineParentDefinition,
 } from "../types/SubWorkflowTypes";
-import type {
-  InlinePath,
-  PromptFile,
-  ResolvedWorkflowSnapshot,
-} from "../types/CtrlYokeTypes";
+import type { InlinePath, PromptFile } from "../types/CtrlYokeTypes";
 import { STEP_KEY_FORMAT } from "../types/DashboardConstants";
 import {
   getInlineSubWorkflowPosition,
@@ -33,6 +29,11 @@ export interface MaterializedInlineChain {
    * innermost one. `ancestors[ancestors.length - 1]` is the immediate parent.
    */
   ancestors: PromptFile[];
+  /**
+   * The recorded `sourcePath` of every file level, outermost first. A host
+   * that can see the disk maps each one (a gone worktree, §3.6) after the
+   * chain is built, once, rather than building the chain twice.
+   */
   fileSourcePaths: string[];
   /**
    * Where the definition resolves references and workflow-scoped trust from,
@@ -45,15 +46,7 @@ export interface MaterializedInlineChain {
 
 /** What {@link materializeInlineChain} needs from a host to place a file level. */
 export interface MaterializeInlineChainOptions {
-  /**
-   * The reference base of a file level, from its snapshot. The default is the
-   * snapshot's own `sourcePath` and the given checkout root; a host that can
-   * see the disk maps a path whose checkout is gone (§3.6).
-   */
-  fileReferenceBase?: (
-    snapshot: ResolvedWorkflowSnapshot
-  ) => InlineParentDefinition;
-  /** The checkout a file level's `sourcePath` lives in, when no mapping is supplied. */
+  /** The checkout a file level's `sourcePath` lives in. */
   sourceCheckoutRoot?: string;
 }
 
@@ -113,15 +106,14 @@ export function materializeInlineChain(
           displayName,
         });
       materialized = { definition, displayName };
-      referenceBase = options.fileReferenceBase?.(body.snapshot) ?? {
+      referenceBase = {
         sourceDefinitionPath: body.snapshot.sourcePath,
         trustIdentityPath: body.snapshot.sourcePath,
         ...(options.sourceCheckoutRoot
           ? { sourceCheckoutRoot: options.sourceCheckoutRoot }
           : {}),
       };
-      if (referenceBase.sourceDefinitionPath)
-        fileSourcePaths.push(referenceBase.sourceDefinitionPath);
+      fileSourcePaths.push(body.snapshot.sourcePath);
     } else {
       const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
       const stepIndex = isFinalStep

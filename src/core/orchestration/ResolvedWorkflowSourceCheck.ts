@@ -86,6 +86,7 @@ export async function snapshotReferenceBase(
 
 export const SOURCE_CHECK_MAX_BYTES = 1024 * 1024;
 export const SOURCE_CHECK_CACHE_ENTRIES = 256;
+const OVERSIZE = Symbol("oversize");
 
 /** What one stat stamp last hashed to, so an unchanged file is not read again. */
 interface CachedHash {
@@ -104,7 +105,8 @@ interface CachedHash {
  * write inside one timestamp tick that keeps the size is the stamp's blind
  * spot, which the next edit or a reload corrects. Paths outside the recorded
  * checkouts/workspace and sources over SOURCE_CHECK_MAX_BYTES are not read and
- * report MISSING; the display protocol currently has no unchecked state.
+ * report UNCHECKED (the dashboard shows no marker for it); only a file that is
+ * inside the roots and cannot be found or read as a file reports MISSING.
  */
 export class ResolvedWorkflowSourceCheck {
   protected readonly cacheEntryLimit: number = SOURCE_CHECK_CACHE_ENTRIES;
@@ -114,6 +116,7 @@ export class ResolvedWorkflowSourceCheck {
     snapshot: Pick<ResolvedWorkflowSnapshot, "sourcePath" | "sourceHash">,
     checkouts: SnapshotCheckouts = {}
   ): Promise<ResolvedWorkflowSourceState> {
+    let skipped = false;
     for (const candidate of snapshotSourceCandidates(
       snapshot.sourcePath,
       checkouts
@@ -122,21 +125,32 @@ export class ResolvedWorkflowSourceCheck {
         checkouts.sourceCheckoutRoot,
         checkouts.executionCheckoutRoot,
       ].filter((root): root is string => root !== undefined);
-      if (!roots.some((root) => isPathWithinDirectory(candidate, root)))
+      if (!roots.some((root) => isPathWithinDirectory(candidate, root))) {
+        skipped = true;
         continue;
+      }
       const real = await fs.realpath(candidate).catch(() => undefined);
       const realRoots = await Promise.all(
         roots.map((root) => fs.realpath(root).catch(() => root))
       );
-      if (!real || !realRoots.some((root) => isPathWithinDirectory(real, root)))
+      if (!real) continue;
+      if (!realRoots.some((root) => isPathWithinDirectory(real, root))) {
+        skipped = true;
         continue;
+      }
       const hash = await this.hashOf(real);
+      if (hash === OVERSIZE) {
+        skipped = true;
+        continue;
+      }
       if (hash === undefined) continue;
       return hash === snapshot.sourceHash
         ? RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
         : RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED;
     }
-    return RESOLVED_WORKFLOW_SOURCE_STATES.MISSING;
+    return skipped
+      ? RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED
+      : RESOLVED_WORKFLOW_SOURCE_STATES.MISSING;
   }
 
   /** Forget every cached hash (tests). */
@@ -144,12 +158,14 @@ export class ResolvedWorkflowSourceCheck {
     this.hashes.clear();
   }
 
-  /** The hash of the file at `filePath`, or undefined when it cannot be read. */
-  private async hashOf(filePath: string): Promise<string | undefined> {
+  /** The hash of the file at `filePath`, OVERSIZE past the cap, or undefined when it cannot be read. */
+  private async hashOf(
+    filePath: string
+  ): Promise<string | typeof OVERSIZE | undefined> {
     try {
       const stat = await fs.stat(filePath);
-      if (!stat.isFile() || stat.size > SOURCE_CHECK_MAX_BYTES)
-        return undefined;
+      if (!stat.isFile()) return undefined;
+      if (stat.size > SOURCE_CHECK_MAX_BYTES) return OVERSIZE;
       const stamp = `${stat.mtimeMs}:${stat.size}`;
       const cached = this.hashes.get(filePath);
       if (cached?.stamp === stamp) {
@@ -174,7 +190,7 @@ export class ResolvedWorkflowSourceCheck {
           if (bytesRead === 0) break;
           length += bytesRead;
         }
-        if (length > SOURCE_CHECK_MAX_BYTES) return undefined;
+        if (length > SOURCE_CHECK_MAX_BYTES) return OVERSIZE;
         hash = createHash("sha256")
           .update(bytes.subarray(0, length))
           .digest("hex");

@@ -57,6 +57,13 @@ describe("file snapshot display", () => {
     expect(
       fileSourceMarker(RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED)
     ).toBeUndefined();
+    // A source the host did not read gets no marker, and no "missing" claim.
+    expect(
+      fileSourceMarker(RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED)
+    ).toBeUndefined();
+    expect(
+      fileWorkflowSummary(step, RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED)
+    ).toBe("Runs child.yaml · 3 steps");
   });
   it("leaves unrecorded files and inline wrappers alone", () => {
     expect(

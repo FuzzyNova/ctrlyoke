@@ -151,7 +151,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     const top = topInlineFrame(s);
     return (
       top?.fileChild === true &&
-      !top.sourcePath &&
+      top.fileCopy !== true &&
       topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN
     );
   });

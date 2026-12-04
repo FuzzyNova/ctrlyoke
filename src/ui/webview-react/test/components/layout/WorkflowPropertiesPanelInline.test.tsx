@@ -15,12 +15,12 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
-import { FILE_WORKFLOW_TEXT } from "@/constants";
 import {
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
   WORKFLOW_PROPERTY_KEYS,
+  FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
 import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
 
@@ -170,7 +170,12 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
       workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
     });
     openProjection([
-      { ...frame(1, "File child"), fileChild: true, sourcePath: "child.yaml" },
+      {
+        ...frame(1, "File child"),
+        fileChild: true,
+        fileCopy: true,
+        sourcePath: "child.yaml",
+      },
     ]);
     useSettingsStore.getState().setInheritedWorkflowProperties({
       trustedExternalRoots: { value: ["/parent/root"], fromDepth: 0 },
@@ -189,6 +194,20 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     expect(
       screen.queryByRole("combobox", { name: "Trusted External Roots" })
     ).not.toBeInTheDocument();
+  });
+
+  it("a legacy file frame with no recorded copy keeps the parent's roots text", () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.PERMISSIONS,
+    });
+    openProjection([{ ...frame(1, "File child"), fileChild: true }]);
+    useSettingsStore.getState().setInheritedWorkflowProperties({
+      trustedExternalRoots: { value: ["/parent/root"], fromDepth: 0 },
+    });
+    render(<WorkflowPropertiesPanel />);
+    const roots = screen.getByTestId("inline-trusted-roots");
+    expect(roots).toHaveTextContent("/parent/root");
+    expect(roots).not.toHaveTextContent(FILE_WORKFLOW_TEXT.TRUSTED_ROOTS);
   });
 
   it("shows trusted external roots as the parent's set, read-only", () => {

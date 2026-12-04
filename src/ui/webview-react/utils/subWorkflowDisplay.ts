@@ -9,6 +9,7 @@ import {
   type StepStatus,
   RESOLVED_WORKFLOW_SOURCE_STATES,
   type ResolvedWorkflowSourceState,
+  FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
 import {
   runtimeChildKey,
@@ -17,7 +18,7 @@ import {
 import { formatCostLabel, formatTokenCount } from "@root/utils/TokenFormatting";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import { formatClockDuration } from "./time";
-import { FILE_WORKFLOW_TEXT } from "@/constants";
+import { pluralize } from "./string";
 import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
 import { getExecutionStateBadgeIcon, isExecutionBusy } from "./status";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
@@ -59,7 +60,10 @@ export function fileWorkflowSummary(
     step.resolvedWorkflow.definition
   );
   return [
-    FILE_WORKFLOW_TEXT.RUNS(step.workflow, summary.stepCount),
+    FILE_WORKFLOW_TEXT.RUNS(
+      step.workflow,
+      pluralize(summary.stepCount, "step")
+    ),
     fileSourceMarker(state),
   ]
     .filter(Boolean)

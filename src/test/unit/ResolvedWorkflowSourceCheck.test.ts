@@ -107,7 +107,8 @@ suite("ResolvedWorkflowSourceCheck", () => {
     );
     assert.strictEqual(
       await check.check(snapshot(recordedPath)),
-      RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+      RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED,
+      "with no checkout roots nothing is read"
     );
   });
 
@@ -165,7 +166,7 @@ suite("ResolvedWorkflowSourceCheck", () => {
       await check.check(snapshot(file), {
         sourceCheckoutRoot: path.join(root, "other"),
       }),
-      RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+      RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED
     );
   });
 
@@ -176,8 +177,60 @@ suite("ResolvedWorkflowSourceCheck", () => {
       await new ResolvedWorkflowSourceCheck().check(snapshot(file, text), {
         sourceCheckoutRoot: root,
       }),
-      RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+      RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED
     );
+  });
+
+  test("a symlink escaping the checkout is UNCHECKED, a file missing inside it is MISSING", async () => {
+    const outside = await makeTempDir("ctrlyoke-source-outside-");
+    try {
+      const target = path.join(outside, "real.yaml");
+      await fs.writeFile(target, "steps: []\n");
+      const link = path.join(root, "link.yaml");
+      await fs.symlink(target, link);
+      const check = new ResolvedWorkflowSourceCheck();
+      const roots = { sourceCheckoutRoot: root };
+      assert.strictEqual(
+        await check.check(snapshot(link), roots),
+        RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED
+      );
+      assert.strictEqual(
+        await check.check(snapshot(path.join(root, "gone.yaml")), roots),
+        RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+      );
+    } finally {
+      await removeTempDir(outside);
+    }
+  });
+
+  test("readResolvedWorkflowSources keys a file member of a parallel group by its own step id", async () => {
+    // A run file keeps a group's members in the flat `steps` list (the group
+    // is only `parallelGroups` topology), each with its own step id.
+    const member = (stepId: string, text: string): SubWorkflowStep => ({
+      type: "workflow",
+      workflow: "child.ctrlyoke.yaml",
+      _runtime: { stepId },
+      resolvedWorkflow: {
+        definition: { steps: [] },
+        ...snapshot(file, text),
+        loadedAt: 1,
+      },
+    });
+    const sources = await readResolvedWorkflowSources(
+      {
+        steps: [
+          { prompt: "before", _runtime: { stepId: "p1" } },
+          member("p2", "steps: []\n"),
+          member("p3", "other\n"),
+        ],
+      },
+      new ResolvedWorkflowSourceCheck(),
+      root
+    );
+    assert.deepStrictEqual(sources, {
+      p2: RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED,
+      p3: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+    });
   });
 
   test("evicts the least recently used source hash", async () => {

@@ -905,7 +905,9 @@ or any child run inside it, that is running or paused (stop it first). Any other
 Steps that already ran stay read-only; pending steps and follow-ups in a joined
 file or inline child can be edited from its dashboard run view. A file child
 shows this run's copy: changes stay in this run and never change its source file.
-Its notice says when that file changed since it was read, or is missing.
+Its notice says when that file changed since it was read, or is missing; a file
+outside the workspace and the run's checkouts, or larger than 1 MiB, is not
+checked, so no notice or marker appears for it.
 **Re-run** of the parent reads the file again, without this run's follow-ups.
 The wrapper row and summary card show the copy's step count and a marker when
 the source changed or disappeared. In a file definition frame, properties are

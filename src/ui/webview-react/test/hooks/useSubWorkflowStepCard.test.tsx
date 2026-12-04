@@ -21,9 +21,15 @@ const step: WorkflowStep = {
     loadedAt: 1,
   },
 };
-function Row({ final = false }: { final?: boolean }) {
+function Row({
+  final = false,
+  row = step,
+}: {
+  final?: boolean;
+  row?: WorkflowStep;
+}) {
   const card = useSubWorkflowStepCard(
-    step,
+    row,
     STEP_STATUS.PENDING,
     undefined,
     final
@@ -39,6 +45,22 @@ function Row({ final = false }: { final?: boolean }) {
   );
 }
 describe("file snapshot wrapper row", () => {
+  it("marks a parallel group member by its own step id, and shows no marker for UNCHECKED", () => {
+    const member = { ...step, _runtime: { stepId: "p3" } };
+    useUiStore.setState({
+      resolvedWorkflowSources: {
+        p3: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+        p4: RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED,
+      },
+    });
+    const { unmount } = render(<Row row={member} />);
+    expect(
+      screen.getByText("Runs child.yaml · 2 steps · File changed")
+    ).toBeInTheDocument();
+    unmount();
+    render(<Row row={{ ...step, _runtime: { stepId: "p4" } }} />);
+    expect(screen.getByText("Runs child.yaml · 2 steps")).toBeInTheDocument();
+  });
   beforeEach(() => {
     useUiStore.getState().resetUi();
     useWorkflowStore.getState().resetWorkflow();

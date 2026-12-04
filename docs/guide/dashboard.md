@@ -333,8 +333,10 @@ insert and the step editor's **Update** work for them, and Undo and Redo apply.
 The workflow's name and settings stay read-only. A file child shows this run's
 copy of its file: edits and follow-ups stay in this run and never change the file.
 Its copy notice explains this; a warning says when the source file changed or
-is missing. **Re-run** of the parent reads the file again. Its wrapper row and
-summary card show the copy's step count and a source marker when needed.
+is missing. A file outside the workspace, or larger than 1 MiB, is not checked,
+so it shows no warning. **Re-run** of the parent reads the file again. Its
+wrapper row and summary card show the copy's step count and a source marker when
+needed.
 
 The prompt box sends a follow-up to the child:
 

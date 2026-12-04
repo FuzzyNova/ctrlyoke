@@ -31,7 +31,7 @@ import { findParentOutputReads } from "../../utils/ParentOutputReads";
 import {
   InlineChainSegmentMissingError,
   materializeInlineChain,
-  type MaterializeInlineChainOptions,
+  type MaterializedInlineChain,
 } from "../InlineChainMaterializer";
 import { computeReferenceParentScope } from "../SubWorkflowLaunchContext";
 import { HiddenLineageBusyError } from "./HiddenLineageReservation";
@@ -189,11 +189,11 @@ export class InlineTestRunLauncher {
 
     let chain;
     try {
-      chain = materializeInlineChain(
+      chain = await this.materializeChain(
         definition,
         inlinePath,
         descriptor.workflowName,
-        await this.chainOptions(definition, parentDefinition, inlinePath)
+        parentDefinition
       );
     } catch (error) {
       if (!(error instanceof InlineChainSegmentMissingError)) throw error;
@@ -275,44 +275,35 @@ export class InlineTestRunLauncher {
   }
 
   /**
-   * How a file level of the chain is placed: where its file is read from now.
-   * The path the run read may be in a worktree that is gone, so it is mapped
-   * to the source checkout when it no longer exists (design phase 5 §3.6).
+   * Build the chain once, then place its file levels: the path the run read
+   * may be in a worktree that is gone, so each is mapped to the source checkout
+   * when it no longer exists (design phase 5 §3.6). The last file level is the
+   * reference base of everything below it; every file level is an ancestor for
+   * the cycle check.
    */
-  private async chainOptions(
+  private async materializeChain(
     definition: PromptFile,
-    parentDefinition: InlineParentDefinition,
-    inlinePath: InlinePath
-  ): Promise<MaterializeInlineChainOptions> {
-    const checkouts = snapshotCheckoutsOf(definition);
-    const references = new Map<string, InlineParentDefinition>();
-    materializeInlineChain(definition, inlinePath, undefined, {
-      fileReferenceBase: (snapshot) => {
-        references.set(snapshot.sourcePath, {
-          sourceDefinitionPath: snapshot.sourcePath,
-        });
-        return { sourceDefinitionPath: snapshot.sourcePath };
-      },
+    inlinePath: InlinePath,
+    parentName: string,
+    parentDefinition: InlineParentDefinition
+  ): Promise<MaterializedInlineChain> {
+    const checkoutRoot = this.checkoutRootOf(parentDefinition);
+    const chain = materializeInlineChain(definition, inlinePath, parentName, {
+      sourceCheckoutRoot: checkoutRoot,
     });
-    await Promise.all(
-      [...references.keys()].map(async (sourcePath) => {
-        references.set(
-          sourcePath,
-          await snapshotReferenceBase(
-            sourcePath,
-            checkouts,
-            this.checkoutRootOf(parentDefinition)
-          )
-        );
-      })
+    if (chain.fileSourcePaths.length === 0) return chain;
+    const checkouts = snapshotCheckoutsOf(definition);
+    const placed = await Promise.all(
+      chain.fileSourcePaths.map((sourcePath) =>
+        snapshotReferenceBase(sourcePath, checkouts, checkoutRoot)
+      )
     );
     return {
-      sourceCheckoutRoot: this.checkoutRootOf(parentDefinition),
-      fileReferenceBase: (snapshot) =>
-        references.get(snapshot.sourcePath) ?? {
-          sourceDefinitionPath: snapshot.sourcePath,
-          trustIdentityPath: snapshot.sourcePath,
-        },
+      ...chain,
+      fileSourcePaths: placed.flatMap((base) =>
+        base.sourceDefinitionPath ? [base.sourceDefinitionPath] : []
+      ),
+      referenceBase: placed[placed.length - 1],
     };
   }
 
@@ -353,11 +344,11 @@ export class InlineTestRunLauncher {
         base.workflowKey
       );
       if (!descriptor || descriptor.testRunOf) return undefined;
-      const chain = materializeInlineChain(
+      const chain = await this.materializeChain(
         definition,
         inlinePath,
         descriptor.workflowName,
-        await this.chainOptions(definition, parentDefinition, inlinePath)
+        parentDefinition
       );
       return await this.planPlacement(
         chain,

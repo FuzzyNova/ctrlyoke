@@ -1,6 +1,8 @@
 import React from "react";
-import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
-import { FILE_WORKFLOW_TEXT } from "@/constants";
+import {
+  FILE_WORKFLOW_TEXT,
+  INLINE_PROJECTION_UI_TEXT,
+} from "@root/types/DashboardConstants";
 
 /**
  * An inline workflow's Trusted External Roots: always the top-level workflow's

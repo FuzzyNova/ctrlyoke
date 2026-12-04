@@ -309,7 +309,38 @@ suite("InlineProjectionService run-mode frames", () => {
       const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
       assert.strictEqual(frame.mode, INLINE_FRAME_MODES.RUN);
       assert.strictEqual(frame.fileChild, true);
+      assert.strictEqual(
+        frame.fileCopy,
+        recorded ? true : undefined,
+        "only a level with a recorded copy carries fileCopy"
+      );
     });
+
+  test("a recorded file frame keeps fileCopy when the source check throws", async () => {
+    const run = await readWorkingFile(runPath);
+    const fileStep = run.steps![2] as SubWorkflowStep;
+    fileStep.resolvedWorkflow = {
+      definition: { steps: [{ prompt: "snapshot" }] },
+      sourcePath: runPath,
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    };
+    await writeTrustedRunFile(runPath, run);
+    (orchestrator as any).inlineProjectionService.sourceCheck = {
+      check: async () => {
+        throw new Error("check unavailable");
+      },
+    };
+    await orchestrator.openInlineProjection(
+      CLIENT,
+      runAddress,
+      fileStep._runtime!.stepId!
+    );
+    const frame = inlineViews(messages, CLIENT).at(-1)!.frames[0];
+    assert.strictEqual(frame.fileCopy, true);
+    assert.strictEqual(frame.sourcePath, undefined);
+    assert.strictEqual(frame.sourceState, undefined);
+  });
 
   test("an inline wrapper's run-mode frame is not a file child", async () => {
     await markLaunched();

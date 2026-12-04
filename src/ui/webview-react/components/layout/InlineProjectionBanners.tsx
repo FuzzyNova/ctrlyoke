@@ -2,6 +2,7 @@ import React from "react";
 import {
   INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES,
   INLINE_PROJECTION_UI_TEXT,
+  FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
 import {
   useInlineProjectionReadOnly,
@@ -11,7 +12,6 @@ import {
 import { useEditInNewRun } from "@hooks/useEditInNewRun";
 import { useUiStore } from "@store/uiStore";
 import { topInlineFrame } from "@utils/viewAddress";
-import { FILE_WORKFLOW_TEXT } from "@/constants";
 import { RESOLVED_WORKFLOW_SOURCE_STATES } from "@root/types/DashboardConstants";
 import { StatusBanner, STATUS_BANNER_TONES } from "../shared/StatusBanner";
 
@@ -40,7 +40,9 @@ export const InlineProjectionBanners: React.FC = () => {
   const editableRunMode = useIsEditableRunModeFrame();
   const fileFrame = useUiStore((s) => topInlineFrame(s));
   const file = fileFrame?.sourcePath ?? fileFrame?.label ?? "";
-  const continuedNote = fileFrame?.fileChild
+  // Copy-specific text needs a recorded copy; a legacy file child has none.
+  const fileCopyFrame = fileFrame?.fileCopy === true ? fileFrame : undefined;
+  const continuedNote = fileCopyFrame
     ? FILE_WORKFLOW_TEXT.PARENT_CONTINUED(file)
     : INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE;
   const parentContinued = useUiStore(
@@ -51,7 +53,7 @@ export const InlineProjectionBanners: React.FC = () => {
 
   return (
     <>
-      {fileFrame?.fileChild && (
+      {fileCopyFrame && (
         <StatusBanner
           tone={STATUS_BANNER_TONES.INFO}
           icon="files"
@@ -60,20 +62,23 @@ export const InlineProjectionBanners: React.FC = () => {
           {FILE_WORKFLOW_TEXT.COPY(file)}
         </StatusBanner>
       )}
-      {fileFrame?.fileChild &&
-        (fileFrame.sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED ||
-          fileFrame.sourceState ===
+      {fileCopyFrame &&
+        (fileCopyFrame.sourceState ===
+          RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED ||
+          fileCopyFrame.sourceState ===
             RESOLVED_WORKFLOW_SOURCE_STATES.MISSING) && (
           <StatusBanner
             tone={STATUS_BANNER_TONES.WARNING}
             icon="warning"
             aria-label={
-              fileFrame.sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
+              fileCopyFrame.sourceState ===
+              RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
                 ? FILE_WORKFLOW_TEXT.CHANGED_MARKER
                 : FILE_WORKFLOW_TEXT.MISSING_MARKER
             }
           >
-            {fileFrame.sourceState === RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
+            {fileCopyFrame.sourceState ===
+            RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
               ? FILE_WORKFLOW_TEXT.CHANGED
               : FILE_WORKFLOW_TEXT.MISSING}
           </StatusBanner>

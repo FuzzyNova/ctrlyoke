@@ -17,8 +17,10 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { hostedFetch } from "@utils/hostedApi";
 import { createMessageHandlers } from "@/messaging/inboundMessageRouter";
 import { useUiStore } from "@store/uiStore";
-import { FILE_WORKFLOW_TEXT } from "@/constants";
-import { RESOLVED_WORKFLOW_SOURCE_STATES } from "@root/types/DashboardConstants";
+import {
+  FILE_WORKFLOW_TEXT,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
+} from "@root/types/DashboardConstants";
 import { useInlineCopyStore } from "@store/inlineCopyStore";
 import {
   EDITOR_TARGET_KINDS,

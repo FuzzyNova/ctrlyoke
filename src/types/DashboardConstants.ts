@@ -6100,6 +6100,8 @@ export const RESOLVED_WORKFLOW_SOURCE_STATES = {
   UNCHANGED: "UNCHANGED",
   CHANGED: "CHANGED",
   MISSING: "MISSING",
+  /** The source is outside the checked roots or over the size cap, so it was not read. */
+  UNCHECKED: "UNCHECKED",
 } as const;
 
 export type ResolvedWorkflowSourceState =
@@ -6740,6 +6742,29 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
 /** The one refusal wording for preparing a new run while its lineage executes (host and menu tooltip). */
 export const PREPARE_NEW_RUN_EXECUTING_ERROR =
   "Cannot prepare a new run while this workflow is executing";
+
+/**
+ * Wording shared by file-copy frames, wrapper rows and editor cards (phase 5).
+ * `RUNS` takes the step count already formatted ("3 steps"), so pluralization
+ * stays with the dashboard's own helper.
+ */
+export const FILE_WORKFLOW_TEXT = {
+  TITLE: "This run's file copy",
+  COPY: (file: string) =>
+    `Changes here apply to this run's copy of ${file}. Changes stay in this run; the file is not changed. Re-run reads the file again.`,
+  CHANGED:
+    "The file changed since this run read it. This run keeps its copy; Re-run reads the file again.",
+  MISSING:
+    "The file is no longer there. This run keeps its copy; restore the file before Re-run reads it again.",
+  CHANGED_MARKER: "File changed",
+  MISSING_MARKER: "File missing",
+  PARENT_CONTINUED: (file: string) =>
+    `The parent has continued past this step; this follow-up changes this run's copy of ${file} only, not what the parent already used.`,
+  TRUSTED_ROOTS:
+    "Trusted external roots are set by the workflow file and cannot be changed in this run's copy.",
+  EDIT: "Open this run's copy",
+  RUNS: (file: string, steps: string) => `Runs ${file} · ${steps}`,
+} as const;
 
 /**
  * The step editor's inline-workflow controls (design §6): the empty form's

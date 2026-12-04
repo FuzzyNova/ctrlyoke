@@ -9,26 +9,6 @@ import {
 
 export { WORKFLOW_ROW_KINDS, WORKFLOW_ROW_TIERS };
 
-/** Wording shared by file-copy frames, wrapper rows and editor cards. */
-export const FILE_WORKFLOW_TEXT = {
-  TITLE: "This run's file copy",
-  COPY: (file: string) =>
-    `Changes here apply to this run's copy of ${file}. Changes stay in this run; the file is not changed. Re-run reads the file again.`,
-  CHANGED:
-    "The file changed since this run read it. This run keeps its copy; Re-run reads the file again.",
-  MISSING:
-    "The file is no longer there. This run keeps its copy; restore the file before Re-run reads it again.",
-  CHANGED_MARKER: "File changed",
-  MISSING_MARKER: "File missing",
-  PARENT_CONTINUED: (file: string) =>
-    `The parent has continued past this step; this follow-up changes this run's copy of ${file} only, not what the parent already used.`,
-  TRUSTED_ROOTS:
-    "Trusted external roots are set by the workflow file and cannot be changed in this run's copy.",
-  EDIT: "Open this run's copy",
-  RUNS: (file: string, count: number) =>
-    `Runs ${file} · ${count} ${count === 1 ? "step" : "steps"}`,
-} as const;
-
 export const WORKFLOW_SCHEDULE_FILTER_VALUES = {
   SCHEDULED: "scheduled",
   UNSCHEDULED: "unscheduled",
