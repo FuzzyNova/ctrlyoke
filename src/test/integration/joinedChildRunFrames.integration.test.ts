@@ -918,6 +918,60 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     assert.ok(await exists(path.join(workspace, "held-done")));
   });
 
+  test("Continue runs the queued follow-up of a completed child, and is refused when none is pending", async () => {
+    const { workspace, createInstance } = setUpWorkspace(
+      "ctrlyoke-joined-frame-continue-completed-"
+    );
+    const child = await runInlineChild(workspace, createInstance, [
+      script(touchScript("first.txt")),
+    ]);
+    const { orchestrator, frame } = await openChildFrame(
+      workspace,
+      child,
+      "joined-frame-continue-completed"
+    );
+    await assert.rejects(
+      orchestrator.continueShownChildRun(
+        CLIENT,
+        frame,
+        await rootRevision(workspace, child)
+      ),
+      /no pending work/,
+      "a completed child with nothing queued has nothing to continue"
+    );
+
+    await orchestrator.executeEphemeralPrompt(
+      touchScript("queued.txt"),
+      { type: STEP_TYPES.SCRIPT },
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, await rootRevision(workspace, child))
+    );
+    assert.strictEqual(
+      await childState(workspace, child),
+      EXECUTION_STATES.COMPLETED
+    );
+    assert.strictEqual(await exists(path.join(workspace, "queued.txt")), false);
+
+    await orchestrator.continueShownChildRun(
+      CLIENT,
+      frame,
+      await rootRevision(workspace, child)
+    );
+    await waitFor("the queued follow-up to run", () =>
+      exists(path.join(workspace, "queued.txt"))
+    );
+    await waitFor(
+      "the continued child to complete again",
+      async () =>
+        (await childState(workspace, child)) === EXECUTION_STATES.COMPLETED &&
+        (await joinedOf(workspace, child)).steps!.every(
+          (step) => step._runtime?.completedAt !== undefined
+        )
+    );
+  });
+
   /** A joined child stopped in the middle of a held follow-up step, its frame open. */
   async function stoppedHeldChild(name: string) {
     const { workspace, createInstance } = setUpWorkspace(

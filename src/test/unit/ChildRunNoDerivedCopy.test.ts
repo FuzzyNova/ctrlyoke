@@ -15,7 +15,7 @@ import {
   ChildRunStateMissingError,
   withRunWriteLock,
 } from "../../core/orchestration/ChildRunStateFile";
-import { directContinuationOf } from "../../core/orchestration/ChildRunDirectAction";
+import { assertChildRunContinuable } from "../../core/orchestration/ChildRunDirectAction";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
@@ -652,15 +652,10 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
 
   /** Execution (the engine's load, a step claim) and mutation both refuse. */
   async function assertRefused(reason: RegExp): Promise<void> {
-    // Validating a direct continue reads the state from run.json, not the
-    // copy: the completed child is refused for having no pending work.
-    await assert.rejects(
-      RunContinuationService.validateContinuationTarget(
-        root,
-        directContinuationOf(address())
-      ),
-      /no pending work to continue/
-    );
+    // The trust refusal is the host's, before and while the child loads; the
+    // continuation validator itself reads only run.json's state.
+    const joined = await ChildRunStore.readJoined(root, address());
+    assert.throws(() => assertChildRunContinuable(joined), reason);
     const queue = new PromptQueue();
     queue.setWorkingFileWorkspaceRoot(root);
     await assert.rejects(

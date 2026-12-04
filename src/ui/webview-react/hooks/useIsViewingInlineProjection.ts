@@ -5,7 +5,7 @@ import {
 import type { InlineProjectionReadOnlyState } from "@root/types/WebviewMessageTypes";
 import { useUiStore } from "@store/uiStore";
 import { isWorkflowRunning } from "@utils/status";
-import { topInlineFrameMode } from "@utils/viewAddress";
+import { isEditableRunModeState, topInlineFrameMode } from "@utils/viewAddress";
 
 /**
  * True while this client has an inline-projection frame open (design §4). The
@@ -53,11 +53,7 @@ export function useIsViewingRunModeFrame(): boolean {
  * answer; a file child's frame carries it and so stays read-only.
  */
 export function useIsEditableRunModeFrame(): boolean {
-  return useUiStore(
-    (s) =>
-      topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN &&
-      s.inlineProjectionReadOnly === null
-  );
+  return useUiStore(isEditableRunModeState);
 }
 
 /** True while the innermost frame shows a child run the host keeps read-only (a file child, or below one). */

@@ -10,8 +10,11 @@ import {
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
+import {
+  inlineViewAddress,
+  runViewAddress,
+} from "../../fixtures/viewAddresses";
 
 const postMessage = vi.fn();
 
@@ -29,16 +32,9 @@ function openProjection(): void {
   });
 }
 
-const RUN_FRAME_ADDRESS = {
-  workflowKey: "wf" as never,
-  kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-  base: {
-    workflowKey: "wf" as never,
-    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-    runRef: "run-1" as never,
-  },
-  inlinePath: ["step-1"],
-} as never;
+const RUN_FRAME_ADDRESS = inlineViewAddress(runViewAddress("wf", "run-1"), [
+  "step-1",
+]);
 
 function openFrameOnRun(mode: "definition" | "run"): void {
   useUiStore.setState({

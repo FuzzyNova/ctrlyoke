@@ -86,6 +86,22 @@ export function topInlineFrameMode(state: {
 }
 
 /**
+ * The single answer to "does the innermost frame show a joined child run the
+ * host lets this client edit": a run-mode frame the host sent no read-only
+ * state for (a file child, and anything below one, carries it). Pure so the
+ * hooks and the inbound message router share one predicate.
+ */
+export function isEditableRunModeState(state: {
+  inlineFrames: ReadonlyArray<{ mode?: InlineFrameMode }>;
+  inlineProjectionReadOnly: unknown;
+}): boolean {
+  return (
+    topInlineFrameMode(state) === INLINE_FRAME_MODES.RUN &&
+    state.inlineProjectionReadOnly === null
+  );
+}
+
+/**
  * Whether the view on screen is a run's (a stored or live run's output and
  * steps) rather than an editable definition: a RUN address, or an INLINE
  * address whose innermost frame is in run mode. The single answer for display

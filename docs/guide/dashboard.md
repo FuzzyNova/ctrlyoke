@@ -342,7 +342,9 @@ The prompt box sends a follow-up to the child:
   and the header's **Continue** are off with the usual "Execution is active"
   tooltip; **Queue** stays on.
 
-A stopped or failed child shows **Continue** in the header, and **Stop** stops
+A stopped or failed child shows **Continue** in the header, and so does a
+completed child that has a queued step still pending (add one with **Queue**,
+then **Continue** runs it). **Stop** stops
 a child that is running on its own. Re-run, Resume, Schedule and Save stay hidden,
 because they would act on the parent. When the parent has already moved past the
 step, a note says that a follow-up changes the step's definition for the parent's

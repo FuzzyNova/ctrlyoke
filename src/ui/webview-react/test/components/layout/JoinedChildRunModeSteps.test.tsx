@@ -24,29 +24,17 @@ import {
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import type {
-  InlinePath,
-  InlineViewAddress,
-  WorkflowLineageViewAddress,
-} from "@root/types/CtrlYokeTypes";
+import {
+  inlineViewAddress,
+  runViewAddress,
+} from "../../fixtures/viewAddresses";
 
 const postMessage = vi.fn();
 
-const BASE = {
-  workflowKey: "wf",
-  kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-  runRef: "run-root",
-} as unknown as WorkflowLineageViewAddress;
+const BASE = runViewAddress("wf", "run-root");
 
-const FRAME_ADDRESS = {
-  workflowKey: "wf",
-  kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-  base: BASE,
-  inlinePath: ["step-a"] as unknown as InlinePath,
-  levels: [{ attempt: 1 }],
-} as unknown as InlineViewAddress;
+const FRAME_ADDRESS = inlineViewAddress(BASE, ["step-a"], [{ attempt: 1 }]);
 
 function openRunFrame(readOnly: boolean): void {
   useUiStore.setState({

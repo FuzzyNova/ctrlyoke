@@ -22,8 +22,15 @@ import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
   RUNNER_IDS,
+  STEP_STATUS,
   type ExecutionState,
+  type StepStatus,
 } from "@/types/messages";
+import type { WorkflowSummary } from "@root/types/CtrlYokeTypes";
+import {
+  inlineViewAddress,
+  runViewAddress,
+} from "../../fixtures/viewAddresses";
 import {
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
@@ -1357,18 +1364,8 @@ describe("Header inline projection breadcrumb", () => {
   });
 
   describe("Stop inside a run-mode frame", () => {
-    const BASE = {
-      workflowKey: "workflow-a" as never,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-      runRef: "run-1" as never,
-    };
-    const FRAME_ADDRESS = {
-      workflowKey: "workflow-a" as never,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-      base: BASE,
-      inlinePath: ["step-1"],
-      levels: [{ attempt: 1 }],
-    } as never;
+    const BASE = runViewAddress("workflow-a", "run-1");
+    const FRAME_ADDRESS = inlineViewAddress(BASE, ["step-1"], [{ attempt: 1 }]);
 
     function openRunModeFrame(boundLive: boolean) {
       useUiStore.setState({
@@ -1431,10 +1428,10 @@ describe("Header inline projection breadcrumb", () => {
     });
 
     describe("Continue on a joined child", () => {
-      const runningRoot = {
+      const runningRoot: WorkflowSummary = {
         id: "root-instance",
-        workflowKey: "workflow-a" as never,
-        runRef: "run-1" as never,
+        workflowKey: BASE.workflowKey,
+        runRef: BASE.runRef,
         workflowName: "Root",
         filePath: "workflow.ctrlyoke.json",
         executionState: EXECUTION_STATES.RUNNING,
@@ -1444,7 +1441,7 @@ describe("Header inline projection breadcrumb", () => {
 
       beforeEach(() => {
         useUiStore.setState({
-          inlineProjectionBase: BASE as never,
+          inlineProjectionBase: BASE,
           inlineProjectionReadOnly: null,
           displayedDefinitionRevision: 7,
           loadedWorkflows: [],
@@ -1493,19 +1490,62 @@ describe("Header inline projection breadcrumb", () => {
         );
       });
 
-      it("offers no Continue for a completed child, or one the host keeps read-only", () => {
+      const queueSteps = (...statuses: StepStatus[]) =>
+        useWorkflowStore.setState({
+          steps: statuses.map((status, index) => ({
+            prompt: `step ${index}`,
+            status,
+          })),
+        });
+
+      it("offers Continue for a completed child with a queued step, and not once everything ran", () => {
         useWorkflowStore.setState({
           executionState: EXECUTION_STATES.COMPLETED,
         });
+        queueSteps(STEP_STATUS.COMPLETED, STEP_STATUS.PENDING);
         openRunModeFrame(false);
         const { unmount } = render(<Header />);
+        const continueButton = within(executionControls()).getByRole("button", {
+          name: "Continue",
+        });
+        expect(continueButton).toBeEnabled();
+        fireEvent.click(continueButton);
+        expect(postMessage).toHaveBeenCalledWith({
+          type: MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+          address: FRAME_ADDRESS,
+          expectedDefinitionRevision: 7,
+        });
+        unmount();
+
+        queueSteps(STEP_STATUS.COMPLETED, STEP_STATUS.COMPLETED);
+        render(<Header />);
         expect(
           within(executionControls()).queryByRole("button", {
             name: "Continue",
           })
         ).not.toBeInTheDocument();
-        unmount();
+      });
 
+      it("disables Continue on a completed child with a queued step while the root executes", () => {
+        useWorkflowStore.setState({
+          executionState: EXECUTION_STATES.COMPLETED,
+        });
+        queueSteps(STEP_STATUS.COMPLETED, STEP_STATUS.PENDING);
+        useUiStore.setState({ loadedWorkflows: [runningRoot] });
+        openRunModeFrame(false);
+        render(<Header />);
+
+        const continueButton = within(executionControls()).getByRole("button", {
+          name: "Continue",
+        });
+        expect(continueButton).toBeDisabled();
+        expect(continueButton).toHaveAttribute(
+          "title",
+          `Execution is active for ${INLINE_PROJECTION_UI_TEXT.ROOT_RUN_TARGET}`
+        );
+      });
+
+      it("offers no Continue for a stopped child the host keeps read-only", () => {
         useWorkflowStore.setState({ executionState: EXECUTION_STATES.STOPPED });
         useUiStore.setState({
           inlineProjectionReadOnly: {

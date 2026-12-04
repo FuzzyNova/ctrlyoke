@@ -142,11 +142,14 @@ export { RUN_CONTINUATION_ACTIONS };
  * run's suffix. Shared by the CLI/MCP and dashboard continuation paths; the
  * dashboard never offers Continue for a completed run either. Appending is the
  * way to add work to a completed run, so this guards `continue` only.
+ * `hasQueuedWork` is a joined child's follow-up queued after it completed,
+ * which a direct continue runs.
  */
 export function assertRunHasWorkToContinue(
   executionState: ExecutionState,
   pendingRewindOnThisRun: boolean,
-  importedFrom?: NonNullable<WorkingFile["_runtime"]>["importedFrom"]
+  importedFrom?: NonNullable<WorkingFile["_runtime"]>["importedFrom"],
+  hasQueuedWork: boolean = false
 ): void {
   if (importedFrom?.viewOnly) {
     throw new Error(
@@ -155,7 +158,8 @@ export function assertRunHasWorkToContinue(
   }
   if (
     executionState === EXECUTION_STATES.COMPLETED &&
-    !pendingRewindOnThisRun
+    !pendingRewindOnThisRun &&
+    !hasQueuedWork
   ) {
     throw new Error(
       "This run has completed and has no pending work to continue; append steps to add work, or re-run the workflow to start a new run"
@@ -424,7 +428,12 @@ export class RunContinuationService {
       assertRunHasWorkToContinue(
         executionState,
         pendingRewindOnThisRun,
-        target._runtime?.importedFrom
+        target._runtime?.importedFrom,
+        isDirectContinuation(address) &&
+          (target.steps ?? []).some(
+            (step) =>
+              !hasStarted(step) && step._runtime?.terminalStatus === undefined
+          )
       );
     }
 

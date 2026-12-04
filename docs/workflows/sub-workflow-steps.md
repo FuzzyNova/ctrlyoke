@@ -843,7 +843,8 @@ run.
   whether the parent re-enters the step or you continue the child.
 - **Run** appends the step and continues the child on its own, in the checkout it
   ran in. **Continue** in the header does the same without a new step, for a
-  child that stopped or failed, and **Stop** stops a child you continued this way.
+  child that stopped or failed, or that completed with a queued step still
+  pending, and **Stop** stops a child you continued this way.
   Both are refused while the parent run is running in this window or another
   process; **Queue** is not. Re-run, Resume of the parent, Schedule and Save stay
   hidden, since they act on the parent.
@@ -964,7 +965,7 @@ JSON results include the resolved `child` selector. These definition writes are
 allowed while the root runs or another process holds the tree, including during
 a direct child continue; `append --child`
 and `continue --child` still refuse then because they run work. `rerun --child` remains
-refused. Direct continuation from MCP or the dashboard is not available yet. Continue the parent to reconnect to a stopped
+refused. Direct continuation from MCP is not available yet. Continue the parent to reconnect to a stopped
 child through its launching step instead.
 
 An agent can also pass `run: { workflowKey, runRef, child }` to MCP

@@ -12,7 +12,11 @@ import {
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
-import { useIsRootRunExecuting } from "@hooks/useIsViewingInlineProjection";
+import {
+  useIsEditableRunModeFrame,
+  useIsRootRunExecuting,
+} from "@hooks/useIsViewingInlineProjection";
+import { hasStartedLive } from "@root/utils/StepStatusDerivation";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
   useInlineTestRunStore,
@@ -153,22 +157,27 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   const childExecutionState = useWorkflowStore((s) => s.executionState);
   const childLive =
     childStopAddress !== null && isWorkflowActive(childExecutionState);
-  // A joined child shown in an editable run-mode frame and left stopped or
-  // failed can be continued directly (design §7.2, §8.3). The host refuses it
+  // A joined child shown in an editable run-mode frame can be continued
+  // directly (design §7.2, §8.3) once it stopped or failed, or when it
+  // completed with a queued follow-up still pending. The host refuses it
   // while the root executes, so the slot disables then.
-  const continuableAddress = useUiStore((s) => {
+  const editableRunMode = useIsEditableRunModeFrame();
+  const frameAddress = useUiStore((s) => {
     const top = topInlineFrame(s);
-    return topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN &&
-      s.inlineProjectionReadOnly === null &&
-      top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    return top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
       ? top.address
       : null;
   });
+  const continuableAddress = editableRunMode ? frameAddress : null;
+  const hasPendingStep = useWorkflowStore((s) =>
+    s.steps.some((step) => !hasStartedLive(step))
+  );
   const rootExecuting = useIsRootRunExecuting();
   const continuable =
     continuableAddress !== null &&
     (childExecutionState === EXECUTION_STATES.STOPPED ||
-      childExecutionState === EXECUTION_STATES.ERROR);
+      childExecutionState === EXECUTION_STATES.ERROR ||
+      (childExecutionState === EXECUTION_STATES.COMPLETED && hasPendingStep));
 
   const onAction = useCallback(
     (action: WorkflowExecutionControlAction) => {

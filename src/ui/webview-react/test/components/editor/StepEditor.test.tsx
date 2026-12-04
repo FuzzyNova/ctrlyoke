@@ -7,8 +7,15 @@
  * happens to hold (typically the latest), which silently targeted the wrong
  * run when an older run was selected.
  */
-import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
-import type { FinalStepPhase } from "@root/types/DashboardConstants";
+import type { WorkflowKey, WorkflowSummary } from "@root/types/CtrlYokeTypes";
+import type {
+  ExecutionState,
+  FinalStepPhase,
+} from "@root/types/DashboardConstants";
+import {
+  inlineViewAddress,
+  runViewAddress,
+} from "../../fixtures/viewAddresses";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   act,
@@ -2162,22 +2169,12 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
 });
 
 describe("StepEditor — composer in a joined child's run-mode frame", () => {
-  const BASE = {
-    workflowKey: "wf-1" as never,
-    kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-    runRef: "run-1" as never,
-  };
-  const FRAME_ADDRESS = {
-    workflowKey: "wf-1" as never,
-    kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-    base: BASE,
-    inlinePath: ["step-a"],
-    levels: [{ attempt: 1 }],
-  } as never;
-  const rootRun = (executionState: string) => ({
+  const BASE = runViewAddress("wf-1", "run-1");
+  const FRAME_ADDRESS = inlineViewAddress(BASE, ["step-a"], [{ attempt: 1 }]);
+  const rootRun = (executionState: ExecutionState): WorkflowSummary => ({
     id: "root-instance",
-    workflowKey: "wf-1" as never,
-    runRef: "run-1" as never,
+    workflowKey: BASE.workflowKey,
+    runRef: BASE.runRef,
     workflowName: "Root",
     filePath: "workflow.ctrlyoke.json",
     executionState,
@@ -2186,16 +2183,16 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
   });
 
   function openJoinedChildFrame(
-    root: string | null,
-    childState: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES]
+    root: ExecutionState | null,
+    childState: ExecutionState
   ) {
     useUiStore.setState({
       displayedViewAddress: FRAME_ADDRESS,
       displayedDefinitionRevision: 4,
       displayedDescriptorRevision: 9,
-      inlineProjectionBase: BASE as never,
+      inlineProjectionBase: BASE,
       inlineProjectionReadOnly: null,
-      loadedWorkflows: root ? [rootRun(root) as never] : [],
+      loadedWorkflows: root ? [rootRun(root)] : [],
       inlineFrames: [
         {
           depth: 1,
@@ -2285,7 +2282,7 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
         {
           ...rootRun(EXECUTION_STATES.PAUSED),
           externalOwner: { runner: "cli" },
-        } as never,
+        } as WorkflowSummary,
       ],
     });
     render(<StepEditor />);

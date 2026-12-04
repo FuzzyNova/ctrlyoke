@@ -29,32 +29,16 @@ import {
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import type {
-  WorkflowLineageViewAddress,
-  WorkflowViewAddress,
-} from "@root/types/CtrlYokeTypes";
 import type {
   InlineProjectionViewFrame,
   InlineProjectionViewMessage,
 } from "@root/types/WebviewMessageTypes";
+import { inlineViewAddress, runViewAddress } from "../fixtures/viewAddresses";
 
-type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
+const BASE = runViewAddress("parent", "run-1");
 
-const BASE = {
-  workflowKey: "parent",
-  kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-  runRef: "run-1",
-} as unknown as WorkflowLineageViewAddress;
-
-const LEVEL_1: InlineAddress = {
-  workflowKey: "parent" as never,
-  kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-  base: BASE,
-  inlinePath: ["step-1"],
-  levels: [{ attempt: 1 }],
-};
+const LEVEL_1 = inlineViewAddress(BASE, ["step-1"], [{ attempt: 1 }]);
 
 function runFrame(): InlineProjectionViewFrame {
   return {
@@ -181,7 +165,7 @@ describe("undo history in a joined child's run-mode frame", () => {
     });
     expect(pastCount()).toBeGreaterThan(0);
 
-    const other: InlineAddress = { ...LEVEL_1, levels: [{ attempt: 2 }] };
+    const other = inlineViewAddress(BASE, LEVEL_1.inlinePath, [{ attempt: 2 }]);
     act(() =>
       dispatch(MESSAGE_TYPES.INLINE_PROJECTION_VIEW, {
         frames: [{ ...runFrame(), address: other }],

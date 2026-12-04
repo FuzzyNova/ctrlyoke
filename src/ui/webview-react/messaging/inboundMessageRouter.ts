@@ -146,6 +146,7 @@ import { mergeSubWorkflowRuntime } from "@utils/subWorkflowRuntimeMerge";
 import { getReadyPreferredViewAddress } from "@/navigation/readyRoute";
 import {
   areWorkflowAddressesEqual,
+  isEditableRunModeState,
   isTopRunModeFrameAddress,
   workflowViewAddressKey,
   saveTargetAddress,
@@ -2949,7 +2950,7 @@ export function createMessageHandlers(
     // so entering another frame, attempt or pass still starts fresh.
     const preserveUndoHistory = isInlineRunSnapshot
       ? isRunModeSnapshotReplay(address) &&
-        uiStore.inlineProjectionReadOnly === null &&
+        isEditableRunModeState(uiStore) &&
         !message.definitionRollback
       : isCurrentAddress && !message.definitionRollback;
     // The selected address was set optimistically before this asynchronous
