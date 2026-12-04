@@ -442,8 +442,7 @@ Filters are needed for **test-run lineages** (§5), which do exist on disk:
 
 ### Test history (`testRunOf`)
 
-These fields are added to `WorkflowLineageDescriptor` (optional and additive, no format bump,
-without child lineage indexes):
+These fields are added to `WorkflowLineageDescriptor` (optional and additive, no format bump):
 
 ```ts
 /** On a test lineage: the root lineage and inline path it tests (I4). */

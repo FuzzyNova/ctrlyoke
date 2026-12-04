@@ -161,7 +161,8 @@ suite("ActiveDescendantScanner", () => {
         { recursive: true, force: true }
       );
     }
-    // No run.json at all: a legacy child, whatever its manifest says.
+    // No run.json at all: an unreadable child, never active, whatever its
+    // manifest says.
     const legacy = [{ segment: "legacy-running", attempt: 1 }];
     const dir = WorkflowPaths.childRunDir(
       workspace,
